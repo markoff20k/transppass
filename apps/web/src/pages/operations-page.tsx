@@ -27,6 +27,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type DemandSort = 'line' | 'vehicle' | 'window' | 'status' | 'reserve' | 'titularReturn';
 type ReturnSort = 'vehicle' | 'workOrder' | 'status' | 'estimate' | 'minutes';
@@ -76,8 +78,26 @@ export function OperationsPage() {
   const onStreet = rows.filter((d) => d.assignment && !d.assignment.returnedAt);
   const missed = rows.filter((d) => d.status === ReplacementDemandStatus.MISSED).length;
 
+  // Filtros por coluna, salvos na conta: os números do topo contam tudo, cada tabela só o que passa.
+  const filters = useTableFilters('operacao-demandas', rows, [
+    { key: 'line', kind: 'text', label: 'linha', get: (d) => d.lineCode, placeholder: 'Linha' },
+    { key: 'vehicle', kind: 'text', label: 'carro titular', get: (d) => `${d.originVehicleCode ?? ''} ${d.originReason ?? ''}`, placeholder: 'Prefixo, motivo' },
+    { key: 'window', kind: 'select', label: 'janela', get: windowLabel, options: WINDOW_LABELS, all: 'Todas' },
+    { key: 'status', kind: 'select', label: 'estado', get: (d) => DEMAND_STATUS_LABELS[d.status] },
+    { key: 'reserve', kind: 'text', label: 'reserva', get: (d) => (d.assignment ? `${d.assignment.vehicleCode} ${d.assignment.operatorName}${d.assignment.returnedAt ? ' recolhida' : ''}` : ''), placeholder: 'Carro, operador' },
+    { key: 'titularReturn', kind: 'text', label: 'retorno do titular', get: (d) => (d.titularReturn ? `${formatDateTime(d.titularReturn.estimatedCompletionAt)} ${WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}` : ''), placeholder: 'dd/mm, estado' },
+  ]);
+  const returnFilters = useTableFilters('operacao-retornos', returns.data ?? [], [
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'workOrder', kind: 'text', label: 'OS', get: (r) => r.workOrderCode, placeholder: 'OS' },
+    { key: 'status', kind: 'select', label: 'estado', get: (r) => WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus] },
+    { key: 'estimate', kind: 'text', label: 'previsão', get: (r) => formatDateTime(r.estimatedCompletionAt), placeholder: 'dd/mm' },
+    { key: 'minutes', kind: 'number', label: 'minutos até o retorno', get: (r) => r.minutesToReturn, placeholder: '<60 min' },
+    { key: 'cover', kind: 'select', label: 'cobertura', get: (r) => (r.coveredByDemandId ? COVERED : UNCOVERED), options: [COVERED, UNCOVERED], all: 'Todas' },
+  ]);
+
   const [sort, toggleSort] = useSortState<DemandSort>('operacao-demandas.sort', { key: 'window', dir: 'desc' }, { window: 'desc', titularReturn: 'desc' });
-  const sortedRows = useSortedRows(rows, sort, {
+  const sortedRows = useSortedRows(filters.rows, sort, {
     line: (d) => d.lineCode,
     vehicle: (d) => d.originVehicleCode,
     window: (d) => d.windowEndsAt,
@@ -86,15 +106,15 @@ export function OperationsPage() {
     titularReturn: (d) => d.titularReturn?.estimatedCompletionAt ?? null,
   });
   const [returnsSort, toggleReturnsSort] = useSortState<ReturnSort>('operacao-retornos.sort', { key: 'workOrder', dir: 'desc' }, { workOrder: 'desc', estimate: 'desc', minutes: 'desc' });
-  const sortedReturns = useSortedRows(returns.data ?? [], returnsSort, {
+  const sortedReturns = useSortedRows(returnFilters.rows, returnsSort, {
     vehicle: (r) => r.vehicleCode,
     workOrder: (r) => r.workOrderCode,
     status: (r) => WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus],
     estimate: (r) => r.estimatedCompletionAt,
     minutes: (r) => r.minutesToReturn,
   });
-  const pager = usePager('operacao-demandas', rows.length, `${sort.key}:${sort.dir}`);
-  const returnsPager = usePager('operacao-retornos', (returns.data ?? []).length, `${returnsSort.key}:${returnsSort.dir}`);
+  const pager = usePager('operacao-demandas', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
+  const returnsPager = usePager('operacao-retornos', returnFilters.rows.length, `${returnFilters.resetKey}|${returnsSort.key}:${returnsSort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -121,7 +141,7 @@ export function OperationsPage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <h3>Demandas de reposição (RF-29)</h3>
-          <span className="tp-muted">clique para designar reserva ou recolher</span>
+          <FilterTools filters={filters}>clique para designar reserva ou recolher</FilterTools>
         </div>
         {demands.isPending ? (
           <BrandLoader size={44} label="Carregando" />
@@ -129,7 +149,7 @@ export function OperationsPage() {
           <div className="tp-table__empty">Nenhuma demanda ativa. A rua está coberta.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="line" sort={sort} onSort={toggleSort}>Linha</SortTh>
@@ -139,8 +159,10 @@ export function OperationsPage() {
                   <SortTh col="reserve" sort={sort} onSort={toggleSort}>Reserva</SortTh>
                   <SortTh col="titularReturn" sort={sort} onSort={toggleSort}>Retorno do titular</SortTh>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={6}>Nenhuma demanda com esses filtros.</FilterEmpty>
                 {pager.slice(sortedRows).map((d) => {
                   const left = Math.round((new Date(d.windowEndsAt).getTime() - Date.now()) / 1000);
                   const isOpen = d.status === ReplacementDemandStatus.OPEN;
@@ -188,13 +210,13 @@ export function OperationsPage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <h3>Retornos previstos ao vivo (RF-31)</h3>
-          <span className="tp-muted">previsão da OS, atualizada a cada mudança de fila ou de estimativa</span>
+          <FilterTools filters={returnFilters}>previsão da OS, atualizada a cada mudança de fila ou de estimativa</FilterTools>
         </div>
         {(returns.data ?? []).length === 0 ? (
           <div className="tp-table__empty">Nenhum carro com OS aberta.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="vehicle" sort={returnsSort} onSort={toggleReturnsSort}>Carro</SortTh>
@@ -204,8 +226,10 @@ export function OperationsPage() {
                   <SortTh col="minutes" sort={returnsSort} onSort={toggleReturnsSort} className="is-num">Em</SortTh>
                   <th>Cobertura</th>
                 </tr>
+                <FilterRow filters={returnFilters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={returnFilters} colSpan={6}>Nenhum retorno com esses filtros.</FilterEmpty>
                 {returnsPager.slice(sortedReturns).map((r) => (
                   <tr key={r.workOrderId} className={r.isOverdue ? 'is-danger' : undefined}>
                     <td className="is-strong">{r.vehicleCode} <span className="tp-muted">{r.vehiclePlate}</span></td>
@@ -215,7 +239,7 @@ export function OperationsPage() {
                     <td className={`is-num ${r.isOverdue ? 'tp-error' : ''}`}>{r.minutesToReturn < 0 ? `−${formatMinutes(-r.minutesToReturn)}` : formatMinutes(r.minutesToReturn)}</td>
                     <td>
                       {r.coveredByDemandId ? (
-                        <span className="tp-badge tp-badge--status tp-badge--success">reserva na rua</span>
+                        <span className="tp-badge tp-badge--status tp-badge--success">{COVERED}</span>
                       ) : (
                         <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: 'create', originVehicleId: r.vehicleId })}>
                           Pedir reposição
@@ -243,6 +267,18 @@ export function OperationsPage() {
       <DemandDrawer id={panel.kind === 'demand' ? panel.id : null} onClose={() => setPanel({ kind: 'closed' })} onChanged={invalidate} />
     </>
   );
+}
+
+const COVERED = 'reserva na rua';
+const UNCOVERED = 'sem reserva';
+
+/** Faixas da janela, com os mesmos cortes das cores da linha: o Plantão filtra pelo aperto, não pelo relógio. */
+const WINDOW_LABELS = ['Estourada', 'Menos de 10 min', 'Mais de 10 min', 'Contagem encerrada'] as const;
+function windowLabel(d: DemandRow): string {
+  if (d.status !== ReplacementDemandStatus.OPEN) return WINDOW_LABELS[3];
+  const left = Math.round((new Date(d.windowEndsAt).getTime() - Date.now()) / 1000);
+  if (left < 0) return WINDOW_LABELS[0];
+  return left < 10 * 60 ? WINDOW_LABELS[1] : WINDOW_LABELS[2];
 }
 
 function demandBadge(s: ReplacementDemandStatus): string {

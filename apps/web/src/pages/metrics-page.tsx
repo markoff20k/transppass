@@ -37,6 +37,8 @@ import { IndicatorBoard } from '@/components/board/indicator-board';
 import { BoardDayDrawer } from '@/components/board/board-day-drawer';
 import { useAuth } from '@/features/auth/use-auth';
 import { fmtRatio } from '@/lib/consumption';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 /** Esqueleto de uma faixa de KPIs: os cartões no lugar, cinza, até o número chegar. */
 function KpiSkeleton({ count, two = false }: { count: number; two?: boolean }) {
@@ -481,6 +483,12 @@ export function MetricsPage() {
     queryKey: ['metrics', 'history'],
     queryFn: () => api.get<MetricHistoryPoint[]>('/metrics/history?months=12'),
   });
+  // Filtros por coluna da tabela de causas, salvos na conta: a barra e o total seguem contando todas.
+  const causeFilters = useTableFilters('indicadores.causas', data?.downtimeByCause ?? [], [
+    { key: 'cause', kind: 'select', label: 'causa', get: (b) => DOWNTIME_CAUSE_LABELS[b.cause], all: 'Todas' },
+    { key: 'minutes', kind: 'number', label: 'tempo em minutos', get: (b) => b.minutes, placeholder: '>60 min' },
+    { key: 'share', kind: 'number', label: 'fatia em %', get: (b) => Number((b.share * 100).toFixed(1)), placeholder: '>10' },
+  ]);
 
   if (isPending) return <PageSkeleton monthLabel={monthLabel} />;
   if (isError || !data) return <p className="tp-error">Falha ao carregar os indicadores.</p>;
@@ -768,6 +776,7 @@ export function MetricsPage() {
                 <h3>Indisponibilidade por causa (RF-39)</h3>
                 <span className="chart__hint">onde o relógio das OS de {monthLabel} ficou</span>
               </div>
+              <FilterTools filters={causeFilters} />
             </div>
             {data.downtimeByCause.length === 0 ? (
               <p className="tp-muted">Nenhum tempo de indisponibilidade registrado no período.</p>
@@ -784,16 +793,18 @@ export function MetricsPage() {
                   ))}
                 </div>
                 <div className="tp-table-wrap">
-                  <table className="tp-table">
+                  <table className="tp-table tp-table--filters">
                     <thead>
                       <tr>
                         <th>Causa</th>
                         <th className="is-num">Tempo</th>
                         <th className="is-num">Fatia</th>
                       </tr>
+                      <FilterRow filters={causeFilters} />
                     </thead>
                     <tbody>
-                      {data.downtimeByCause.map((b) => (
+                      <FilterEmpty filters={causeFilters} colSpan={3}>Nenhuma causa com esses filtros.</FilterEmpty>
+                      {causeFilters.rows.map((b) => (
                         <tr key={b.cause}>
                           <td>
                             <i className={`tp-swatch cause-${b.cause.toLowerCase()}`} />{' '}

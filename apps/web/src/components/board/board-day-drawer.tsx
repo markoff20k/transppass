@@ -5,6 +5,8 @@ import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { Drawer } from '@/components/ui/drawer';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 const WEEKDAYS_PT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 
@@ -21,6 +23,22 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
   const weekday = date ? WEEKDAYS_PT[new Date(`${date}T12:00:00`).getDay()] : '';
   const pct = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
   const hour = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+  // Filtros por coluna das duas tabelas, salvos na conta: os números do topo contam o dia inteiro.
+  const failureFilters = useTableFilters('indicadores.dia.quebras', d?.failures ?? [], [
+    { key: 'hour', kind: 'text', label: 'hora', get: (f) => hour(f.reportedAt), placeholder: 'hh:mm' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (f) => f.vehicleCode, placeholder: 'Prefixo' },
+    { key: 'line', kind: 'text', label: 'linha', get: (f) => f.line, placeholder: 'Linha' },
+    { key: 'ficha', kind: 'select', label: 'ficha', get: (f) => f.fichaKind, all: 'Todas' },
+    { key: 'defect', kind: 'text', label: 'defeito', get: (f) => f.defect },
+  ]);
+  const lostLines = (d?.trips ?? []).filter((t) => t.lost > 0);
+  const tripFilters = useTableFilters('indicadores.dia.linhas', lostLines, [
+    { key: 'line', kind: 'text', label: 'linha', get: (t) => t.line, placeholder: 'Linha' },
+    { key: 'planned', kind: 'number', label: 'viagens programadas', get: (t) => t.planned },
+    { key: 'lost', kind: 'number', label: 'viagens perdidas', get: (t) => t.lost },
+    { key: 'pct', kind: 'number', label: 'percentual cumprido', get: (t) => t.pct },
+  ]);
 
   return (
     <Drawer open={Boolean(date)} onClose={onClose} eyebrow="Acompanhamento diário" title={label} description={d?.holiday ? `${weekday} · ${d.holiday}` : weekday} wide>
@@ -53,15 +71,22 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
           </div>
 
           <section className="dayd__section">
-            <h4>Quebras do dia</h4>
+            <div className="tp-card__head">
+              <h4>Quebras do dia</h4>
+              <FilterTools filters={failureFilters} />
+            </div>
             {d.failures.length === 0 ? (
               <p className="tp-muted">Nenhuma ficha A/S/T registrada.</p>
             ) : (
               <div className="tp-table-wrap">
-                <table className="tp-table tp-table--compact">
-                  <thead><tr><th>Hora</th><th>Carro</th><th>Linha</th><th>Ficha</th><th>Defeito</th></tr></thead>
+                <table className="tp-table tp-table--compact tp-table--filters">
+                  <thead>
+                    <tr><th>Hora</th><th>Carro</th><th>Linha</th><th>Ficha</th><th>Defeito</th></tr>
+                    <FilterRow filters={failureFilters} />
+                  </thead>
                   <tbody>
-                    {d.failures.map((f) => (
+                    <FilterEmpty filters={failureFilters} colSpan={5}>Nenhuma quebra com esses filtros.</FilterEmpty>
+                    {failureFilters.rows.map((f) => (
                       <tr key={f.id}>
                         <td className="tp-mono">{hour(f.reportedAt)}</td>
                         <td><Link to={`/frota/${f.vehicleId}`} className="tp-kpi__link">{f.vehicleCode}</Link></td>
@@ -77,15 +102,23 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
           </section>
 
           <section className="dayd__section">
-            <h4>Linhas que perderam viagem</h4>
-            {d.trips.filter((t) => t.lost > 0).length === 0 ? (
+            <div className="tp-card__head">
+              <h4>Linhas que perderam viagem</h4>
+              <FilterTools filters={tripFilters} />
+            </div>
+            {lostLines.length === 0 ? (
               <p className="tp-muted">Nenhuma viagem perdida registrada na planilha.</p>
             ) : (
               <div className="tp-table-wrap">
-                <table className="tp-table tp-table--compact">
-                  <thead><tr><th>Linha</th><th className="is-num">Programadas</th><th className="is-num">Perdidas</th><th className="is-num">Cumpridas</th></tr></thead>
+                <table className="tp-table tp-table--compact tp-table--filters">
+                  <thead>
+                    <tr><th>Linha</th><th className="is-num">Programadas</th><th className="is-num">Perdidas</th><th className="is-num">Cumpridas</th></tr>
+                    <FilterRow filters={tripFilters} />
+                  </thead>
                   <tbody>
-                    {d.trips.filter((t) => t.lost > 0).slice(0, 15).map((t) => (
+                    <FilterEmpty filters={tripFilters} colSpan={4}>Nenhuma linha com esses filtros.</FilterEmpty>
+                    {/* As 15 que mais perderam, entre as que passam nos filtros. */}
+                    {tripFilters.rows.slice(0, 15).map((t) => (
                       <tr key={t.line}>
                         <td className="is-strong">{t.line}</td>
                         <td className="is-num">{formatNumber(t.planned)}</td>

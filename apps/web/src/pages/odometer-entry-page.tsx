@@ -15,6 +15,8 @@ import { todayLocalIso } from '@/lib/format';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 /**
  * RF-14 — lançamento diário de km da frota diesel, em lote.
@@ -85,7 +87,22 @@ export function OdometerEntryPage() {
     });
   };
 
-  const pager = usePager('km-lancamento', vehicles.length);
+  // Filtros por coluna, salvos na conta. O que foi digitado fica em `values`, por carro: esconder a linha
+  // não apaga a leitura, e o envio leva todas. A coluna da leitura fica sem filtro para ninguém digitar o km no lugar errado.
+  const entryById = useMemo(() => new Map(entries.map((e) => [e.vehicle.id, e])), [entries]);
+  const filters = useTableFilters('km-lancamento', vehicles, [
+    { key: 'code', kind: 'text', label: 'prefixo', get: (v) => v.code, placeholder: 'Prefixo' },
+    { key: 'plate', kind: 'text', label: 'placa', get: (v) => v.plate, placeholder: 'Placa' },
+    { key: 'currentKm', kind: 'number', label: 'km anterior', get: (v) => (v.currentKm > 0 ? v.currentKm : null) },
+    { key: 'reading', kind: 'none' },
+    { key: 'delta', kind: 'number', label: 'delta de km', get: (v) => entryById.get(v.id)?.deltaKm },
+    { key: 'validation', kind: 'select', label: 'validação', get: (v) => validationLabel(entryById.get(v.id)?.status), options: VALIDATION_LABELS, all: 'Todas' },
+  ]);
+  // A linha em digitação fica na tela mesmo quando deixa de passar no filtro: o campo não some no meio da leitura.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const passing = new Set(filters.rows);
+  const shown = vehicles.filter((v) => passing.has(v) || v.id === editingId);
+  const pager = usePager('km-lancamento', shown.length, filters.resetKey);
 
   if (isPending) return <BrandLoader size={44} label="Carregando frota" />;
 
@@ -122,6 +139,7 @@ export function OdometerEntryPage() {
             <h3>Leitura do dia</h3>
             <span className="chart__hint">a validação acontece enquanto você digita, com o mesmo critério da API</span>
           </div>
+          <FilterTools filters={filters} />
           <label className="km-date">
             <CalendarDays size={15} aria-hidden />
             <span>Data da leitura</span>
@@ -144,8 +162,9 @@ export function OdometerEntryPage() {
 
         {vehicles.length > 0 && (
           <div className="tp-table-wrap">
-            <table className="tp-table km-table">
-              <thead>
+            <table className="tp-table km-table tp-table--filters">
+              {/* Enter no filtro não envia o formulário: só a leitura lança. */}
+              <thead onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}>
                 <tr>
                   <th>Prefixo</th>
                   <th>Placa</th>
@@ -154,9 +173,11 @@ export function OdometerEntryPage() {
                   <th className="is-num">Delta</th>
                   <th>Validação</th>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
-                {pager.slice(vehicles).map((vehicle) => {
+                {shown.length === 0 && <FilterEmpty filters={filters} colSpan={6}>Nenhum carro com esses filtros.</FilterEmpty>}
+                {pager.slice(shown).map((vehicle) => {
                   const entry = entries.find((e) => e.vehicle.id === vehicle.id);
                   const tone =
                     entry?.status === OdometerStatus.REJECTED
@@ -187,6 +208,8 @@ export function OdometerEntryPage() {
                           onChange={(e) =>
                             setValues((prev) => ({ ...prev, [vehicle.id]: e.target.value }))
                           }
+                          onFocus={() => setEditingId(vehicle.id)}
+                          onBlur={() => setEditingId(null)}
                           placeholder="—"
                         />
                       </td>
@@ -198,9 +221,9 @@ export function OdometerEntryPage() {
                         )}
                       </td>
                       <td className="validation">
-                        {tone === 'success' && <span className="tp-badge tp-badge--success">ok</span>}
-                        {tone === 'warning' && <span className="tp-badge tp-badge--warning">suspeita</span>}
-                        {tone === 'danger' && <span className="tp-badge tp-badge--danger">recusada</span>}
+                        {tone === 'success' && <span className="tp-badge tp-badge--success">{VALIDATION_LABELS[1]}</span>}
+                        {tone === 'warning' && <span className="tp-badge tp-badge--warning">{VALIDATION_LABELS[2]}</span>}
+                        {tone === 'danger' && <span className="tp-badge tp-badge--danger">{VALIDATION_LABELS[3]}</span>}
                         {entry?.message && <span className="validation__text">{entry.message}</span>}
                       </td>
                     </tr>
@@ -252,4 +275,12 @@ export function OdometerEntryPage() {
       </section>
     </form>
   );
+}
+
+/** Rótulos da coluna Validação, na ordem do filtro; carro sem leitura digitada não tem selo. */
+const VALIDATION_LABELS = ['sem leitura', 'ok', 'suspeita', 'recusada'] as const;
+function validationLabel(status: OdometerStatus | undefined): string {
+  if (status === undefined) return VALIDATION_LABELS[0];
+  if (status === OdometerStatus.REJECTED) return VALIDATION_LABELS[3];
+  return status === OdometerStatus.SUSPECT ? VALIDATION_LABELS[2] : VALIDATION_LABELS[1];
 }

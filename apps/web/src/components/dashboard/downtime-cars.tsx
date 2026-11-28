@@ -5,11 +5,24 @@ import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { formatNumber } from '@/lib/format';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 /** Horas com uma casa abaixo de 10 h (a média por carro costuma ser pequena) e inteiras acima. */
 export function formatHours(minutes: number): string {
   const h = minutes / 60;
   return `${h.toLocaleString('pt-BR', { maximumFractionDigits: h < 10 ? 1 : 0, minimumFractionDigits: 0 })} h`;
+}
+
+/** As horas como a célula mostra (uma casa abaixo de 10 h): o filtro de número compara com o que está na tela. */
+const shownHours = (minutes: number) => (minutes < 600 ? Math.round(minutes / 6) / 10 : Math.round(minutes / 60));
+
+/** As três causas que mais pesaram no carro, da maior para a menor: o que a coluna de causas mostra. */
+function topCauses(byCause: DashboardDowntime['cars'][number]['byCause']): [DowntimeCause, number][] {
+  return (Object.entries(byCause) as [DowntimeCause, number][])
+    .filter(([, m]) => m > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
 }
 
 /**
@@ -32,14 +45,21 @@ export function DowntimeCarsDrawer({
   rangeText: string;
 }) {
   const [sortBy, setSortBy] = useUiState<'hours' | 'car'>('dash.downtimeCars.sort', 'hours');
-  const rows = data.cars
+  const causeRows = data.cars
     .map((c) => ({ ...c, shown: cause ? (c.byCause[cause] ?? 0) : c.minutes }))
-    .filter((c) => c.shown > 0)
-    .sort((a, b) => (sortBy === 'car' ? a.code.localeCompare(b.code, 'pt-BR', { numeric: true }) : b.shown - a.shown));
-  const pager = usePager('dash.downtimeCars', rows.length, `${cause ?? ''}|${data.from}|${data.to}|${sortBy}`);
-  const total = rows.reduce((s, r) => s + r.shown, 0);
-  const avg = rows.length ? total / rows.length : 0;
-  const max = rows.reduce((m, r) => Math.max(m, r.shown), 0);
+    .filter((c) => c.shown > 0);
+  // Filtros por coluna em cima dos carros da causa escolhida; o resumo acima da tabela segue contando todos eles.
+  const filters = useTableFilters('dash.downtimeCars', causeRows, [
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate}`, placeholder: 'Prefixo, placa' },
+    { key: 'workOrders', kind: 'number', label: 'OS no período', get: (r) => r.workOrders },
+    { key: 'causes', kind: 'text', label: 'causa', get: (r) => topCauses(r.byCause).map(([c, m]) => `${DOWNTIME_CAUSE_LABELS[c]} ${formatHours(m)}`).join(' '), placeholder: 'Causa' },
+    { key: 'hours', kind: 'number', label: 'horas paradas', get: (r) => shownHours(r.shown), placeholder: '>2 h' },
+  ]);
+  const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? a.code.localeCompare(b.code, 'pt-BR', { numeric: true }) : b.shown - a.shown));
+  const pager = usePager('dash.downtimeCars', rows.length, `${filters.resetKey}|${cause ?? ''}|${data.from}|${data.to}|${sortBy}`);
+  const total = causeRows.reduce((s, r) => s + r.shown, 0);
+  const avg = causeRows.length ? total / causeRows.length : 0;
+  const max = causeRows.reduce((m, r) => Math.max(m, r.shown), 0);
   const causes = data.perCause.filter((p) => p.vehicles > 0);
 
   return (
@@ -67,6 +87,7 @@ export function DowntimeCarsDrawer({
               {DOWNTIME_CAUSE_LABELS[p.cause]} <span>{p.vehicles}</span>
             </button>
           ))}
+          <FilterTools filters={filters} />
         </div>
 
         <div className="dtc__summary">
@@ -76,7 +97,7 @@ export function DowntimeCarsDrawer({
           </div>
           <div>
             <span className="tp-kpi__label">Carros parados</span>
-            <strong>{formatNumber(rows.length)}</strong>
+            <strong>{formatNumber(causeRows.length)}</strong>
           </div>
           <div>
             <span className="tp-kpi__label">{cause ? `Horas em ${DOWNTIME_CAUSE_LABELS[cause].toLowerCase()}` : 'Horas paradas'}</span>
@@ -85,7 +106,7 @@ export function DowntimeCarsDrawer({
         </div>
 
         <div className="tp-table-wrap">
-          <table className="tp-table dtc__table">
+          <table className="tp-table dtc__table tp-table--filters">
             <thead>
               <tr>
                 <th>
@@ -101,12 +122,12 @@ export function DowntimeCarsDrawer({
                   </button>
                 </th>
               </tr>
+              <FilterRow filters={filters} />
             </thead>
             <tbody>
+              <FilterEmpty filters={filters} colSpan={4}>Nenhum carro com esses filtros.</FilterEmpty>
               {pager.slice(rows).map((r) => {
-                const top = (Object.entries(r.byCause) as [DowntimeCause, number][])
-                  .filter(([, m]) => m > 0)
-                  .sort((a, b) => b[1] - a[1]);
+                const top = topCauses(r.byCause);
                 return (
                   <tr key={r.vehicleId}>
                     <td>
@@ -118,7 +139,7 @@ export function DowntimeCarsDrawer({
                     <td className="is-num">{r.workOrders}</td>
                     <td>
                       <span className="dtc__causes">
-                        {top.slice(0, 3).map(([c, m]) => (
+                        {top.map(([c, m]) => (
                           <span key={c} className={c === cause ? 'is-current' : undefined}>
                             <i className={`tp-swatch cause-${c.toLowerCase()}`} />
                             {DOWNTIME_CAUSE_LABELS[c]} {formatHours(m)}
@@ -137,7 +158,7 @@ export function DowntimeCarsDrawer({
                   </tr>
                 );
               })}
-              {rows.length === 0 && (
+              {causeRows.length === 0 && !filters.active && (
                 <tr>
                   <td colSpan={4} className="tp-muted">Nenhum carro parado nesta causa no período.</td>
                 </tr>

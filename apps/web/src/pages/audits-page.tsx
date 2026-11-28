@@ -15,7 +15,7 @@ import {
   type CreateAuditInput,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { InfoTip } from '@/components/ui/info-tip';
@@ -23,10 +23,18 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type AuditSort = 'auditedAt' | 'kind' | 'area' | 'score' | 'auditor';
 
 const tone = (score: number | null) => (score === null ? '' : score >= 80 ? 'is-good' : score >= 60 ? 'is-warn' : 'is-bad');
+
+const kindLabel = (a: AuditRow) => (a.kind === 'FIVE_S' ? '5S' : 'Conformidade');
+
+/** Os três critérios com a pior nota, como a célula mostra. */
+const weakPoints = (a: AuditRow) =>
+  a.items.filter((i) => i.score < i.max).sort((x, y) => x.score - y.score).slice(0, 3).map((w) => `${w.label} (${w.score}/${w.max})`).join('; ') || 'nenhum';
 
 /**
  * Kaizen — auditorias do A3 §9: 5S mensal por área e conformidade de POPs
@@ -53,14 +61,24 @@ export function AuditsPage() {
   const s = summary.data;
 
   const [sort, toggleSort] = useSortState<AuditSort>('auditorias.sort', { key: 'auditedAt', dir: 'desc' }, { auditedAt: 'desc', score: 'desc' });
-  const sortedHistory = useSortedRows(history.data ?? [], sort, {
+  // Filtros por coluna, salvos na conta: os cartões do topo contam todas as auditorias, a tabela só o que passa.
+  const filters = useTableFilters('auditorias', history.data ?? [], [
+    { key: 'auditedAt', kind: 'text', label: 'data', get: (a) => formatDate(a.auditedAt), placeholder: 'dd/mm' },
+    { key: 'kind', kind: 'select', label: 'tipo', get: kindLabel, options: ['5S', 'Conformidade'] },
+    { key: 'area', kind: 'select', label: 'área', get: (a) => a.area, options: AUDIT_AREAS, all: 'Todas' },
+    { key: 'score', kind: 'number', label: 'nota', get: (a) => a.score },
+    { key: 'weak', kind: 'text', label: 'pontos fracos', get: weakPoints },
+    { key: 'actions', kind: 'text', label: 'plano de ação', get: (a) => a.actions },
+    { key: 'auditor', kind: 'text', label: 'auditor', get: (a) => a.auditorName },
+  ]);
+  const sortedHistory = useSortedRows(filters.rows, sort, {
     auditedAt: (a) => a.auditedAt,
-    kind: (a) => (a.kind === 'FIVE_S' ? '5S' : 'Conformidade'),
+    kind: kindLabel,
     area: (a) => a.area,
     score: (a) => a.score,
     auditor: (a) => a.auditorName ?? null,
   });
-  const pager = usePager('auditorias', (history.data ?? []).length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('auditorias', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -95,12 +113,12 @@ export function AuditsPage() {
       )}
 
       <section className="tp-card">
-        <div className="tp-card__head"><div><h3>Histórico</h3><span className="chart__hint">as mais recentes primeiro, com o plano de ação</span></div><span className="tp-muted">{history.data?.length ?? 0}</span></div>
+        <div className="tp-card__head"><div><h3>Histórico</h3><span className="chart__hint">as mais recentes primeiro, com o plano de ação</span></div><FilterTools filters={filters}>{formatNumber(history.data?.length ?? 0)}</FilterTools></div>
         {history.isPending ? <BrandLoader size={40} label="Carregando" /> : (history.data ?? []).length === 0 ? (
           <div className="tp-table__empty">Nenhuma auditoria registrada. A primeira 5S começa pelo Almoxarifado.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--compact">
+            <table className="tp-table tp-table--compact tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="auditedAt" sort={sort} onSort={toggleSort}>Quando</SortTh>
@@ -111,17 +129,19 @@ export function AuditsPage() {
                   <th>Plano de ação</th>
                   <SortTh col="auditor" sort={sort} onSort={toggleSort}>Auditor</SortTh>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={7}>Nenhuma auditoria com esses filtros.</FilterEmpty>
                 {pager.slice(sortedHistory).map((a) => {
-                  const weak = a.items.filter((i) => i.score < i.max).sort((x, y) => x.score - y.score).slice(0, 3);
+                  const weak = weakPoints(a);
                   return (
                     <tr key={a.id}>
                       <td className="tp-muted">{formatDate(a.auditedAt)}</td>
-                      <td>{a.kind === 'FIVE_S' ? '5S' : 'Conformidade'}</td>
+                      <td>{kindLabel(a)}</td>
                       <td className="is-strong">{a.area}</td>
                       <td className={`is-num audit-score ${tone(a.score)}`}>{a.score}%</td>
-                      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 320 }}>{weak.map((w) => `${w.label} (${w.score}/${w.max})`).join('; ') || 'nenhum'}</td>
+                      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 320 }}>{weak}</td>
                       <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 320 }}>{a.actions ?? '—'}</td>
                       <td className="tp-muted">{a.auditorName ?? '—'}</td>
                     </tr>

@@ -23,6 +23,8 @@ import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/compo
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type DailyCheckSort = 'vehicle' | 'checkedAt' | 'result' | 'who';
 
@@ -56,13 +58,21 @@ export function DailyCheckPage() {
   const driverOptions = useMemo(() => (operators.data ?? []).filter((o) => o.function === 'MOTORISTA').map((o) => ({ id: o.id, label: o.name, hint: o.registration })), [operators.data]);
 
   const [sort, toggleSort] = useSortState<DailyCheckSort>('checklists.sort', { key: 'checkedAt', dir: 'desc' }, { checkedAt: 'desc' });
-  const sortedToday = useSortedRows(today.data ?? [], sort, {
+  // Filtros por coluna, salvos na conta: os números do topo contam o dia inteiro, a tabela só o que passa.
+  const filters = useTableFilters('checklists', today.data ?? [], [
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => `${c.vehicleCode} ${c.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'checkedAt', kind: 'text', label: 'hora', get: (c) => formatDateTime(c.checkedAt).slice(-5), placeholder: 'hh:mm' },
+    { key: 'result', kind: 'select', label: 'resultado', get: (c) => (c.result === 'OK' ? 'OK' : 'reprovado'), options: ['OK', 'reprovado'] },
+    { key: 'nokItems', kind: 'text', label: 'itens reprovados', get: (c) => c.nokItems.map((i) => i.label).join(', ') },
+    { key: 'who', kind: 'text', label: 'quem checou', get: (c) => c.operatorName ?? c.checkedByName, placeholder: 'Nome' },
+  ]);
+  const sortedToday = useSortedRows(filters.rows, sort, {
     vehicle: (c) => c.vehicleCode,
     checkedAt: (c) => c.checkedAt,
     result: (c) => (c.result === 'OK' ? 'OK' : 'reprovado'),
     who: (c) => c.operatorName ?? c.checkedByName ?? null,
   });
-  const pager = usePager('checklists', (today.data ?? []).length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('checklists', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -103,7 +113,7 @@ export function DailyCheckPage() {
                 <h3>Checklists de hoje</h3>
                 <span className="chart__hint">o mais recente primeiro</span>
               </div>
-              <span className="tp-muted">{today.data?.length ?? 0}</span>
+              <FilterTools filters={filters}>{today.data?.length ?? 0}</FilterTools>
             </div>
             {today.isPending ? (
               <BrandLoader size={40} label="Carregando" />
@@ -111,7 +121,7 @@ export function DailyCheckPage() {
               <div className="tp-table__empty">Nenhum checklist hoje ainda.</div>
             ) : (
               <div className="tp-table-wrap">
-                <table className="tp-table tp-table--compact">
+                <table className="tp-table tp-table--compact tp-table--filters">
                   <thead>
                     <tr>
                       <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
@@ -120,8 +130,10 @@ export function DailyCheckPage() {
                       <th>Itens reprovados</th>
                       <SortTh col="who" sort={sort} onSort={toggleSort}>Quem</SortTh>
                     </tr>
+                    <FilterRow filters={filters} />
                   </thead>
                   <tbody>
+                    <FilterEmpty filters={filters} colSpan={5}>Nenhum checklist com esses filtros.</FilterEmpty>
                     {pager.slice(sortedToday).map((c) => (
                       <tr key={c.id} className={c.result === 'NOK' ? 'is-danger' : undefined}>
                         <td className="is-strong">{c.vehicleCode} <span className="tp-muted tp-mono">{c.vehiclePlate}</span></td>

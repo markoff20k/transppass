@@ -23,6 +23,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 /**
  * RF-03 — fila de triagem com os três destinos e SLA medido.
@@ -52,8 +54,18 @@ export function TriagePage() {
   const rows = events.data?.data ?? [];
   const oldest = rows[0]?.waitingSeconds ?? 0;
 
+  // Filtros por coluna, salvos na conta: os cartões do topo contam a fila inteira, a tabela só o que passa.
+  const filters = useTableFilters('triagem', rows, [
+    { key: 'code', kind: 'text', label: 'evento', get: (r) => r.code, placeholder: 'Código' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.catalog?.description ?? r.reportedDescription ?? ''}${r.catalog?.isSafety ? ' segurança' : ''}${r.catalog?.isFastTrack ? ' fast-track' : ''}` },
+    { key: 'origin', kind: 'select', label: 'origem', get: (r) => EVENT_ORIGIN_LABELS[r.origin], all: 'Todas' },
+    { key: 'reportedAt', kind: 'text', label: 'registro', get: (r) => formatDateTime(r.reportedAt), placeholder: 'dd/mm' },
+    { key: 'waiting', kind: 'number', label: 'minutos de espera', get: (r) => Math.round(r.waitingSeconds / 60), placeholder: '>30 min' },
+  ]);
+
   const [sort, toggleSort] = useSortState<TriageSort>('triagem.sort', { key: 'reportedAt', dir: 'desc' }, { reportedAt: 'desc', waiting: 'desc' });
-  const sorted = useSortedRows(rows, sort, {
+  const sorted = useSortedRows(filters.rows, sort, {
     code: (r) => r.code,
     vehicle: (r) => r.vehicleCode,
     failure: (r) => r.catalog?.description ?? r.reportedDescription ?? null,
@@ -61,7 +73,7 @@ export function TriagePage() {
     reportedAt: (r) => r.reportedAt,
     waiting: (r) => r.waitingSeconds,
   });
-  const pager = usePager('triagem', rows.length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('triagem', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -90,7 +102,7 @@ export function TriagePage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <h3>Fila de triagem</h3>
-          <span className="tp-muted">clique num evento para decidir</span>
+          <FilterTools filters={filters}>clique num evento para decidir</FilterTools>
         </div>
 
         {events.isPending ? (
@@ -99,7 +111,7 @@ export function TriagePage() {
           <div className="tp-table__empty">Nenhum evento aguardando triagem.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>
@@ -109,8 +121,10 @@ export function TriagePage() {
                   <SortTh col="reportedAt" sort={sort} onSort={toggleSort}>Registrado</SortTh>
                   <SortTh col="waiting" sort={sort} onSort={toggleSort} className="is-num">Esperando</SortTh>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={6}>Nenhum evento com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((event) => (
                   <tr
                     key={event.id}

@@ -2,6 +2,8 @@ import { useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import { BOARD_INDICATORS, BoardIndicator, targetStatus, type BoardDay, type IndicatorTarget, type IndicatorTargetInput, type MetricsBoard } from '@app/shared';
 import { formatNumber } from '@/lib/format';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters, type FilterCol } from '@/lib/table-filters';
 
 /**
  * O quadro branco da garagem ("Acompanhamento diário dos indicadores"), lido
@@ -14,6 +16,8 @@ import { formatNumber } from '@/lib/format';
 type DailyKey = typeof BoardIndicator.FLEET_COMPLIANCE | typeof BoardIndicator.FAILURES | typeof BoardIndicator.MKBF_MTD | typeof BoardIndicator.TRIP_COMPLIANCE;
 const DAILY_ROWS: DailyKey[] = [BoardIndicator.FLEET_COMPLIANCE, BoardIndicator.FAILURES, BoardIndicator.MKBF_MTD, BoardIndicator.TRIP_COMPLIANCE];
 const MONTHLY_ROWS = [BoardIndicator.CONSUMPTION_DIESEL, BoardIndicator.CONSUMPTION_EBUS] as const;
+/** Todas as linhas do quadro, na ordem da tela: é sobre elas que os filtros por coluna trabalham. */
+const ALL_ROWS: BoardIndicator[] = [...DAILY_ROWS, ...MONTHLY_ROWS];
 const WEEKDAY_LETTER = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -130,6 +134,16 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
   const heats = Object.fromEntries(DAILY_ROWS.map((k) => [k, rowHeat(k, columns, board.targets[k].target, k === BoardIndicator.MKBF_MTD ? board.previous.mkbf : null)])) as Record<DailyKey, ReturnType<typeof rowHeat>>;
   const todayIso = new Date().toISOString().slice(0, 10);
 
+  // Filtros por coluna, salvos na conta: Indicador, Meta e Resp. têm campo; os dias e o mês ficam sem.
+  const filters = useTableFilters<BoardIndicator>('indicadores.board', ALL_ROWS, [
+    { key: 'indicator', kind: 'text', label: 'indicador', get: (k) => `${BOARD_INDICATORS[k].label} ${BOARD_INDICATORS[k].short} ${BOARD_INDICATORS[k].unit}`, placeholder: 'Indicador' },
+    { key: 'target', kind: 'text', label: 'meta', get: (k) => (board.targets[k].target === null ? '' : longValue(k, board.targets[k].target)), placeholder: 'Meta' },
+    { key: 'responsible', kind: 'text', label: 'responsável', get: (k) => board.targets[k].responsible, placeholder: 'Quem' },
+    ...columns.map((_, i): FilterCol<BoardIndicator> => ({ key: `day${i + 1}`, kind: 'none' })),
+    { key: 'month', kind: 'none' },
+  ]);
+  const shownRows = new Set(filters.rows);
+
   return (
     <div className="board">
       <div className="board__caption">
@@ -148,6 +162,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
           <span className="board__caption-sub">
             {withData === daysInMonth ? `${daysInMonth} dias com dado` : board.lastDataDate ? `dados até ${fmtDay(board.lastDataDate)} · ${withData} de ${daysInMonth} dias` : 'sem dado neste mês'}
           </span>
+          <FilterTools filters={filters} />
         </div>
         <div className="board__legend">
           <span><i className="board__dot is-bad" /> pior que {hasAnyTarget ? 'a meta' : 'a média do mês'}</span>
@@ -157,7 +172,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
         </div>
       </div>
       <div className="board__scroll">
-        <table className="board__table" onMouseLeave={() => setHoverCol(null)}>
+        <table className="board__table tp-table--filters" onMouseLeave={() => setHoverCol(null)}>
           <colgroup>
             <col className="board__col-label" />
             <col className="board__col-meta" />
@@ -178,9 +193,11 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
               ))}
               <th scope="col" className="board__h board__h--month">Mês</th>
             </tr>
+            <FilterRow filters={filters} />
           </thead>
           <tbody>
-            {DAILY_ROWS.map((key) => (
+            <FilterEmpty filters={filters} colSpan={daysInMonth + 4}>Nenhum indicador com esses filtros.</FilterEmpty>
+            {DAILY_ROWS.filter((key) => shownRows.has(key)).map((key) => (
               <BoardRow key={key} indicator={key} board={board} canEdit={canEdit} onSaveTarget={onSaveTarget}>
                 {columns.map((d, i) => {
                   const weekend = weekendOf(d);
@@ -199,7 +216,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
                 })}
               </BoardRow>
             ))}
-            {MONTHLY_ROWS.map((key) => (
+            {MONTHLY_ROWS.filter((key) => shownRows.has(key)).map((key) => (
               <BoardRow key={key} indicator={key} board={board} canEdit={canEdit} onSaveTarget={onSaveTarget} monthlyOnly>
                 <td className="board__c board__c--span" colSpan={daysInMonth}>
                   <span>leitura mensal, da planilha de abastecimento</span>

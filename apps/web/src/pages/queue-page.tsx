@@ -15,6 +15,8 @@ import { Drawer } from '@/components/ui/drawer';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 /**
  * RF-07/08/09 — a fila de manutenção.
@@ -43,7 +45,18 @@ export function QueuePage() {
   const waiting = rows.filter((r) => r.status === 'WAITING');
   const inService = rows.filter((r) => r.status === 'IN_SERVICE');
 
-  const pager = usePager('fila', rows.length);
+  // Filtros por coluna, salvos na conta: os números do topo contam a fila inteira, a tabela só o que passa.
+  const filters = useTableFilters('fila', rows, [
+    { key: 'position', kind: 'none' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.failureDescription ?? ''}${r.isSafety ? ' segurança' : ''}${r.isFastTrack ? ' fast-track' : ''}` },
+    { key: 'status', kind: 'select', label: 'estado', get: (r) => (r.status === 'IN_SERVICE' ? 'Em atendimento' : 'Aguardando'), options: ['Em atendimento', 'Aguardando'] },
+    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => (r.workOrderId ? r.workOrderCode : ''), placeholder: 'Código' },
+    { key: 'waiting', kind: 'number', label: 'espera em horas', get: (r) => r.waitingHours, placeholder: 'horas' },
+    { key: 'eta', kind: 'text', label: 'previsão', get: (r) => (r.estimatedCompletionAt ? formatDateTime(r.estimatedCompletionAt) : ''), placeholder: 'dd/mm' },
+  ]);
+
+  const pager = usePager('fila', filters.rows.length, filters.resetKey);
   return (
     <>
       <div className="tp-kpi-row">
@@ -70,7 +83,7 @@ export function QueuePage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <h3>Fila</h3>
-          <span className="tp-muted">clique num carro para ver o histórico ou mover</span>
+          <FilterTools filters={filters}>clique num carro para ver o histórico ou mover</FilterTools>
         </div>
 
         {queue.isPending ? (
@@ -79,7 +92,7 @@ export function QueuePage() {
           <div className="tp-table__empty">Fila vazia.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <th className="is-num">#</th>
@@ -90,9 +103,11 @@ export function QueuePage() {
                   <th className="is-num">Espera</th>
                   <th>Previsão</th>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
-                {pager.slice(rows).map((row) => (
+                <FilterEmpty filters={filters} colSpan={7}>Nenhum carro com esses filtros.</FilterEmpty>
+                {pager.slice([...filters.rows]).map((row) => (
                   <tr
                     key={row.id}
                     className={`is-clickable${row.isSafety ? ' is-danger' : ''}${selected?.id === row.id ? ' is-selected' : ''}`}

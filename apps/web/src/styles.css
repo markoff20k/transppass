@@ -2281,6 +2281,15 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
 .tp-table__dates { display: inline-flex; gap: 4px; }
 .tp-table__dates input.tp-input { width: 128px; }
 .tp-table__empty-row { padding: var(--tp-space-6) var(--tp-space-4); text-align: center; color: var(--color-text-muted); }
+.tp-table__filters select.tp-select { min-width: 84px; }
+.tp-table__filters input.tp-input { min-width: 64px; }
+.tp-table__filters input.tp-table__filter-num { min-width: 84px; text-align: right; }
+/* No celular a tabela estreita cabe no cartão: o campo de número cede antes de criar rolagem. */
+@media (max-width: 480px) {
+  .tp-table__filters input.tp-table__filter-num { min-width: 64px; }
+}
+/* Contagem e "Limpar filtros" no topo do cartão: o lugar fica reservado para a tabela não pular. */
+.tp-filter-tools { display: inline-flex; align-items: center; gap: var(--tp-space-3); min-height: 28px; margin-left: auto; white-space: nowrap; }
 
 /* Gráficos com zoom: o clique para arrastar não deixa a borda de foco. */
 .chart--zoomable .recharts-wrapper:focus:not(:focus-visible) { outline: none; }
@@ -4576,6 +4585,8 @@ a.bus-card:hover { transform: translateY(-1px); }
 .plan-tasks th:nth-child(4) { width: 104px; }
 .plan-tasks th:nth-child(5) { width: 44px; }
 .plan-kit th:last-child { width: 64px; }
+/* Colunas de largura fixa: o campo de filtro acompanha a coluna em vez de empurrar a vizinha. */
+.plan-tasks .tp-table__filters select.tp-select, .plan-tasks .tp-table__filters input.tp-input, .plan-kit .tp-table__filters input.tp-input { min-width: 0; }
 .field-materials__row--kit { grid-template-columns: minmax(0, 1fr) 84px auto; }
 
 /* Indicadores: histórico mensal */
@@ -4663,6 +4674,16 @@ a.bus-card:hover { transform: translateY(-1px); }
 .board__h--day.is-future .board__dn, .board__h--day.is-future .board__wd { opacity: 0.45; }
 .board__h--month { border-left: 2px solid var(--color-card-border); color: var(--color-text-secondary); }
 .board__sticky { position: sticky; z-index: 2; background: var(--color-surface); }
+/* Linha de filtros do quadro: as três primeiras colunas têm campo e ficam presas como as de cima. */
+.board__table .tp-table__filters th { top: auto; padding: 0 6px 8px; background: var(--color-surface); }
+.board__table .tp-table__filters th:nth-child(-n+3) { position: sticky; z-index: 2; }
+.board__table .tp-table__filters th:nth-child(1) { left: 0; padding-left: var(--tp-space-4); }
+.board__table .tp-table__filters th:nth-child(2) { left: 236px; }
+.board__table .tp-table__filters th:nth-child(3) { left: 314px; border-right: 2px solid var(--color-card-border); }
+.board__table .tp-table__filters th:last-child { border-left: 2px solid var(--color-card-border); }
+.board__table .tp-table__filters input.tp-input { min-width: 0; }
+.board__table .tp-table__empty-row { padding: var(--tp-space-6) var(--tp-space-4); }
+.board__table .board__label, .board__table .board__h--label { padding-left: var(--tp-space-4); }
 .board__label { left: 0; padding: 0 var(--tp-space-3) 0 var(--tp-space-4); text-align: left; white-space: nowrap; text-transform: none; letter-spacing: normal; }
 .board__row th, .board__row td { height: 44px; }
 .board__name { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text); }

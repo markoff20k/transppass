@@ -8,6 +8,8 @@ import { Drawer } from '@/components/ui/drawer';
 import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { formatNumber } from '@/lib/format';
@@ -39,6 +41,9 @@ function carDetail(r: AvailabilityCars['cars'][number]): { main: string; note: s
   const stopped = r.stoppedDays !== null && r.stoppedDays > 0 ? [`${r.stoppedDays} ${r.stoppedDays === 1 ? 'dia parado' : 'dias parado'}`] : [];
   return { main: r.lastRun ? `rodou até ${fmtDay(r.lastRun)}` : '—', note: [...stopped, ...byOrder].join(' · ') };
 }
+
+/** As horas como a célula mostra (uma casa abaixo de 10 h): o filtro de número compara com o que está na tela. */
+const shownHours = (minutes: number) => (minutes < 600 ? Math.round(minutes / 6) / 10 : Math.round(minutes / 60));
 
 /** Percentual com uma casa: a diferença entre um dia e outro está depois da vírgula. */
 export function formatRate(rate: number | null): string {
@@ -86,10 +91,16 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
   const counts = Object.fromEntries(AVAILABILITY_CAR_STATES.map((s) => [s, 0])) as Record<AvailabilityCarState, number>;
   for (const c of d?.cars ?? []) counts[c.state] += 1;
   // A API já manda na ordem de quem mais pesa no número: retidos, parados no dia, reserva e imobilizados.
-  const rows = (d?.cars ?? [])
-    .filter((c) => filter === 'ALL' || c.state === filter)
-    .sort((a, b) => (sortBy === 'car' ? a.code.localeCompare(b.code, 'pt-BR', { numeric: true }) : 0));
-  const pager = usePager('dash.availabilityCars', rows.length, `${day ?? ''}|${filter}|${sortBy}`);
+  const chipRows = (d?.cars ?? []).filter((c) => filter === 'ALL' || c.state === filter);
+  // Filtros por coluna em cima do que a situação escolhida deixou passar; depois a ordem e a página.
+  const filters = useTableFilters('dash.availabilityCars', chipRows, [
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate}`, placeholder: 'Prefixo, placa' },
+    { key: 'state', kind: 'select', label: 'situação', get: (r) => STATE_LABELS[r.state], options: AVAILABILITY_CAR_STATES.map((s) => STATE_LABELS[s]), all: 'Todas' },
+    { key: 'detail', kind: 'text', label: 'detalhe', get: (r) => Object.values(carDetail(r)).join(' ') },
+    { key: 'hours', kind: 'number', label: 'horas indisponíveis', get: (r) => (r.state === 'RETAINED' || r.state === 'PARTIAL' ? shownHours(r.minutes) : null), placeholder: '>2 h' },
+  ]);
+  const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? a.code.localeCompare(b.code, 'pt-BR', { numeric: true }) : 0));
+  const pager = usePager('dash.availabilityCars', rows.length, `${filters.resetKey}|${day ?? ''}|${filter}|${sortBy}`);
   const windowMin = d?.windowMinutes ?? 0;
   const go = (iso: string) => {
     if (!d?.firstDay || !d.lastDay || iso < d.firstDay || iso > d.lastDay) return;
@@ -163,10 +174,11 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                   {STATE_LABELS[s]} <span>{counts[s]}</span>
                 </button>
               ))}
+              <FilterTools filters={filters} />
             </div>
 
             <div className="tp-table-wrap">
-              <table className="tp-table dtc__table">
+              <table className="tp-table dtc__table tp-table--filters">
                 <thead>
                   <tr>
                     <th>
@@ -182,8 +194,10 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                       </button>
                     </th>
                   </tr>
+                  <FilterRow filters={filters} />
                 </thead>
                 <tbody>
+                  <FilterEmpty filters={filters} colSpan={4}>Nenhum carro com esses filtros.</FilterEmpty>
                   {pager.slice(rows).map((r) => {
                     const counted = r.state === 'RETAINED' || r.state === 'PARTIAL';
                     const detail = carDetail(r);
@@ -219,7 +233,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                       </tr>
                     );
                   })}
-                  {rows.length === 0 && (
+                  {chipRows.length === 0 && !filters.active && (
                     <tr>
                       <td colSpan={4} className="tp-muted">Nenhum carro nesta situação no dia.</td>
                     </tr>

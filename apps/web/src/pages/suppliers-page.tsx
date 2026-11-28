@@ -9,6 +9,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type SupplierSort = 'name' | 'claimSlaDays' | 'materials' | 'rejections90d' | 'claimsOpen';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; supplier: SupplierRow };
@@ -39,14 +41,24 @@ export function SuppliersPage() {
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['suppliers'] });
 
   const [sort, toggleSort] = useSortState<SupplierSort>('fornecedores.sort', { key: 'name', dir: 'desc' }, { claimSlaDays: 'desc', materials: 'desc', rejections90d: 'desc', claimsOpen: 'desc' });
-  const sorted = useSortedRows(rows, sort, {
+  // Filtros por coluna, salvos na conta: os números do topo contam todos os fornecedores, a tabela só o que passa.
+  const filters = useTableFilters('fornecedores', rows, [
+    { key: 'name', kind: 'text', label: 'fornecedor', get: (s) => `${s.name} ${s.cnpj ?? ''}`, placeholder: 'Nome, CNPJ' },
+    { key: 'contact', kind: 'text', label: 'contato', get: (s) => s.contact },
+    { key: 'claimSlaDays', kind: 'number', label: 'SLA de garantia em dias', get: (s) => s.claimSlaDays },
+    { key: 'materials', kind: 'number', label: 'materiais', get: (s) => s.materials },
+    { key: 'rejections90d', kind: 'number', label: 'reprovações em 90 dias', get: (s) => s.rejections90d, placeholder: '>0' },
+    { key: 'claimsOpen', kind: 'number', label: 'reclamações abertas', get: (s) => s.claimsOpen, placeholder: '>0' },
+    { key: 'actions', kind: 'none' },
+  ]);
+  const sorted = useSortedRows(filters.rows, sort, {
     name: (s) => s.name,
     claimSlaDays: (s) => s.claimSlaDays,
     materials: (s) => s.materials,
     rejections90d: (s) => s.rejections90d,
     claimsOpen: (s) => s.claimsOpen,
   });
-  const pager = usePager('fornecedores', rows.length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('fornecedores', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -69,11 +81,11 @@ export function SuppliersPage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <div><h3>Fornecedores</h3><span className="chart__hint">clique na linha para editar</span></div>
-          <span className="tp-muted">{rows.length}</span>
+          <FilterTools filters={filters}>{rows.length}</FilterTools>
         </div>
         {isPending ? <BrandLoader size={40} label="Carregando" /> : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="name" sort={sort} onSort={toggleSort}>Fornecedor</SortTh>
@@ -84,8 +96,10 @@ export function SuppliersPage() {
                   <SortTh col="claimsOpen" sort={sort} onSort={toggleSort} className="is-num">Reclamações abertas</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={7}>Nenhum fornecedor com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((s) => (
                   <tr key={s.id} className={`is-clickable${s.isActive ? '' : ' is-inactive'}`} tabIndex={0} onClick={() => setMode({ kind: 'edit', supplier: s })} onKeyDown={(e) => e.key === 'Enter' && setMode({ kind: 'edit', supplier: s })}>
                     <td className="is-strong">{s.name}{s.cnpj && <span className="mat-sub">{s.cnpj}</span>}</td>

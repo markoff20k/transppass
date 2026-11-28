@@ -14,6 +14,7 @@ import {
   type CreatePackageInput,
   type CreatePlanInput,
   type CreatePlanTaskInput,
+  type KitItemRow,
   type MaterialOption,
   type PlanKitRow,
   type PlanPackageTree,
@@ -29,6 +30,8 @@ import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { SearchSelect } from '@/components/ui/search-select';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { type FilterCol, useTableFilters } from '@/lib/table-filters';
 
 type Panel =
   | { kind: 'closed' }
@@ -126,173 +129,15 @@ export function PlansPage() {
             </p>
           )}
 
-          {plan.packages.map((pkg) => {
-            const isOpen = open[pkg.id] ?? true;
-            return (
-              <div key={pkg.id} className="plan-pkg">
-                <button
-                  type="button"
-                  className="plan-pkg__head"
-                  onClick={() => toggle(pkg.id)}
-                  aria-expanded={isOpen}
-                >
-                  {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <b>{pkg.code}</b>
-                  <span>{pkg.name}</span>
-                  <span className="plan-pkg__km">{packageWindow(pkg)}</span>
-                  <span className="plan-pkg__meta">
-                    {pkg.tasks.length} tarefa(s) · {formatMinutes(pkg.estimatedMinutes)} ·{' '}
-                    {pkg.kit ? `${pkg.kit.items.length} item(ns) no kit` : 'sem kit'}
-                  </span>
-                </button>
-
-                {isOpen && (
-                  <div className="plan-pkg__body">
-                    <div className="plan-pkg__col">
-                      <div className="plan-pkg__col-head">
-                        <h4>
-                          <Wrench size={14} /> Tarefas
-                        </h4>
-                        <button
-                          type="button"
-                          className="tp-btn tp-btn--ghost tp-btn--sm"
-                          onClick={() => setPanel({ kind: 'task', pkg })}
-                        >
-                          <Plus size={14} /> Tarefa
-                        </button>
-                      </div>
-                      {pkg.tasks.length === 0 ? (
-                        <p className="tp-muted">Nenhuma tarefa.</p>
-                      ) : (
-                        <div className="tp-table-wrap tp-table-wrap--flat">
-                          <table className="tp-table tp-table--compact plan-tasks">
-                            <thead>
-                              <tr>
-                                <th>Cód.</th>
-                                <th>Seção</th>
-                                <th>Tarefa</th>
-                                <th>Especialidade</th>
-                                <th className="is-num">Min</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {pkg.tasks.map((t) => (
-                                <tr
-                                  key={t.id}
-                                  className="is-clickable"
-                                  tabIndex={0}
-                                  onClick={() => setPanel({ kind: 'task', pkg, task: t })}
-                                  onKeyDown={(e) =>
-                                    e.key === 'Enter' && setPanel({ kind: 'task', pkg, task: t })
-                                  }
-                                >
-                                  <td className="is-strong">{t.code}</td>
-                                  <td className="tp-muted">{t.section ?? '—'}</td>
-                                  <td>
-                                    {t.description}
-                                    {t.equipmentCondition && (
-                                      <span className="plan-task__cond">
-                                        {t.equipmentCondition}
-                                      </span>
-                                    )}
-                                    {t.tools.length > 0 && (
-                                      <span className="plan-task__cond">
-                                        <Wrench size={11} />{' '}
-                                        {t.tools.map((x) => x.description).join(', ')}
-                                      </span>
-                                    )}
-                                    {t.materials.length > 0 && (
-                                      <span className="plan-task__cond plan-task__mat">
-                                        <Boxes size={11} />{' '}
-                                        {t.materials.map((m) => `${m.description} (${formatQty(m.quantity)} ${m.unit})`).join(', ')}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="tp-muted">{t.specialtyName ?? '—'}</td>
-                                  <td className="is-num">{t.estimatedMinutes ?? '—'}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="plan-pkg__col">
-                      <div className="plan-pkg__col-head">
-                        <h4>
-                          <Package size={14} /> Kit{' '}
-                          {pkg.kit ? `· ${pkg.kit.name} v${pkg.kit.version}` : ''}
-                        </h4>
-                        {pkg.kitAuto ? (
-                          <span className="plan-kit__auto" title="O kit é recalculado a cada material vinculado ou removido nas tarefas">
-                            soma das tarefas
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="tp-btn tp-btn--ghost tp-btn--sm"
-                            onClick={() => setPanel({ kind: 'kit', pkg, kit: pkg.kit })}
-                          >
-                            {pkg.kit ? (
-                              'Editar kit'
-                            ) : (
-                              <>
-                                <Plus size={14} /> Kit
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                      {!pkg.kitAuto && pkg.tasks.length > 0 && (
-                        <p className="tp-help plan-kit__hint">
-                          Item 9: cadastre o material em cada tarefa; o kit passa a ser a soma automática.
-                        </p>
-                      )}
-                      {!pkg.kit || pkg.kit.items.length === 0 ? (
-                        <p className="tp-muted">
-                          Sem kit — o Estoque não tem o que separar em D-1 (RF-25).
-                        </p>
-                      ) : (
-                        <div className="tp-table-wrap tp-table-wrap--flat">
-                          <table className="tp-table tp-table--compact plan-kit">
-                            <thead>
-                              <tr>
-                                <th>Material</th>
-                                {pkg.kitAuto && <th>Tarefas</th>}
-                                <th className="is-num">Qtd</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {pkg.kit.items.map((i) => (
-                                <tr key={i.materialId}>
-                                  <td>
-                                    <b>{i.materialCode}</b>{' '}
-                                    <span className="tp-muted">{i.materialDescription}</span>
-                                  </td>
-                                  {pkg.kitAuto && (
-                                    <td className="tp-muted plan-kit__tasks">
-                                      {pkg.tasks
-                                        .filter((t) => t.materials.some((m) => m.materialId === i.materialId))
-                                        .map((t) => t.code)
-                                        .join(', ')}
-                                    </td>
-                                  )}
-                                  <td className="is-num">
-                                    {i.quantity} {i.unit}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {plan.packages.map((pkg) => (
+            <PlanPackage
+              key={pkg.id}
+              pkg={pkg}
+              isOpen={open[pkg.id] ?? true}
+              onToggle={() => toggle(pkg.id)}
+              setPanel={setPanel}
+            />
+          ))}
         </section>
       ))}
 
@@ -305,6 +150,256 @@ export function PlansPage() {
       <TaskDrawer target={panel.kind === 'task' ? panel : null} onClose={close} onDone={done} />
       <KitDrawer target={panel.kind === 'kit' ? panel : null} onClose={close} onDone={done} />
     </>
+  );
+}
+
+/** O que a coluna Tarefa mostra, com o código junto: é onde o filtro da tarefa procura. */
+const taskText = (t: PlanTaskRow) =>
+  [
+    t.code,
+    t.description,
+    t.equipmentCondition,
+    ...t.tools.map((x) => x.description),
+    ...t.materials.map((m) => m.description),
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+/** Tarefas do pacote que pedem o material, como a coluna Tarefas do kit mostra. */
+const kitItemTasks = (pkg: PlanPackageTree, materialId: string) =>
+  pkg.tasks
+    .filter((t) => t.materials.some((m) => m.materialId === materialId))
+    .map((t) => t.code)
+    .join(', ');
+
+/**
+ * Um pacote do plano: a janela de km, as tarefas e o kit. Cada tabela tem os
+ * seus filtros por coluna, salvos na conta por pacote. As colunas estreitas
+ * (código, minutos, quantidade) ficam sem campo: o código entra na busca da tarefa.
+ */
+function PlanPackage({
+  pkg,
+  isOpen,
+  onToggle,
+  setPanel,
+}: {
+  pkg: PlanPackageTree;
+  isOpen: boolean;
+  onToggle: () => void;
+  setPanel: (panel: Panel) => void;
+}) {
+  const taskFilters = useTableFilters(`cad-planos.tarefas.${pkg.id}`, pkg.tasks, [
+    { key: 'code', kind: 'none' },
+    { key: 'section', kind: 'text', label: 'seção', get: (t) => t.section, placeholder: 'Seção' },
+    {
+      key: 'task',
+      kind: 'text',
+      label: 'código, tarefa ou material',
+      get: taskText,
+      placeholder: 'Código, tarefa ou material',
+    },
+    {
+      key: 'specialty',
+      kind: 'select',
+      label: 'especialidade',
+      get: (t) => t.specialtyName,
+      all: 'Todas',
+    },
+    { key: 'minutes', kind: 'none' },
+  ]);
+  // A coluna Tarefas só existe no kit calculado pela soma das tarefas.
+  const kitTasksCol: FilterCol<KitItemRow>[] = pkg.kitAuto
+    ? [
+        {
+          key: 'tasks',
+          kind: 'text',
+          label: 'tarefas',
+          get: (i) => kitItemTasks(pkg, i.materialId),
+          placeholder: 'Cód.',
+        },
+      ]
+    : [];
+  const kitFilters = useTableFilters(`cad-planos.kit.${pkg.id}`, pkg.kit?.items ?? [], [
+    {
+      key: 'material',
+      kind: 'text',
+      label: 'material',
+      get: (i) => `${i.materialCode} ${i.materialDescription}`,
+      placeholder: 'Código ou descrição',
+    },
+    ...kitTasksCol,
+    { key: 'quantity', kind: 'none' },
+  ]);
+  return (
+    <div className="plan-pkg">
+      <button
+        type="button"
+        className="plan-pkg__head"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+      >
+        {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        <b>{pkg.code}</b>
+        <span>{pkg.name}</span>
+        <span className="plan-pkg__km">{packageWindow(pkg)}</span>
+        <span className="plan-pkg__meta">
+          {pkg.tasks.length} tarefa(s) · {formatMinutes(pkg.estimatedMinutes)} ·{' '}
+          {pkg.kit ? `${pkg.kit.items.length} item(ns) no kit` : 'sem kit'}
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="plan-pkg__body">
+          <div className="plan-pkg__col">
+            <div className="plan-pkg__col-head">
+              <h4>
+                <Wrench size={14} /> Tarefas
+              </h4>
+              <FilterTools filters={taskFilters} />
+              <button
+                type="button"
+                className="tp-btn tp-btn--ghost tp-btn--sm"
+                onClick={() => setPanel({ kind: 'task', pkg })}
+              >
+                <Plus size={14} /> Tarefa
+              </button>
+            </div>
+            {pkg.tasks.length === 0 ? (
+              <p className="tp-muted">Nenhuma tarefa.</p>
+            ) : (
+              <div className="tp-table-wrap tp-table-wrap--flat">
+                <table className="tp-table tp-table--compact tp-table--filters plan-tasks">
+                  <thead>
+                    <tr>
+                      <th>Cód.</th>
+                      <th>Seção</th>
+                      <th>Tarefa</th>
+                      <th>Especialidade</th>
+                      <th className="is-num">Min</th>
+                    </tr>
+                    <FilterRow filters={taskFilters} />
+                  </thead>
+                  <tbody>
+                    <FilterEmpty filters={taskFilters} colSpan={5}>
+                      Nenhuma tarefa com esses filtros.
+                    </FilterEmpty>
+                    {taskFilters.rows.map((t) => (
+                      <tr
+                        key={t.id}
+                        className="is-clickable"
+                        tabIndex={0}
+                        onClick={() => setPanel({ kind: 'task', pkg, task: t })}
+                        onKeyDown={(e) =>
+                          e.key === 'Enter' && setPanel({ kind: 'task', pkg, task: t })
+                        }
+                      >
+                        <td className="is-strong">{t.code}</td>
+                        <td className="tp-muted">{t.section ?? '—'}</td>
+                        <td>
+                          {t.description}
+                          {t.equipmentCondition && (
+                            <span className="plan-task__cond">
+                              {t.equipmentCondition}
+                            </span>
+                          )}
+                          {t.tools.length > 0 && (
+                            <span className="plan-task__cond">
+                              <Wrench size={11} />{' '}
+                              {t.tools.map((x) => x.description).join(', ')}
+                            </span>
+                          )}
+                          {t.materials.length > 0 && (
+                            <span className="plan-task__cond plan-task__mat">
+                              <Boxes size={11} />{' '}
+                              {t.materials.map((m) => `${m.description} (${formatQty(m.quantity)} ${m.unit})`).join(', ')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="tp-muted">{t.specialtyName ?? '—'}</td>
+                        <td className="is-num">{t.estimatedMinutes ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="plan-pkg__col">
+            <div className="plan-pkg__col-head">
+              <h4>
+                <Package size={14} /> Kit{' '}
+                {pkg.kit ? `· ${pkg.kit.name} v${pkg.kit.version}` : ''}
+              </h4>
+              <FilterTools filters={kitFilters} />
+              {pkg.kitAuto ? (
+                <span className="plan-kit__auto" title="O kit é recalculado a cada material vinculado ou removido nas tarefas">
+                  soma das tarefas
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="tp-btn tp-btn--ghost tp-btn--sm"
+                  onClick={() => setPanel({ kind: 'kit', pkg, kit: pkg.kit })}
+                >
+                  {pkg.kit ? (
+                    'Editar kit'
+                  ) : (
+                    <>
+                      <Plus size={14} /> Kit
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            {!pkg.kitAuto && pkg.tasks.length > 0 && (
+              <p className="tp-help plan-kit__hint">
+                Item 9: cadastre o material em cada tarefa; o kit passa a ser a soma automática.
+              </p>
+            )}
+            {!pkg.kit || pkg.kit.items.length === 0 ? (
+              <p className="tp-muted">
+                Sem kit — o Estoque não tem o que separar em D-1 (RF-25).
+              </p>
+            ) : (
+              <div className="tp-table-wrap tp-table-wrap--flat">
+                <table className="tp-table tp-table--compact tp-table--filters plan-kit">
+                  <thead>
+                    <tr>
+                      <th>Material</th>
+                      {pkg.kitAuto && <th>Tarefas</th>}
+                      <th className="is-num">Qtd</th>
+                    </tr>
+                    <FilterRow filters={kitFilters} />
+                  </thead>
+                  <tbody>
+                    <FilterEmpty filters={kitFilters} colSpan={pkg.kitAuto ? 3 : 2}>
+                      Nenhum material com esses filtros.
+                    </FilterEmpty>
+                    {kitFilters.rows.map((i) => (
+                      <tr key={i.materialId}>
+                        <td>
+                          <b>{i.materialCode}</b>{' '}
+                          <span className="tp-muted">{i.materialDescription}</span>
+                        </td>
+                        {pkg.kitAuto && (
+                          <td className="tp-muted plan-kit__tasks">
+                            {kitItemTasks(pkg, i.materialId)}
+                          </td>
+                        )}
+                        <td className="is-num">
+                          {i.quantity} {i.unit}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

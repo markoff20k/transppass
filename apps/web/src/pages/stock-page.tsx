@@ -22,6 +22,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
 
 type RequestSort = 'vehicle' | 'workOrder' | 'material' | 'quantity' | 'status' | 'expectedAt' | 'requestedAt';
@@ -104,8 +106,44 @@ export function StockPage() {
   const poolRows = useMemo(() => pool.data ?? [], [pool.data]);
   const toolRows = useMemo(() => tools.data ?? [], [tools.data]);
 
+  // Filtros por coluna, salvos na conta: as contagens do topo de cada cartão seguem a lista inteira, a tabela só o que passa.
+  const filters = useTableFilters('estoque-pedidos', rows, [
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => r.vehicleCode, placeholder: 'Prefixo' },
+    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => r.workOrderCode, placeholder: 'Código' },
+    { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}${r.isSerialized ? ' série' : ''}` },
+    { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
+    { key: 'status', kind: 'select', label: 'estado', get: (r) => MATERIAL_REQUEST_STATUS_LABELS[r.status] },
+    { key: 'waiting', kind: 'text', label: 'pendência', get: (r) => (r.partWaiting ? `${r.partWaiting.reasonDescription} · prazo ${formatDate(r.partWaiting.expectedAt)}${r.partWaiting.isOverdue ? ' vencido' : ''}` : ''), placeholder: 'Motivo, prazo' },
+    { key: 'requestedAt', kind: 'text', label: 'data da solicitação', get: (r) => formatDateTime(r.requestedAt), placeholder: 'dd/mm' },
+  ]);
+  const kanbanFilters = useTableFilters('estoque-kanban', kanbanRows, [
+    { key: 'code', kind: 'text', label: 'código', get: (k) => k.code, placeholder: 'Código' },
+    { key: 'description', kind: 'text', label: 'material', get: (k) => `${k.description} ${k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}${k.isPreventive ? ' · preventiva' : ''}` },
+    { key: 'location', kind: 'text', label: 'local', get: (k) => k.location, placeholder: 'Local' },
+    { key: 'stockQty', kind: 'number', label: 'saldo', get: (k) => k.stockQty },
+    { key: 'reorderPoint', kind: 'number', label: 'ponto de pedido', get: (k) => k.reorderPoint },
+    { key: 'reorderQty', kind: 'number', label: 'quantidade a repor', get: (k) => k.reorderQty },
+    { key: 'supplier', kind: 'text', label: 'fornecedor', get: (k) => `${k.supplierName ?? ''}${k.supplierSlaDays ? ` SLA ${k.supplierSlaDays} dias` : ''}`, placeholder: 'Nome' },
+    { key: 'pendingRequests', kind: 'number', label: 'pedidos abertos', get: (k) => k.pendingRequests, placeholder: '>0' },
+  ]);
+  const poolFilters = useTableFilters('estoque-pool', poolRows, [
+    { key: 'serial', kind: 'text', label: 'série', get: (c) => c.serialNumber, placeholder: 'Nº de série' },
+    { key: 'component', kind: 'select', label: 'componente', get: (c) => c.materialDescription },
+    { key: 'status', kind: 'select', label: 'estado', get: (c) => POOL_STATUS_LABELS[c.status], options: Object.values(POOL_STATUS_LABELS) },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => c.currentVehicleCode, placeholder: 'Prefixo' },
+    { key: 'actions', kind: 'none' },
+  ]);
+  const toolFilters = useTableFilters('estoque-ferramentas', toolRows, [
+    { key: 'code', kind: 'text', label: 'código', get: (t) => t.code, placeholder: 'Código' },
+    { key: 'description', kind: 'text', label: 'ferramenta', get: (t) => t.description },
+    { key: 'availableQty', kind: 'number', label: 'quantidade disponível', get: (t) => t.availableQty },
+    { key: 'calibration', kind: 'text', label: 'calibração', get: (t) => `${t.calibrationDueAt ? formatDate(t.calibrationDueAt) : ''}${t.isCalibrationExpired ? ' vencida' : ''}`, placeholder: 'dd/mm' },
+    { key: 'loanedTo', kind: 'text', label: 'com quem está', get: (t) => t.loanedToName ?? 'disponível', placeholder: 'Nome' },
+    { key: 'actions', kind: 'none' },
+  ]);
+
   const [sort, toggleSort] = useSortState<RequestSort>('estoque.solicitacoes.sort', { key: 'requestedAt', dir: 'desc' }, { quantity: 'desc', expectedAt: 'desc', requestedAt: 'desc' });
-  const sortedRows = useSortedRows(rows, sort, {
+  const sortedRows = useSortedRows(filters.rows, sort, {
     vehicle: (r) => r.vehicleCode,
     workOrder: (r) => r.workOrderCode,
     material: (r) => r.materialCode,
@@ -115,7 +153,7 @@ export function StockPage() {
     requestedAt: (r) => r.requestedAt,
   });
   const [kanbanSort, toggleKanbanSort] = useSortState<KanbanSort>('estoque.saldos.sort', { key: 'code', dir: 'desc' }, { stockQty: 'desc', reorderPoint: 'desc', reorderQty: 'desc', pendingRequests: 'desc' });
-  const sortedKanban = useSortedRows(kanbanRows, kanbanSort, {
+  const sortedKanban = useSortedRows(kanbanFilters.rows, kanbanSort, {
     code: (k) => k.code,
     description: (k) => k.description,
     location: (k) => k.location,
@@ -126,14 +164,14 @@ export function StockPage() {
     pendingRequests: (k) => k.pendingRequests,
   });
   const [poolSort, togglePoolSort] = useSortState<PoolSort>('estoque.series.sort', { key: 'serial', dir: 'desc' });
-  const sortedPool = useSortedRows(poolRows, poolSort, {
+  const sortedPool = useSortedRows(poolFilters.rows, poolSort, {
     serial: (c) => c.serialNumber,
     component: (c) => c.materialDescription,
     status: (c) => POOL_STATUS_LABELS[c.status],
     vehicle: (c) => c.currentVehicleCode,
   });
   const [toolSort, toggleToolSort] = useSortState<ToolSort>('estoque.ferramentas.sort', { key: 'code', dir: 'desc' }, { availableQty: 'desc', calibrationDueAt: 'desc' });
-  const sortedTools = useSortedRows(toolRows, toolSort, {
+  const sortedTools = useSortedRows(toolFilters.rows, toolSort, {
     code: (t) => t.code,
     description: (t) => t.description,
     availableQty: (t) => t.availableQty,
@@ -141,10 +179,10 @@ export function StockPage() {
     loanedTo: (t) => t.loanedToName ?? 'disponível',
   });
 
-  const pager = usePager('estoque-pedidos', rows.length, `${sort.key}:${sort.dir}`);
-  const kanbanPager = usePager('estoque-kanban', kanbanRows.length, `${kanbanSort.key}:${kanbanSort.dir}`);
-  const poolPager = usePager('estoque-pool', poolRows.length, `${poolSort.key}:${poolSort.dir}`);
-  const toolsPager = usePager('estoque-ferramentas', toolRows.length, `${toolSort.key}:${toolSort.dir}`);
+  const pager = usePager('estoque-pedidos', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
+  const kanbanPager = usePager('estoque-kanban', kanbanFilters.rows.length, `${kanbanFilters.resetKey}|${kanbanSort.key}:${kanbanSort.dir}`);
+  const poolPager = usePager('estoque-pool', poolFilters.rows.length, `${poolFilters.resetKey}|${poolSort.key}:${poolSort.dir}`);
+  const toolsPager = usePager('estoque-ferramentas', toolFilters.rows.length, `${toolFilters.resetKey}|${toolSort.key}:${toolSort.dir}`);
   return (
     <>
       {notice && <div className="tp-alert tp-alert--info">{notice}</div>}
@@ -154,7 +192,7 @@ export function StockPage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <h3>Fila de solicitações</h3>
-          <span className="tp-muted">{rows.length} pendente(s) · mais antiga primeiro</span>
+          <FilterTools filters={filters}>{rows.length} pendente(s) · mais antiga primeiro</FilterTools>
         </div>
 
         {requests.isPending ? (
@@ -163,7 +201,7 @@ export function StockPage() {
           <div className="tp-table__empty">Nenhuma solicitação pendente.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
@@ -174,8 +212,10 @@ export function StockPage() {
                   <SortTh col="expectedAt" sort={sort} onSort={toggleSort}>Pendência</SortTh>
                   <SortTh col="requestedAt" sort={sort} onSort={toggleSort}>Solicitado</SortTh>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={7}>Nenhuma solicitação com esses filtros.</FilterEmpty>
                 {pager.slice(sortedRows).map((row) => (
                   <tr
                     key={row.id}
@@ -221,7 +261,7 @@ export function StockPage() {
       <section className="tp-card stock-kanban">
         <div className="tp-card__head">
           <div><h3>Kanban — repor</h3><span className="chart__hint">materiais no ponto de pedido ou abaixo; o ponto e o lote ficam no cadastro do material</span></div>
-          <span className={`tp-muted${(kanban.data?.length ?? 0) > 0 ? ' tp-error' : ''}`}>{kanban.data?.length ?? 0} item(ns)</span>
+          <FilterTools filters={kanbanFilters}><span className={(kanban.data?.length ?? 0) > 0 ? 'tp-error' : undefined}>{kanban.data?.length ?? 0} item(ns)</span></FilterTools>
         </div>
         {kanban.isPending ? (
           <BrandLoader size={40} label="Carregando" />
@@ -229,7 +269,7 @@ export function StockPage() {
           <div className="tp-table__empty">Nenhum material abaixo do ponto de pedido.</div>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--compact">
+            <table className="tp-table tp-table--compact tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="code" sort={kanbanSort} onSort={toggleKanbanSort}>Código</SortTh>
@@ -241,8 +281,10 @@ export function StockPage() {
                   <SortTh col="supplier" sort={kanbanSort} onSort={toggleKanbanSort}>Fornecedor</SortTh>
                   <SortTh col="pendingRequests" sort={kanbanSort} onSort={toggleKanbanSort} className="is-num">Pedidos abertos</SortTh>
                 </tr>
+                <FilterRow filters={kanbanFilters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={kanbanFilters} colSpan={8}>Nenhum material com esses filtros.</FilterEmpty>
                 {kanbanPager.slice(sortedKanban).map((k) => (
                   <tr key={k.id} className={k.stockQty <= 0 ? 'is-danger' : undefined}>
                     <td className="is-strong tp-mono">{k.code}</td>
@@ -269,14 +311,14 @@ export function StockPage() {
         <section className="tp-card stock-pool">
           <div className="tp-card__head">
             <h3>Pool rotativo</h3>
-            <span className="tp-muted">clique para movimentar</span>
+            <FilterTools filters={poolFilters}>clique para movimentar</FilterTools>
           </div>
           <p className="tp-muted">
             Componentes controlados por número de série — alternadores, válvulas APU e cuícas, os
             campeões do ranking IIO.
           </p>
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="serial" sort={poolSort} onSort={togglePoolSort}>Série</SortTh>
@@ -285,8 +327,10 @@ export function StockPage() {
                   <SortTh col="vehicle" sort={poolSort} onSort={togglePoolSort}>Carro</SortTh>
                   <th />
                 </tr>
+                <FilterRow filters={poolFilters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={poolFilters} colSpan={5}>Nenhum componente com esses filtros.</FilterEmpty>
                 {poolPager.slice(sortedPool).map((c) => (
                   <tr key={c.id} className="is-clickable" tabIndex={0} onClick={() => setComponent(c)} onKeyDown={(e) => e.key === 'Enter' && setComponent(c)}>
                     <td className="is-strong">{c.serialNumber}</td>
@@ -315,11 +359,11 @@ export function StockPage() {
 
         <section className="tp-card stock-tools">
           <div className="tp-card__head">
-            <h3>Ferramentas</h3>
-            <span className="tp-muted">FR.168 — disponível × necessária; calibração vencida bloqueia o empréstimo (RF-28)</span>
+            <div><h3>Ferramentas</h3><span className="chart__hint">FR.168 — disponível × necessária; calibração vencida bloqueia o empréstimo (RF-28)</span></div>
+            <FilterTools filters={toolFilters} />
           </div>
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="code" sort={toolSort} onSort={toggleToolSort}>Código</SortTh>
@@ -329,8 +373,10 @@ export function StockPage() {
                   <SortTh col="loanedTo" sort={toolSort} onSort={toggleToolSort}>Com quem</SortTh>
                   <th />
                 </tr>
+                <FilterRow filters={toolFilters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={toolFilters} colSpan={6}>Nenhuma ferramenta com esses filtros.</FilterEmpty>
                 {toolsPager.slice(sortedTools).map((t) => (
                   <tr key={t.id} className={t.isCalibrationExpired ? 'is-danger' : undefined}>
                     <td className="is-strong">{t.code}</td>

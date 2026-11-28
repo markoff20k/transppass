@@ -25,8 +25,15 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type InspectionSort = 'material' | 'supplier' | 'result' | 'reason' | 'warranty' | 'inspectedAt';
+
+const resultLabel = (r: PartInspectionRow) => (r.result === 'REJECTED' ? 'reprovada' : 'aprovada');
+/** O que a coluna Garantia mostra: o andamento da reclamação ou só a cobertura. */
+const warrantyLabel = (r: PartInspectionRow) =>
+  r.result === 'REJECTED' && r.underWarranty ? WARRANTY_CLAIM_LABELS[r.claimStatus] : r.underWarranty ? 'em garantia' : 'fora da garantia';
 
 /**
  * Kaizen — laboratório de inspeção técnica de peças (A3, contramedida 2).
@@ -60,15 +67,33 @@ export function PartsLabPage() {
 
   const rows = useMemo(() => list.data ?? [], [list.data]);
   const [sort, toggleSort] = useSortState<InspectionSort>('laboratorio.sort', { key: 'inspectedAt', dir: 'desc' }, { inspectedAt: 'desc' });
-  const sorted = useSortedRows(rows, sort, {
+  // Filtros por coluna, salvos na conta: os cartões do topo contam tudo, a tabela só o que passa.
+  const filters = useTableFilters('laboratorio', rows, [
+    {
+      key: 'material',
+      kind: 'text',
+      label: 'peça',
+      get: (r) =>
+        [r.materialDescription, r.materialCode, r.serialNumber && `nº ${r.serialNumber}`, r.vehicleCode && `carro ${r.vehicleCode}`, r.workOrderCode, r.kmInService ? `${formatNumber(r.kmInService)} km` : null]
+          .filter(Boolean)
+          .join(' '),
+      placeholder: 'Peça, carro ou OS',
+    },
+    { key: 'supplier', kind: 'text', label: 'fornecedor', get: (r) => r.supplierName },
+    { key: 'result', kind: 'select', label: 'resultado', get: resultLabel, options: ['reprovada', 'aprovada'] },
+    { key: 'reason', kind: 'select', label: 'motivo', get: (r) => PART_REJECTION_REASONS[r.reason], options: Object.values(PART_REJECTION_REASONS) },
+    { key: 'warranty', kind: 'select', label: 'garantia', get: warrantyLabel, options: [...Object.values(WARRANTY_CLAIM_LABELS), 'em garantia', 'fora da garantia'], all: 'Todas' },
+    { key: 'inspectedAt', kind: 'text', label: 'data ou inspetor', get: (r) => `${formatDateTime(r.inspectedAt)} ${r.inspectedByName ?? ''}`, placeholder: 'dd/mm' },
+  ]);
+  const sorted = useSortedRows(filters.rows, sort, {
     material: (r) => r.materialDescription,
     supplier: (r) => r.supplierName,
-    result: (r) => (r.result === 'REJECTED' ? 'reprovada' : 'aprovada'),
+    result: resultLabel,
     reason: (r) => PART_REJECTION_REASONS[r.reason],
-    warranty: (r) => (r.result === 'REJECTED' && r.underWarranty ? WARRANTY_CLAIM_LABELS[r.claimStatus] : r.underWarranty ? 'em garantia' : 'fora da garantia'),
+    warranty: warrantyLabel,
     inspectedAt: (r) => r.inspectedAt,
   });
-  const pager = usePager('laboratorio', rows.length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('laboratorio', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -96,12 +121,12 @@ export function PartsLabPage() {
       </div>
 
       <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Inspeções</h3><span className="chart__hint">as mais recentes primeiro; a reclamação de garantia evolui aqui</span></div><span className="tp-muted">{list.data?.length ?? 0}</span></div>
+          <div className="tp-card__head"><div><h3>Inspeções</h3><span className="chart__hint">as mais recentes primeiro; a reclamação de garantia evolui aqui</span></div><FilterTools filters={filters}>{formatNumber(rows.length)}</FilterTools></div>
           {list.isPending ? <BrandLoader size={40} label="Carregando" /> : (list.data ?? []).length === 0 ? (
             <div className="tp-table__empty">Nenhuma inspeção registrada. Comece pela peça que falhou cedo.</div>
           ) : (
             <div className="tp-table-wrap">
-              <table className="tp-table tp-table--compact">
+              <table className="tp-table tp-table--compact tp-table--filters">
                 <thead>
                   <tr>
                     <SortTh col="material" sort={sort} onSort={toggleSort}>Peça</SortTh>
@@ -111,8 +136,10 @@ export function PartsLabPage() {
                     <SortTh col="warranty" sort={sort} onSort={toggleSort}>Garantia</SortTh>
                     <SortTh col="inspectedAt" sort={sort} onSort={toggleSort}>Quando</SortTh>
                   </tr>
+                  <FilterRow filters={filters} />
                 </thead>
                 <tbody>
+                  <FilterEmpty filters={filters} colSpan={6}>Nenhuma inspeção com esses filtros.</FilterEmpty>
                   {pager.slice(sorted).map((r) => (
                     <tr key={r.id} className={r.result === 'REJECTED' ? 'is-danger' : undefined}>
                       <td style={{ whiteSpace: 'normal', minWidth: 220 }}><span className="mat-desc is-strong">{r.materialDescription}</span><span className="mat-sub">{r.materialCode}{r.serialNumber ? ` · nº ${r.serialNumber}` : ''}{r.vehicleCode ? ` · carro ${r.vehicleCode}` : ''}{r.workOrderCode ? ` · ${r.workOrderCode}` : ''}{r.kmInService ? ` · ${formatNumber(r.kmInService)} km` : ''}</span></td>

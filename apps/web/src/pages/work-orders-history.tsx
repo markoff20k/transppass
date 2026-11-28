@@ -11,6 +11,8 @@ import { SortTh, useSortState } from '@/components/ui/sort-th';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 /** 'AAAA-MM-DD' do <input type="date"> em "DD/MM/AAAA", sem passar por Date (que leria como UTC e poderia voltar um dia). */
 const ymdBr = (ymd: string) => ymd.split('-').reverse().join('/');
@@ -328,6 +330,20 @@ function HistoryRow({
   onToggle: () => void;
 }) {
   const action = r.actions ?? r.fieldActions;
+  // Filtros por coluna das duas tabelas do detalhe, salvos na conta: valem para qualquer OS aberta.
+  const itemFilters = useTableFilters('os.history.itens', r.items, [
+    { key: 'component', kind: 'text', label: 'componente', get: (i) => `${i.componentLabel} ${i.componentCode ?? ''}`, placeholder: 'Nome, código' },
+    { key: 'kmAtService', kind: 'number', label: 'km do serviço', get: (i) => i.kmAtService },
+    { key: 'kmLimit', kind: 'number', label: 'km limite', get: (i) => i.kmLimit },
+    { key: 'note', kind: 'text', label: 'nota', get: (i) => i.note },
+  ]);
+  const materialFilters = useTableFilters('os.history.pecas', r.materials, [
+    { key: 'code', kind: 'text', label: 'código', get: (m) => m.materialCode, placeholder: 'Código' },
+    { key: 'description', kind: 'text', label: 'descrição', get: (m) => m.description },
+    { key: 'quantity', kind: 'number', label: 'quantidade', get: (m) => m.quantity, placeholder: 'nº' },
+    { key: 'unitCost', kind: 'number', label: 'valor unitário', get: (m) => m.unitCost },
+    { key: 'totalCost', kind: 'number', label: 'valor total', get: (m) => m.totalCost },
+  ]);
   // Soltar o mouse depois de arrastar para copiar o "constatado" ou a OS também
   // dispara click na linha; com texto selecionado, não abrimos nem fechamos.
   const onRowClick = () => {
@@ -404,11 +420,14 @@ function HistoryRow({
           <td colSpan={COLUMNS}>
             <div className="woh-detail">
               <div>
-                <h4>Itens de serviço</h4>
+                <div className="tp-card__head">
+                  <h4>Itens de serviço</h4>
+                  <FilterTools filters={itemFilters} />
+                </div>
                 {r.items.length === 0 ? (
                   <span className="tp-muted">Nenhum item de serviço registrado nesta OS.</span>
                 ) : (
-                  <table className="tp-table tp-table--compact">
+                  <table className="tp-table tp-table--compact tp-table--filters">
                     <thead>
                       <tr>
                         <th>Componente</th>
@@ -416,9 +435,11 @@ function HistoryRow({
                         <th className="is-num">Km limite</th>
                         <th>Nota</th>
                       </tr>
+                      <FilterRow filters={itemFilters} />
                     </thead>
                     <tbody>
-                      {r.items.map((i, idx) => (
+                      <FilterEmpty filters={itemFilters} colSpan={4}>Nenhum item com esses filtros.</FilterEmpty>
+                      {itemFilters.rows.map((i, idx) => (
                         <tr key={`${i.componentCode ?? i.componentLabel}-${idx}`}>
                           <td>
                             <span className="mat-desc">{i.componentLabel}</span>
@@ -442,11 +463,14 @@ function HistoryRow({
                 )}
               </div>
               <div>
-                <h4>Peças</h4>
+                <div className="tp-card__head">
+                  <h4>Peças</h4>
+                  <FilterTools filters={materialFilters} />
+                </div>
                 {r.materials.length === 0 ? (
                   <span className="tp-muted">Nenhuma peça aplicada nesta OS.</span>
                 ) : (
-                  <table className="tp-table tp-table--compact">
+                  <table className="tp-table tp-table--compact tp-table--filters">
                     <thead>
                       <tr>
                         <th>Código</th>
@@ -455,9 +479,11 @@ function HistoryRow({
                         <th className="is-num">Unitário</th>
                         <th className="is-num">Total</th>
                       </tr>
+                      <FilterRow filters={materialFilters} />
                     </thead>
                     <tbody>
-                      {r.materials.map((m, idx) => (
+                      <FilterEmpty filters={materialFilters} colSpan={5}>Nenhuma peça com esses filtros.</FilterEmpty>
+                      {materialFilters.rows.map((m, idx) => (
                         <tr key={`${m.materialCode ?? m.description}-${idx}`}>
                           <td className="tp-mono">{m.materialCode ?? '—'}</td>
                           <td style={{ whiteSpace: 'normal' }}>{m.description}</td>

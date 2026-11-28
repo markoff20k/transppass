@@ -10,6 +10,7 @@ import {
   createFailureCodeRuleSchema,
   failureModeByCode,
   subsystemByCode,
+  systemByCode,
   type CreateFailureCodeRuleInput,
   type FailureCodeRule,
 } from '@app/shared';
@@ -19,10 +20,17 @@ import { useFailureRules } from './failure-code.utils';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type RuleSort = 'appliesTo' | 'code';
 
 const POSITION_TYPE_LABELS = { NONE: 'nenhuma', AXLE: 'só eixo', SIDE: 'só lado', AXLE_SIDE: 'eixo × lado' } as const;
+
+const ruleCode = (r: FailureCodeRule) => [r.failureModeCode ?? '**', r.subsystemCode ?? '***-***'].join('-');
+/** Os selos da regra, como a coluna Flags mostra. */
+const ruleFlags = (r: FailureCodeRule) =>
+  [r.isSafety && 'segurança', r.isFastTrack && (FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'), r.isDeferrable ? 'deferível' : 'não deferível'].filter(Boolean).join(' ');
 
 /**
  * O que o PCM administra no padrão de codificação: as regras de criticidade
@@ -51,11 +59,34 @@ export function FailureCodeRules() {
   };
 
   const [sort, toggleSort] = useSortState<RuleSort>('regras-criticidade.sort', { key: 'code', dir: 'desc' });
-  const sortedRules = useSortedRows(rules.data ?? [], sort, {
+  // Filtros por coluna, salvos na conta; as três tabelas de referência ao lado têm os seus.
+  const filters = useTableFilters('regras-criticidade', rules.data ?? [], [
+    { key: 'appliesTo', kind: 'text', label: 'modo ou subsistema', get: (r) => describe(r) },
+    { key: 'code', kind: 'text', label: 'código', get: ruleCode },
+    { key: 'flags', kind: 'text', label: 'flags', get: ruleFlags },
+    { key: 'note', kind: 'text', label: 'observação', get: (r) => r.note },
+    { key: 'actions', kind: 'none' },
+  ]);
+  const modeFilters = useTableFilters('regras-criticidade.modos', FAILURE_MODES, [
+    { key: 'code', kind: 'text', label: 'código', get: (m) => m.code, placeholder: 'Cód.' },
+    { key: 'mode', kind: 'text', label: 'modo de falha', get: (m) => `${m.name} ${m.description}` },
+  ]);
+  // O nome do sistema entra na busca do subsistema: "freio" traz o grupo inteiro.
+  const vmrsFilters = useTableFilters('regras-criticidade.vmrs', VMRS_SUBSYSTEMS, [
+    { key: 'code', kind: 'text', label: 'código', get: (s) => s.code, placeholder: 'Cód.' },
+    { key: 'name', kind: 'text', label: 'sistema ou subsistema', get: (s) => `${s.name}${s.isGeneric ? ' (genérico)' : ''} ${systemByCode(s.systemCode)?.name ?? ''}`, placeholder: 'Sistema ou subsistema' },
+    { key: 'position', kind: 'select', label: 'posição', get: (s) => POSITION_TYPE_LABELS[s.positionType], options: Object.values(POSITION_TYPE_LABELS), all: 'Todas' },
+  ]);
+  const positionFilters = useTableFilters('regras-criticidade.posicoes', POSITION_OPTIONS.AXLE_SIDE, [
+    { key: 'code', kind: 'text', label: 'código', get: (p) => p.code, placeholder: 'Cód.' },
+    { key: 'name', kind: 'text', label: 'posição', get: (p) => p.name },
+  ]);
+
+  const sortedRules = useSortedRows(filters.rows, sort, {
     appliesTo: (r) => describe(r),
-    code: (r) => [r.failureModeCode ?? '**', r.subsystemCode ?? '***-***'].join('-'),
+    code: ruleCode,
   });
-  const pager = usePager('regras-criticidade', (rules.data ?? []).length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('regras-criticidade', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <section className="tp-card fcode-rules">
       <div className="tp-card__head">
@@ -70,10 +101,16 @@ export function FailureCodeRules() {
 
       <div className="fcode-rules__grid">
         <div className="tp-stack">
-          <h4 className="plan-pkg__col-head" style={{ margin: 0 }}>Regras de criticidade <span className="tp-muted">mais específica vence: Modo×Subsistema › Subsistema › Modo</span></h4>
+          <div className="tp-card__head">
+            <div>
+              <h4 style={{ margin: 0 }}>Regras de criticidade</h4>
+              <span className="chart__hint">mais específica vence: Modo×Subsistema › Subsistema › Modo</span>
+            </div>
+            <FilterTools filters={filters} />
+          </div>
           <div className="tp-alert tp-alert--warning">Carga inicial é PROPOSTA — o padrão define a codificação, não a criticidade. Validar com Manutenção + PCM (questão aberta do PRD, seção 12).</div>
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--compact">
+            <table className="tp-table tp-table--compact tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="appliesTo" sort={sort} onSort={toggleSort}>Aplica-se a</SortTh>
@@ -82,12 +119,14 @@ export function FailureCodeRules() {
                   <th>Observação</th>
                   <th />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={5}>Nenhuma regra com esses filtros.</FilterEmpty>
                 {pager.slice(sortedRules).map((r) => (
                   <tr key={r.id} className={r.isActive ? undefined : 'is-inactive'}>
                     <td>{describe(r)}</td>
-                    <td><code className="fcode__inline">{[r.failureModeCode ?? '**', r.subsystemCode ?? '***-***'].join('-')}</code></td>
+                    <td><code className="fcode__inline">{ruleCode(r)}</code></td>
                     <td>
                       <span className="tp-row">
                         {r.isSafety && <span className="tp-badge tp-badge--danger">segurança</span>}
@@ -111,24 +150,35 @@ export function FailureCodeRules() {
 
         <div className="fcode-ref">
           <details>
-            <summary>Modos de falha ({FAILURE_MODES.length})</summary>
-            <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact">
+            <summary>Modos de falha ({FAILURE_MODES.length}) {modeFilters.active && <FilterTools filters={modeFilters} />}</summary>
+            <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact tp-table--filters">
+              <thead>
+                <tr><th>Código</th><th>Modo de falha</th></tr>
+                <FilterRow filters={modeFilters} />
+              </thead>
               <tbody>
-                {FAILURE_MODES.map((m) => (
+                <FilterEmpty filters={modeFilters} colSpan={2}>Nenhum modo com esses filtros.</FilterEmpty>
+                {modeFilters.rows.map((m) => (
                   <tr key={m.code}><td className="is-strong">{m.code}</td><td>{m.name}<span className="tp-help" style={{ display: 'block' }}>{m.description}</span></td></tr>
                 ))}
               </tbody>
             </table></div>
           </details>
           <details>
-            <summary>Sistemas e subsistemas VMRS ({VMRS_SYSTEMS.length} / {VMRS_SUBSYSTEMS.length})</summary>
-            <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact">
+            <summary>Sistemas e subsistemas VMRS ({VMRS_SYSTEMS.length} / {VMRS_SUBSYSTEMS.length}) {vmrsFilters.active && <FilterTools filters={vmrsFilters} />}</summary>
+            <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact tp-table--filters">
+              <thead>
+                <tr><th>Código</th><th>Subsistema</th><th>Posição</th></tr>
+                <FilterRow filters={vmrsFilters} />
+              </thead>
               <tbody>
-                {VMRS_SYSTEMS.map((sys) => (
+                <FilterEmpty filters={vmrsFilters} colSpan={3}>Nenhum subsistema com esses filtros.</FilterEmpty>
+                {/* Com filtro ligado, o sistema sem subsistema na lista sai junto. */}
+                {VMRS_SYSTEMS.filter((sys) => !vmrsFilters.active || vmrsFilters.rows.some((s) => s.systemCode === sys.code)).map((sys) => (
                   <Fragment key={sys.code}>
                     <tr><td className="is-strong" colSpan={3}>{sys.code} — {sys.name}</td></tr>
-                    {VMRS_SUBSYSTEMS.filter((s) => s.systemCode === sys.code).map((s) => (
-                      <tr key={s.code}><td className="tp-muted">{s.code}</td><td>{s.name}{s.isGeneric ? ' (genérico)' : ''}</td><td className="tp-muted">posição: {POSITION_TYPE_LABELS[s.positionType]}</td></tr>
+                    {vmrsFilters.rows.filter((s) => s.systemCode === sys.code).map((s) => (
+                      <tr key={s.code}><td className="tp-muted">{s.code}</td><td>{s.name}{s.isGeneric ? ' (genérico)' : ''}</td><td className="tp-muted">{POSITION_TYPE_LABELS[s.positionType]}</td></tr>
                     ))}
                   </Fragment>
                 ))}
@@ -136,10 +186,15 @@ export function FailureCodeRules() {
             </table></div>
           </details>
           <details>
-            <summary>Posições</summary>
-            <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact">
+            <summary>Posições {positionFilters.active && <FilterTools filters={positionFilters} />}</summary>
+            <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact tp-table--filters">
+              <thead>
+                <tr><th>Código</th><th>Posição</th></tr>
+                <FilterRow filters={positionFilters} />
+              </thead>
               <tbody>
-                {POSITION_OPTIONS.AXLE_SIDE.map((p) => <tr key={p.code}><td className="is-strong">{p.code}</td><td>{p.name}</td></tr>)}
+                <FilterEmpty filters={positionFilters} colSpan={2}>Nenhuma posição com esses filtros.</FilterEmpty>
+                {positionFilters.rows.map((p) => <tr key={p.code}><td className="is-strong">{p.code}</td><td>{p.name}</td></tr>)}
               </tbody>
             </table></div>
           </details>

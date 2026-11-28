@@ -1,0 +1,165 @@
+import { useUiState } from '@/features/auth/use-ui-pref';
+
+/**
+ * Filtros por coluna de toda tabela que já tem as linhas na tela: um controle
+ * embaixo de cada título (texto, lista, número ou período), salvos na conta.
+ * A tabela paginada na API (Eventos) usa a mesma linha, mas filtra no servidor.
+ *
+ * Uso:
+ *   const filters = useTableFilters('preventiva', rows, [
+ *     { key: 'carro', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate}` },
+ *     { key: 'tec', kind: 'select', label: 'tecnologia', get: (r) => LABELS[r.technology] },
+ *   ]);
+ *   // filters.rows segue para a ordenação e a paginação; filters.resetKey entra no usePager.
+ *   // No JSX: <FilterTools> no topo do cartão, <FilterRow> no thead e <FilterEmpty> no tbody.
+ *
+ * Uma coluna por <th>, na ordem da tabela; `kind: 'none'` deixa a célula vazia
+ * (coluna de ações).
+ */
+export type FilterCol<T> =
+  /** Busca por trecho, sem diferenciar maiúscula nem acento. `get` devolve tudo o que a célula mostra. */
+  | { key: string; kind: 'text'; label: string; get: (row: T) => string | number | null | undefined; placeholder?: string }
+  /** Lista com os valores que existem na coluna (ou `options`, na ordem dada). `get` devolve o rótulo da célula. */
+  | { key: string; kind: 'select'; label: string; get: (row: T) => string | null | undefined; options?: readonly string[]; all?: string }
+  /** Número: trecho ("1034"), comparação (">1000", "<=500", "=3") ou faixa ("1000-2000"). */
+  | { key: string; kind: 'number'; label: string; get: (row: T) => number | null | undefined; placeholder?: string }
+  /** Período: de/até, pelo dia de Brasília. `get` devolve a data ISO. */
+  | { key: string; kind: 'date'; label: string; get: (row: T) => string | null | undefined }
+  | { key: string; kind: 'none' };
+
+export interface TableFilters<T> {
+  cols: readonly FilterCol<T>[];
+  values: Record<string, string>;
+  set: (key: string, value: string) => void;
+  clear: () => void;
+  /** Há algum filtro ligado. */
+  active: boolean;
+  /** As linhas que passam nos filtros (a mesma lista de entrada quando não há filtro). */
+  rows: readonly T[];
+  /** Total sem filtro. */
+  total: number;
+  /** Muda quando um filtro muda: entra no `resetKey` do paginador para voltar à página 1. */
+  resetKey: string;
+  /** Opções de uma coluna de lista. */
+  optionsOf: (key: string) => string[];
+}
+
+const NONE: Record<string, string> = {};
+const TZ = 'America/Sao_Paulo';
+const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+
+/** Texto para comparar: minúsculo e sem acento. */
+export const foldText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** Dia de Brasília (aaaa-mm-dd) de uma data ISO; data sem hora passa direto. */
+const dayOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : new Date(iso).toLocaleDateString('sv-SE', { timeZone: TZ }));
+
+/** "1.234,5" ou "1234.5" vira número; o ponto de milhar sai. */
+function parseNumber(s: string): number | null {
+  const t = s.trim().replace(/\s/g, '').replace(/[−–]/g, '-');
+  if (!t) return null;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/\.(?=\d{3}(\D|$))/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Monta o teste de um filtro de número; `null` quando o que foi digitado ainda não diz nada. */
+function numberTest(raw: string): ((n: number) => boolean) | null {
+  const q = raw.trim().replace(/[−–]/g, '-').replace(/≥/g, '>=').replace(/≤/g, '<=');
+  if (!q) return null;
+  const cmp = /^(>=|<=|>|<|=)\s*(.+)$/.exec(q);
+  if (cmp) {
+    const v = parseNumber(cmp[2]!);
+    if (v === null) return null;
+    switch (cmp[1]) {
+      case '>=': return (n) => n >= v;
+      case '<=': return (n) => n <= v;
+      case '>': return (n) => n > v;
+      case '<': return (n) => n < v;
+      default: return (n) => n === v;
+    }
+  }
+  const range = /^(-?[\d.,]+)\s*(?:-|a|até)\s*(-?[\d.,]+)$/i.exec(q);
+  if (range) {
+    const a = parseNumber(range[1]!);
+    const b = parseNumber(range[2]!);
+    if (a !== null && b !== null) return (n) => n >= Math.min(a, b) && n <= Math.max(a, b);
+  }
+  // Trecho do número como aparece na célula, sem o ponto de milhar: "1034" acha 1.034 e "2,3" acha 2,35.
+  const digits = q.replace(/\.(?=\d{3}(\D|$))/g, '').replace('.', ',').replace(/[^\d,-]/g, '');
+  if (!digits) return () => false;
+  return (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2, useGrouping: false }).includes(digits);
+}
+
+function rowTest<T>(col: FilterCol<T>, values: Record<string, string>): ((row: T) => boolean) | null {
+  if (col.kind === 'none') return null;
+  if (col.kind === 'date') {
+    const from = values[`${col.key}.from`] ?? '';
+    const to = values[`${col.key}.to`] ?? '';
+    if (!from && !to) return null;
+    return (row) => {
+      const v = col.get(row);
+      if (!v) return false;
+      const day = dayOf(v);
+      return (!from || day >= from) && (!to || day <= to);
+    };
+  }
+  const raw = values[col.key] ?? '';
+  if (col.kind === 'select') return raw ? (row) => col.get(row) === raw : null;
+  if (col.kind === 'number') {
+    const test = numberTest(raw);
+    return test
+      ? (row) => {
+          const v = col.get(row);
+          return v !== null && v !== undefined && test(v);
+        }
+      : null;
+  }
+  const q = foldText(raw.trim());
+  return q ? (row) => foldText(String(col.get(row) ?? '')).includes(q) : null;
+}
+
+/**
+ * Filtros por coluna de uma tabela em memória, salvos na conta em
+ * `<prefKey>.filters`. Devolve as linhas filtradas e o que a linha de filtros
+ * precisa para se desenhar.
+ */
+export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: readonly FilterCol<T>[]): TableFilters<T> {
+  const [values, setValues] = useUiState<Record<string, string>>(`${prefKey}.filters`, NONE);
+
+  const set = (key: string, value: string) =>
+    setValues((prev) => {
+      if ((prev[key] ?? '') === value) return prev;
+      const next = { ...prev };
+      if (value) next[key] = value;
+      else delete next[key];
+      return next;
+    });
+  const clear = () => setValues(NONE);
+
+  // Só vale o que é de uma coluna que existe: filtro salvo de coluna retirada não esconde linha.
+  const tests = cols.map((c) => rowTest(c, values)).filter((t): t is (row: T) => boolean => t !== null);
+  const filtered = tests.length === 0 ? rows : rows.filter((row) => tests.every((t) => t(row)));
+
+  const optionsOf = (key: string) => {
+    const col = cols.find((c) => c.key === key);
+    if (!col || col.kind !== 'select') return [];
+    const picked = values[key];
+    const list = col.options
+      ? [...col.options]
+      : [...new Set(rows.map((r) => col.get(r)).filter((v): v is string => Boolean(v)))].sort(collator.compare);
+    // O valor salvo continua na lista mesmo sem linha com ele: dá para ver e desligar.
+    return picked && !list.includes(picked) ? [...list, picked] : list;
+  };
+
+  return {
+    cols,
+    values,
+    set,
+    clear,
+    active: tests.length > 0,
+    rows: filtered,
+    total: rows.length,
+    resetKey: JSON.stringify(values),
+    optionsOf,
+  };
+}

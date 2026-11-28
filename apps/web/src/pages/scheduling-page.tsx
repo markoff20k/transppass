@@ -26,6 +26,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -82,7 +84,28 @@ export function SchedulingPage() {
   const scheduled = (schedules.data ?? []).length;
   const kitsLate = (kits.data ?? []).filter((k) => k.isLate || k.isDueToday).length;
 
-  const sortedRows = useSortedRows(rows, sort, {
+  // Filtros por coluna, salvos na conta: os números do topo contam a frota inteira, a tabela só o que passa.
+  const filters = useTableFilters('preventiva', rows, [
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'technology', kind: 'select', label: 'tecnologia', get: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology], all: 'Todas' },
+    { key: 'currentKm', kind: 'number', label: 'km atual', get: (r) => r.currentKm },
+    { key: 'odometer', kind: 'select', label: 'leitura do odômetro', get: (r) => (r.isKmDegraded ? ODOMETER_LATE : ODOMETER_OK), options: [ODOMETER_LATE, ODOMETER_OK] },
+    { key: 'window', kind: 'select', label: 'próxima janela', get: (r) => r.nextPackageName, all: 'Todas' },
+    { key: 'alert', kind: 'select', label: 'situação da janela', get: (r) => WINDOW_ALERT_LABELS[r.alert], options: Object.values(WINDOW_ALERT_LABELS), all: 'Todas' },
+    { key: 'arrival', kind: 'select', label: 'chegada à janela', get: (r) => arrivalLabel(r.daysToWindow), options: ARRIVAL_LABELS, all: 'Todas' },
+    { key: 'backlog', kind: 'number', label: 'backlog', get: (r) => r.backlogCount, placeholder: '>0' },
+    { key: 'schedule', kind: 'select', label: 'parada', get: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP), all: 'Todas' },
+  ]);
+  const stopFilters = useTableFilters('preventiva.paradas', schedules.data ?? [], [
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => s.vehicleCode, placeholder: 'Prefixo' },
+    { key: 'package', kind: 'select', label: 'pacote', get: (s) => s.packageName },
+    { key: 'date', kind: 'text', label: 'data', get: (s) => formatDate(s.plannedDate ?? s.projectedDate), placeholder: 'dd/mm' },
+    { key: 'kit', kind: 'select', label: 'kit', get: (s) => (s.kitReady ? 'ok' : 'pendente') },
+    { key: 'team', kind: 'select', label: 'equipe', get: (s) => (s.teamReserved ? 'ok' : 'pendente') },
+    { key: 'status', kind: 'select', label: 'estado', get: (s) => SCHEDULE_STATUS_LABELS[s.status] },
+  ]);
+
+  const sortedRows = useSortedRows(filters.rows, sort, {
     vehicle: (r) => r.vehicleCode,
     technology: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology],
     currentKm: (r) => r.currentKm,
@@ -91,9 +114,9 @@ export function SchedulingPage() {
     kmToWindow: (r) => r.kmToWindow,
     windowDate: (r) => r.projectedWindowDate,
     backlog: (r) => r.backlogCount,
-    schedule: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : 'Sem parada'),
+    schedule: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP),
   });
-  const sortedSchedules = useSortedRows(schedules.data ?? [], stopSort, {
+  const sortedSchedules = useSortedRows(stopFilters.rows, stopSort, {
     vehicle: (s) => s.vehicleCode,
     package: (s) => s.packageName,
     date: (s) => s.plannedDate ?? s.projectedDate,
@@ -102,8 +125,8 @@ export function SchedulingPage() {
     status: (s) => SCHEDULE_STATUS_LABELS[s.status],
   });
 
-  const pager = usePager('preventiva', rows.length, `${sort.key}:${sort.dir}`);
-  const schedulePager = usePager('preventiva-paradas', (schedules.data ?? []).length, `${stopSort.key}:${stopSort.dir}`);
+  const pager = usePager('preventiva', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
+  const schedulePager = usePager('preventiva-paradas', stopFilters.rows.length, `${stopFilters.resetKey}|${stopSort.key}:${stopSort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -129,13 +152,13 @@ export function SchedulingPage() {
       <section className="tp-card">
         <div className="tp-card__head">
           <h3>Linha do tempo por km projetado (RF-10)</h3>
-          <span className="tp-muted">clique num carro para programar a parada</span>
+          <FilterTools filters={filters}>clique num carro para programar a parada</FilterTools>
         </div>
         {timeline.isPending ? (
           <BrandLoader size={44} label="Carregando" />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
@@ -148,8 +171,10 @@ export function SchedulingPage() {
                   <SortTh col="backlog" sort={sort} onSort={toggleSort} className="is-num">Backlog</SortTh>
                   <SortTh col="schedule" sort={sort} onSort={toggleSort}>Parada</SortTh>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={9}>Nenhum carro com esses filtros.</FilterEmpty>
                 {pager.slice(sortedRows).map((r) => (
                   <tr
                     key={r.vehicleId}
@@ -183,7 +208,7 @@ export function SchedulingPage() {
                       {r.scheduleStatus ? (
                         <span className={`tp-badge tp-badge--status ${scheduleBadge(r.scheduleStatus)}`}>{SCHEDULE_STATUS_LABELS[r.scheduleStatus]}</span>
                       ) : (
-                        <span className="tp-badge tp-badge--status">Sem parada</span>
+                        <span className="tp-badge tp-badge--status">{NO_STOP}</span>
                       )}
                     </td>
                   </tr>
@@ -199,12 +224,13 @@ export function SchedulingPage() {
         <section className="tp-card">
           <div className="tp-card__head">
             <h3>Paradas programadas</h3>
+            <FilterTools filters={stopFilters} />
           </div>
           {(schedules.data ?? []).length === 0 ? (
             <div className="tp-table__empty">Nenhuma parada programada.</div>
           ) : (
             <div className="tp-table-wrap">
-              <table className="tp-table">
+              <table className="tp-table tp-table--filters">
                 <thead>
                   <tr>
                     <SortTh col="vehicle" sort={stopSort} onSort={toggleStopSort}>Carro</SortTh>
@@ -214,8 +240,10 @@ export function SchedulingPage() {
                     <SortTh col="team" sort={stopSort} onSort={toggleStopSort}>Equipe</SortTh>
                     <SortTh col="status" sort={stopSort} onSort={toggleStopSort}>Estado</SortTh>
                   </tr>
+                  <FilterRow filters={stopFilters} />
                 </thead>
                 <tbody>
+                  <FilterEmpty filters={stopFilters} colSpan={6}>Nenhuma parada com esses filtros.</FilterEmpty>
                   {schedulePager.slice(sortedSchedules).map((s) => (
                     <tr key={s.id} className="is-clickable" onClick={() => setPanel({ kind: 'detail', id: s.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'detail', id: s.id })}>
                       <td className="is-strong">{s.vehicleCode}</td>
@@ -280,6 +308,27 @@ export function SchedulingPage() {
       />
     </>
   );
+}
+
+const NO_STOP = 'Sem parada';
+const ODOMETER_LATE = 'Odômetro atrasado';
+const ODOMETER_OK = 'Odômetro em dia';
+const WINDOW_ALERT_LABELS: Record<KmTimelineRow['alert'], string> = {
+  overdue: 'Estourada',
+  'due-soon': 'Vence em 1.000 km',
+  ok: 'No prazo',
+  unknown: 'Sem janela',
+};
+
+/** Faixas do "Chega em": o planejador filtra pelo prazo, não por uma data exata. */
+const ARRIVAL_LABELS = ['Já passou', 'Até 7 dias', '8 a 15 dias', '16 a 30 dias', 'Mais de 30 dias', 'Sem previsão'] as const;
+function arrivalLabel(days: number | null): string {
+  if (days === null) return ARRIVAL_LABELS[5];
+  if (days < 0) return ARRIVAL_LABELS[0];
+  if (days <= 7) return ARRIVAL_LABELS[1];
+  if (days <= 15) return ARRIVAL_LABELS[2];
+  if (days <= 30) return ARRIVAL_LABELS[3];
+  return ARRIVAL_LABELS[4];
 }
 
 function scheduleBadge(s: ScheduleStatus): string {
@@ -474,6 +523,13 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
     onClose();
   };
 
+  const scopeFilters = useTableFilters('preventiva.escopo', detail.data?.scope ?? [], [
+    { key: 'item', kind: 'text', label: 'item', get: (s) => s.description, placeholder: 'Descrição' },
+    { key: 'kind', kind: 'select', label: 'origem', get: (s) => (s.kind === 'task' ? 'pacote' : 'backlog'), all: 'Todas' },
+    { key: 'specialty', kind: 'select', label: 'especialidade', get: (s) => s.specialtyName, all: 'Todas' },
+    { key: 'minutes', kind: 'number', label: 'minutos', get: (s) => s.estimatedMinutes },
+  ]);
+
   if (!id) return null;
   const d = detail.data;
   const role = user?.role;
@@ -560,12 +616,19 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
               </div>
 
               <div className="tp-stack tp-stack--tight">
-                <h3>Escopo — pacote + backlog (RF-11) · {d.scope.length} item(ns)</h3>
+                <div className="tp-card__head">
+                  <h3>Escopo — pacote + backlog (RF-11) · {d.scope.length} item(ns)</h3>
+                  <FilterTools filters={scopeFilters} />
+                </div>
                 <div className="tp-table-wrap">
-                  <table className="tp-table">
-                    <thead><tr><th>Item</th><th>Origem</th><th>Especialidade</th><th className="is-num">Min</th></tr></thead>
+                  <table className="tp-table tp-table--filters">
+                    <thead>
+                      <tr><th>Item</th><th>Origem</th><th>Especialidade</th><th className="is-num">Min</th></tr>
+                      <FilterRow filters={scopeFilters} />
+                    </thead>
                     <tbody>
-                      {d.scope.map((s) => (
+                      <FilterEmpty filters={scopeFilters} colSpan={4}>Nenhum item com esses filtros.</FilterEmpty>
+                      {scopeFilters.rows.map((s) => (
                         <tr key={s.id}>
                           <td className="is-wrap">{s.description}</td>
                           <td><span className={`tp-badge ${s.kind === 'backlog' ? 'tp-badge--brand' : ''}`}>{s.kind === 'task' ? 'pacote' : 'backlog'}</span></td>

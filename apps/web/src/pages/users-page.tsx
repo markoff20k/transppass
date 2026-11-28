@@ -23,6 +23,8 @@ import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 
 type UserSort = 'name' | 'email' | 'registration' | 'role' | 'state' | 'createdAt';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; user: PublicUser };
@@ -75,7 +77,17 @@ export function UsersPage() {
     { key: 'createdAt', dir: 'desc' },
     { createdAt: 'desc' },
   );
-  const sorted = useSortedRows(rows, sort, {
+  // Filtros por coluna, salvos na conta: os números do topo contam todas as contas, a tabela só o que passa.
+  const filters = useTableFilters('usuarios', rows, [
+    { key: 'name', kind: 'text', label: 'nome', get: (u) => u.name },
+    { key: 'email', kind: 'text', label: 'e-mail', get: (u) => u.email },
+    { key: 'registration', kind: 'text', label: 'matrícula', get: (u) => u.registration, placeholder: 'Matrícula' },
+    { key: 'role', kind: 'select', label: 'perfil', get: (u) => USER_ROLE_LABELS[u.role] },
+    { key: 'state', kind: 'select', label: 'situação', get: (u) => (u.isActive ? 'Ativa' : 'Desativada'), all: 'Todas' },
+    { key: 'createdAt', kind: 'text', label: 'data de criação', get: (u) => formatDate(u.createdAt), placeholder: 'dd/mm' },
+    { key: 'actions', kind: 'none' },
+  ]);
+  const sorted = useSortedRows(filters.rows, sort, {
     name: (u) => u.name,
     email: (u) => u.email,
     registration: (u) => u.registration,
@@ -83,7 +95,7 @@ export function UsersPage() {
     state: (u) => (u.isActive ? 'Ativa' : 'Desativada'),
     createdAt: (u) => u.createdAt,
   });
-  const pager = usePager('usuarios', rows.length, `${showInactive}|${sort.key}:${sort.dir}`);
+  const pager = usePager('usuarios', filters.rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -124,6 +136,7 @@ export function UsersPage() {
               clique na linha para editar nome, matrícula, perfil ou gerar link de nova senha
             </span>
           </div>
+          <FilterTools filters={filters} />
           <label className="tp-check tp-check--inline">
             <input
               type="checkbox"
@@ -137,7 +150,7 @@ export function UsersPage() {
           <BrandLoader size={44} label="Carregando" />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="name" sort={sort} onSort={toggleSort}>Nome</SortTh>
@@ -148,8 +161,10 @@ export function UsersPage() {
                   <SortTh col="createdAt" sort={sort} onSort={toggleSort}>Desde</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={7}>Nenhuma conta com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((u) => (
                   <tr
                     key={u.id}

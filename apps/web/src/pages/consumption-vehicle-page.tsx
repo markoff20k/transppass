@@ -7,6 +7,7 @@ import {
   ConsumptionFlag,
   VEHICLE_CLASS_LABELS,
   VehicleTechnology,
+  type ConsumptionDayPoint,
   type ConsumptionVehicleDetail,
   type VehicleClass,
 } from '@app/shared';
@@ -19,6 +20,8 @@ import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { PeriodControl } from '@/components/ui/period-control';
 import {
   comparisonOf,
@@ -64,6 +67,15 @@ import {
  * longos) é a leitura confiável.
  */
 type DaySort = 'date' | 'km' | 'amount' | 'ratio' | 'rolling7';
+
+/** Observação do dia na tabela: o que faltou no registro, ou vazio quando o dia está completo. */
+const DAY_NOTES = ['rodou sem registro de consumo', 'consumo registrado sem km no dia', 'não rodou'] as const;
+function dayNote(d: ConsumptionDayPoint): string {
+  if (d.km > 0 && d.amount === 0) return DAY_NOTES[0];
+  if (d.km === 0 && d.amount > 0) return DAY_NOTES[1];
+  if (d.km === 0 && d.amount === 0) return DAY_NOTES[2];
+  return '';
+}
 
 const vehicleQuery = (id: string, from: string, to: string) => ({
   queryKey: ['consumption', 'vehicle', id, from, to] as const,
@@ -136,8 +148,17 @@ export function ConsumptionVehiclePage() {
     { key: 'date', dir: 'desc' },
     { date: 'desc', km: 'desc', amount: 'desc', ratio: 'desc', rolling7: 'desc' },
   );
+  // Filtros por coluna, salvos na conta: os números do topo e os gráficos seguem com o período inteiro.
+  const dayFilters = useTableFilters('consumo-dias', data?.daily ?? [], [
+    { key: 'date', kind: 'text', label: 'dia', get: (d) => dayLabel(d.date), placeholder: 'dd/mm' },
+    { key: 'km', kind: 'number', label: 'km', get: (d) => (d.km > 0 ? d.km : null) },
+    { key: 'amount', kind: 'number', label: unitsOf(energy).amountLong, get: (d) => (d.amount > 0 ? d.amount : null) },
+    { key: 'ratio', kind: 'number', label: unitsOf(energy).ratio, get: (d) => d.ratio },
+    { key: 'rolling7', kind: 'number', label: 'média de 7 dias', get: (d) => d.rolling7 },
+    { key: 'note', kind: 'select', label: 'observação', get: (d) => dayNote(d) || null, options: DAY_NOTES, all: 'Todas' },
+  ]);
   // Km e consumo zerados aparecem como "—": vão para o fim, como vazio.
-  const dayRows = useSortedRows(data?.daily ?? [], daySort, {
+  const dayRows = useSortedRows(dayFilters.rows, daySort, {
     date: (d) => d.date,
     km: (d) => (d.km > 0 ? d.km : null),
     amount: (d) => (d.amount > 0 ? d.amount : null),
@@ -146,8 +167,8 @@ export function ConsumptionVehiclePage() {
   });
   const daysPager = usePager(
     'consumo-dias',
-    data?.daily.length ?? 0,
-    `${id}|${from}|${to}|${daySort.key}:${daySort.dir}`,
+    dayFilters.rows.length,
+    `${dayFilters.resetKey}|${id}|${from}|${to}|${daySort.key}:${daySort.dir}`,
   );
   const weekly = period.days > WEEKLY_FROM_DAYS;
   const trend = useMemo(
@@ -376,9 +397,10 @@ export function ConsumptionVehiclePage() {
                   km do odômetro e consumo da planilha, do mais recente para o mais antigo
                 </span>
               </div>
+              <FilterTools filters={dayFilters} />
             </div>
             <div className="tp-table-wrap">
-              <table className="tp-table tp-table--compact">
+              <table className="tp-table tp-table--compact tp-table--filters">
                 <thead>
                   <tr>
                     <SortTh col="date" sort={daySort} onSort={toggleDaySort}>
@@ -398,8 +420,10 @@ export function ConsumptionVehiclePage() {
                     </SortTh>
                     <th>Observação</th>
                   </tr>
+                  <FilterRow filters={dayFilters} />
                 </thead>
                 <tbody>
+                  <FilterEmpty filters={dayFilters} colSpan={6}>Nenhum dia com esses filtros.</FilterEmpty>
                   {daysPager.slice(dayRows).map((d) => (
                     <tr
                       key={d.date}
@@ -410,15 +434,7 @@ export function ConsumptionVehiclePage() {
                       <td className="is-num">{d.amount > 0 ? fmtAmount(d.amount) : '—'}</td>
                       <td className="is-num">{fmtRatio(d.ratio)}</td>
                       <td className="is-num tp-muted">{fmtRatio(d.rolling7)}</td>
-                      <td className="tp-muted">
-                        {d.km > 0 && d.amount === 0
-                          ? 'rodou sem registro de consumo'
-                          : d.km === 0 && d.amount > 0
-                            ? 'consumo registrado sem km no dia'
-                            : d.km === 0 && d.amount === 0
-                              ? 'não rodou'
-                              : ''}
-                      </td>
+                      <td className="tp-muted">{dayNote(d)}</td>
                     </tr>
                   ))}
                 </tbody>
