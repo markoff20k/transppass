@@ -1449,6 +1449,9 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   padding: var(--tp-space-5) var(--tp-space-6) 0;
 }
 
+.tp-modal__lead { flex: none; display: inline-flex; }
+.tp-modal__titles { flex: 1; min-width: 0; }
+.tp-modal__actions { flex: none; display: inline-flex; align-items: center; gap: var(--tp-space-2); }
 .tp-modal__title { margin: 0; font-size: var(--tp-text-lg); font-weight: var(--tp-weight-semibold); }
 .tp-modal__desc { margin: 4px 0 0; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
 

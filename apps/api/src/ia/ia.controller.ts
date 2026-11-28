@@ -4,6 +4,9 @@ import type { Response } from 'express';
 import { UserRole } from '@prisma/client';
 import {
   iaConversationCreateSchema,
+  iaImpactInputSchema,
+  type IaImpactInput,
+  type IaImpactReading,
   iaIndicatorsInputSchema,
   iaPageReadingInputSchema,
   iaPageReadingParamsSchema,
@@ -125,6 +128,13 @@ export class IaController {
   @ApiOperation({ summary: 'A leitura da ia.Transppass sobre um cartão de indicador (vale por uma hora)' })
   cardReading(@Body(new ZodValidationPipe(iaWidgetReadingInputSchema)) body: IaWidgetReadingInput): Promise<IaWidgetReading> {
     return this.indicators.card(body);
+  }
+
+  @Post('indicators/impact')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre a análise de impacto por carro (Disponibilidade ou MKBF); vale por uma hora' })
+  impactReading(@Body(new ZodValidationPipe(iaImpactInputSchema)) body: IaImpactInput): Promise<IaImpactReading> {
+    return this.indicators.impact(body);
   }
 
   @Post('pages/:page/reading')

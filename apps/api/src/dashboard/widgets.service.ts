@@ -151,6 +151,11 @@ export class WidgetsService {
     };
   }
 
+  /** O último dia com dado de um indicador da frota, para quem abre o mesmo período do cartão (análise de impacto). */
+  lastDay(kind: WidgetKind, before: string): Promise<string | null> {
+    return this.lastDataDay(kind, before);
+  }
+
   /**
    * Último dia, antes de `before`, em que este indicador tem dado. Só para os
    * indicadores que dependem de remessa ou planilha; contagens (OS, socorro,

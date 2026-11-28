@@ -6,11 +6,15 @@ import {
   topFailuresQuerySchema,
   availabilityHoursQuerySchema,
   dashboardQuerySchema,
+  impactQuerySchema,
   mkbfSeriesQuerySchema,
   widgetQuerySchema,
   type AvailabilityCars,
   type AvailabilityCarsQuery,
   type AvailabilityDays,
+  type AvailabilityImpact,
+  type ImpactQuery,
+  type MkbfImpact,
   type DashboardDowntime,
   type DashboardEventsSeries,
   type DashboardRecentEvents,
@@ -32,6 +36,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { DashboardService } from './dashboard.service';
 import { NoticesService } from './notices.service';
 import { WidgetsService } from './widgets.service';
+import { ImpactService } from './impact.service';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -42,6 +47,7 @@ export class DashboardController {
     private readonly dashboard: DashboardService,
     private readonly noticesService: NoticesService,
     private readonly widgets: WidgetsService,
+    private readonly impact: ImpactService,
   ) {}
 
   /** A foto da garagem numa chamada so — tela inicial apos o login. */
@@ -110,6 +116,18 @@ export class DashboardController {
     @Query(new ZodValidationPipe(availabilityCarsQuerySchema)) query: AvailabilityCarsQuery,
   ): Promise<AvailabilityCars> {
     return this.dashboard.availabilityCars(query);
+  }
+
+  /** Análise de impacto: a disponibilidade do período aberta por carro (a soma fecha com o cartão). */
+  @Get('availability-impact')
+  availabilityImpact(@Query(new ZodValidationPipe(impactQuerySchema)) query: ImpactQuery): Promise<AvailabilityImpact> {
+    return this.impact.availability(query);
+  }
+
+  /** Análise de impacto: o MKBF do período aberto por carro (km e quebras fecham com o cartão). */
+  @Get('mkbf-impact')
+  mkbfImpact(@Query(new ZodValidationPipe(impactQuerySchema)) query: ImpactQuery): Promise<MkbfImpact> {
+    return this.impact.mkbf(query);
   }
 
   /** Um widget da seção de indicadores: indicador + período → valor, anterior e detalhe. */

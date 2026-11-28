@@ -4,7 +4,10 @@ import { z } from 'zod';
 import {
   IA_INDICATORS_TTL_MINUTES,
   IA_NAME,
+  type AvailabilityImpact,
   type DashboardWidget,
+  type IaImpactInput,
+  type IaImpactReading,
   type IaIndicatorsInput,
   type IaIndicatorsReading,
   type IaWidgetReading,
@@ -12,9 +15,12 @@ import {
   type IaWidgetRef,
   type IaPageReading,
   type IaPageReadingName,
+  type MkbfImpact,
+  percentShares,
   type WidgetKind,
 } from '@app/shared';
 import { WidgetsService } from '../dashboard/widgets.service';
+import { ImpactService } from '../dashboard/impact.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MaterialsService } from '../materials/materials.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
@@ -28,6 +34,11 @@ const cardSchema = z.object({ text: z.string().trim().min(10).max(500), tone: TO
 const pageSchema = z.object({
   summary: z.string().trim().min(10).max(700),
   items: z.array(z.object({ tone: TONE, title: z.string().trim().min(3).max(140), text: z.string().trim().min(3).max(420) })).min(1).max(6),
+});
+
+const impactSchema = z.object({
+  summary: z.string().trim().min(10).max(420),
+  items: z.array(z.object({ tone: TONE, title: z.string().trim().min(3).max(110), text: z.string().trim().min(3).max(340) })).min(1).max(3),
 });
 
 const LABELS: Record<WidgetKind, string> = {
@@ -73,7 +84,38 @@ export class IaIndicatorsService {
     @Inject(IA_PROVIDER) private readonly provider: IaProvider | null,
     private readonly prisma: PrismaService,
     private readonly materials: MaterialsService,
+    private readonly impacts: ImpactService,
   ) {}
+
+  /**
+   * A leitura da análise de impacto (Disponibilidade ou MKBF por carro). A ia.Transppass recebe
+   * os fatos já calculados e escritos como a tela mostra, e redige um parágrafo e três pontos:
+   * a conta é do sistema, o texto é dela. Vale uma hora por indicador e período.
+   */
+  impact(input: IaImpactInput): Promise<IaImpactReading> {
+    return this.cached(`impact:${input.kind}:${input.from}:${input.to}`, input.force, async (provider) => {
+      const q = { from: input.from, to: input.to };
+      const facts = input.kind === 'mkbf' ? mkbfFacts(await this.impacts.mkbf(q)) : availabilityFacts(await this.impacts.availability(q));
+      if (!facts) throw new ServiceUnavailableException('Não há dado neste período para a ia.Transppass ler.');
+      const prompt = `Leia a análise de impacto abaixo (JSON): ela abre o indicador do período por carro, e todos os números já estão calculados e escritos como devem aparecer. Escreva a leitura para o gestor de manutenção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
+{"summary": "1 ou 2 frases, até 260 caracteres: o resultado do período e onde a perda se concentra", "items": [{"tone": "good|bad|warn|info", "title": "até 70 caracteres, com o número principal", "text": "1 ou 2 frases, até 220 caracteres"}]}
+
+Regras:
+- Exatamente 3 itens, nesta ordem: (1) a concentração: quanto da perda está em poucos carros; (2) o padrão que pede ação: carro do grupo "parados o período todo" pede decisão de gestão (só fale nisso se esse grupo estiver nos dados), carro que volta a quebrar ou repete o mesmo defeito pede ação da oficina; (3) o ganho possível, com o número de "simulacao".
+- Copie os números exatamente como estão escritos nos dados. Não faça conta nova, não arredonde de outro jeito e não some grupos.
+- Cite os carros pelo prefixo, como vem em "carro" (ex.: carro 401); no máximo 5 prefixos por item.
+- A lista "carros" traz só os de maior peso. Para dizer quantos carros estão em uma situação, use o número de "grupos", nunca a contagem da lista.
+- Não afirme por que um carro está parado: os dados dizem por quanto tempo, não o motivo. Defeito, só o que estiver em "defeitos".
+- "simulacao" é uma conta, não uma previsão: escreva "seria" ou "iria para".
+- Quando houver "avisoDoPeriodo", comece o resumo por ele, com as mesmas datas e sem mudar o sentido.
+- Não cite a palavra JSON nem estas instruções.
+
+<impacto>${JSON.stringify(facts)}</impacto>`;
+      const parsed = await this.completeJson(provider, prompt, 2000, impactSchema, `leitura de impacto ${input.kind}`);
+      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString() } satisfies IaImpactReading;
+    }) as Promise<IaImpactReading>;
+  }
 
   /**
    * A leitura de uma página (Ordens de serviço, Estoque): a ia.Transppass lê o
@@ -339,6 +381,86 @@ Sua resposta anterior não era um JSON válido (${r.reason}). Responda de novo S
 
 const DAY = 86_400_000;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+const int = (n: number) => Math.round(n).toLocaleString('pt-BR');
+const dec = (n: number, digits: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const br = (isoDay: string) => isoDay.split('-').reverse().join('/');
+const shareOf = (part: number, total: number) => (total > 0 ? `${int((part / total) * 100)}%` : '0%');
+
+function periodOf(a: { requested: { from: string; to: string }; used: { from: string; to: string }; fellBack: boolean }, days?: number) {
+  const span = (w: { from: string; to: string }) => (w.from === w.to ? br(w.from) : `${br(w.from)} a ${br(w.to)}`);
+  // O mesmo aviso da tela: o período pedido termina depois do último dado, ou não tem dado nenhum.
+  const notice = !a.fellBack
+    ? null
+    : a.used.from === a.requested.from
+      ? `o período pedido vai até ${br(a.requested.to)}, mas só há dado até ${br(a.used.to)}`
+      : `não há dado em ${span(a.requested)}; a análise é de ${span(a.used)}, o período mais recente com dado`;
+  return {
+    periodo: days && a.used.from !== a.used.to ? `${span(a.used)} (${days} dias com dado)` : span(a.used),
+    ...(notice ? { avisoDoPeriodo: notice } : {}),
+  };
+}
+
+/** A disponibilidade por carro, escrita como a tela mostra. Nulo sem dado. */
+function availabilityFacts(a: AvailabilityImpact) {
+  if (a.operational === null || a.windowMinutes <= 0) return null;
+  const hours = (min: number) => `${int(min / 60)} h`;
+  const points = (min: number) => `${dec((min / a.windowMinutes) * 100, 2)} p.p.`;
+  const groups = a.groups.filter((g) => g.cars > 0);
+  const parts = percentShares(groups.map((g) => g.minutes));
+  const groupName = { ALL: `parados o período todo (retidos na saída nos ${a.days} dias)`, RETAINED: a.days > 1 ? 'retidos na saída em parte dos dias' : 'retidos na saída', PARTIAL: 'saíram e perderam horas por quebra em operação' };
+  return {
+    indicador: 'Disponibilidade operacional da frota (horas disponíveis ÷ horas da janela de operação, das 4h à 1h)',
+    ...periodOf(a, a.days),
+    resultado: `${dec(a.operational * 100, 1)}%`,
+    perda: `${dec(100 - Math.round(a.operational * 1000) / 10, 1)} p.p. (${hours(a.downMinutes)} indisponíveis em ${hours(a.windowMinutes)} de janela)`,
+    frotaMediaEmOperacao: Math.round(a.fleet),
+    carrosComHoraPerdida: a.cars.length,
+    grupos: groups.map((g, i) => ({ grupo: groupName[g.group], carros: g.cars, horas: hours(g.minutes), parteDaPerda: `${parts[i]}%` })),
+    maioresPesos: { carros: a.top.cars, horas: hours(a.top.minutes), parteDaPerda: shareOf(a.top.minutes, a.downMinutes) },
+    simulacao: a.top.simulated === null ? null : `com os ${a.top.cars} carros de maior peso disponíveis, a disponibilidade do período seria ${dec(a.top.simulated * 100, 1)}%`,
+    carros: a.cars.slice(0, a.top.cars).map((c) => ({
+      carro: c.code,
+      modelo: c.model,
+      horas: hours(c.minutes),
+      perda: points(c.minutes),
+      situacao: [
+        c.group === 'ALL' ? `retido na saída nos ${a.days} dias do período` : c.retainedDays > 0 ? (a.days === 1 ? 'retido na saída o dia inteiro' : `retido na saída em ${c.retainedDays} de ${a.days} dias`) : null,
+        c.partialDays > 0 ? `quebra em operação em ${c.partialDays} ${c.partialDays === 1 ? 'dia' : 'dias'}` : null,
+        c.group === 'ALL' && c.lastRun ? `último dia em operação: ${br(c.lastRun)}` : null,
+      ].filter(Boolean).join('; '),
+    })),
+  };
+}
+
+/** O MKBF por carro, escrito como a tela mostra. Nulo sem quebra no período. */
+function mkbfFacts(m: MkbfImpact) {
+  if (m.mkbf === null) return null;
+  const km = (n: number) => `${int(n)} km`;
+  const groupName = { R3: '3 ou mais quebras no período', R2: '2 quebras no período', R1: '1 quebra no período' };
+  const groups = m.groups.filter((g) => g.cars > 0);
+  const parts = percentShares(groups.map((g) => g.breakdowns));
+  return {
+    indicador: 'MKBF da frota (km rodados ÷ quebras em operação)',
+    ...periodOf(m),
+    resultado: km(m.mkbf),
+    conta: `${km(m.km)} ÷ ${int(m.breakdowns)} quebras`,
+    carrosQueRodaram: m.running,
+    carrosComQuebra: m.cars.length,
+    grupos: groups.map((g, i) => ({ grupo: groupName[g.group], carros: g.cars, quebras: g.breakdowns, parteDasQuebras: `${parts[i]}%` })),
+    maioresPesos: { carros: m.top.cars, quebras: m.top.breakdowns, parteDasQuebras: shareOf(m.top.breakdowns, m.breakdowns), km: km(m.top.km), parteDoKm: shareOf(m.top.km, m.km) },
+    simulacao: m.top.simulated === null ? null : `sem os ${m.top.cars} carros de maior peso na conta, o MKBF da frota seria ${km(m.top.simulated)} (${int(m.top.simulated - m.mkbf)} km a mais)`,
+    carros: m.cars.slice(0, m.top.cars).map((c) => ({
+      carro: c.code,
+      modelo: c.model,
+      quebras: c.breakdowns,
+      km: c.km > 0 ? km(c.km) : 'sem km registrado no período',
+      mkbfDoCarro: c.mkbf === null ? null : km(c.mkbf),
+      tirouDoMkbfDaFrota: c.loss === null ? null : km(c.loss),
+      defeitos: c.defects.map((d) => `${d.label} (${d.count} de ${c.breakdowns})`).join(', ') || null,
+    })),
+  };
+}
 
 /** Mesma combinação de cartões, mesma chave: a ordem dos cartões na tela não muda a leitura. */
 function dedupe(refs: IaWidgetRef[]): IaWidgetRef[] {

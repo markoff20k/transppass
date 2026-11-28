@@ -91,6 +91,24 @@ export interface AvailabilityDayCars {
   cars: AvailabilityCarRow[];
 }
 
+/** O que um carro pesou na disponibilidade de um período. */
+export interface AvailabilityImpactRow {
+  vehicleId: string;
+  /** Minutos indisponíveis na janela, somados os dias. */
+  minutes: number;
+  /** Dias em que não estava apto na saída. */
+  retainedDays: number;
+  /** Dias em que saiu e perdeu horas por quebra em operação. */
+  partialDays: number;
+  /** Último dia em que rodou, quando termina o período ainda retido. */
+  lastRun: string | null;
+}
+
+export interface AvailabilityImpactData {
+  summary: AvailabilitySummary;
+  cars: AvailabilityImpactRow[];
+}
+
 interface Loaded {
   signature: string;
   model: AvailabilityModel | null;
@@ -213,6 +231,39 @@ export class AvailabilityService {
       operational: s.operational,
       ready: s.ready,
       cars,
+    };
+  }
+
+  /**
+   * O período aberto por carro: os mesmos dias e as mesmas horas do número do cartão,
+   * somados por carro. A soma dos minutos dos carros é o `downMinutes` do resumo.
+   */
+  async impact(fromIso: string, toIso: string): Promise<AvailabilityImpactData> {
+    const calcs = await this.range(dayNumber(fromIso), dayNumber(toIso));
+    const rows = new Map<string, AvailabilityImpactRow>();
+    for (const calc of calcs) {
+      for (const [vehicleId, car] of calc.cars) {
+        const minutes = totalOf(car.intervals);
+        if (minutes <= 0) continue;
+        const row = rows.get(vehicleId) ?? { vehicleId, minutes: 0, retainedDays: 0, partialDays: 0, lastRun: null };
+        row.minutes += minutes;
+        if (car.notReady) row.retainedDays += 1;
+        else row.partialDays += 1;
+        rows.set(vehicleId, row);
+      }
+    }
+    // Quem fecha o período retido leva o último dia em que rodou.
+    const last = calcs[calcs.length - 1];
+    if (last) {
+      for (const [vehicleId, car] of last.cars) {
+        const lastRun = car.notReady ? last.estimate?.retained.get(vehicleId) : undefined;
+        const row = rows.get(vehicleId);
+        if (row && lastRun !== undefined) row.lastRun = isoOfDay(lastRun);
+      }
+    }
+    return {
+      summary: summarizeAvailability(calcs.map(toDay)),
+      cars: [...rows.values()].sort((a, b) => b.minutes - a.minutes),
     };
   }
 

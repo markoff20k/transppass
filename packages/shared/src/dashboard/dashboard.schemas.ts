@@ -609,3 +609,138 @@ export interface IaPageReading {
   /** Até que dia os dados lidos vão (a última data com registro). */
   dataThrough: string | null;
 }
+
+/* ───────── Análise de impacto: os carros por trás da Disponibilidade e do MKBF ───────── */
+
+/** Indicadores que têm a análise de impacto por carro. */
+export const IMPACT_KINDS = ['availability', 'mkbf'] as const;
+export type ImpactKind = (typeof IMPACT_KINDS)[number];
+
+/** Quantos carros entram no destaque (os de maior peso) e na simulação. */
+export const IMPACT_TOP = 10;
+
+/**
+ * As partes de um total em porcentagem inteira, fechando em 100 (maiores restos): a tela e a
+ * leitura da ia.Transppass mostram os mesmos números, e a soma dos grupos não vira 99 nem 101.
+ */
+export function percentShares(parts: readonly number[]): number[] {
+  const total = parts.reduce((sum, p) => sum + p, 0);
+  if (total <= 0) return parts.map(() => 0);
+  const exact = parts.map((p) => (p / total) * 100);
+  const out = exact.map(Math.floor);
+  let left = 100 - out.reduce((sum, p) => sum + p, 0);
+  const order = exact.map((p, i) => [p - Math.floor(p), i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    out[i] = (out[i] as number) + 1;
+    left -= 1;
+  }
+  return out;
+}
+
+export const impactQuerySchema = z.object({
+  from: z.string().regex(ISO_DAY),
+  to: z.string().regex(ISO_DAY),
+});
+export type ImpactQuery = z.infer<typeof impactQuerySchema>;
+
+/**
+ * Como o carro pesou na disponibilidade do período:
+ *  - ALL: retido na saída em todos os dias do período (parado o período todo);
+ *  - RETAINED: retido na saída em parte dos dias;
+ *  - PARTIAL: saiu todos os dias e só perdeu horas por quebra em operação.
+ */
+export const AVAILABILITY_IMPACT_GROUPS = ['ALL', 'RETAINED', 'PARTIAL'] as const;
+export type AvailabilityImpactGroup = (typeof AVAILABILITY_IMPACT_GROUPS)[number];
+
+export interface AvailabilityImpactCar {
+  vehicleId: string;
+  code: string;
+  plate: string | null;
+  model: string | null;
+  group: AvailabilityImpactGroup;
+  /** Minutos indisponíveis dentro da janela, somados os dias do período. */
+  minutes: number;
+  /** Quanto o carro tirou do indicador: minutos dele ÷ minutos de janela da frota (fração; 0,0022 = 0,22 ponto). */
+  share: number;
+  /** Dias em que não estava apto na saída. */
+  retainedDays: number;
+  /** Dias em que saiu e perdeu horas por quebra em operação. */
+  partialDays: number;
+  /** Último dia em que rodou, quando termina o período ainda retido. */
+  lastRun: string | null;
+}
+
+/** A disponibilidade do período aberta por carro. A soma dos carros fecha com o cartão. */
+export interface AvailabilityImpact {
+  requested: { from: string; to: string };
+  /** A janela de onde o número saiu (igual à do cartão). */
+  used: { from: string; to: string };
+  fellBack: boolean;
+  /** Dias com dado dentro da janela. */
+  days: number;
+  /** Frota média em operação. */
+  fleet: number;
+  /** Disponibilidade operacional do período (fração). Nulo sem dado. */
+  operational: number | null;
+  windowMinutes: number;
+  downMinutes: number;
+  groups: { group: AvailabilityImpactGroup; cars: number; minutes: number }[];
+  /** Os carros de maior peso juntos, e a disponibilidade do período se eles estivessem disponíveis. */
+  top: { cars: number; minutes: number; simulated: number | null };
+  /** Todo carro com hora indisponível no período, do que mais pesou para o que menos pesou. */
+  cars: AvailabilityImpactCar[];
+}
+
+/** Quantas quebras o carro teve no período: 3 ou mais, 2 ou 1. */
+export const MKBF_IMPACT_GROUPS = ['R3', 'R2', 'R1'] as const;
+export type MkbfImpactGroup = (typeof MKBF_IMPACT_GROUPS)[number];
+
+export interface MkbfImpactCar {
+  vehicleId: string;
+  code: string;
+  plate: string | null;
+  model: string | null;
+  km: number;
+  breakdowns: number;
+  /** MKBF do carro no período. Nulo quando não tem km. */
+  mkbf: number | null;
+  /**
+   * Quanto o carro tirou do MKBF da frota: MKBF da frota sem ele − MKBF da frota.
+   * Positivo puxa o indicador para baixo; negativo, o carro está acima da média.
+   * Nulo quando todas as quebras do período são dele.
+   */
+  loss: number | null;
+  /** Os defeitos que mais se repetem nas quebras dele (até três). */
+  defects: { label: string; count: number }[];
+}
+
+/** O MKBF do período aberto por carro. Km e quebras somados fecham com o cartão. */
+export interface MkbfImpact {
+  requested: { from: string; to: string };
+  used: { from: string; to: string };
+  fellBack: boolean;
+  km: number;
+  breakdowns: number;
+  mkbf: number | null;
+  /** Carros da frota que rodaram no período. */
+  running: number;
+  groups: { group: MkbfImpactGroup; cars: number; breakdowns: number }[];
+  /** Os carros de maior peso juntos, e o MKBF da frota sem eles na conta. */
+  top: { cars: number; km: number; breakdowns: number; simulated: number | null };
+  /** Todo carro com quebra no período, do que mais pesou para o que menos pesou. */
+  cars: MkbfImpactCar[];
+}
+
+export const iaImpactInputSchema = impactQuerySchema.extend({
+  kind: z.enum(IMPACT_KINDS),
+  force: z.boolean().default(false),
+});
+export type IaImpactInput = z.infer<typeof iaImpactInputSchema>;
+
+/** A leitura da análise de impacto: um parágrafo e até três pontos. */
+export interface IaImpactReading {
+  summary: string;
+  items: { tone: IaTone; title: string; text: string }[];
+  generatedAt: string;
+}

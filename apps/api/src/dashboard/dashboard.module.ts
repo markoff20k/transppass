@@ -6,12 +6,13 @@ import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
 import { NoticesService } from './notices.service';
 import { WidgetsService } from './widgets.service';
+import { ImpactService } from './impact.service';
 
 @Module({
   imports: [MetricsModule, EventsModule, ConsumptionModule],
   controllers: [DashboardController],
-  providers: [DashboardService, NoticesService, WidgetsService],
+  providers: [DashboardService, NoticesService, WidgetsService, ImpactService],
   // A frase do dia da ia.Transppass lê a mesma foto da garagem que o Dashboard mostra.
-  exports: [DashboardService, WidgetsService],
+  exports: [DashboardService, WidgetsService, ImpactService],
 })
 export class DashboardModule {}

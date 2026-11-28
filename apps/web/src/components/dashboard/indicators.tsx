@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, Minus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import {
   WIDGET_KINDS,
   WIDGET_LARGE_KINDS,
@@ -29,6 +29,7 @@ import { DowntimeCarsDrawer, formatHours } from './downtime-cars';
 import { WidgetPeriodPicker, WidgetScopePicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
 import { SortableList } from '@/components/ui/sortable-cards';
 import { CardReading, IndicatorsReading } from './indicators-reading';
+import { ImpactModal } from './impact-modal';
 import { IaBot } from '@/features/ia/ia-mark';
 import { useIa } from '@/features/ia/ia.context';
 
@@ -316,8 +317,11 @@ function IndicatorCard({
   const meta = t.dash.widgets.kinds[pref.kind];
   const iaOn = useIa().status?.enabled ?? false;
   const [iaOpen, setIaOpen] = useState(false);
+  const [impactOpen, setImpactOpen] = useState(false);
   const { from, to } = resolveWidgetPeriod(pref.period);
   const vehicleId = pref.vehicleId ?? null;
+  // A análise por carro existe para os dois indicadores da frota inteira.
+  const impactKind = pref.kind === 'mkbf' || pref.kind === 'availability' ? pref.kind : null;
   const query = useQuery({
     queryKey: ['dashboard', 'widget', pref.kind, from, to, vehicleId],
     queryFn: () => api.get<DashboardWidget>(`/dashboard/widget?kind=${pref.kind}&from=${from}&to=${to}${vehicleId ? `&vehicleId=${vehicleId}` : ''}`),
@@ -369,6 +373,11 @@ function IndicatorCard({
       <div className="widget__filters">
         <WidgetScopePicker value={vehicleId} vehicles={vehicles} onChange={onVehicle} />
         <WidgetPeriodPicker value={pref.period} onChange={onPeriod} />
+        {impactKind && !vehicleId && !w?.neverHadData && (
+          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm widget__impact" onClick={() => setImpactOpen(true)} title="Quais carros mais pesaram no indicador">
+            <Sparkles size={14} aria-hidden /> Impacto por carro
+          </button>
+        )}
         {iaOn && (
           <button type="button" className={`tp-btn tp-btn--ghost tp-btn--sm widget__ia${iaOpen ? ' is-on' : ''}`} onClick={() => setIaOpen((v) => !v)} aria-pressed={iaOpen} aria-label={t.dash.widgets.ia.cardButton} title={t.dash.widgets.ia.cardButton}>
             <IaBot size={20} />
@@ -395,6 +404,7 @@ function IndicatorCard({
       </span>
 
       <div className="ind-card__chart">
+        {impactOpen && impactKind && <ImpactModal kind={impactKind} label={meta.label} period={pref.period} onClose={() => setImpactOpen(false)} />}
         {iaOn && iaOpen && <CardReading pref={pref} label={meta.label} onClose={() => setIaOpen(false)} />}
         {/* Todo gráfico tem loader: no primeiro carregamento (ChartLoading) e na troca de período ou
             escopo (o véu sobre o dado anterior). Os corpos com consulta própria já põem o seu véu. */}

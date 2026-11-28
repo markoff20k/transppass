@@ -53,6 +53,19 @@ export class FakeProvider implements IaProvider {
       const items = [{ tone: 'info', title: 'Leitura de teste', text: `Os números desta página vão até ${d.dataThrough ?? 'hoje'}; fora do modo de teste, estes pontos são redigidos a partir deles.` }];
       return { text: JSON.stringify({ summary: 'Leitura de teste da página: a ia.Transppass resume aqui os mesmos dados que a tela mostra.', items }), usage };
     }
+    // Análise de impacto: os três pontos saem dos fatos que o prompt já traz escritos.
+    const impact = req.prompt.match(/<impacto>([\s\S]*?)<\/impacto>/);
+    if (impact) {
+      const d = JSON.parse(impact[1] as string) as FakeImpact;
+      const top = d.maioresPesos;
+      const first = d.grupos[0];
+      const items = [
+        { tone: 'warn', title: `${top.carros} carros concentram ${top.parteDaPerda ?? top.parteDasQuebras}`, text: `Leitura de teste: os carros ${d.carros.slice(0, 5).map((c) => c.carro).join(', ')} são os de maior peso no período.` },
+        ...(first ? [{ tone: 'info', title: `${first.carros} carros: ${first.grupo}`.slice(0, 100), text: `Leitura de teste: este grupo responde por ${first.parteDaPerda ?? first.parteDasQuebras} do total.` }] : []),
+        ...(d.simulacao ? [{ tone: 'good', title: 'Ganho possível', text: `Leitura de teste: ${d.simulacao}.` }] : []),
+      ];
+      return { text: JSON.stringify({ summary: `Leitura de teste: resultado de ${d.resultado} em ${d.periodo}; fora do modo de teste, este texto é redigido a partir dos mesmos números.`, items }), usage };
+    }
     const card = req.prompt.match(/<cartao>([\s\S]*?)<\/cartao>/);
     if (card) {
       const c = JSON.parse(card[1] as string) as FakeCard;
@@ -104,6 +117,15 @@ function toolResultsOf(m: Anthropic.MessageParam | undefined): { name: string; c
     }
     return [{ name, content }];
   });
+}
+
+interface FakeImpact {
+  periodo: string;
+  resultado: string;
+  simulacao: string | null;
+  grupos: { grupo: string; carros: number; parteDaPerda?: string; parteDasQuebras?: string }[];
+  maioresPesos: { carros: number; parteDaPerda?: string; parteDasQuebras?: string };
+  carros: { carro: string }[];
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
