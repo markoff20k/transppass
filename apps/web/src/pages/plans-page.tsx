@@ -29,6 +29,8 @@ import { formatDate, formatMinutes, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { SearchSelect } from '@/components/ui/search-select';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { type FilterCol, useTableFilters } from '@/lib/table-filters';
@@ -484,6 +486,10 @@ function PlanDrawer({
     onError: (err) =>
       setError(err instanceof ApiError ? err.message : 'Não foi possível criar o plano'),
   });
+  const req = useRequired([
+    { id: 'pl-code', label: 'Código', ok: Boolean(form.code.trim()) },
+    { id: 'pl-name', label: 'Nome', ok: form.name.trim().length >= 3 },
+  ]);
   const submit = () => {
     const parsed = createPlanSchema.safeParse({
       ...form,
@@ -504,13 +510,14 @@ function PlanDrawer({
       description="Um plano por modelo (ou por tecnologia, quando vale para todos) e documento controlado (FR.116)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={submit}
           >
             Criar plano
@@ -520,9 +527,12 @@ function PlanDrawer({
     >
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Código</span>
+          <label className="tp-field" {...req.mark('pl-code')}>
+            <span className="tp-label">
+              Código <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="pl-code"
               className="tp-input"
               value={form.code}
               onChange={(e) => set('code', e.target.value.toUpperCase())}
@@ -544,9 +554,12 @@ function PlanDrawer({
             </select>
           </label>
         </div>
-        <label className="tp-field">
-          <span className="tp-label">Nome</span>
+        <label className="tp-field" {...req.mark('pl-name')}>
+          <span className="tp-label">
+            Nome <span className="tp-label__required">obrigatório</span>
+          </span>
           <input
+            id="pl-name"
             className="tp-input"
             value={form.name}
             onChange={(e) => set('name', e.target.value)}
@@ -623,6 +636,11 @@ function PackageDrawer({
     onError: (err) =>
       setError(err instanceof ApiError ? err.message : 'Não foi possível criar o pacote'),
   });
+  const req = useRequired([
+    { id: 'pk-code', label: 'Código', ok: Boolean(form.code.trim()) },
+    { id: 'pk-name', label: 'Nome', ok: form.name.trim().length >= 3 },
+    { id: 'pk-interval', label: 'Repete a cada (km)', ok: Number(form.intervalKm) > 0 },
+  ]);
   const submit = () => {
     const parsed = createPackageSchema.safeParse(form);
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
@@ -638,13 +656,14 @@ function PackageDrawer({
       description="Um gatilho de km: o primeiro disparo, a repetição e a tolerância para cada lado. Pacotes por tempo usam dias."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={submit}
           >
             Criar pacote
@@ -654,18 +673,24 @@ function PackageDrawer({
     >
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Código</span>
+          <label className="tp-field" {...req.mark('pk-code')}>
+            <span className="tp-label">
+              Código <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="pk-code"
               className="tp-input"
               value={form.code}
               onChange={(e) => set('code', e.target.value.toUpperCase())}
               placeholder="P1"
             />
           </label>
-          <label className="tp-field">
-            <span className="tp-label">Nome</span>
+          <label className="tp-field" {...req.mark('pk-name')}>
+            <span className="tp-label">
+              Nome <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="pk-name"
               className="tp-input"
               value={form.name}
               onChange={(e) => set('name', e.target.value)}
@@ -674,9 +699,12 @@ function PackageDrawer({
           </label>
         </div>
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Repete a cada (km)</span>
+          <label className="tp-field" {...req.mark('pk-interval')}>
+            <span className="tp-label">
+              Repete a cada (km) <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="pk-interval"
               className="tp-input"
               type="number"
               min={1}
@@ -780,6 +808,10 @@ function TaskDrawer({
     onSuccess: onDone,
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível excluir'),
   });
+  const req = useRequired([
+    { id: 'tk-code', label: 'Código', ok: Boolean(form.code.trim()) },
+    { id: 'tk-description', label: 'Descrição', ok: form.description.trim().length >= 3 },
+  ]);
   const submit = () => {
     const parsed = createPlanTaskSchema.safeParse({
       ...form,
@@ -810,6 +842,7 @@ function TaskDrawer({
               <Trash2 size={14} /> Excluir
             </button>
           )}
+          <MissingHint req={req} />
           <span style={{ flex: 1 }} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
@@ -817,7 +850,7 @@ function TaskDrawer({
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={save.isPending}
+            disabled={!req.complete || save.isPending}
             onClick={submit}
           >
             {task ? 'Salvar' : 'Criar tarefa'}
@@ -827,9 +860,12 @@ function TaskDrawer({
     >
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Código</span>
+          <label className="tp-field" {...req.mark('tk-code')}>
+            <span className="tp-label">
+              Código <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="tk-code"
               className="tp-input"
               value={form.code}
               onChange={(e) => set('code', e.target.value.toUpperCase())}
@@ -847,9 +883,12 @@ function TaskDrawer({
             />
           </label>
         </div>
-        <label className="tp-field">
-          <span className="tp-label">Descrição</span>
+        <label className="tp-field" {...req.mark('tk-description')}>
+          <span className="tp-label">
+            Descrição <span className="tp-label__required">obrigatório</span>
+          </span>
           <input
+            id="tk-description"
             className="tp-input"
             value={form.description}
             onChange={(e) => set('description', e.target.value)}
@@ -1124,6 +1163,10 @@ function KitDrawer({
     onError: (err) =>
       setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o kit'),
   });
+  const req = useRequired([
+    { id: 'kt-code', label: 'Código', ok: Boolean(form.code.trim()) },
+    { id: 'kt-name', label: 'Nome', ok: form.name.trim().length >= 3 },
+  ]);
   const submit = () => {
     const parsed = createKitSchema.safeParse({
       code: form.code,
@@ -1152,13 +1195,14 @@ function KitDrawer({
       }
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={save.isPending}
+            disabled={!req.complete || save.isPending}
             onClick={submit}
           >
             {kit ? 'Salvar nova versão' : 'Criar kit'}
@@ -1168,18 +1212,24 @@ function KitDrawer({
     >
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Código</span>
+          <label className="tp-field" {...req.mark('kt-code')}>
+            <span className="tp-label">
+              Código <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="kt-code"
               className="tp-input"
               value={form.code}
               disabled={Boolean(kit)}
               onChange={(e) => set('code', e.target.value.toUpperCase())}
             />
           </label>
-          <label className="tp-field">
-            <span className="tp-label">Nome</span>
+          <label className="tp-field" {...req.mark('kt-name')}>
+            <span className="tp-label">
+              Nome <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="kt-name"
               className="tp-input"
               value={form.name}
               onChange={(e) => set('name', e.target.value)}

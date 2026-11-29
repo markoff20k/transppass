@@ -42,6 +42,8 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useTheme } from '@/features/theme/use-theme';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 /**
  * Configurações da conta — tudo que a própria pessoa administra: perfil e
@@ -375,6 +377,11 @@ function PasswordCard() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const req = useRequired([
+    { id: 'pw-current', label: t.profile.currentPassword, ok: current.trim().length > 0 },
+    { id: 'pw-next', label: t.profile.newPassword, ok: next.trim().length > 0 },
+    { id: 'pw-confirm', label: t.profile.confirmPassword, ok: confirm.trim().length > 0 },
+  ]);
 
   const mutation = useMutation({
     meta: { success: 'Senha alterada' },
@@ -408,23 +415,24 @@ function PasswordCard() {
     <form className="tp-card account__card" onSubmit={submit}>
       <CardHead icon={<KeyRound size={18} />} title={t.profile.passwordTitle} hint={t.profile.passwordHint} />
       <div className="account__fields account__fields--3">
-        <label className="tp-field">
+        <label className="tp-field" htmlFor="pw-current" {...req.mark('pw-current')}>
           <span className="tp-label">{t.profile.currentPassword}</span>
-          <input className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          <input id="pw-current" className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </label>
-        <label className="tp-field">
+        <label className="tp-field" htmlFor="pw-next" {...req.mark('pw-next')}>
           <span className="tp-label">{t.profile.newPassword}</span>
-          <input className="tp-input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
+          <input id="pw-next" className="tp-input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
         </label>
-        <label className="tp-field">
+        <label className="tp-field" htmlFor="pw-confirm" {...req.mark('pw-confirm')}>
           <span className="tp-label">{t.profile.confirmPassword}</span>
-          <input className="tp-input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
+          <input id="pw-confirm" className="tp-input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
         </label>
       </div>
       {error && <p className="tp-error">{error}</p>}
       <div className="account__foot">
         {done && <span className="account__saved">{t.profile.passwordChanged}</span>}
-        <button type="submit" className="tp-btn tp-btn--secondary" disabled={mutation.isPending || !current || !next || !confirm}>
+        <MissingHint req={req} />
+        <button type="submit" className="tp-btn tp-btn--secondary" disabled={!req.complete || mutation.isPending}>
           {mutation.isPending ? t.profile.saving : t.profile.changePassword}
         </button>
       </div>

@@ -29,6 +29,8 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 type DemandSort = 'line' | 'vehicle' | 'window' | 'status' | 'reserve' | 'titularReturn';
 type ReturnSort = 'vehicle' | 'workOrder' | 'status' | 'estimate' | 'minutes';
@@ -333,6 +335,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao abrir a demanda'),
   });
+  const req = useRequired([{ id: 'dm-line', label: 'Linha', ok: Boolean(lineCode.trim()) }]);
 
   return (
     <Drawer
@@ -343,15 +346,16 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
       description="A janela começa a contar agora (RF-29). Atendida ou estourada, fica registrada."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!lineCode.trim() || mutation.isPending} onClick={() => mutation.mutate({ lineCode: lineCode.trim(), originVehicleId: vehicleId || undefined, windowMinutes: Number(windowMinutes), note: note || undefined })}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate({ lineCode: lineCode.trim(), originVehicleId: vehicleId || undefined, windowMinutes: Number(windowMinutes), note: note || undefined })}>
             {mutation.isPending ? 'Abrindo…' : 'Abrir demanda'}
           </button>
         </>
       }
     >
       <div className="tp-facts">
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('dm-line')}>
           <label className="tp-label" htmlFor="dm-line">Linha <span className="tp-label__required">obrigatório</span></label>
           <input id="dm-line" className="tp-input" placeholder="8012" value={lineCode} onChange={(e) => setLineCode(e.target.value)} />
         </div>
@@ -403,6 +407,11 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
     onClose();
   };
 
+  const req = useRequired([
+    { id: 'as-vehicle', label: 'Carro reserva', ok: Boolean(vehicleId) },
+    { id: 'as-op', label: 'Operador', ok: Boolean(operatorId) },
+  ]);
+
   if (!id) return null;
   const d = demand.data;
   const reserve = (reserves.data ?? []).find((r) => r.vehicleId === vehicleId);
@@ -419,12 +428,13 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
       footer={
         d ? (
           <>
+            {isOpen && <MissingHint req={req} />}
             <button type="button" className="tp-btn tp-btn--ghost" onClick={close}>Fechar</button>
             {isOpen && (
               <button type="button" className="tp-btn tp-btn--secondary" disabled={call.isPending} onClick={() => call.mutate({ path: 'cancel' })}>Cancelar demanda</button>
             )}
             {isOpen && (
-              <button type="button" className="tp-btn tp-btn--primary" disabled={!vehicleId || !operatorId || call.isPending} onClick={() => call.mutate({ path: 'assign', body: { vehicleId, operatorId } })}>
+              <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || call.isPending} onClick={() => call.mutate({ path: 'assign', body: { vehicleId, operatorId } })}>
                 Designar reserva
               </button>
             )}
@@ -470,15 +480,15 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
           {isOpen && (
             <div className="tp-stack">
               <h3>Designar reserva (RF-30)</h3>
-              <div className="tp-field">
-                <label className="tp-label" htmlFor="as-vehicle">Carro reserva disponível</label>
+              <div className="tp-field" {...req.mark('as-vehicle')}>
+                <label className="tp-label" htmlFor="as-vehicle">Carro reserva disponível <span className="tp-label__required">obrigatório</span></label>
                 <select id="as-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setOperatorId(''); }}>
                   <option value="">Selecione…</option>
                   {(reserves.data ?? []).map((r) => <option key={r.vehicleId} value={r.vehicleId}>{r.vehicleCode} — {r.vehiclePlate} · {VEHICLE_TECHNOLOGY_LABELS[r.technology]}</option>)}
                 </select>
               </div>
-              <div className="tp-field">
-                <label className="tp-label" htmlFor="as-op">Operador habilitado{reserve ? ` em ${VEHICLE_TECHNOLOGY_LABELS[reserve.technology]}` : ''}</label>
+              <div className="tp-field" {...req.mark('as-op')}>
+                <label className="tp-label" htmlFor="as-op">Operador habilitado{reserve ? ` em ${VEHICLE_TECHNOLOGY_LABELS[reserve.technology]}` : ''} <span className="tp-label__required">obrigatório</span></label>
                 <SearchSelect id="as-op" value={operatorId} onChange={setOperatorId} disabled={!vehicleId} placeholder={vehicleId ? 'Nome ou matrícula' : 'Escolha o carro primeiro'}
                   options={(operators.data ?? []).map((o) => ({ id: o.operatorId, label: o.name, hint: `${o.registration}${o.cnhCategory ? ` · CNH ${o.cnhCategory}` : ''}` }))} />
                 <span className="tp-help">{operators.data ? `${operators.data.length} motorista(s) habilitado(s)` : 'Só motoristas'} na tecnologia e na classe do carro escolhido (categoria da CNH). A matriz é consumida do RH, não administrada aqui.</span>

@@ -25,6 +25,8 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 type RequestSort = 'vehicle' | 'workOrder' | 'material' | 'quantity' | 'status' | 'expectedAt' | 'requestedAt';
 type KanbanSort = 'code' | 'description' | 'location' | 'stockQty' | 'reorderPoint' | 'reorderQty' | 'supplier' | 'pendingRequests';
@@ -501,6 +503,7 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
     onSuccess: () => { setError(null); setToStatus(null); setNote(''); onChanged(); },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao movimentar'),
   });
+  const req = useRequired([{ id: 'pool-move', label: 'Para onde vai', ok: Boolean(toStatus) }]);
   if (!component) return null;
   return (
     <Drawer
@@ -511,20 +514,21 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
       description={`${component.materialDescription} · hoje: ${POOL_STATUS_LABELS[component.status]}${component.currentVehicleCode ? ` no ${component.currentVehicleCode}` : ''}`}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!toStatus || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Registrando…' : 'Registrar movimento'}
           </button>
         </>
       }
     >
       <div className="tp-stack">
-        <div className="tp-field">
-          <span className="tp-label">Para onde vai</span>
+        <div className="tp-field" {...req.mark('pool-move')}>
+          <span className="tp-label">Para onde vai <span className="tp-label__required">obrigatório</span></span>
           <div className="tp-stack tp-stack--tight">
-            {POOL_MOVES.filter((m) => m.to !== component.status).map((m) => (
+            {POOL_MOVES.filter((m) => m.to !== component.status).map((m, i) => (
               <label key={m.to} className="tp-radio-card">
-                <input type="radio" name="pool-move" value={m.to} checked={toStatus === m.to} onChange={() => setToStatus(m.to)} />
+                <input type="radio" id={i === 0 ? 'pool-move' : undefined} name="pool-move" value={m.to} checked={toStatus === m.to} onChange={() => setToStatus(m.to)} />
                 <span className="field-outcomes__text"><b>{m.label}</b><small>{m.hint}</small></span>
               </label>
             ))}
@@ -582,6 +586,15 @@ function RequestDrawer({
     onClose();
   };
 
+  // Um conjunto de obrigatórios por modo: entrega e aguardando peça.
+  const deliverReq = useRequired([
+    { id: 'dl-name', label: 'Quem recebeu', ok: receivedByName.trim().length >= 2 },
+  ]);
+  const waitReq = useRequired([
+    { id: 'wt-reason', label: 'Motivo', ok: Boolean(reasonCodeId) },
+    { id: 'wt-date', label: 'Prazo previsto', ok: Boolean(expectedAt) },
+  ]);
+
   if (!request) return null;
 
   const canSeparate =
@@ -626,13 +639,14 @@ function RequestDrawer({
           </>
         ) : mode === 'deliver' ? (
           <>
+            <MissingHint req={deliverReq} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMode('view')}>
               Voltar
             </button>
             <button
               type="button"
               className="tp-btn tp-btn--primary"
-              disabled={receivedByName.trim().length < 2 || call.isPending}
+              disabled={!deliverReq.complete || call.isPending}
               onClick={() =>
                 call.mutate({
                   path: 'deliver',
@@ -645,13 +659,14 @@ function RequestDrawer({
           </>
         ) : (
           <>
+            <MissingHint req={waitReq} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMode('view')}>
               Voltar
             </button>
             <button
               type="button"
               className="tp-btn tp-btn--primary"
-              disabled={!reasonCodeId || !expectedAt || call.isPending}
+              disabled={!waitReq.complete || call.isPending}
               onClick={() =>
                 call.mutate({
                   path: 'wait-for-part',
@@ -706,7 +721,7 @@ function RequestDrawer({
       {mode === 'deliver' && (
         <div className="tp-stack">
           <h3>Entrega na valeta (RF-23)</h3>
-          <div className="tp-field">
+          <div className="tp-field" {...deliverReq.mark('dl-name')}>
             <label className="tp-label" htmlFor="dl-name">
               Quem recebeu <span className="tp-label__required">obrigatório</span>
             </label>
@@ -738,7 +753,7 @@ function RequestDrawer({
       {mode === 'wait' && (
         <div className="tp-stack">
           <h3>Aguardando peça (RF-24)</h3>
-          <div className="tp-field">
+          <div className="tp-field" {...waitReq.mark('wt-reason')}>
             <label className="tp-label" htmlFor="wt-reason">
               Motivo <span className="tp-label__required">obrigatório</span>
             </label>
@@ -751,7 +766,7 @@ function RequestDrawer({
               ))}
             </select>
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...waitReq.mark('wt-date')}>
             <label className="tp-label" htmlFor="wt-date">
               Prazo previsto <span className="tp-label__required">obrigatório</span>
             </label>

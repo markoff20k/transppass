@@ -32,6 +32,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
 import { SearchSelect } from '@/components/ui/search-select';
 import { materialRequestStatusTone } from '@/lib/tones';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 type Panel =
   | { kind: 'closed' }
@@ -764,6 +766,7 @@ function TechnicianDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao salvar'),
   });
+  const req = useRequired([{ id: 'tt-spec', label: 'Especialidade', ok: Boolean(specialtyId) }]);
 
   if (!task) return null;
   // Os da especialidade do serviço primeiro; os outros continuam disponíveis.
@@ -783,15 +786,16 @@ function TechnicianDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       description={task.description}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={() => { setSeen(null); onClose(); }}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!specialtyId || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Salvando…' : 'Salvar'}
           </button>
         </>
       }
     >
-      <div className="tp-field">
-        <label className="tp-label" htmlFor="tt-spec">Especialidade</label>
+      <div className="tp-field" {...req.mark('tt-spec')}>
+        <label className="tp-label" htmlFor="tt-spec">Especialidade <span className="tp-label__required">obrigatório</span></label>
         <select id="tt-spec" className="tp-select" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
           {(specialties.data ?? []).map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>
@@ -834,9 +838,13 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao pedir o material'),
   });
+  const qty = Number(quantity.replace(',', '.'));
+  const req = useRequired([
+    { id: 'tm-mat', label: 'Material', ok: Boolean(materialId) },
+    { id: 'tm-qty', label: 'Quantidade', ok: qty > 0 },
+  ]);
 
   if (!task) return null;
-  const qty = Number(quantity.replace(',', '.'));
   const picked = (materials.data ?? []).find((m) => m.id === materialId) ?? null;
 
   return (
@@ -851,14 +859,15 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
       description="O Estoque separa e entrega na valeta. O serviço fica aguardando até a entrega."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={() => { reset(); onClose(); }}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!materialId || !(qty > 0) || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Pedindo…' : 'Pedir ao Estoque'}
           </button>
         </>
       }
     >
-      <div className="tp-field">
+      <div className="tp-field" {...req.mark('tm-mat')}>
         <label className="tp-label" htmlFor="tm-mat">Material <span className="tp-label__required">obrigatório</span></label>
         <SearchSelect
           id="tm-mat"
@@ -868,8 +877,8 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
           options={(materials.data ?? []).map((m) => ({ id: m.id, label: `${m.code} — ${m.description}`, hint: [m.manufacturerRef, `saldo ${m.stockQty.toLocaleString('pt-BR')} ${m.unit}`].filter(Boolean).join(' · '), keywords: m.manufacturerRef ?? undefined }))}
         />
       </div>
-      <div className="tp-field">
-        <label className="tp-label" htmlFor="tm-qty">Quantidade{picked ? ` (${picked.unit})` : ''}</label>
+      <div className="tp-field" {...req.mark('tm-qty')}>
+        <label className="tp-label" htmlFor="tm-qty">Quantidade{picked ? ` (${picked.unit})` : ''} <span className="tp-label__required">obrigatório</span></label>
         <input id="tm-qty" className="tp-input" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </div>
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}
@@ -911,6 +920,10 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao criar a sub-OS'),
   });
+  const req = useRequired([
+    { id: 'at-spec', label: 'Especialidade', ok: Boolean(specialtyId) },
+    { id: 'at-desc', label: 'Serviço a executar', ok: description.trim().length >= 3 },
+  ]);
 
   return (
     <Drawer
@@ -921,11 +934,12 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
       description="O mesmo modelo do serviço do evento: especialidade, técnico e o que fazer. O material se pede no cartão do serviço."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={!specialtyId || description.trim().length < 3 || mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
             {mutation.isPending ? 'Criando…' : 'Criar sub-OS'}
@@ -933,7 +947,7 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
         </>
       }
     >
-      <div className="tp-field">
+      <div className="tp-field" {...req.mark('at-spec')}>
         <label className="tp-label" htmlFor="at-spec">Especialidade <span className="tp-label__required">obrigatório</span></label>
         <select id="at-spec" className="tp-select" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
           <option value="">Selecione…</option>
@@ -946,6 +960,8 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
         <label className="tp-label" htmlFor="at-tech">Técnico responsável <span className="tp-label__hint">Kaizen 16</span></label>
         <SearchSelect id="at-tech" value={technicianId} onChange={setTechnicianId} placeholder="Nome ou matrícula (opcional)"
           options={(technicians.data ?? []).filter((t) => !specialtyId || t.specialtyId === specialtyId).map((t) => ({ id: t.id, label: t.name, hint: `${t.registration} · ${t.specialtyName} · N${t.level}` }))} />
+      </div>
+      <div className="tp-field" {...req.mark('at-desc')}>
         <label className="tp-label" htmlFor="at-desc">Serviço a executar <span className="tp-label__required">obrigatório</span></label>
         <input id="at-desc" className="tp-input" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
@@ -980,6 +996,11 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao concluir'),
   });
+  // A causa vale pelo código composto ou pelo atalho do catálogo.
+  const req = useRequired([
+    { id: 'ft-system', label: 'Sistema', ok: Boolean(causeId || code.subsystemCode) },
+    { id: 'ft-mode', label: 'Modo de falha', ok: Boolean(causeId || code.failureModeCode) },
+  ]);
 
   if (!task) return null;
   const pending = task.checklist.filter((c) => !c.isChecked).length;
@@ -993,8 +1014,9 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       description={task.description}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!(causeId || (code.failureModeCode && code.subsystemCode)) || pending > 0 || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || pending > 0 || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Concluindo…' : 'Concluir'}
           </button>
         </>
@@ -1005,7 +1027,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       )}
       <div className="tp-stack">
         <h3>Causa constatada <span className="tp-label__hint">RN-13 — de lista, no código composto</span></h3>
-        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" />
+        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" isMissing={(field) => req.isMissing(`ft-${field}`)} />
         <label className="tp-field">
           <span className="tp-label">Ou um atalho do catálogo</span>
           <select id="ft-cause" className="tp-select" value={causeId} onChange={(e) => { setCauseId(e.target.value); const item = (catalog.data?.data ?? []).find((i) => i.id === e.target.value); if (item?.failureModeCode && item.subsystemCode) setCode({ failureModeCode: item.failureModeCode, subsystemCode: item.subsystemCode, position: '' }); }}>
@@ -1050,6 +1072,10 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha na inspeção'),
   });
+  // O motivo só conta quando a inspeção reprova.
+  const req = useRequired([
+    { id: 'in-reason', label: 'Motivo da reprovação', ok: result !== InspectionResult.REJECTED || Boolean(reasonCodeId) },
+  ]);
 
   if (!task) return null;
 
@@ -1062,11 +1088,12 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       description={task.description}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button
             type="button"
             className={`tp-btn ${result === InspectionResult.REJECTED ? 'tp-btn--danger' : 'tp-btn--primary'}`}
-            disabled={(result === InspectionResult.REJECTED && !reasonCodeId) || mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
             {result === InspectionResult.REJECTED ? 'Reprovar e reabrir' : 'Aprovar'}
@@ -1097,7 +1124,7 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
         </label>
       </div>
       {result === InspectionResult.REJECTED && (
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('in-reason')}>
           <label className="tp-label" htmlFor="in-reason">Motivo da reprovação <span className="tp-label__required">obrigatório</span></label>
           <select id="in-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
             <option value="">Selecione…</option>
@@ -1135,6 +1162,7 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
     onSuccess: () => { setError(null); onDone(); },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao ajustar a previsão'),
   });
+  const req = useRequired([{ id: 'es-when', label: 'Nova previsão', ok: Boolean(value) }]);
   return (
     <Drawer
       open={open}
@@ -1144,8 +1172,9 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
       description="O Plantão e o CCO recebem a nova previsão na hora (RF-09)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!value || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Salvando…' : 'Salvar previsão'}
           </button>
         </>
@@ -1156,9 +1185,9 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
           <div><dt>Previsão atual</dt><dd>{formatDateTime(workOrder.estimatedCompletionAt)}</dd></div>
           <div><dt>Relógio</dt><dd>{formatMinutes(workOrder.downtimeMinutes)}</dd></div>
         </dl>
-        <label className="tp-field">
-          <span className="tp-label">Nova previsão</span>
-          <input className="tp-input" type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
+        <label className="tp-field" {...req.mark('es-when')}>
+          <span className="tp-label">Nova previsão <span className="tp-label__required">obrigatório</span></span>
+          <input id="es-when" className="tp-input" type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
         <label className="tp-field">
           <span className="tp-label">Quem executa <span className="tp-label__hint">Kaizen 6</span></span>
@@ -1187,6 +1216,7 @@ function DamageDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; w
     onSuccess: () => { setError(null); setDescription(''); onDone(); },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao reportar a avaria'),
   });
+  const req = useRequired([{ id: 'dm-desc', label: 'O que foi encontrado', ok: description.trim().length >= 3 }]);
   return (
     <Drawer
       open={open}
@@ -1196,17 +1226,18 @@ function DamageDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; w
       description="Banco rasgado, vidro trincado, corrimão solto — vira backlog do carro e entra na próxima parada (RN-07)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={description.trim().length < 3 || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Registrando…' : 'Registrar avaria'}
           </button>
         </>
       }
     >
       <div className="tp-stack">
-        <label className="tp-field">
-          <span className="tp-label">O que foi encontrado</span>
-          <textarea className="tp-textarea" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: banco 12 com estofado rasgado" maxLength={500} autoFocus />
+        <label className="tp-field" {...req.mark('dm-desc')}>
+          <span className="tp-label">O que foi encontrado <span className="tp-label__required">obrigatório</span></span>
+          <textarea id="dm-desc" className="tp-textarea" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: banco 12 com estofado rasgado" maxLength={500} autoFocus />
         </label>
         {error && <p className="tp-error">{error}</p>}
       </div>

@@ -4,6 +4,8 @@ import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { forgotPasswordSchema, resetPasswordSchema } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { TransppassLogo } from '@/components/brand/transppass-logo';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 /**
  * Recuperação de senha, fora do shell e com o mesmo chão da tela de login.
@@ -16,6 +18,7 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
+  const req = useRequired([{ id: 'forgot-email', label: 'E-mail', ok: email.trim().length > 0 }]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -52,12 +55,14 @@ export function ForgotPasswordPage() {
             <h1 className="login__title">Esqueci minha senha</h1>
             <p className="tp-muted">Informe o e-mail da sua conta. Enviamos um link para definir uma nova senha.</p>
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('forgot-email')}>
             <label className="tp-label" htmlFor="forgot-email">E-mail</label>
             <input id="forgot-email" className="tp-input tp-input--touch" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
           </div>
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
-          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={pending}>{pending ? 'Enviando…' : 'Enviar link'}</button>
+          {/* No grid do formulário o order: -1 do aviso o levaria ao topo: o invólucro o segura acima do botão. */}
+          {!req.complete && <div><MissingHint req={req} /></div>}
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || pending}>{pending ? 'Enviando…' : 'Enviar link'}</button>
           <Link to="/login" className="login__help"><ArrowLeft size={14} /> Voltar ao login</Link>
         </form>
       )}
@@ -74,6 +79,10 @@ export function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState(false);
+  const req = useRequired([
+    { id: 'reset-password', label: 'Nova senha', ok: password.trim().length > 0 },
+    { id: 'reset-confirm', label: 'Confirmar nova senha', ok: confirm.trim().length > 0 },
+  ]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -115,16 +124,17 @@ export function ResetPasswordPage() {
             <h1 className="login__title">Definir nova senha</h1>
             <p className="tp-muted">No mínimo 8 caracteres.</p>
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('reset-password')}>
             <label className="tp-label" htmlFor="reset-password">Nova senha</label>
             <input id="reset-password" className="tp-input tp-input--touch" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('reset-confirm')}>
             <label className="tp-label" htmlFor="reset-confirm">Confirmar nova senha</label>
             <input id="reset-confirm" className="tp-input tp-input--touch" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </div>
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
-          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={pending || !password || !confirm}>{pending ? 'Salvando…' : 'Salvar nova senha'}</button>
+          {!req.complete && <div><MissingHint req={req} /></div>}
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || pending}>{pending ? 'Salvando…' : 'Salvar nova senha'}</button>
         </form>
       )}
     </PasswordShell>

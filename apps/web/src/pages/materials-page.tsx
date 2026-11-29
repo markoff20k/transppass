@@ -14,6 +14,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -373,6 +375,11 @@ function MaterialDrawer({
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
   });
 
+  const req = useRequired([
+    { id: 'mat-code', label: 'Código', ok: Boolean(form.code.trim()) },
+    { id: 'mat-unit', label: 'Unidade', ok: Boolean(form.unit.trim()) },
+    { id: 'mat-description', label: 'Descrição', ok: form.description.trim().length >= 3 },
+  ]);
   const submit = () => {
     const parsed = createMaterialSchema.safeParse({
       ...form,
@@ -414,6 +421,7 @@ function MaterialDrawer({
               {editing.isActive ? 'Desativar' : 'Reativar'}
             </button>
           )}
+          <MissingHint req={req} />
           <span style={{ flex: 1 }} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
@@ -421,7 +429,7 @@ function MaterialDrawer({
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={save.isPending}
+            disabled={!req.complete || save.isPending}
             onClick={submit}
           >
             {editing ? 'Salvar' : 'Criar material'}
@@ -431,18 +439,24 @@ function MaterialDrawer({
     >
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Código</span>
+          <label className="tp-field" {...req.mark('mat-code')}>
+            <span className="tp-label">
+              Código <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="mat-code"
               className="tp-input"
               value={form.code}
               onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
               placeholder="FIL-OL-01"
             />
           </label>
-          <label className="tp-field">
-            <span className="tp-label">Unidade</span>
+          <label className="tp-field" {...req.mark('mat-unit')}>
+            <span className="tp-label">
+              Unidade <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="mat-unit"
               className="tp-input"
               value={form.unit}
               onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
@@ -451,9 +465,12 @@ function MaterialDrawer({
             />
           </label>
         </div>
-        <label className="tp-field">
-          <span className="tp-label">Descrição</span>
+        <label className="tp-field" {...req.mark('mat-description')}>
+          <span className="tp-label">
+            Descrição <span className="tp-label__required">obrigatório</span>
+          </span>
           <input
+            id="mat-description"
             className="tp-input"
             value={form.description}
             onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}

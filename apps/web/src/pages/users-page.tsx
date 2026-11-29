@@ -18,6 +18,8 @@ import { formatDate } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -326,6 +328,12 @@ function UserDrawer({
     setCopied(false);
   }, [mode]);
   const pending = create.isPending || update.isPending;
+  // Na edição a senha é opcional e o e-mail não muda.
+  const req = useRequired([
+    { id: 'usr-name', label: 'Nome', ok: (form.watch('name') ?? '').trim().length >= 2 },
+    { id: 'usr-email', label: 'E-mail', ok: Boolean(editing) || Boolean((form.watch('email') ?? '').trim()) },
+    { id: 'usr-password', label: 'Senha inicial', ok: Boolean(editing) || (form.watch('password') ?? '').length >= 8 },
+  ]);
 
   return (
     <Drawer
@@ -350,6 +358,7 @@ function UserDrawer({
               {editing.isActive ? 'Desativar conta' : 'Reativar conta'}
             </button>
           )}
+          <MissingHint req={req} />
           <span style={{ flex: 1 }} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
@@ -357,7 +366,7 @@ function UserDrawer({
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={pending}
+            disabled={!req.complete || pending}
             onClick={() => void submit()}
           >
             {pending ? 'Salvando…' : editing ? 'Salvar' : 'Criar conta'}
@@ -373,17 +382,22 @@ function UserDrawer({
         }}
         noValidate
       >
-        <label className="tp-field">
-          <span className="tp-label">Nome</span>
-          <input className="tp-input" autoComplete="off" {...form.register('name')} />
+        <label className="tp-field" {...req.mark('usr-name')}>
+          <span className="tp-label">
+            Nome <span className="tp-label__required">obrigatório</span>
+          </span>
+          <input id="usr-name" className="tp-input" autoComplete="off" {...form.register('name')} />
           {form.formState.errors.name && (
             <span className="tp-error">{form.formState.errors.name.message}</span>
           )}
         </label>
 
-        <label className="tp-field">
-          <span className="tp-label">E-mail</span>
+        <label className="tp-field" {...req.mark('usr-email')}>
+          <span className="tp-label">
+            E-mail {!editing && <span className="tp-label__required">obrigatório</span>}
+          </span>
           <input
+            id="usr-email"
             className="tp-input"
             type="email"
             autoComplete="off"
@@ -401,9 +415,13 @@ function UserDrawer({
             <span className="tp-label">Matrícula</span>
             <input className="tp-input" autoComplete="off" {...form.register('registration')} />
           </label>
-          <label className="tp-field">
-            <span className="tp-label">{editing ? 'Nova senha (opcional)' : 'Senha inicial'}</span>
+          <label className="tp-field" {...req.mark('usr-password')}>
+            <span className="tp-label">
+              {editing ? 'Nova senha (opcional)' : 'Senha inicial'}
+              {!editing && <> <span className="tp-label__required">obrigatório</span></>}
+            </span>
             <input
+              id="usr-password"
               className="tp-input"
               type="password"
               autoComplete="new-password"

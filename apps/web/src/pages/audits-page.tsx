@@ -18,6 +18,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
@@ -208,6 +210,8 @@ function AuditDrawer({ target, onClose, onDone }: { target: { kind: AuditKind; a
     onSuccess: onDone,
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar'),
   });
+  // Notas e área já vêm preenchidas; a regra fica para o caso de a área sumir da lista.
+  const req = useRequired([{ id: 'au-area', label: 'Área', ok: Boolean(area) }]);
   const submit = () => {
     const parsed = createAuditSchema.safeParse({ kind, area, items: criteria.map((c) => ({ key: c.key, score: get(c.key).score, note: get(c.key).note || undefined })), actions: actions || undefined });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
@@ -216,10 +220,10 @@ function AuditDrawer({ target, onClose, onDone }: { target: { kind: AuditKind; a
   };
   return (
     <Drawer open={Boolean(target)} onClose={onClose} eyebrow={AUDIT_KIND_LABELS[kind]} title={`Auditar ${area}`} description={kind === 'FIVE_S' ? 'Dois critérios por senso, nota 0 a 4. Tudo começa em 4; baixe o que não está no padrão.' : 'Cada procedimento é conforme (1) ou não (0). Tudo começa conforme; marque o que falhou.'}
-      footer={<><span className={`audit-score audit-score--big ${tone(pct)}`}>{pct}%</span><span style={{ flex: 1 }} /><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={save.isPending} onClick={submit}><ClipboardList size={14} /> Registrar auditoria</button></>}>
+      footer={<><MissingHint req={req} /><span className={`audit-score audit-score--big ${tone(pct)}`}>{pct}%</span><span style={{ flex: 1 }} /><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || save.isPending} onClick={submit}><ClipboardList size={14} /> Registrar auditoria</button></>}>
       <div className="tp-stack">
-        <label className="tp-field"><span className="tp-label">Área</span>
-          <select className="tp-select" value={area} onChange={(e) => setArea(e.target.value)}>
+        <label className="tp-field" {...req.mark('au-area')}><span className="tp-label">Área <span className="tp-label__required">obrigatório</span></span>
+          <select id="au-area" className="tp-select" value={area} onChange={(e) => setArea(e.target.value)}>
             {AUDIT_AREAS.map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
         </label>

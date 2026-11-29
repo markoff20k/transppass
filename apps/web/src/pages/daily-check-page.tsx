@@ -25,6 +25,8 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 type DailyCheckSort = 'vehicle' | 'checkedAt' | 'result' | 'who';
 
@@ -167,6 +169,7 @@ function CheckForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[]; d
   const items = vehicle ? dailyCheckItemsFor(vehicle.technology) : [];
   const get = (key: string) => state[key] ?? { ok: true, note: '' };
   const nok = items.filter((i) => !get(i.key).ok);
+  const req = useRequired([{ id: 'dc-vehicle', label: 'Carro', ok: Boolean(vehicleId) }]);
 
   const save = useMutation({
     meta: { success: (row: unknown) => (row as { result?: string } | undefined)?.result === 'NOK' ? 'Checklist reprovado — evento aberto para a triagem' : 'Checklist aprovado — carro liberado' },
@@ -209,7 +212,7 @@ function CheckForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[]; d
       )}
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('dc-vehicle')}>
             <label className="tp-label" htmlFor="dc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
             <VehiclePicker id="dc-vehicle" value={vehicleId} onChange={(id) => { setVehicleId(id); setState({}); setResult(null); }} vehicles={vehicles} />
           </div>
@@ -246,7 +249,8 @@ function CheckForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[]; d
             </div>
             {error && <div className="tp-alert tp-alert--danger">{error}</div>}
             <div className="tp-row tp-row--end">
-              <button type="button" className={`tp-btn ${nok.length ? 'tp-btn--danger' : 'tp-btn--primary'}`} disabled={save.isPending} onClick={() => save.mutate()}>
+              <MissingHint req={req} />
+              <button type="button" className={`tp-btn ${nok.length ? 'tp-btn--danger' : 'tp-btn--primary'}`} disabled={!req.complete || save.isPending} onClick={() => save.mutate()}>
                 {nok.length ? `Reprovar ${nok.length} item(ns) e abrir OS` : 'Aprovar e liberar'}
               </button>
             </div>
@@ -271,6 +275,11 @@ function AnomalyForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[];
     onSuccess: (ev) => { setDone(ev.code); setError(null); setVehicleId(''); setOperatorId(''); setCode(EMPTY_FAILURE_CODE); setDescription(''); onDone(); },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar'),
   });
+  const req = useRequired([
+    { id: 'an-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
+    { id: 'an-system', label: 'Sistema', ok: Boolean(code.subsystemCode) },
+    { id: 'an-mode', label: 'Modo de falha', ok: Boolean(code.failureModeCode) },
+  ]);
   return (
     <section className="tp-card">
       <div className="tp-card__head">
@@ -282,14 +291,15 @@ function AnomalyForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[];
       {done && <div className="dc-result dc-result--ok"><CheckCircle2 size={18} /><span>Evento <Link to="/triagem">{done}</Link> registrado. O PCM decide se é socorro, recolhimento ou deferimento.</span></div>}
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <div className="tp-field"><label className="tp-label" htmlFor="an-vehicle">Carro</label><VehiclePicker id="an-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles} /></div>
+          <div className="tp-field" {...req.mark('an-vehicle')}><label className="tp-label" htmlFor="an-vehicle">Carro <span className="tp-label__required">obrigatório</span></label><VehiclePicker id="an-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles} /></div>
           <div className="tp-field"><label className="tp-label" htmlFor="an-driver">Motorista</label><SearchSelect id="an-driver" value={operatorId} onChange={setOperatorId} placeholder="Nome ou matrícula" options={driverOptions} /></div>
         </div>
-        <FailureCodePicker value={code} onChange={setCode} required idPrefix="an" />
+        <FailureCodePicker value={code} onChange={setCode} required idPrefix="an" isMissing={(field) => req.isMissing(`an-${field}`)} />
         <label className="tp-field"><span className="tp-label">O que o motorista relatou</span><input className="tp-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: porta 2 abrindo sozinha no ponto" /></label>
         {error && <div className="tp-alert tp-alert--danger">{error}</div>}
         <div className="tp-row tp-row--end">
-          <button type="button" className="tp-btn tp-btn--secondary" disabled={!vehicleId || !code.failureModeCode || !code.subsystemCode || save.isPending} onClick={() => save.mutate()}>Registrar anomalia</button>
+          <MissingHint req={req} />
+          <button type="button" className="tp-btn tp-btn--secondary" disabled={!req.complete || save.isPending} onClick={() => save.mutate()}>Registrar anomalia</button>
         </div>
       </div>
     </section>

@@ -5,6 +5,8 @@ import { createSupplierSchema, type CreateSupplierInput, type SupplierRow } from
 import { ApiError, api } from '@/lib/api-client';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -145,6 +147,7 @@ function SupplierDrawer({ mode, onClose, onDone }: { mode: Mode; onClose: () => 
     onSuccess: onDone,
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
   });
+  const req = useRequired([{ id: 'sup-name', label: 'Nome', ok: form.name.trim().length >= 2 }]);
   const submit = () => {
     const parsed = createSupplierSchema.safeParse({ ...form, cnpj: form.cnpj || undefined, contact: form.contact || undefined, claimSlaDays: form.claimSlaDays === '' ? undefined : form.claimSlaDays });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
@@ -156,12 +159,13 @@ function SupplierDrawer({ mode, onClose, onDone }: { mode: Mode; onClose: () => 
       description="O SLA é o prazo acordado para o fornecedor responder a uma reclamação de garantia."
       footer={<>
         {editing && <button type="button" className={`tp-btn ${editing.isActive ? 'tp-btn--danger' : 'tp-btn--secondary'}`} disabled={toggle.isPending} onClick={() => toggle.mutate()}>{editing.isActive ? 'Desativar' : 'Reativar'}</button>}
+        <MissingHint req={req} />
         <span style={{ flex: 1 }} />
         <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-        <button type="button" className="tp-btn tp-btn--primary" disabled={save.isPending} onClick={submit}>{editing ? 'Salvar' : 'Cadastrar'}</button>
+        <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || save.isPending} onClick={submit}>{editing ? 'Salvar' : 'Cadastrar'}</button>
       </>}>
       <div className="tp-stack">
-        <label className="tp-field"><span className="tp-label">Nome</span><input className="tp-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></label>
+        <label className="tp-field" {...req.mark('sup-name')}><span className="tp-label">Nome <span className="tp-label__required">obrigatório</span></span><input id="sup-name" className="tp-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></label>
         <div className="tp-grid-2">
           <label className="tp-field"><span className="tp-label">CNPJ</span><input className="tp-input tp-mono" value={form.cnpj} onChange={(e) => setForm((f) => ({ ...f, cnpj: e.target.value }))} placeholder="00.000.000/0000-00" /></label>
           <label className="tp-field"><span className="tp-label">SLA de garantia (dias)</span><input className="tp-input tp-input--num" type="number" min={0} value={form.claimSlaDays} onChange={(e) => setForm((f) => ({ ...f, claimSlaDays: e.target.value }))} /></label>

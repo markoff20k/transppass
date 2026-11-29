@@ -12,6 +12,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -222,6 +224,7 @@ function QueueDrawer({
     setError(null);
     onClose();
   };
+  const req = useRequired([{ id: 'mv-reason', label: 'Motivo', ok: Boolean(reasonCodeId) }]);
 
   if (!entry) return null;
 
@@ -238,13 +241,14 @@ function QueueDrawer({
       footer={
         moving ? (
           <>
+            <MissingHint req={req} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMoving(false)}>
               Cancelar
             </button>
             <button
               type="button"
               className="tp-btn tp-btn--primary"
-              disabled={!reasonCodeId || mutation.isPending}
+              disabled={!req.complete || mutation.isPending}
               onClick={() => {
                 setError(null);
                 mutation.mutate({ queueEntryId: entry.id, toPosition, reasonCodeId, note: note || undefined });
@@ -328,7 +332,7 @@ function QueueDrawer({
               onChange={(e) => setToPosition(Number(e.target.value))}
             />
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('mv-reason')}>
             <label className="tp-label" htmlFor="mv-reason">
               Motivo <span className="tp-label__required">obrigatório</span>
             </label>

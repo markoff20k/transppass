@@ -7,6 +7,8 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/features/auth/use-auth';
 import { TransppassMark } from '@/components/brand/transppass-logo';
 import { LoginArt } from '@/components/brand/login-art';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 /**
  * Primeiro acesso — o primeiro contato da pessoa com o sistema.
@@ -69,6 +71,11 @@ export function FirstAccessPage() {
   // A confirmação só reclama depois que a pessoa teve chance de terminar de digitar.
   const showMismatch = confirm.length > 0 && !matches && (confirmTouched || confirm.length >= next.length);
   const ready = current.length > 0 && longEnough && differs && matches && phase === 'edit';
+  const req = useRequired([
+    { id: `${ids}-current`, label: 'Senha provisória', ok: current.trim().length > 0 },
+    { id: `${ids}-next`, label: 'Nova senha', ok: next.trim().length > 0 },
+    { id: `${ids}-confirm`, label: 'Confirmar nova senha', ok: confirm.trim().length > 0 },
+  ]);
 
   useEffect(() => {
     currentRef.current?.focus();
@@ -138,7 +145,7 @@ export function FirstAccessPage() {
                 <p className="tp-muted">Sua conta foi criada com uma senha provisória. Escolha uma só sua para começar a usar o sistema.</p>
               </div>
 
-              <div className="tp-field">
+              <div className="tp-field" {...req.mark(`${ids}-current`)}>
                 <label className="tp-label" htmlFor={`${ids}-current`}>Senha provisória</label>
                 <div className="login__control login__control--password">
                   <LockKeyhole size={17} className="login__control-icon" aria-hidden />
@@ -163,7 +170,7 @@ export function FirstAccessPage() {
                 {currentError && <span id={`${ids}-current-error`} className="tp-error" role="alert">{currentError}</span>}
               </div>
 
-              <div className="tp-field">
+              <div className="tp-field" {...req.mark(`${ids}-next`)}>
                 <label className="tp-label" htmlFor={`${ids}-next`}>Nova senha</label>
                 <div className="login__control login__control--password">
                   <KeyRound size={17} className="login__control-icon" aria-hidden />
@@ -198,7 +205,7 @@ export function FirstAccessPage() {
                 </ul>
               </div>
 
-              <div className="tp-field">
+              <div className="tp-field" {...req.mark(`${ids}-confirm`)}>
                 <label className="tp-label" htmlFor={`${ids}-confirm`}>Confirmar nova senha</label>
                 <div className={`login__control login__control--password fa__confirm${matches ? ' is-ok' : showMismatch ? ' is-bad' : ''}`}>
                   <LockKeyhole size={17} className="login__control-icon" aria-hidden />
@@ -226,7 +233,9 @@ export function FirstAccessPage() {
               {capsOn && <div className="fa__caps" role="status">Caps Lock está ligado.</div>}
               {formError && <div className="tp-alert tp-alert--danger" role="alert">{formError}</div>}
 
-              <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!ready} aria-disabled={!ready}>
+              {/* No grid do cartão o order: -1 do aviso o levaria ao topo: o invólucro o segura acima do botão. */}
+              {!req.complete && phase === 'edit' && <div><MissingHint req={req} /></div>}
+              <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || !ready} aria-disabled={!req.complete || !ready}>
                 {phase === 'saving' ? 'Salvando…' : 'Salvar e entrar'}
                 {phase === 'edit' && <ArrowRight size={18} aria-hidden />}
               </button>

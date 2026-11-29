@@ -22,6 +22,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
 import { Pager } from '@/components/ui/pager';
@@ -274,6 +276,7 @@ function VehicleDrawer({
   const {
     register,
     setValue,
+    watch,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
@@ -347,6 +350,11 @@ function VehicleDrawer({
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao alterar o carro'),
   });
 
+  const req = useRequired([
+    { id: 'vf-code', label: 'Prefixo', ok: Boolean((watch('code') ?? '').trim()) },
+    { id: 'vf-plate', label: 'Placa', ok: Boolean((watch('plate') ?? '').trim()) },
+  ]);
+
   if (mode.kind === 'closed') return null;
 
   return (
@@ -358,6 +366,7 @@ function VehicleDrawer({
       description="Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são do RF-35."
       footer={
         <>
+          <MissingHint req={req} />
           {editing && (
             <button
               type="button"
@@ -376,7 +385,7 @@ function VehicleDrawer({
             type="submit"
             form="vehicle-form"
             className="tp-btn tp-btn--primary"
-            disabled={isSubmitting || save.isPending}
+            disabled={!req.complete || isSubmitting || save.isPending}
           >
             {save.isPending ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar'}
           </button>
@@ -402,9 +411,9 @@ function VehicleDrawer({
               options={chassisOptions}
             />
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('vf-code')}>
             <label className="tp-label" htmlFor="vf-code">
-              Prefixo
+              Prefixo <span className="tp-label__required">obrigatório</span>
             </label>
             <input
               id="vf-code"
@@ -414,9 +423,9 @@ function VehicleDrawer({
             />
             {errors.code && <span className="tp-error">{errors.code.message}</span>}
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('vf-plate')}>
             <label className="tp-label" htmlFor="vf-plate">
-              Placa
+              Placa <span className="tp-label__required">obrigatório</span>
             </label>
             <input
               id="vf-plate"

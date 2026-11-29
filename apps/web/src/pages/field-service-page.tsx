@@ -21,6 +21,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { SearchSelect } from '@/components/ui/search-select';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import { toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
@@ -373,6 +375,9 @@ function OutcomeDrawer({
     onSuccess: onDone,
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar o desfecho'),
   });
+  const req = useRequired([{ id: 'fo-outcome', label: 'O que aconteceu na rua', ok: Boolean(outcome) }]);
+  // O clique no aviso leva à primeira saída que a falha permite.
+  const firstOpen = Object.values(FieldOutcome).find((o) => !(isSafety && FIELD_OUTCOMES_RETURNING_TO_LINE.includes(o)));
 
   return (
     <Drawer
@@ -383,13 +388,14 @@ function OutcomeDrawer({
       description={event.catalog?.description ?? event.reportedDescription ?? undefined}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={!outcome || mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={() => {
               if (!outcome) return;
               setError(null);
@@ -402,8 +408,8 @@ function OutcomeDrawer({
       }
     >
       <div className="tp-stack">
-        <div className="tp-field">
-          <span className="tp-label">O que aconteceu na rua?</span>
+        <div className="tp-field" {...req.mark('fo-outcome')}>
+          <span className="tp-label">O que aconteceu na rua? <span className="tp-label__required">obrigatório</span></span>
           <div className="field-outcomes">
             {Object.values(FieldOutcome).map((o) => {
               const returnsToLine = FIELD_OUTCOMES_RETURNING_TO_LINE.includes(o);
@@ -411,6 +417,7 @@ function OutcomeDrawer({
               return (
                 <label key={o} className="tp-radio-card">
                   <input
+                    id={o === firstOpen ? 'fo-outcome' : undefined}
                     type="radio"
                     name="outcome"
                     value={o}
@@ -544,6 +551,7 @@ function EstimateDrawer({ event, field, onClose, onDone }: { event: FailureEvent
   const [error, setError] = useState<string | null>(null);
   const value = Number(minutes);
   const invalid = !Number.isInteger(value) || value < 5 || value > 720;
+  const req = useRequired([{ id: 'fe-minutes', label: 'Minutos', ok: !invalid }]);
   const mutation = useMutation({
     meta: { success: 'Tempo estimado do reparo registrado' },
     mutationFn: () => api.post(`/events/${event.id}/field/estimate`, { minutes: value }),
@@ -559,8 +567,9 @@ function EstimateDrawer({ event, field, onClose, onDone }: { event: FailureEvent
       description="O sistema sugere; o técnico confirma ou ajusta. A previsão de término conta do início do reparo."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={invalid || mutation.isPending} onClick={() => mutation.mutate()}>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
             {mutation.isPending ? 'Registrando…' : 'Registrar estimativa'}
           </button>
         </>
@@ -572,9 +581,10 @@ function EstimateDrawer({ event, field, onClose, onDone }: { event: FailureEvent
             Sugestão do sistema: <b>{formatMinutes(field.suggestedRepairMinutes)}</b> — {SUGGESTION_SOURCE[field.suggestionSource]}.
           </span>
         </div>
-        <label className="tp-field">
+        <label className="tp-field" {...req.mark('fe-minutes')}>
           <span className="tp-label">Minutos <span className="tp-label__required">obrigatório</span></span>
           <input
+            id="fe-minutes"
             className="tp-input"
             type="number"
             inputMode="numeric"

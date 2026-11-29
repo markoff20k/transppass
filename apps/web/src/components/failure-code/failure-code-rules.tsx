@@ -16,6 +16,8 @@ import {
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { useFailureRules } from './failure-code.utils';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -228,12 +230,16 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
     mutation.mutate(parsed.data);
   };
   const subsystems = VMRS_SUBSYSTEMS.filter((s) => s.systemCode === form.systemCode);
+  // Basta um dos dois: modo de falha ou subsistema (os dois campos ficam marcados até um ser escolhido).
+  const req = useRequired([
+    { id: 'fr-mode', label: 'Modo de falha ou subsistema', ok: Boolean(form.failureModeCode || form.subsystemCode) },
+  ]);
   return (
     <Drawer open={open} onClose={onClose} eyebrow="Padrão de codificação" title="Nova regra de criticidade" description="Vale para um modo, um subsistema ou a combinação. A mais específica vence."
-      footer={<><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={mutation.isPending} onClick={submit}>Criar regra</button></>}>
+      footer={<><MissingHint req={req} /><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={submit}>Criar regra</button></>}>
       <div className="tp-stack">
-        <label className="tp-field"><span className="tp-label">Modo de falha <span className="tp-label__hint">opcional</span></span>
-          <select className="tp-select" value={form.failureModeCode} onChange={(e) => setForm((f) => ({ ...f, failureModeCode: e.target.value }))}>
+        <label className="tp-field" {...req.mark('fr-mode')}><span className="tp-label">Modo de falha <span className="tp-label__hint">opcional</span></span>
+          <select id="fr-mode" className="tp-select" value={form.failureModeCode} onChange={(e) => setForm((f) => ({ ...f, failureModeCode: e.target.value }))}>
             <option value="">Qualquer modo</option>
             {FAILURE_MODES.map((m) => <option key={m.code} value={m.code}>{m.code} — {m.name}</option>)}
           </select>
@@ -245,7 +251,7 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
               {VMRS_SYSTEMS.map((s) => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
             </select>
           </label>
-          <label className="tp-field"><span className="tp-label">Subsistema</span>
+          <label className="tp-field" {...req.mark('fr-mode')}><span className="tp-label">Subsistema</span>
             <select className="tp-select" value={form.subsystemCode} disabled={!form.systemCode} onChange={(e) => setForm((f) => ({ ...f, subsystemCode: e.target.value }))}>
               <option value="">Selecione…</option>
               {subsystems.map((s) => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}

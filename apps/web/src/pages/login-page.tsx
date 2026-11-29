@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -8,6 +8,8 @@ import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/features/auth/use-auth';
 import { TransppassMark } from '@/components/brand/transppass-logo';
 import { LoginArt } from '@/components/brand/login-art';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 /**
  * Login — a única tela sem o shell.
@@ -18,6 +20,19 @@ import { LoginArt } from '@/components/brand/login-art';
  * À direita, o formulário, sempre. No celular a imagem vira uma faixa curta
  * no topo e o formulário toma a tela.
  */
+/** Campo preenchido pelo navegador (senha salva), mesmo antes de a página ler o valor. */
+function isAutofilled(el: Element | null): boolean {
+  if (!el) return false;
+  for (const selector of [':autofill', ':-webkit-autofill']) {
+    try {
+      if (el.matches(selector)) return true;
+    } catch {
+      /* navegador sem esse seletor */
+    }
+  }
+  return false;
+}
+
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -31,8 +46,32 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
+
+  // O navegador preenche e-mail e senha salvos sem avisar a página até a primeira interação:
+  // campo preenchido por ele conta como preenchido, para o botão Entrar não ficar apagado.
+  const [autofilled, setAutofilled] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const ids = ['login-email', 'login-password'];
+    const check = () =>
+      setAutofilled((prev) => {
+        const next = Object.fromEntries(ids.map((id) => [id, isAutofilled(document.getElementById(id))]));
+        return ids.some((id) => next[id] !== Boolean(prev[id])) ? next : prev;
+      });
+    const timer = setInterval(check, 150);
+    const stop = setTimeout(() => clearInterval(timer), 3000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, []);
+
+  const req = useRequired([
+    { id: 'login-email', label: 'E-mail', ok: !!watch('email')?.trim() || Boolean(autofilled['login-email']) },
+    { id: 'login-password', label: 'Senha', ok: !!watch('password')?.trim() || Boolean(autofilled['login-password']) },
+  ]);
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
@@ -58,7 +97,7 @@ export function LoginPage() {
             <p className="tp-muted">Entre com o e-mail e a senha da sua conta.</p>
           </div>
 
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('login-email')}>
             <label className="tp-label" htmlFor="login-email">
               E-mail
             </label>
@@ -77,7 +116,7 @@ export function LoginPage() {
             {errors.email && <span className="tp-error">{errors.email.message}</span>}
           </div>
 
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('login-password')}>
             <label className="tp-label" htmlFor="login-password">
               Senha
             </label>
@@ -113,7 +152,9 @@ export function LoginPage() {
           )}
           {formError && <div className="tp-alert tp-alert--danger">{formError}</div>}
 
-          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={isSubmitting}>
+          {/* No grid do cartão o order: -1 do aviso o levaria ao topo: o invólucro o segura acima do botão. */}
+          {!req.complete && <div><MissingHint req={req} /></div>}
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || isSubmitting}>
             {isSubmitting ? 'Entrando…' : 'Entrar'}
             {!isSubmitting && <ArrowRight size={18} aria-hidden />}
           </button>

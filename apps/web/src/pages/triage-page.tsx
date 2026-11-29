@@ -17,6 +17,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatDuration } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { FailureCodePicker, FlagBadges } from '@/components/failure-code/failure-code-picker';
 import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
@@ -214,6 +216,12 @@ function TriageDrawer({
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar a triagem'),
   });
+  // O código só conta ao reclassificar; o motivo, só ao deferir.
+  const req = useRequired([
+    { id: 'tr-system', label: 'Sistema', ok: !reclassify || Boolean(code.subsystemCode) },
+    { id: 'tr-mode', label: 'Modo de falha', ok: !reclassify || Boolean(code.failureModeCode) },
+    { id: 'tr-reason', label: 'Motivo do deferimento', ok: destination !== TriageDestination.DEFER || Boolean(reasonCodeId) },
+  ]);
 
   if (!event) return null;
 
@@ -230,13 +238,14 @@ function TriageDrawer({
       description={event.catalog ? `${event.catalog.code} — ${event.catalog.description}` : (event.reportedDescription ?? 'Falha não classificada')}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={mutation.isPending || (destination === TriageDestination.DEFER && !reasonCodeId)}
+            disabled={!req.complete || mutation.isPending}
             onClick={() => {
               setError(null);
               mutation.mutate({ destination, fieldKind, reasonCodeId: reasonCodeId || undefined, note: note || undefined, ...(reclassify ? toCodeFields(code) : {}) });
@@ -331,7 +340,7 @@ function TriageDrawer({
           <input type="checkbox" checked={reclassify} onChange={(e) => { setReclassify(e.target.checked); if (e.target.checked && event.failureModeCode && event.subsystemCode) setCode({ failureModeCode: event.failureModeCode, subsystemCode: event.subsystemCode, position: event.position ?? '' }); }} />
           Reclassificar na triagem
         </label>
-        {reclassify && <FailureCodePicker value={code} onChange={setCode} catalogFlags={event.catalog} idPrefix="tr" />}
+        {reclassify && <FailureCodePicker value={code} onChange={setCode} catalogFlags={event.catalog} idPrefix="tr" isMissing={(field) => req.isMissing(`tr-${field}`)} />}
       </div>
 
       <div className="tp-stack">
@@ -360,7 +369,7 @@ function TriageDrawer({
       </div>
 
       {destination === TriageDestination.DEFER && (
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('tr-reason')}>
           <label className="tp-label" htmlFor="tr-reason">
             Motivo do deferimento <span className="tp-label__required">obrigatório</span>
           </label>

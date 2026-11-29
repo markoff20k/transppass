@@ -19,6 +19,8 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { SearchSelect } from '@/components/ui/search-select';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
@@ -215,6 +217,7 @@ function InspectionDrawer({ open, onClose, onDone }: { open: boolean; onClose: (
     onSuccess: () => { setMaterialId(''); setSupplierId(''); setVehicleId(''); setSerialNumber(''); setKmInService(''); setNote(''); setError(null); onDone(); },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar'),
   });
+  const req = useRequired([{ id: 'pi-material', label: 'Peça', ok: Boolean(materialId) }]);
   const submit = () => {
     const parsed = createPartInspectionSchema.safeParse({ materialId, supplierId, vehicleId, serialNumber: serialNumber || undefined, result, reason: result === PartInspectionResult.APPROVED ? 'OUTRO' : reason, kmInService, underWarranty, claimStatus: underWarranty && result === PartInspectionResult.REJECTED ? 'OPENED' : 'NONE', note: note || undefined });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
@@ -223,9 +226,9 @@ function InspectionDrawer({ open, onClose, onDone }: { open: boolean; onClose: (
   };
   return (
     <Drawer open={open} onClose={onClose} eyebrow="Laboratório de inspeção" title="Registrar inspeção de peça" description="Peça que falhou cedo, chegou fora de especificação ou voltou em garantia. Reprovada em garantia abre a reclamação com o fornecedor."
-      footer={<><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={save.isPending} onClick={submit}><FlaskConical size={14} /> Registrar</button></>}>
+      footer={<><MissingHint req={req} /><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || save.isPending} onClick={submit}><FlaskConical size={14} /> Registrar</button></>}>
       <div className="tp-stack">
-        <div className="tp-field"><label className="tp-label" htmlFor="pi-material">Peça <span className="tp-label__required">obrigatório</span></label><SearchSelect id="pi-material" value={materialId} onChange={setMaterialId} placeholder="Código, descrição ou referência" options={materialOptions} /></div>
+        <div className="tp-field" {...req.mark('pi-material')}><label className="tp-label" htmlFor="pi-material">Peça <span className="tp-label__required">obrigatório</span></label><SearchSelect id="pi-material" value={materialId} onChange={setMaterialId} placeholder="Código, descrição ou referência" options={materialOptions} /></div>
         <div className="tp-grid-2">
           <label className="tp-field"><span className="tp-label">Fornecedor</span>
             <select className="tp-select" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>

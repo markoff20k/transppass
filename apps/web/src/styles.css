@@ -4792,6 +4792,10 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
    O seletor carrega o peso da regra de foco dos campos (design kit) para vencê-la. */
 .tp-field[data-missing='true'] :is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea):not(:disabled) { border-color: var(--color-danger); }
 .tp-field[data-missing='true'] :is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea):not(:disabled):focus { border-color: var(--color-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 20%, transparent); }
+/* Escolha por opções (cartões de rádio, caixas de marcar): a borda vermelha vai no cartão ou na caixa. */
+.tp-field[data-missing='true'] .tp-radio-card:not(:has(input:disabled)) { border-color: var(--color-danger); }
+.tp-field[data-missing='true'] input:is([type='checkbox'], [type='radio']):not(:disabled) { outline: 2px solid var(--color-danger); outline-offset: 1px; }
+.tp-field[data-missing='true'] .tp-radio-card input[type='radio'] { outline: none; }
 .tp-missing { order: -1; margin: 0 auto 0 0; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-danger-text); line-height: 1.4; }
 .tp-missing button.tp-missing__link { display: inline; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--tp-weight-semibold); text-transform: none; letter-spacing: 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 @media (max-width: 640px) { .tp-missing { order: 99; margin: 0; text-align: center; } }

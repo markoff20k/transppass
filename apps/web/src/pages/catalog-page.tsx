@@ -25,6 +25,8 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { FailureCodeRules } from '@/components/failure-code/failure-code-rules';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
@@ -302,6 +304,10 @@ function NewItemDrawer({
   });
 
   const isSafety = watch('isSafety');
+  const req = useRequired([
+    { id: 'ci-code', label: 'Código', ok: Boolean((watch('code') ?? '').trim()) },
+    { id: 'ci-desc', label: 'Descrição', ok: (watch('description') ?? '').trim().length >= 3 },
+  ]);
 
   const mutation = useMutation({
     meta: { success: 'Falha adicionada ao rascunho' },
@@ -324,6 +330,7 @@ function NewItemDrawer({
       description="Entra na versão rascunho. A versão publicada é imutável (RF-32)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
@@ -331,7 +338,7 @@ function NewItemDrawer({
             type="submit"
             form="item-form"
             className="tp-btn tp-btn--primary"
-            disabled={mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
           >
             {mutation.isPending ? 'Salvando…' : 'Criar falha'}
           </button>
@@ -345,9 +352,9 @@ function NewItemDrawer({
         noValidate
       >
         <div className="tp-facts">
-          <div className="tp-field">
+          <div className="tp-field" {...req.mark('ci-code')}>
             <label className="tp-label" htmlFor="ci-code">
-              Código
+              Código <span className="tp-label__required">obrigatório</span>
             </label>
             <input
               id="ci-code"
@@ -368,9 +375,9 @@ function NewItemDrawer({
               {...register('estimatedRepairMinutes')}
             />
           </div>
-          <div className="tp-field is-full">
+          <div className="tp-field is-full" {...req.mark('ci-desc')}>
             <label className="tp-label" htmlFor="ci-desc">
-              Descrição
+              Descrição <span className="tp-label__required">obrigatório</span>
             </label>
             <input id="ci-desc" className="tp-input" {...register('description')} />
             {errors.description && <span className="tp-error">{errors.description.message}</span>}
@@ -468,6 +475,9 @@ function CorrectiveKitDrawer({
     setError(null);
     save.mutate(parsed.data);
   };
+  const req = useRequired([
+    { id: 'kit-materials', label: 'Materiais do kit', ok: items.some((i) => i.materialId) },
+  ]);
   const setItem = (i: number, patch: Partial<{ materialId: string; quantity: string }>) =>
     setItems((rows) => rows.map((it, j) => (j === i ? { ...it, ...patch } : it)));
   return (
@@ -479,13 +489,14 @@ function CorrectiveKitDrawer({
       description="O que o Estoque separa quando esta falha recolhe um carro. Na OS, a sub-OS pede o kit inteiro com um clique (Kaizen 2)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={save.isPending}
+            disabled={!req.complete || save.isPending}
             onClick={submit}
           >
             {kit ? 'Salvar nova versão' : 'Criar kit'}
@@ -494,12 +505,15 @@ function CorrectiveKitDrawer({
       }
     >
       <div className="tp-stack">
-        <div className="tp-field field-materials">
-          <span className="tp-label">Materiais do kit</span>
+        <div className="tp-field field-materials" {...req.mark('kit-materials')}>
+          <span className="tp-label">
+            Materiais do kit <span className="tp-label__required">obrigatório</span>
+          </span>
           {items.length === 0 && <span className="tp-help">Nenhum item ainda.</span>}
           {items.map((it, i) => (
             <div key={i} className="field-materials__row field-materials__row--kit">
               <SearchSelect
+                id={i === 0 ? 'kit-materials' : undefined}
                 value={it.materialId}
                 onChange={(id) => setItem(i, { materialId: id })}
                 placeholder="Código, descrição ou referência"
@@ -529,6 +543,7 @@ function CorrectiveKitDrawer({
             </div>
           ))}
           <button
+            id={items.length === 0 ? 'kit-materials' : undefined}
             type="button"
             className="tp-btn tp-btn--ghost tp-btn--sm"
             style={{ justifySelf: 'start' }}
@@ -557,8 +572,13 @@ function NewReasonDrawer({
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors },
   } = useForm<CreateReasonCodeInput>({ resolver: zodResolver(createReasonCodeSchema) });
+  const req = useRequired([
+    { id: 'rc-code', label: 'Código', ok: Boolean((watch('code') ?? '').trim()) },
+    { id: 'rc-desc', label: 'Descrição', ok: (watch('description') ?? '').trim().length >= 3 },
+  ]);
 
   const mutation = useMutation({
     meta: { success: 'Código de motivo criado' },
@@ -583,6 +603,7 @@ function NewReasonDrawer({
       description="Códigos são desativados, nunca excluídos (RF-33)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
@@ -590,7 +611,7 @@ function NewReasonDrawer({
             type="submit"
             form="reason-form"
             className="tp-btn tp-btn--primary"
-            disabled={mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
           >
             {mutation.isPending ? 'Salvando…' : 'Criar código'}
           </button>
@@ -604,16 +625,16 @@ function NewReasonDrawer({
         noValidate
       >
         <input type="hidden" value={list} {...register('list')} />
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('rc-code')}>
           <label className="tp-label" htmlFor="rc-code">
-            Código
+            Código <span className="tp-label__required">obrigatório</span>
           </label>
           <input id="rc-code" className="tp-input" placeholder="SEG" {...register('code')} />
           {errors.code && <span className="tp-error">{errors.code.message}</span>}
         </div>
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('rc-desc')}>
           <label className="tp-label" htmlFor="rc-desc">
-            Descrição
+            Descrição <span className="tp-label__required">obrigatório</span>
           </label>
           <input id="rc-desc" className="tp-input" {...register('description')} />
           {errors.description && <span className="tp-error">{errors.description.message}</span>}

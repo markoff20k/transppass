@@ -17,6 +17,8 @@ import {
 import { ApiError, api } from '@/lib/api-client';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatDate } from '@/lib/format';
 import { Pager } from '@/components/ui/pager';
@@ -326,6 +328,12 @@ function TechnicianDrawer({
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
   });
 
+  const req = useRequired([
+    { id: 'tec-registration', label: 'Matrícula', ok: Boolean(form.registration.trim()) },
+    { id: 'tec-name', label: 'Nome', ok: form.name.trim().length >= 3 },
+    { id: 'tec-specialty', label: 'Especialidade', ok: Boolean(form.specialtyId) },
+    { id: 'tec-tech', label: 'Tecnologias', ok: form.technologies.length > 0 },
+  ]);
   const submit = () => {
     const parsed = createTechnicianSchema.safeParse(form);
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
@@ -359,6 +367,7 @@ function TechnicianDrawer({
               {editing.isActive ? 'Desativar' : 'Reativar'}
             </button>
           )}
+          <MissingHint req={req} />
           <span style={{ flex: 1 }} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
@@ -366,7 +375,7 @@ function TechnicianDrawer({
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={save.isPending}
+            disabled={!req.complete || save.isPending}
             onClick={submit}
           >
             {editing ? 'Salvar' : 'Cadastrar'}
@@ -376,9 +385,12 @@ function TechnicianDrawer({
     >
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <label className="tp-field">
-            <span className="tp-label">Matrícula</span>
+          <label className="tp-field" {...req.mark('tec-registration')}>
+            <span className="tp-label">
+              Matrícula <span className="tp-label__required">obrigatório</span>
+            </span>
             <input
+              id="tec-registration"
               className="tp-input"
               value={form.registration}
               onChange={(e) => setForm((f) => ({ ...f, registration: e.target.value }))}
@@ -400,17 +412,23 @@ function TechnicianDrawer({
             </select>
           </label>
         </div>
-        <label className="tp-field">
-          <span className="tp-label">Nome</span>
+        <label className="tp-field" {...req.mark('tec-name')}>
+          <span className="tp-label">
+            Nome <span className="tp-label__required">obrigatório</span>
+          </span>
           <input
+            id="tec-name"
             className="tp-input"
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
           />
         </label>
-        <label className="tp-field">
-          <span className="tp-label">Especialidade</span>
+        <label className="tp-field" {...req.mark('tec-specialty')}>
+          <span className="tp-label">
+            Especialidade <span className="tp-label__required">obrigatório</span>
+          </span>
           <select
+            id="tec-specialty"
             className="tp-select"
             value={form.specialtyId}
             onChange={(e) => setForm((f) => ({ ...f, specialtyId: e.target.value }))}
@@ -423,12 +441,15 @@ function TechnicianDrawer({
             ))}
           </select>
         </label>
-        <div className="tp-field">
-          <span className="tp-label">Tecnologias em que atua</span>
+        <div className="tp-field" {...req.mark('tec-tech')}>
+          <span className="tp-label">
+            Tecnologias em que atua <span className="tp-label__required">obrigatório</span>
+          </span>
           <div className="tp-row">
-            {Object.values(VehicleTechnology).map((t) => (
+            {Object.values(VehicleTechnology).map((t, i) => (
               <label key={t} className="tp-check tp-check--inline">
                 <input
+                  id={i === 0 ? 'tec-tech' : undefined}
                   type="checkbox"
                   checked={form.technologies.includes(t)}
                   onChange={() => toggleTech(t)}
@@ -492,6 +513,10 @@ function Trainings({ technicianId }: { technicianId: string }) {
       api.delete<TrainingRow[]>(`/technicians/${technicianId}/trainings/${id}`),
     onSuccess: refresh,
   });
+  const req = useRequired([
+    { id: 'tr-title', label: 'Nome do treinamento', ok: form.title.trim().length >= 3 },
+    { id: 'tr-done', label: 'Concluído em', ok: Boolean(form.completedAt) },
+  ]);
   const submit = () => {
     const parsed = createTrainingSchema.safeParse({
       ...form,
@@ -542,17 +567,23 @@ function Trainings({ technicianId }: { technicianId: string }) {
             </option>
           ))}
         </select>
-        <input
-          className="tp-input"
-          placeholder="Nome do treinamento"
-          value={form.title}
-          onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-        />
+        <div className="tp-field" {...req.mark('tr-title')}>
+          <input
+            id="tr-title"
+            className="tp-input"
+            placeholder="Nome do treinamento"
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+          />
+        </div>
       </div>
       <div className="tp-grid-2">
-        <label className="tp-field">
-          <span className="tp-label">Concluído em</span>
+        <label className="tp-field" {...req.mark('tr-done')}>
+          <span className="tp-label">
+            Concluído em <span className="tp-label__required">obrigatório</span>
+          </span>
           <input
+            id="tr-done"
             className="tp-input"
             type="date"
             value={form.completedAt}
@@ -570,10 +601,11 @@ function Trainings({ technicianId }: { technicianId: string }) {
         </label>
       </div>
       <div className="tp-row tp-row--end">
+        <MissingHint req={req} />
         <button
           type="button"
           className="tp-btn tp-btn--sm"
-          disabled={add.isPending}
+          disabled={!req.complete || add.isPending}
           onClick={submit}
         >
           <Plus size={14} /> Registrar treinamento

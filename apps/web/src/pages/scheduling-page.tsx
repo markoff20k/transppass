@@ -28,6 +28,8 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -378,6 +380,11 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
   const vehicle = (timeline.data ?? []).find((r) => r.vehicleId === vehicleId);
   const pkgs = (packages.data ?? []).filter((p) => !vehicle || p.technology === vehicle.technology);
   const pkg = pkgs.find((p) => p.id === packageId);
+  const req = useRequired([
+    { id: 'sc-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
+    { id: 'sc-pkg', label: 'Pacote do plano vigente', ok: Boolean(packageId) },
+    { id: 'sc-km', label: 'Km da janela', ok: Boolean(targetKm) },
+  ]);
 
   const mutation = useMutation({
     meta: { success: 'Parada preventiva programada' },
@@ -398,11 +405,12 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
       description="Escopo = pacote vigente + backlog do carro (RF-11). O carro só sai da escala com kit e equipe confirmados."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={!vehicleId || !packageId || !targetKm || mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={() => {
               setError(null);
               mutation.mutate({
@@ -419,7 +427,7 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
         </>
       }
     >
-      <div className="tp-field">
+      <div className="tp-field" {...req.mark('sc-vehicle')}>
         <label className="tp-label" htmlFor="sc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
         <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(r.projectedWindowDate ? r.projectedWindowDate.slice(0, 10) : ''); } }}>
           <option value="">Selecione…</option>
@@ -439,7 +447,7 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
       )}
 
       <div className="tp-facts">
-        <div className="tp-field is-full">
+        <div className="tp-field is-full" {...req.mark('sc-pkg')}>
           <label className="tp-label" htmlFor="sc-pkg">Pacote do plano vigente <span className="tp-label__required">obrigatório</span></label>
           <select id="sc-pkg" className="tp-select" value={packageId} onChange={(e) => setPackageId(e.target.value)}>
             <option value="">Selecione…</option>
@@ -449,8 +457,8 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
           </select>
           {pkg && <span className="tp-help">{pkg.taskCount} tarefa(s) do pacote{pkg.kitName ? ` · kit ${pkg.kitName}` : ''} · tolerância {pkg.toleranceBelowKm !== null && pkg.toleranceBelowKm !== pkg.toleranceKm ? `−${formatNumber(pkg.toleranceBelowKm)} / +${formatNumber(pkg.toleranceKm)}` : `±${formatNumber(pkg.toleranceKm)}`} km</span>}
         </div>
-        <div className="tp-field">
-          <label className="tp-label" htmlFor="sc-km">Km da janela</label>
+        <div className="tp-field" {...req.mark('sc-km')}>
+          <label className="tp-label" htmlFor="sc-km">Km da janela <span className="tp-label__required">obrigatório</span></label>
           <input id="sc-km" className="tp-input tp-input--num" type="number" value={targetKm} onChange={(e) => setTargetKm(e.target.value)} />
         </div>
         <div className="tp-field">
@@ -530,6 +538,17 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
     { key: 'minutes', kind: 'number', label: 'minutos', get: (s) => s.estimatedMinutes },
   ]);
 
+  // Um conjunto de obrigatórios por modo: reprogramar e reservar equipe.
+  const rescheduleReq = useRequired([
+    { id: 'rs-date', label: 'Nova data', ok: Boolean(toDate) },
+    { id: 'rs-reason', label: 'Motivo', ok: Boolean(reasonCodeId) },
+  ]);
+  const teamReq = useRequired([
+    { id: 'tm-spec', label: 'Especialidade', ok: Boolean(specialtyId) },
+    // Vazio iria como 0 e o servidor recusa: de 1 a 20 pessoas.
+    { id: 'tm-n', label: 'Pessoas', ok: Number(headcount) >= 1 && Number(headcount) <= 20 },
+  ]);
+
   if (!id) return null;
   const d = detail.data;
   const role = user?.role;
@@ -573,15 +592,17 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           </>
         ) : mode === 'reschedule' ? (
           <>
+            <MissingHint req={rescheduleReq} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMode('view')}>Voltar</button>
-            <button type="button" className="tp-btn tp-btn--primary" disabled={!toDate || !reasonCodeId || call.isPending} onClick={() => call.mutate({ path: 'reschedule', body: { toDate: new Date(`${toDate}T08:00:00`).toISOString(), reasonCodeId, note: note || undefined } })}>
+            <button type="button" className="tp-btn tp-btn--primary" disabled={!rescheduleReq.complete || call.isPending} onClick={() => call.mutate({ path: 'reschedule', body: { toDate: new Date(`${toDate}T08:00:00`).toISOString(), reasonCodeId, note: note || undefined } })}>
               Reprogramar
             </button>
           </>
         ) : mode === 'team' ? (
           <>
+            <MissingHint req={teamReq} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMode('view')}>Voltar</button>
-            <button type="button" className="tp-btn tp-btn--primary" disabled={!specialtyId || call.isPending} onClick={() => call.mutate({ path: 'team', body: { specialtyId, headcount: Number(headcount) } })}>
+            <button type="button" className="tp-btn tp-btn--primary" disabled={!teamReq.complete || call.isPending} onClick={() => call.mutate({ path: 'team', body: { specialtyId, headcount: Number(headcount) } })}>
               Reservar
             </button>
           </>
@@ -663,11 +684,11 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
             <div className="tp-stack">
               <h3>Reprogramar (RF-13)</h3>
               <div className="tp-alert tp-alert--warning">Kit e equipe voltam a pendente: D-1 é da nova data. Estoque, Manutenção e Plantão são notificados.</div>
-              <div className="tp-field">
+              <div className="tp-field" {...rescheduleReq.mark('rs-date')}>
                 <label className="tp-label" htmlFor="rs-date">Nova data <span className="tp-label__required">obrigatório</span></label>
                 <input id="rs-date" className="tp-input" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
               </div>
-              <div className="tp-field">
+              <div className="tp-field" {...rescheduleReq.mark('rs-reason')}>
                 <label className="tp-label" htmlFor="rs-reason">Motivo <span className="tp-label__required">obrigatório</span></label>
                 <select id="rs-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
                   <option value="">Selecione…</option>
@@ -685,15 +706,15 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
             <div className="tp-stack">
               <h3>Reservar equipe (RF-12)</h3>
               <div className="tp-facts">
-                <div className="tp-field">
-                  <label className="tp-label" htmlFor="tm-spec">Especialidade</label>
+                <div className="tp-field" {...teamReq.mark('tm-spec')}>
+                  <label className="tp-label" htmlFor="tm-spec">Especialidade <span className="tp-label__required">obrigatório</span></label>
                   <select id="tm-spec" className="tp-select" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
                     <option value="">Selecione…</option>
                     {(specialties.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </div>
-                <div className="tp-field">
-                  <label className="tp-label" htmlFor="tm-n">Pessoas</label>
+                <div className="tp-field" {...teamReq.mark('tm-n')}>
+                  <label className="tp-label" htmlFor="tm-n">Pessoas <span className="tp-label__required">obrigatório</span></label>
                   <input id="tm-n" className="tp-input tp-input--num" type="number" min={1} max={20} value={headcount} onChange={(e) => setHeadcount(e.target.value)} />
                 </div>
               </div>
