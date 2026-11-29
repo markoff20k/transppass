@@ -336,6 +336,32 @@ export interface CleaningQueue {
   doneToday: number;
 }
 
+/** O tipo de pendência da Manutenção, na ordem em que a tela os mostra. */
+export const MAINTENANCE_PENDING_KINDS = ['damage', 'rework', 'overdue', 'release', 'close', 'material', 'queue', 'unassigned', 'inspection', 'backlog'] as const;
+export type MaintenancePendingKind = (typeof MAINTENANCE_PENDING_KINDS)[number];
+
+/** Uma pendência da Manutenção: um fato que espera alguém da oficina, com o carro e o atalho para resolver. */
+export interface MaintenancePendingItem {
+  id: string;
+  kind: MaintenancePendingKind;
+  severity: 'critical' | 'warning' | 'info';
+  vehicleId: string;
+  vehicleCode: string;
+  workOrderId: string | null;
+  workOrderCode: string | null;
+  title: string;
+  detail: string;
+  /** Desde quando a pendência existe (ISO). */
+  since: string;
+  /** Avaria da limpeza a decidir aqui mesmo. */
+  damageId?: string;
+}
+
+export interface MaintenancePending {
+  items: MaintenancePendingItem[];
+  generatedAt: string;
+}
+
 export interface WorkOrderDetail {
   id: string;
   code: string;

@@ -14,6 +14,7 @@ import { api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
 import { useUiState } from '@/features/auth/use-ui-pref';
+import { MaintenancePendingCard } from '@/components/work-orders/maintenance-pending';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
 import { BrandLoader } from '@/components/brand/brand-loader';
@@ -224,6 +225,8 @@ export function WorkOrdersPage() {
           <span className="tp-kpi__note">indisponibilidade das OS abertas</span>
         </div>
       </div>
+
+      <MaintenancePendingCard />
 
       <PageReading page="work-orders" subject="as ordens de serviço" />
 

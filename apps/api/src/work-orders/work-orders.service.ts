@@ -22,6 +22,8 @@ import {
   type CleaningDamageInput,
   type CleaningQueue,
   type CleaningQueueRow,
+  type MaintenancePending,
+  type MaintenancePendingItem,
   type DamageDecisionInput,
   type CreateTaskInput,
   type FinishTaskInput,
@@ -606,6 +608,103 @@ export class WorkOrdersService {
    * por tempo de espera (o mais antigo no topo), e os limpos à espera da liberação no
    * fim. Começar o checklist não muda o carro de lugar: quem está marcando não perde o cartão.
    */
+  /**
+   * Pendências da Manutenção: tudo o que, agora, espera alguém da oficina — avaria da
+   * limpeza a decidir, serviço reprovado, OS atrasada, carro pronto para liberar, OS a
+   * encerrar, serviço parado por material, carro na fila, serviço sem técnico, serviço a
+   * inspecionar e as pendências dos carros para a próxima preventiva. Uma leitura só das
+   * OS abertas; as mesmas regras dos portões (evaluateGates).
+   */
+  async maintenancePending(): Promise<MaintenancePending> {
+    const now = new Date();
+    const [orders, backlog] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+        include: {
+          vehicle: { select: { id: true, code: true } },
+          tasks: {
+            where: { status: { not: TaskStatus.CANCELLED } },
+            orderBy: { code: 'asc' },
+            include: {
+              inspections: { orderBy: { inspectedAt: 'desc' }, take: 1, include: { reasonCode: { select: { description: true } } } },
+              materialRequests: {
+                where: { status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
+                include: { material: { select: { description: true } } },
+              },
+            },
+          },
+          cleaning: { include: { damageReports: { orderBy: { createdAt: 'asc' }, include: { backlogItem: { select: { id: true } } } } } },
+        },
+      }),
+      this.prisma.vehicleBacklogItem.findMany({
+        where: { resolvedAt: null },
+        orderBy: { createdAt: 'asc' },
+        include: { vehicle: { select: { id: true, code: true } } },
+      }),
+    ]);
+
+    const items: MaintenancePendingItem[] = [];
+    const hoursSince = (d: Date) => (now.getTime() - d.getTime()) / 3_600_000;
+    for (const wo of orders) {
+      const base = { vehicleId: wo.vehicle.id, vehicleCode: wo.vehicle.code, workOrderId: wo.id, workOrderCode: wo.code };
+      const tasks = wo.tasks;
+      const pendingDamages = wo.cleaning?.damageReports.filter((d) => !d.backlogItem) ?? [];
+      for (const d of pendingDamages) {
+        items.push({ ...base, id: `damage:${d.id}`, kind: 'damage', severity: 'critical', damageId: d.id, title: d.description, detail: 'Vista na limpeza. Consertar agora ou deixar para a próxima preventiva?', since: d.createdAt.toISOString() });
+      }
+      for (const t of tasks) {
+        if (t.status === TaskStatus.PENDING && t.reopenedCount > 0) {
+          items.push({ ...base, id: `rework:${t.id}`, kind: 'rework', severity: 'critical', title: `${t.code} reprovado na inspeção: refazer`, detail: `${t.description}${t.inspections[0]?.reasonCode ? ` · motivo: ${t.inspections[0].reasonCode.description}` : ''}`, since: (t.inspections[0]?.inspectedAt ?? wo.openedAt).toISOString() });
+        }
+        if (t.status === TaskStatus.BLOCKED_BY_MATERIAL || t.materialRequests.length > 0) {
+          items.push({ ...base, id: `material:${t.id}`, kind: 'material', severity: 'warning', title: `${t.code} parado esperando material`, detail: t.materialRequests.map((m) => m.material.description).join(', ') || t.description, since: (t.materialRequests[0]?.requestedAt ?? wo.openedAt).toISOString() });
+        }
+        if (!t.technicianId && (t.status === TaskStatus.PENDING || t.status === TaskStatus.IN_PROGRESS)) {
+          items.push({ ...base, id: `unassigned:${t.id}`, kind: 'unassigned', severity: 'info', title: `${t.code} sem técnico definido`, detail: t.description, since: wo.openedAt.toISOString() });
+        }
+        if (wo.techClosedAt && TASK_STATUSES_SETTLED.includes(t.status) && t.status !== TaskStatus.APPROVED && t.inspections[0]?.result !== InspectionResult.APPROVED) {
+          items.push({ ...base, id: `inspection:${t.id}`, kind: 'inspection', severity: 'info', title: `${t.code} esperando a inspeção`, detail: t.description, since: (t.finishedAt ?? wo.techClosedAt).toISOString() });
+        }
+      }
+      if (wo.estimatedCompletionAt < now) {
+        const late = hoursSince(wo.estimatedCompletionAt);
+        items.push({ ...base, id: `overdue:${wo.id}`, kind: 'overdue', severity: late >= 24 ? 'critical' : 'warning', title: 'Previsão de conclusão estourada', detail: `Era para terminar em ${wo.estimatedCompletionAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}.`, since: wo.estimatedCompletionAt.toISOString() });
+      }
+      if (wo.status === WorkOrderStatus.OPEN) {
+        items.push({ ...base, id: `queue:${wo.id}`, kind: 'queue', severity: hoursSince(wo.openedAt) >= 12 ? 'warning' : 'info', title: 'Na fila, aguardando valeta', detail: tasks[0]?.description ?? 'OS aberta sem serviço registrado.', since: wo.openedAt.toISOString() });
+      }
+      const allSettled = tasks.length > 0 && tasks.every((t) => TASK_STATUSES_SETTLED.includes(t.status));
+      if (!wo.techClosedAt && allSettled && wo.status !== WorkOrderStatus.OPEN) {
+        items.push({ ...base, id: `close:${wo.id}`, kind: 'close', severity: 'warning', title: 'Serviço concluído: encerrar tecnicamente', detail: 'Todos os serviços terminaram. O encerramento manda o carro para a inspeção e a limpeza.', since: (tasks.map((t) => t.finishedAt).filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? wo.openedAt).toISOString() });
+      }
+      const inspected = tasks.length > 0 && tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED);
+      if (wo.techClosedAt && inspected && wo.cleaning?.status === CleaningStatus.DONE && pendingDamages.length === 0) {
+        items.push({ ...base, id: `release:${wo.id}`, kind: 'release', severity: 'warning', title: 'Pronto para liberar', detail: 'Serviços aprovados e limpeza concluída. Falta só a liberação.', since: (wo.cleaning.finishedAt ?? wo.techClosedAt).toISOString() });
+      }
+    }
+    // Pendências para a próxima preventiva, uma linha por carro.
+    const byVehicle = new Map<string, typeof backlog>();
+    for (const b of backlog) byVehicle.set(b.vehicleId, [...(byVehicle.get(b.vehicleId) ?? []), b]);
+    for (const [vehicleId, list] of byVehicle) {
+      const first = list[0]!;
+      items.push({
+        id: `backlog:${vehicleId}`,
+        kind: 'backlog',
+        severity: 'info',
+        vehicleId,
+        vehicleCode: first.vehicle.code,
+        workOrderId: null,
+        workOrderCode: null,
+        title: list.length === 1 ? '1 pendência para a próxima preventiva' : `${list.length} pendências para a próxima preventiva`,
+        detail: list.map((b) => b.description).slice(0, 4).join(' · ') + (list.length > 4 ? ` · e mais ${list.length - 4}` : ''),
+        since: first.createdAt.toISOString(),
+      });
+    }
+    const sev = { critical: 0, warning: 1, info: 2 } as const;
+    items.sort((a, b) => sev[a.severity] - sev[b.severity] || a.since.localeCompare(b.since));
+    return { items, generatedAt: now.toISOString() };
+  }
+
   async listCleanings(): Promise<CleaningQueue> {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);

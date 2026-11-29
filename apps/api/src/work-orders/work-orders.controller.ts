@@ -19,6 +19,7 @@ import {
   type CleaningDamageInput,
   type DamageDecisionInput,
   type CleaningQueue,
+  type MaintenancePending,
   type CreateTaskInput,
   type FinishTaskInput,
   type InspectionInput,
@@ -80,6 +81,13 @@ export class WorkOrdersController {
   }
 
   /** A tela Limpeza: carros com a OS encerrada tecnicamente, à espera de limpeza ou da liberação. */
+  /** Pendências da Manutenção: tudo o que espera a oficina, do mais urgente ao menos. */
+  @Get('maintenance-pending')
+  @Roles(UserRole.ADMIN, UserRole.MANUTENCAO, UserRole.PCM, UserRole.INSPETOR, UserRole.MECANICO)
+  maintenancePending(): Promise<MaintenancePending> {
+    return this.workOrders.maintenancePending();
+  }
+
   @Get('cleanings')
   @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO, UserRole.PCM, UserRole.INSPETOR)
   listCleanings(): Promise<CleaningQueue> {
