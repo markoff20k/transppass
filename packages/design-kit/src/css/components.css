@@ -1209,7 +1209,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   position: fixed;
   right: max(16px, env(safe-area-inset-right, 0px));
   bottom: max(16px, env(safe-area-inset-bottom, 0px));
-  z-index: 90;
+  /* Acima dos painéis e diálogos: o aviso de uma ação feita num formulário aberto tem de ser lido. */
+  z-index: var(--tp-z-toast);
   display: grid;
   gap: var(--tp-space-2);
   width: min(380px, calc(100vw - 32px));

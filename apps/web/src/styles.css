@@ -4776,6 +4776,13 @@ a.bus-card:hover { transform: translateY(-1px); }
 
 /* --- Seleção com busca (listas grandes) --------------------------------- */
 
+/* Com painel ou diálogo aberto, o aviso que ficaria à direita vai para a esquerda: à direita ficam
+   o painel e o botão de salvar, que ele cobriria. No celular o painel ocupa a tela: o aviso sobe ao topo. */
+body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, .tp-toaster--top-right) { left: max(16px, env(safe-area-inset-left, 0px)); right: auto; }
+@media (max-width: 640px) {
+  body:has(.tp-drawer, .tp-modal-layer) .tp-toaster { top: max(12px, env(safe-area-inset-top, 0px)); bottom: auto; }
+}
+
 /* Obrigatório vazio (useRequired): borda vermelha até ser preenchido, também com o cursor no campo.
    O seletor carrega o peso da regra de foco dos campos (design kit) para vencê-la. */
 .tp-field[data-missing='true'] :is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea):not(:disabled) { border-color: var(--color-danger); }

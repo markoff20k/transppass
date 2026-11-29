@@ -16,7 +16,7 @@ import {
   type Paginated,
   type Vehicle,
 } from '@app/shared';
-import { ApiError, api } from '@/lib/api-client';
+import { api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
@@ -428,7 +428,6 @@ function NewEventDrawer({
   const [lineCode, setLineCode] = useState('');
   const [location, setLocation] = useState('');
   const [origin, setOrigin] = useState<EventOrigin>(EventOrigin.CCO);
-  const [error, setError] = useState<string | null>(null);
   // Item 12: RE de quem registra, preenchido com a matrícula do cadastro.
   const { user } = useAuth();
   const [registration, setRegistration] = useState(user?.registration ?? '');
@@ -495,11 +494,8 @@ function NewEventDrawer({
       setLineCode('');
       setLocation('');
       setOccurredAt(toLocalInput(new Date()));
-      setError(null);
       onCreated();
     },
-    onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Falha ao registrar o evento'),
   });
 
   return (
@@ -520,7 +516,6 @@ function NewEventDrawer({
             className="tp-btn tp-btn--primary"
             disabled={!req.complete || mutation.isPending}
             onClick={() => {
-              setError(null);
               mutation.mutate({
                 vehicleId,
                 catalogItemId: catalogItemId || undefined,
@@ -702,7 +697,6 @@ function NewEventDrawer({
         </div>
       </div>
 
-      {error && <div className="tp-alert tp-alert--danger">{error}</div>}
     </Drawer>
   );
 }
