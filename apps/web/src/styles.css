@@ -1439,6 +1439,10 @@ small.muted {
 .ccard__head h3 { margin: 0; font-size: var(--tp-text-sm); }
 /* Botão fantasma padrão do sistema (tp-btn--ghost), só quadrado. */
 .ccard__toggle { flex: none; width: 28px; min-height: 28px; padding: 0; }
+/* Leitura da ia.Transppass no topo da página: recolhe pelo canto, como os cartões. */
+.ind-ia__toggle { flex: none; width: 28px; min-height: 28px; padding: 0; }
+.ind-ia__toggle svg { transition: transform 240ms ease; }
+.ind-ia.is-collapsed .ind-ia__toggle svg { transform: rotate(-90deg); }
 .ccard__toggle svg { transition: transform 240ms ease; }
 .ccard.is-collapsed .ccard__toggle svg { transform: rotate(-90deg); }
 .ccard__body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 320ms ease; }

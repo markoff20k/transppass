@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { ChevronDown, RefreshCw } from 'lucide-react';
 import type { IaPageReading, IaPageReadingName } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { useI18n } from '@/i18n/i18n.context';
+import { useUiPref } from '@/features/auth/use-ui-pref';
 import { useIa } from './ia.context';
 import { IaBot, IaName } from './ia-mark';
 
@@ -13,18 +14,20 @@ const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  * A leitura da ia.Transppass no topo de uma página (Ordens de serviço,
  * Estoque): um parágrafo e os pontos que importam, a partir dos mesmos dados
  * que a página mostra. Vale uma hora; "Redigir novamente" força. Sem IA ligada,
- * o bloco não aparece.
+ * o bloco não aparece. Recolhe pelo botão do canto, e a escolha fica salva na
+ * conta: recolhida, a leitura nem é pedida.
  */
 export function PageReading({ page, subject }: { page: IaPageReadingName; subject: string }) {
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
   const enabled = status?.enabled ?? false;
+  const [collapsed, setCollapsed] = useUiPref<boolean>(`collapsed.ia.page.${page}`, false);
   const queryKey = ['ia', 'page', page];
   const query = useQuery({
     queryKey,
     queryFn: () => api.post<IaPageReading>(`/ia/pages/${page}/reading`, {}),
-    enabled,
+    enabled: enabled && !collapsed,
     staleTime: 60 * 60_000,
     retry: false,
   });
@@ -39,18 +42,30 @@ export function PageReading({ page, subject }: { page: IaPageReadingName; subjec
   const when = r ? t.ia.pageReading.at.replace('{t}', fmtTime(r.generatedAt)) + (r.dataThrough ? ` · ${t.ia.pageReading.through.replace('{d}', fmtDay(r.dataThrough))}` : '') : '';
 
   return (
-    <section className={`ind-ia${busy ? ' is-busy' : ''}`} aria-labelledby={`ia-page-${page}`} aria-busy={busy}>
+    <section className={`ind-ia${busy ? ' is-busy' : ''}${collapsed ? ' is-collapsed' : ''}`} aria-labelledby={`ia-page-${page}`} aria-busy={busy}>
       <header className="ind-ia__head">
         <IaBot size={30} live={busy} />
         <div className="ind-ia__title">
           <h3 id={`ia-page-${page}`}><IaName /> {t.ia.pageReading.reads.replace('{s}', subject)}</h3>
-          <span className="tp-muted">{busy ? t.ia.pageReading.reading : when}</span>
+          <span className="tp-muted">{collapsed ? t.ia.pageReading.hidden : busy ? t.ia.pageReading.reading : when}</span>
         </div>
-        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate()}>
-          <RefreshCw size={14} aria-hidden /> {t.ia.pageReading.redo}
+        {!collapsed && (
+          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate()}>
+            <RefreshCw size={14} aria-hidden /> {t.ia.pageReading.redo}
+          </button>
+        )}
+        <button
+          type="button"
+          className="tp-btn tp-btn--ghost tp-btn--sm ind-ia__toggle"
+          aria-expanded={!collapsed}
+          title={collapsed ? t.ia.pageReading.show : t.ia.pageReading.hide}
+          aria-label={collapsed ? t.ia.pageReading.show : t.ia.pageReading.hide}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          <ChevronDown size={16} aria-hidden />
         </button>
       </header>
-      {!r && busy ? (
+      {collapsed ? null : !r && busy ? (
         <div className="ind-ia__skeleton" aria-hidden>
           <span className="skel skel--line" />
           <span className="skel skel--line" />
