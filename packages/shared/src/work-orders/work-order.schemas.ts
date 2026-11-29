@@ -213,6 +213,15 @@ export const cleaningDamageSchema = z.object({
   photoUrl: z.string().trim().max(500).optional(),
 });
 
+/**
+ * A decisão da Manutenção sobre uma avaria vista na limpeza: consertar antes de o carro
+ * rodar (volta à oficina como serviço da OS) ou deixar para a próxima preventiva.
+ */
+export const DamageDecision = { FIX_NOW: 'FIX_NOW', DEFER: 'DEFER' } as const;
+export type DamageDecision = (typeof DamageDecision)[keyof typeof DamageDecision];
+export const damageDecisionSchema = z.object({ decision: z.nativeEnum(DamageDecision) });
+export type DamageDecisionInput = z.infer<typeof damageDecisionSchema>;
+
 /** Colunas pelas quais a lista de OS pode ser ordenada; o servidor ordena antes de paginar. */
 export const WORK_ORDER_SORT_KEYS = ['code', 'vehicleCode', 'type', 'status', 'openedAt', 'estimatedCompletionAt'] as const;
 export type WorkOrderSort = (typeof WORK_ORDER_SORT_KEYS)[number];
@@ -316,6 +325,8 @@ export interface CleaningQueueRow {
   finishedAt: string | null;
   checklist: { id: string; description: string; isChecked: boolean }[];
   damageCount: number;
+  /** Avarias ainda sem decisão da Manutenção: seguram a liberação. */
+  pendingDamages: number;
   /** Todos os serviços aprovados na inspeção: com a limpeza feita, o carro pode ser liberado. */
   inspectionDone: boolean;
 }
@@ -361,7 +372,8 @@ export interface WorkOrderDetail {
     startedAt: string | null;
     finishedAt: string | null;
     checklist: { id: string; sequence: number; description: string; isChecked: boolean }[];
-    damageReports: { id: string; description: string; createdAt: string }[];
+    /** decision: PENDING até a Manutenção decidir (segura a liberação). */
+    damageReports: { id: string; description: string; createdAt: string; decision: 'PENDING' | DamageDecision }[];
   } | null;
   /** Portões do RF-19/RF-22, para a tela mostrar o que falta antes de liberar. */
   gates: {

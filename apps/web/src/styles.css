@@ -4842,6 +4842,17 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .fcode__adjust.is-open button.fcode__adjust-toggle svg { transform: none; }
 .fcode__modes { display: flex; flex-wrap: wrap; gap: 6px; }
 
+/* Avarias da limpeza na OS: cada uma com a decisão da Manutenção. */
+.wo-damages { display: grid; gap: var(--tp-space-2); margin-top: var(--tp-space-2); }
+.wo-damages__title { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
+.wo-damage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-3); padding: var(--tp-space-3); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); }
+.wo-damage.is-pending { border-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 6%, var(--color-surface)); }
+.wo-damage__body { display: grid; gap: 2px; flex: 1; min-width: 200px; }
+.wo-damage__body b { font-size: var(--tp-text-sm); color: var(--color-text); }
+.wo-damage__body span { font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+.wo-damage.is-pending .wo-damage__body span { color: var(--color-danger-text); font-weight: var(--tp-weight-semibold); }
+.wo-damage__acts { display: flex; flex-wrap: wrap; gap: var(--tp-space-2); }
+
 /* Limpeza: um cartão por carro, checklist em itens grandes para o toque, a ação no fim do cartão. */
 .clean-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: var(--tp-space-4); align-items: start; }
 .clean-card { display: flex; flex-direction: column; gap: var(--tp-space-3); }

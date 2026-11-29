@@ -125,7 +125,7 @@ function CleaningCard({
   const allChecked = total > 0 && checked === total;
   const isDone = row.status === 'DONE';
   // Quem pode liberar e já tem a inspeção aprovada conclui e devolve o carro num toque só.
-  const releaseHere = canRelease && row.inspectionDone;
+  const releaseHere = canRelease && row.inspectionDone && row.pendingDamages === 0;
 
   const toggle = useMutation({
     mutationFn: ({ id, isChecked }: { id: string; isChecked: boolean }) => api.patch(`/work-orders/cleaning/checklist/${id}`, { isChecked }),
@@ -254,7 +254,11 @@ function CleaningCard({
             </button>
           ) : (
             <span className="clean-card__waiting">
-              {row.inspectionDone ? 'A Manutenção libera o carro' : 'Aguardando a inspeção do serviço'}
+              {row.pendingDamages > 0
+                ? 'Avaria aguardando a decisão da Manutenção'
+                : row.inspectionDone
+                  ? 'A Manutenção libera o carro'
+                  : 'Aguardando a inspeção do serviço'}
             </span>
           )}
         </div>
@@ -263,13 +267,13 @@ function CleaningCard({
   );
 }
 
-/** Avaria vista na limpeza: vira backlog do carro e entra na próxima parada (RN-07). */
+/** Avaria vista na limpeza: a equipe só registra; a Manutenção é avisada e decide (consertar agora ou na preventiva). */
 function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow | null; onClose: () => void; onDone: () => void }) {
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const req = useRequired([{ id: 'cl-damage', label: 'O que foi encontrado', ok: description.trim().length >= 3 }]);
   const mutation = useMutation({
-    meta: { success: 'Avaria registrada: vai para a próxima parada do carro' },
+    meta: { success: 'Avaria enviada para a Manutenção' },
     mutationFn: () => api.post(`/work-orders/${row?.workOrderId}/cleaning/damage`, { description: description.trim() }),
     onSuccess: () => {
       setError(null);
@@ -285,7 +289,7 @@ function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow | null; 
       onClose={onClose}
       eyebrow={`Limpeza · carro ${row.vehicleCode}`}
       title="Registrar avaria"
-      description="Banco rasgado, vidro trincado, corrimão solto: a oficina conserta na próxima parada do carro."
+      description="Banco rasgado, vidro trincado, corrimão solto: conte o que viu. A Manutenção é avisada na hora e decide o que fazer."
       footer={
         <>
           <MissingHint req={req} />

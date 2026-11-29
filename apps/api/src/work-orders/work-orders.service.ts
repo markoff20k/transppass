@@ -22,6 +22,7 @@ import {
   type CleaningDamageInput,
   type CleaningQueue,
   type CleaningQueueRow,
+  type DamageDecisionInput,
   type CreateTaskInput,
   type FinishTaskInput,
   type InspectionInput,
@@ -610,10 +611,10 @@ export class WorkOrdersService {
     startOfToday.setHours(0, 0, 0, 0);
     const [rows, doneToday] = await Promise.all([
       this.prisma.cleaning.findMany({
-        where: { workOrder: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } } },
+        where: { workOrder: { status: { in: [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING] } } },
         include: {
           checklistItems: { orderBy: { sequence: 'asc' } },
-          _count: { select: { damageReports: true } },
+          damageReports: { select: { backlogItem: { select: { id: true } } } },
           workOrder: {
             select: {
               id: true,
@@ -648,7 +649,8 @@ export class WorkOrdersService {
           startedAt: c.startedAt?.toISOString() ?? null,
           finishedAt: c.finishedAt?.toISOString() ?? null,
           checklist: c.checklistItems.map((i) => ({ id: i.id, description: i.description, isChecked: i.isChecked })),
-          damageCount: c._count.damageReports,
+          damageCount: c.damageReports.length,
+          pendingDamages: c.damageReports.filter((d) => !d.backlogItem).length,
           inspectionDone: wo.tasks.length > 0 && wo.tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED),
         };
       })
@@ -717,22 +719,22 @@ export class WorkOrdersService {
     const cleaning = await this.requireCleaning(workOrderId);
     const workOrder = await this.requireOpen(workOrderId);
 
+    // A equipe da limpeza só registra o que viu; se o carro pode rodar assim é decisão da
+    // Manutenção, que é avisada na hora. Até ela decidir, a avaria segura a liberação.
     await this.prisma.$transaction(async (tx) => {
-      const report = await tx.cleaningDamageReport.create({
+      await tx.cleaningDamageReport.create({
         data: {
           cleaningId: cleaning.id,
           description: input.description,
           photoUrl: input.photoUrl,
         },
       });
-
-      await tx.vehicleBacklogItem.create({
-        data: {
-          vehicleId: workOrder.vehicleId,
-          description: input.description,
-          source: 'CLEANING',
-          cleaningDamageReportId: report.id,
-        },
+      await this.notifications.notify(tx, {
+        role: UserRole.MANUTENCAO,
+        title: `Avaria na limpeza do carro ${workOrder.vehicle.code}: decidir antes de liberar`,
+        body: `${input.description} (${workOrder.code}). Consertar agora ou deixar para a próxima preventiva?`,
+        entity: 'WorkOrder',
+        entityId: workOrderId,
       });
     });
 
@@ -742,6 +744,65 @@ export class WorkOrdersService {
       entity: 'Cleaning',
       entityId: cleaning.id,
       after: { description: input.description },
+    });
+
+    return this.findOne(workOrderId);
+  }
+
+  /**
+   * A Manutenção decide a avaria vista na limpeza. "Pode rodar": vira pendência do carro
+   * para a próxima preventiva. "Consertar agora": vira serviço desta OS, que volta para a
+   * oficina (relógio em execução); a limpeza feita continua valendo.
+   */
+  async decideDamage(reportId: string, input: DamageDecisionInput, actorId: string): Promise<WorkOrderDetail> {
+    const report = await this.prisma.cleaningDamageReport.findUnique({
+      where: { id: reportId },
+      include: { backlogItem: true, cleaning: { select: { workOrderId: true } } },
+    });
+    if (!report) throw new NotFoundException('Avaria não encontrada');
+    if (report.backlogItem) throw new BadRequestException('Esta avaria já foi decidida');
+    const workOrderId = report.cleaning.workOrderId;
+    const workOrder = await this.requireOpen(workOrderId);
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      // A pendência registra a decisão; no conserto imediato ela já nasce resolvida.
+      await tx.vehicleBacklogItem.create({
+        data: {
+          vehicleId: workOrder.vehicleId,
+          description: report.description,
+          source: 'CLEANING',
+          cleaningDamageReportId: report.id,
+          resolvedAt: input.decision === 'FIX_NOW' ? now : null,
+        },
+      });
+      if (input.decision === 'FIX_NOW') {
+        const specialty =
+          (await tx.specialty.findUnique({ where: { code: 'FUN' } })) ?? (await tx.specialty.findFirst({ orderBy: { code: 'asc' } }));
+        const count = await tx.workOrderTask.count({ where: { workOrderId } });
+        if (specialty) {
+          await tx.workOrderTask.create({
+            data: {
+              workOrderId,
+              code: `S${String(count + 1).padStart(2, '0')}`,
+              specialtyId: specialty.id,
+              description: `Avaria na limpeza: ${report.description}`.slice(0, 500),
+            },
+          });
+        }
+        // De volta à oficina: a OS reabre o encerramento técnico e o relógio conta execução.
+        await tx.workOrder.update({ where: { id: workOrderId }, data: { status: WorkOrderStatus.IN_PROGRESS, techClosedAt: null } });
+        await this.downtime.switchCause(tx, workOrderId, DowntimeCause.EXECUTION);
+        await syncVehicleWithWorkOrder(tx, workOrderId);
+      }
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'cleaning.damageDecision',
+      entity: 'CleaningDamageReport',
+      entityId: reportId,
+      after: { decision: input.decision },
     });
 
     return this.findOne(workOrderId);
@@ -831,10 +892,11 @@ export class WorkOrdersService {
       where: { id: workOrderId },
       include: {
         tasks: { include: { inspections: { orderBy: { inspectedAt: 'desc' }, take: 1 } } },
-        cleaning: true,
+        cleaning: { include: { damageReports: { select: { backlogItem: { select: { id: true } } } } } },
       },
     });
     if (!workOrder) throw new NotFoundException('OS não encontrada');
+    const pendingDamages = workOrder.cleaning?.damageReports.filter((d) => !d.backlogItem).length ?? 0;
 
     const blockingReasons: string[] = [];
 
@@ -871,6 +933,9 @@ export class WorkOrdersService {
       );
     }
     if (!cleaningDone) releaseBlocking.push('A limpeza ainda não foi concluída');
+    if (pendingDamages > 0) {
+      releaseBlocking.push(`${pendingDamages} avaria(s) vista(s) na limpeza aguardando a decisão da Manutenção`);
+    }
 
     const canRelease =
       releaseBlocking.length === 0 && workOrder.status !== WorkOrderStatus.RELEASED;
@@ -924,7 +989,7 @@ export class WorkOrdersService {
         cleaning: {
           include: {
             checklistItems: { orderBy: { sequence: 'asc' } },
-            damageReports: { orderBy: { createdAt: 'desc' } },
+            damageReports: { orderBy: { createdAt: 'desc' }, include: { backlogItem: { select: { resolvedAt: true } } } },
           },
         },
       },
@@ -1050,6 +1115,7 @@ export class WorkOrdersService {
               id: d.id,
               description: d.description,
               createdAt: d.createdAt.toISOString(),
+              decision: !d.backlogItem ? ('PENDING' as const) : d.backlogItem.resolvedAt ? ('FIX_NOW' as const) : ('DEFER' as const),
             })),
           }
         : null,
@@ -1144,11 +1210,15 @@ export class WorkOrdersService {
   }
 
   private async requireCleaning(workOrderId: string) {
-    const cleaning = await this.prisma.cleaning.findUnique({ where: { workOrderId } });
+    const cleaning = await this.prisma.cleaning.findUnique({ where: { workOrderId }, include: { workOrder: { select: { status: true } } } });
     if (!cleaning) {
       throw new BadRequestException(
         'A limpeza só é criada no encerramento técnico da OS (portão 1)',
       );
+    }
+    const inCleaningStage: WorkOrderStatus[] = [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING];
+    if (!inCleaningStage.includes(cleaning.workOrder.status)) {
+      throw new BadRequestException('O carro voltou para a oficina: a limpeza segue depois do novo encerramento');
     }
     return cleaning;
   }

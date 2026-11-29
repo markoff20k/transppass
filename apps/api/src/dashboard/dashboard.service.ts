@@ -141,7 +141,7 @@ export class DashboardService {
     >;
     for (const v of vehicles) byStatus[v.status] += 1;
     const cleaning = await this.prisma.cleaning.count({
-      where: { status: { not: 'DONE' }, workOrder: { status: { notIn: ['RELEASED', 'CANCELLED'] } } },
+      where: { status: { not: 'DONE' }, workOrder: { status: { in: ['TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING'] } } },
     });
 
     const available = vehicles.filter((v) => AVAILABLE_STATUSES.includes(v.status)).length;

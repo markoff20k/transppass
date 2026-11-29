@@ -119,6 +119,12 @@ function nextStepFor(
       ? { tone: 'brand', title: `Inspecione a ${toInspect.code}`, text: 'Aprove ou reprove o serviço feito. Reprovar reabre o serviço automaticamente para o mecânico corrigir.', action: { label: `Inspecionar ${toInspect.code}`, run: () => ctx.open({ kind: 'inspect', task: toInspect }) } }
       : { tone: 'warning', title: `Aguardando a inspeção da ${toInspect.code}`, text: 'Um inspetor precisa aprovar o serviço antes de o carro seguir. Seu perfil acompanha, não inspeciona.' };
   }
+  const pendingDamage = d.cleaning?.damageReports.filter((r) => r.decision === 'PENDING') ?? [];
+  if (pendingDamage.length > 0) {
+    return ctx.canRelease
+      ? { tone: 'danger', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => scrollTo('limpeza') } }
+      : { tone: 'warning', title: 'Avaria da limpeza aguardando a Manutenção', text: 'A Manutenção decide se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.' };
+  }
   const cleaning = d.cleaning;
   if (cleaning && cleaning.status !== 'DONE') {
     // A limpeza é da equipe terceirizada, na tela Limpeza; a OS só acompanha.
@@ -164,8 +170,12 @@ export function WorkOrderPage() {
   };
 
   const action = useMutation({
-    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Estoque' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
-    mutationFn: (path: string) => api.post<WorkOrderDetail>(`/work-orders/${path}`),
+    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).endsWith('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Estoque' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
+    mutationFn: (path: string) => {
+      // Decisão da avaria: o caminho traz a escolha (?d=FIX_NOW|DEFER), que vai no corpo.
+      const [base, query] = path.split('?d=');
+      return query ? api.post<WorkOrderDetail>(`/work-orders/${base}`, { decision: query }) : api.post<WorkOrderDetail>(`/work-orders/${path}`);
+    },
     onSuccess: () => {
       setError(null);
       invalidate();
@@ -357,13 +367,33 @@ export function WorkOrderPage() {
                 {data.cleaning.checklist.filter((c) => c.isChecked).length} de {data.cleaning.checklist.length} itens do checklist marcados
               </p>
               {data.cleaning.damageReports.length > 0 && (
-                <div className="tp-alert tp-alert--warning">
-                  <strong>Avarias vistas na limpeza: viraram backlog do carro</strong>
-                  <ul>
-                    {data.cleaning.damageReports.map((d) => (
-                      <li key={d.id}>{d.description}</li>
-                    ))}
-                  </ul>
+                <div className="wo-damages">
+                  <span className="wo-damages__title">Avarias vistas na limpeza</span>
+                  {data.cleaning.damageReports.map((r) => (
+                    <div key={r.id} className={`wo-damage is-${r.decision.toLowerCase()}`}>
+                      <div className="wo-damage__body">
+                        <b>{r.description}</b>
+                        <span>
+                          {formatDateTime(r.createdAt)} ·{' '}
+                          {r.decision === 'PENDING'
+                            ? 'aguardando a decisão da Manutenção'
+                            : r.decision === 'FIX_NOW'
+                              ? 'consertar agora: virou serviço desta OS'
+                              : 'pode rodar: vai para a próxima preventiva'}
+                        </span>
+                      </div>
+                      {r.decision === 'PENDING' && canRelease && isOpen && (
+                        <div className="wo-damage__acts">
+                          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={action.isPending} onClick={() => action.mutate(`cleaning/damage/${r.id}/decide?d=DEFER`)}>
+                            Pode rodar: próxima preventiva
+                          </button>
+                          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={action.isPending} onClick={() => action.mutate(`cleaning/damage/${r.id}/decide?d=FIX_NOW`)}>
+                            Consertar agora
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
               {data.cleaning.status !== 'DONE' && (

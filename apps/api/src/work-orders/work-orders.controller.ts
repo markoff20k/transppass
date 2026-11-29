@@ -4,6 +4,7 @@ import {
   checklistItemSchema,
   cleaningChecklistSchema,
   cleaningDamageSchema,
+  damageDecisionSchema,
   createTaskSchema,
   finishTaskSchema,
   inspectionSchema,
@@ -16,6 +17,7 @@ import {
   type ChecklistItemInput,
   type CleaningChecklistInput,
   type CleaningDamageInput,
+  type DamageDecisionInput,
   type CleaningQueue,
   type CreateTaskInput,
   type FinishTaskInput,
@@ -240,6 +242,17 @@ export class WorkOrdersController {
     @CurrentUser('sub') actorId: string,
   ): Promise<WorkOrderDetail> {
     return this.workOrders.reportCleaningDamage(id, body, actorId);
+  }
+
+  /** A Manutenção decide a avaria da limpeza: consertar agora ou deixar para a preventiva. */
+  @Post('cleaning/damage/:reportId/decide')
+  @Roles(UserRole.ADMIN, UserRole.MANUTENCAO)
+  decideDamage(
+    @Param('reportId', ParseUUIDPipe) reportId: string,
+    @Body(new ZodValidationPipe(damageDecisionSchema)) body: DamageDecisionInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<WorkOrderDetail> {
+    return this.workOrders.decideDamage(reportId, body, actorId);
   }
 
   // --- Liberação (RF-22) ----------------------------------------------------
