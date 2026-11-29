@@ -25,7 +25,9 @@ interface Props {
   className?: string;
 }
 
-const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// Sem acento, minúsculo e sem pontuação ("·", "/", "—"): o texto exibido no campo também acha a opção.
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const display = (o: SearchOption) => `${o.label}${o.hint ? ` · ${o.hint}` : ''}`;
 
 /**
  * Seleção com busca para listas grandes (453 carros, 907 motoristas, 2.500
@@ -87,10 +89,22 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           aria-controls={listId}
           aria-autocomplete="list"
           disabled={disabled}
-          placeholder={selected ? `${selected.label}${selected.hint ? ` · ${selected.hint}` : ''}` : placeholder}
-          value={open ? query : selected ? `${selected.label}${selected.hint ? ` · ${selected.hint}` : ''}` : ''}
+          // O navegador não sugere o que já foi digitado: a sugestão vira texto sem escolher opção nenhuma.
+          autoComplete="off"
+          placeholder={selected ? display(selected) : placeholder}
+          value={open ? query : selected ? display(selected) : ''}
           onFocus={() => setOpen(true)}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+          onChange={(e) => {
+            // Texto igual ao nome de uma opção (colado ou vindo do navegador) já é a escolha.
+            const typed = fold(e.target.value);
+            const exact = typed ? options.find((o) => fold(display(o)) === typed || fold(o.label) === typed) : undefined;
+            if (exact) {
+              choose(exact);
+              return;
+            }
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); if (active >= results.length - 2) setLimit((l) => l + max); setActive((a) => Math.min(a + 1, pool.length - 1)); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
