@@ -12,7 +12,7 @@ const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 /**
  * A leitura da ia.Transppass no topo de uma página (Ordens de serviço,
  * Estoque): um parágrafo e os pontos que importam, a partir dos mesmos dados
- * que a página mostra. Vale uma hora; "Redigir de novo" força. Sem IA ligada,
+ * que a página mostra. Vale uma hora; "Redigir novamente" força. Sem IA ligada,
  * o bloco não aparece.
  */
 export function PageReading({ page, subject }: { page: IaPageReadingName; subject: string }) {

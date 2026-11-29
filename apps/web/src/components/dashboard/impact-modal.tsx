@@ -133,7 +133,7 @@ interface Reading {
   redo: () => void;
 }
 
-/** A leitura vale uma hora por período; "Redigir de novo" força a releitura. */
+/** A leitura vale uma hora por período; "Redigir novamente" força a releitura. */
 function useImpactReading(kind: ImpactKind, from: string, to: string, enabled: boolean): Reading {
   const queryClient = useQueryClient();
   const queryKey = ['ia', 'impact', kind, from, to];
@@ -170,7 +170,7 @@ function ImpactReading({ ia }: { ia: Reading }) {
           <span className="tp-muted">{ia.busy ? 'lendo os números…' : r ? `redigida às ${fmtTime(r.generatedAt)}, a partir dos números abaixo` : ''}</span>
         </div>
         <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={ia.busy} onClick={ia.redo}>
-          <RefreshCw size={14} aria-hidden /> Redigir de novo
+          <RefreshCw size={14} aria-hidden /> Redigir novamente
         </button>
       </header>
       {!r && ia.busy ? (
