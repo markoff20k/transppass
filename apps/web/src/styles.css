@@ -282,7 +282,8 @@
 }
 
 .tp-toolbar .tp-select { max-width: 220px; }
-.tp-toolbar__count { margin-left: auto; padding-right: var(--tp-space-2); font-variant-numeric: tabular-nums; }
+.tp-toolbar__count { display: inline-flex; align-items: center; gap: var(--tp-space-2); margin-left: auto; padding-right: var(--tp-space-2); font-variant-numeric: tabular-nums; }
+.tp-toolbar__count .wob__filtered { color: var(--color-warning-text, var(--color-text)); }
 
 .tp-search {
   position: relative;

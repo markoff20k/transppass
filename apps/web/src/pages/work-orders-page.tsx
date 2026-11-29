@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Clock3, LayoutGrid, List, Search } from 'lucide-react';
+import { Clock3, LayoutGrid, List, Search, X } from 'lucide-react';
 import {
   WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
@@ -182,6 +182,16 @@ export function WorkOrdersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, q, onlyOverdue]);
   const focus = statusToColumn(status);
+  // Busca e filtros ficam salvos na conta: com eles ligados, o quadro diz o que escondeu, para não
+  // parecer que os cartões de cima (que contam todas as OS abertas) estão errados.
+  const shown = [...board.values()].reduce((s, l) => s + l.length, 0);
+  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status);
+  const hiddenIn = (col: ColumnKey) => open.filter((r) => columnOf(r.status) === col && !matches(r)).length;
+  const clearFilters = () => {
+    setSearch('');
+    setOnlyOverdue(false);
+    setStatus('');
+  };
 
   return (
     <>
@@ -263,8 +273,15 @@ export function WorkOrdersPage() {
           </label>
           <span className="tp-muted tp-toolbar__count">
             {view === 'board'
-              ? `${[...board.values()].reduce((s, l) => s + l.length, 0)} OS no quadro`
+              ? shown < open.length
+                ? <><b className="wob__filtered">{shown} de {open.length}</b> OS no quadro</>
+                : `${shown} OS no quadro`
               : `${pager.total.toLocaleString('pt-BR')} OS`}
+            {filtersOn && (
+              <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={clearFilters}>
+                <X size={13} /> Limpar filtros
+              </button>
+            )}
           </span>
         </div>
 
@@ -294,7 +311,13 @@ export function WorkOrdersPage() {
                     acumulado
                   </span>
                   <div className="wob__list">
-                    {list.length === 0 && <div className="wob__empty">Nenhuma OS aqui.</div>}
+                    {list.length === 0 && (
+                      <div className="wob__empty">
+                        {hiddenIn(col.key) > 0
+                          ? `${hiddenIn(col.key)} OS fora da busca atual`
+                          : 'Nenhuma OS aqui.'}
+                      </div>
+                    )}
                     {list.map((r) => (
                       <BoardCard key={r.id} row={r} />
                     ))}
