@@ -2544,6 +2544,32 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
 .ticker__clear { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ticker__clear b { font-weight: 900; color: var(--color-success-text); margin-right: 10px; text-transform: uppercase; }
 
+/* "Avisos 4" e "Ver todos" abrem a lista completa, parada. */
+button.ticker__cap--btn { margin: 0; padding: 0 var(--tp-space-4) 0 0; min-height: 0; border: 0; background: none; font: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; }
+button.ticker__cap--btn:disabled { cursor: default; }
+button.ticker__cap--btn:not(:disabled):hover .ticker__label { color: var(--color-brand-text); text-decoration: underline; text-underline-offset: 3px; }
+.ticker__all { flex: none; margin-left: var(--tp-space-3); gap: 6px; white-space: nowrap; }
+.notices-all__filter { display: flex; flex-wrap: wrap; margin-bottom: var(--tp-space-4); }
+.notices-all__groups { display: grid; gap: var(--tp-space-5); }
+.notices-all__group { --n-tone: var(--color-info); }
+.notices-all__group.is-critical { --n-tone: var(--color-danger); }
+.notices-all__group.is-warning { --n-tone: var(--color-warning); }
+.notices-all__group.is-good { --n-tone: var(--color-success); }
+.notices-all__head { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--tp-space-2); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary); }
+.notices-all__head i { width: 8px; height: 8px; border-radius: 50%; background: var(--n-tone); }
+.notices-all__head span { color: var(--color-text-muted); font-weight: 400; }
+.notices-all__list { display: grid; gap: var(--tp-space-2); margin: 0; padding: 0; list-style: none; }
+.notices-all__item { display: flex; align-items: center; gap: var(--tp-space-3); padding: var(--tp-space-3) var(--tp-space-4); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); }
+.notices-all__body { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.notices-all__body b { font-size: var(--tp-text-sm); line-height: 1.35; color: var(--color-text); }
+.notices-all__area { justify-self: start; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--n-tone); }
+.notices-all__text { font-size: var(--tp-text-xs); color: var(--color-text-secondary); line-height: 1.45; }
+.notices-all__time { font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
+.notices-all__item .tp-btn { flex: none; gap: 6px; }
+@media (max-width: 640px) {
+  .ticker__all { display: none; }
+  .notices-all__item { flex-direction: column; align-items: stretch; }
+}
 .ticker__meta {
   padding-left: var(--tp-space-4);
   font-size: var(--tp-text-2xs);

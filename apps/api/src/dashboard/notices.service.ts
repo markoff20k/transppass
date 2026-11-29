@@ -103,15 +103,19 @@ export class NoticesService {
     const rows = await this.prisma.workOrder.findMany({
       where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
       orderBy: { openedAt: 'asc' },
-      select: { status: true, openedAt: true, code: true, vehicle: { select: { code: true } } },
+      select: { status: true, openedAt: true, code: true, vehicle: { select: { code: true } }, cleaning: { select: { status: true } } },
     });
-    const stages: { key: string; label: (n: number) => string; statuses: WorkOrderStatus[]; to: string }[] = [
-      { key: 'queue', label: (n) => (n === 1 ? '1 carro aguardando valeta' : `${n} carros aguardando valeta`), statuses: [WorkOrderStatus.OPEN], to: '/fila' },
-      { key: 'service', label: (n) => (n === 1 ? '1 carro em serviço na oficina' : `${n} carros em serviço na oficina`), statuses: [WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART], to: '/os' },
-      { key: 'release', label: (n) => (n === 1 ? '1 carro na liberação' : `${n} carros na liberação`), statuses: [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING], to: '/os' },
+    // Depois do encerramento técnico: com a limpeza por fazer é da Limpeza; feita, é da liberação.
+    const afterService: WorkOrderStatus[] = [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING];
+    const cleaningOpen = (r: (typeof rows)[number]) => Boolean(r.cleaning) && r.cleaning!.status !== 'DONE';
+    const stages: { key: string; area: string; label: (n: number) => string; match: (r: (typeof rows)[number]) => boolean; to: string }[] = [
+      { key: 'queue', area: 'Fila', label: (n) => (n === 1 ? '1 carro aguardando valeta' : `${n} carros aguardando valeta`), match: (r) => r.status === WorkOrderStatus.OPEN, to: '/fila' },
+      { key: 'service', area: 'Oficina', label: (n) => (n === 1 ? '1 carro em serviço na oficina' : `${n} carros em serviço na oficina`), match: (r) => r.status === WorkOrderStatus.IN_PROGRESS || r.status === WorkOrderStatus.WAITING_PART, to: '/os' },
+      { key: 'cleaning', area: 'Limpeza', label: (n) => (n === 1 ? '1 carro na limpeza' : `${n} carros na limpeza`), match: (r) => afterService.includes(r.status) && cleaningOpen(r), to: '/limpeza' },
+      { key: 'release', area: 'Oficina', label: (n) => (n === 1 ? '1 carro na liberação' : `${n} carros na liberação`), match: (r) => afterService.includes(r.status) && !cleaningOpen(r), to: '/os' },
     ];
     return stages.flatMap((s) => {
-      const cars = rows.filter((r) => s.statuses.includes(r.status));
+      const cars = rows.filter(s.match);
       if (cars.length === 0) return [];
       const named = cars.slice(0, GARAGE_CARS_MAX).map((r) => `${r.vehicle.code} (${since(r.openedAt, now)})`).join(', ');
       const more = cars.length > GARAGE_CARS_MAX ? ` e mais ${cars.length - GARAGE_CARS_MAX}` : '';
@@ -120,7 +124,7 @@ export class NoticesService {
           id: `garage:${s.key}`,
           severity: 'info',
           kind: 'garage',
-          area: 'Garagem',
+          area: s.area,
           title: `${s.label(cars.length)}: ${named}${more}`,
           text: cars.map((r) => `${r.vehicle.code}: ${r.code}, aberta ${since(r.openedAt, now)}`).slice(0, GARAGE_CARS_MAX).join('; '),
           to: s.to,

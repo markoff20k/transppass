@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, List } from 'lucide-react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import type { DashboardNotice, DashboardNotices, NoticeSeverity, PublicUser, UpdatePreferencesInput } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatRelative } from '@/lib/format';
 import { useI18n } from '@/i18n/i18n.context';
 import { useAuth } from '@/features/auth/use-auth';
+import { Modal } from '@/components/ui/modal';
+import { useUiState } from '@/features/auth/use-ui-pref';
 
 /** Velocidade do letreiro, em pixels por segundo. */
 const SPEED = 64;
@@ -82,6 +85,7 @@ export function NoticeBoard() {
   const { t } = useI18n();
   const on = useTickerOn();
   const query = useQuery({ ...noticesQuery, enabled: on });
+  const [all, setAll] = useState(false);
 
   if (!on) return null;
   if (query.isPending && !query.data) return <TickerSkeleton />;
@@ -99,11 +103,11 @@ export function NoticeBoard() {
 
   return (
     <section className={`ticker ticker--${tone} dash-glass`} aria-label={t.dash.notices.title}>
-      <div className="ticker__cap">
+      <button type="button" className="ticker__cap ticker__cap--btn" onClick={() => setAll(true)} disabled={items.length === 0} title="Ver todos os avisos">
         <i className="ticker__beacon" aria-hidden />
         <span className="ticker__label">{t.dash.notices.title}</span>
         {items.length > 0 && <b className="ticker__count">{items.length}</b>}
-      </div>
+      </button>
       {items.length === 0 ? (
         <div className="ticker__view ticker__view--still">
           <span className="ticker__clear">
@@ -113,8 +117,84 @@ export function NoticeBoard() {
       ) : (
         <Reel items={items} />
       )}
+      {items.length > 0 && (
+        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ticker__all" onClick={() => setAll(true)}>
+          <List size={14} aria-hidden /> Ver todos
+        </button>
+      )}
       <span className="ticker__meta">{meta}</span>
+      <AllNotices open={all} items={items} meta={meta} onClose={() => setAll(false)} />
     </section>
+  );
+}
+
+const GROUPS: { severity: NoticeSeverity; title: string }[] = [
+  { severity: 'critical', title: 'Críticos' },
+  { severity: 'warning', title: 'Em atenção' },
+  { severity: 'info', title: 'Informação' },
+  { severity: 'good', title: 'Boas notícias' },
+];
+
+/**
+ * Todos os avisos de uma vez, parados, do mais grave ao mais leve: o letreiro corre e
+ * corta o texto; aqui cada aviso aparece inteiro, com o detalhe e o atalho para resolver.
+ */
+function AllNotices({ open, items, meta, onClose }: { open: boolean; items: DashboardNotice[]; meta: string; onClose: () => void }) {
+  const navigate = useNavigate();
+  // Filtro por área (CCO, Oficina, Limpeza…), salvo na conta; área que sumiu da lista volta a "Todas".
+  const [savedArea, setArea] = useUiState<string>('dash.notices.area', '');
+  const areas = [...new Set(items.map((i) => i.area))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const area = areas.includes(savedArea) ? savedArea : '';
+  const shown = area ? items.filter((i) => i.area === area) : items;
+  const go = (to: string) => {
+    onClose();
+    navigate(to);
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Avisos" description={`${items.length} ${items.length === 1 ? 'aviso' : 'avisos'} · ${meta}`} width={760} className="notices-all">
+      {areas.length > 1 && (
+        <div className="tp-segmented notices-all__filter" role="radiogroup" aria-label="Filtrar por área">
+          <button type="button" role="radio" aria-checked={area === ''} className={`tp-segmented__item${area === '' ? ' is-active' : ''}`} onClick={() => setArea('')}>
+            Todas · {items.length}
+          </button>
+          {areas.map((a) => (
+            <button key={a} type="button" role="radio" aria-checked={area === a} className={`tp-segmented__item${area === a ? ' is-active' : ''}`} onClick={() => setArea(a)}>
+              {a} · {items.filter((i) => i.area === a).length}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="notices-all__groups">
+        {GROUPS.map((g) => {
+          const list = shown.filter((i) => i.severity === g.severity);
+          if (list.length === 0) return null;
+          return (
+            <section key={g.severity} className={`notices-all__group is-${g.severity}`}>
+              <h4 className="notices-all__head">
+                <i aria-hidden /> {g.title} <span>{list.length}</span>
+              </h4>
+              <ul className="notices-all__list">
+                {list.map((n) => (
+                  <li key={n.id} className="notices-all__item">
+                    <div className="notices-all__body">
+                      <span className="notices-all__area">{n.area}</span>
+                      <b>{n.title}</b>
+                      <span className="notices-all__text">{n.text}</span>
+                      {n.at && <span className="notices-all__time">{formatRelative(n.at)}</span>}
+                    </div>
+                    {n.to && (
+                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => go(n.to!)}>
+                        Abrir <ArrowRight size={14} aria-hidden />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+    </Modal>
   );
 }
 
