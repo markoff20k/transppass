@@ -119,19 +119,21 @@ export function FleetPanelPage() {
     title: 'Painel da frota',
     description: 'Onde está cada carro agora e se o km dele está em dia.',
     actions: (
-      <div className="tp-btn-group" role="group" aria-label="Modo de visualização">
+      <div className="tp-segmented" role="radiogroup" aria-label="Modo de visualização">
         <button
           type="button"
-          className={`tp-btn tp-btn--sm ${view === 'grid' ? '' : 'tp-btn--secondary'}`}
-          aria-pressed={view === 'grid'}
+          role="radio"
+          aria-checked={view === 'grid'}
+          className={`tp-segmented__item${view === 'grid' ? ' is-active' : ''}`}
           onClick={() => changeView('grid')}
         >
           <LayoutGrid size={14} /> Grade
         </button>
         <button
           type="button"
-          className={`tp-btn tp-btn--sm ${view === 'table' ? '' : 'tp-btn--secondary'}`}
-          aria-pressed={view === 'table'}
+          role="radio"
+          aria-checked={view === 'table'}
+          className={`tp-segmented__item${view === 'table' ? ' is-active' : ''}`}
           onClick={() => changeView('table')}
         >
           <List size={14} /> Tabela

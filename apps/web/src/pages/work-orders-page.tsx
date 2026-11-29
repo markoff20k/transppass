@@ -106,19 +106,21 @@ export function WorkOrdersPage() {
     title: 'Ordens de serviço',
     description: 'O que está prendendo carro na garagem agora, da abertura à liberação.',
     actions: (
-      <div className="tp-btn-group" role="group" aria-label="Modo de visualização">
+      <div className="tp-segmented" role="radiogroup" aria-label="Modo de visualização">
         <button
           type="button"
-          className={`tp-btn tp-btn--sm ${view === 'board' ? '' : 'tp-btn--secondary'}`}
-          aria-pressed={view === 'board'}
+          role="radio"
+          aria-checked={view === 'board'}
+          className={`tp-segmented__item${view === 'board' ? ' is-active' : ''}`}
           onClick={() => changeView('board')}
         >
           <LayoutGrid size={14} /> Quadro
         </button>
         <button
           type="button"
-          className={`tp-btn tp-btn--sm ${view === 'table' ? '' : 'tp-btn--secondary'}`}
-          aria-pressed={view === 'table'}
+          role="radio"
+          aria-checked={view === 'table'}
+          className={`tp-segmented__item${view === 'table' ? ' is-active' : ''}`}
           onClick={() => changeView('table')}
         >
           <List size={14} /> Tabela

@@ -740,19 +740,21 @@ function TransppassCodes() {
             oficina constata. O de-para com o padrão Modo × Subsistema é o próximo passo.
           </span>
         </div>
-        <div className="tp-btn-group" role="group" aria-label="Tabela">
+        <div className="tp-segmented" role="radiogroup" aria-label="Tabela">
           <button
             type="button"
-            className={`tp-btn tp-btn--sm ${kind === 'ALEGADO' ? '' : 'tp-btn--secondary'}`}
-            aria-pressed={kind === 'ALEGADO'}
+            role="radio"
+            aria-checked={kind === 'ALEGADO'}
+            className={`tp-segmented__item${kind === 'ALEGADO' ? ' is-active' : ''}`}
             onClick={() => setKind('ALEGADO')}
           >
             Defeito alegado · {codes.data.filter((c) => c.kind === 'ALEGADO').length}
           </button>
           <button
             type="button"
-            className={`tp-btn tp-btn--sm ${kind === 'CONSTATADO' ? '' : 'tp-btn--secondary'}`}
-            aria-pressed={kind === 'CONSTATADO'}
+            role="radio"
+            aria-checked={kind === 'CONSTATADO'}
+            className={`tp-segmented__item${kind === 'CONSTATADO' ? ' is-active' : ''}`}
             onClick={() => setKind('CONSTATADO')}
           >
             Defeito constatado · {codes.data.filter((c) => c.kind === 'CONSTATADO').length}

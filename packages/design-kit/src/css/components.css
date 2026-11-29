@@ -1352,6 +1352,10 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 }
 
 .tp-segmented__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 28px;
   padding: 0 var(--tp-space-3);
   border: none;
