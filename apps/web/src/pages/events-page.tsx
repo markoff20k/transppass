@@ -20,6 +20,7 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
+import { SearchSelect } from '@/components/ui/search-select';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import {
   EMPTY_FAILURE_CODE,
@@ -447,7 +448,7 @@ function NewEventDrawer({
 
   const vehicles = useQuery({
     queryKey: ['vehicles', 'select'],
-    queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=100'),
+    queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'),
     enabled: open,
   });
 
@@ -565,19 +566,13 @@ function NewEventDrawer({
         <label className="tp-label" htmlFor="ev-vehicle">
           Carro <span className="tp-label__required">obrigatório</span>
         </label>
-        <select
+        <SearchSelect
           id="ev-vehicle"
-          className="tp-select"
           value={vehicleId}
-          onChange={(e) => setVehicleId(e.target.value)}
-        >
-          <option value="">Selecione…</option>
-          {(vehicles.data?.data ?? []).map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.code} — {v.plate}
-            </option>
-          ))}
-        </select>
+          onChange={setVehicleId}
+          placeholder="Prefixo ou placa"
+          options={(vehicles.data?.data ?? []).map((v) => ({ id: v.id, label: v.code, hint: v.model ? `${v.plate} · ${v.model}` : v.plate }))}
+        />
       </div>
 
       <div className="tp-field">
