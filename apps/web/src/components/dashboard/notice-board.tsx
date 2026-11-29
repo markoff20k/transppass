@@ -14,10 +14,14 @@ const TEXT_MAX = 140;
 
 const clip = (text: string) => (text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1).trimEnd()}…` : text);
 
+// O letreiro é o retrato do agora (PAM a caminho, no local, triagem esperando): busca de 15 em 15 s
+// e de novo ao voltar para a aba, em vez de ficar com o "há 0 min" do último minuto.
 const noticesQuery = {
   queryKey: ['dashboard', 'notices'],
   queryFn: () => api.get<DashboardNotices>('/dashboard/notices'),
-  refetchInterval: 60_000,
+  refetchInterval: 15_000,
+  refetchOnWindowFocus: true,
+  staleTime: 10_000,
   placeholderData: keepPreviousData,
 } as const;
 

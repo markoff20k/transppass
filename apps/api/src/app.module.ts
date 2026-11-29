@@ -5,6 +5,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
 import { CommonModule } from './common/common.module';
 import { AuthModule } from './auth/auth.module';
+import { LiveModule } from './live/live.module';
 import { UsersModule } from './users/users.module';
 import { VehiclesModule } from './vehicles/vehicles.module';
 import { OdometerModule } from './odometer/odometer.module';
@@ -47,6 +48,8 @@ import { envSchema } from './config/env.validation';
     PrismaModule,
     CommonModule,
     AuthModule,
+    // Avisos ao vivo: cada gravação atualiza as telas abertas em qualquer aparelho.
+    LiveModule,
     UsersModule,
     // R0 — Fundacoes (secao 11 do PRD)
     VehiclesModule,

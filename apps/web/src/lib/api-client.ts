@@ -41,6 +41,9 @@ function serverError(path: string, statusCode: number): ApiError {
 }
 
 /** fetch que transforma a falha de rede (TypeError) em erro legível; o cancelamento segue como está. */
+/** Id desta aba: vai em cada chamada, para o aviso ao vivo da própria gravação não voltar para ela. */
+export const CLIENT_ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(36).slice(2)}`;
+
 async function request(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(`${BASE_URL}${path}`, init);
@@ -130,6 +133,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     return request(path, {
       ...init,
       headers: {
+        'X-Client-Id': CLIENT_ID,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(!skipAuth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...headers,
@@ -185,25 +189,28 @@ export const api = {
 };
 
 /**
- * POST que responde em Server-Sent Events (a ia.Transppass). Mesma sessão e
- * mesmo refresh do apiFetch; cada evento `data:` vira uma chamada de onEvent.
+ * Chamada que responde em Server-Sent Events (a ia.Transppass, por POST; os avisos
+ * ao vivo, por GET). Mesma sessão e mesmo refresh do apiFetch; cada evento `data:`
+ * vira uma chamada de onEvent.
  * Resolve quando o servidor encerra; rejeita com ApiError em erro HTTP.
  */
 export async function apiEventStream<E>(
   path: string,
   body: unknown,
-  handlers: { onEvent: (event: E) => void; signal?: AbortSignal },
+  handlers: { onEvent: (event: E) => void; signal?: AbortSignal; method?: 'GET' | 'POST' },
 ): Promise<void> {
   const send = async (): Promise<Response> => {
     const accessToken = tokenStorage.get()?.accessToken;
+    const method = handlers.method ?? 'POST';
     return request(path, {
-      method: 'POST',
+      method,
       headers: {
-        'Content-Type': 'application/json',
+        'X-Client-Id': CLIENT_ID,
+        ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
         Accept: 'text/event-stream',
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: JSON.stringify(body),
+      ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
       signal: handlers.signal,
     });
   };

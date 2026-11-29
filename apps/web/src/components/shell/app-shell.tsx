@@ -10,6 +10,7 @@ import { IaPanel } from '@/features/ia/ia-panel';
 import { PageHeaderContext, type PageHeaderSpec } from './page-header.context';
 import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
+import { useLiveUpdates } from '@/lib/live';
 
 const COLLAPSE_KEY = 'tp.sidebar.collapsed';
 const DRAWER_BREAKPOINT = 1024;
@@ -38,6 +39,7 @@ export function AppShell() {
 }
 
 function ShellInner() {
+  useLiveUpdates();
   const ia = useIa();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
