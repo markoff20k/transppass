@@ -11,7 +11,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
  */
 export function DashboardSkeleton() {
   const { t } = useI18n();
-  const stages = ['triage', 'field', 'queue', 'shop', 'part', 'release'] as const;
+  const stages = ['triage', 'field', 'queue', 'shop', 'part', 'cleaning', 'release'] as const;
   return (
     <div className="dash-skel" aria-busy="true" aria-label={t.dash.loading}>
       {/* Fluxo da garagem agora */}

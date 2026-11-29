@@ -277,6 +277,7 @@ export function buildDashboard(): DashboardData {
       available,
       availabilityRate: available / vs.length,
       byStatus,
+      cleaning: 0,
       availabilityDelta: 2.4,
     },
     mkbf: {

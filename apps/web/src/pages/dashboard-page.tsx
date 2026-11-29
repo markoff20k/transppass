@@ -48,7 +48,7 @@ import { RingGauge, Sparkline } from '@/components/charts/charts';
  */
 const AVAILABILITY_TARGET = 85;
 
-type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'release';
+type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'release';
 
 /** Etapas do fluxo da garagem, na ordem em que um carro as atravessa. */
 const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string }[] = [
@@ -57,6 +57,7 @@ const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: st
   { key: 'queue', statuses: ['AWAITING_MAINTENANCE'], family: 'waiting', to: '/fila' },
   { key: 'shop', statuses: ['IN_MAINTENANCE'], family: 'working', to: '/os?status=IN_PROGRESS' },
   { key: 'part', statuses: ['AWAITING_PART'], family: 'stopped', to: '/estoque' },
+  { key: 'cleaning', statuses: ['IN_INSPECTION', 'IN_CLEANING'], family: 'working', to: '/limpeza' },
   {
     key: 'release',
     statuses: ['IN_INSPECTION', 'IN_CLEANING'],
@@ -240,7 +241,7 @@ export function DashboardPage() {
                       </div>
                     </div>
                     <div className="dash-flow-wrap">
-                      <GarageFlow byStatus={data.fleet.byStatus} />
+                      <GarageFlow byStatus={data.fleet.byStatus} cleaning={data.fleet.cleaning ?? 0} />
                       <StatusSummary byStatus={data.fleet.byStatus} total={data.fleet.total} />
                     </div>
                   </div>
@@ -736,12 +737,20 @@ function WorkOrdersBack({ data }: { data: DashboardData }) {
  * carro ali; "aguardando peça" pulsa porque é o único estado em que o carro
  * está parado sem ninguém trabalhando nele (RN-09).
  */
-function GarageFlow({ byStatus }: { byStatus: Record<VehicleStatus, number> }) {
+function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, number>; cleaning: number }) {
   const { t } = useI18n();
+  // Limpeza e Liberação dividem os mesmos estados do carro: a limpeza conta os que ainda
+  // esperam ou estão em limpeza; a liberação, os limpos (ou em inspeção) que faltam liberar.
+  const afterService = (byStatus.IN_INSPECTION ?? 0) + (byStatus.IN_CLEANING ?? 0);
   const stages = STAGES.map((s) => ({
     ...s,
     label: t.dash.stages[s.key],
-    n: s.statuses.reduce((sum, st) => sum + (byStatus[st] ?? 0), 0),
+    n:
+      s.key === 'cleaning'
+        ? Math.min(cleaning, afterService)
+        : s.key === 'release'
+          ? Math.max(0, afterService - cleaning)
+          : s.statuses.reduce((sum, st) => sum + (byStatus[st] ?? 0), 0),
   }));
 
   return (

@@ -140,6 +140,9 @@ export class DashboardService {
       number
     >;
     for (const v of vehicles) byStatus[v.status] += 1;
+    const cleaning = await this.prisma.cleaning.count({
+      where: { status: { not: 'DONE' }, workOrder: { status: { notIn: ['RELEASED', 'CANCELLED'] } } },
+    });
 
     const available = vehicles.filter((v) => AVAILABLE_STATUSES.includes(v.status)).length;
     const current = mkbfSeries[mkbfSeries.length - 1]?.mkbf ?? null;
@@ -152,6 +155,7 @@ export class DashboardService {
         available,
         availabilityRate: vehicles.length ? available / vehicles.length : 0,
         byStatus,
+        cleaning,
         availabilityDelta,
       },
       mkbf: {

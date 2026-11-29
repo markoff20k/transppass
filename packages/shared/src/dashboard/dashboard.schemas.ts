@@ -86,6 +86,12 @@ export interface DashboardData {
     available: number;
     availabilityRate: number;
     byStatus: Record<VehicleStatus, number>;
+    /**
+     * Carros com a OS encerrada e a limpeza ainda por fazer (esperando ou em limpeza). O status
+     * do carro não separa "esperando limpeza" de "limpo, esperando a liberação": a etapa Limpeza
+     * do fluxo sai daqui, e a Liberação fica com o resto.
+     */
+    cleaning: number;
     /** Delta da disponibilidade em pontos percentuais versus 7 dias atrás. */
     availabilityDelta: number | null;
   };
