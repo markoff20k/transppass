@@ -16,6 +16,7 @@ import {
   type ChecklistItemInput,
   type CleaningChecklistInput,
   type CleaningDamageInput,
+  type CleaningQueue,
   type CreateTaskInput,
   type FinishTaskInput,
   type InspectionInput,
@@ -74,6 +75,13 @@ export class WorkOrdersController {
     @Query(new ZodValidationPipe(maintenanceHistoryQuerySchema)) query: MaintenanceHistoryQuery,
   ): Promise<MaintenanceHistorySummary> {
     return this.history.summary(query);
+  }
+
+  /** A tela Limpeza: carros com a OS encerrada tecnicamente, à espera de limpeza ou da liberação. */
+  @Get('cleanings')
+  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO, UserRole.PCM, UserRole.INSPETOR)
+  listCleanings(): Promise<CleaningQueue> {
+    return this.workOrders.listCleanings();
   }
 
   @Get(':id')
@@ -196,7 +204,7 @@ export class WorkOrdersController {
   // --- Limpeza (RF-21) ------------------------------------------------------
 
   @Post(':id/cleaning/start')
-  @Roles(UserRole.ADMIN, UserRole.LIMPEZA)
+  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO)
   startCleaning(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('sub') actorId: string,
@@ -205,16 +213,17 @@ export class WorkOrdersController {
   }
 
   @Patch('cleaning/checklist/:itemId')
-  @Roles(UserRole.ADMIN, UserRole.LIMPEZA)
+  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO)
   toggleCleaningItem(
     @Param('itemId', ParseUUIDPipe) itemId: string,
     @Body(new ZodValidationPipe(cleaningChecklistSchema)) body: CleaningChecklistInput,
+    @CurrentUser('sub') actorId: string,
   ): Promise<WorkOrderDetail> {
-    return this.workOrders.toggleCleaningItem(itemId, body.isChecked);
+    return this.workOrders.toggleCleaningItem(itemId, body.isChecked, actorId);
   }
 
   @Post(':id/cleaning/finish')
-  @Roles(UserRole.ADMIN, UserRole.LIMPEZA)
+  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO)
   finishCleaning(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('sub') actorId: string,
@@ -223,7 +232,7 @@ export class WorkOrdersController {
   }
 
   @Post(':id/cleaning/damage')
-  @Roles(UserRole.ADMIN, UserRole.LIMPEZA)
+  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO)
   reportDamage(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(cleaningDamageSchema)) body: CleaningDamageInput,

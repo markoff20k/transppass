@@ -20,6 +20,8 @@ import {
   paginate,
   type ChecklistItemInput,
   type CleaningDamageInput,
+  type CleaningQueue,
+  type CleaningQueueRow,
   type CreateTaskInput,
   type FinishTaskInput,
   type InspectionInput,
@@ -549,40 +551,109 @@ export class WorkOrdersService {
 
   async startCleaning(workOrderId: string, actorId: string): Promise<WorkOrderDetail> {
     const cleaning = await this.requireCleaning(workOrderId);
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.cleaning.update({
-        where: { id: cleaning.id },
-        data: {
-          status: CleaningStatus.IN_PROGRESS,
-          startedAt: cleaning.startedAt ?? new Date(),
-          performedById: actorId,
-        },
-      });
-      await tx.workOrder.update({
-        where: { id: workOrderId },
-        data: { status: WorkOrderStatus.IN_CLEANING },
-      });
-      await this.downtime.switchCause(tx, workOrderId, DowntimeCause.CLEANING);
-      await syncVehicleWithWorkOrder(tx, workOrderId);
-    });
-
+    await this.prisma.$transaction((tx) => this.beginCleaning(tx, cleaning, workOrderId, actorId));
     return this.findOne(workOrderId);
   }
 
-  async toggleCleaningItem(itemId: string, isChecked: boolean): Promise<WorkOrderDetail> {
+  /** Limpeza em andamento: a OS, o relógio (causa limpeza) e o carro acompanham. */
+  private async beginCleaning(
+    tx: Prisma.TransactionClient,
+    cleaning: { id: string; startedAt: Date | null },
+    workOrderId: string,
+    actorId: string,
+  ): Promise<void> {
+    await tx.cleaning.update({
+      where: { id: cleaning.id },
+      data: {
+        status: CleaningStatus.IN_PROGRESS,
+        startedAt: cleaning.startedAt ?? new Date(),
+        performedById: actorId,
+      },
+    });
+    await tx.workOrder.update({
+      where: { id: workOrderId },
+      data: { status: WorkOrderStatus.IN_CLEANING },
+    });
+    await this.downtime.switchCause(tx, workOrderId, DowntimeCause.CLEANING);
+    await syncVehicleWithWorkOrder(tx, workOrderId);
+  }
+
+  /** Marcar o primeiro item já começa a limpeza: a equipe não precisa de um passo "Iniciar". */
+  async toggleCleaningItem(itemId: string, isChecked: boolean, actorId: string): Promise<WorkOrderDetail> {
     const item = await this.prisma.cleaningChecklistItem.findUnique({
       where: { id: itemId },
-      include: { cleaning: { select: { workOrderId: true } } },
+      include: { cleaning: true },
     });
     if (!item) throw new NotFoundException('Item de checklist não encontrado');
+    if (item.cleaning.status === CleaningStatus.DONE) throw new BadRequestException('Esta limpeza já foi concluída');
 
-    await this.prisma.cleaningChecklistItem.update({
-      where: { id: itemId },
-      data: { isChecked, checkedAt: isChecked ? new Date() : null },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.cleaningChecklistItem.update({
+        where: { id: itemId },
+        data: { isChecked, checkedAt: isChecked ? new Date() : null },
+      });
+      if (isChecked && item.cleaning.status === CleaningStatus.PENDING) {
+        await this.beginCleaning(tx, item.cleaning, item.cleaning.workOrderId, actorId);
+      }
     });
 
     return this.findOne(item.cleaning.workOrderId);
+  }
+
+  /**
+   * A tela Limpeza: os carros com a OS encerrada tecnicamente e ainda não liberados,
+   * por tempo de espera (o mais antigo no topo), e os limpos à espera da liberação no
+   * fim. Começar o checklist não muda o carro de lugar: quem está marcando não perde o cartão.
+   */
+  async listCleanings(): Promise<CleaningQueue> {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const [rows, doneToday] = await Promise.all([
+      this.prisma.cleaning.findMany({
+        where: { workOrder: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } } },
+        include: {
+          checklistItems: { orderBy: { sequence: 'asc' } },
+          _count: { select: { damageReports: true } },
+          workOrder: {
+            select: {
+              id: true,
+              code: true,
+              techClosedAt: true,
+              openedAt: true,
+              vehicle: { select: { id: true, code: true, plate: true, vehicleClass: true, technology: true } },
+              tasks: {
+                where: { status: { not: TaskStatus.CANCELLED } },
+                select: { inspections: { orderBy: { inspectedAt: 'desc' }, take: 1, select: { result: true } } },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.cleaning.count({ where: { finishedAt: { gte: startOfToday } } }),
+    ]);
+    const order: Record<CleaningStatus, number> = { IN_PROGRESS: 0, PENDING: 0, DONE: 1 };
+    const items: CleaningQueueRow[] = rows
+      .map((c) => {
+        const wo = c.workOrder;
+        return {
+          workOrderId: wo.id,
+          workOrderCode: wo.code,
+          vehicleId: wo.vehicle.id,
+          vehicleCode: wo.vehicle.code,
+          vehiclePlate: wo.vehicle.plate,
+          vehicleClass: wo.vehicle.vehicleClass as CleaningQueueRow['vehicleClass'],
+          technology: wo.vehicle.technology,
+          status: c.status,
+          waitingSince: (wo.techClosedAt ?? wo.openedAt).toISOString(),
+          startedAt: c.startedAt?.toISOString() ?? null,
+          finishedAt: c.finishedAt?.toISOString() ?? null,
+          checklist: c.checklistItems.map((i) => ({ id: i.id, description: i.description, isChecked: i.isChecked })),
+          damageCount: c._count.damageReports,
+          inspectionDone: wo.tasks.length > 0 && wo.tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED),
+        };
+      })
+      .sort((a, b) => order[a.status] - order[b.status] || a.waitingSince.localeCompare(b.waitingSince));
+    return { items, doneToday };
   }
 
   async finishCleaning(workOrderId: string, actorId: string): Promise<WorkOrderDetail> {

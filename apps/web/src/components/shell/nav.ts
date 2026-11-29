@@ -16,6 +16,7 @@ import {
   LifeBuoy,
   ListChecks,
   Package,
+  Droplets,
   Palette,
   Siren,
   Stethoscope,
@@ -34,7 +35,7 @@ const {
 
 export type NavKey =
   | 'dashboard' | 'fleet' | 'events' | 'triage' | 'queue' | 'field' | 'scheduling' | 'operations'
-  | 'workOrders' | 'stock' | 'metrics' | 'consumption' | 'km' | 'vehicles' | 'catalog' | 'users' | 'plans' | 'materials'
+  | 'workOrders' | 'cleaning' | 'stock' | 'metrics' | 'consumption' | 'km' | 'vehicles' | 'catalog' | 'users' | 'plans' | 'materials'
   | 'designKit' | 'technicians' | 'daily' | 'dailyCheck' | 'partsLab' | 'suppliers' | 'audits' | 'components';
 
 export interface NavItem {
@@ -81,7 +82,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     key: 'execution',
     items: [
-      { to: '/os', key: 'workOrders', icon: Wrench, roles: [ADMIN, MANUTENCAO, MECANICO, INSPETOR, PCM, LIMPEZA] },
+      { to: '/os', key: 'workOrders', icon: Wrench, roles: [ADMIN, MANUTENCAO, MECANICO, INSPETOR, PCM] },
+      { to: '/limpeza', key: 'cleaning', icon: Droplets, roles: [ADMIN, LIMPEZA, MANUTENCAO, PCM, INSPETOR] },
       { to: '/estoque', key: 'stock', icon: Package, roles: [ADMIN, ESTOQUE, MANUTENCAO, PCM] },
       { to: '/qualidade-pecas', key: 'partsLab', icon: FlaskConical, roles: [ADMIN, ESTOQUE, MANUTENCAO, PCM, INSPETOR], paused: 'Ajuste 11 do cliente' },
       { to: '/componentes', key: 'components', icon: Cog, roles: [ADMIN, PCM, MANUTENCAO, GESTAO] },

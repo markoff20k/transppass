@@ -16,6 +16,7 @@ import { FieldServicePage } from '@/pages/field-service-page';
 import { WorkOrdersPage } from '@/pages/work-orders-page';
 import { WorkOrderPage } from '@/pages/work-order-page';
 import { StockPage } from '@/pages/stock-page';
+import { CleaningPage } from '@/pages/cleaning-page';
 import { MetricsPage } from '@/pages/metrics-page';
 import { ConsumptionPage } from '@/pages/consumption-page';
 import { ConsumptionVehiclePage } from '@/pages/consumption-vehicle-page';
@@ -83,6 +84,7 @@ export const router = createBrowserRouter([
           { path: '/os', element: <WorkOrdersPage /> },
           { path: '/os/:id', element: <WorkOrderPage /> },
           { path: '/estoque', element: <StockPage /> },
+          { path: '/limpeza', element: <CleaningPage /> },
           { path: '/indicadores', element: <MetricsPage /> },
           { path: '/consumo', element: <ConsumptionPage /> },
           { path: '/consumo/carro/:id', element: <ConsumptionVehiclePage /> },

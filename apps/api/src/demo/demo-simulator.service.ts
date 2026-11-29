@@ -631,7 +631,7 @@ export class DemoSimulatorService implements OnModuleInit {
           const pendingItems = cleaning.checklistItems.filter((i) => !i.isChecked);
           if (pendingItems.length) {
             if (minutesSince(cleaning.startedAt, now) < 12) continue;
-            for (const it of pendingItems) await this.workOrders.toggleCleaningItem(it.id, true);
+            for (const it of pendingItems) await this.workOrders.toggleCleaningItem(it.id, true, users.admin.id);
             await this.workOrders.finishCleaning(wo.id, users.admin.id);
           } else {
             await this.workOrders.finishCleaning(wo.id, users.admin.id);

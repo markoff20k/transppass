@@ -300,6 +300,31 @@ export interface DowntimeBreakdown {
   share: number;
 }
 
+/** Um carro na tela Limpeza: a OS já encerrada tecnicamente e o checklist da limpeza. */
+export interface CleaningQueueRow {
+  workOrderId: string;
+  workOrderCode: string;
+  vehicleId: string;
+  vehicleCode: string;
+  vehiclePlate: string;
+  vehicleClass: VehicleClass | null;
+  technology: VehicleTechnology;
+  status: CleaningStatus;
+  /** Desde quando o carro espera a limpeza (encerramento técnico da OS). */
+  waitingSince: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  checklist: { id: string; description: string; isChecked: boolean }[];
+  damageCount: number;
+  /** Todos os serviços aprovados na inspeção: com a limpeza feita, o carro pode ser liberado. */
+  inspectionDone: boolean;
+}
+
+export interface CleaningQueue {
+  items: CleaningQueueRow[];
+  doneToday: number;
+}
+
 export interface WorkOrderDetail {
   id: string;
   code: string;

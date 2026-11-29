@@ -39,7 +39,6 @@ type Panel =
   | { kind: 'closed' }
   | { kind: 'add-task' }
   | { kind: 'estimate' }
-  | { kind: 'damage' }
   | { kind: 'finish-task'; task: TaskRow }
   | { kind: 'technician'; task: TaskRow }
   | { kind: 'material'; task: TaskRow }
@@ -122,14 +121,11 @@ function nextStepFor(
   }
   const cleaning = d.cleaning;
   if (cleaning && cleaning.status !== 'DONE') {
-    if (cleaning.status === 'PENDING') {
-      return { tone: 'brand', title: 'Inicie a limpeza do carro', text: 'Serviço aprovado. Falta a limpeza no padrão do contrato antes de o carro voltar à operação.', action: { label: 'Iniciar limpeza', run: () => ctx.post(`${d.id}/cleaning/start`) } };
-    }
+    // A limpeza é da equipe terceirizada, na tela Limpeza; a OS só acompanha.
     const missing = cleaning.checklist.filter((c) => !c.isChecked).length;
-    if (missing > 0) {
-      return { tone: 'brand', title: 'Marque o checklist da limpeza', text: `${missing} item(ns) ainda não marcado(s). Avarias encontradas na limpeza viram backlog do carro.`, action: { label: 'Ir para a limpeza', run: () => scrollTo('limpeza') } };
-    }
-    return { tone: 'brand', title: 'Conclua a limpeza', text: 'Checklist da limpeza completo. Concluir abre o último portão.', action: { label: 'Concluir limpeza', run: () => ctx.post(`${d.id}/cleaning/finish`) } };
+    return cleaning.status === 'PENDING'
+      ? { tone: 'brand', title: 'Carro na fila da limpeza', text: 'Serviço aprovado. A equipe da limpeza faz o checklist do contrato na tela Limpeza; depois o carro pode ser liberado.', link: { label: 'Abrir a Limpeza', to: '/limpeza' } }
+      : { tone: 'brand', title: 'Carro em limpeza', text: `A equipe da limpeza está no checklist: ${missing === 1 ? 'falta 1 item' : `faltam ${missing} itens`}. Concluída a limpeza, o carro pode ser liberado.`, link: { label: 'Abrir a Limpeza', to: '/limpeza' } };
   }
   if (d.gates.canRelease) {
     return ctx.canRelease
@@ -349,31 +345,20 @@ export function WorkOrderPage() {
           {data.cleaning && (
             <section className="tp-card" id="limpeza">
               <div className="tp-card__head">
-                <h3>Limpeza antes de liberar</h3>
-                <span className={`tp-badge tp-badge--status ${data.cleaning.status === 'DONE' ? 'tp-badge--success' : ''}`}>
-                  {data.cleaning.status === 'DONE' ? 'Concluída' : data.cleaning.status === 'IN_PROGRESS' ? 'Em andamento' : 'Pendente'}
+                <div>
+                  <h3>Limpeza</h3>
+                  <span className="chart__hint">feita pela equipe da limpeza, na tela Limpeza</span>
+                </div>
+                <span className={`tp-badge tp-badge--status ${data.cleaning.status === 'DONE' ? 'tp-badge--success' : data.cleaning.status === 'IN_PROGRESS' ? 'tp-badge--info' : 'tp-badge--warning'}`}>
+                  {data.cleaning.status === 'DONE' ? 'Limpo' : data.cleaning.status === 'IN_PROGRESS' ? 'Em limpeza' : 'Esperando'}
                 </span>
               </div>
-              <div className="tp-stack tp-stack--tight">
-                {data.cleaning.checklist.map((item) => (
-                  <label key={item.id} className={`tp-check${item.isChecked ? ' tp-check--done' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={item.isChecked}
-                      onChange={(e) =>
-                        api
-                          .patch(`/work-orders/cleaning/checklist/${item.id}`, { isChecked: e.target.checked })
-                          .then(invalidate)
-                          .catch(() => setError('Falha ao marcar o item'))
-                      }
-                    />
-                    {item.description}
-                  </label>
-                ))}
-              </div>
+              <p className="tp-muted">
+                {data.cleaning.checklist.filter((c) => c.isChecked).length} de {data.cleaning.checklist.length} itens do checklist marcados
+              </p>
               {data.cleaning.damageReports.length > 0 && (
                 <div className="tp-alert tp-alert--warning">
-                  <strong>Avarias reportadas — viraram backlog do carro</strong>
+                  <strong>Avarias vistas na limpeza: viraram backlog do carro</strong>
                   <ul>
                     {data.cleaning.damageReports.map((d) => (
                       <li key={d.id}>{d.description}</li>
@@ -383,19 +368,7 @@ export function WorkOrderPage() {
               )}
               {data.cleaning.status !== 'DONE' && (
                 <div className="tp-row tp-row--end">
-                  <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'damage' })}>
-                    Reportar avaria
-                  </button>
-                  {data.cleaning.status === 'PENDING' && (
-                    <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => action.mutate(`${id}/cleaning/start`)}>
-                      Iniciar limpeza
-                    </button>
-                  )}
-                  {data.cleaning.status === 'IN_PROGRESS' && (
-                    <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => action.mutate(`${id}/cleaning/finish`)}>
-                      Concluir limpeza
-                    </button>
-                  )}
+                  <Link to="/limpeza" className="tp-btn tp-btn--secondary tp-btn--sm">Abrir na Limpeza</Link>
                 </div>
               )}
             </section>
@@ -454,12 +427,6 @@ export function WorkOrderPage() {
       <EstimateDrawer
         open={panel.kind === 'estimate'}
         workOrder={data}
-        onClose={() => setPanel({ kind: 'closed' })}
-        onDone={() => { setPanel({ kind: 'closed' }); invalidate(); }}
-      />
-      <DamageDrawer
-        open={panel.kind === 'damage'}
-        workOrderId={id}
         onClose={() => setPanel({ kind: 'closed' })}
         onDone={() => { setPanel({ kind: 'closed' }); invalidate(); }}
       />
@@ -1206,40 +1173,3 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
 }
 
 /** RF-21 / RN-07 — avaria vista na limpeza vira backlog do carro para a próxima parada. */
-function DamageDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; workOrderId: string; onClose: () => void; onDone: () => void }) {
-  const [description, setDescription] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const mutation = useMutation({
-    meta: { success: 'Avaria registrada na limpeza' },
-    mutationFn: () => api.post(`/work-orders/${workOrderId}/cleaning/damage`, { description: description.trim() }),
-    onSuccess: () => { setError(null); setDescription(''); onDone(); },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao reportar a avaria'),
-  });
-  const req = useRequired([{ id: 'dm-desc', label: 'O que foi encontrado', ok: description.trim().length >= 3 }]);
-  return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      eyebrow="Limpeza"
-      title="Reportar avaria"
-      description="Banco rasgado, vidro trincado, corrimão solto — vira backlog do carro e entra na próxima parada (RN-07)."
-      footer={
-        <>
-          <MissingHint req={req} />
-          <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : 'Registrar avaria'}
-          </button>
-        </>
-      }
-    >
-      <div className="tp-stack">
-        <label className="tp-field" {...req.mark('dm-desc')}>
-          <span className="tp-label">O que foi encontrado <span className="tp-label__required">obrigatório</span></span>
-          <textarea id="dm-desc" className="tp-textarea" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: banco 12 com estofado rasgado" maxLength={500} autoFocus />
-        </label>
-        {error && <p className="tp-error">{error}</p>}
-      </div>
-    </Drawer>
-  );
-}

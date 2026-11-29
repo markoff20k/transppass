@@ -4816,6 +4816,50 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .fcode__adjust.is-open button.fcode__adjust-toggle svg { transform: none; }
 .fcode__modes { display: flex; flex-wrap: wrap; gap: 6px; }
 
+/* Limpeza: um cartão por carro, checklist em itens grandes para o toque, a ação no fim do cartão. */
+.clean-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: var(--tp-space-4); align-items: start; }
+.clean-card { display: flex; flex-direction: column; gap: var(--tp-space-3); }
+.clean-card__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--tp-space-4); }
+.clean-card__bus { width: 170px; flex: none; overflow: hidden; }
+.clean-card__bus svg { display: block; width: 100%; height: auto; }
+.clean-card__id { display: grid; gap: 2px; min-width: 0; }
+.clean-card__code { font-family: var(--tp-font-display); font-size: 2rem; font-weight: 700; line-height: 1; letter-spacing: 0.01em; color: var(--color-text); }
+.clean-card__sub { font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.clean-card__since { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.clean-card__progress { height: 6px; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
+.clean-card__progress i { display: block; height: 100%; border-radius: 999px; background: var(--color-brand); transition: width 240ms ease; }
+.clean-card.is-done .clean-card__progress i { background: var(--color-success); }
+.clean-card__count { margin-top: -6px; font-size: var(--tp-text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.clean-list { display: grid; gap: var(--tp-space-2); margin: 0; padding: 0; list-style: none; }
+.clean-item { position: relative; display: flex; align-items: center; gap: var(--tp-space-3); min-height: 56px; padding: 10px var(--tp-space-4); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); font-size: var(--tp-text-md); color: var(--color-text); cursor: pointer; transition: border-color 160ms ease, background 160ms ease; }
+.clean-item:hover { border-color: var(--color-brand); }
+.clean-item input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.clean-item:has(input:focus-visible) { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.clean-item__box { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border: 2px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface); color: transparent; transition: background 160ms ease, border-color 160ms ease; }
+.clean-item.is-checked { border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border)); background: color-mix(in srgb, var(--color-success) 7%, var(--color-surface)); }
+.clean-item.is-checked .clean-item__box { border-color: var(--color-success); background: var(--color-success); color: var(--color-on-solid); }
+.clean-item.is-locked, .clean-item.is-locked input { cursor: default; }
+.clean-item.is-locked:hover { border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border)); }
+.clean-card__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-3); padding-top: var(--tp-space-3); border-top: var(--tp-border-thin) solid var(--color-border); }
+.clean-card__damage { gap: 6px; }
+.clean-card__damage-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: var(--color-warning-solid); color: var(--color-on-solid); font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); }
+.clean-card__action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; }
+.clean-card__hint { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.clean-card__waiting { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-success-text); }
+.clean-empty { display: flex; flex-direction: column; align-items: center; gap: var(--tp-space-2); padding: var(--tp-space-8, 48px) var(--tp-space-4); text-align: center; }
+.clean-empty svg { color: var(--color-brand); }
+@media (max-width: 560px) {
+  /* No celular os números viram uma grade 2 × 2 compacta: o primeiro carro aparece logo. */
+  .clean-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tp-space-2); }
+  .clean-kpis .tp-kpi { padding: var(--tp-space-3); min-height: 0; }
+  .clean-kpis .tp-kpi__value { font-size: 1.5rem; }
+  .clean-kpis .tp-kpi__note { display: none; }
+  .clean-card__head { grid-template-columns: minmax(0, 1fr) auto; }
+  .clean-card__bus { display: none; }
+  .clean-card__action { width: 100%; align-items: stretch; }
+  .clean-card__action .tp-btn { width: 100%; }
+}
+
 /* Seletor de carro: a frota inteira em grade, por faixa de prefixo, com busca no próprio campo. */
 .vpick { position: relative; min-width: 0; }
 .vpick__field { position: relative; display: flex; align-items: center; }

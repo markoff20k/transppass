@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { EventStatus, type Paginated, type FailureEventSummary, type WorkOrderSummary } from '@app/shared';
+import { EventStatus, type CleaningQueue, type Paginated, type FailureEventSummary, type WorkOrderSummary } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { Sidebar } from './sidebar';
 import { Header } from './header';
@@ -11,6 +11,7 @@ import { PageHeaderContext, type PageHeaderSpec } from './page-header.context';
 import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
 import { useLiveUpdates } from '@/lib/live';
+import { useAuth } from '@/features/auth/use-auth';
 
 const COLLAPSE_KEY = 'tp.sidebar.collapsed';
 const DRAWER_BREAKPOINT = 1024;
@@ -105,6 +106,16 @@ function ShellInner() {
     select: (d) => d.meta.total,
   });
   // OS abertas: carros presos na garagem, da abertura à liberação (o mesmo número do cartão da página).
+  // Limpeza: carros esperando ou em limpeza (os limpos, à espera da liberação, não contam).
+  const { user } = useAuth();
+  const seesCleaning = ['ADMIN', 'LIMPEZA', 'MANUTENCAO', 'PCM', 'INSPETOR'].includes(user?.role ?? '');
+  const pendingCleaning = useQuery({
+    queryKey: ['work-orders', 'cleanings'],
+    queryFn: () => api.get<CleaningQueue>('/work-orders/cleanings'),
+    refetchInterval: 30_000,
+    enabled: seesCleaning,
+    select: (d) => d.items.filter((i) => i.status !== 'DONE').length,
+  });
   const openWorkOrders = useQuery({
     queryKey: ['work-orders', 'open', 'count'],
     queryFn: () => api.get<Paginated<WorkOrderSummary>>('/work-orders?onlyOpen=true&perPage=1'),
@@ -138,7 +149,7 @@ function ShellInner() {
           onNavigate={() => setDrawer(false)}
           drawer={isNarrow}
           onClose={() => setDrawer(false)}
-          counts={{ triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data ?? 0 }}
+          counts={{ triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data ?? 0, cleaning: pendingCleaning.data ?? 0 }}
         />
         <div className="shell__scrim" onClick={() => setDrawer(false)} aria-hidden />
 
