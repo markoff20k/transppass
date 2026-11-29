@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { EventStatus, type Paginated, type FailureEventSummary } from '@app/shared';
+import { EventStatus, type Paginated, type FailureEventSummary, type WorkOrderSummary } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { Sidebar } from './sidebar';
 import { Header } from './header';
@@ -104,6 +104,13 @@ function ShellInner() {
     refetchInterval: 30_000,
     select: (d) => d.meta.total,
   });
+  // OS abertas: carros presos na garagem, da abertura à liberação (o mesmo número do cartão da página).
+  const openWorkOrders = useQuery({
+    queryKey: ['work-orders', 'open', 'count'],
+    queryFn: () => api.get<Paginated<WorkOrderSummary>>('/work-orders?onlyOpen=true&perPage=1'),
+    refetchInterval: 30_000,
+    select: (d) => d.meta.total,
+  });
 
   const classes = ['shell'];
   if (collapsed && !isNarrow) classes.push('shell--collapsed');
@@ -131,7 +138,7 @@ function ShellInner() {
           onNavigate={() => setDrawer(false)}
           drawer={isNarrow}
           onClose={() => setDrawer(false)}
-          counts={{ triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0 }}
+          counts={{ triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data ?? 0 }}
         />
         <div className="shell__scrim" onClick={() => setDrawer(false)} aria-hidden />
 
