@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { VehicleClass, VehicleTechnology } from '../fleet/vehicle.schemas.js';
+import type { MaterialRequestStatus } from '../materials/material.schemas.js';
 import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefinement } from '../catalog/failure-codes.js';
 
 /**
@@ -145,6 +146,14 @@ export const createTaskSchema = z.object({
     .default([]),
 });
 
+/** Técnico (null tira) e especialidade do item, trocáveis até a conclusão. */
+export const updateTaskSchema = z
+  .object({
+    technicianId: z.string().uuid().nullable().optional(),
+    specialtyId: z.string().uuid().optional(),
+  })
+  .refine((v) => v.technicianId !== undefined || v.specialtyId !== undefined, { message: 'Nada para alterar' });
+
 /** RN-13 — causa constatada vem de lista, nunca de texto livre: o código composto ou um atalho do catálogo. */
 export const finishTaskSchema = z
   .object({
@@ -228,6 +237,7 @@ export const workOrderQuerySchema = z.object({
 export type OpenWorkOrderInput = z.infer<typeof openWorkOrderSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type FinishTaskInput = z.infer<typeof finishTaskSchema>;
+export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type ChecklistItemInput = z.infer<typeof checklistItemSchema>;
 export type UpdateEstimateInput = z.infer<typeof updateEstimateSchema>;
 export type InspectionInput = z.infer<typeof inspectionSchema>;
@@ -265,6 +275,17 @@ export interface TaskRow {
   reopenedCount: number;
   checklist: ChecklistItemRow[];
   openMaterialRequests: number;
+  /** O S01 de uma OS com evento: o serviço da falha que trouxe o carro. */
+  isEventItem: boolean;
+  /** Material pedido para o item, na ordem do pedido (sem os cancelados). */
+  materials: {
+    id: string;
+    materialCode: string;
+    materialDescription: string;
+    quantity: number;
+    unit: string;
+    status: MaterialRequestStatus;
+  }[];
   lastInspection: {
     result: InspectionResult;
     inspectedAt: string;

@@ -91,6 +91,8 @@ function workOrder(id: string): WorkOrderDetail {
           { id: `${id}-c3`, sequence: 3, description: 'Teste de estanqueidade', isChecked: false, checkedAt: null, measurement: null, unit: 'bar' },
         ],
         openMaterialRequests: isFirst ? 0 : 1,
+        isEventItem: false,
+        materials: [],
         lastInspection: null,
       },
       ...(isFirst
@@ -98,7 +100,7 @@ function workOrder(id: string): WorkOrderDetail {
             id: `${id}-t2`, code: 'S02', description: 'Verificar sistema de carga', specialtyId: 'sp-2', specialtyName: 'Elétrica',
             status: TaskStatus.APPROVED, assignedToId: null, assignedToName: 'Eletricista', technicianId: null, technicianName: null, startedAt: ago(4), finishedAt: ago(2.2),
             confirmedCatalogItemId: catalogItems[0]!.id, confirmedCause: `${catalogItems[0]!.code} — ${catalogItems[0]!.description}`, confirmedFailureCode: 'NC-030-001', confirmedFailureLabel: 'Não carrega / não pressuriza · Geração e partida', reopenedCount: 1,
-            checklist: [], openMaterialRequests: 0,
+            checklist: [], openMaterialRequests: 0, isEventItem: false, materials: [],
             lastInspection: { result: 'APPROVED' as const, inspectedAt: ago(1.8), note: null, reasonDescription: null },
           }]
         : []),

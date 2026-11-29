@@ -40,6 +40,7 @@ import { AuditService } from '../common/audit.service';
 import { DowntimeService } from '../common/downtime.service';
 import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
+import { createEventTask } from '../work-orders/event-task';
 
 /**
  * E1 — eventos corretivos (RF-01 a RF-06).
@@ -332,6 +333,9 @@ export class EventsService {
 
     // RN-02 — o relógio começa aqui e só para na liberação.
     await this.downtime.start(tx, workOrder.id, DowntimeCause.QUEUE, now);
+
+    // A OS chega à oficina com o serviço da falha já registrado (S01).
+    await createEventTask(tx, workOrder.id);
 
     await this.queue.enqueue(tx, {
       vehicleId: input.vehicleId,

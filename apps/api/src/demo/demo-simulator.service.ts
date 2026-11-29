@@ -514,21 +514,26 @@ export class DemoSimulatorService implements OnModuleInit {
 
       // 1. Na fila: entra na valeta quando há vaga e já esperou o seu tempo.
       if (wo.status === WorkOrderStatus.OPEN) {
-        if (wo.tasks.length) continue;
+        // Já começou algum serviço: segue no passo 2 quando a OS mudar de estado.
+        if (wo.tasks.some((t) => t.status !== TaskStatus.PENDING)) continue;
         const queueDwell = 15 + rnd(wo.id, 'queue') * 150;
         if (busyBays >= BAYS || minutesSince(wo.openedAt, now) < queueDwell) continue;
-        const spec = specialtyFor(item?.system);
-        const detail = await this.workOrders.addTask(
-          wo.id,
-          {
-            specialtyId: spec.id,
-            description: item ? `Corrigir: ${item.description.toLowerCase()}` : 'Diagnóstico e correção',
-            checklist: [{ description: 'Diagnóstico confirmado' }, { description: 'Componente substituído/reparado' }, { description: 'Teste funcional' }],
-          },
-          users.manut.id,
-        );
-        const task = detail.tasks[0];
-        if (task) await this.workOrders.startTask(task.id, users.manut.id);
+        // A OS do evento já traz o item do evento; sem ele, a oficina acrescenta o serviço.
+        let taskId = wo.tasks[0]?.id;
+        if (!taskId) {
+          const spec = specialtyFor(item?.system);
+          const detail = await this.workOrders.addTask(
+            wo.id,
+            {
+              specialtyId: spec.id,
+              description: item ? `Corrigir: ${item.description.toLowerCase()}` : 'Diagnóstico e correção',
+              checklist: [{ description: 'Diagnóstico confirmado' }, { description: 'Componente substituído/reparado' }, { description: 'Teste funcional' }],
+            },
+            users.manut.id,
+          );
+          taskId = detail.tasks[0]?.id;
+        }
+        if (taskId) await this.workOrders.startTask(taskId, users.manut.id);
         busyBays += 1;
         moved += 1;
         continue;

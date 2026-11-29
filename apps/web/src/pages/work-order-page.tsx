@@ -5,12 +5,14 @@ import { ArrowRight, CalendarClock, Check, HardHat, Lock, Package, Plus, Unlock 
 import {
   DOWNTIME_CAUSE_LABELS,
   InspectionResult,
+  MATERIAL_REQUEST_STATUS_LABELS,
   ReasonCodeList,
   TASK_STATUS_LABELS,
   TaskStatus,
   WORK_ORDER_STATUS_LABELS,
   WorkOrderStatus,
   type FailureCatalogItem,
+  type MaterialOption,
   type Paginated,
   type ReasonCode,
   type TaskRow,
@@ -29,6 +31,7 @@ import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/compo
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
 import { SearchSelect } from '@/components/ui/search-select';
+import { materialRequestStatusTone } from '@/lib/tones';
 
 type Panel =
   | { kind: 'closed' }
@@ -36,6 +39,8 @@ type Panel =
   | { kind: 'estimate' }
   | { kind: 'damage' }
   | { kind: 'finish-task'; task: TaskRow }
+  | { kind: 'technician'; task: TaskRow }
+  | { kind: 'material'; task: TaskRow }
   | { kind: 'inspect'; task: TaskRow };
 
 interface NextStep {
@@ -68,32 +73,41 @@ function nextStepFor(
   }
   if (d.status === WorkOrderStatus.CANCELLED) return { tone: 'warning', title: 'OS cancelada', text: 'Esta OS foi cancelada e não prende mais o carro.' };
 
-  if (d.status === WorkOrderStatus.OPEN) {
-    return { tone: 'brand', title: 'Inicie o atendimento', text: 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço". As sub-OS entram em seguida, durante o serviço.', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
-  }
   const tasks = d.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
+  if (d.status === WorkOrderStatus.OPEN) {
+    const first = tasks.find((t) => t.status === TaskStatus.PENDING);
+    return first
+      ? { tone: 'brand', title: `Inicie o serviço ${first.code}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. Iniciar tira o carro da fila e o relógio passa a contar como execução.`, action: { label: `Iniciar ${first.code}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
+      : { tone: 'brand', title: 'Inicie o atendimento', text: 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
+  }
   if (tasks.length === 0) {
-    return { tone: 'brand', title: 'Acrescente o serviço a executar', text: 'A OS ainda não tem sub-OS. Cada especialidade (mecânica, elétrica, funilaria…) recebe a sua, com checklist.', action: { label: 'Adicionar sub-OS', run: () => ctx.open({ kind: 'add-task' }) } };
+    return d.eventCode
+      ? { tone: 'brand', title: 'Registre o serviço do evento', text: `Esta OS foi aberta sem o serviço da falha. Um clique cria o S01 com a falha do evento ${d.eventCode}; depois é seguir no cartão: técnico, material, início e conclusão.`, action: { label: 'Criar o serviço do evento', run: () => ctx.post(`${d.id}/event-task`) } }
+      : { tone: 'brand', title: 'Acrescente o serviço a executar', text: 'A OS ainda não tem serviço. Cada especialidade (mecânica, elétrica, funilaria…) recebe o seu, com técnico, material e checklist.', action: { label: 'Adicionar serviço', run: () => ctx.open({ kind: 'add-task' }) } };
+  }
+  const startable = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount === 0);
+  if (startable && tasks.some((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL)) {
+    return { tone: 'brand', title: `Inicie o serviço ${startable.code} (${startable.specialtyName})`, text: 'Outro serviço espera material do Estoque; este já pode começar.', action: { label: `Iniciar ${startable.code}`, run: () => ctx.post(`tasks/${startable.id}/start`) } };
   }
   const blocked = tasks.find((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL);
   if (blocked) {
-    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Estoque precisa separar e entregar a peça. Quando o material chega, a sub-OS volta a ficar liberada para o mecânico.', link: { label: 'Ver no Estoque', to: '/estoque' } };
+    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Estoque precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Estoque', to: '/estoque' } };
   }
   const reopened = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount > 0);
   if (reopened) {
-    return { tone: 'danger', title: `${reopened.code} foi reprovada na inspeção: refaça o serviço`, text: `${reopened.lastInspection?.reasonDescription ?? 'A inspeção reprovou o serviço'}. Reinicie a sub-OS, corrija e conclua de novo.`, action: { label: `Reiniciar ${reopened.code}`, run: () => ctx.post(`tasks/${reopened.id}/start`) } };
+    return { tone: 'danger', title: `${reopened.code} foi reprovada na inspeção: refaça o serviço`, text: `${reopened.lastInspection?.reasonDescription ?? 'A inspeção reprovou o serviço'}. Reinicie o serviço, corrija e conclua de novo.`, action: { label: `Reiniciar ${reopened.code}`, run: () => ctx.post(`tasks/${reopened.id}/start`) } };
   }
   const pending = tasks.find((t) => t.status === TaskStatus.PENDING);
   if (pending) {
-    return { tone: 'brand', title: `Inicie a sub-OS ${pending.code} (${pending.specialtyName})`, text: 'O mecânico começa o serviço e o relógio passa a contar como execução.', action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
+    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: 'O mecânico começa o serviço e o relógio passa a contar como execução.', action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
   }
   const inProgress = tasks.find((t) => t.status === TaskStatus.IN_PROGRESS);
   if (inProgress) {
     const missing = inProgress.checklist.filter((c) => !c.isChecked).length;
     if (missing > 0) {
-      return { tone: 'brand', title: `Marque o checklist da ${inProgress.code}`, text: `${missing} item(ns) ainda não marcado(s). Com o checklist completo, a sub-OS pode ser concluída com a causa constatada.`, action: { label: `Ir para a ${inProgress.code}`, run: () => scrollTo(`task-${inProgress.id}`) } };
+      return { tone: 'brand', title: `Marque o checklist da ${inProgress.code}`, text: `${missing} item(ns) ainda não marcado(s). Com o checklist completo, o serviço pode ser concluído com a causa constatada.`, action: { label: `Ir para a ${inProgress.code}`, run: () => scrollTo(`task-${inProgress.id}`) } };
     }
-    return { tone: 'brand', title: `Conclua a sub-OS ${inProgress.code}`, text: 'Checklist completo. Informe a causa constatada e o serviço fica pronto para a inspeção.', action: { label: `Concluir ${inProgress.code}`, run: () => ctx.open({ kind: 'finish-task', task: inProgress }) } };
+    return { tone: 'brand', title: `Conclua o serviço ${inProgress.code}`, text: 'Registre a causa constatada: o serviço fica pronto para a inspeção.', action: { label: `Concluir ${inProgress.code}`, run: () => ctx.open({ kind: 'finish-task', task: inProgress }) } };
   }
   if (!d.techClosedAt) {
     return { tone: 'brand', title: 'Encerre tecnicamente a OS', text: 'Todo o serviço terminou. O encerramento manda o carro para a inspeção e abre o checklist de limpeza.', action: { label: 'Encerrar tecnicamente', run: () => ctx.post(`${d.id}/tech-close`) } };
@@ -101,7 +115,7 @@ function nextStepFor(
   const toInspect = tasks.find((t) => settledStatuses.includes(t.status) && t.status !== TaskStatus.APPROVED);
   if (toInspect) {
     return ctx.isInspector
-      ? { tone: 'brand', title: `Inspecione a ${toInspect.code}`, text: 'Aprove ou reprove o serviço feito. Reprovar reabre a sub-OS automaticamente para o mecânico corrigir.', action: { label: `Inspecionar ${toInspect.code}`, run: () => ctx.open({ kind: 'inspect', task: toInspect }) } }
+      ? { tone: 'brand', title: `Inspecione a ${toInspect.code}`, text: 'Aprove ou reprove o serviço feito. Reprovar reabre o serviço automaticamente para o mecânico corrigir.', action: { label: `Inspecionar ${toInspect.code}`, run: () => ctx.open({ kind: 'inspect', task: toInspect }) } }
       : { tone: 'warning', title: `Aguardando a inspeção da ${toInspect.code}`, text: 'Um inspetor precisa aprovar o serviço antes de o carro seguir. Seu perfil acompanha, não inspeciona.' };
   }
   const cleaning = d.cleaning;
@@ -117,7 +131,7 @@ function nextStepFor(
   }
   if (d.gates.canRelease) {
     return ctx.canRelease
-      ? { tone: 'success', title: 'Tudo pronto: libere o carro', text: 'Sub-OS aprovadas e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
+      ? { tone: 'success', title: 'Tudo pronto: libere o carro', text: 'Serviços aprovados e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
       : { tone: 'warning', title: 'Aguardando a Manutenção liberar', text: 'Os três portões estão abertos. Só a Manutenção libera o carro (RN-04).' };
   }
   return { tone: 'warning', title: 'Ainda falta algo para liberar', text: d.gates.blockingReasons.join('; ') || 'Confira os portões ao lado.' };
@@ -152,7 +166,7 @@ export function WorkOrderPage() {
   };
 
   const action = useMutation({
-    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
+    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Estoque' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
     mutationFn: (path: string) => api.post<WorkOrderDetail>(`/work-orders/${path}`),
     onSuccess: () => {
       setError(null);
@@ -163,6 +177,7 @@ export function WorkOrderPage() {
 
   const canRelease = user?.role === 'MANUTENCAO' || user?.role === 'ADMIN';
   const isOpen = data && data.status !== WorkOrderStatus.RELEASED && data.status !== WorkOrderStatus.CANCELLED;
+  const canEdit = isOpen && data.status !== WorkOrderStatus.TECH_CLOSED;
 
   usePageHeader({
     eyebrow: 'Execução',
@@ -184,7 +199,7 @@ export function WorkOrderPage() {
   const settledCount = data.tasks.filter((t) => settledStatuses.includes(t.status)).length;
   const approvedCount = data.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
   const path = [
-    { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} sub-OS concluída(s)` : 'nenhuma sub-OS ainda' },
+    { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} serviço(s) concluído(s)` : 'nenhum serviço ainda' },
     { label: 'Encerramento técnico', done: Boolean(data.techClosedAt), hint: data.techClosedAt ? formatDateTime(data.techClosedAt) : 'manda o carro para a inspeção' },
     { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} aprovada(s)` },
     { label: 'Limpeza', done: data.gates.cleaningDone, hint: data.cleaning ? (data.cleaning.status === 'DONE' ? 'checklist fechado' : data.cleaning.status === 'IN_PROGRESS' ? 'em andamento' : 'ainda não iniciada') : 'abre com o encerramento técnico' },
@@ -239,7 +254,7 @@ export function WorkOrderPage() {
               <div><dt>Tipo</dt><dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'} · {WORK_ORDER_EXECUTION_LABELS[data.execution]}</dd></div>
               <div><dt>Aberta em</dt><dd>{formatDateTime(data.openedAt)}</dd></div>
               <div><dt>Previsão de conclusão</dt><dd className={data.isOverdue ? 'tp-error' : undefined}>{formatDateTime(data.estimatedCompletionAt)}</dd></div>
-              <div><dt>Sub-OS</dt><dd>{data.tasks.filter((t) => t.status === TaskStatus.APPROVED || t.status === TaskStatus.DONE).length} de {data.tasks.length} concluída(s)</dd></div>
+              <div><dt>Serviços</dt><dd>{data.tasks.filter((t) => t.status === TaskStatus.APPROVED || t.status === TaskStatus.DONE).length} de {data.tasks.length} concluído(s)</dd></div>
             </dl>
           </aside>
         </section>
@@ -287,16 +302,16 @@ export function WorkOrderPage() {
             <div className="tp-card__head">
               <div>
                 <h3>Serviços desta OS</h3>
-                <span className="chart__hint">cada especialidade faz a sua sub-OS com checklist; tudo passa pela inspeção antes de liberar</span>
+                <span className="chart__hint">o serviço da falha já vem na OS; cada sub-OS acrescentada segue o mesmo modelo</span>
               </div>
-              {isOpen && data.status !== WorkOrderStatus.TECH_CLOSED && (
+              {canEdit && (
                 <button type="button" className="tp-btn tp-btn--sm" onClick={() => setPanel({ kind: 'add-task' })}>
                   <Plus size={14} /> Sub-OS
                 </button>
               )}
             </div>
 
-            {data.correctiveKit && (
+            {data.correctiveKit && !data.tasks.some((t) => t.isEventItem) && (
               <div className="wo-kit">
                 <Package size={15} aria-hidden />
                 <div>
@@ -306,16 +321,21 @@ export function WorkOrderPage() {
               </div>
             )}
             {data.tasks.length === 0 ? (
-              <div className="tp-table__empty">Nenhuma sub-OS. Acrescente o serviço a executar.</div>
+              <div className="tp-table__empty">Nenhum serviço registrado ainda.</div>
             ) : (
               <div className="tp-stack">
                 {data.tasks.map((task) => (
                   <TaskCard
                     key={task.id}
                     task={task}
-                    hasKit={Boolean(data.correctiveKit)}
+                    eventCode={data.eventCode}
+                    kit={data.correctiveKit}
+                    canEdit={Boolean(canEdit)}
+                    busy={action.isPending}
                     onRequestKit={() => action.mutate(`tasks/${task.id}/request-kit`)}
                     onChanged={invalidate}
+                    onTechnician={() => setPanel({ kind: 'technician', task })}
+                    onMaterial={() => setPanel({ kind: 'material', task })}
                     onFinish={() => setPanel({ kind: 'finish-task', task })}
                     onInspect={() => setPanel({ kind: 'inspect', task })}
                   />
@@ -466,6 +486,22 @@ export function WorkOrderPage() {
           invalidate();
         }}
       />
+      <TechnicianDrawer
+        task={panel.kind === 'technician' ? panel.task : null}
+        onClose={() => setPanel({ kind: 'closed' })}
+        onDone={() => {
+          setPanel({ kind: 'closed' });
+          invalidate();
+        }}
+      />
+      <MaterialDrawer
+        task={panel.kind === 'material' ? panel.task : null}
+        onClose={() => setPanel({ kind: 'closed' })}
+        onDone={() => {
+          setPanel({ kind: 'closed' });
+          invalidate();
+        }}
+      />
     </>
   );
 }
@@ -488,18 +524,33 @@ function taskBadge(status: TaskStatus): string {
   }
 }
 
+/**
+ * Um serviço da OS. O item do evento (S01) e toda sub-OS acrescentada seguem o
+ * mesmo modelo: de onde veio, técnico, material, início e conclusão, cada um
+ * resolvido no próprio cartão.
+ */
 function TaskCard({
   task,
-  hasKit,
+  eventCode,
+  kit,
+  canEdit,
+  busy,
   onRequestKit,
   onChanged,
+  onTechnician,
+  onMaterial,
   onFinish,
   onInspect,
 }: {
   task: TaskRow;
-  hasKit: boolean;
+  eventCode: string | null;
+  kit: WorkOrderDetail['correctiveKit'];
+  canEdit: boolean;
+  busy: boolean;
   onRequestKit: () => void;
   onChanged: () => void;
+  onTechnician: () => void;
+  onMaterial: () => void;
   onFinish: () => void;
   onInspect: () => void;
 }) {
@@ -507,7 +558,7 @@ function TaskCard({
   const [error, setError] = useState<string | null>(null);
 
   const start = useMutation({
-    meta: { success: 'Tarefa iniciada' },
+    meta: { success: 'Serviço iniciado' },
     mutationFn: () => api.post(`/work-orders/tasks/${task.id}/start`),
     onSuccess: () => {
       setError(null);
@@ -526,6 +577,11 @@ function TaskCard({
           ? 'wo-task--progress'
           : '';
 
+  const settled = settledStatuses.includes(task.status) || task.status === TaskStatus.CANCELLED;
+  const editable = canEdit && !settled;
+  // O kit é da falha do evento: aparece no item do evento até ser pedido.
+  const eventKit = task.isEventItem ? kit : null;
+  const kitPending = eventKit ? eventKit.items.some((i) => !task.materials.some((m) => m.materialCode === i.materialCode)) : false;
   const checked = task.checklist.filter((c) => c.isChecked).length;
   const pct = task.checklist.length ? Math.round((checked / task.checklist.length) * 100) : 0;
 
@@ -533,19 +589,87 @@ function TaskCard({
     <article className={`wo-task ${tone}`} id={`task-${task.id}`}>
       <div className="wo-task__head">
         <span className="wo-task__code">{task.code}</span>
+        <span className="wo-task__kind">{task.isEventItem ? 'serviço do evento' : 'sub-OS'}</span>
         <span className="tp-badge">{task.specialtyName}</span>
         {task.reopenedCount > 0 && <span className="tp-badge tp-badge--danger">reaberta {task.reopenedCount}×</span>}
         <span className={`tp-badge tp-badge--status ${taskBadge(task.status)}`} style={{ marginLeft: 'auto' }}>{TASK_STATUS_LABELS[task.status]}</span>
       </div>
 
       <p className="wo-task__title">{task.description}</p>
-      {(task.technicianName || task.assignedToName) && (
-        <p className="tp-muted wo-task__who"><HardHat size={12} aria-hidden /> {task.technicianName ?? task.assignedToName}</p>
-      )}
+
+      <dl className="wo-sheet">
+        {task.isEventItem && eventCode && (
+          <div className="wo-sheet__row">
+            <dt>Evento</dt>
+            <dd><span className="wo-sheet__text">Falha registrada no evento <b className="tp-mono">{eventCode}</b></span></dd>
+          </div>
+        )}
+        <div className="wo-sheet__row">
+          <dt>Técnico</dt>
+          <dd>
+            {task.technicianName ? <span className="wo-sheet__who"><HardHat size={13} aria-hidden /> {task.technicianName}</span> : <span className="tp-muted">a definir</span>}
+            {editable && (
+              <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm wo-sheet__btn" onClick={onTechnician}>
+                {task.technicianName ? 'Trocar' : 'Definir técnico'}
+              </button>
+            )}
+          </dd>
+        </div>
+        <div className="wo-sheet__row">
+          <dt>Material</dt>
+          <dd>
+            {task.materials.length > 0 ? (
+              <ul className="wo-sheet__mats">
+                {task.materials.map((m) => (
+                  <li key={m.id}>
+                    <span><span className="tp-mono">{m.materialCode}</span> {m.materialDescription} × {m.quantity.toLocaleString('pt-BR')} {m.unit}</span>
+                    <span className={`tp-badge tp-badge--status ${materialRequestStatusTone(m.status)}`}>{MATERIAL_REQUEST_STATUS_LABELS[m.status]}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : eventKit ? (
+              <span className="tp-muted">kit da falha: {eventKit.name} · {eventKit.items.length} {eventKit.items.length === 1 ? 'item' : 'itens'}, ainda não pedido</span>
+            ) : (
+              <span className="tp-muted">nenhum pedido</span>
+            )}
+            {editable && (
+              <span className="wo-sheet__acts">
+                {kitPending && (
+                  <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={onRequestKit} title={eventKit?.items.map((i) => `${i.materialCode} ${i.materialDescription} × ${i.quantity} ${i.unit}`).join('\n')}>
+                    <Package size={13} /> Pedir kit da falha
+                  </button>
+                )}
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={onMaterial}>
+                  <Plus size={13} /> Pedir material
+                </button>
+              </span>
+            )}
+          </dd>
+        </div>
+        <div className="wo-sheet__row">
+          <dt>Início</dt>
+          <dd>
+            {task.startedAt ? (
+              <span>{formatDateTime(task.startedAt)}{task.assignedToName ? ` · ${task.assignedToName}` : ''}</span>
+            ) : (
+              <span className="tp-muted">{task.status === TaskStatus.BLOCKED_BY_MATERIAL ? 'aguardando o material' : 'não iniciado'}</span>
+            )}
+          </dd>
+        </div>
+        <div className="wo-sheet__row">
+          <dt>Conclusão</dt>
+          <dd className="wo-sheet__stack">
+            {task.finishedAt ? <span>{formatDateTime(task.finishedAt)}</span> : <span className="tp-muted">{task.startedAt ? 'em execução' : '—'}</span>}
+            {(task.confirmedFailureCode || task.confirmedCause) && (
+              <span>Causa constatada: {task.confirmedFailureCode && <code className="fcode__inline">{task.confirmedFailureCode}</code>} {task.confirmedFailureLabel ?? task.confirmedCause}</span>
+            )}
+          </dd>
+        </div>
+      </dl>
 
       {task.openMaterialRequests > 0 && (
-        <div className="tp-alert tp-alert--danger">
-          {task.openMaterialRequests} solicitação(ões) de material em aberto — a sub-OS está bloqueada.
+        <div className="tp-alert tp-alert--warning">
+          {task.openMaterialRequests === 1 ? '1 material pedido ainda não entregue' : `${task.openMaterialRequests} materiais pedidos ainda não entregues`}: o serviço segue quando o Estoque entregar.
         </div>
       )}
 
@@ -576,10 +700,6 @@ function TaskCard({
         </div>
       )}
 
-      {(task.confirmedFailureCode || task.confirmedCause) && (
-        <p className="tp-muted">Causa constatada: {task.confirmedFailureCode && <code className="fcode__inline">{task.confirmedFailureCode}</code>} {task.confirmedFailureLabel ?? task.confirmedCause}</p>
-      )}
-
       {task.lastInspection && (
         <p className={task.lastInspection.result === InspectionResult.REJECTED ? 'tp-error' : 'tp-muted'}>
           Inspeção {task.lastInspection.result === InspectionResult.REJECTED ? 'reprovada' : 'aprovada'} em{' '}
@@ -591,19 +711,14 @@ function TaskCard({
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}
 
       <div className="wo-task__foot">
-        {task.status === TaskStatus.PENDING && (
-          <button type="button" className="tp-btn tp-btn--sm" disabled={start.isPending} onClick={() => start.mutate()}>
-            Iniciar
-          </button>
-        )}
-        {task.status === TaskStatus.IN_PROGRESS && hasKit && task.openMaterialRequests === 0 && (
-          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={onRequestKit} title="Pede ao Estoque todos os itens do kit corretivo desta falha">
-            <Package size={13} /> Pedir kit corretivo
+        {task.status === TaskStatus.PENDING && canEdit && (
+          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={start.isPending} onClick={() => start.mutate()}>
+            {task.reopenedCount > 0 ? 'Reiniciar serviço' : 'Iniciar serviço'}
           </button>
         )}
         {task.status === TaskStatus.IN_PROGRESS && (
           <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={onFinish}>
-            Concluir sub-OS
+            Concluir serviço
           </button>
         )}
         {(task.status === TaskStatus.DONE || task.status === TaskStatus.IN_INSPECTION) && isInspector && (
@@ -616,6 +731,149 @@ function TaskCard({
         )}
       </div>
     </article>
+  );
+}
+
+/** Técnico e especialidade do serviço, trocáveis até a conclusão. */
+function TechnicianDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClose: () => void; onDone: () => void }) {
+  const [specialtyId, setSpecialtyId] = useState('');
+  const [technicianId, setTechnicianId] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string | null>(null);
+  // Abre com o que o serviço já tem.
+  if (task && seen !== task.id) {
+    setSeen(task.id);
+    setSpecialtyId(task.specialtyId);
+    setTechnicianId(task.technicianId ?? '');
+    setError(null);
+  }
+
+  const technicians = useQuery({ queryKey: ['technicians', true], queryFn: () => api.get<TechnicianRow[]>('/technicians?onlyActive=true'), enabled: Boolean(task) });
+  const specialties = useQuery({
+    queryKey: ['specialties'],
+    queryFn: () => api.get<{ id: string; code: string; name: string }[]>('/catalog/specialties'),
+    enabled: Boolean(task),
+  });
+
+  const mutation = useMutation({
+    meta: { success: 'Técnico do serviço salvo' },
+    mutationFn: () => api.patch(`/work-orders/tasks/${task?.id}`, { specialtyId, technicianId: technicianId || null }),
+    onSuccess: () => {
+      setSeen(null);
+      onDone();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao salvar'),
+  });
+
+  if (!task) return null;
+  // Os da especialidade do serviço primeiro; os outros continuam disponíveis.
+  const options = [...(technicians.data ?? [])]
+    .sort((a, b) => Number(b.specialtyId === specialtyId) - Number(a.specialtyId === specialtyId) || a.name.localeCompare(b.name, 'pt-BR'))
+    .map((t) => ({ id: t.id, label: t.name, hint: `${t.registration} · ${t.specialtyName} · N${t.level}` }));
+
+  return (
+    <Drawer
+      open
+      onClose={() => {
+        setSeen(null);
+        onClose();
+      }}
+      eyebrow={`Serviço ${task.code}`}
+      title="Técnico do serviço"
+      description={task.description}
+      footer={
+        <>
+          <button type="button" className="tp-btn tp-btn--ghost" onClick={() => { setSeen(null); onClose(); }}>Cancelar</button>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!specialtyId || mutation.isPending} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? 'Salvando…' : 'Salvar'}
+          </button>
+        </>
+      }
+    >
+      <div className="tp-field">
+        <label className="tp-label" htmlFor="tt-spec">Especialidade</label>
+        <select id="tt-spec" className="tp-select" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
+          {(specialties.data ?? []).map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </div>
+      <div className="tp-field">
+        <label className="tp-label" htmlFor="tt-tech">Técnico responsável</label>
+        <SearchSelect id="tt-tech" value={technicianId} onChange={setTechnicianId} placeholder="Nome ou matrícula" options={options} />
+        {technicianId && (
+          <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" style={{ justifySelf: 'start' }} onClick={() => setTechnicianId('')}>
+            Deixar sem técnico
+          </button>
+        )}
+      </div>
+      {error && <div className="tp-alert tp-alert--danger">{error}</div>}
+    </Drawer>
+  );
+}
+
+/** Pede um material ao Estoque em nome do serviço (RF-23); o serviço espera a entrega. */
+function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClose: () => void; onDone: () => void }) {
+  const [materialId, setMaterialId] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const [error, setError] = useState<string | null>(null);
+
+  const materials = useQuery({ queryKey: ['materials', 'catalog'], queryFn: () => api.get<MaterialOption[]>('/materials/catalog'), enabled: Boolean(task) });
+
+  const reset = () => {
+    setMaterialId('');
+    setQuantity('1');
+    setError(null);
+  };
+  const mutation = useMutation({
+    meta: { success: 'Material pedido ao Estoque' },
+    mutationFn: () => api.post('/materials/requests', { workOrderTaskId: task?.id, materialId, quantity: Number(quantity.replace(',', '.')), blocksTask: true }),
+    onSuccess: () => {
+      reset();
+      onDone();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao pedir o material'),
+  });
+
+  if (!task) return null;
+  const qty = Number(quantity.replace(',', '.'));
+  const picked = (materials.data ?? []).find((m) => m.id === materialId) ?? null;
+
+  return (
+    <Drawer
+      open
+      onClose={() => {
+        reset();
+        onClose();
+      }}
+      eyebrow={`Serviço ${task.code}`}
+      title="Pedir material"
+      description="O Estoque separa e entrega na valeta. O serviço fica aguardando até a entrega."
+      footer={
+        <>
+          <button type="button" className="tp-btn tp-btn--ghost" onClick={() => { reset(); onClose(); }}>Cancelar</button>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!materialId || !(qty > 0) || mutation.isPending} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? 'Pedindo…' : 'Pedir ao Estoque'}
+          </button>
+        </>
+      }
+    >
+      <div className="tp-field">
+        <label className="tp-label" htmlFor="tm-mat">Material <span className="tp-label__required">obrigatório</span></label>
+        <SearchSelect
+          id="tm-mat"
+          value={materialId}
+          onChange={setMaterialId}
+          placeholder="Código, descrição ou referência"
+          options={(materials.data ?? []).map((m) => ({ id: m.id, label: `${m.code} — ${m.description}`, hint: [m.manufacturerRef, `saldo ${m.stockQty.toLocaleString('pt-BR')} ${m.unit}`].filter(Boolean).join(' · '), keywords: m.manufacturerRef ?? undefined }))}
+        />
+      </div>
+      <div className="tp-field">
+        <label className="tp-label" htmlFor="tm-qty">Quantidade{picked ? ` (${picked.unit})` : ''}</label>
+        <input id="tm-qty" className="tp-input" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+      </div>
+      {error && <div className="tp-alert tp-alert--danger">{error}</div>}
+    </Drawer>
   );
 }
 
@@ -660,7 +918,7 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
       onClose={onClose}
       eyebrow="Nova sub-OS"
       title="Acrescentar serviço"
-      description="Por especialidade, com checklist. A primeira sub-OS tira o carro da fila e começa a execução."
+      description="O mesmo modelo do serviço do evento: especialidade, técnico e o que fazer. O material se pede no cartão do serviço."
       footer={
         <>
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
@@ -712,7 +970,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
   });
 
   const mutation = useMutation({
-    meta: { success: 'Tarefa concluída — vai para a inspeção' },
+    meta: { success: 'Serviço concluído — vai para a inspeção' },
     mutationFn: () => api.post(`/work-orders/tasks/${task?.id}/finish`, { confirmedCatalogItemId: causeId || undefined, ...toCodeFields(code, 'confirmed') }),
     onSuccess: () => {
       setCauseId('');
@@ -730,8 +988,8 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Sub-OS ${task.code} · ${task.specialtyName}`}
-      title="Concluir sub-OS"
+      eyebrow={`Serviço ${task.code} · ${task.specialtyName}`}
+      title="Concluir serviço"
       description={task.description}
       footer={
         <>

@@ -10,6 +10,7 @@ import {
   maintenanceHistoryQuerySchema,
   openWorkOrderSchema,
   updateEstimateSchema,
+  updateTaskSchema,
   UserRole,
   workOrderQuerySchema,
   type ChecklistItemInput,
@@ -24,6 +25,7 @@ import {
   type OpenWorkOrderInput,
   type Paginated,
   type UpdateEstimateInput,
+  type UpdateTaskInput,
   type WorkOrderDetail,
   type WorkOrderQuery,
   type WorkOrderSummary,
@@ -118,6 +120,26 @@ export class WorkOrdersController {
     @CurrentUser('sub') actorId: string,
   ): Promise<WorkOrderDetail> {
     return this.workOrders.addTask(id, body, actorId);
+  }
+
+  /** OS aberta sem o item do evento: cria o S01 a partir da falha registrada. */
+  @Post(':id/event-task')
+  @Roles(...SHOP_FLOOR, UserRole.PCM)
+  addEventTask(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<WorkOrderDetail> {
+    return this.workOrders.addEventTask(id, actorId);
+  }
+
+  @Patch('tasks/:taskId')
+  @Roles(...SHOP_FLOOR, UserRole.PCM)
+  updateTask(
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @Body(new ZodValidationPipe(updateTaskSchema)) body: UpdateTaskInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<WorkOrderDetail> {
+    return this.workOrders.updateTask(taskId, body, actorId);
   }
 
   @Post('tasks/:taskId/start')

@@ -4866,6 +4866,25 @@ a.bus-card:hover { transform: translateY(-1px); }
 .wo-kit > div { display: grid; gap: 2px; }
 .wo-kit svg { margin-top: 2px; color: var(--color-brand); flex-shrink: 0; }
 .wo-task__who { display: inline-flex; align-items: center; gap: 5px; font-size: var(--tp-text-xs); }
+/* Ficha do serviço: o mesmo modelo para o serviço do evento e para as sub-OS. */
+.wo-sheet { display: grid; margin: 0; border-top: 1px solid var(--color-border); }
+.wo-sheet__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--tp-space-3); align-items: start; padding: var(--tp-space-2) 0; border-bottom: 1px solid var(--color-border); }
+.wo-sheet__row dt { padding-top: 5px; font-size: var(--tp-text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted); }
+.wo-sheet__row dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tp-space-2); min-height: 30px; font-size: var(--tp-text-sm); }
+.wo-sheet__who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.wo-sheet__text { min-width: 0; overflow-wrap: anywhere; }
+.wo-task__kind { font-size: var(--tp-text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted); }
+.wo-sheet__row dd.wo-sheet__stack { flex-direction: column; align-items: stretch; justify-content: center; }
+.wo-sheet__btn { margin-left: auto; }
+.wo-sheet__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--tp-space-2); margin-left: auto; }
+.wo-sheet__mats { flex-basis: 100%; display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wo-sheet__mats li { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-2); min-width: 0; }
+.wo-sheet__mats li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .wo-sheet__row { grid-template-columns: 1fr; gap: 2px; }
+  .wo-sheet__row dt { padding-top: 0; }
+  .wo-task__head .tp-badge--status { margin-left: 0 !important; }
+}
 
 /* --- Daily 15 min (A3 §9) ------------------------------------------------------ */
 .daily-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--tp-space-3); margin-bottom: var(--tp-space-4); }

@@ -4,6 +4,7 @@ import {
   DowntimeCause,
   EventStatus,
   InspectionResult,
+  MaterialRequestStatus,
   ReasonCodeList,
   TaskStatus,
   UserRole,
@@ -25,6 +26,7 @@ import {
   type OpenWorkOrderInput,
   type Paginated,
   type UpdateEstimateInput,
+  type UpdateTaskInput,
   type WorkOrderDetail,
   type WorkOrderQuery,
   type WorkOrderSummary,
@@ -37,6 +39,7 @@ import { QueueService } from '../queue/queue.service';
 import { MaterialsService } from '../materials/materials.service';
 import { nextSequentialCode } from '../common/sequence';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
+import { createEventTask } from './event-task';
 
 /** Checklist mínimo de limpeza, conforme o padrão do contrato (RF-21). */
 const CLEANING_CHECKLIST = [
@@ -103,6 +106,7 @@ export class WorkOrdersService {
       });
 
       await this.downtime.start(tx, created.id, DowntimeCause.QUEUE, now);
+      await createEventTask(tx, created.id);
 
       await this.queue.enqueue(tx, {
         vehicleId: input.vehicleId,
@@ -170,16 +174,18 @@ export class WorkOrdersService {
   // --- Início do atendimento -------------------------------------------------
 
   /**
-   * Tira o carro da fila e põe o relógio em execução. É a OS que entra em
-   * atendimento, não a sub-OS: as sub-OS (por especialidade) vêm em seguida,
-   * durante o serviço.
+   * Tira o carro da fila e põe o relógio em execução. A OS que veio de um
+   * evento já traz o item do evento; outras sub-OS entram durante o serviço.
    */
   async start(id: string, actorId: string): Promise<WorkOrderDetail> {
     const workOrder = await this.requireOpen(id);
     if (workOrder.status !== WorkOrderStatus.OPEN) {
       throw new BadRequestException('A OS já está em atendimento');
     }
-    await this.prisma.$transaction((tx) => this.startExecution(tx, workOrder.id, workOrder.vehicleId));
+    await this.prisma.$transaction(async (tx) => {
+      await createEventTask(tx, workOrder.id);
+      await this.startExecution(tx, workOrder.id, workOrder.vehicleId);
+    });
     await this.audit.write({
       actorId,
       action: 'workOrder.start',
@@ -251,19 +257,65 @@ export class WorkOrdersService {
     return this.findOne(workOrderId);
   }
 
+  /** OS aberta antes do item do evento: cria o S01 a partir da falha registrada. */
+  async addEventTask(workOrderId: string, actorId: string): Promise<WorkOrderDetail> {
+    const workOrder = await this.requireOpen(workOrderId);
+    if (workOrder.status === WorkOrderStatus.TECH_CLOSED) {
+      throw new BadRequestException('A OS já foi encerrada tecnicamente');
+    }
+    const created = await this.prisma.$transaction((tx) => createEventTask(tx, workOrderId));
+    if (!created) throw new BadRequestException('A OS não tem evento ou já tem serviço registrado');
+    await this.audit.write({ actorId, action: 'task.createFromEvent', entity: 'WorkOrder', entityId: workOrderId });
+    return this.findOne(workOrderId);
+  }
+
+  /** Técnico e especialidade do item, trocáveis até a conclusão. */
+  async updateTask(taskId: string, input: UpdateTaskInput, actorId: string): Promise<WorkOrderDetail> {
+    const task = await this.requireTask(taskId);
+    await this.requireOpen(task.workOrderId);
+    if (TASK_STATUSES_SETTLED.includes(task.status) || task.status === TaskStatus.CANCELLED) {
+      throw new BadRequestException('O serviço já foi concluído');
+    }
+    if (input.technicianId) {
+      const technician = await this.prisma.technician.findUnique({ where: { id: input.technicianId } });
+      if (!technician?.isActive) throw new BadRequestException('Técnico inválido ou inativo');
+    }
+    await this.prisma.workOrderTask.update({
+      where: { id: taskId },
+      data: {
+        ...(input.technicianId !== undefined ? { technicianId: input.technicianId } : {}),
+        ...(input.specialtyId ? { specialtyId: input.specialtyId } : {}),
+      },
+    });
+    await this.audit.write({
+      actorId,
+      action: 'task.update',
+      entity: 'WorkOrderTask',
+      entityId: taskId,
+      before: { technicianId: task.technicianId, specialtyId: task.specialtyId },
+      after: { ...input },
+    });
+    return this.findOne(task.workOrderId);
+  }
+
   async startTask(taskId: string, actorId: string): Promise<WorkOrderDetail> {
     const task = await this.requireTask(taskId);
     if (task.status === TaskStatus.BLOCKED_BY_MATERIAL) {
       throw new BadRequestException('Sub-OS bloqueada por material — aguarde a entrega');
     }
+    const workOrder = await this.requireOpen(task.workOrderId);
 
-    await this.prisma.workOrderTask.update({
-      where: { id: taskId },
-      data: {
-        status: TaskStatus.IN_PROGRESS,
-        startedAt: task.startedAt ?? new Date(),
-        assignedToId: task.assignedToId ?? actorId,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.workOrderTask.update({
+        where: { id: taskId },
+        data: {
+          status: TaskStatus.IN_PROGRESS,
+          startedAt: task.startedAt ?? new Date(),
+          assignedToId: task.assignedToId ?? actorId,
+        },
+      });
+      // Começar o serviço com o carro ainda na fila tira o carro da fila: o relógio passa a execução.
+      if (workOrder.status === WorkOrderStatus.OPEN) await this.startExecution(tx, workOrder.id, workOrder.vehicleId);
     });
 
     return this.findOne(task.workOrderId);
@@ -701,10 +753,10 @@ export class WorkOrdersService {
     const allTasksSettled = active.length > 0 && unsettled.length === 0;
 
     if (active.length === 0) {
-      blockingReasons.push('A OS não tem nenhuma sub-OS');
+      blockingReasons.push('A OS não tem nenhum serviço registrado');
     } else if (unsettled.length > 0) {
       blockingReasons.push(
-        `${unsettled.length} sub-OS ainda não concluída(s): ${unsettled.map((t) => t.code).join(', ')}`,
+        `${unsettled.length} serviço(s) ainda não concluído(s): ${unsettled.map((t) => t.code).join(', ')}`,
       );
     }
 
@@ -720,12 +772,12 @@ export class WorkOrdersService {
     if (!workOrder.techClosedAt) releaseBlocking.push('A OS ainda não foi encerrada tecnicamente');
     if (notInspected.length > 0) {
       releaseBlocking.push(
-        `${notInspected.length} sub-OS sem inspeção: ${notInspected.map((t) => t.code).join(', ')}`,
+        `${notInspected.length} serviço(s) sem inspeção: ${notInspected.map((t) => t.code).join(', ')}`,
       );
     }
     if (rejected.length > 0) {
       releaseBlocking.push(
-        `${rejected.length} sub-OS reprovada(s) na inspeção: ${rejected.map((t) => t.code).join(', ')}`,
+        `${rejected.length} serviço(s) reprovado(s) na inspeção: ${rejected.map((t) => t.code).join(', ')}`,
       );
     }
     if (!cleaningDone) releaseBlocking.push('A limpeza ainda não foi concluída');
@@ -772,7 +824,11 @@ export class WorkOrdersService {
               take: 1,
               include: { reasonCode: true },
             },
-            materialRequests: { where: { status: { in: [...MATERIAL_STATUSES_BLOCKING] } } },
+            materialRequests: {
+              where: { status: { not: MaterialRequestStatus.CANCELLED } },
+              orderBy: { requestedAt: 'asc' },
+              include: { material: { select: { code: true, description: true, unit: true } } },
+            },
           },
         },
         cleaning: {
@@ -859,7 +915,17 @@ export class WorkOrdersService {
         confirmedFailureCode: t.confirmedFailureCode,
         confirmedFailureLabel: describeFailureCode(t.confirmedFailureModeCode, t.confirmedSubsystemCode, t.confirmedPosition),
         reopenedCount: t.reopenedCount,
-        openMaterialRequests: t.materialRequests.length,
+        openMaterialRequests: t.materialRequests.filter((m) => MATERIAL_STATUSES_BLOCKING.includes(m.status)).length,
+        // O S01 de uma OS com evento é o item do evento: o serviço da falha que trouxe o carro.
+        isEventItem: Boolean(workOrder.event) && t.code === 'S01',
+        materials: t.materialRequests.map((m) => ({
+          id: m.id,
+          materialCode: m.material.code,
+          materialDescription: m.material.description,
+          quantity: Number(m.quantity),
+          unit: m.material.unit,
+          status: m.status,
+        })),
         checklist: t.checklistItems.map((c) => ({
           id: c.id,
           sequence: c.sequence,
