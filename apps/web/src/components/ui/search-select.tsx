@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X } from 'lucide-react';
+import { useFloating } from './floating';
 
 export interface SearchOption {
   id: string;
@@ -38,6 +40,10 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
   const [active, setActive] = useState(0);
   const [limit, setLimit] = useState(max);
   const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // A lista abre por cima de tudo, presa ao campo: num painel baixo ela não fica cortada.
+  const floating = useFloating(field, open, 320);
 
   const selected = useMemo(() => options.find((o) => o.id === value) ?? null, [options, value]);
 
@@ -51,7 +57,8 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (root.current && !root.current.contains(t) && !listRef.current?.contains(t)) setOpen(false);
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
@@ -70,7 +77,7 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
 
   return (
     <div ref={root} className={`tp-combo${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''}${className ? ` ${className}` : ''}`}>
-      <div className="tp-combo__field">
+      <div ref={field} className="tp-combo__field">
         <Search size={14} aria-hidden />
         <input
           id={id}
@@ -99,11 +106,13 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           <ChevronDown size={14} aria-hidden className="tp-combo__chevron" />
         )}
       </div>
-      {open && (
+      {open && createPortal(
         <ul
+          ref={listRef}
           id={listId}
           role="listbox"
-          className="tp-combo__list"
+          className="tp-combo__list is-floating"
+          style={floating}
           onScroll={(e) => {
             const el = e.currentTarget;
             if (limit < pool.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 48) setLimit((l) => l + max);
@@ -126,7 +135,8 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           {pool.length > results.length && (
             <li className="tp-combo__more">{results.length} de {pool.length} · role para ver o resto</li>
           )}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   );

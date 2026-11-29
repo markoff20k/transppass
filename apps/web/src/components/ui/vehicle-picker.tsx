@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bus, ChevronDown, X } from 'lucide-react';
+import { useFloating } from './floating';
 
 export interface PickerVehicle {
   id: string;
@@ -43,6 +45,10 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // A grade abre por cima de tudo, presa ao campo: num painel baixo ela não fica cortada.
+  const floating = useFloating(field, open, 440, 6);
 
   const all = useMemo(() => [...vehicles].sort(byCode), [vehicles]);
   const selected = useMemo(() => all.find((v) => v.id === value) ?? null, [all, value]);
@@ -77,7 +83,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) close();
+      const t = e.target as Node;
+      if (root.current && !root.current.contains(t) && !panel.current?.contains(t)) close();
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
@@ -113,7 +120,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
 
   return (
     <div ref={root} className={`vpick${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''}${className ? ` ${className}` : ''}`}>
-      <div className="vpick__field">
+      <div ref={field} className="vpick__field">
         <Bus size={15} aria-hidden />
         <input
           id={id}
@@ -152,8 +159,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
         )}
       </div>
 
-      {open && (
-        <div id={panelId} className="vpick__panel" role="listbox" aria-label="Carros da frota">
+      {open && createPortal(
+        <div ref={panel} id={panelId} className="vpick__panel is-floating" style={floating} role="listbox" aria-label="Carros da frota">
           <div className="vpick__head">
             <span>
               {query.trim()
@@ -189,7 +196,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
               </section>
             ))}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
