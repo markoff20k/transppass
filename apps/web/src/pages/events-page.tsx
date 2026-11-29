@@ -21,6 +21,8 @@ import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
+import { MissingHint } from '@/components/ui/missing-hint';
+import { useRequired } from '@/lib/required';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import {
   EMPTY_FAILURE_CODE,
@@ -459,7 +461,13 @@ function NewEventDrawer({
   });
 
   const selected = (catalog.data?.data ?? []).find((i) => i.id === catalogItemId);
-  const codeComplete = Boolean(code.failureModeCode && code.subsystemCode);
+  const req = useRequired([
+    { id: 'ev-re', label: 'RE do colaborador', ok: Boolean(registration.trim()) },
+    { id: 'ev-when', label: 'Data e hora', ok: !occurredError },
+    { id: 'ev-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
+    { id: 'ev-system', label: 'Sistema', ok: Boolean(code.subsystemCode) },
+    { id: 'ev-mode', label: 'Modo de falha', ok: Boolean(code.failureModeCode) },
+  ]);
 
   // O atalho pré-preenche o código composto; a pessoa pode ajustar depois.
   const pickShortcut = (id: string) => {
@@ -488,6 +496,7 @@ function NewEventDrawer({
       setLocation('');
       setOccurredAt(toLocalInput(new Date()));
       setError(null);
+      req.reset();
       onCreated();
     },
     onError: (err) =>
@@ -503,14 +512,16 @@ function NewEventDrawer({
       description="Data e hora vêm preenchidas e podem ser ajustadas. A falha do catálogo dirige a triagem (RF-01)."
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={!vehicleId || !codeComplete || !registration.trim() || Boolean(occurredError) || mutation.isPending}
+            disabled={mutation.isPending}
             onClick={() => {
+              if (!req.check()) return;
               setError(null);
               mutation.mutate({
                 vehicleId,
@@ -531,7 +542,7 @@ function NewEventDrawer({
       }
     >
       <div className="tp-facts">
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('ev-re')}>
           <label className="tp-label" htmlFor="ev-re">
             RE do colaborador <span className="tp-label__required">obrigatório</span>
           </label>
@@ -546,7 +557,7 @@ function NewEventDrawer({
           />
           <span className="tp-help">Registro de quem está registrando o evento.</span>
         </div>
-        <div className="tp-field">
+        <div className="tp-field" {...req.mark('ev-when')}>
           <label className="tp-label" htmlFor="ev-when">
             Data e hora do evento <span className="tp-label__required">obrigatório</span>
           </label>
@@ -562,7 +573,7 @@ function NewEventDrawer({
         </div>
       </div>
 
-      <div className="tp-field">
+      <div className="tp-field" {...req.mark('ev-vehicle')}>
         <label className="tp-label" htmlFor="ev-vehicle">
           Carro <span className="tp-label__required">obrigatório</span>
         </label>
@@ -634,6 +645,7 @@ function NewEventDrawer({
           onChange={setCode}
           catalogFlags={selected ?? null}
           idPrefix="ev"
+          isMissing={(field) => req.isMissing(`ev-${field}`)}
         />
       </div>
 

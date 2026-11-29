@@ -30,6 +30,7 @@ export function FailureCodePicker({
   catalogFlags,
   required = true,
   idPrefix = 'fc',
+  isMissing,
 }: {
   value: FailureCodeValue;
   onChange: (next: FailureCodeValue) => void;
@@ -37,6 +38,8 @@ export function FailureCodePicker({
   catalogFlags?: { isFastTrack: boolean; isSafety: boolean; isDeferrable: boolean } | null;
   required?: boolean;
   idPrefix?: string;
+  /** Campo obrigatório vazio depois da tentativa de salvar (useRequired): acende em vermelho. */
+  isMissing?: (field: 'system' | 'mode') => boolean;
 }) {
   const rules = useFailureRules();
   const subsystem = subsystemByCode(value.subsystemCode);
@@ -62,9 +65,9 @@ export function FailureCodePicker({
   return (
     <div className="fcode">
       <div className="fcode__grid">
-        <label className="tp-field">
+        <label className="tp-field" data-missing={isMissing?.('system') ? 'true' : undefined}>
           <span className="tp-label">Sistema {required && <span className="tp-label__required">obrigatório</span>}</span>
-          <select className="tp-select" value={systemCode} onChange={(e) => setSystem(e.target.value)}>
+          <select id={`${idPrefix}-system`} className="tp-select" value={systemCode} onChange={(e) => setSystem(e.target.value)}>
             <option value="">Onde aconteceu…</option>
             {VMRS_SYSTEMS.map((s) => (
               <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
@@ -81,7 +84,7 @@ export function FailureCodePicker({
           </select>
         </label>
 
-        <div className="tp-field fcode__mode">
+        <div className="tp-field fcode__mode" data-missing={isMissing?.('mode') ? 'true' : undefined}>
           <label className="tp-label" htmlFor={`${idPrefix}-mode`}>
             Modo de falha {required && <span className="tp-label__required">obrigatório</span>}
           </label>
