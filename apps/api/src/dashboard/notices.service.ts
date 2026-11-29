@@ -25,6 +25,8 @@ const REPLACEMENT_WARN_MIN = 20;
 const RELEASE_WINDOW_H = 3;
 const RELEASE_MAX = 3;
 const PREVENTIVE_MAX = 5;
+/** Prefixos citados por etapa na linha da garagem; o resto vira "e mais N". */
+const GARAGE_CARS_MAX = 6;
 const SEVERITY_ORDER: Record<NoticeSeverity, number> = { critical: 0, warning: 1, info: 2, good: 3 };
 const TZ = 'America/Sao_Paulo';
 
@@ -68,7 +70,8 @@ export class NoticesService {
 
   async build(): Promise<DashboardNotices> {
     const now = new Date();
-    const [rescue, triage, safety, workOrders, parts, queue, replacement, inspections, releases, preventive, freshness] = await Promise.all([
+    const [garage, rescue, triage, safety, workOrders, parts, queue, replacement, inspections, releases, preventive, freshness] = await Promise.all([
+      this.garage(now),
       this.rescue(now),
       this.triage(now),
       this.safety(now),
@@ -81,12 +84,51 @@ export class NoticesService {
       this.preventive(now),
       this.freshness(),
     ]);
-    const items = [...rescue, ...triage, ...safety, ...workOrders, ...parts, ...queue, ...replacement, ...inspections, ...releases, ...preventive, ...freshness.items].sort(
+    const items = [...garage, ...rescue, ...triage, ...safety, ...workOrders, ...parts, ...queue, ...replacement, ...inspections, ...releases, ...preventive, ...freshness.items].sort(
       (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || (a.at ?? '').localeCompare(b.at ?? ''),
     );
     const counts: Record<NoticeSeverity, number> = { critical: 0, warning: 0, info: 0, good: 0 };
     for (const i of items) counts[i.severity] += 1;
     return { generatedAt: now.toISOString(), items, counts, dataThrough: freshness.dataThrough };
+  }
+
+  // --- [Garagem] o movimento de agora, etapa por etapa ----------------------------------
+
+  /**
+   * Uma linha por etapa com carro dentro (fila, serviço, liberação), sem ser alerta: o
+   * letreiro conta o mesmo que o fluxo da garagem, e "Tudo em dia" só aparece com a
+   * garagem vazia. Atrasos continuam nas linhas de alerta de cada área.
+   */
+  private async garage(now: Date): Promise<DashboardNotice[]> {
+    const rows = await this.prisma.workOrder.findMany({
+      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+      orderBy: { openedAt: 'asc' },
+      select: { status: true, openedAt: true, code: true, vehicle: { select: { code: true } } },
+    });
+    const stages: { key: string; label: (n: number) => string; statuses: WorkOrderStatus[]; to: string }[] = [
+      { key: 'queue', label: (n) => (n === 1 ? '1 carro aguardando valeta' : `${n} carros aguardando valeta`), statuses: [WorkOrderStatus.OPEN], to: '/fila' },
+      { key: 'service', label: (n) => (n === 1 ? '1 carro em serviço na oficina' : `${n} carros em serviço na oficina`), statuses: [WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART], to: '/os' },
+      { key: 'release', label: (n) => (n === 1 ? '1 carro na liberação' : `${n} carros na liberação`), statuses: [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING], to: '/os' },
+    ];
+    return stages.flatMap((s) => {
+      const cars = rows.filter((r) => s.statuses.includes(r.status));
+      if (cars.length === 0) return [];
+      const named = cars.slice(0, GARAGE_CARS_MAX).map((r) => `${r.vehicle.code} (${since(r.openedAt, now)})`).join(', ');
+      const more = cars.length > GARAGE_CARS_MAX ? ` e mais ${cars.length - GARAGE_CARS_MAX}` : '';
+      return [
+        {
+          id: `garage:${s.key}`,
+          severity: 'info',
+          kind: 'garage',
+          area: 'Garagem',
+          title: `${s.label(cars.length)}: ${named}${more}`,
+          text: cars.map((r) => `${r.vehicle.code}: ${r.code}, aberta ${since(r.openedAt, now)}`).slice(0, GARAGE_CARS_MAX).join('; '),
+          to: s.to,
+          at: cars[0]!.openedAt.toISOString(),
+          vehicleCode: cars.length === 1 ? cars[0]!.vehicle.code : null,
+        } satisfies DashboardNotice,
+      ];
+    });
   }
 
   // --- [Socorro] carro quebrado na rua -------------------------------------------------
