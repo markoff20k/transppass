@@ -656,7 +656,7 @@ export class WorkOrdersService {
     return { items, doneToday };
   }
 
-  async finishCleaning(workOrderId: string, actorId: string): Promise<WorkOrderDetail> {
+  async finishCleaning(workOrderId: string, actorId: string, actorRole?: UserRole): Promise<WorkOrderDetail> {
     const cleaning = await this.requireCleaning(workOrderId);
 
     const pending = await this.prisma.cleaningChecklistItem.count({
@@ -685,6 +685,25 @@ export class WorkOrdersService {
       entity: 'Cleaning',
       entityId: cleaning.id,
     });
+
+    // A equipe da limpeza terminou: a Manutenção, que libera (RN-04), fica sabendo na hora.
+    // Quem é da Manutenção e concluiu a limpeza já está com o carro na mão: sem aviso.
+    if (actorRole !== UserRole.MANUTENCAO && actorRole !== UserRole.ADMIN) {
+      const workOrder = await this.requireOpen(workOrderId);
+      const gates = await this.evaluateGates(workOrderId);
+      const at = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+      await this.prisma.$transaction((tx) =>
+        this.notifications.notify(tx, {
+          role: UserRole.MANUTENCAO,
+          title: gates.canRelease ? `Carro ${workOrder.vehicle.code} limpo: pronto para liberar` : `Carro ${workOrder.vehicle.code} limpo`,
+          body: gates.canRelease
+            ? `A equipe da limpeza concluiu o checklist da ${workOrder.code} às ${at}. Falta só a liberação da Manutenção.`
+            : `A equipe da limpeza concluiu o checklist da ${workOrder.code} às ${at}. Antes de liberar: ${gates.blockingReasons.join('; ').toLowerCase()}.`,
+          entity: 'WorkOrder',
+          entityId: workOrderId,
+        }),
+      );
+    }
 
     return this.findOne(workOrderId);
   }

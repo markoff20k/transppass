@@ -24,6 +24,16 @@ interface Notification {
   body: string;
   createdAt: string;
   readAt: string | null;
+  entity: string | null;
+  entityId: string | null;
+}
+
+/** Para onde a notificação leva: a tela em que se age sobre ela, conforme o perfil. */
+function hrefOf(n: Notification, role: string | undefined): string | null {
+  if (n.entity === 'WorkOrder' && n.entityId) return role === 'LIMPEZA' ? '/limpeza' : `/os/${n.entityId}`;
+  if (n.entity === 'QueueEntry') return '/fila';
+  if (n.entity === 'MaterialRequest') return '/estoque';
+  return null;
 }
 
 interface Props {
@@ -426,6 +436,23 @@ function NotificationsMenu() {
 
   const items = enabled ? (inbox.data ?? []) : [];
 
+  // Notificação que chega com a tela aberta (aviso ao vivo de outro aparelho) aparece na hora,
+  // com o atalho para agir; as que já estavam na caixa ao abrir a tela ficam só no sino.
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!inbox.data) return;
+    if (seen.current === null) {
+      seen.current = new Set(inbox.data.map((n) => n.id));
+      return;
+    }
+    for (const n of inbox.data) {
+      if (seen.current.has(n.id)) continue;
+      seen.current.add(n.id);
+      const href = hrefOf(n, user?.role);
+      toast.info(n.title, { description: n.body, duration: 12_000, ...(href ? { action: { label: 'Abrir', href } } : {}) });
+    }
+  }, [inbox.data, user?.role]);
+
   return (
     <Dropdown
       label={t.header.notifications}
@@ -453,6 +480,12 @@ function NotificationsMenu() {
             <span className="notif__body">{n.body}</span>
             <span className="notif__time">
               {formatDateTime(n.createdAt)} ·{' '}
+              {hrefOf(n, user?.role) && (
+                <>
+                  <Link to={hrefOf(n, user?.role)!} className="menu__link" onClick={() => markRead.mutate(n.id)}>Abrir</Link>
+                  {' · '}
+                </>
+              )}
               <button
                 type="button"
                 className="menu__item"
