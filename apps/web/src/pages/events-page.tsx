@@ -464,8 +464,7 @@ function NewEventDrawer({
     { id: 'ev-re', label: 'RE do colaborador', ok: Boolean(registration.trim()) },
     { id: 'ev-when', label: 'Data e hora', ok: !occurredError },
     { id: 'ev-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
-    { id: 'ev-system', label: 'Sistema', ok: Boolean(code.subsystemCode) },
-    { id: 'ev-mode', label: 'Modo de falha', ok: Boolean(code.failureModeCode) },
+    { id: 'ev-search', label: 'O que aconteceu', ok: Boolean(code.subsystemCode && code.failureModeCode) },
   ]);
 
   // O atalho pré-preenche o código composto; a pessoa pode ajustar depois.
@@ -573,9 +572,17 @@ function NewEventDrawer({
         <VehiclePicker id="ev-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles.data?.data ?? []} />
       </div>
 
+      <FailureCodePicker
+        value={code}
+        onChange={setCode}
+        catalogFlags={selected ?? null}
+        idPrefix="ev"
+        missing={req.isMissing('ev-search')}
+      />
+
       <div className="tp-field">
         <label className="tp-label" htmlFor="ev-cat">
-          Falha frequente <span className="tp-label__hint">atalho — preenche o código abaixo</span>
+          Item do catálogo <span className="tp-label__hint">opcional — traz causa provável e tempo de reparo</span>
         </label>
         <select
           id="ev-cat"
@@ -583,7 +590,7 @@ function NewEventDrawer({
           value={catalogItemId}
           onChange={(e) => pickShortcut(e.target.value)}
         >
-          <option value="">Escolher pelo código…</option>
+          <option value="">Nenhum</option>
           {(catalog.data?.data ?? []).map((item) => (
             <option key={item.id} value={item.id}>
               {item.code} — {item.description}
@@ -627,20 +634,6 @@ function NewEventDrawer({
           )}
         </div>
       )}
-
-      <div className="tp-stack">
-        <h3>
-          Código da falha{' '}
-          <span className="tp-label__hint">Modo × Sistema/Subsistema × Posição</span>
-        </h3>
-        <FailureCodePicker
-          value={code}
-          onChange={setCode}
-          catalogFlags={selected ?? null}
-          idPrefix="ev"
-          isMissing={(field) => req.isMissing(`ev-${field}`)}
-        />
-      </div>
 
       <div className="tp-field">
         <label className="tp-label" htmlFor="ev-desc">

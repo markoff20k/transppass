@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   POSITION_OPTIONS,
   failureModesFor,
@@ -10,15 +11,16 @@ import {
   type ResolvedFlags,
 } from '@app/shared';
 import { useFailureRules, type FailureCodeValue } from './failure-code.utils';
-import { SearchSelect } from '@/components/ui/search-select';
+import { FailureSearch } from './failure-search';
 
 
 
 /**
- * As três listas do padrão de codificação, em cascata (itens 14 e 15 do
- * cliente): primeiro a falha — Sistema → Subsistema —, depois o Modo de falha,
- * com busca por texto e só com os modos aplicáveis ao sistema; a Posição
- * aparece quando o subsistema admite. Sem digitação livre.
+ * O código da falha, do jeito mais simples para quem registra: "O que aconteceu?"
+ * busca com as palavras da pessoa e traz as falhas mais registradas, e um clique
+ * preenche Modo e Subsistema. As três listas do padrão (itens 14 e 15 do cliente:
+ * Sistema → Subsistema, Modo de falha só com os modos aplicáveis, Posição quando o
+ * subsistema admite) ficam em "Ajustar o código", com o modo em botões visíveis.
  * A opção genérica do sistema (-000 / 174-001) vem sempre primeiro.
  *
  * Mostra o código composto e as flags resolvidas pelas regras do PCM — a
@@ -30,7 +32,7 @@ export function FailureCodePicker({
   catalogFlags,
   required = true,
   idPrefix = 'fc',
-  isMissing,
+  missing,
 }: {
   value: FailureCodeValue;
   onChange: (next: FailureCodeValue) => void;
@@ -38,8 +40,8 @@ export function FailureCodePicker({
   catalogFlags?: { isFastTrack: boolean; isSafety: boolean; isDeferrable: boolean } | null;
   required?: boolean;
   idPrefix?: string;
-  /** Campo obrigatório ainda vazio (useRequired): borda vermelha até ser preenchido. */
-  isMissing?: (field: 'system' | 'mode') => boolean;
+  /** Código obrigatório ainda incompleto (useRequired, id `${idPrefix}-search`): borda vermelha. */
+  missing?: boolean;
 }) {
   const rules = useFailureRules();
   const subsystem = subsystemByCode(value.subsystemCode);
@@ -48,11 +50,8 @@ export function FailureCodePicker({
   const positions = subsystem ? POSITION_OPTIONS[subsystem.positionType] : [];
   const complete = Boolean(value.failureModeCode && value.subsystemCode);
   const flags = complete ? resolveFailureFlags(rules.data ?? [], value, catalogFlags ?? null) : null;
-  const modeOptions = useMemo(
-    () =>
-      failureModesFor(systemCode).map((m) => ({ id: m.code, label: m.name, hint: m.code, keywords: m.description })),
-    [systemCode],
-  );
+  const modes = useMemo(() => failureModesFor(systemCode), [systemCode]);
+  const [adjust, setAdjust] = useState(false);
 
   const setSystem = (code: string) => {
     // Ao trocar o sistema, cai no genérico dele — nunca deixa o subsistema órfão —
@@ -64,53 +63,74 @@ export function FailureCodePicker({
 
   return (
     <div className="fcode">
-      <div className="fcode__grid">
-        <label className="tp-field" data-missing={isMissing?.('system') ? 'true' : undefined}>
-          <span className="tp-label">Sistema {required && <span className="tp-label__required">obrigatório</span>}</span>
-          <select id={`${idPrefix}-system`} className="tp-select" value={systemCode} onChange={(e) => setSystem(e.target.value)}>
-            <option value="">Onde aconteceu…</option>
-            {VMRS_SYSTEMS.map((s) => (
-              <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
-            ))}
-          </select>
+      <div className="tp-field" data-missing={missing ? 'true' : undefined}>
+        <label className="tp-label" htmlFor={`${idPrefix}-search`}>
+          O que aconteceu? {required && <span className="tp-label__required">obrigatório</span>}
         </label>
+        <FailureSearch id={`${idPrefix}-search`} value={value} onChange={onChange} />
+      </div>
 
-        <label className="tp-field">
-          <span className="tp-label">Subsistema</span>
-          <select className="tp-select" value={value.subsystemCode} disabled={!systemCode} onChange={(e) => onChange({ ...value, subsystemCode: e.target.value, position: '' })}>
-            {subsystems.map((s) => (
-              <option key={s.code} value={s.code}>{s.code.slice(4)} — {s.name}{s.isGeneric ? ' (genérico)' : ''}</option>
-            ))}
-          </select>
-        </label>
+      <div className={`fcode__adjust${adjust ? ' is-open' : ''}`}>
+        <button type="button" className="fcode__adjust-toggle" aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>
+          <ChevronDown size={14} aria-hidden /> Ajustar o código <span>sistema, subsistema, modo e posição</span>
+        </button>
+        {adjust && (
+          <div className="fcode__grid">
+            <label className="tp-field">
+              <span className="tp-label">Sistema</span>
+              <select id={`${idPrefix}-system`} className="tp-select" value={systemCode} onChange={(e) => setSystem(e.target.value)}>
+                <option value="">Onde aconteceu…</option>
+                {VMRS_SYSTEMS.map((s) => (
+                  <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
+                ))}
+              </select>
+            </label>
 
-        <div className="tp-field fcode__mode" data-missing={isMissing?.('mode') ? 'true' : undefined}>
-          <label className="tp-label" htmlFor={`${idPrefix}-mode`}>
-            Modo de falha {required && <span className="tp-label__required">obrigatório</span>}
-          </label>
-          <SearchSelect
-            id={`${idPrefix}-mode`}
-            options={modeOptions}
-            value={value.failureModeCode}
-            onChange={(code) => onChange({ ...value, failureModeCode: code })}
-            placeholder={systemCode ? 'Buscar o que aconteceu…' : 'Escolha primeiro o sistema'}
-            disabled={!systemCode}
-            max={modeOptions.length || 12}
-            emptyText="Nenhum modo aplicável com esse texto"
-          />
-          {systemCode && <span className="tp-help">{modeOptions.length} modos aplicáveis a {systemByCodeName(systemCode)}</span>}
-        </div>
+            <label className="tp-field">
+              <span className="tp-label">Subsistema</span>
+              <select className="tp-select" value={value.subsystemCode} disabled={!systemCode} onChange={(e) => onChange({ ...value, subsystemCode: e.target.value, position: '' })}>
+                {subsystems.map((s) => (
+                  <option key={s.code} value={s.code}>{s.code.slice(4)} — {s.name}{s.isGeneric ? ' (genérico)' : ''}</option>
+                ))}
+              </select>
+            </label>
 
-        {positions.length > 0 && (
-          <label className="tp-field">
-            <span className="tp-label">Posição <span className="tp-label__hint">opcional</span></span>
-            <select className="tp-select" value={value.position} onChange={(e) => onChange({ ...value, position: e.target.value })}>
-              <option value="">—</option>
-              {positions.map((p) => (
-                <option key={p.code} value={p.code}>{p.code} — {p.name}</option>
-              ))}
-            </select>
-          </label>
+            <div className="tp-field fcode__mode">
+              <span className="tp-label">Modo de falha</span>
+              {systemCode ? (
+                <div className="fcode__modes" role="radiogroup" aria-label="Modo de falha">
+                  {modes.map((m) => (
+                    <button
+                      key={m.code}
+                      id={m === modes[0] ? `${idPrefix}-mode` : undefined}
+                      type="button"
+                      role="radio"
+                      aria-checked={value.failureModeCode === m.code}
+                      className={`fsearch__chip${value.failureModeCode === m.code ? ' is-active' : ''}`}
+                      title={m.description}
+                      onClick={() => onChange({ ...value, failureModeCode: m.code })}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="tp-help">Escolha primeiro o sistema.</span>
+              )}
+            </div>
+
+            {positions.length > 0 && (
+              <label className="tp-field">
+                <span className="tp-label">Posição <span className="tp-label__hint">opcional</span></span>
+                <select className="tp-select" value={value.position} onChange={(e) => onChange({ ...value, position: e.target.value })}>
+                  <option value="">—</option>
+                  {positions.map((p) => (
+                    <option key={p.code} value={p.code}>{p.code} — {p.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
         )}
       </div>
 
@@ -125,10 +145,6 @@ export function FailureCodePicker({
       )}
     </div>
   );
-}
-
-function systemByCodeName(code: string): string {
-  return VMRS_SYSTEMS.find((s) => s.code === code)?.name.toLowerCase() ?? 'este sistema';
 }
 
 export function FlagBadges({ flags }: { flags: ResolvedFlags }) {

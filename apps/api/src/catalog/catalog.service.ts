@@ -6,6 +6,7 @@ import {
   type CreateFailureCatalogItemInput,
   type CreateFailureCodeRuleInput,
   type FailureCodeRule,
+  type FrequentFailure,
   type UpdateFailureCodeRuleInput,
   type CreateReasonCodeInput,
   type FailureCatalogItem,
@@ -184,6 +185,39 @@ export class CatalogService {
 
   async listSpecialties() {
     return this.prisma.specialty.findMany({ orderBy: { name: 'asc' } });
+  }
+
+  /**
+   * As combinações Modo × Subsistema mais registradas nos últimos 180 dias e, para
+   * cada uma, como o CCO a descreve (o defeito da ficha ou a falha do catálogo).
+   */
+  async frequentFailures(): Promise<FrequentFailure[]> {
+    const since = new Date(Date.now() - 180 * 86_400_000);
+    const where = { reportedAt: { gte: since }, failureModeCode: { not: null }, subsystemCode: { not: null } };
+    const [combos, phrases] = await Promise.all([
+      this.prisma.failureEvent.groupBy({
+        by: ['failureModeCode', 'subsystemCode'],
+        where,
+        _count: { _all: true },
+        orderBy: { _count: { failureModeCode: 'desc' } },
+        take: 60,
+      }),
+      this.prisma.failureEvent.groupBy({
+        by: ['failureModeCode', 'subsystemCode', 'ccoDefect'],
+        where: { ...where, ccoDefect: { not: null } },
+        _count: { _all: true },
+        orderBy: { _count: { ccoDefect: 'desc' } },
+      }),
+    ]);
+    return combos.map((c) => ({
+      failureModeCode: c.failureModeCode!,
+      subsystemCode: c.subsystemCode!,
+      count: c._count._all,
+      phrases: phrases
+        .filter((p) => p.failureModeCode === c.failureModeCode && p.subsystemCode === c.subsystemCode && p.ccoDefect)
+        .slice(0, 3)
+        .map((p) => p.ccoDefect!.trim()),
+    }));
   }
 
   // --- Códigos de motivo (RF-33) -------------------------------------------

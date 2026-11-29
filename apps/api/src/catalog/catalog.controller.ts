@@ -16,6 +16,7 @@ import {
   type CreateFailureCodeRuleInput,
   type CreateReasonCodeInput,
   type FailureCodeRule,
+  type FrequentFailure,
   type FailureCatalogItem,
   type Paginated,
   type ReasonCode,
@@ -100,6 +101,12 @@ export class CatalogController {
   @Get('specialties')
   listSpecialties() {
     return this.catalog.listSpecialties();
+  }
+
+  /** As falhas mais registradas nos últimos 180 dias, com as palavras do CCO para cada uma. */
+  @Get('frequent-failures')
+  frequentFailures(): Promise<FrequentFailure[]> {
+    return this.catalog.frequentFailures();
   }
 
   // --- Regras de criticidade por código composto -----------------------------

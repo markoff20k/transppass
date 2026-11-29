@@ -81,6 +81,19 @@ export type CreateFailureCatalogItemInput = z.infer<typeof createFailureCatalogI
 export type UpdateFailureCatalogItemInput = z.infer<typeof updateFailureCatalogItemSchema>;
 export type CatalogQuery = z.infer<typeof catalogQuerySchema>;
 
+/**
+ * Uma falha que a frota registra muito, com as palavras que o CCO usa para ela:
+ * alimenta o "O que aconteceu?" do registro (busca e atalhos de um clique).
+ */
+export interface FrequentFailure {
+  failureModeCode: string;
+  subsystemCode: string;
+  /** Registros no período (últimos 180 dias). */
+  count: number;
+  /** Como o CCO descreve essa falha, do mais usado ao menos. */
+  phrases: string[];
+}
+
 // --- Códigos de motivo (RF-33) ---------------------------------------------
 
 export const ReasonCodeList = {

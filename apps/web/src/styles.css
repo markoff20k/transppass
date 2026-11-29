@@ -4800,6 +4800,22 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .tp-missing button.tp-missing__link { display: inline; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--tp-weight-semibold); text-transform: none; letter-spacing: 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 @media (max-width: 640px) { .tp-missing { order: 99; margin: 0; text-align: center; } }
 
+/* Código da falha: "O que aconteceu?" com atalhos, e o ajuste fino recolhido. */
+.fsearch { display: grid; gap: var(--tp-space-2); }
+.fsearch__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fsearch__chips-label { font-size: var(--tp-text-xs); color: var(--color-text-muted); margin-right: 2px; }
+.fcode button.fsearch__chip, .fsearch button.fsearch__chip { min-height: 30px; margin: 0; padding: 0 10px; border: var(--tp-border-thin) solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-medium); text-transform: none; letter-spacing: 0; cursor: pointer; }
+.fcode button.fsearch__chip:hover, .fsearch button.fsearch__chip:hover { border-color: var(--color-brand); }
+.fcode button.fsearch__chip.is-active, .fsearch button.fsearch__chip.is-active { border-color: var(--color-brand); background: var(--color-brand); color: var(--color-on-solid, #fff); }
+.fsearch__head { padding: 8px 10px 4px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
+.fsearch__item .tp-combo__label b { font-weight: var(--tp-weight-semibold); }
+.fcode__adjust { display: grid; gap: var(--tp-space-3); }
+.fcode button.fcode__adjust-toggle { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin: 0; padding: 0; border: 0; background: none; color: var(--color-text-secondary); font: inherit; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); text-transform: none; letter-spacing: 0; cursor: pointer; }
+.fcode button.fcode__adjust-toggle span { font-weight: 400; color: var(--color-text-muted); }
+.fcode button.fcode__adjust-toggle svg { transform: rotate(-90deg); transition: transform 200ms ease; }
+.fcode__adjust.is-open button.fcode__adjust-toggle svg { transform: none; }
+.fcode__modes { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* Seletor de carro: a frota inteira em grade, por faixa de prefixo, com busca no próprio campo. */
 .vpick { position: relative; min-width: 0; }
 .vpick__field { position: relative; display: flex; align-items: center; }

@@ -277,8 +277,7 @@ function AnomalyForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[];
   });
   const req = useRequired([
     { id: 'an-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
-    { id: 'an-system', label: 'Sistema', ok: Boolean(code.subsystemCode) },
-    { id: 'an-mode', label: 'Modo de falha', ok: Boolean(code.failureModeCode) },
+    { id: 'an-search', label: 'O que aconteceu', ok: Boolean(code.subsystemCode && code.failureModeCode) },
   ]);
   return (
     <section className="tp-card">
@@ -294,7 +293,7 @@ function AnomalyForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[];
           <div className="tp-field" {...req.mark('an-vehicle')}><label className="tp-label" htmlFor="an-vehicle">Carro <span className="tp-label__required">obrigatório</span></label><VehiclePicker id="an-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles} /></div>
           <div className="tp-field"><label className="tp-label" htmlFor="an-driver">Motorista</label><SearchSelect id="an-driver" value={operatorId} onChange={setOperatorId} placeholder="Nome ou matrícula" options={driverOptions} /></div>
         </div>
-        <FailureCodePicker value={code} onChange={setCode} required idPrefix="an" isMissing={(field) => req.isMissing(`an-${field}`)} />
+        <FailureCodePicker value={code} onChange={setCode} required idPrefix="an" missing={req.isMissing('an-search')} />
         <label className="tp-field"><span className="tp-label">O que o motorista relatou</span><input className="tp-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: porta 2 abrindo sozinha no ponto" /></label>
         {error && <div className="tp-alert tp-alert--danger">{error}</div>}
         <div className="tp-row tp-row--end">

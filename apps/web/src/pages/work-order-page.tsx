@@ -998,8 +998,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
   });
   // A causa vale pelo código composto ou pelo atalho do catálogo.
   const req = useRequired([
-    { id: 'ft-system', label: 'Sistema', ok: Boolean(causeId || code.subsystemCode) },
-    { id: 'ft-mode', label: 'Modo de falha', ok: Boolean(causeId || code.failureModeCode) },
+    { id: 'ft-search', label: 'Causa constatada', ok: Boolean(causeId || (code.subsystemCode && code.failureModeCode)) },
   ]);
 
   if (!task) return null;
@@ -1027,7 +1026,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       )}
       <div className="tp-stack">
         <h3>Causa constatada <span className="tp-label__hint">RN-13 — de lista, no código composto</span></h3>
-        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" isMissing={(field) => req.isMissing(`ft-${field}`)} />
+        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" missing={req.isMissing('ft-search')} />
         <label className="tp-field">
           <span className="tp-label">Ou um atalho do catálogo</span>
           <select id="ft-cause" className="tp-select" value={causeId} onChange={(e) => { setCauseId(e.target.value); const item = (catalog.data?.data ?? []).find((i) => i.id === e.target.value); if (item?.failureModeCode && item.subsystemCode) setCode({ failureModeCode: item.failureModeCode, subsystemCode: item.subsystemCode, position: '' }); }}>

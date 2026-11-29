@@ -218,8 +218,7 @@ function TriageDrawer({
   });
   // O código só conta ao reclassificar; o motivo, só ao deferir.
   const req = useRequired([
-    { id: 'tr-system', label: 'Sistema', ok: !reclassify || Boolean(code.subsystemCode) },
-    { id: 'tr-mode', label: 'Modo de falha', ok: !reclassify || Boolean(code.failureModeCode) },
+    { id: 'tr-search', label: 'O que aconteceu', ok: !reclassify || Boolean(code.subsystemCode && code.failureModeCode) },
     { id: 'tr-reason', label: 'Motivo do deferimento', ok: destination !== TriageDestination.DEFER || Boolean(reasonCodeId) },
   ]);
 
@@ -340,7 +339,7 @@ function TriageDrawer({
           <input type="checkbox" checked={reclassify} onChange={(e) => { setReclassify(e.target.checked); if (e.target.checked && event.failureModeCode && event.subsystemCode) setCode({ failureModeCode: event.failureModeCode, subsystemCode: event.subsystemCode, position: event.position ?? '' }); }} />
           Reclassificar na triagem
         </label>
-        {reclassify && <FailureCodePicker value={code} onChange={setCode} catalogFlags={event.catalog} idPrefix="tr" isMissing={(field) => req.isMissing(`tr-${field}`)} />}
+        {reclassify && <FailureCodePicker value={code} onChange={setCode} catalogFlags={event.catalog} idPrefix="tr" missing={req.isMissing('tr-search')} />}
       </div>
 
       <div className="tp-stack">
