@@ -5,7 +5,7 @@ import type { Required } from '@/lib/required';
 export function MissingHint({ req }: { req: Required }) {
   if (req.missing.length === 0) return null;
   return (
-    <p className={`tp-missing${req.tried ? ' is-tried' : ''}`} role="status">
+    <p className="tp-missing" role="status">
       <span>Falta preencher:</span>{' '}
       {req.missing.map((f, i) => (
         <Fragment key={f.id}>

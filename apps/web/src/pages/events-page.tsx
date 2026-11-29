@@ -496,7 +496,6 @@ function NewEventDrawer({
       setLocation('');
       setOccurredAt(toLocalInput(new Date()));
       setError(null);
-      req.reset();
       onCreated();
     },
     onError: (err) =>
@@ -519,9 +518,8 @@ function NewEventDrawer({
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={mutation.isPending}
+            disabled={!req.complete || mutation.isPending}
             onClick={() => {
-              if (!req.check()) return;
               setError(null);
               mutation.mutate({
                 vehicleId,

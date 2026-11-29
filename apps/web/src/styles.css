@@ -4776,12 +4776,11 @@ a.bus-card:hover { transform: translateY(-1px); }
 
 /* --- Seleção com busca (listas grandes) --------------------------------- */
 
-/* Obrigatório que falta (useRequired): depois da tentativa de salvar, o campo acende em vermelho e diz o que fazer. */
-.tp-field[data-missing='true'] .tp-label { color: var(--color-danger-text); }
-.tp-field[data-missing='true'] :is(input, select, textarea):not(:focus):not([type='checkbox']):not([type='radio']) { border-color: var(--color-danger); background-color: color-mix(in srgb, var(--color-danger) 5%, var(--color-surface)); }
-.tp-field[data-missing='true']::after { content: 'Preencha este campo'; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-danger-text); }
-.tp-missing { order: -1; margin: 0 auto 0 0; font-size: var(--tp-text-xs); color: var(--color-text-secondary); line-height: 1.4; }
-.tp-missing.is-tried { color: var(--color-danger-text); font-weight: var(--tp-weight-semibold); }
+/* Obrigatório vazio (useRequired): borda vermelha até ser preenchido, também com o cursor no campo.
+   O seletor carrega o peso da regra de foco dos campos (design kit) para vencê-la. */
+.tp-field[data-missing='true'] :is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea):not(:disabled) { border-color: var(--color-danger); }
+.tp-field[data-missing='true'] :is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea):not(:disabled):focus { border-color: var(--color-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 20%, transparent); }
+.tp-missing { order: -1; margin: 0 auto 0 0; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-danger-text); line-height: 1.4; }
 .tp-missing button.tp-missing__link { display: inline; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--tp-weight-semibold); text-transform: none; letter-spacing: 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 @media (max-width: 640px) { .tp-missing { order: 99; margin: 0; text-align: center; } }
 

@@ -38,7 +38,7 @@ export function FailureCodePicker({
   catalogFlags?: { isFastTrack: boolean; isSafety: boolean; isDeferrable: boolean } | null;
   required?: boolean;
   idPrefix?: string;
-  /** Campo obrigatório vazio depois da tentativa de salvar (useRequired): acende em vermelho. */
+  /** Campo obrigatório ainda vazio (useRequired): borda vermelha até ser preenchido. */
   isMissing?: (field: 'system' | 'mode') => boolean;
 }) {
   const rules = useFailureRules();
