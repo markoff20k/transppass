@@ -18,7 +18,7 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
-import { SearchSelect } from '@/components/ui/search-select';
+import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
@@ -361,15 +361,6 @@ function InstallDrawer({
     queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'),
     enabled: Boolean(target),
   });
-  const vehicleOptions = useMemo(
-    () =>
-      (vehicles.data?.data ?? []).map((v) => ({
-        id: v.id,
-        label: v.code,
-        hint: `${v.plate} · ${formatNumber(v.currentKm)} km`,
-      })),
-    [vehicles.data],
-  );
   const save = useMutation({
     meta: { success: 'Componente instalado e relógio de vida reiniciado' },
     mutationFn: (input: InstallComponentInput) => api.post('/components', input),
@@ -419,13 +410,7 @@ function InstallDrawer({
           <label className="tp-label" htmlFor="cmp-vehicle">
             Carro <span className="tp-label__required">obrigatório</span>
           </label>
-          <SearchSelect
-            id="cmp-vehicle"
-            value={vehicleId}
-            onChange={setVehicleId}
-            placeholder="Prefixo"
-            options={vehicleOptions}
-          />
+          <VehiclePicker id="cmp-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles.data?.data ?? []} />
         </div>
         <label className="tp-field">
           <span className="tp-label">Componente</span>

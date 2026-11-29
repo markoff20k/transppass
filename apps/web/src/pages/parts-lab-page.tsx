@@ -20,6 +20,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { SearchSelect } from '@/components/ui/search-select';
+import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
@@ -208,7 +209,6 @@ function InspectionDrawer({ open, onClose, onDone }: { open: boolean; onClose: (
   const suppliers = useQuery({ queryKey: ['suppliers'], queryFn: () => api.get<SupplierRow[]>('/suppliers'), enabled: open });
   const vehicles = useQuery({ queryKey: ['vehicles', 'select'], queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'), enabled: open });
   const materialOptions = useMemo(() => (materials.data ?? []).map((m) => ({ id: m.id, label: m.description, hint: `${m.code}${m.manufacturerRef ? ` · ${m.manufacturerRef}` : ''}` })), [materials.data]);
-  const vehicleOptions = useMemo(() => (vehicles.data?.data ?? []).map((v) => ({ id: v.id, label: v.code, hint: v.plate })), [vehicles.data]);
   const save = useMutation({
     meta: { success: 'Inspeção registrada' },
     mutationFn: (input: CreatePartInspectionInput) => api.post('/quality/part-inspections', input),
@@ -233,7 +233,7 @@ function InspectionDrawer({ open, onClose, onDone }: { open: boolean; onClose: (
               {(suppliers.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
-          <div className="tp-field"><label className="tp-label" htmlFor="pi-vehicle">Carro</label><SearchSelect id="pi-vehicle" value={vehicleId} onChange={setVehicleId} placeholder="Prefixo (opcional)" options={vehicleOptions} /></div>
+          <div className="tp-field"><label className="tp-label" htmlFor="pi-vehicle">Carro</label><VehiclePicker id="pi-vehicle" value={vehicleId} onChange={setVehicleId} placeholder="Prefixo, placa ou modelo (opcional)" vehicles={vehicles.data?.data ?? []} /></div>
         </div>
         <div className="tp-grid-2">
           <label className="tp-field"><span className="tp-label">Resultado</span>

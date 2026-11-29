@@ -5,7 +5,6 @@ import { AlertTriangle, CheckCircle2, ClipboardCheck, Megaphone } from 'lucide-r
 import {
   dailyCheckItemsFor,
   EventOrigin,
-  VEHICLE_TECHNOLOGY_LABELS,
   type DailyCheckRow,
   type DailyCheckSummary,
   type OperatorRow,
@@ -16,6 +15,7 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { SearchSelect } from '@/components/ui/search-select';
+import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
@@ -54,7 +54,6 @@ export function DailyCheckPage() {
 
   const s = summary.data;
   const pct = s && s.fleet ? Math.round((s.checked / s.fleet) * 100) : 0;
-  const vehicleOptions = useMemo(() => (vehicles.data?.data ?? []).map((v) => ({ id: v.id, label: v.code, hint: `${v.plate} · ${VEHICLE_TECHNOLOGY_LABELS[v.technology]}` })), [vehicles.data]);
   const driverOptions = useMemo(() => (operators.data ?? []).filter((o) => o.function === 'MOTORISTA').map((o) => ({ id: o.id, label: o.name, hint: o.registration })), [operators.data]);
 
   const [sort, toggleSort] = useSortState<DailyCheckSort>('checklists.sort', { key: 'checkedAt', dir: 'desc' }, { checkedAt: 'desc' });
@@ -104,9 +103,9 @@ export function DailyCheckPage() {
       </div>
 
       <div className="dc-layout">
-        <CheckForm vehicleOptions={vehicleOptions} vehicles={vehicles.data?.data ?? []} driverOptions={driverOptions} onDone={invalidate} />
+        <CheckForm vehicles={vehicles.data?.data ?? []} driverOptions={driverOptions} onDone={invalidate} />
         <div className="tp-stack">
-          <AnomalyForm vehicleOptions={vehicleOptions} driverOptions={driverOptions} onDone={invalidate} />
+          <AnomalyForm vehicles={vehicles.data?.data ?? []} driverOptions={driverOptions} onDone={invalidate} />
           <section className="tp-card">
             <div className="tp-card__head">
               <div>
@@ -155,7 +154,7 @@ export function DailyCheckPage() {
   );
 }
 
-function CheckForm({ vehicleOptions, vehicles, driverOptions, onDone }: { vehicleOptions: { id: string; label: string; hint?: string }[]; vehicles: Vehicle[]; driverOptions: { id: string; label: string; hint?: string }[]; onDone: () => void }) {
+function CheckForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[]; driverOptions: { id: string; label: string; hint?: string }[]; onDone: () => void }) {
   const [vehicleId, setVehicleId] = useState('');
   const [operatorId, setOperatorId] = useState('');
   const [odometer, setOdometer] = useState('');
@@ -212,7 +211,7 @@ function CheckForm({ vehicleOptions, vehicles, driverOptions, onDone }: { vehicl
         <div className="tp-grid-2">
           <div className="tp-field">
             <label className="tp-label" htmlFor="dc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
-            <SearchSelect id="dc-vehicle" value={vehicleId} onChange={(id) => { setVehicleId(id); setState({}); setResult(null); }} placeholder="Prefixo ou placa" options={vehicleOptions} />
+            <VehiclePicker id="dc-vehicle" value={vehicleId} onChange={(id) => { setVehicleId(id); setState({}); setResult(null); }} vehicles={vehicles} />
           </div>
           <div className="tp-field">
             <label className="tp-label" htmlFor="dc-driver">Motorista</label>
@@ -259,7 +258,7 @@ function CheckForm({ vehicleOptions, vehicles, driverOptions, onDone }: { vehicl
   );
 }
 
-function AnomalyForm({ vehicleOptions, driverOptions, onDone }: { vehicleOptions: { id: string; label: string; hint?: string }[]; driverOptions: { id: string; label: string; hint?: string }[]; onDone: () => void }) {
+function AnomalyForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[]; driverOptions: { id: string; label: string; hint?: string }[]; onDone: () => void }) {
   const [vehicleId, setVehicleId] = useState('');
   const [operatorId, setOperatorId] = useState('');
   const [code, setCode] = useState<FailureCodeValue>(EMPTY_FAILURE_CODE);
@@ -283,7 +282,7 @@ function AnomalyForm({ vehicleOptions, driverOptions, onDone }: { vehicleOptions
       {done && <div className="dc-result dc-result--ok"><CheckCircle2 size={18} /><span>Evento <Link to="/triagem">{done}</Link> registrado. O PCM decide se é socorro, recolhimento ou deferimento.</span></div>}
       <div className="tp-stack">
         <div className="tp-grid-2">
-          <div className="tp-field"><label className="tp-label" htmlFor="an-vehicle">Carro</label><SearchSelect id="an-vehicle" value={vehicleId} onChange={setVehicleId} placeholder="Prefixo ou placa" options={vehicleOptions} /></div>
+          <div className="tp-field"><label className="tp-label" htmlFor="an-vehicle">Carro</label><VehiclePicker id="an-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles} /></div>
           <div className="tp-field"><label className="tp-label" htmlFor="an-driver">Motorista</label><SearchSelect id="an-driver" value={operatorId} onChange={setOperatorId} placeholder="Nome ou matrícula" options={driverOptions} /></div>
         </div>
         <FailureCodePicker value={code} onChange={setCode} required idPrefix="an" />

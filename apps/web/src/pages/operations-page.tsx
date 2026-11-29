@@ -6,7 +6,6 @@ import {
   DEFAULT_REPLACEMENT_WINDOW_MINUTES,
   DEMAND_STATUS_LABELS,
   ReplacementDemandStatus,
-  VEHICLE_CLASS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   WORK_ORDER_STATUS_LABELS,
   type CreateDemandInput,
@@ -23,6 +22,7 @@ import { formatDateTime, formatMinutes } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { SearchSelect } from '@/components/ui/search-select';
+import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -361,8 +361,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
         </div>
         <div className="tp-field is-full">
           <label className="tp-label" htmlFor="dm-vehicle">Carro que saiu da linha</label>
-          <SearchSelect id="dm-vehicle" placeholder="Prefixo ou placa (opcional)" value={vehicleId} onChange={setVehicleId}
-            options={(vehicles.data?.data ?? []).map((v) => ({ id: v.id, label: v.code, hint: `${v.plate}${v.vehicleClass ? ` · ${VEHICLE_CLASS_LABELS[v.vehicleClass]}` : ''}` }))} />
+          <VehiclePicker id="dm-vehicle" placeholder="Prefixo, placa ou modelo (opcional)" value={vehicleId} onChange={setVehicleId} vehicles={vehicles.data?.data ?? []} />
           <span className="tp-help">Com o carro informado, a previsão de retorno do titular aparece ao vivo da OS (RF-31).</span>
         </div>
         <div className="tp-field is-full">

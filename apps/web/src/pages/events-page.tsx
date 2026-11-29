@@ -20,7 +20,7 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
-import { SearchSelect } from '@/components/ui/search-select';
+import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import {
   EMPTY_FAILURE_CODE,
@@ -566,13 +566,7 @@ function NewEventDrawer({
         <label className="tp-label" htmlFor="ev-vehicle">
           Carro <span className="tp-label__required">obrigatório</span>
         </label>
-        <SearchSelect
-          id="ev-vehicle"
-          value={vehicleId}
-          onChange={setVehicleId}
-          placeholder="Prefixo ou placa"
-          options={(vehicles.data?.data ?? []).map((v) => ({ id: v.id, label: v.code, hint: v.model ? `${v.plate} · ${v.model}` : v.plate }))}
-        />
+        <VehiclePicker id="ev-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles.data?.data ?? []} />
       </div>
 
       <div className="tp-field">

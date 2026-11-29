@@ -1,0 +1,196 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Bus, ChevronDown, X } from 'lucide-react';
+
+export interface PickerVehicle {
+  id: string;
+  code: string;
+  plate: string;
+  model?: string | null;
+}
+
+interface Props {
+  id?: string;
+  vehicles: PickerVehicle[];
+  value: string;
+  onChange: (id: string) => void;
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const byCode = (a: PickerVehicle, b: PickerVehicle) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true });
+
+/** Faixa de prefixo (000–099, 100–199…); prefixo que não é número vai para "Outros". */
+function bandOf(code: string): { key: string; label: string } {
+  const n = Number(code);
+  if (!Number.isFinite(n)) return { key: 'z', label: 'Outros' };
+  const lo = Math.floor(n / 100) * 100;
+  const width = Math.max(3, code.length);
+  return { key: String(lo).padStart(8, '0'), label: `${String(lo).padStart(width, '0')}–${String(lo + 99).padStart(width, '0')}` };
+}
+
+/**
+ * Escolha do carro: a frota inteira em grade, por faixa de prefixo, e o mesmo
+ * campo filtra por prefixo, placa ou modelo. Nada fica escondido atrás de um
+ * "refine a busca". Teclado: setas andam na grade, Enter escolhe, Esc fecha;
+ * prefixo digitado inteiro já fica marcado.
+ */
+export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Prefixo, placa ou modelo', disabled, className }: Props) {
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+
+  const all = useMemo(() => [...vehicles].sort(byCode), [vehicles]);
+  const selected = useMemo(() => all.find((v) => v.id === value) ?? null, [all, value]);
+
+  const results = useMemo(() => {
+    const terms = fold(query.trim()).split(/\s+/).filter(Boolean);
+    if (!terms.length) return all;
+    return all.filter((v) => {
+      const hay = fold(`${v.code} ${v.plate} ${v.model ?? ''}`);
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [all, query]);
+
+  const groups = useMemo(() => {
+    const out: { key: string; label: string; items: { v: PickerVehicle; i: number }[] }[] = [];
+    results.forEach((v, i) => {
+      const b = bandOf(v.code);
+      const last = out.at(-1);
+      if (last && last.key === b.key) last.items.push({ v, i });
+      else out.push({ ...b, items: [{ v, i }] });
+    });
+    return out;
+  }, [results]);
+
+  // Ao filtrar, o prefixo digitado inteiro vem marcado; senão, o primeiro da lista.
+  useEffect(() => {
+    const q = query.trim();
+    const exact = q ? results.findIndex((v) => v.code === q || v.code === q.padStart(v.code.length, '0')) : -1;
+    setActive(exact >= 0 ? exact : 0);
+  }, [query, results]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) close();
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [open]);
+
+  // Abre com o carro escolhido à vista.
+  useEffect(() => {
+    if (!open || query) return;
+    const at = selected ? all.findIndex((v) => v.id === selected.id) : -1;
+    if (at >= 0) setActive(at);
+    requestAnimationFrame(() => body.current?.querySelector('.is-selected')?.scrollIntoView({ block: 'center' }));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (open) body.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  function close() {
+    setOpen(false);
+    setQuery('');
+  }
+  function choose(v: PickerVehicle) {
+    onChange(v.id);
+    close();
+  }
+  /** Colunas da grade como o navegador montou, para as setas subirem e descerem uma linha. */
+  function columns(): number {
+    const grid = body.current?.querySelector('.vpick__grid');
+    return grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1;
+  }
+
+  const shown = selected ? `${selected.code} · ${selected.plate}${selected.model ? ` · ${selected.model}` : ''}` : '';
+
+  return (
+    <div ref={root} className={`vpick${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''}${className ? ` ${className}` : ''}`}>
+      <div className="vpick__field">
+        <Bus size={15} aria-hidden />
+        <input
+          id={id}
+          className="tp-input"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-autocomplete="list"
+          autoComplete="off"
+          disabled={disabled}
+          placeholder={shown || placeholder}
+          value={open ? query : shown}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            const last = results.length - 1;
+            if (e.key === 'ArrowRight' && open) { e.preventDefault(); setActive((a) => Math.min(a + 1, last)); }
+            else if (e.key === 'ArrowLeft' && open) { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) setOpen(true); else setActive((a) => Math.min(a + columns(), last)); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - columns(), 0)); }
+            else if (e.key === 'Enter') { const v = results.at(active); if (open && v) { e.preventDefault(); choose(v); } }
+            else if (e.key === 'Escape') { if (open) { e.stopPropagation(); close(); } }
+            else if (e.key === 'Tab') close();
+          }}
+        />
+        {selected && !disabled ? (
+          <button type="button" className="vpick__clear" aria-label="Limpar o carro" onClick={() => { onChange(''); setQuery(''); }}>
+            <X size={13} />
+          </button>
+        ) : (
+          <ChevronDown size={14} aria-hidden className="vpick__chevron" />
+        )}
+      </div>
+
+      {open && (
+        <div id={panelId} className="vpick__panel" role="listbox" aria-label="Carros da frota">
+          <div className="vpick__head">
+            <span>
+              {query.trim()
+                ? <><b>{results.length}</b> de {all.length} carros</>
+                : <><b>{all.length}</b> carros na frota</>}
+            </span>
+            <span className="vpick__keys">setas para andar · Enter escolhe · Esc fecha</span>
+          </div>
+          <div ref={body} className="vpick__body">
+            {results.length === 0 && <p className="vpick__empty">Nenhum carro com “{query.trim()}”.</p>}
+            {groups.map((g) => (
+              <section key={g.key} className="vpick__band">
+                <h4 className="vpick__band-name">{g.label} <span>{g.items.length} {g.items.length === 1 ? 'carro' : 'carros'}</span></h4>
+                <div className="vpick__grid">
+                  {g.items.map(({ v, i }) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={v.id === value}
+                      data-index={i}
+                      title={[v.code, v.plate, v.model].filter(Boolean).join(' · ')}
+                      className={`vpick__car${i === active ? ' is-active' : ''}${v.id === value ? ' is-selected' : ''}`}
+                      onMouseEnter={() => setActive(i)}
+                      onMouseDown={(e) => { e.preventDefault(); choose(v); }}
+                    >
+                      <b>{v.code}</b>
+                      <span>{v.plate}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
