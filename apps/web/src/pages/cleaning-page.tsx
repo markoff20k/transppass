@@ -62,17 +62,18 @@ export function CleaningPage() {
           <strong className="tp-kpi__value">{waiting}</strong>
           <span className="tp-kpi__note">carros prontos da oficina</span>
         </div>
-        <div className="tp-kpi tp-kpi--brand">
+        {/* As mesmas cores do cartão: esperando âmbar, em limpeza azul, limpo verde. */}
+        <div className={`tp-kpi ${cleaning > 0 ? 'tp-kpi--info' : ''}`}>
           <span className="tp-kpi__label">Em limpeza</span>
           <strong className="tp-kpi__value">{cleaning}</strong>
           <span className="tp-kpi__note">checklist começado</span>
         </div>
-        <div className="tp-kpi">
+        <div className={`tp-kpi ${done > 0 ? 'tp-kpi--good' : ''}`}>
           <span className="tp-kpi__label">Limpos, para liberar</span>
           <strong className="tp-kpi__value">{done}</strong>
           <span className="tp-kpi__note">a Manutenção devolve à operação</span>
         </div>
-        <div className="tp-kpi tp-kpi--good">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Limpezas hoje</span>
           <strong className="tp-kpi__value">{query.data?.doneToday ?? 0}</strong>
           <span className="tp-kpi__note">concluídas desde 0h</span>
@@ -185,7 +186,13 @@ function CleaningCard({
             )}
           </span>
           <span className="clean-card__since">
-            {isDone ? 'limpo, aguardando a liberação' : row.status === 'IN_PROGRESS' ? `em limpeza · chegou há ${formatMinutes(waitingMin)}` : `esperando há ${formatMinutes(waitingMin)}`}
+            {isDone
+              ? 'limpo, aguardando a liberação'
+              : waitingMin < 1
+                ? 'chegou agora'
+                : row.status === 'IN_PROGRESS'
+                  ? `chegou há ${formatMinutes(waitingMin)}`
+                  : `esperando há ${formatMinutes(waitingMin)}`}
           </span>
         </div>
         <span className={`tp-badge tp-badge--status ${isDone ? 'tp-badge--success' : row.status === 'IN_PROGRESS' ? 'tp-badge--info' : 'tp-badge--warning'}`}>

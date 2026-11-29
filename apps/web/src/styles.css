@@ -4827,7 +4827,7 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .clean-card__sub { font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
 .clean-card__since { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .clean-card__progress { height: 6px; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
-.clean-card__progress i { display: block; height: 100%; border-radius: 999px; background: var(--color-brand); transition: width 240ms ease; }
+.clean-card__progress i { display: block; height: 100%; border-radius: 999px; background: var(--color-info); transition: width 240ms ease; }
 .clean-card.is-done .clean-card__progress i { background: var(--color-success); }
 .clean-card__count { margin-top: -6px; font-size: var(--tp-text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .clean-list { display: grid; gap: var(--tp-space-2); margin: 0; padding: 0; list-style: none; }

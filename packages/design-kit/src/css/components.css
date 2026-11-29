@@ -352,6 +352,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-kpi--warn { --kpi-color: var(--color-warning); }
 .tp-kpi--danger { --kpi-color: var(--color-danger); }
 .tp-kpi--brand { --kpi-color: var(--color-brand); }
+.tp-kpi--info { --kpi-color: var(--color-info); }
 
 .tp-kpi__label {
   display: inline-flex;
