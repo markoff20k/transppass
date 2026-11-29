@@ -184,7 +184,7 @@ export function IaPanel() {
         <form className={`ia-composer${!enabled ? ' is-disabled' : ''}`} onSubmit={onSubmit}>
           <textarea
             ref={inputRef}
-            className="ia-composer__input"
+            className="ia-composer__input tp-field-bare"
             rows={1}
             placeholder={enabled ? t.ia.placeholder : t.ia.off}
             value={draft}

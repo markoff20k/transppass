@@ -75,6 +75,22 @@ a:hover {
   border-radius: var(--tp-radius-sm);
 }
 
+/* Campo com foco: a própria borda acende, com um halo colado a ela. O anel
+   afastado acima fica para botões e links; num campo, que já tem borda, ele
+   vira uma borda dupla. Vale no clique e no teclado. O :is() leva o peso do
+   seletor global de input, para vencer as bordas locais (filtros, login).
+   Campo sem borda de propósito (o brilho é do invólucro) usa .tp-field-bare. */
+:is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea):focus:not(:disabled):not(.tp-field-bare) {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 22%, transparent);
+}
+
+:is(input:not([type='radio']):not([type='checkbox']):not([type='range']), select, textarea)[aria-invalid='true']:focus:not(:disabled):not(.tp-field-bare) {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 22%, transparent);
+}
+
 
 hr {
   border: none;
