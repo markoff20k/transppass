@@ -6590,3 +6590,42 @@ li.is-seen .alerts__row { background: transparent; border-color: transparent; op
 li.is-seen .alerts__row:hover { opacity: 1; background: var(--color-surface-hover); }
 li.is-seen .alerts__body b { font-weight: var(--tp-weight-medium); color: var(--color-text-secondary); }
 li.is-seen .alerts__kind { color: var(--color-text-muted); }
+
+/* OS: faixa do carro e do estado no topo; serviços à esquerda, caminho e tempo à direita. */
+.wo-band { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'car facts' 'car foot'; column-gap: var(--tp-space-5); row-gap: var(--tp-space-3); align-items: center; margin-bottom: var(--tp-space-4); padding-block: var(--tp-space-4); background: radial-gradient(90% 140% at 0% 50%, color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)) 0%, var(--color-surface) 55%); }
+.wo-band--overdue { background: radial-gradient(90% 140% at 0% 50%, color-mix(in srgb, var(--color-danger) 7%, var(--color-surface)) 0%, var(--color-surface) 55%); }
+.wo-band__car { grid-area: car; display: grid; justify-items: center; gap: 6px; padding-right: var(--tp-space-5); border-right: var(--tp-border-thin) solid var(--color-border); text-decoration: none; color: var(--color-text); }
+.wo-band__car .busr { width: 150px; height: auto; }
+.wo-band__id { display: inline-flex; align-items: baseline; gap: 8px; font-size: var(--tp-text-sm); }
+.wo-band__id .tp-mono { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.wo-band__car:hover b { color: var(--color-brand-text); }
+.wo-band__facts { grid-area: facts; display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 48px; row-gap: var(--tp-space-3); margin: 0; }
+.wo-band__facts > div { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.wo-band__facts dt { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
+.wo-band__facts dd { margin: 0; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.wo-band__facts dd.tp-error { color: var(--color-danger-text, var(--color-danger)); }
+.wo-band__due dd { font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.wo-band__clock dd { font-family: var(--tp-font-display); font-size: var(--tp-text-2xl); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.wo-band__clock span { font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
+.wo-band__foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-3); padding-top: var(--tp-space-3); border-top: var(--tp-border-thin) solid var(--color-border); min-width: 0; }
+.wo-band__reason { flex: 1; min-width: 240px; margin: 0; font-size: var(--tp-text-sm); color: var(--color-text); }
+.wo-band__reason > span:first-child { margin-right: 6px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
+.wo-band__reason .tp-mono { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.wo-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--tp-space-4); align-items: start; }
+.wo-path .wo-gates { margin-top: var(--tp-space-2); }
+@media (max-width: 1100px) {
+  .wo-band__facts { column-gap: var(--tp-space-5); }
+}
+@media (max-width: 900px) {
+  .wo-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .wo-band { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'car' 'facts' 'foot'; }
+  .wo-band__car { grid-template-columns: auto 1fr; justify-items: start; align-items: center; padding: 0 0 var(--tp-space-3); border-right: 0; border-bottom: var(--tp-border-thin) solid var(--color-border); }
+  .wo-band__car .busr { width: 110px; }
+}
+/* Coluna da direita da OS: um painel só, com as seções separadas por fio. */
+.wo-side { gap: 0; padding-block: var(--tp-space-2); }
+.wo-side__sec { display: grid; gap: var(--tp-space-3); padding-block: var(--tp-space-4); min-width: 0; }
+.wo-side__sec + .wo-side__sec { border-top: var(--tp-border-thin) solid var(--color-border); }
+.wo-side .tp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

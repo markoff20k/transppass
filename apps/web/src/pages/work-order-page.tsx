@@ -218,6 +218,7 @@ export function WorkOrderPage() {
   ];
   const currentIndex = path.findIndex((p) => !p.done);
 
+  const done = data.tasks.filter((t) => t.status === TaskStatus.APPROVED || t.status === TaskStatus.DONE).length;
   return (
     <>
       <section className={`wo-next wo-next--${step.tone}`} aria-live="polite">
@@ -239,81 +240,54 @@ export function WorkOrderPage() {
         )}
       </section>
 
-      <div className="wo-top">
-        <section className={`tp-card wo-hero${data.isOverdue ? ' wo-hero--overdue' : ''}`}>
-          <div className="wo-hero__stage">
-            <BusRender vehicleClass={data.vehicleClass} technology={data.technology} code={data.vehicleCode} width={560} title={`Carro ${data.vehicleCode}`} />
-            <Link to={`/frota/${data.vehicleId}`} className="wo-hero__vehicle">
-              <b>Carro {data.vehicleCode}</b>
-              <span className="tp-mono">{data.vehiclePlate}</span>
-              <span className="tp-muted">abrir o carro</span>
-            </Link>
+      {/* Quem é o carro e o estado da OS numa faixa só: o espaço de cima fica para os serviços. */}
+      <section className={`tp-card wo-band${data.isOverdue ? ' wo-band--overdue' : ''}`}>
+        <Link to={`/frota/${data.vehicleId}`} className="wo-band__car" title="Abrir a ficha do carro">
+          <BusRender vehicleClass={data.vehicleClass} technology={data.technology} code={data.vehicleCode} width={150} title={`Carro ${data.vehicleCode}`} />
+          <span className="wo-band__id">
+            <b>Carro {data.vehicleCode}</b>
+            <span className="tp-mono">{data.vehiclePlate}</span>
+          </span>
+        </Link>
+        <dl className="wo-band__facts">
+          <div className="wo-band__clock">
+            <dt>Relógio</dt>
+            <dd className={data.isOverdue ? 'tp-error' : undefined}>{formatMinutes(data.downtimeMinutes)}</dd>
+            <span>{data.releasedAt ? 'travado na liberação' : 'correndo desde a abertura'}</span>
           </div>
-          <aside className="wo-hero__sheet">
-            <div className="wo-hero__clock">
-              <span className="wo-hero__label">Relógio de indisponibilidade</span>
-              <strong className={data.isOverdue ? 'tp-error' : undefined}>{formatMinutes(data.downtimeMinutes)}</strong>
-              <span className="wo-hero__sub">{data.releasedAt ? 'travado na liberação' : 'correndo desde a abertura'}</span>
-            </div>
-            <div className="wo-hero__chips">
-              <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.isOverdue ? 'stopped' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
-              {data.isOverdue && <span className="fleet-chip fleet-chip--stopped">previsão estourada</span>}
-              {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="fleet-chip">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
-            </div>
-            <dl className="vpage__sheet-list">
-              <div><dt>Motivo</dt><dd>{data.reason ?? '—'}{data.eventCode && <span className="mat-sub">{data.eventCode}</span>}</dd></div>
-              <div><dt>Tipo</dt><dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'} · {WORK_ORDER_EXECUTION_LABELS[data.execution]}</dd></div>
-              <div><dt>Aberta em</dt><dd>{formatDateTime(data.openedAt)}</dd></div>
-              <div><dt>Previsão de conclusão</dt><dd className={data.isOverdue ? 'tp-error' : undefined}>{formatDateTime(data.estimatedCompletionAt)}</dd></div>
-              <div><dt>Serviços</dt><dd>{data.tasks.filter((t) => t.status === TaskStatus.APPROVED || t.status === TaskStatus.DONE).length} de {data.tasks.length} concluído(s)</dd></div>
-            </dl>
-          </aside>
-        </section>
-
-        <section className="tp-card">
-          <div className="tp-card__head">
-            <div>
-              <h3>Caminho até liberar o carro</h3>
-              <span className="chart__hint">na ordem em que acontece — o passo atual está em laranja</span>
-            </div>
+          <div className="wo-band__due">
+            <dt>Previsão</dt>
+            <dd className={data.isOverdue ? 'tp-error' : undefined}>{formatDateTime(data.estimatedCompletionAt)}</dd>
           </div>
-          <ol className="wo-gates">
-            {path.map((g, i) => {
-              const current = i === currentIndex;
-              const last = i === path.length - 1;
-              return (
-                <li key={g.label} className={`wo-gate${g.done ? ' wo-gate--open' : ''}${current ? ' wo-gate--current' : ''}${last ? ' wo-gate--final' : ''}`}>
-                  <span className="wo-gate__dot" aria-hidden>
-                    {g.done ? (last ? <Unlock size={14} strokeWidth={2.5} /> : <Check size={14} strokeWidth={3} />) : last ? <Lock size={13} strokeWidth={2.5} /> : i + 1}
-                  </span>
-                  <div className="wo-gate__text">
-                    <span className="wo-gate__label">{g.label}</span>
-                    <span className="wo-gate__hint">{g.hint}</span>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-          {!data.releasedAt && data.gates.blockingReasons.length > 0 && (
-            <details className="wo-blocking">
-              <summary>O que ainda falta, em detalhe</summary>
-              <ul>
-                {data.gates.blockingReasons.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
-      </div>
+          <div>
+            <dt>Aberta em</dt>
+            <dd>{formatDateTime(data.openedAt)}</dd>
+          </div>
+          <div>
+            <dt>Tipo</dt>
+            <dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'} · {WORK_ORDER_EXECUTION_LABELS[data.execution]}</dd>
+          </div>
+        </dl>
+        <div className="wo-band__foot">
+          <div className="wo-hero__chips">
+            <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.isOverdue ? 'stopped' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
+            {data.isOverdue && <span className="fleet-chip fleet-chip--stopped">previsão estourada</span>}
+            {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="fleet-chip">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
+          </div>
+          <p className="wo-band__reason">
+            <span>Motivo</span> {data.reason ?? '—'}
+            {data.eventCode && <span className="tp-mono"> · {data.eventCode}</span>}
+          </p>
+        </div>
+      </section>
 
-      <div className="tp-split">
+      <div className="wo-layout">
         <div className="tp-stack">
           <section className="tp-card">
             <div className="tp-card__head">
               <div>
                 <h3>Serviços desta OS</h3>
-                <span className="chart__hint">o serviço da falha já vem na OS; cada sub-OS acrescentada segue o mesmo modelo</span>
+                <span className="chart__hint">{done} de {data.tasks.length} concluído(s) · o serviço da falha já vem na OS; cada sub-OS segue o mesmo modelo</span>
               </div>
               {canEdit && (
                 <button type="button" className="tp-btn tp-btn--sm" onClick={() => setPanel({ kind: 'add-task' })}>
@@ -408,10 +382,51 @@ export function WorkOrderPage() {
           )}
         </div>
 
-        <div className="tp-stack">
+        <aside className="tp-card wo-side">
+          <section className="wo-side__sec wo-path">
+            <div className="tp-card__head">
+              <div>
+                <h3>Caminho até liberar o carro</h3>
+                <span className="chart__hint">o passo atual está em laranja</span>
+              </div>
+            </div>
+            <ol className="wo-gates">
+              {path.map((g, i) => {
+                const current = i === currentIndex;
+                const last = i === path.length - 1;
+                return (
+                  <li key={g.label} className={`wo-gate${g.done ? ' wo-gate--open' : ''}${current ? ' wo-gate--current' : ''}${last ? ' wo-gate--final' : ''}`}>
+                    <span className="wo-gate__dot" aria-hidden>
+                      {g.done ? (last ? <Unlock size={14} strokeWidth={2.5} /> : <Check size={14} strokeWidth={3} />) : last ? <Lock size={13} strokeWidth={2.5} /> : i + 1}
+                    </span>
+                    <div className="wo-gate__text">
+                      <span className="wo-gate__label">{g.label}</span>
+                      <span className="wo-gate__hint">{g.hint}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            {!data.releasedAt && data.gates.blockingReasons.length > 0 && (
+              <details className="wo-blocking">
+                <summary>O que ainda falta, em detalhe</summary>
+                <ul>
+                  {data.gates.blockingReasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+
           {data.breakdown.length > 0 && (
-            <section className="tp-card">
-              <h3>Onde o tempo foi</h3>
+            <section className="wo-side__sec">
+              <div className="tp-card__head">
+                <div>
+                  <h3>Tempo parado por etapa</h3>
+                  <span className="chart__hint">como o relógio de {formatMinutes(data.downtimeMinutes)} se divide entre fila, execução, peça, limpeza…</span>
+                </div>
+              </div>
               <div className="tp-bar">
                 {data.breakdown.map((b) => (
                   <div
@@ -433,7 +448,7 @@ export function WorkOrderPage() {
             </section>
           )}
 
-          <section className="tp-card">
+          <section className="wo-side__sec">
             <h3>Vínculos</h3>
             <dl className="tp-facts">
               <div>
@@ -454,7 +469,7 @@ export function WorkOrderPage() {
               </div>
             </dl>
           </section>
-        </div>
+        </aside>
       </div>
 
       <EstimateDrawer
