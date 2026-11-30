@@ -2384,7 +2384,8 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* Avisos · letreiro · "atualizado agora" · Ver todos: tudo numa linha só, na altura do cartão. */
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   height: 50px;
   min-width: 0;
@@ -2548,7 +2549,7 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
 button.ticker__cap--btn { margin: 0; padding: 0 var(--tp-space-4) 0 0; min-height: 0; border: 0; background: none; font: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; }
 button.ticker__cap--btn:disabled { cursor: default; }
 button.ticker__cap--btn:not(:disabled):hover .ticker__label { color: var(--color-brand-text); text-decoration: underline; text-underline-offset: 3px; }
-.ticker__all { flex: none; margin-left: var(--tp-space-3); gap: 6px; white-space: nowrap; }
+.ticker__all { order: 4; flex: none; margin-left: var(--tp-space-3); gap: 6px; white-space: nowrap; }
 .notices-all__filter { display: flex; flex-wrap: wrap; margin-bottom: var(--tp-space-4); }
 .notices-all__groups { display: grid; gap: var(--tp-space-5); }
 .notices-all__group { --n-tone: var(--color-info); }
@@ -2571,6 +2572,7 @@ button.ticker__cap--btn:not(:disabled):hover .ticker__label { color: var(--color
   .notices-all__item { flex-direction: column; align-items: stretch; }
 }
 .ticker__meta {
+  order: 3;
   padding-left: var(--tp-space-4);
   font-size: var(--tp-text-2xs);
   color: var(--color-text-muted);
