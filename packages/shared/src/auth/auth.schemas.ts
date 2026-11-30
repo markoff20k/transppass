@@ -74,6 +74,10 @@ export const userPreferencesSchema = z.object({
   /** Chaves de navegação (as mesmas do menu lateral), na ordem do cabeçalho. */
   shortcuts: z.array(z.string().min(1).max(40)).max(MAX_SHORTCUTS).default([]),
   notifications: z.boolean().default(true),
+  /** Som no aviso crítico (carro na rua, segurança, prazo estourado). */
+  notificationSound: z.boolean().default(true),
+  /** Tipos de pendência que a pessoa não quer em toast nem no celular (continuam no sininho). */
+  mutedKinds: z.array(z.string().min(1).max(32)).max(40).default([]),
   toastPosition: z.enum(TOAST_POSITIONS).default('bottom-right'),
   panelLayout: z.enum(PANEL_LAYOUTS).default('side'),
   /** Letreiro de avisos no topo do Dashboard: a pessoa pode desligar e a escolha fica na conta. */

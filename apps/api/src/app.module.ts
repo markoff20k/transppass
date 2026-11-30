@@ -30,6 +30,7 @@ import { ComponentsModule } from './components/components.module';
 import { ConsumptionModule } from './consumption/consumption.module';
 import { IntegrationModule } from './integration/integration.module';
 import { IaModule } from './ia/ia.module';
+import { PendingModule } from './pending/pending.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PasswordChangeGuard } from './auth/guards/password-change.guard';
 import { ApiThrottlerGuard } from './auth/guards/api-throttler.guard';
@@ -86,6 +87,8 @@ import { envSchema } from './config/env.validation';
     IntegrationModule,
     // ia.Transppass — o agente de PCM (conversa e leitura do mês)
     IaModule,
+    // Pendências: o que espera cada time, com prazo e escalonamento (sininho, toast e celular)
+    PendingModule,
     // Simulador de demonstração — só age com DEMO_SIMULATOR=true
     DemoModule,
   ],

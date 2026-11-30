@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -16,13 +16,19 @@ import {
   Settings2,
   Shield,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   User,
   UserRound,
+  Volume2,
 } from 'lucide-react';
 import {
   ACCOUNT_ACTIVITY_CATEGORIES,
   PANEL_LAYOUTS,
+  PENDING_KINDS,
+  PENDING_KINDS_LOCKED,
+  PENDING_KIND_LABELS,
+  PENDING_KIND_TEAMS,
   TOAST_POSITIONS,
   USER_ROLE_LABELS,
   changePasswordSchema,
@@ -30,11 +36,15 @@ import {
   type AccountActivity,
   type AccountActivityCategory,
   type AccountSummary,
+  type PendingKind,
   type PublicUser,
   type ToastPosition,
   type UpdatePreferencesInput,
   type UpdateProfileInput,
+  type UserRole,
 } from '@app/shared';
+import { disablePush, enablePush, pushState, type PushState } from '@/features/alerts/push';
+import { toast } from '@/lib/toast';
 import { Theme } from '@app/design-kit';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatMonthYear, formatRelative } from '@/lib/format';
@@ -66,6 +76,7 @@ export function ProfilePage() {
       <ProfileCard user={user} onSaved={updateUser} />
       <SummaryCard />
       <PreferencesCard user={user} onSaved={updateUser} />
+      <AlertsCard user={user} onSaved={updateUser} />
       <PasswordCard />
       <ActivityCard />
     </div>
@@ -307,17 +318,6 @@ function PreferencesCard({ user, onSaved }: { user: PublicUser; onSaved: (u: Pub
         </button>
       </div>
 
-      <div className="pref">
-        <span className="pref__icon"><Bell size={16} /></span>
-        <div className="pref__text">
-          <b>{t.profile.notifications}</b>
-          <span>{t.profile.notificationsHint}</span>
-        </div>
-        <button type="button" role="switch" aria-checked={prefs.notifications} className={`tp-switch${prefs.notifications ? ' is-on' : ''}`} disabled={save.isPending} onClick={() => save.mutate({ notifications: !prefs.notifications })}>
-          <i className="tp-switch__knob" />
-        </button>
-      </div>
-
       <div className="pref pref--block">
         <span className="pref__icon"><MessageSquare size={16} /></span>
         <div className="pref__text">
@@ -363,6 +363,148 @@ function PreferencesCard({ user, onSaved }: { user: PublicUser; onSaved: (u: Pub
             </button>
           ))}
         </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/** Tipos de pendência que chegam a este perfil: os do time e os que escalam para ele. */
+function kindsFor(role: UserRole): PendingKind[] {
+  if (role === 'ADMIN' || role === 'GESTAO') return [...PENDING_KINDS];
+  return PENDING_KINDS.filter((k) => PENDING_KIND_TEAMS[k].teams.includes(role) || PENDING_KIND_TEAMS[k].escalateTo.includes(role));
+}
+
+const PUSH_HINT: Record<PushState, string> = {
+  unsupported: 'Este navegador não recebe aviso com o sistema fechado. No iPhone, adicione o sistema à tela de início (Compartilhar › Adicionar à Tela de Início) e abra por lá.',
+  unavailable: 'O aviso no celular ainda não foi ligado no servidor.',
+  denied: 'O navegador bloqueou os avisos deste site. Libere nas configurações do navegador e volte aqui.',
+  off: 'Chega como notificação do aparelho mesmo com o sistema fechado. Vale só para este aparelho.',
+  on: 'Ligado neste aparelho. Com o sistema aberto na tela, o aviso aparece só no toast.',
+};
+
+/**
+ * Avisos: o sininho e o toast (liga e desliga tudo), o som do crítico, o aviso no
+ * celular (por aparelho) e os tipos de pendência que a pessoa prefere só no sininho.
+ * Carro na rua, segurança e linha sem reserva não se silenciam.
+ */
+function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser) => void }) {
+  const { t } = useI18n();
+  const prefs = user.preferences;
+  const ref = useRef<HTMLElement>(null);
+  const [push, setPush] = useState<PushState | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const save = useMutation({
+    mutationFn: (input: UpdatePreferencesInput) => api.patch<PublicUser>('/users/me/preferences', input),
+    meta: { success: t.profile.prefsSaved },
+    onSuccess: onSaved,
+  });
+
+  useEffect(() => {
+    let alive = true;
+    pushState()
+      .then((s) => alive && setPush(s))
+      .catch(() => alive && setPush('unavailable'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (window.location.hash === '#avisos') ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const togglePush = async () => {
+    setPushBusy(true);
+    try {
+      const next = push === 'on' ? await disablePush() : await enablePush();
+      setPush(next);
+      if (next === 'on') toast.success('Aviso no celular ligado neste aparelho');
+      else if (push === 'on') toast.success('Aviso no celular desligado neste aparelho');
+    } catch {
+      toast.error('Não foi possível mudar o aviso neste aparelho');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const muted = new Set(prefs.mutedKinds);
+  const toggleKind = (k: PendingKind) => {
+    const next = new Set(muted);
+    if (next.has(k)) next.delete(k);
+    else next.add(k);
+    save.mutate({ mutedKinds: [...next] });
+  };
+  const off = !prefs.notifications;
+
+  return (
+    <section ref={ref} id="avisos" className="tp-card account__card">
+      <CardHead icon={<Bell size={18} />} title="Avisos" hint="O que chega no sininho, no toast e no celular. O sininho sempre mostra o que está esperando o seu time." />
+
+      <div>
+        <div className="pref">
+          <span className="pref__icon"><Bell size={16} /></span>
+          <div className="pref__text">
+            <b>{t.profile.notifications}</b>
+            <span>{t.profile.notificationsHint}</span>
+          </div>
+          <button type="button" role="switch" aria-checked={prefs.notifications} className={`tp-switch${prefs.notifications ? ' is-on' : ''}`} disabled={save.isPending} onClick={() => save.mutate({ notifications: !prefs.notifications })}>
+            <i className="tp-switch__knob" />
+          </button>
+        </div>
+
+        <div className="pref">
+          <span className="pref__icon"><Volume2 size={16} /></span>
+          <div className="pref__text">
+            <b>Som no aviso crítico</b>
+            <span>Dois toques curtos quando chega carro na rua, falha de segurança ou prazo estourado.</span>
+          </div>
+          <button type="button" role="switch" aria-checked={prefs.notificationSound} className={`tp-switch${prefs.notificationSound ? ' is-on' : ''}`} disabled={save.isPending || off} onClick={() => save.mutate({ notificationSound: !prefs.notificationSound })}>
+            <i className="tp-switch__knob" />
+          </button>
+        </div>
+
+        <div className="pref">
+          <span className="pref__icon"><Smartphone size={16} /></span>
+          <div className="pref__text">
+            <b>Avisar neste aparelho com o sistema fechado</b>
+            <span>{push ? PUSH_HINT[push] : 'Verificando este aparelho…'}</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={push === 'on'}
+            className={`tp-switch${push === 'on' ? ' is-on' : ''}`}
+            disabled={pushBusy || off || push === null || push === 'unsupported' || push === 'unavailable' || push === 'denied'}
+            onClick={() => void togglePush()}
+          >
+            <i className="tp-switch__knob" />
+          </button>
+        </div>
+      </div>
+
+      <div className="alerts-kinds">
+        <div className="alerts-kinds__head">
+          <b>O que avisa no toast e no celular</b>
+          <span>Desligado, o tipo continua no sininho, sem toast nem notificação. Quando passa do prazo, avisa sempre.</span>
+        </div>
+        <ul className="alerts-kinds__list">
+          {kindsFor(user.role).map((k) => {
+            const locked = PENDING_KINDS_LOCKED.includes(k);
+            const on = locked || !muted.has(k);
+            return (
+              <li key={k} className="alerts-kinds__item">
+                <span className="alerts-kinds__label">
+                  {PENDING_KIND_LABELS[k]}
+                  {locked && <small>sempre avisa</small>}
+                </span>
+                <button type="button" role="switch" aria-checked={on} aria-label={PENDING_KIND_LABELS[k]} className={`tp-switch${on ? ' is-on' : ''}`} disabled={locked || off || save.isPending} onClick={() => toggleKind(k)}>
+                  <i className="tp-switch__knob" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </section>
   );

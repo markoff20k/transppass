@@ -408,7 +408,7 @@ export class WorkOrdersService {
   // --- Portão 1: encerramento técnico (RF-19) -------------------------------
 
   async techClose(id: string, actorId: string): Promise<WorkOrderDetail> {
-    const workOrder = await this.requireOpen(id);
+    await this.requireOpen(id);
     const gates = await this.evaluateGates(id);
 
     if (!gates.canTechClose) {
@@ -439,14 +439,7 @@ export class WorkOrdersService {
           },
         });
       }
-
-      await this.notifications.notify(tx, {
-        role: UserRole.LIMPEZA,
-        title: `Carro ${workOrder.vehicle.code} pronto para limpeza`,
-        body: `A OS ${workOrder.code} foi encerrada tecnicamente e aguarda o padrão do contrato.`,
-        entity: 'WorkOrder',
-        entityId: id,
-      });
+      // A Limpeza fica sabendo pela pendência "Carro esperando limpeza".
     });
 
     await this.audit.write({
@@ -523,14 +516,7 @@ export class WorkOrdersService {
         });
         await this.downtime.switchCause(tx, task.workOrderId, DowntimeCause.EXECUTION);
         await syncVehicleWithWorkOrder(tx, task.workOrderId);
-
-        await this.notifications.notify(tx, {
-          role: UserRole.MANUTENCAO,
-          title: `Sub-OS ${task.code} reprovada na inspeção`,
-          body: input.note ?? 'A sub-OS foi reaberta automaticamente.',
-          entity: 'WorkOrderTask',
-          entityId: taskId,
-        });
+        // A Manutenção fica sabendo pela pendência "Serviço reprovado a refazer".
       } else {
         await tx.workOrderTask.update({
           where: { id: taskId },
@@ -757,7 +743,7 @@ export class WorkOrdersService {
     return { items, doneToday };
   }
 
-  async finishCleaning(workOrderId: string, actorId: string, actorRole?: UserRole): Promise<WorkOrderDetail> {
+  async finishCleaning(workOrderId: string, actorId: string): Promise<WorkOrderDetail> {
     const cleaning = await this.requireCleaning(workOrderId);
 
     const pending = await this.prisma.cleaningChecklistItem.count({
@@ -787,25 +773,8 @@ export class WorkOrdersService {
       entityId: cleaning.id,
     });
 
-    // A equipe da limpeza terminou: a Manutenção, que libera (RN-04), fica sabendo na hora.
-    // Quem é da Manutenção e concluiu a limpeza já está com o carro na mão: sem aviso.
-    if (actorRole !== UserRole.MANUTENCAO && actorRole !== UserRole.ADMIN) {
-      const workOrder = await this.requireOpen(workOrderId);
-      const gates = await this.evaluateGates(workOrderId);
-      const at = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
-      await this.prisma.$transaction((tx) =>
-        this.notifications.notify(tx, {
-          role: UserRole.MANUTENCAO,
-          title: gates.canRelease ? `Carro ${workOrder.vehicle.code} limpo: pronto para liberar` : `Carro ${workOrder.vehicle.code} limpo`,
-          body: gates.canRelease
-            ? `A equipe da limpeza concluiu o checklist da ${workOrder.code} às ${at}. Falta só a liberação da Manutenção.`
-            : `A equipe da limpeza concluiu o checklist da ${workOrder.code} às ${at}. Antes de liberar: ${gates.blockingReasons.join('; ').toLowerCase()}.`,
-          entity: 'WorkOrder',
-          entityId: workOrderId,
-        }),
-      );
-    }
-
+    // A Manutenção, que libera (RN-04), fica sabendo pela pendência "Carro pronto para liberar",
+    // que só abre quando nada mais segura a liberação.
     return this.findOne(workOrderId);
   }
 
@@ -816,7 +785,7 @@ export class WorkOrdersService {
     actorId: string,
   ): Promise<WorkOrderDetail> {
     const cleaning = await this.requireCleaning(workOrderId);
-    const workOrder = await this.requireOpen(workOrderId);
+    await this.requireOpen(workOrderId);
 
     // A equipe da limpeza só registra o que viu; se o carro pode rodar assim é decisão da
     // Manutenção, que é avisada na hora. Até ela decidir, a avaria segura a liberação.
@@ -828,13 +797,7 @@ export class WorkOrdersService {
           photoUrl: input.photoUrl,
         },
       });
-      await this.notifications.notify(tx, {
-        role: UserRole.MANUTENCAO,
-        title: `Avaria na limpeza do carro ${workOrder.vehicle.code}: decidir antes de liberar`,
-        body: `${input.description} (${workOrder.code}). Consertar agora ou deixar para a próxima preventiva?`,
-        entity: 'WorkOrder',
-        entityId: workOrderId,
-      });
+      // A Manutenção fica sabendo pela pendência "Avaria da limpeza a decidir" (crítica).
     });
 
     await this.audit.write({

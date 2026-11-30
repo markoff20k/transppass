@@ -39,6 +39,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { fmtRatio } from '@/lib/consumption';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { ResponseTimesCard } from '@/components/metrics/response-times-card';
 
 /** Esqueleto de uma faixa de KPIs: os cartões no lugar, cinza, até o número chegar. */
 function KpiSkeleton({ count, two = false }: { count: number; two?: boolean }) {
@@ -976,6 +977,8 @@ export function MetricsPage() {
           </section>
         </div>
       </CollapsibleCard>
+
+      <ResponseTimesCard month={month} />
 
       <CollapsibleCard
         id="indicadores.history"

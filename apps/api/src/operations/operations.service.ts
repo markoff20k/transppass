@@ -51,13 +51,7 @@ export class OperationsService {
           windowEndsAt: new Date(now.getTime() + input.windowMinutes * 60_000),
         },
       });
-      await this.notifications.notify(tx, {
-        role: UserRole.PLANTAO,
-        title: `Linha ${input.lineCode} precisa de reposição`,
-        body: `Janela de ${input.windowMinutes} min correndo.${input.note ? ` ${input.note}` : ''}`,
-        entity: 'ReplacementDemand',
-        entityId: created.id,
-      });
+      // O Plantão fica sabendo pela pendência "Linha sem carro reserva", com a janela como prazo.
       return created;
     });
 

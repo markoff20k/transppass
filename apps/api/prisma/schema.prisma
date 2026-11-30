@@ -53,10 +53,11 @@ model User {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  garage          Garage?              @relation(fields: [garageId], references: [id])
-  refreshTokens   RefreshToken[]
-  resetTokens     PasswordResetToken[]
-  aiConversations AiConversation[]
+  garage            Garage?              @relation(fields: [garageId], references: [id])
+  refreshTokens     RefreshToken[]
+  resetTokens       PasswordResetToken[]
+  aiConversations   AiConversation[]
+  pushSubscriptions PushSubscription[]
 
   @@index([role])
   @@map("users")
@@ -1764,6 +1765,8 @@ model MetricSnapshot {
 }
 
 /// RF-09 / RN-16 — notificacao automatica dos interessados quando previsoes mudam.
+/// Endereçada a uma pessoa (userId) ou a um time (role); quem leu fica em
+/// NotificationRead, uma linha por pessoa: a leitura de um não apaga a do colega.
 model Notification {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String?   @db.Uuid
@@ -1772,12 +1775,91 @@ model Notification {
   body      String    @db.VarChar(800)
   entity    String?   @db.VarChar(80)
   entityId  String?   @db.VarChar(64)
+  /// critical, warning, info ou good: decide o toast, o som e o aviso no celular.
+  severity  String    @default("info") @db.VarChar(10)
+  /// Tipo do catálogo de pendências (triage, release…) ou null para aviso avulso.
+  kind      String?   @db.VarChar(32)
+  /// Tela em que se age sobre o aviso.
+  href      String?   @db.VarChar(160)
+  /// Aviso de uma pendência: some da caixa quando a pendência se resolve.
+  pendingId String?   @db.Uuid
+  /// Legado: leitura única por linha (antes da leitura por pessoa).
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
-  @@index([userId, readAt])
-  @@index([role, readAt])
+  pending Pending?           @relation(fields: [pendingId], references: [id], onDelete: SetNull)
+  reads   NotificationRead[]
+
+  @@index([userId, createdAt])
+  @@index([role, createdAt])
+  @@index([pendingId])
   @@map("notifications")
+}
+
+/// Quem leu cada aviso.
+model NotificationRead {
+  notificationId String   @db.Uuid
+  userId         String   @db.Uuid
+  readAt         DateTime @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+  @@map("notification_reads")
+}
+
+/// O que está esperando um time agora, derivado do estado real pelo reconciliador
+/// (PendingService). Abre quando a espera começa e fecha sozinho quando o estado
+/// muda: ninguém marca como lido. Aberta/fechada/prazo dão o tempo de resposta.
+model Pending {
+  id          String     @id @default(uuid()) @db.Uuid
+  /// Chave estável da espera (ex.: release:<id da OS>); uma só aberta por chave.
+  key         String     @db.VarChar(96)
+  /// Tipo no catálogo (pending.catalog.ts).
+  kind        String     @db.VarChar(32)
+  /// Times que respondem pela espera.
+  teams       UserRole[]
+  /// Espera de uma pessoa só (serviço atribuído ao técnico).
+  userId      String?    @db.Uuid
+  severity    String     @db.VarChar(10)
+  title       String     @db.VarChar(200)
+  detail      String?    @db.VarChar(400)
+  vehicleCode String?    @db.VarChar(16)
+  href        String?    @db.VarChar(160)
+  entity      String?    @db.VarChar(40)
+  entityId    String?    @db.VarChar(64)
+  /// Quando a espera começou no processo (ex.: hora do encerramento técnico).
+  since       DateTime
+  /// Prazo do catálogo: passou dele, escala.
+  dueAt       DateTime
+  openedAt    DateTime   @default(now())
+  escalatedAt DateTime?
+  resolvedAt  DateTime?
+  updatedAt   DateTime   @updatedAt
+
+  notifications Notification[]
+
+  @@index([resolvedAt])
+  @@index([key, resolvedAt])
+  @@index([kind, openedAt])
+  @@map("pendings")
+}
+
+/// Aparelho que recebe aviso com o sistema fechado (Web Push).
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  endpoint  String   @unique @db.VarChar(1000)
+  p256dh    String   @db.VarChar(200)
+  auth      String   @db.VarChar(100)
+  userAgent String?  @db.VarChar(255)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 // ===========================================================================

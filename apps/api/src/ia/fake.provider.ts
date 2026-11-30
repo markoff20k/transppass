@@ -141,6 +141,7 @@ function pickTool(q: string, tools: Anthropic.Tool[]): { name: string; input: Re
     return { name: 'consumo_frota', input: { energy: /el[ée]tric|kwh|energia/.test(s) ? 'EBUS' : 'DIESEL', from: `${monthKey()}-01`, to: today() } };
   }
   if (car && has('carro') && /carro|prefixo|ônibus|onibus|veículo|veiculo/.test(s)) return { name: 'carro', input: { code: car[1] } };
+  if (/tempo de resposta|pend[êe]ncia|escalad|prazo estourado/.test(s) && has('tempo_de_resposta')) return { name: 'tempo_de_resposta', input: { from: `${monthKey()}-01`, to: today() } };
   if (/\bfila\b|valeta|esperando/.test(s) && has('fila')) return { name: 'fila', input: {} };
   if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista')) return { name: 'os_lista', input: { onlyOpen: true } };
   if (/preventiv|revis[ãa]o|plano de manuten/.test(s) && has('preventivas')) return { name: 'preventivas', input: {} };

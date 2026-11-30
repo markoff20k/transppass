@@ -237,9 +237,8 @@ export class WorkOrdersController {
   finishCleaning(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('sub') actorId: string,
-    @CurrentUser('role') actorRole: UserRole,
   ): Promise<WorkOrderDetail> {
-    return this.workOrders.finishCleaning(id, actorId, actorRole);
+    return this.workOrders.finishCleaning(id, actorId);
   }
 
   @Post(':id/cleaning/damage')

@@ -9,6 +9,7 @@ import { VehiclesModule } from '../vehicles/vehicles.module';
 import { SchedulingModule } from '../scheduling/scheduling.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { MaterialsModule } from '../materials/materials.module';
+import { PendingModule } from '../pending/pending.module';
 import { IaController } from './ia.controller';
 import { IaService } from './ia.service';
 import { IaToolsService } from './ia-tools.service';
@@ -25,7 +26,7 @@ import { FakeProvider } from './fake.provider';
  * sem nenhum dos dois o agente fica desligado e a API diz isso no status.
  */
 @Module({
-  imports: [MetricsModule, ConsumptionModule, QueueModule, WorkOrdersModule, EventsModule, VehiclesModule, SchedulingModule, DashboardModule, MaterialsModule],
+  imports: [MetricsModule, ConsumptionModule, QueueModule, WorkOrdersModule, EventsModule, VehiclesModule, SchedulingModule, DashboardModule, MaterialsModule, PendingModule],
   controllers: [IaController],
   providers: [
     IaToolsService,

@@ -19,6 +19,7 @@ import { EventsService } from '../events/events.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
+import { PendingService } from '../pending/pending.service';
 
 /**
  * As ferramentas do agente: só leitura, cada uma um recorte compacto dos
@@ -59,6 +60,7 @@ export class IaToolsService {
     private readonly events: EventsService,
     private readonly vehicles: VehiclesService,
     private readonly scheduling: SchedulingService,
+    private readonly pending: PendingService,
   ) {
     this.tools = [
       this.tool({
@@ -180,6 +182,15 @@ export class IaToolsService {
         label: () => 'Preventivas próximas',
         run: (i) => this.preventives(Number(i.limit ?? 20)),
       }),
+      this.tool({
+        name: 'tempo_de_resposta',
+        description:
+          'Pendências e tempo de resposta das equipes num intervalo: por time e por tipo de espera (carro esperando liberação, ficha sem triagem, material a separar…), quantas abriram e fecharam, mediana e média do tempo de espera em minutos, parcela resolvida dentro do prazo, escaladas, e quantas estão abertas e atrasadas agora.',
+        schema: z.object({ from: day, to: day }),
+        inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'AAAA-MM-DD' }, to: { type: 'string', description: 'AAAA-MM-DD' } }, required: ['from', 'to'], additionalProperties: false },
+        label: (i) => `Tempo de resposta das equipes de ${range(String(i.from), String(i.to))}`,
+        run: (i) => this.responseTimes(String(i.from), String(i.to)),
+      }),
     ];
   }
 
@@ -215,6 +226,22 @@ export class IaToolsService {
   }
 
   // --- As consultas ---------------------------------------------------------
+
+  private async responseTimes(from: string, to: string) {
+    const r = await this.pending.responseTimes(new Date(`${from}T00:00:00-03:00`), new Date(new Date(`${to}T00:00:00-03:00`).getTime() + 86_400_000));
+    const pick = ({ label, opened, resolved, medianMinutes, avgMinutes, withinSla, escalated, openNow, overdueNow }: (typeof r.teams)[number]) => ({
+      label,
+      opened,
+      resolved,
+      medianMinutes,
+      avgMinutes,
+      withinSlaPct: withinSla === null ? null : round(withinSla * 100),
+      escalated,
+      openNow,
+      overdueNow,
+    });
+    return { from, to, total: pick(r.total), teams: r.teams.map(pick), kinds: r.kinds.slice(0, 20).map((k) => ({ ...pick(k), team: k.team })) };
+  }
 
   private async fleetNow() {
     const rows = await this.prisma.vehicle.findMany({

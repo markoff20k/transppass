@@ -13,6 +13,10 @@ export const envSchema = z.object({
   APP_URL: z.string().url().optional(),
   /** smtp://user:senha@host:587 — sem isso o sistema não envia e-mail e o admin passa o link à mão. */
   SMTP_URL: z.string().optional(),
+  /** Aviso no celular (Web Push): chaves VAPID geradas por `npm run avisos:chaves -w apps/api`. Sem elas, desligado. */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
   /** Liga o simulador de demonstração: a garagem anda sozinha a cada 5 minutos. */
   DEMO_SIMULATOR: z.enum(['true', 'false']).default('false'),
   /** Fator de aceleração do simulador (tempos de espera divididos por ele). 1 = tempo real. */

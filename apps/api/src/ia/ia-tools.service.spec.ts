@@ -16,6 +16,7 @@ function build(overrides: Partial<Record<string, unknown>> = {}) {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { svc, board, metrics, prisma };
 }

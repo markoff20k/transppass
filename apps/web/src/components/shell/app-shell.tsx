@@ -12,6 +12,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
 import { useLiveUpdates } from '@/lib/live';
 import { useAuth } from '@/features/auth/use-auth';
+import { useAlertToasts } from '@/features/alerts/use-alert-toasts';
 
 const COLLAPSE_KEY = 'tp.sidebar.collapsed';
 const DRAWER_BREAKPOINT = 1024;
@@ -40,7 +41,9 @@ export function AppShell() {
 }
 
 function ShellInner() {
-  useLiveUpdates();
+  const { user: me } = useAuth();
+  useLiveUpdates(me?.id);
+  useAlertToasts();
   const ia = useIa();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsed);

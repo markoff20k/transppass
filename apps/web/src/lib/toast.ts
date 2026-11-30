@@ -37,11 +37,14 @@ function push(tone: ToastTone, title: string, opts: { description?: string; dura
   return id;
 }
 
+type ToastOpts = { description?: string; duration?: number; action?: ToastItem['action'] };
+
 export const toast = {
-  success: (title: string, opts?: { description?: string; duration?: number; action?: ToastItem['action'] }) => push('success', title, opts),
-  error: (title: string, opts?: { description?: string; duration?: number }) => push('error', title, opts),
-  info: (title: string, opts?: { description?: string; duration?: number; action?: ToastItem['action'] }) => push('info', title, opts),
-  warning: (title: string, opts?: { description?: string; duration?: number }) => push('warning', title, opts),
+  success: (title: string, opts?: ToastOpts) => push('success', title, opts),
+  error: (title: string, opts?: ToastOpts) => push('error', title, opts),
+  info: (title: string, opts?: ToastOpts) => push('info', title, opts),
+  warning: (title: string, opts?: ToastOpts) => push('warning', title, opts),
+  show: (tone: ToastTone, title: string, opts?: ToastOpts) => push(tone, title, opts),
   dismiss: (id: number) => {
     items = items.filter((t) => t.id !== id);
     emit();

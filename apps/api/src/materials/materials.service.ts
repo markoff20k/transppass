@@ -80,14 +80,7 @@ export class MaterialsService {
         });
       }
 
-      await this.notifications.notify(tx, {
-        role: UserRole.ESTOQUE,
-        title: `Material solicitado — carro ${task.workOrder.vehicle.code}`,
-        body: `${material.code} — ${material.description} (${input.quantity} ${material.unit}) para a sub-OS ${task.code}.`,
-        entity: 'MaterialRequest',
-        entityId: request.id,
-      });
-
+      // O Almoxarifado fica sabendo pela pendência "Material a separar" (PendingService).
       return request;
     });
 
@@ -280,22 +273,15 @@ export class MaterialsService {
           `${waiting.materialRequest.material.code} — ${waiting.materialRequest.material.description}. ` +
           `Prazo era ${waiting.expectedAt.toLocaleDateString('pt-BR')} (${waiting.reasonCode.description}).`;
 
-        await this.notifications.notifyMany(tx, [
-          {
-            role: UserRole.PCM,
-            title: `Prazo de peça vencido — carro ${vehicleCode}`,
-            body,
-            entity: 'PartWaiting',
-            entityId: waiting.id,
-          },
-          {
-            role: UserRole.ESTOQUE,
-            title: `Prazo de peça vencido — carro ${vehicleCode}`,
-            body,
-            entity: 'PartWaiting',
-            entityId: waiting.id,
-          },
-        ]);
+        // O Almoxarifado já tem a pendência "Peça com prazo vencido"; o PCM recebe o escalonamento.
+        await this.notifications.notify(tx, {
+          role: UserRole.PCM,
+          title: `Prazo de peça vencido — carro ${vehicleCode}`,
+          body,
+          entity: 'PartWaiting',
+          entityId: waiting.id,
+          severity: 'warning',
+        });
       });
     }
 

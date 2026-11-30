@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, Plus, Sun, UserRound } from 'lucide-react';
+import { ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, Plus, Sun, UserRound } from 'lucide-react';
 import { MAX_SHORTCUTS, type DemoPulseResult, type DemoStatus, type PublicUser } from '@app/shared';
 import { Theme } from '@app/design-kit';
 import { useAuth } from '@/features/auth/use-auth';
@@ -17,24 +17,7 @@ import { formatDateTime } from '@/lib/format';
 import { usePageHeaderSpec } from './page-header.context';
 import { navItemsFor, type NavItem } from './nav';
 import { Modal } from '@/components/ui/modal';
-
-interface Notification {
-  id: string;
-  title: string;
-  body: string;
-  createdAt: string;
-  readAt: string | null;
-  entity: string | null;
-  entityId: string | null;
-}
-
-/** Para onde a notificação leva: a tela em que se age sobre ela, conforme o perfil. */
-function hrefOf(n: Notification, role: string | undefined): string | null {
-  if (n.entity === 'WorkOrder' && n.entityId) return role === 'LIMPEZA' ? '/limpeza' : `/os/${n.entityId}`;
-  if (n.entity === 'QueueEntry') return '/fila';
-  if (n.entity === 'MaterialRequest') return '/estoque';
-  return null;
-}
+import { AlertsCenter } from '@/features/alerts/alerts-center';
 
 interface Props {
   onOpenDrawer: () => void;
@@ -83,7 +66,7 @@ export function Header({ onOpenDrawer }: Props) {
         <SimulatorMenu />
         <LanguageToggle />
         <ThemeToggle />
-        <NotificationsMenu />
+        <AlertsCenter />
         <Link to="/perfil" className="header__btn header__profile" aria-label={t.header.profile} title={t.header.profile}>
           <UserRound />
         </Link>
@@ -413,92 +396,6 @@ function ThemeToggle() {
         {isDark ? <Moon /> : <Sun />}
       </span>
     </button>
-  );
-}
-
-function NotificationsMenu() {
-  const { t } = useI18n();
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const enabled = user?.preferences.notifications !== false;
-
-  const inbox = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => api.get<Notification[]>('/notifications?onlyUnread=true'),
-    refetchInterval: 30_000,
-    enabled,
-  });
-
-  const markRead = useMutation({
-    mutationFn: (id: string) => api.post(`/notifications/${id}/read`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
-  });
-
-  const items = enabled ? (inbox.data ?? []) : [];
-
-  // Notificação que chega com a tela aberta (aviso ao vivo de outro aparelho) aparece na hora,
-  // com o atalho para agir; as que já estavam na caixa ao abrir a tela ficam só no sino.
-  const seen = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    if (!inbox.data) return;
-    if (seen.current === null) {
-      seen.current = new Set(inbox.data.map((n) => n.id));
-      return;
-    }
-    for (const n of inbox.data) {
-      if (seen.current.has(n.id)) continue;
-      seen.current.add(n.id);
-      const href = hrefOf(n, user?.role);
-      toast.info(n.title, { description: n.body, duration: 12_000, ...(href ? { action: { label: 'Abrir', href } } : {}) });
-    }
-  }, [inbox.data, user?.role]);
-
-  return (
-    <Dropdown
-      label={t.header.notifications}
-      trigger={
-        <>
-          {enabled ? <Bell /> : <BellOff />}
-          {items.length > 0 && <span className="header__dot" aria-hidden />}
-        </>
-      }
-      panelClass="notif"
-    >
-      <div className="menu__title">
-        {t.header.notifications} {items.length > 0 && `· ${items.length}`}
-      </div>
-      {!enabled ? (
-        <div className="notif__empty">
-          {t.header.notificationsOff} <Link to="/perfil" className="menu__link">{t.header.notificationsOffLink}</Link>
-        </div>
-      ) : items.length === 0 ? (
-        <div className="notif__empty">{t.header.noNotifications}</div>
-      ) : (
-        items.map((n) => (
-          <div key={n.id} className="notif__item">
-            <span className="notif__title">{n.title}</span>
-            <span className="notif__body">{n.body}</span>
-            <span className="notif__time">
-              {formatDateTime(n.createdAt)} ·{' '}
-              {hrefOf(n, user?.role) && (
-                <>
-                  <Link to={hrefOf(n, user?.role)!} className="menu__link" onClick={() => markRead.mutate(n.id)}>Abrir</Link>
-                  {' · '}
-                </>
-              )}
-              <button
-                type="button"
-                className="menu__item"
-                style={{ display: 'inline', minHeight: 0, padding: 0, color: 'var(--color-brand-text)' }}
-                onClick={() => markRead.mutate(n.id)}
-              >
-                {t.header.markRead}
-              </button>
-            </span>
-          </div>
-        ))
-      )}
-    </Dropdown>
   );
 }
 
