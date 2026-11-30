@@ -5,11 +5,15 @@ import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { json } from 'express';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // A integração de dados manda remessas grandes (até 20 mil linhas por seção); vem antes
+  // do limite geral, e o leitor geral pula o corpo que já foi lido aqui.
+  app.use('/api/integracao', json({ limit: '25mb' }));
   // A foto de perfil viaja como data URL (até ~300 KB); o padrão de 100 KB não cabe.
   app.useBodyParser('json', { limit: '2mb' });
   const config = app.get(ConfigService);

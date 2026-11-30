@@ -2,6 +2,7 @@ import { EventOrigin, EventStatus, KmSource, PrismaClient, UserRole, VehicleTech
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isoDay, mergeCarDays, odometerStalls, sheetGapDates } from '../src/consumption/consumption.calc';
+import { materialUnit } from '../src/integration/transppass-rules';
 
 /**
  * Carga das bases que a Transppass entregou no Kaizen "Projeto MKBF":
@@ -116,14 +117,7 @@ const ELECTRIC = new Set(['EPADRON_13M', 'EPADRON_15M', 'EARTICULADO_23M']);
 /** Código curto do modelo para compor códigos de plano e kit (máx. 24 chars). */
 export const modelCode = (model: string): string => model.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-function unitFor(m: MaterialJson): string {
-  const d = m.description.toUpperCase();
-  if (/^(FILTRO|BOMBA|SENSOR|VALVULA|RESERV|TAMPA|BUJAO|JUNTA|MANG)/.test(d)) return 'un';
-  if (m.classCode?.startsWith('0302') || /OLEO|ADITIVO|LIQUIDO|FLUIDO|DILUENTE|DESENGRAX/.test(d)) return 'L';
-  if (/GRAXA|MASSA|COLA|TINTA|PRIMER/.test(d)) return 'kg';
-  if (/\bM\b|METRO|MANG |CABO |FITA/.test(d) && !/MANG FILTRO/.test(d)) return 'm';
-  return 'un';
-}
+const unitFor = (m: MaterialJson): string => materialUnit(m.description, m.classCode);
 
 export async function importBases(prisma: PrismaClient): Promise<void> {
   // ---- Materiais ------------------------------------------------------------

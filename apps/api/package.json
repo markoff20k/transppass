@@ -18,6 +18,7 @@
     "db:seed:import": "node scripts/with-env.cjs ts-node prisma/seed-import.ts",
     "db:seed:users": "node scripts/with-env.cjs ts-node prisma/seed-users.ts",
     "db:seed:consumo": "node scripts/with-env.cjs ts-node prisma/seed-consumo.ts",
+    "integracao:chave": "node scripts/integracao-chave.cjs",
     "test:e2e": "node scripts/with-env.cjs ts-node test/r1-flow.e2e.ts"
   },
   "prisma": {

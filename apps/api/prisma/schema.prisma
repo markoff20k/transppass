@@ -608,8 +608,8 @@ model MaintenanceTask {
   /// "Veículos equipados com elevador", "câmbio automático Voith"... filtra pela configuração do carro.
   equipmentCondition String? @db.VarChar(80)
 
-  package    MaintenancePackage    @relation(fields: [packageId], references: [id], onDelete: Cascade)
-  specialty  Specialty?            @relation(fields: [specialtyId], references: [id])
+  package    MaintenancePackage        @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  specialty  Specialty?                @relation(fields: [specialtyId], references: [id])
   scopeItems ScheduleScopeItem[]
   tools      MaintenanceTaskTool[]
   materials  MaintenanceTaskMaterial[]
@@ -1067,36 +1067,38 @@ enum EventStatus {
 /// RF-01 — hora automatica, falha do catalogo e local.
 /// isUnscheduledReturn e o que alimenta o denominador do MKBF (RN-14).
 model FailureEvent {
-  id                  String      @id @default(uuid()) @db.Uuid
-  code                String      @unique @db.VarChar(24)
-  vehicleId           String      @db.Uuid
-  catalogItemId       String?     @db.Uuid
-  reportedDescription String?     @db.VarChar(500)
-  origin              EventOrigin
-  status              EventStatus @default(REGISTERED)
-  reportedById        String      @db.Uuid
+  id                   String      @id @default(uuid()) @db.Uuid
+  code                 String      @unique @db.VarChar(24)
+  vehicleId            String      @db.Uuid
+  catalogItemId        String?     @db.Uuid
+  reportedDescription  String?     @db.VarChar(500)
+  origin               EventOrigin
+  status               EventStatus @default(REGISTERED)
+  reportedById         String      @db.Uuid
   /// Item 13: data e hora do evento; vem preenchida com a hora do registro e pode ser ajustada.
-  reportedAt          DateTime    @default(now())
+  reportedAt           DateTime    @default(now())
   /// Item 12: RE (registro) do colaborador que registrou o evento, como digitado na hora.
-  reporterRegistration String?    @db.VarChar(32)
-  operatorId          String?     @db.Uuid
-  lineCode            String?     @db.VarChar(16)
-  locationDescription String?     @db.VarChar(255)
-  latitude            Decimal?    @db.Decimal(9, 6)
-  longitude           Decimal?    @db.Decimal(9, 6)
-  isUnscheduledReturn Boolean     @default(false)
+  reporterRegistration String?     @db.VarChar(32)
+  operatorId           String?     @db.Uuid
+  lineCode             String?     @db.VarChar(16)
+  locationDescription  String?     @db.VarChar(255)
+  latitude             Decimal?    @db.Decimal(9, 6)
+  longitude            Decimal?    @db.Decimal(9, 6)
+  isUnscheduledReturn  Boolean     @default(false)
   /// Gerado pelo simulador de demonstração — nunca por gente.
-  isSimulated         Boolean     @default(false)
-  closedAt            DateTime?
+  isSimulated          Boolean     @default(false)
+  closedAt             DateTime?
   /// Ocorrência real do CCO da Transppass (arquivo CCOweb): id de origem, grupo (FRO, SOS, RAM, PAM, TRO, SUB), defeito e viagens perdidas.
-  isImported          Boolean     @default(false)
-  externalId          String?     @unique @db.VarChar(24)
-  ccoGroup            String?     @db.VarChar(4)
-  ccoDefect           String?     @db.VarChar(60)
-  lostTrips           Int         @default(0)
+  isImported           Boolean     @default(false)
+  externalId           String?     @unique @db.VarChar(24)
+  ccoGroup             String?     @db.VarChar(4)
+  ccoDefect            String?     @db.VarChar(60)
+  lostTrips            Int         @default(0)
   /// Tipo da ficha do ERP que originou a quebra (A recolhida anormal, S socorro, T troca) e a OS correspondente
-  fichaKind           String?     @db.VarChar(2)
-  externalOs          String?     @db.VarChar(16)
+  fichaKind            String?     @db.VarChar(2)
+  externalOs           String?     @db.VarChar(16)
+  /// Ocorrência do CCO absorvida por esta quebra (mesmo carro, mesmo dia): o reenvio dela atualiza este evento, sem duplicar.
+  mergedCcoId          String?     @unique @db.VarChar(24)
 
   /// Padrao de codificacao de falhas: Modo x Sistema/Subsistema (VMRS) x Posicao.
   failureModeCode String? @db.VarChar(2)
@@ -1857,4 +1859,25 @@ model AiReading {
 
   @@unique([kind, key])
   @@map("ai_readings")
+}
+
+/// Remessa recebida pela integração de dados (API exclusiva do sistema de gestão da Transppass):
+/// o que chegou, o que entrou e o que foi recusado, linha a linha, para os dois lados conferirem.
+model IntegrationBatch {
+  id         String    @id @default(uuid()) @db.Uuid
+  /// cadastros, rodagem, manutencao ou operacao
+  endpoint   String    @db.VarChar(16)
+  receivedAt DateTime  @default(now())
+  finishedAt DateTime?
+  received   Int       @default(0)
+  accepted   Int       @default(0)
+  rejected   Int       @default(0)
+  /// Contagem por seção: { veiculos: { recebidos, aceitos, recusados } }
+  summary    Json?
+  /// Linhas recusadas (até 500): seção, posição, chave e motivo.
+  errors     Json?
+  sourceIp   String?   @db.VarChar(64)
+
+  @@index([receivedAt])
+  @@map("integration_batches")
 }
