@@ -219,7 +219,16 @@ export const cleaningDamageSchema = z.object({
  */
 export const DamageDecision = { FIX_NOW: 'FIX_NOW', DEFER: 'DEFER' } as const;
 export type DamageDecision = (typeof DamageDecision)[keyof typeof DamageDecision];
-export const damageDecisionSchema = z.object({ decision: z.nativeEnum(DamageDecision) });
+export const damageDecisionSchema = z
+  .object({
+    decision: z.nativeEnum(DamageDecision),
+    /** Consertar agora: a especialidade do serviço que nasce na OS (quem conserta). */
+    specialtyId: z.string().uuid().optional(),
+  })
+  .refine((v) => v.decision !== DamageDecision.FIX_NOW || Boolean(v.specialtyId), {
+    message: 'Escolha a especialidade do conserto',
+    path: ['specialtyId'],
+  });
 export type DamageDecisionInput = z.infer<typeof damageDecisionSchema>;
 
 /** Colunas pelas quais a lista de OS pode ser ordenada; o servidor ordena antes de paginar. */

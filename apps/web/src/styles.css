@@ -6565,3 +6565,12 @@ li.is-read .alerts__body b { font-weight: var(--tp-weight-regular, 400); color: 
 /* Exportar a tabela (PDF e Excel). */
 .export-btns { display: inline-flex; align-items: center; gap: var(--tp-space-1); }
 .export-btns .is-spinning { animation: tp-spin 1s linear infinite; }
+
+/* Decisão da avaria da limpeza: "Consertar agora" abre a escolha de quem conserta. */
+.damage-decision { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tp-space-2); }
+.damage-decision.is-picking { flex-direction: column; align-items: stretch; gap: var(--tp-space-2); padding: var(--tp-space-3); border-radius: 8px; background: var(--color-surface-sunken); }
+.damage-decision__label { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.damage-decision__pick { flex-wrap: wrap; }
+.damage-decision__pick.is-missing { box-shadow: 0 0 0 1px var(--color-danger); }
+.damage-decision__loading { padding: 4px 8px; font-size: var(--tp-text-xs); }
+.damage-decision__acts { display: flex; justify-content: flex-end; gap: var(--tp-space-2); }

@@ -813,8 +813,9 @@ export class WorkOrdersService {
 
   /**
    * A Manutenção decide a avaria vista na limpeza. "Pode rodar": vira pendência do carro
-   * para a próxima preventiva. "Consertar agora": vira serviço desta OS, que volta para a
-   * oficina (relógio em execução); a limpeza feita continua valendo.
+   * para a próxima preventiva. "Consertar agora": vira serviço desta OS, na especialidade
+   * que a Manutenção escolheu, e a OS volta para a oficina (relógio em execução); a limpeza
+   * feita continua valendo.
    */
   async decideDamage(reportId: string, input: DamageDecisionInput, actorId: string): Promise<WorkOrderDetail> {
     const report = await this.prisma.cleaningDamageReport.findUnique({
@@ -825,6 +826,9 @@ export class WorkOrdersService {
     if (report.backlogItem) throw new BadRequestException('Esta avaria já foi decidida');
     const workOrderId = report.cleaning.workOrderId;
     const workOrder = await this.requireOpen(workOrderId);
+    const specialty =
+      input.decision === 'FIX_NOW' ? await this.prisma.specialty.findUnique({ where: { id: input.specialtyId ?? '' }, select: { id: true } }) : null;
+    if (input.decision === 'FIX_NOW' && !specialty) throw new BadRequestException('Escolha a especialidade do conserto');
     const now = new Date();
 
     await this.prisma.$transaction(async (tx) => {
@@ -839,8 +843,6 @@ export class WorkOrdersService {
         },
       });
       if (input.decision === 'FIX_NOW') {
-        const specialty =
-          (await tx.specialty.findUnique({ where: { code: 'FUN' } })) ?? (await tx.specialty.findFirst({ orderBy: { code: 'asc' } }));
         const count = await tx.workOrderTask.count({ where: { workOrderId } });
         if (specialty) {
           await tx.workOrderTask.create({
@@ -864,7 +866,7 @@ export class WorkOrdersService {
       action: 'cleaning.damageDecision',
       entity: 'CleaningDamageReport',
       entityId: reportId,
-      after: { decision: input.decision },
+      after: { decision: input.decision, specialtyId: specialty?.id ?? null },
     });
 
     return this.findOne(workOrderId);

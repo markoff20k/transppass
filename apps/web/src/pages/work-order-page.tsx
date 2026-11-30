@@ -34,6 +34,7 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { materialRequestStatusTone } from '@/lib/tones';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
+import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
 
 type Panel =
   | { kind: 'closed' }
@@ -170,11 +171,13 @@ export function WorkOrderPage() {
   };
 
   const action = useMutation({
-    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).endsWith('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Estoque' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
+    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).includes('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Estoque' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
     mutationFn: (path: string) => {
-      // Decisão da avaria: o caminho traz a escolha (?d=FIX_NOW|DEFER), que vai no corpo.
+      // Decisão da avaria: o caminho traz a escolha (?d=FIX_NOW|DEFER&s=especialidade), que vai no corpo.
       const [base, query] = path.split('?d=');
-      return query ? api.post<WorkOrderDetail>(`/work-orders/${base}`, { decision: query }) : api.post<WorkOrderDetail>(`/work-orders/${path}`);
+      if (!query) return api.post<WorkOrderDetail>(`/work-orders/${path}`);
+      const [decision, specialtyId] = query.split('&s=');
+      return api.post<WorkOrderDetail>(`/work-orders/${base}`, { decision, specialtyId });
     },
     onSuccess: () => {
       setError(null);
@@ -384,12 +387,12 @@ export function WorkOrderPage() {
                       </div>
                       {r.decision === 'PENDING' && canRelease && isOpen && (
                         <div className="wo-damage__acts">
-                          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={action.isPending} onClick={() => action.mutate(`cleaning/damage/${r.id}/decide?d=DEFER`)}>
-                            Pode rodar: próxima preventiva
-                          </button>
-                          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={action.isPending} onClick={() => action.mutate(`cleaning/damage/${r.id}/decide?d=FIX_NOW`)}>
-                            Consertar agora
-                          </button>
+                          <DamageDecisionActions
+                            busy={action.isPending}
+                            deferLabel="Pode rodar: próxima preventiva"
+                            onDefer={() => action.mutate(`cleaning/damage/${r.id}/decide?d=DEFER`)}
+                            onFix={(specialtyId) => action.mutate(`cleaning/damage/${r.id}/decide?d=FIX_NOW&s=${specialtyId}`)}
+                          />
                         </div>
                       )}
                     </div>

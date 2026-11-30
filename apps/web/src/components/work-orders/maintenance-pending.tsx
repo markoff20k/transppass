@@ -8,6 +8,7 @@ import { formatRelative } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { DamageDecisionActions } from './damage-decision';
 
 const KIND_LABEL: Record<MaintenancePendingKind, string> = {
   damage: 'Decidir avaria',
@@ -54,7 +55,7 @@ export function MaintenancePendingCard() {
         return body?.decision === 'FIX_NOW' ? 'Avaria vira serviço: o carro volta à oficina' : 'Avaria vai para a próxima preventiva';
       },
     },
-    mutationFn: ({ path, body }: { path: string; body?: { decision: string } }) => api.post(`/work-orders/${path}`, body),
+    mutationFn: ({ path, body }: { path: string; body?: { decision: string; specialtyId?: string } }) => api.post(`/work-orders/${path}`, body),
     onSettled: refresh,
   });
 
@@ -121,7 +122,7 @@ function PendingRow({
   item: MaintenancePendingItem;
   canAct: boolean;
   busy: boolean;
-  onAct: (path: string, body?: { decision: string }) => void;
+  onAct: (path: string, body?: { decision: string; specialtyId?: string }) => void;
 }) {
   const to = item.kind === 'backlog' ? '/preventiva' : item.workOrderId ? `/os/${item.workOrderId}` : null;
   return (
@@ -138,14 +139,11 @@ function PendingRow({
       </div>
       <div className="mpend__acts">
         {item.kind === 'damage' && item.damageId && canAct ? (
-          <>
-            <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => onAct(`cleaning/damage/${item.damageId}/decide`, { decision: 'DEFER' })}>
-              Pode rodar
-            </button>
-            <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={busy} onClick={() => onAct(`cleaning/damage/${item.damageId}/decide`, { decision: 'FIX_NOW' })}>
-              Consertar agora
-            </button>
-          </>
+          <DamageDecisionActions
+            busy={busy}
+            onDefer={() => onAct(`cleaning/damage/${item.damageId}/decide`, { decision: 'DEFER' })}
+            onFix={(specialtyId) => onAct(`cleaning/damage/${item.damageId}/decide`, { decision: 'FIX_NOW', specialtyId })}
+          />
         ) : item.kind === 'release' && canAct ? (
           <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={busy} onClick={() => onAct(`${item.workOrderId}/release`)}>
             Liberar carro
