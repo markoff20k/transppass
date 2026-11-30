@@ -6480,8 +6480,8 @@ body:has(.tp-modal-layer) .period__backdrop { z-index: calc(var(--tp-z-overlay) 
    o carro em destaque, o tempo correndo à direita; a gravidade vai no ponto e no rótulo. */
 .alerts-anchor { position: relative; }
 .alerts__trigger { position: relative; }
-.alerts__count { position: absolute; top: 3px; right: 1px; min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 6px; background: var(--color-brand); color: var(--color-on-solid); font-size: 0.6875rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--color-surface); }
-.alerts__trigger.is-hot .alerts__count { background: var(--color-danger); }
+.alerts__count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: var(--tp-radius-full); background: var(--color-brand); color: var(--color-text-on-brand); font-size: 0.625rem; font-weight: 700; line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--color-sidebar-bg); pointer-events: none; }
+.alerts__trigger.is-hot .alerts__count { background: var(--color-danger); color: var(--color-on-solid); }
 .alerts__trigger.is-hot svg { animation: alerts-ring 2.4s var(--tp-ease) 1; transform-origin: 50% 10%; }
 @keyframes alerts-ring { 0%, 60%, 100% { transform: rotate(0); } 10% { transform: rotate(14deg); } 20% { transform: rotate(-12deg); } 30% { transform: rotate(8deg); } 40% { transform: rotate(-5deg); } }
 @media (prefers-reduced-motion: reduce) { .alerts__trigger.is-hot svg { animation: none; } }
