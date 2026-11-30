@@ -10,7 +10,10 @@
  * claro e escuro. O laranja é fixo — é a marca.
  */
 
-const ORANGE = '#f87509';
+export const ORANGE = '#f87509';
+/** Corpo do "TP" (grafite); o relatório em PDF e Excel desenha o mesmo traço. */
+export const MARK_PATH =
+  'M84 95 H170 C184 95 194 106 194 122 V134 C194 152 184 164 168 167 L152 169 Q144 170 146 162 L150 150 H162 C168 150 170 144 170 136 V128 C170 122 166 120 160 120 H130 V208 Q130 215 123 215 H115 Q108 215 108 208 V120 H84 Q76 120 76 112 V103 Q76 95 84 95 Z';
 
 interface MarkProps {
   size?: number;
@@ -31,7 +34,7 @@ export function TransppassMark({ size = 40, className, title = 'Transppass' }: M
       <circle cx="118" cy="72" r="18.5" fill={ORANGE} />
       <path
         fill="currentColor"
-        d="M84 95 H170 C184 95 194 106 194 122 V134 C194 152 184 164 168 167 L152 169 Q144 170 146 162 L150 150 H162 C168 150 170 144 170 136 V128 C170 122 166 120 160 120 H130 V208 Q130 215 123 215 H115 Q108 215 108 208 V120 H84 Q76 120 76 112 V103 Q76 95 84 95 Z"
+        d={MARK_PATH}
       />
     </svg>
   );

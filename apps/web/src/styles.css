@@ -6556,3 +6556,7 @@ li.is-read .alerts__body b { font-weight: var(--tp-weight-regular, 400); color: 
 .resp__meter.is-warning i { background: var(--color-warning); }
 .resp__meter.is-critical i { background: var(--color-danger); }
 .resp__pct { font-variant-numeric: tabular-nums; font-size: var(--tp-text-sm); }
+
+/* Exportar a tabela (PDF e Excel). */
+.export-btns { display: inline-flex; align-items: center; gap: var(--tp-space-1); }
+.export-btns .is-spinning { animation: tp-spin 1s linear infinite; }

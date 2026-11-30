@@ -27,6 +27,8 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { ExportButtons } from '@/components/ui/export-buttons';
+import { describeFilters, type ReportSpec } from '@/lib/report/report';
 
 type UserSort = 'name' | 'email' | 'registration' | 'role' | 'state' | 'createdAt';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; user: PublicUser };
@@ -41,6 +43,7 @@ type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; user: Publ
  */
 export function UsersPage() {
   const queryClient = useQueryClient();
+  const { user: me } = useAuth();
   const [mode, setMode] = useState<Mode>({ kind: 'closed' });
   const [showInactive, setShowInactive] = useUiState<boolean>('cad-usuarios.showInactive', false);
 
@@ -98,6 +101,41 @@ export function UsersPage() {
     createdAt: (u) => u.createdAt,
   });
   const pager = usePager('usuarios', filters.rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
+  // O relatório leva a tabela inteira como está na tela: filtros e ordem, sem cortar pela página.
+  const report = (): ReportSpec => ({
+    section: 'Cadastros',
+    title: 'Usuários',
+    description: 'Contas individuais e o perfil de acesso de cada área.',
+    author: me?.name,
+    scope: [...describeFilters(filters), ...(showInactive ? ['inclui contas desativadas'] : [])],
+    kpis: [
+      { label: 'Contas ativas', value: activeRows.length, note: showInactive ? `${rows.length - activeRows.length} desativada(s) na lista` : 'desativadas ficam fora' },
+      { label: 'Perfis em uso', value: `${roles} / ${Object.keys(USER_ROLE_LABELS).length}`, note: 'cada área enxerga só a sua tela' },
+      { label: 'Operação e oficina', value: operational, note: 'CCO, plantão, socorro, mecânicos, estoque…' },
+      { label: 'Administradores', value: admins, note: 'quanto menos, melhor' },
+    ],
+    tableTitle: 'Contas',
+    columns: [
+      { key: 'name', label: 'Nome', kind: 'strong', weight: 2.3, xlsxWidth: 34 },
+      { key: 'email', label: 'E-mail', kind: 'muted', weight: 2.6, xlsxWidth: 36 },
+      { key: 'registration', label: 'Matrícula', kind: 'muted', weight: 0.9, xlsxWidth: 12 },
+      { key: 'role', label: 'Perfil', kind: 'badge', weight: 1.2, xlsxWidth: 18 },
+      { key: 'state', label: 'Situação', kind: 'badge', weight: 1.2, xlsxWidth: 14 },
+      { key: 'password', label: 'Senha', kind: 'badge', weight: 1.2, xlsxWidth: 18 },
+      { key: 'createdAt', label: 'Desde', kind: 'muted', weight: 0.9, xlsxWidth: 12 },
+    ],
+    rows: sorted.map((u) => ({
+      name: u.name,
+      email: u.email,
+      registration: u.registration,
+      role: { text: USER_ROLE_LABELS[u.role], tone: 'neutral' },
+      state: u.isActive ? { text: 'Ativa', tone: 'success' } : { text: 'Desativada', tone: 'neutral' },
+      password: u.isActive && u.mustChangePassword ? { text: 'Senha provisória', tone: 'warning' } : { text: 'Definida', tone: 'neutral' },
+      createdAt: formatDate(u.createdAt),
+    })),
+    unit: ['conta', 'contas'],
+    fileName: 'usuarios',
+  });
   return (
     <>
       <div className="tp-kpi-row">
@@ -147,6 +185,7 @@ export function UsersPage() {
             />
             mostrar desativadas
           </label>
+          <ExportButtons build={report} disabled={isPending} />
         </div>
         {isPending ? (
           <BrandLoader size={44} label="Carregando" />
