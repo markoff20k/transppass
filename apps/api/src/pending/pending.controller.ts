@@ -27,6 +27,15 @@ export class PendingController {
     return this.pending.inbox(userId, role);
   }
 
+  /** "Marcar todas como vistas": as esperas que a pessoa vê agora saem do número do sino. */
+  @Post('visto')
+  @HttpCode(200)
+  async seenAll(@CurrentUser('sub') userId: string, @CurrentUser('role') role: UserRole): Promise<{ marked: number }> {
+    const fresh = (await this.pending.inbox(userId, role)).items.filter((p) => !p.seen);
+    for (const p of fresh) await this.notifications.markPendingSeen(p.id, userId, role);
+    return { marked: fresh.length };
+  }
+
   /** "Já vi": a espera continua aberta até se resolver; só os avisos dela ficam lidos para a pessoa. */
   @Post(':id/visto')
   @HttpCode(200)

@@ -71,6 +71,16 @@ export function AlertsCenter() {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
+  const markAllSeen = useMutation({
+    mutationFn: () => api.post<{ marked: number }>('/pendencias/visto'),
+    onMutate: () => {
+      queryClient.setQueryData<PendingInbox>(['pendencias'], (old) => (old ? { ...old, items: old.items.map((p) => ({ ...p, seen: true })) } : old));
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pendencias'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
   const markAll = useMutation({
     mutationFn: () => api.post<{ marked: number }>('/notifications/read-all'),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
@@ -100,6 +110,8 @@ export function AlertsCenter() {
     return m;
   }, [pending]);
   const shown = manyTeams && team ? pending.filter((p) => p.teams.includes(team as UserRole)) : pending;
+  const shownFresh = shown.filter((p) => !p.seen);
+  const shownSeen = shown.filter((p) => p.seen);
   const news = enabled ? (inbox.data?.items ?? []) : [];
   const unread = enabled ? (inbox.data?.unread ?? 0) : 0;
   const openIds = useMemo(() => new Set(pending.map((p) => p.id)), [pending]);
@@ -173,21 +185,44 @@ export function AlertsCenter() {
               ) : (
                 <>
                   <div className="alerts__summary">
-                    <span className="alerts__summary-new">
-                      <b>{fresh.length === 1 ? '1 nova' : `${fresh.length} novas`}</b>
-                      {pending.length > fresh.length && ` · ${pending.length - fresh.length} já vista${pending.length - fresh.length > 1 ? 's' : ''}`}
-                    </span>
-                    {overdue > 0 && (
+                    {overdue > 0 ? (
                       <span className="alerts__summary-late">
                         <i className="alerts__dot is-critical" /> {overdue === 1 ? '1 passou do prazo' : `${overdue} passaram do prazo`}
                       </span>
+                    ) : (
+                      <span />
+                    )}
+                    {fresh.length > 0 && (
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => markAllSeen.mutate()} disabled={markAllSeen.isPending}>
+                        <CheckCheck size={14} /> Marcar todas como vistas
+                      </button>
                     )}
                   </div>
-                  <ul className="alerts__list">
-                    {shown.map((p) => (
-                      <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
-                    ))}
-                  </ul>
+                  {/* Novas em cima, destacadas; as já vistas embaixo, apagadas, até se resolverem. */}
+                  <div className="alerts__scroll">
+                    {shownFresh.length > 0 && (
+                      <>
+                        <div className="alerts__group is-new">
+                          <i aria-hidden /> Novas · {shownFresh.length}
+                        </div>
+                        <ul className="alerts__list">
+                          {shownFresh.map((p) => (
+                            <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    {shownSeen.length > 0 && (
+                      <>
+                        <div className="alerts__group">Já vistas · {shownSeen.length} <span>ficam aqui até se resolverem</span></div>
+                        <ul className="alerts__list">
+                          {shownSeen.map((p) => (
+                            <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                  </div>
                 </>
               )}
             </>
@@ -241,6 +276,7 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
       {item.vehicleCode ? <span className="alerts__car">{item.vehicleCode}</span> : <span className="alerts__car is-empty" aria-hidden />}
       <span className="alerts__body">
         <span className={`alerts__kind is-${tone}`}>
+          {!item.seen && <em className="alerts__new">Nova</em>}
           {PENDING_KIND_LABELS[item.kind]}
           {showTeam && ` · ${USER_ROLE_LABELS[item.teams[0]!]}`}
           {item.escalatedAt && ' · escalado'}
