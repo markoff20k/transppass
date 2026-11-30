@@ -20,10 +20,11 @@ function withoutCar(title: string, car: string | null): string {
 /**
  * O sininho: duas abas. "Aguardando" é o que espera o time agora (some sozinho quando
  * se resolve), com o tempo de espera correndo e o prazo; "Avisos" é o que aconteceu,
- * cada pessoa marca como lido só para si. O número no sino é a soma das duas, contando
- * cada espera uma vez só (o aviso de uma espera aberta não soma de novo); fica
- * vermelho quando alguma espera passou do prazo ou é crítica. Abrir uma espera marca
- * "já vi" (ponto apagado) e lê os avisos dela, mas ela fica até se resolver.
+ * cada pessoa marca como lido só para si. O número no sino é o que a pessoa ainda não
+ * abriu: esperas novas mais avisos não lidos, cada espera uma vez só. Abrir uma espera
+ * tira ela do número na hora ("já vi", ponto apagado) e lê os avisos dela, mas ela fica
+ * na lista até se resolver; se escalar depois, volta a contar. Fica vermelho quando
+ * alguma das novas passou do prazo ou é crítica.
  */
 export function AlertsCenter() {
   const { user } = useAuth();
@@ -54,7 +55,18 @@ export function AlertsCenter() {
   });
   const markSeen = useMutation({
     mutationFn: (id: string) => api.post(`/pendencias/${id}/visto`),
-    onSuccess: () => {
+    // O número do sino desce no clique, sem esperar a volta do servidor.
+    onMutate: (id: string) => {
+      queryClient.setQueryData<PendingInbox>(['pendencias'], (old) =>
+        old ? { ...old, items: old.items.map((p) => (p.id === id ? { ...p, seen: true } : p)) } : old,
+      );
+      queryClient.setQueryData<NotificationInbox>(['notifications'], (old) => {
+        if (!old) return old;
+        const hit = old.items.filter((n) => n.pendingId === id && !n.read).length;
+        return { items: old.items.map((n) => (n.pendingId === id ? { ...n, read: true } : n)), unread: Math.max(0, old.unread - hit) };
+      });
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['pendencias'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -92,8 +104,9 @@ export function AlertsCenter() {
   const unread = enabled ? (inbox.data?.unread ?? 0) : 0;
   const openIds = useMemo(() => new Set(pending.map((p) => p.id)), [pending]);
   const twice = news.filter((n) => !n.read && n.pendingId && openIds.has(n.pendingId)).length;
-  const total = pending.length + Math.max(0, unread - twice);
-  const hot = pending.some((p) => p.overdue || p.severity === 'critical') || news.some((n) => !n.read && n.severity === 'critical');
+  const fresh = pending.filter((p) => !p.seen);
+  const total = fresh.length + Math.max(0, unread - twice);
+  const hot = fresh.some((p) => p.overdue || p.severity === 'critical') || news.some((n) => !n.read && n.severity === 'critical');
   const overdue = pending.filter((p) => p.overdue).length;
 
   const openNews = (n: NotificationItem) => {
@@ -110,7 +123,7 @@ export function AlertsCenter() {
       <button
         type="button"
         className={`header__btn alerts__trigger${hot ? ' is-hot' : ''}`}
-        aria-label={total ? `Avisos: ${total} (${pending.length} aguardando, ${unread} não lidos)` : 'Avisos'}
+        aria-label={total ? `Avisos: ${total} novos (${fresh.length} de ${pending.length} esperas sem abrir, ${unread} avisos não lidos)` : 'Avisos'}
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Avisos"
@@ -159,11 +172,17 @@ export function AlertsCenter() {
                 </div>
               ) : (
                 <>
-                  {overdue > 0 && (
-                    <div className="alerts__summary">
-                      <i className="alerts__dot is-critical" /> {overdue === 1 ? '1 passou do prazo' : `${overdue} passaram do prazo`}
-                    </div>
-                  )}
+                  <div className="alerts__summary">
+                    <span className="alerts__summary-new">
+                      <b>{fresh.length === 1 ? '1 nova' : `${fresh.length} novas`}</b>
+                      {pending.length > fresh.length && ` · ${pending.length - fresh.length} já vista${pending.length - fresh.length > 1 ? 's' : ''}`}
+                    </span>
+                    {overdue > 0 && (
+                      <span className="alerts__summary-late">
+                        <i className="alerts__dot is-critical" /> {overdue === 1 ? '1 passou do prazo' : `${overdue} passaram do prazo`}
+                      </span>
+                    )}
+                  </div>
                   <ul className="alerts__list">
                     {shown.map((p) => (
                       <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
