@@ -26,7 +26,9 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: 'dist',
-      sourcemap: true,
+      // Sem mapas de código: com as bibliotecas de relatório (pdfmake, exceljs) o build passava
+      // de 1 GB de memória e caía no servidor; e o código do front não fica exposto em produção.
+      sourcemap: false,
     },
   };
 });
