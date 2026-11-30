@@ -185,13 +185,29 @@ export class NotificationsService {
   }
 
   async markRead(id: string, userId: string, role: UserRole): Promise<void> {
-    const n = await this.prisma.notification.findFirst({ where: { id, OR: [{ userId }, { userId: null, role }] }, select: { id: true } });
+    const n = await this.prisma.notification.findFirst({ where: { id, OR: [{ userId }, { userId: null, role }] }, select: { id: true, pendingId: true } });
     if (!n) return;
     await this.prisma.notificationRead.upsert({
       where: { notificationId_userId: { notificationId: id, userId } },
       create: { notificationId: id, userId },
       update: {},
     });
+    // Abrir o aviso de uma espera é ver a espera.
+    if (n.pendingId) await this.markPendingSeen(n.pendingId, userId, role);
+  }
+
+  /** "Já vi" a espera: marca a visita e lê os avisos dela que a pessoa recebeu. */
+  async markPendingSeen(pendingId: string, userId: string, role: UserRole): Promise<void> {
+    await this.prisma.pendingView.upsert({
+      where: { pendingId_userId: { pendingId, userId } },
+      create: { pendingId, userId },
+      update: { seenAt: new Date() },
+    });
+    const unread = await this.prisma.notification.findMany({
+      where: { pendingId, OR: [{ userId }, { userId: null, role }], readAt: null, reads: { none: { userId } } },
+      select: { id: true },
+    });
+    if (unread.length) await this.prisma.notificationRead.createMany({ data: unread.map((r) => ({ notificationId: r.id, userId })), skipDuplicates: true });
   }
 
   async markAllRead(userId: string, role: UserRole): Promise<{ marked: number }> {
@@ -231,6 +247,7 @@ export class NotificationsService {
       href: hrefFor(n, role),
       entity: n.entity,
       entityId: n.entityId,
+      pendingId: n.pendingId,
       createdAt: n.createdAt.toISOString(),
       read,
     };

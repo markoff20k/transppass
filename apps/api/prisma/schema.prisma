@@ -1809,6 +1809,20 @@ model NotificationRead {
   @@map("notification_reads")
 }
 
+/// Quem já abriu a espera no sininho ("já vi"). Não fecha nada: a espera só some
+/// quando se resolve. Escalou depois de vista, volta a contar como nova.
+model PendingView {
+  pendingId String   @db.Uuid
+  userId    String   @db.Uuid
+  seenAt    DateTime @default(now())
+
+  pending Pending @relation(fields: [pendingId], references: [id], onDelete: Cascade)
+
+  @@id([pendingId, userId])
+  @@index([userId])
+  @@map("pending_views")
+}
+
 /// O que está esperando um time agora, derivado do estado real pelo reconciliador
 /// (PendingService). Abre quando a espera começa e fecha sozinho quando o estado
 /// muda: ninguém marca como lido. Aberta/fechada/prazo dão o tempo de resposta.
@@ -1839,6 +1853,7 @@ model Pending {
   updatedAt   DateTime   @updatedAt
 
   notifications Notification[]
+  views         PendingView[]
 
   @@index([resolvedAt])
   @@index([key, resolvedAt])

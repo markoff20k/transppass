@@ -20,8 +20,10 @@ function withoutCar(title: string, car: string | null): string {
 /**
  * O sininho: duas abas. "Aguardando" é o que espera o time agora (some sozinho quando
  * se resolve), com o tempo de espera correndo e o prazo; "Avisos" é o que aconteceu,
- * cada pessoa marca como lido só para si. O número no sino é a soma das duas; fica
- * vermelho quando alguma espera passou do prazo ou é crítica.
+ * cada pessoa marca como lido só para si. O número no sino é a soma das duas, contando
+ * cada espera uma vez só (o aviso de uma espera aberta não soma de novo); fica
+ * vermelho quando alguma espera passou do prazo ou é crítica. Abrir uma espera marca
+ * "já vi" (ponto apagado) e lê os avisos dela, mas ela fica até se resolver.
  */
 export function AlertsCenter() {
   const { user } = useAuth();
@@ -49,6 +51,13 @@ export function AlertsCenter() {
   const markRead = useMutation({
     mutationFn: (id: string) => api.post(`/notifications/${id}/read`),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+  const markSeen = useMutation({
+    mutationFn: (id: string) => api.post(`/pendencias/${id}/visto`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pendencias'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
   });
   const markAll = useMutation({
     mutationFn: () => api.post<{ marked: number }>('/notifications/read-all'),
@@ -81,13 +90,19 @@ export function AlertsCenter() {
   const shown = manyTeams && team ? pending.filter((p) => p.teams.includes(team as UserRole)) : pending;
   const news = enabled ? (inbox.data?.items ?? []) : [];
   const unread = enabled ? (inbox.data?.unread ?? 0) : 0;
-  const total = pending.length + unread;
+  const openIds = useMemo(() => new Set(pending.map((p) => p.id)), [pending]);
+  const twice = news.filter((n) => !n.read && n.pendingId && openIds.has(n.pendingId)).length;
+  const total = pending.length + Math.max(0, unread - twice);
   const hot = pending.some((p) => p.overdue || p.severity === 'critical') || news.some((n) => !n.read && n.severity === 'critical');
   const overdue = pending.filter((p) => p.overdue).length;
 
   const openNews = (n: NotificationItem) => {
     if (!n.read) markRead.mutate(n.id);
     setOpen(false);
+  };
+  const openPending = (p: PendingItem) => {
+    if (!p.seen) markSeen.mutate(p.id);
+    if (p.href) setOpen(false);
   };
 
   return (
@@ -151,7 +166,7 @@ export function AlertsCenter() {
                   )}
                   <ul className="alerts__list">
                     {shown.map((p) => (
-                      <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => setOpen(false)} />
+                      <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
                     ))}
                   </ul>
                 </>
@@ -203,7 +218,7 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
   const due = item.overdue ? `atrasado ${waitLabel(-toDue)}` : toDue <= 24 * 60 ? `prazo em ${waitLabel(toDue)}` : null;
   const body = (
     <>
-      <i className={`alerts__dot is-${tone}`} aria-hidden />
+      <i className={`alerts__dot is-${tone}${item.seen ? ' is-read' : ''}`} aria-hidden />
       {item.vehicleCode ? <span className="alerts__car">{item.vehicleCode}</span> : <span className="alerts__car is-empty" aria-hidden />}
       <span className="alerts__body">
         <span className={`alerts__kind is-${tone}`}>
@@ -221,13 +236,15 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
     </>
   );
   return (
-    <li>
+    <li className={item.seen ? 'is-seen' : 'is-new'} title={item.seen ? 'Você já abriu; continua aqui até se resolver' : undefined}>
       {item.href ? (
         <Link to={item.href} className={`alerts__row is-${tone}`} onClick={onOpen}>
           {body}
         </Link>
       ) : (
-        <div className={`alerts__row is-${tone}`}>{body}</div>
+        <button type="button" className={`alerts__row is-${tone}`} onClick={onOpen}>
+          {body}
+        </button>
       )}
     </li>
   );

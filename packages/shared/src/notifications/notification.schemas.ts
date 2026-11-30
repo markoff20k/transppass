@@ -99,6 +99,8 @@ export interface PendingItem {
   escalatedAt: string | null;
   /** Passou do prazo do catálogo. */
   overdue: boolean;
+  /** A pessoa já abriu esta espera (e ela não escalou depois disso). */
+  seen: boolean;
 }
 
 export interface PendingInbox {
@@ -117,6 +119,8 @@ export interface NotificationItem {
   href: string | null;
   entity: string | null;
   entityId: string | null;
+  /** Espera de que o aviso fala: enquanto ela está aberta, o sino conta só a espera. */
+  pendingId: string | null;
   createdAt: string;
   read: boolean;
 }

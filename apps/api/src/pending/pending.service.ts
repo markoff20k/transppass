@@ -260,16 +260,25 @@ export class PendingService implements OnModuleInit, OnModuleDestroy {
   /** "Aguardando" do sininho: as esperas do time da pessoa, as dela e as que escalaram para ela. */
   async inbox(userId: string, role: UserRole): Promise<PendingInbox> {
     const now = new Date();
-    const open = await this.prisma.pending.findMany({ where: { resolvedAt: null } });
+    const open = await this.prisma.pending.findMany({
+      where: { resolvedAt: null },
+      include: { views: { where: { userId }, select: { seenAt: true } } },
+    });
     const items = open
       .filter((p) => this.visible(p, userId, role))
-      .map((p) => this.toItem(p, now))
+      .map((p) => this.toItem(p, now, p.views[0]?.seenAt ?? null))
       .sort((a, b) => Number(b.overdue) - Number(a.overdue) || RANK[a.severity]! - RANK[b.severity]! || a.since.localeCompare(b.since));
     const teams = SEES_ALL.includes(role) ? (Object.keys(ROLE_LABEL) as UserRole[]).filter((r) => r !== UserRole.ADMIN) : [role];
     return { items, teams, generatedAt: now.toISOString() };
   }
 
-  private toItem(p: Pending, now: Date): PendingItem {
+  /** Pode abrir a espera quem a vê no sininho. */
+  async canSee(id: string, userId: string, role: UserRole): Promise<boolean> {
+    const p = await this.prisma.pending.findUnique({ where: { id } });
+    return Boolean(p && this.visible(p, userId, role));
+  }
+
+  private toItem(p: Pending, now: Date, seenAt: Date | null): PendingItem {
     return {
       id: p.id,
       kind: p.kind as PendingKind,
@@ -284,6 +293,7 @@ export class PendingService implements OnModuleInit, OnModuleDestroy {
       openedAt: p.openedAt.toISOString(),
       escalatedAt: p.escalatedAt?.toISOString() ?? null,
       overdue: now >= p.dueAt,
+      seen: Boolean(seenAt && seenAt >= (p.escalatedAt ?? p.openedAt)),
     };
   }
 
