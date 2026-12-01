@@ -146,8 +146,8 @@ export function IaPanel() {
                 <div className="ia-welcome__suggest" aria-label={t.ia.suggestions}>
                   <span className="ia-welcome__label">{t.ia.suggestionsFor.replace('{s}', screen.label)}</span>
                   {screen.suggestions.map((s) => (
-                    <button key={s.q} type="button" className="ia-suggest" onClick={() => submit(s.q)}>
-                      <span>{s.q}</span>
+                    <button key={s} type="button" className="ia-suggest" onClick={() => submit(s)}>
+                      <span>{s}</span>
                       <ArrowRight size={15} aria-hidden />
                     </button>
                   ))}
