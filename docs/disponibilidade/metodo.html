@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Disponibilidade da frota — método de cálculo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+  :root {
+    --ink: #1f2020; --ink-2: #444544; --ink-3: #6b6c6b;
+    --line: #d9d9d6; --paper: #ffffff; --paper-2: #f6f6f3;
+    --brand: #f87509; --brand-soft: #fff1e6; --brand-ink: #9a4300;
+    --ok: #1b7f4b; --ok-soft: #e6f4ec; --bad: #b42318;
+  }
+  @page { size: A4; margin: 16mm 16mm 18mm 16mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: 'Barlow', 'Segoe UI', system-ui, sans-serif; font-size: 10.4pt; line-height: 1.45; color: var(--ink); background: var(--paper); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1, h2 { font-family: 'Barlow Condensed', 'Barlow', sans-serif; margin: 0; line-height: 1.1; text-wrap: balance; }
+  h1 { font-size: 27pt; font-weight: 700; }
+  h2 { font-size: 15pt; font-weight: 700; margin: 5.5mm 0 2.2mm; display: flex; align-items: baseline; gap: 2.4mm; }
+  h2 .n { color: var(--brand); }
+  p { margin: 0 0 2.4mm; }
+  strong { font-weight: 600; }
+  .lead { font-size: 11.2pt; color: var(--ink-2); max-width: 165mm; }
+  .eyebrow { font-family: 'Barlow Condensed'; font-weight: 600; font-size: 9pt; letter-spacing: 0.14em; text-transform: uppercase; color: var(--brand); }
+  .muted { color: var(--ink-3); }
+  .avoid { page-break-inside: avoid; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding-bottom: 4mm; margin-bottom: 6mm; border-bottom: 1px solid var(--line); }
+  .logos { display: flex; align-items: center; gap: 6mm; }
+  .tpp { display: flex; align-items: center; gap: 2.6mm; }
+  .tpp svg { height: 13mm; width: auto; }
+  .tpp b { font-family: 'Barlow Condensed'; font-weight: 700; font-size: 17pt; letter-spacing: 0.04em; line-height: 1; display: block; }
+  .tpp small { display: block; font-size: 7.8pt; color: var(--ink-3); margin-top: 1mm; }
+  .sep { width: 1px; height: 12mm; background: var(--line); }
+  .pa { height: 11mm; width: auto; display: block; }
+  .doc { text-align: right; font-size: 8.8pt; color: var(--ink-3); line-height: 1.45; }
+
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 4.5mm 0 1mm; }
+  .kpi { border: 1px solid var(--line); border-radius: 2.5mm; padding: 3.2mm 4.5mm; }
+  .kpi .t { font-family: 'Barlow Condensed'; font-weight: 700; font-size: 13pt; }
+  .kpi .q { font-size: 9.4pt; color: var(--ink-3); margin: 0.4mm 0 2.2mm; }
+  .frac { display: flex; align-items: center; gap: 3mm; font-family: 'Barlow Condensed'; font-weight: 600; font-size: 12pt; }
+  .frac .f { display: inline-flex; flex-direction: column; align-items: center; text-align: center; }
+  .frac .f span:first-child { padding: 0 1.5mm 0.8mm; border-bottom: 1.4px solid var(--ink); }
+  .frac .f span:last-child { padding-top: 0.8mm; }
+  .frac .eq { color: var(--brand); font-size: 14pt; }
+  .kpi.main { border-color: var(--brand); background: var(--brand-soft); }
+
+  .win { margin: 2.6mm 0 1mm; }
+  .bar { position: relative; height: 9mm; border-radius: 1.6mm; background: var(--paper-2); border: 1px solid var(--line); overflow: hidden; }
+  .bar .on { position: absolute; top: 0; bottom: 0; left: 16.667%; right: 20.833%; background: var(--brand); opacity: 0.88; }
+  .bar .on2 { position: absolute; top: 0; bottom: 0; left: 0; width: 4.167%; background: var(--brand); opacity: 0.88; }
+  .bar .lbl { position: absolute; top: 0; bottom: 0; left: 16.667%; right: 20.833%; display: grid; place-items: center; color: #fff; font-family: 'Barlow Condensed'; font-weight: 700; font-size: 11pt; letter-spacing: 0.04em; }
+  .ticks { position: relative; height: 5mm; font-size: 8pt; color: var(--ink-3); }
+  .ticks span { position: absolute; top: 1mm; transform: translateX(-50%); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 9.4pt; margin: 2mm 0 3mm; }
+  th, td { border: 1px solid var(--line); padding: 1.5mm 2.6mm; vertical-align: top; text-align: left; }
+  th { background: #2a2b2a; color: #fff; font-family: 'Barlow Condensed'; font-weight: 600; font-size: 9.4pt; letter-spacing: 0.06em; text-transform: uppercase; }
+  tbody tr:nth-child(even) td { background: var(--paper-2); }
+  tr { page-break-inside: avoid; }
+  td.k { font-weight: 600; white-space: nowrap; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.tot td { font-weight: 700; background: var(--brand-soft) !important; }
+
+  .src { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 2mm 0 3mm; }
+  .src > div { border-left: 3px solid var(--brand); background: var(--paper-2); border-radius: 0 2mm 2mm 0; padding: 3mm 3.6mm; }
+  .src b { display: block; font-family: 'Barlow Condensed'; font-size: 12pt; margin-bottom: 1mm; }
+  .src p { margin: 0; font-size: 9.6pt; color: var(--ink-2); }
+
+  .result { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 2mm; }
+  .result div { border-radius: 2.5mm; background: #2a2b2a; color: #fff; padding: 3.6mm 4.5mm; }
+  .result b { display: block; font-family: 'Barlow Condensed'; font-size: 22pt; line-height: 1; color: var(--brand); }
+  .result span { display: block; font-size: 9pt; color: #c9c9c6; margin-top: 1.2mm; }
+
+  ul.rules { margin: 0; padding-left: 5mm; }
+  ul.rules li { margin-bottom: 1.6mm; }
+  .note { margin-top: 4mm; border-top: 1px solid var(--line); padding-top: 3mm; font-size: 9pt; color: var(--ink-3); }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="logos">
+    <div class="tpp">
+      <svg viewBox="70 48 130 172" aria-label="Transppass">
+        <circle cx="118" cy="72" r="18.5" fill="#f87509"/>
+        <path fill="#2a2b2a" d="M84 95 H170 C184 95 194 106 194 122 V134 C194 152 184 164 168 167 L152 169 Q144 170 146 162 L150 150 H162 C168 150 170 144 170 136 V128 C170 122 166 120 160 120 H130 V208 Q130 215 123 215 H115 Q108 215 108 208 V120 H84 Q76 120 76 112 V103 Q76 95 84 95 Z"/>
+      </svg>
+      <div><b>TRANSPPASS</b><small>Transporte de Passageiros</small></div>
+    </div>
+    <div class="sep"></div>
+    <img class="pa" src="proaero.png" alt="ProAero">
+  </div>
+  <div class="doc">Módulo PCM · Nota técnica<br>Versão 1.0 · 1º de dezembro de 2026</div>
+</div>
+
+<span class="eyebrow">Indicador de manutenção</span>
+<h1>Disponibilidade da frota: como é calculada</h1>
+<p class="lead" style="margin-top:3mm">A disponibilidade mostra quanto do tempo de operação a frota esteve pronta para rodar. O sistema calcula dois números, sempre dentro da janela de operação da garagem.</p>
+
+<div class="kpis avoid">
+  <div class="kpi main">
+    <div class="t">Disponibilidade operacional</div>
+    <div class="q">O número principal. Mede horas.</div>
+    <div class="frac"><span class="f"><span>horas disponíveis</span><span>horas da janela</span></span></div>
+  </div>
+  <div class="kpi">
+    <div class="t">Frota apta na saída</div>
+    <div class="q">Mede carros prontos no início da operação.</div>
+    <div class="frac"><span class="f"><span>carros aptos às 4h</span><span>frota em operação</span></span></div>
+  </div>
+</div>
+
+<h2><span class="n">1</span>Janela de operação</h2>
+<p>Só conta o horário em que a frota precisa estar na rua: <strong>das 4h à 1h do dia seguinte, 21 horas por carro</strong>. Um carro parado de madrugada, fora da janela, não reduz a disponibilidade.</p>
+<div class="win avoid">
+  <div class="bar"><div class="on2"></div><div class="on"></div><div class="lbl">JANELA · 21 H</div></div>
+  <div class="ticks">
+    <span style="left:0%;transform:none">0h</span><span style="left:4.167%">1h</span><span style="left:16.667%">4h</span><span style="left:50%">12h</span><span style="left:79.167%">19h</span><span style="left:100%;transform:translateX(-100%)">24h</span>
+  </div>
+</div>
+<p class="muted" style="font-size:9.4pt">Frota em operação: carros que já entraram em serviço. Ficam fora os imobilizados (mais de 30 dias sem rodar e sem registro de manutenção).</p>
+
+<h2><span class="n">2</span>De onde vêm as horas paradas</h2>
+<div class="src avoid">
+  <div><b>Ordens de serviço</b><p>Da abertura da OS até a liberação do carro, recortado na janela. É a fonte principal sempre que a oficina trabalha pelo sistema.</p></div>
+  <div><b>Operação e fichas de manutenção</b><p>Para os dias sem liberação registrada, o tempo parado é reconstruído a partir dos km rodados por carro em cada dia e das fichas de manutenção, com data e hora.</p></div>
+</div>
+<p>Quando as duas fontes cobrem o mesmo horário do mesmo carro, a hora conta <strong>uma vez só</strong>. Na reconstrução pela operação, cada carro se enquadra numa das situações abaixo:</p>
+<table class="avoid">
+  <thead><tr><th style="width:21%">Situação</th><th style="width:37%">Como identificamos</th><th>Efeito no indicador</th></tr></thead>
+  <tbody>
+    <tr><td class="k">Retido</td><td>Sem rodar, com ficha de manutenção</td><td>Perde a janela inteira; não está apto na saída</td></tr>
+    <tr><td class="k">Quebra em operação</td><td>Ficha A, S ou T num dia em que rodou</td><td>Perde o que deixou de rodar no dia (mínimo 1 h)</td></tr>
+    <tr><td class="k">Reserva</td><td>Sem rodar e sem nenhuma ficha</td><td>Não conta como indisponível</td></tr>
+    <tr><td class="k">Imobilizado</td><td>Mais de 30 dias sem rodar e sem ficha</td><td>Sai da frota em operação</td></tr>
+  </tbody>
+</table>
+
+<h2 style="break-before: page; margin-top: 0"><span class="n">3</span>Exemplo</h2>
+<p>Um dia com frota de 10 carros. Um carro amanheceu retido e outro quebrou na linha às 19h e não voltou.</p>
+<table class="avoid">
+  <thead><tr><th>Item</th><th style="width:22%">Horas</th></tr></thead>
+  <tbody>
+    <tr><td>Horas da janela: 10 carros × 21 h</td><td class="num">210 h</td></tr>
+    <tr><td>Carro retido o dia inteiro</td><td class="num">− 21 h</td></tr>
+    <tr><td>Carro que quebrou às 19h (parado até 1h)</td><td class="num">− 6 h</td></tr>
+    <tr class="tot"><td>Horas disponíveis</td><td class="num">183 h</td></tr>
+  </tbody>
+</table>
+<div class="result avoid">
+  <div><b>87,1%</b><span>Disponibilidade operacional: 183 h ÷ 210 h</span></div>
+  <div><b>90,0%</b><span>Frota apta na saída: 9 carros aptos às 4h ÷ 10</span></div>
+</div>
+
+<h2><span class="n">4</span>Semana, mês e ano</h2>
+<p>O indicador de um período <strong>não é a média das porcentagens diárias</strong>. O sistema soma todas as horas paradas do período e divide pela soma das janelas. Assim, um dia com frota maior pesa mais que um dia com frota menor, como acontece na operação real.</p>
+
+<h2><span class="n">5</span>Regras de apoio</h2>
+<ul class="rules">
+  <li><strong>Dia de operação cheia.</strong> Fim de semana, feriado e operação reduzida são reconhecidos pelo próprio dado: um dia útil em que rodou bem menos carro que nos dias vizinhos. Carro parado só nesses dias não conta como indisponível.</li>
+  <li><strong>Dia normal de cada carro.</strong> É a quilometragem típica dele em dias sem quebra, separada por dia útil, sábado e domingo. Carro com pouco histórico usa a média da frota.</li>
+  <li><strong>OS válidas.</strong> As OS entram nos dias em que a oficina de fato trabalhou pelo sistema. OS isoladas de teste ou treinamento ficam de fora.</li>
+  <li><strong>Rastreabilidade.</strong> Em cada indicador, o sistema mostra a lista de carros por trás do número, com os horários parados de cada um. A soma dos carros fecha com o total.</li>
+</ul>
+
+<p class="note">ProAero · Engenharia de confiabilidade para a Transppass. Os critérios deste documento são os aplicados no Módulo PCM desde 27 de novembro de 2026.</p>
+
+</body>
+</html>
