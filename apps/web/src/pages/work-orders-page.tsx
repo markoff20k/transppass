@@ -300,7 +300,7 @@ export function WorkOrdersPage() {
               return (
                 <section
                   key={col.key}
-                  className={`wob__col wob__col--${col.key}${focus === col.key ? ' is-focus' : ''}`}
+                  className={`wob__col wob__col--${col.key} wob__col--${col.tone}${focus === col.key ? ' is-focus' : ''}`}
                   aria-label={col.title}
                 >
                   <header className="wob__head">
