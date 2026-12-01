@@ -5264,17 +5264,6 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .vpage__main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--tp-space-4); align-items: stretch; }
 .vpage__row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--tp-space-4); align-items: stretch; }
 .vpage__row--even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.vpage__hero { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: var(--tp-space-4); align-items: center; overflow: hidden; background: radial-gradient(120% 90% at 30% 20%, color-mix(in srgb, var(--color-brand) 7%, var(--color-surface)) 0%, var(--color-surface) 60%); }
-.vpage__stage { display: grid; place-items: center; padding: var(--tp-space-2) 0; min-width: 0; }
-.vpage__stage .busr { width: 100%; max-width: 760px; height: auto; }
-.vpage__sheet { display: grid; gap: var(--tp-space-3); padding: var(--tp-space-4); border: var(--tp-border-thin) solid var(--color-card-border); border-radius: var(--tp-radius-lg); background: color-mix(in srgb, var(--color-surface) 92%, transparent); backdrop-filter: blur(8px); box-shadow: var(--shadow-card); }
-.vpage__sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.vpage__sheet-title { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
-.vpage__sheet-list { margin: 0; display: grid; gap: 8px; }
-.vpage__sheet-list > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding-bottom: 8px; border-bottom: var(--tp-border-thin) solid var(--color-border-subtle); }
-.vpage__sheet-list > div:last-child { border-bottom: 0; padding-bottom: 0; }
-.vpage__sheet-list dt { font-size: var(--tp-text-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); font-weight: var(--tp-weight-semibold); }
-.vpage__sheet-list dd { margin: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; }
 .vpage__maint { display: grid; align-content: start; gap: var(--tp-space-3); }
 .vpage__gauge { display: grid; gap: 5px; }
 .vpage__gauge-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--tp-text-sm); }
@@ -5290,8 +5279,6 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .vpage__kmbar:nth-child(2n) span { visibility: hidden; }
 @media (max-width: 1100px) {
   .vpage__main, .vpage__row, .vpage__row--even { grid-template-columns: minmax(0, 1fr); }
-  .vpage__hero { grid-template-columns: minmax(0, 1fr); }
-  .vpage__stage .busr { max-width: 100%; }
 }
 
 /* --- Quadro da garagem (ordens de serviço) ------------------------------------ */
@@ -5317,12 +5304,14 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .wob-card.is-overdue { border-color: var(--color-danger); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-danger) 25%, transparent); }
 .wob-card__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .wob-card__code { font-family: var(--tp-font-display); font-weight: 700; font-size: var(--tp-text-sm); letter-spacing: 0.02em; }
-.wob-card__render { margin: 0; overflow: hidden; }
-.wob-card__render .busr { width: 100%; height: auto; }
+.wob-card__car { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--tp-space-3); padding: 4px 0; }
+.wob-card__render { display: block; line-height: 0; }
+.wob-card__render .busr { width: 96px; height: auto; }
 .wob-card__vehicle { display: flex; align-items: baseline; gap: 8px; font-size: var(--tp-text-xs); min-width: 0; }
 .wob-card__vehicle b { font-size: var(--tp-text-sm); }
 .wob-card__vehicle .tp-mono { color: var(--color-text-secondary); }
-.wob-card__type { margin-left: auto; color: var(--color-text-muted); white-space: nowrap; }
+.wob-card__vehicle { flex-wrap: wrap; row-gap: 2px; }
+.wob-card__type { flex-basis: 100%; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wob-card__reason { margin: 0; font-size: var(--tp-text-xs); line-height: 1.35; height: 2.7em; color: var(--color-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .wob-card__progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
 .wob-card__progress-text { font-size: var(--tp-text-2xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
@@ -5355,7 +5344,7 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .tp-grid-2, .vpage__main, .wo-top { align-items: stretch; }
 .tp-split > .tp-card, .tp-grid-2 > .tp-card, .vpage__row > .tp-card, .vpage__main > .tp-card, .wo-top > .tp-card { min-height: 100%; }
 /* Tabela ou lista é o que cresce dentro do card; cabeçalho e rodapé ficam no lugar */
-.tp-card > .tp-table-wrap, .tp-card > .cmp-kinds, .tp-card > .audit-areas, .tp-card > .vpage__sheet-list { flex: 1 1 auto; }
+.tp-card > .tp-table-wrap, .tp-card > .cmp-kinds, .tp-card > .audit-areas { flex: 1 1 auto; }
 .tp-card > .vpage__kmbars { flex: 1 1 auto; max-height: 300px; }
 .tp-card > .vpage__more, .tp-card > .tp-row--end { margin-top: auto; }
 
@@ -6629,3 +6618,14 @@ li.is-seen .alerts__kind { color: var(--color-text-muted); }
 .wo-side__sec { display: grid; gap: var(--tp-space-3); padding-block: var(--tp-space-4); min-width: 0; }
 .wo-side__sec + .wo-side__sec { border-top: var(--tp-border-thin) solid var(--color-border); }
 .wo-side .tp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Página do carro: o ônibus em miniatura na faixa do topo (mesmo desenho da faixa da OS),
+   km por dia ao lado da Manutenção e a ficha técnica em grade, larga e baixa. */
+.vpage__band { margin-bottom: 0; }
+.vpage__band .wo-band__facts dd { font-weight: var(--tp-weight-medium); }
+.vpage__band .wo-band__due dd { font-weight: 700; }
+.vpage__specs-list { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--tp-space-3) var(--tp-space-5); }
+.vpage__specs-list > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.vpage__specs-list dt { font-size: var(--tp-text-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); font-weight: var(--tp-weight-semibold); }
+.vpage__specs-list dd { margin: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.vpage__specs .vpage__links { margin-top: var(--tp-space-3); padding-top: var(--tp-space-3); border-top: var(--tp-border-thin) solid var(--color-border-subtle); }

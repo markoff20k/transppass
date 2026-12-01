@@ -435,22 +435,24 @@ function BoardCard({ row }: { row: WorkOrderSummary }) {
           {row.isOverdue ? 'estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
         </span>
       </header>
-      <div className="wob-card__render">
-        <BusRender
-          vehicleClass={row.vehicleClass}
-          technology={row.technology}
-          code={row.vehicleCode}
-          width={240}
-          title={`Carro ${row.vehicleCode}`}
-        />
-      </div>
-      <div className="wob-card__vehicle">
-        <b>{row.vehicleCode}</b>
-        <span className="tp-mono">{row.vehiclePlate}</span>
-        <span className="wob-card__type">
-          {WORK_ORDER_TYPE_LABELS[row.type]}
-          {row.execution === WorkOrderExecution.THIRD_PARTY ? ' · terceiro' : ''}
+      <div className="wob-card__car">
+        <span className="wob-card__render">
+          <BusRender
+            vehicleClass={row.vehicleClass}
+            technology={row.technology}
+            code={row.vehicleCode}
+            width={96}
+            title={`Carro ${row.vehicleCode}`}
+          />
         </span>
+        <div className="wob-card__vehicle">
+          <b>{row.vehicleCode}</b>
+          <span className="tp-mono">{row.vehiclePlate}</span>
+          <span className="wob-card__type">
+            {WORK_ORDER_TYPE_LABELS[row.type]}
+            {row.execution === WorkOrderExecution.THIRD_PARTY ? ' · terceiro' : ''}
+          </span>
+        </div>
       </div>
       <p className="wob-card__reason">
         {row.status === WorkOrderStatus.IN_CLEANING

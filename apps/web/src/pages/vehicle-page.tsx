@@ -124,6 +124,29 @@ export function VehiclePage() {
 
   return (
     <div className="vpage">
+      <section className={`tp-card wo-band vpage__band vpage__band--${fam}`}>
+        <div className="wo-band__car">
+          <BusRender vehicleClass={v.vehicleClass} technology={v.technology} status={v.status} code={v.code} width={150} title={`Carro ${v.code}`} />
+          <span className="wo-band__id"><b>{v.code}</b><span className="tp-mono">{v.plate}</span></span>
+        </div>
+        <dl className="wo-band__facts">
+          <div className="wo-band__due"><dt>Km atual</dt><dd>{formatNumber(v.currentKm)} km</dd></div>
+          <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-error' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} dia(s)`}</dd></div>
+          <div><dt>Motorista de hoje</dt><dd>{o.driverToday ? `${o.driverToday.name} · ${o.driverToday.registration}` : '—'}</dd></div>
+          <div><dt>Checklist diário</dt><dd>{o.lastDailyCheck ? <>{formatDate(o.lastDailyCheck.at)} · <span className={o.lastDailyCheck.result === 'NOK' ? 'tp-error' : undefined}>{o.lastDailyCheck.result === 'OK' ? 'aprovado' : 'reprovado'}</span></> : 'não registrado'}</dd></div>
+          <div><dt>Garagem</dt><dd>{o.garageName ?? '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
+        </dl>
+        <div className="wo-band__foot">
+          <span className={`fleet-chip fleet-chip--${fam}`}>{VEHICLE_STATUS_LABELS[v.status]}</span>
+          <p className="wo-band__reason">
+            <span>OS aberta</span>
+            {o.openWorkOrder ? (
+              <><Link to={`/os/${o.openWorkOrder.id}`} className="is-strong">{o.openWorkOrder.code}</Link> · {WORK_ORDER_STATUS_LABELS[o.openWorkOrder.status as WorkOrderStatus] ?? o.openWorkOrder.status} · desde {formatDate(o.openWorkOrder.openedAt)}</>
+            ) : <span className="tp-muted">nenhuma</span>}
+          </p>
+        </div>
+      </section>
+
       <div className="tp-kpi-row vpage__kpis">
         <div className={`tp-kpi${s.availability === null ? '' : s.availability >= 0.85 ? ' tp-kpi--good' : ' tp-kpi--warn'}`}>
           <span className="tp-kpi__label">Disponibilidade · 30 dias</span>
@@ -157,26 +180,9 @@ export function VehiclePage() {
       </div>
 
       <div className="vpage__main">
-        <section className={`tp-card vpage__hero vpage__hero--${fam}`}>
-          <div className="vpage__stage">
-            <BusRender vehicleClass={v.vehicleClass} technology={v.technology} status={v.status} code={v.code} width={760} title={`Carro ${v.code}`} />
-          </div>
-          <aside className="vpage__sheet">
-            <div className="vpage__sheet-head">
-              <span className="vpage__sheet-title">Agora</span>
-              <span className={`fleet-chip fleet-chip--${fam}`}>{VEHICLE_STATUS_LABELS[v.status]}</span>
-            </div>
-            <dl className="vpage__sheet-list">
-              <div><dt>Km atual</dt><dd>{formatNumber(v.currentKm)} km</dd></div>
-              <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-error' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} dia(s)`}</dd></div>
-              <div><dt>Motorista de hoje</dt><dd>{o.driverToday ? `${o.driverToday.name} · ${o.driverToday.registration}` : '—'}</dd></div>
-              <div><dt>Checklist diário</dt><dd>{o.lastDailyCheck ? <>{formatDate(o.lastDailyCheck.at)} · <span className={o.lastDailyCheck.result === 'NOK' ? 'tp-error' : undefined}>{o.lastDailyCheck.result === 'OK' ? 'aprovado' : 'reprovado'}</span></> : 'não registrado'}</dd></div>
-              <div><dt>Garagem</dt><dd>{o.garageName ?? '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
-              {o.openWorkOrder && (
-                <div><dt>OS aberta</dt><dd><Link to={`/os/${o.openWorkOrder.id}`} className="is-strong">{o.openWorkOrder.code}</Link> · {WORK_ORDER_STATUS_LABELS[o.openWorkOrder.status as WorkOrderStatus] ?? o.openWorkOrder.status} · desde {formatDate(o.openWorkOrder.openedAt)}</dd></div>
-              )}
-            </dl>
-          </aside>
+        <section className="tp-card vpage__kmcard">
+          <div className="tp-card__head"><div><h3>Km por dia · 30 dias</h3><span className="chart__hint">leituras de odômetro ou telemetria; dias sem leitura ficam vazios</span></div><span className="tp-muted">{formatNumber(s.kmTraveled)} km</span></div>
+          <KmBars data={o.kmByDay} />
         </section>
 
         <section className="tp-card vpage__maint">
@@ -203,14 +209,9 @@ export function VehiclePage() {
         </section>
       </div>
 
-      <div className="vpage__row">
-        <section className="tp-card vpage__kmcard">
-          <div className="tp-card__head"><div><h3>Km por dia · 30 dias</h3><span className="chart__hint">leituras de odômetro ou telemetria; dias sem leitura ficam vazios</span></div><span className="tp-muted">{formatNumber(s.kmTraveled)} km</span></div>
-          <KmBars data={o.kmByDay} />
-        </section>
-        <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Ficha</h3></div></div>
-          <dl className="vpage__sheet-list">
+      <section className="tp-card vpage__specs">
+        <div className="tp-card__head"><div><h3>Ficha</h3></div></div>
+          <dl className="vpage__specs-list">
             <div><dt>Fabricante e modelo</dt><dd>{[v.manufacturer, v.model].filter(Boolean).join(' ') || '—'}</dd></div>
             <div><dt>Ano</dt><dd>{v.modelYear ?? '—'}</dd></div>
             <div><dt>Classe</dt><dd>{v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : '—'}</dd></div>
@@ -228,7 +229,6 @@ export function VehiclePage() {
             <Link to={`/cadastros/frota?search=${v.code}`} className="vpage__more">Editar cadastro</Link>
           </div>
         </section>
-      </div>
 
       {o.records.length > 0 && (
         <section className="tp-card">
