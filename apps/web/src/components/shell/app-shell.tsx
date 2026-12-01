@@ -7,7 +7,7 @@ import { Sidebar } from './sidebar';
 import { Header } from './header';
 import { IaProvider, useIa } from '@/features/ia/ia.context';
 import { IaPanel } from '@/features/ia/ia-panel';
-import { PageHeaderContext, type PageHeaderSpec } from './page-header.context';
+import { PageHeaderContext, createPageHeaderActionsStore, usePageHeaderActions, type PageHeaderSpec } from './page-header.context';
 import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
 import { useLiveUpdates } from '@/lib/live';
@@ -89,7 +89,8 @@ function ShellInner() {
   }, []);
 
   const setSpec = useCallback((next: PageHeaderSpec | null) => setSpecState(next), []);
-  const headerCtx = useMemo(() => ({ spec, setSpec }), [spec, setSpec]);
+  const [actionsStore] = useState(createPageHeaderActionsStore);
+  const headerCtx = useMemo(() => ({ spec, setSpec, actions: actionsStore }), [spec, setSpec, actionsStore]);
 
   // Contadores da sidebar: o que está esperando alguém.
   const pendingTriage = useQuery({
@@ -168,7 +169,7 @@ function ShellInner() {
                 <h1 className="subheader__title">{spec.title}</h1>
                 {spec.description && <p className="subheader__desc">{spec.description}</p>}
               </div>
-              {spec.actions && <div className="subheader__actions">{spec.actions}</div>}
+              <SubheaderActions />
             </div>
           )}
           <main className="content__body">
@@ -180,4 +181,10 @@ function ShellInner() {
       </div>
     </PageHeaderContext.Provider>
   );
+}
+
+/** Só esta parte do subheader acompanha os botões da página, a cada render dela. */
+function SubheaderActions() {
+  const actions = usePageHeaderActions();
+  return actions ? <div className="subheader__actions">{actions}</div> : null;
 }
