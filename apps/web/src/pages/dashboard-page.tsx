@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { ArrowDownRight, ArrowUpRight, Database, Minus, RefreshCw, Repeat2, Search, Undo2 } from 'lucide-react';
 import {
   EVENT_STATUS_LABELS,
+  VEHICLE_STATUS_HINTS,
   VEHICLE_STATUS_LABELS,
   type VehicleStatus,
   type DashboardData,
@@ -1000,7 +1001,7 @@ function BusCard({ vehicle }: { vehicle: DashboardVehicle }) {
               {vehicle.lot ? ` · lote ${vehicle.lot}` : ''}
             </span>
             <span className="bus-card__line">{vehicle.line ? `Linha ${vehicle.line}` : 'sem linha recente'}</span>
-            <span className={`tp-state tp-state--${family}`}>
+            <span className={`tp-state tp-state--${family}`} title={VEHICLE_STATUS_HINTS[vehicle.status]}>
               {VEHICLE_STATUS_LABELS[vehicle.status]}
             </span>
             <span className="bus-card__reason" title={vehicle.reason ?? undefined}>

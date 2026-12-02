@@ -9,6 +9,7 @@ import {
   KM_SOURCE_LABELS,
   KmSource,
   VEHICLE_CLASS_LABELS,
+  VEHICLE_STATUS_HINTS,
   VEHICLE_STATUS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
@@ -228,7 +229,7 @@ export function VehiclesPage() {
                       <td className="is-num">{formatNumber(v.odometerOffset)}</td>
                       <td className="is-num">{formatNumber(v.currentKm)}</td>
                       <td>
-                        <span className={`tp-state tp-state--${family}`}>
+                        <span className={`tp-state tp-state--${family}`} title={VEHICLE_STATUS_HINTS[v.status]}>
                           {VEHICLE_STATUS_LABELS[v.status]}
                         </span>
                       </td>

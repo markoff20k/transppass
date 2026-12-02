@@ -86,6 +86,29 @@ export const KM_SOURCE_LABELS: Record<KmSource, string> = {
   JB_API: 'API de integração',
 };
 
+/** Aplicação do carro no cadastro (STATUS 0/7/17): só a frota entra no km do MKBF. */
+export const VEHICLE_APPLICATIONS = ['FROTA', 'GUINCHO', 'TREINAMENTO'] as const;
+export type VehicleApplication = (typeof VEHICLE_APPLICATIONS)[number];
+export const VEHICLE_APPLICATION_LABELS: Record<VehicleApplication, string> = {
+  FROTA: 'Frota',
+  GUINCHO: 'Guincho',
+  TREINAMENTO: 'Treinamento',
+};
+
+/** O que cada estado quer dizer, para a dica ao passar o mouse no selo do carro. */
+export const VEHICLE_STATUS_HINTS: Record<VehicleStatus, string> = {
+  AVAILABLE: 'Pronto no pátio, sem OS segurando o carro: pode sair para a linha.',
+  IN_LINE: 'Rodando agora em linha, na operação.',
+  AWAITING_TRIAGE: 'Tem falha registrada em Eventos e espera o PCM decidir o destino (rua, oficina ou seguir).',
+  FIELD_SERVICE: 'PAM ou socorro atendendo o carro na rua.',
+  AWAITING_MAINTENANCE: 'Na garagem com OS aberta, esperando a vez na valeta.',
+  IN_MAINTENANCE: 'Na oficina, com serviço em execução.',
+  AWAITING_PART: 'Serviço parado à espera de peça do almoxarifado.',
+  IN_INSPECTION: 'Serviço concluído, esperando a inspeção aprovar.',
+  IN_CLEANING: 'Aprovado na inspeção, passando pela limpeza antes da liberação.',
+  OUT_OF_SERVICE: 'Fora da operação: carro inativo, não entra na frota que roda.',
+};
+
 export const VEHICLE_STATUS_LABELS: Record<VehicleStatus, string> = {
   AVAILABLE: 'Disponível',
   IN_LINE: 'Em linha',
@@ -150,6 +173,7 @@ export const vehicleQuerySchema = z.object({
   garageId: z.string().uuid().optional(),
   vehicleClass: z.nativeEnum(VehicleClass).optional(),
   lot: z.string().trim().max(8).optional(),
+  application: z.enum(VEHICLE_APPLICATIONS).optional(),
   onlyActive: z.coerce.boolean().default(true),
 });
 

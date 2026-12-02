@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRight, ArrowUpRight, Clock3, Fuel, RefreshCw, Wrenc
 import {
   KmSource,
   VEHICLE_CLASS_LABELS,
+  VEHICLE_STATUS_HINTS,
   VEHICLE_STATUS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
@@ -69,7 +70,7 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
               <span className="fleet-card__code">{row.code}</span>
               <span className="fleet-card__model">{[row.manufacturer, row.model].filter(Boolean).join(' ') || (row.vehicleClass ? VEHICLE_CLASS_LABELS[row.vehicleClass] : '—')}</span>
             </div>
-            <span className={`fleet-chip fleet-chip--${fam}`}>{VEHICLE_STATUS_LABELS[row.status]}</span>
+            <span className={`fleet-chip fleet-chip--${fam}`} title={VEHICLE_STATUS_HINTS[row.status]}>{VEHICLE_STATUS_LABELS[row.status]}</span>
             <FlipButton code={row.code} flip={f} />
           </header>
           <span className="fleet-card__class">

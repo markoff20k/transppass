@@ -7,10 +7,14 @@ import {
   KM_SOURCE_LABELS,
   KmSource,
   VEHICLE_CLASS_LABELS,
+  VEHICLE_STATUS_HINTS,
+  VEHICLE_APPLICATIONS,
+  VEHICLE_APPLICATION_LABELS,
   VEHICLE_STATUS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
   type VehicleClass,
+  type VehicleApplication,
   type VehicleStatus,
   type FleetPanelRow,
   type FleetPanelSummary,
@@ -78,6 +82,7 @@ export function FleetPanelPage() {
   const [savedSearch, setSavedSearch] = useUiState<string>('frota.search', '');
   const [savedClass, setSavedClass] = useUiState<string>('frota.cls', '');
   const [savedLot, setSavedLot] = useUiState<string>('frota.lot', '');
+  const [savedApplication, setSavedApplication] = useUiState<string>('frota.application', '');
   const [savedOnlyStale, setSavedOnlyStale] = useUiState<boolean>('frota.onlyStale', false);
   const [sort, toggleSort] = useSortState<SortKey>('frota.sort', { key: 'code', dir: 'desc' }, {
     currentKm: 'desc',
@@ -93,6 +98,7 @@ export function FleetPanelPage() {
   const search = fromUrl('search', savedSearch);
   const vehicleClass = fromUrl('class', savedClass) as VehicleClass | '';
   const lot = fromUrl('lot', savedLot);
+  const application = fromUrl('app', savedApplication) as VehicleApplication | '';
   const onlyStale = params.has('stale') ? params.get('stale') === '1' : savedOnlyStale;
 
   const savedSetters: Record<string, (value: string) => void> = {
@@ -101,6 +107,7 @@ export function FleetPanelPage() {
     search: setSavedSearch,
     class: setSavedClass,
     lot: setSavedLot,
+    app: setSavedApplication,
     stale: (value) => setSavedOnlyStale(value === '1'),
   };
 
@@ -152,8 +159,9 @@ export function FleetPanelPage() {
     if (searchQ) p.set('search', searchQ);
     if (vehicleClass) p.set('vehicleClass', vehicleClass);
     if (lot) p.set('lot', lot);
+    if (application) p.set('application', application);
     return p.toString();
-  }, [technology, status, searchQ, vehicleClass, lot]);
+  }, [technology, status, searchQ, vehicleClass, lot, application]);
 
   const { data, isPending, isError, error, isPlaceholderData } = useQuery({
     queryKey: ['fleet-panel', query],
@@ -185,7 +193,7 @@ export function FleetPanelPage() {
     kmSource: (r) => KM_SOURCE_LABELS[r.kmSource],
   });
 
-  const resetKey = `${technology}|${status}|${search}|${vehicleClass}|${lot}|${onlyStale}|${family}`;
+  const resetKey = `${technology}|${status}|${search}|${vehicleClass}|${lot}|${application}|${onlyStale}|${family}`;
   // Centenas de carros ilustrados pesam no navegador: a grade também é paginada.
   const gridPaging = usePagerState('frota-grade', resetKey);
   const tablePaging = usePagerState('frota-tabela', `${resetKey}|${sort.key}:${sort.dir}`);
@@ -330,6 +338,20 @@ export function FleetPanelPage() {
             <option value="E8">Lote E8</option>
             <option value="AR9">Lote AR9</option>
           </select>
+          {/* Aplicação do cadastro: a frota que roda e conta no MKBF, ou os carros de apoio. */}
+          <select
+            className="tp-select"
+            aria-label="Aplicação"
+            value={application}
+            onChange={(e) => setParam('app', e.target.value)}
+          >
+            <option value="">Todas as aplicações</option>
+            {VEHICLE_APPLICATIONS.map((value) => (
+              <option key={value} value={value}>
+                {VEHICLE_APPLICATION_LABELS[value]}
+              </option>
+            ))}
+          </select>
           <select
             className="tp-select"
             aria-label="Estado"
@@ -338,7 +360,7 @@ export function FleetPanelPage() {
           >
             <option value="">Todos os estados</option>
             {Object.entries(VEHICLE_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
+              <option key={value} value={value} title={VEHICLE_STATUS_HINTS[value as VehicleStatus]}>
                 {label}
               </option>
             ))}
@@ -430,7 +452,7 @@ export function FleetPanelPage() {
                         </span>
                       </td>
                       <td>
-                        <span className={`tp-state tp-state--${fam}`}>
+                        <span className={`tp-state tp-state--${fam}`} title={VEHICLE_STATUS_HINTS[row.status]}>
                           {VEHICLE_STATUS_LABELS[row.status]}
                         </span>
                       </td>

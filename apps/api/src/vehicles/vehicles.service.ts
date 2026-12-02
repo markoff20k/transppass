@@ -344,6 +344,7 @@ function buildWhere(query: VehicleQuery): Prisma.VehicleWhereInput {
     ...(query.garageId ? { garageId: query.garageId } : {}),
     ...(query.vehicleClass ? { vehicleClass: query.vehicleClass } : {}),
     ...(query.lot ? { lot: query.lot } : {}),
+    ...(query.application ? { application: query.application } : {}),
     ...(query.search
       ? {
           OR: [

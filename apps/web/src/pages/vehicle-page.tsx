@@ -6,6 +6,7 @@ import {
   EVENT_STATUS_LABELS,
   KM_SOURCE_LABELS,
   VEHICLE_CLASS_LABELS,
+  VEHICLE_STATUS_HINTS,
   VEHICLE_STATUS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   WORK_ORDER_STATUS_LABELS,
@@ -155,7 +156,7 @@ export function VehiclePage() {
           <div><dt>Garagem</dt><dd>{o.garageName ?? '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
         </dl>
         <div className="wo-band__foot">
-          <span className={`fleet-chip fleet-chip--${fam}`}>{VEHICLE_STATUS_LABELS[v.status]}</span>
+          <span className={`fleet-chip fleet-chip--${fam}`} title={VEHICLE_STATUS_HINTS[v.status]}>{VEHICLE_STATUS_LABELS[v.status]}</span>
           <p className="wo-band__reason">
             <span>OS aberta</span>
             {o.openWorkOrder ? (
