@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefinement, type ResolvedFlags } from '../catalog/failure-codes.js';
+import { UserRole } from '../auth/auth.schemas.js';
 
 /**
  * E1 — Eventos corretivos (RF-01 a RF-06).
@@ -142,6 +143,144 @@ export const createEventSchema = z.object({
 /** Item 13: até quanto tempo para trás a data do evento pode ser ajustada. */
 export const EVENT_BACKDATE_MAX_DAYS = 7;
 
+/**
+ * O piso da data do evento: agora menos a janela. Na correção, um evento que já está
+ * mais para trás pode ficar onde está, mas não volta além disso; a data guardada nunca
+ * vira âncora sozinha, senão cada edição voltaria mais uma janela.
+ */
+export function eventDateFloor(stored?: Date | string | null, now = Date.now()): number {
+  const floor = now - EVENT_BACKDATE_MAX_DAYS * 86_400_000;
+  return stored ? Math.min(floor, new Date(stored).getTime()) : floor;
+}
+
+// --- Edição do evento ---------------------------------------------------------
+
+/**
+ * Correção de um evento já registrado. Escrito à mão (o `superRefine` do registro
+ * impede `.partial()`): só vem o que mudou, e `null` limpa o campo. A posição é
+ * conferida de novo no servidor contra o estado mesclado.
+ */
+export const updateEventSchema = z
+  .object({
+    vehicleId: z.string().uuid('Selecione o carro').optional(),
+    catalogItemId: z.string().uuid().nullable().optional(),
+    failureModeCode: z.enum(FAILURE_MODE_CODES).optional(),
+    subsystemCode: z.enum(VMRS_SUBSYSTEM_CODES).optional(),
+    position: z.enum(POSITION_CODES).nullable().optional(),
+    reportedDescription: z.string().trim().max(500).nullable().optional(),
+    // Sem padrão aqui: origem ausente quer dizer "não mudou".
+    origin: z.nativeEnum(EventOrigin).optional(),
+    operatorId: z.string().uuid().nullable().optional(),
+    lineCode: z.string().trim().max(16).nullable().optional(),
+    locationDescription: z.string().trim().max(255).nullable().optional(),
+    latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+    longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
+    reporterRegistration: z.string().trim().min(1, 'Informe o RE').max(32).optional(),
+    reportedAt: z.coerce.date().optional(),
+  })
+  // Só dá para conferir a posição aqui quando o subsistema veio junto; sem ele (só a
+  // posição mudou), quem confere é o servidor, contra o subsistema guardado.
+  .superRefine((v, ctx) => {
+    if (v.subsystemCode !== undefined) positionRefinement<typeof v>('subsystemCode', 'position')(v, ctx);
+  });
+
+/** Estados em que o evento já terminou: só ADMIN e PCM corrigem, e sem efeito na fila nem na OS. */
+export const EVENT_FINISHED_STATUSES: readonly EventStatus[] = [
+  EventStatus.CLOSED,
+  EventStatus.CANCELLED,
+  EventStatus.DEFERRED,
+];
+
+/** Perfis que reclassificam a falha depois da triagem (os mesmos da triagem). */
+export const EVENT_RECLASSIFY_ROLES: readonly UserRole[] = [UserRole.ADMIN, UserRole.PCM];
+
+export type EventEditGroup = 'text' | 'code' | 'reportedAt' | 'vehicle';
+
+/** Campos de cada grupo da edição; o servidor recusa o que estiver fora do alcance. */
+export const EVENT_EDIT_FIELDS: Record<EventEditGroup, readonly (keyof UpdateEventInput)[]> = {
+  text: ['reportedDescription', 'lineCode', 'locationDescription', 'operatorId', 'reporterRegistration', 'origin', 'latitude', 'longitude'],
+  code: ['failureModeCode', 'subsystemCode', 'position', 'catalogItemId'],
+  reportedAt: ['reportedAt'],
+  vehicle: ['vehicleId'],
+};
+
+export interface EventEditScope {
+  text: boolean;
+  code: boolean;
+  reportedAt: boolean;
+  vehicle: boolean;
+  /** Por que cada grupo bloqueado não pode mudar, para a tela explicar. */
+  reasons: Partial<Record<EventEditGroup, string>>;
+}
+
+/**
+ * O que ainda pode mudar no evento, pelo estado dele e pelo perfil de quem edita.
+ * A mesma regra na tela (campos apagados com o motivo) e na API (recusa).
+ *
+ * - Antes da triagem, quem registra corrige tudo; o carro só troca enquanto nada
+ *   foi copiado dele (OS, fila, atendimento na rua, checklist).
+ * - Depois da triagem (ou com OS ou atendimento na rua), o texto segue livre; código
+ *   e data mexem na fila e no SLA, e por isso são do ADMIN e do PCM.
+ * - Encerrado, cancelado ou deferido: só ADMIN e PCM, sem data nem carro.
+ * - Importado: nada muda aqui, a próxima remessa sobrescreveria.
+ */
+export function eventEditScope(
+  event: {
+    status: EventStatus;
+    isImported: boolean;
+    triage: unknown | null;
+    fieldService: unknown | null;
+    workOrderId: string | null;
+    /** Só a API sabe: checklists ligados ao evento e entrada na fila. */
+    dailyChecks?: number;
+    hasQueueEntry?: boolean;
+  },
+  role: UserRole | string | null | undefined,
+): EventEditScope {
+  if (event.isImported) {
+    const reason = 'Evento importado: corrija no sistema de origem';
+    return { text: false, code: false, reportedAt: false, vehicle: false, reasons: { text: reason, code: reason, reportedAt: reason, vehicle: reason } };
+  }
+  const canReclassify = EVENT_RECLASSIFY_ROLES.includes(role as UserRole);
+  if (EVENT_FINISHED_STATUSES.includes(event.status)) {
+    const onlyPcm = canReclassify ? undefined : 'Evento encerrado: só o PCM corrige';
+    return {
+      text: canReclassify,
+      code: canReclassify,
+      reportedAt: canReclassify,
+      vehicle: false,
+      reasons: {
+        ...(onlyPcm ? { text: onlyPcm, code: onlyPcm, reportedAt: onlyPcm } : {}),
+        vehicle: 'Evento encerrado: o carro não muda',
+      },
+    };
+  }
+  const committed = Boolean(event.triage || event.fieldService || event.workOrderId || event.hasQueueEntry);
+  const reasons: EventEditScope['reasons'] = {};
+  const vehicleBlock = event.workOrderId
+    ? 'Carro já tem OS: não pode trocar'
+    : event.triage
+      ? 'Evento já triado: o carro não pode trocar'
+      : event.fieldService
+        ? 'Evento com atendimento na rua: o carro não pode trocar'
+        : event.hasQueueEntry
+          ? 'Carro já está na fila: não pode trocar'
+          : (event.dailyChecks ?? 0) > 0
+            ? 'Evento aberto pelo checklist: o carro não pode trocar'
+            : null;
+  if (vehicleBlock) reasons.vehicle = vehicleBlock;
+  if (committed && !canReclassify) {
+    reasons.code = 'Depois da triagem, só o PCM reclassifica a falha';
+  }
+  return {
+    text: true,
+    code: !reasons.code,
+    reportedAt: !reasons.reportedAt,
+    vehicle: !vehicleBlock,
+    reasons,
+  };
+}
+
 /** Colunas pelas quais a lista de eventos pode ser ordenada; o servidor ordena antes de paginar. */
 export const EVENT_SORT_KEYS = ['code', 'vehicleCode', 'failureCode', 'origin', 'status', 'reportedAt'] as const;
 export type EventSort = (typeof EVENT_SORT_KEYS)[number];
@@ -238,6 +377,7 @@ export const dispatchFieldServiceSchema = z.object({
 });
 
 export type CreateEventInput = z.infer<typeof createEventSchema>;
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 export type EventQuery = z.infer<typeof eventQuerySchema>;
 export type TriageInput = z.infer<typeof triageSchema>;
 export type FieldStepInput = z.infer<typeof fieldStepSchema>;
@@ -291,6 +431,11 @@ export interface FailureEventSummary {
   lineCode: string | null;
   locationDescription: string | null;
   isUnscheduledReturn: boolean;
+  /** Veio da remessa de dados: só leitura aqui, a próxima remessa sobrescreve. */
+  isImported: boolean;
+  /** Checklists ligados ao evento e entrada na fila: a tela trava o carro como a API. */
+  dailyChecks: number;
+  hasQueueEntry: boolean;
   closedAt: string | null;
   /** Segundos desde o registro — o SLA de triagem corre sobre isto. */
   waitingSeconds: number;
@@ -321,4 +466,6 @@ export interface FailureEventSummary {
   } | null;
   workOrderId: string | null;
   workOrderCode: string | null;
+  /** Abertura da OS: a data do evento não passa dela na correção. */
+  workOrderOpenedAt: string | null;
 }

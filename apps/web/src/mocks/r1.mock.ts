@@ -349,6 +349,12 @@ export const r1Handlers = [
   }),
   http.get('*/api/events/summary', () => HttpResponse.json({ registeredToday: 4, awaitingTriage: 1, safetyOpen: 2, deferred: 6 })),
   http.post('*/api/events', () => HttpResponse.json(recentEvents()[0], { status: 201 })),
+  // Correção do evento: devolve o evento com o que mudou por cima.
+  http.patch('*/api/events/:id', async ({ request, params }) => {
+    const all = recentEvents();
+    const event = all.find((e) => e.id === params.id) ?? all[0]!;
+    return HttpResponse.json({ ...event, ...((await request.json()) as object) });
+  }),
   http.post('*/api/events/:id/triage', () => HttpResponse.json(recentEvents()[0], { status: 201 })),
   http.post('*/api/events/:id/field/step', () => HttpResponse.json(recentEvents()[2], { status: 201 })),
   http.post('*/api/events/:id/field/outcome', () => HttpResponse.json(recentEvents()[2], { status: 201 })),

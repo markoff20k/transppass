@@ -356,6 +356,51 @@ export class QueueService implements OnApplicationBootstrap {
     return CRITICALITY.STANDARD;
   }
 
+  /**
+   * Edição do código do evento: a entrada que ainda aguarda assume a
+   * criticidade das flags novas. A posição não muda (mudar posição exige motivo
+   * e passa pelo `reorder`); a troca fica na trilha da fila. Com outro item do
+   * catálogo, a previsão encadeada é refeita, porque a duração vem dele.
+   * Devolve a criticidade antes e depois, ou null quando nada mudou.
+   */
+  async reclassifyForEvent(
+    tx: Tx,
+    eventId: string,
+    flags: { isSafety: boolean; isFastTrack: boolean },
+    actorId: string,
+    refreshForecast: boolean,
+  ): Promise<{ from: number; to: number } | null> {
+    const entry = await tx.queueEntry.findUnique({
+      where: { eventId },
+      select: { id: true, status: true, position: true, criticality: true, isFastTrack: true },
+    });
+    if (!entry) return null;
+    const criticality = this.criticalityFor(flags);
+    const isFastTrack = flags.isFastTrack && FAST_TRACK_ENABLED;
+    let changed: { from: number; to: number } | null = null;
+    // Quem já está em atendimento não muda: a criticidade só ordena quem espera.
+    if (entry.status === QueueStatus.WAITING && (criticality !== entry.criticality || isFastTrack !== entry.isFastTrack)) {
+      await tx.queueEntry.update({ where: { id: entry.id }, data: { criticality, isFastTrack } });
+      const reason = await this.systemReasonCode(tx);
+      await tx.queueChangeLog.create({
+        data: {
+          queueEntryId: entry.id,
+          fromPosition: entry.position,
+          toPosition: entry.position,
+          reasonCodeId: reason.id,
+          actorId,
+          isSystemGenerated: true,
+          note: 'Reclassificação do evento',
+        },
+      });
+      changed = { from: entry.criticality, to: criticality };
+    }
+    if (refreshForecast && (entry.status === QueueStatus.WAITING || entry.status === QueueStatus.IN_SERVICE)) {
+      await this.recalculateForecasts(tx);
+    }
+    return changed;
+  }
+
   /** Cria sob demanda o motivo reservado às movimentações do próprio sistema. */
   private async systemReasonCode(tx: Tx) {
     const existing = await tx.reasonCode.findUnique({

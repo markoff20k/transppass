@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   fieldEstimateSchema,
@@ -9,8 +9,10 @@ import {
   fieldOutcomeSchema,
   fieldStepSchema,
   triageSchema,
+  updateEventSchema,
   UserRole,
   type CreateEventInput,
+  type UpdateEventInput,
   type DispatchFieldServiceInput,
   type EventQuery,
   type EventsSummary,
@@ -59,6 +61,21 @@ export class EventsController {
     @CurrentUser('sub') actorId: string,
   ): Promise<FailureEventSummary> {
     return this.events.create(body, actorId);
+  }
+
+  /**
+   * Correção do evento. Os perfis do registro; o que cada um pode mudar depende
+   * do estado do evento e é conferido no serviço (`eventEditScope`).
+   */
+  @Patch(':id')
+  @Roles(UserRole.ADMIN, UserRole.CCO, UserRole.PCM, UserRole.MANUTENCAO, UserRole.INSPETOR, UserRole.LIMPEZA)
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateEventSchema)) body: UpdateEventInput,
+    @CurrentUser('sub') actorId: string,
+    @CurrentUser('role') role: UserRole,
+  ): Promise<FailureEventSummary> {
+    return this.events.update(id, body, actorId, role);
   }
 
   /** RF-03 — a triagem é do PCM: é ele quem gere os eventos. */

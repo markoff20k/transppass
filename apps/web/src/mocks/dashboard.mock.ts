@@ -246,12 +246,16 @@ export function recentEvents(): FailureEventSummary[] {
     lineCode: i.line,
     locationDescription: null,
     isUnscheduledReturn: i.status !== EventStatus.DEFERRED,
+    isImported: false,
+    dailyChecks: 0,
+    hasQueueEntry: false,
     closedAt: null,
     waitingSeconds: i.minsAgo * 60,
     triage: null,
     fieldService: null,
     workOrderId: null,
     workOrderCode: null,
+    workOrderOpenedAt: null,
   }));
 }
 

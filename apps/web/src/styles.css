@@ -6153,6 +6153,15 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 /* Item 12: RE de quem registrou, embaixo da data na tabela de eventos. */
 .ev-re { display: block; font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
 
+/* Correção do evento: o fieldset só trava os controles do grupo, sem caixa nem quebra do espaçamento do painel. */
+.ev-lock { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* A tabela de eventos é mais larga que a tela: a coluna do lápis fica presa à direita. */
+.tp-table--pin-action th.is-action,
+.tp-table--pin-action td.is-action { position: sticky; right: 0; z-index: 2; box-shadow: -8px 0 8px -8px rgb(0 0 0 / 0.18); }
+.tp-table--pin-action td.is-action { background: var(--color-surface); }
+.tp-table--pin-action tbody tr:hover td.is-action { background: var(--color-surface-hover); }
+
 /* Item 14: o modo de falha (busca) ocupa a linha toda, depois da falha. */
 .fcode__mode { grid-column: 1 / -1; }
 

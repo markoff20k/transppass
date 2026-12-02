@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil } from 'lucide-react';
 import {
   FAST_TRACK_ENABLED,
   EVENT_ORIGIN_LABELS,
@@ -27,6 +28,7 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { EventFormDrawer } from './events-page';
 
 /**
  * RF-03 — fila de triagem com os três destinos e SLA medido.
@@ -40,6 +42,8 @@ type TriageSort = 'code' | 'vehicle' | 'failure' | 'origin' | 'reportedAt' | 'wa
 export function TriagePage() {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<FailureEventSummary | null>(null);
+  // Correção do registro antes de decidir: o painel da triagem dá lugar ao do evento e volta depois.
+  const [editing, setEditing] = useState<FailureEventSummary | null>(null);
 
   usePageHeader({
     eyebrow: 'Operação',
@@ -162,12 +166,29 @@ export function TriagePage() {
       <TriageDrawer
         event={selected}
         onClose={() => setSelected(null)}
+        onEdit={() => {
+          setEditing(selected);
+          setSelected(null);
+        }}
         onDone={() => {
           setSelected(null);
           void queryClient.invalidateQueries({ queryKey: ['events'] });
           void queryClient.invalidateQueries({ queryKey: ['queue'] });
           void queryClient.invalidateQueries({ queryKey: ['fleet-panel'] });
           void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        }}
+      />
+
+      <EventFormDrawer
+        open={Boolean(editing)}
+        event={editing}
+        onClose={() => {
+          setSelected(editing);
+          setEditing(null);
+        }}
+        onSaved={(saved) => {
+          setEditing(null);
+          setSelected(saved);
         }}
       />
     </>
@@ -185,10 +206,13 @@ const CHOICES: { key: Choice; label: string; hint: string }[] = [
 function TriageDrawer({
   event,
   onClose,
+  onEdit,
   onDone,
 }: {
   event: FailureEventSummary | null;
   onClose: () => void;
+  /** Abre o registro do evento para corrigir código, carro ou texto antes de decidir. */
+  onEdit: () => void;
   onDone: () => void;
 }) {
   // Item 1 e 17: quatro saídas — PAM, Socorro (atendimento na rua), Oficina e Segue na linha.
@@ -238,6 +262,9 @@ function TriageDrawer({
       footer={
         <>
           <MissingHint req={req} />
+          <button type="button" className="tp-btn tp-btn--ghost" onClick={onEdit}>
+            <Pencil size={14} aria-hidden /> Editar evento
+          </button>
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>
             Cancelar
           </button>

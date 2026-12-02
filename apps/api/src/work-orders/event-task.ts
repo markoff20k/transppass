@@ -37,14 +37,27 @@ export async function createEventTask(tx: Prisma.TransactionClient, workOrderId:
     (await tx.specialty.findFirst({ orderBy: { code: 'asc' } }));
   if (!specialty) return false;
 
+  await tx.workOrderTask.create({
+    data: { workOrderId, code: 'S01', specialtyId: specialty.id, description: eventTaskDescription(event) },
+  });
+  return true;
+}
+
+/**
+ * O texto do S01: o item do catálogo, a leitura do código ou o que foi relatado.
+ * Exportado para a edição do evento saber se o texto ainda é o automático.
+ */
+export function eventTaskDescription(event: {
+  code: string;
+  reportedDescription: string | null;
+  failureModeCode: string | null;
+  subsystemCode: string | null;
+  catalogItem: { description: string } | null;
+}): string {
   const description =
     event.catalogItem?.description ??
     describeFailureCode(event.failureModeCode, event.subsystemCode) ??
     event.reportedDescription?.trim() ??
     `Falha do evento ${event.code}`;
-
-  await tx.workOrderTask.create({
-    data: { workOrderId, code: 'S01', specialtyId: specialty.id, description: description.slice(0, 500) || `Falha do evento ${event.code}` },
-  });
-  return true;
+  return description.slice(0, 500) || `Falha do evento ${event.code}`;
 }

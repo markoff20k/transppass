@@ -156,6 +156,21 @@ async function main() {
     );
   }
 
+  // --- Edição do evento ------------------------------------------------------
+  console.log('\nEdição — correção do evento');
+  const editRes = await call<EventSummary>(cco, 'PATCH', `/events/${safetyEvent.id}`, {
+    reportedDescription: 'e2e corrigido',
+    failureModeCode: 'BA',
+    subsystemCode: '011-003',
+  });
+  check('CCO corrige observação e código antes da triagem', editRes.status === 200, `status ${editRes.status}`);
+  const { body: edited } = await call<EventSummary>(cco, 'GET', `/events/${safetyEvent.id}`);
+  check('código composto recalculado', edited.failureCode === 'BA-011-003', `veio ${edited.failureCode}`);
+  check('observação gravada', edited.reportedDescription === 'e2e corrigido');
+  check('flags resolvidas para o código novo', typeof edited.flags?.isSafety === 'boolean');
+  const moveAfterTriage = await call(pcm, 'PATCH', `/events/${ftEvent.id}`, { vehicleId: carC!.id });
+  check('trocar o carro depois da triagem é recusado', moveAfterTriage.status === 400, `status ${moveAfterTriage.status}`);
+
   // --- RF-08: fila não muda sem motivo -------------------------------------
   console.log('\nRF-08 — fila exige código de motivo');
   const { body: ordEvent } = await call<{ id: string }>(
@@ -567,6 +582,9 @@ interface ReasonCode {
 interface EventSummary {
   id: string;
   workOrderId: string | null;
+  failureCode?: string | null;
+  reportedDescription?: string | null;
+  flags?: { isSafety: boolean; isFastTrack: boolean };
 }
 interface QueueRow {
   id: string;

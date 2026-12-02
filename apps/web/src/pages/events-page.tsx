@@ -1,15 +1,18 @@
-import { useDeferredValue, useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, X } from 'lucide-react';
+import { Pencil, Plus, X } from 'lucide-react';
 import {
   EVENT_BACKDATE_MAX_DAYS,
+  eventDateFloor,
   FAST_TRACK_ENABLED,
   EVENT_ORIGIN_LABELS,
   EVENT_STATUS_LABELS,
   EventOrigin,
   EventStatus,
+  eventEditScope,
   type CreateEventInput,
+  type UpdateEventInput,
   type EventsSummary,
   type FailureCatalogItem,
   type FailureEventSummary,
@@ -45,8 +48,15 @@ import { useUiState } from '@/features/auth/use-ui-pref';
  * então o CCO vê a consequência da classificação antes de enviar.
  */
 export function EventsPage() {
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // Evento aberto para correção no mesmo painel do registro.
+  const [editing, setEditing] = useState<FailureEventSummary | null>(null);
+  const { user } = useAuth();
+  const canEdit = (event: FailureEventSummary) => {
+    if (event.isImported) return false;
+    const scope = eventEditScope(event, user?.role);
+    return scope.text || scope.code || scope.reportedAt || scope.vehicle;
+  };
   // Filtros por coluna, todos salvos na conta; o texto vai à API depois de uma pausa na digitação.
   const [status, setStatus] = useUiState<EventStatus | ''>('eventos.status', '');
   const [code, setCode] = useUiState<string>('eventos.code', '');
@@ -203,7 +213,7 @@ export function EventsPage() {
           <BrandLoader size={44} label="Carregando" />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--filters">
+            <table className="tp-table tp-table--filters tp-table--pin-action">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>
@@ -214,6 +224,7 @@ export function EventsPage() {
                   <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
                   <SortTh col="reportedAt" sort={sort} onSort={toggleSort}>Registrado</SortTh>
                   <th>OS</th>
+                  <th className="is-action" aria-label="Ações" />
                 </tr>
                 {/* Filtros por coluna: um controle embaixo de cada título, salvos na conta. */}
                 <tr className="tp-table__filters">
@@ -319,12 +330,13 @@ export function EventsPage() {
                       <option value="without">Sem OS</option>
                     </select>
                   </th>
+                  <th className="is-action" />
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="tp-table__empty-row">
+                    <td colSpan={9} className="tp-table__empty-row">
                       {anyFilter ? 'Nenhum evento com esses filtros.' : 'Nenhum evento registrado.'}
                     </td>
                   </tr>
@@ -373,6 +385,19 @@ export function EventsPage() {
                         '—'
                       )}
                     </td>
+                    <td className="is-action">
+                      {canEdit(event) && (
+                        <button
+                          type="button"
+                          className="tp-btn tp-btn--ghost tp-btn--sm"
+                          onClick={() => setEditing(event)}
+                          aria-label={`Editar o evento ${event.code}`}
+                          title="Editar evento"
+                        >
+                          <Pencil size={15} aria-hidden />
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -382,14 +407,16 @@ export function EventsPage() {
         )}
       </section>
 
-      <NewEventDrawer
-        open={open}
-        onClose={() => setOpen(false)}
-        onCreated={() => {
+      <EventFormDrawer
+        open={open || Boolean(editing)}
+        event={editing}
+        onClose={() => {
           setOpen(false);
-          void queryClient.invalidateQueries({ queryKey: ['events'] });
-          void queryClient.invalidateQueries({ queryKey: ['fleet-panel'] });
-          void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          setEditing(null);
+        }}
+        onSaved={() => {
+          setOpen(false);
+          setEditing(null);
         }}
       />
     </>
@@ -412,15 +439,23 @@ function statusBadge(status: EventStatus): string {
   }
 }
 
-function NewEventDrawer({
+/**
+ * Registro e correção do evento no mesmo painel. Com `event`, abre preenchido
+ * com o que foi gravado e envia só o que mudou; o que o estado do evento já não
+ * deixa mudar (eventEditScope, a mesma regra da API) fica apagado com o motivo.
+ */
+export function EventFormDrawer({
   open,
+  event,
   onClose,
-  onCreated,
+  onSaved,
 }: {
   open: boolean;
+  event?: FailureEventSummary | null;
   onClose: () => void;
-  onCreated: () => void;
+  onSaved: (saved: FailureEventSummary) => void;
 }) {
+  const queryClient = useQueryClient();
   const [vehicleId, setVehicleId] = useState('');
   const [catalogItemId, setCatalogItemId] = useState('');
   const [code, setCode] = useState<FailureCodeValue>(EMPTY_FAILURE_CODE);
@@ -433,19 +468,70 @@ function NewEventDrawer({
   const [registration, setRegistration] = useState(user?.registration ?? '');
   // Item 13: data e hora do evento, preenchidas com o agora a cada abertura e editáveis.
   const [occurredAt, setOccurredAt] = useState(() => toLocalInput(new Date()));
+  // Na correção, o formulário parte do evento; de volta ao registro, parte do zero.
+  const seededFrom = useRef<string | null>(null);
   useEffect(() => {
     if (!open) return;
+    if (event) {
+      seededFrom.current = event.id;
+      setVehicleId(event.vehicleId);
+      setCatalogItemId(event.catalogItemId ?? '');
+      setCode({
+        failureModeCode: event.failureModeCode ?? '',
+        subsystemCode: event.subsystemCode ?? '',
+        position: event.position ?? '',
+      });
+      setDescription(event.reportedDescription ?? '');
+      setLineCode(event.lineCode ?? '');
+      setLocation(event.locationDescription ?? '');
+      setOrigin(event.origin);
+      setRegistration(event.reporterRegistration ?? '');
+      setOccurredAt(toLocalInput(new Date(event.reportedAt)));
+      return;
+    }
+    if (seededFrom.current) {
+      seededFrom.current = null;
+      setVehicleId('');
+      setCatalogItemId('');
+      setCode(EMPTY_FAILURE_CODE);
+      setDescription('');
+      setLineCode('');
+      setLocation('');
+      setOrigin(EventOrigin.CCO);
+      setRegistration('');
+    }
     setOccurredAt(toLocalInput(new Date()));
     setRegistration((r) => r || user?.registration || '');
-  }, [open, user?.registration]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, event?.id, user?.registration]);
+
+  const scope = event ? eventEditScope(event, user?.role) : null;
+  const originalAt = event ? toLocalInput(new Date(event.reportedAt)) : null;
+  const occurredChanged = !event || occurredAt !== originalAt;
   const occurred = occurredAt ? new Date(occurredAt) : null;
+  // A janela conta de agora, como no registro (o evento mais antigo fica onde está), e na
+  // correção não passa do que já aconteceu (triagem, rua, OS) — a mesma regra da API.
+  const floor = eventDateFloor(event?.reportedAt);
+  const ceilings: [string | null | undefined, string][] = event
+    ? [
+        [event.triage?.decidedAt, 'Não pode ficar depois da triagem'],
+        [event.fieldService?.dispatchedAt, 'Não pode ficar depois do atendimento na rua'],
+        [event.workOrderOpenedAt, 'Não pode ficar depois da abertura da OS'],
+        [event.closedAt, 'Não pode ficar depois do encerramento'],
+      ]
+    : [];
+  const lateBy = occurred ? ceilings.find(([at]) => at && occurred.getTime() > new Date(at).getTime()) : undefined;
   const occurredError = !occurred || Number.isNaN(occurred.getTime())
     ? 'Informe a data e a hora'
-    : occurred.getTime() > Date.now() + 5 * 60_000
-      ? 'A data e hora não pode estar no futuro'
-      : occurred.getTime() < Date.now() - EVENT_BACKDATE_MAX_DAYS * 86_400_000
-        ? `Pode voltar no máximo ${EVENT_BACKDATE_MAX_DAYS} dias`
-        : null;
+    : !occurredChanged
+      ? null
+      : occurred.getTime() > Date.now() + 5 * 60_000
+        ? 'A data e hora não pode estar no futuro'
+        : occurred.getTime() < floor
+          ? `Pode voltar no máximo ${EVENT_BACKDATE_MAX_DAYS} dias`
+          : lateBy
+            ? lateBy[1]
+            : null;
 
   const vehicles = useQuery({
     queryKey: ['vehicles', 'select'],
@@ -460,12 +546,41 @@ function NewEventDrawer({
   });
 
   const selected = (catalog.data?.data ?? []).find((i) => i.id === catalogItemId);
+  // Na correção, o que está travado não cobra preenchimento (evento antigo sem RE ou sem código).
   const req = useRequired([
-    { id: 'ev-re', label: 'RE do colaborador', ok: Boolean(registration.trim()) },
+    { id: 'ev-re', label: 'RE do colaborador', ok: Boolean(registration.trim()) || Boolean(event && !event.reporterRegistration) },
     { id: 'ev-when', label: 'Data e hora', ok: !occurredError },
     { id: 'ev-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
-    { id: 'ev-search', label: 'O que aconteceu', ok: Boolean(code.subsystemCode && code.failureModeCode) },
+    { id: 'ev-search', label: 'O que aconteceu', ok: Boolean(code.subsystemCode && code.failureModeCode) || Boolean(scope && !scope.code) },
   ]);
+
+  // Só o que mudou vai para a API; texto vazio limpa o campo.
+  const diff: UpdateEventInput = {};
+  if (event) {
+    const text = (value: string, stored: string | null) => (value.trim() !== (stored ?? '') ? value.trim() || null : undefined);
+    if (vehicleId !== event.vehicleId) diff.vehicleId = vehicleId;
+    if ((catalogItemId || null) !== event.catalogItemId) diff.catalogItemId = catalogItemId || null;
+    if (code.failureModeCode && code.failureModeCode !== (event.failureModeCode ?? '')) diff.failureModeCode = code.failureModeCode;
+    if (code.subsystemCode && code.subsystemCode !== (event.subsystemCode ?? '')) diff.subsystemCode = code.subsystemCode;
+    if (code.position !== (event.position ?? '')) diff.position = code.position || null;
+    // Com outro atalho, o código vai inteiro: sem ele, a API tomaria o código do atalho,
+    // e não o que está na tela (o atalho trocado e o código posto de volta à mão).
+    if ('catalogItemId' in diff && code.failureModeCode && code.subsystemCode) {
+      diff.failureModeCode = code.failureModeCode;
+      diff.subsystemCode = code.subsystemCode;
+      diff.position = code.position || null;
+    }
+    const desc = text(description, event.reportedDescription);
+    if (desc !== undefined) diff.reportedDescription = desc;
+    const line = text(lineCode, event.lineCode);
+    if (line !== undefined) diff.lineCode = line;
+    const loc = text(location, event.locationDescription);
+    if (loc !== undefined) diff.locationDescription = loc;
+    if (origin !== event.origin) diff.origin = origin;
+    if (registration.trim() && registration.trim() !== (event.reporterRegistration ?? '')) diff.reporterRegistration = registration.trim();
+    if (occurredChanged && occurred) diff.reportedAt = occurred;
+  }
+  const dirty = !event || Object.keys(diff).length > 0;
 
   // O atalho pré-preenche o código composto; a pessoa pode ajustar depois.
   const pickShortcut = (id: string) => {
@@ -481,29 +596,52 @@ function NewEventDrawer({
 
   const mutation = useMutation({
     meta: {
-      success: (d: unknown) =>
-        `Evento ${(d as { code?: string } | undefined)?.code ?? ''} registrado — segue para a triagem`,
+      success: (d: unknown) => {
+        const saved = (d as { code?: string } | undefined)?.code ?? '';
+        return event ? `Evento ${saved} atualizado` : `Evento ${saved} registrado — segue para a triagem`;
+      },
     },
-    mutationFn: (body: CreateEventInput) => api.post<FailureEventSummary>('/events', body),
-    onSuccess: () => {
-      setVehicleId('');
-      setCatalogItemId('');
-      setCode(EMPTY_FAILURE_CODE);
-      setDescription('');
-      setLineCode('');
-      setLocation('');
-      setOccurredAt(toLocalInput(new Date()));
-      onCreated();
+    mutationFn: (body: CreateEventInput | UpdateEventInput) =>
+      event
+        ? api.patch<FailureEventSummary>(`/events/${event.id}`, body)
+        : api.post<FailureEventSummary>('/events', body),
+    onSuccess: (saved) => {
+      if (!event) {
+        setVehicleId('');
+        setCatalogItemId('');
+        setCode(EMPTY_FAILURE_CODE);
+        setDescription('');
+        setLineCode('');
+        setLocation('');
+        setOccurredAt(toLocalInput(new Date()));
+      }
+      void queryClient.invalidateQueries({ queryKey: ['events'] });
+      void queryClient.invalidateQueries({ queryKey: ['fleet-panel'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      // A correção pode mexer na criticidade da fila e no texto do S01 da OS.
+      if (event) {
+        void queryClient.invalidateQueries({ queryKey: ['queue'] });
+        void queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['work-order'] });
+      }
+      onSaved(saved);
     },
   });
+
+  const lockHint = (group: 'text' | 'code' | 'reportedAt' | 'vehicle') =>
+    scope && !scope[group] ? <span className="tp-help">{scope.reasons[group]}</span> : null;
 
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      eyebrow="Novo evento"
-      title="Registrar evento"
-      description="Data e hora vêm preenchidas e podem ser ajustadas. A falha do catálogo dirige a triagem (RF-01)."
+      eyebrow={event ? event.code : 'Novo evento'}
+      title={event ? 'Editar evento' : 'Registrar evento'}
+      description={
+        event
+          ? 'Corrija o que foi registrado. A fila e o serviço da OS acompanham a mudança do código.'
+          : 'Data e hora vêm preenchidas e podem ser ajustadas. A falha do catálogo dirige a triagem (RF-01).'
+      }
       footer={
         <>
           <MissingHint req={req} />
@@ -513,8 +651,12 @@ function NewEventDrawer({
           <button
             type="button"
             className="tp-btn tp-btn--primary"
-            disabled={!req.complete || mutation.isPending}
+            disabled={!req.complete || !dirty || mutation.isPending}
             onClick={() => {
+              if (event) {
+                mutation.mutate(diff);
+                return;
+              }
               mutation.mutate({
                 vehicleId,
                 catalogItemId: catalogItemId || undefined,
@@ -528,7 +670,9 @@ function NewEventDrawer({
               });
             }}
           >
-            {mutation.isPending ? 'Registrando…' : 'Registrar evento'}
+            {event
+              ? mutation.isPending ? 'Salvando…' : 'Salvar alterações'
+              : mutation.isPending ? 'Registrando…' : 'Registrar evento'}
           </button>
         </>
       }
@@ -546,8 +690,9 @@ function NewEventDrawer({
             maxLength={32}
             inputMode="numeric"
             autoComplete="off"
+            disabled={scope ? !scope.text : false}
           />
-          <span className="tp-help">Registro de quem está registrando o evento.</span>
+          {lockHint('text') ?? <span className="tp-help">Registro de quem está registrando o evento.</span>}
         </div>
         <div className="tp-field" {...req.mark('ev-when')}>
           <label className="tp-label" htmlFor="ev-when">
@@ -560,8 +705,15 @@ function NewEventDrawer({
             value={occurredAt}
             max={toLocalInput(new Date())}
             onChange={(e) => setOccurredAt(e.target.value)}
+            disabled={scope ? !scope.reportedAt : false}
           />
-          {occurredError ? <span className="tp-error">{occurredError}</span> : <span className="tp-help">Preenchida com a hora do registro.</span>}
+          {occurredError ? (
+            <span className="tp-error">{occurredError}</span>
+          ) : (
+            lockHint('reportedAt') ?? (
+              <span className="tp-help">{event ? 'A data informada no registro.' : 'Preenchida com a hora do registro.'}</span>
+            )
+          )}
         </div>
       </div>
 
@@ -569,35 +721,46 @@ function NewEventDrawer({
         <label className="tp-label" htmlFor="ev-vehicle">
           Carro <span className="tp-label__required">obrigatório</span>
         </label>
-        <VehiclePicker id="ev-vehicle" value={vehicleId} onChange={setVehicleId} vehicles={vehicles.data?.data ?? []} />
+        <VehiclePicker
+          id="ev-vehicle"
+          value={vehicleId}
+          onChange={setVehicleId}
+          vehicles={vehicles.data?.data ?? []}
+          disabled={scope ? !scope.vehicle : false}
+        />
+        {lockHint('vehicle')}
       </div>
 
-      <FailureCodePicker
-        value={code}
-        onChange={setCode}
-        catalogFlags={selected ?? null}
-        idPrefix="ev"
-        missing={req.isMissing('ev-search')}
-      />
+      {/* Código e atalho do catálogo travam juntos: um fieldset desabilita todos os controles de dentro. */}
+      <fieldset className="ev-lock" disabled={scope ? !scope.code : false}>
+        <FailureCodePicker
+          value={code}
+          onChange={setCode}
+          catalogFlags={selected ?? null}
+          idPrefix="ev"
+          missing={req.isMissing('ev-search')}
+        />
+        {lockHint('code')}
 
-      <div className="tp-field">
-        <label className="tp-label" htmlFor="ev-cat">
-          Item do catálogo <span className="tp-label__hint">opcional — traz causa provável e tempo de reparo</span>
-        </label>
-        <select
-          id="ev-cat"
-          className="tp-select"
-          value={catalogItemId}
-          onChange={(e) => pickShortcut(e.target.value)}
-        >
-          <option value="">Nenhum</option>
-          {(catalog.data?.data ?? []).map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.code} — {item.description}
-            </option>
-          ))}
-        </select>
-      </div>
+        <div className="tp-field">
+          <label className="tp-label" htmlFor="ev-cat">
+            Item do catálogo <span className="tp-label__hint">opcional — traz causa provável e tempo de reparo</span>
+          </label>
+          <select
+            id="ev-cat"
+            className="tp-select"
+            value={catalogItemId}
+            onChange={(e) => pickShortcut(e.target.value)}
+          >
+            <option value="">Nenhum</option>
+            {(catalog.data?.data ?? []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.code} — {item.description}
+              </option>
+            ))}
+          </select>
+        </div>
+      </fieldset>
 
       {selected && (
         <div className="tp-stack">
@@ -635,61 +798,63 @@ function NewEventDrawer({
         </div>
       )}
 
-      <div className="tp-field">
-        <label className="tp-label" htmlFor="ev-desc">
-          Observação <span className="tp-label__hint">texto livre, não entra no código</span>
-        </label>
-        <textarea
-          id="ev-desc"
-          className="tp-textarea"
-          rows={3}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
-      </div>
-
-      <div className="tp-facts">
+      <fieldset className="ev-lock" disabled={scope ? !scope.text : false}>
         <div className="tp-field">
-          <label className="tp-label" htmlFor="ev-line">
-            Linha
+          <label className="tp-label" htmlFor="ev-desc">
+            Observação <span className="tp-label__hint">texto livre, não entra no código</span>
           </label>
-          <input
-            id="ev-line"
-            className="tp-input"
-            value={lineCode}
-            onChange={(e) => setLineCode(e.target.value)}
+          <textarea
+            id="ev-desc"
+            className="tp-textarea"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <div className="tp-field">
-          <label className="tp-label" htmlFor="ev-origin">
-            Origem
-          </label>
-          <select
-            id="ev-origin"
-            className="tp-select"
-            value={origin}
-            onChange={(e) => setOrigin(e.target.value as EventOrigin)}
-          >
-            {Object.entries(EVENT_ORIGIN_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="tp-field is-full">
-          <label className="tp-label" htmlFor="ev-loc">
-            Local
-          </label>
-          <input
-            id="ev-loc"
-            className="tp-input"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          />
-        </div>
-      </div>
 
+        <div className="tp-facts">
+          <div className="tp-field">
+            <label className="tp-label" htmlFor="ev-line">
+              Linha
+            </label>
+            <input
+              id="ev-line"
+              className="tp-input"
+              value={lineCode}
+              onChange={(e) => setLineCode(e.target.value)}
+            />
+          </div>
+          <div className="tp-field">
+            <label className="tp-label" htmlFor="ev-origin">
+              Origem
+            </label>
+            <select
+              id="ev-origin"
+              className="tp-select"
+              value={origin}
+              onChange={(e) => setOrigin(e.target.value as EventOrigin)}
+            >
+              {Object.entries(EVENT_ORIGIN_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="tp-field is-full">
+            <label className="tp-label" htmlFor="ev-loc">
+              Local
+            </label>
+            <input
+              id="ev-loc"
+              className="tp-input"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+            />
+          </div>
+        </div>
+        {lockHint('text')}
+      </fieldset>
     </Drawer>
   );
 }

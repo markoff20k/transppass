@@ -71,6 +71,27 @@ export function deriveVehicleStatus(v: {
   return v.status;
 }
 
+/** O que `deriveVehicleStatus` precisa ler do carro: o registro aberto mais recente de cada tipo. */
+const VEHICLE_HOLDERS = {
+  status: true,
+  workOrders: { where: { status: OPEN_WO }, orderBy: { openedAt: 'desc' }, take: 1, select: { status: true } },
+  failureEvents: { where: { status: OPEN_EVENT }, orderBy: { reportedAt: 'desc' }, take: 1, select: { status: true } },
+  queueEntries: { where: { status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] } }, orderBy: { enteredAt: 'desc' }, take: 1, select: { status: true } },
+} satisfies Prisma.VehicleSelect;
+
+/**
+ * Refaz o status de um carro pelo que ainda o segura (OS, quebra, fila). Usado
+ * quando um registro sai do carro, como o evento que trocou de carro na edição.
+ * Chamar dentro da mesma transação. Devolve o status final.
+ */
+export async function reconcileVehicle(tx: Prisma.TransactionClient, vehicleId: string): Promise<VehicleStatus | null> {
+  const v = await tx.vehicle.findUnique({ where: { id: vehicleId }, select: VEHICLE_HOLDERS });
+  if (!v) return null;
+  const status = deriveVehicleStatus(v);
+  if (status !== v.status) await tx.vehicle.update({ where: { id: vehicleId }, data: { status } });
+  return status;
+}
+
 /**
  * Saneamento: alinha o status de cada carro ativo ao que o processo diz
  * (OS, quebra, fila). Corrige carros deixados em etapa da garagem por
@@ -80,14 +101,7 @@ export function deriveVehicleStatus(v: {
 export async function reconcileVehicleStatuses(prisma: PrismaClient | Prisma.TransactionClient): Promise<{ changed: number; details: string[] }> {
   const rows = await prisma.vehicle.findMany({
     where: { isActive: true },
-    select: {
-      id: true,
-      code: true,
-      status: true,
-      workOrders: { where: { status: OPEN_WO }, orderBy: { openedAt: 'desc' }, take: 1, select: { status: true } },
-      failureEvents: { where: { status: OPEN_EVENT }, orderBy: { reportedAt: 'desc' }, take: 1, select: { status: true } },
-      queueEntries: { where: { status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] } }, orderBy: { enteredAt: 'desc' }, take: 1, select: { status: true } },
-    },
+    select: { id: true, code: true, ...VEHICLE_HOLDERS },
   });
   const details: string[] = [];
   for (const v of rows) {
