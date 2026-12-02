@@ -163,20 +163,6 @@ export function FailureSearch({ id, value, onChange }: { id: string; value: Fail
     setOpen(false);
   };
 
-  // Atalhos de um clique: as mais registradas, uma por palavra do CCO.
-  const chips = useMemo(() => {
-    const used = new Set<string>();
-    const out: { option: Option; label: string }[] = [];
-    for (const o of top) {
-      const label = o.phrases[0] ?? o.mode.name;
-      if (used.has(fold(label))) continue;
-      used.add(fold(label));
-      out.push({ option: o, label });
-      if (out.length === 8) break;
-    }
-    return out;
-  }, [top]);
-
   return (
     <div ref={root} className="fsearch">
       <div className={`tp-combo${open ? ' is-open' : ''}`}>
@@ -251,22 +237,6 @@ export function FailureSearch({ id, value, onChange }: { id: string; value: Fail
           document.body,
         )}
       </div>
-      {chips.length > 0 && (
-        <div className="fsearch__chips" role="group" aria-label="Falhas mais comuns">
-          <span className="fsearch__chips-label">Mais comuns:</span>
-          {chips.map(({ option, label }) => (
-            <button
-              key={option.key}
-              type="button"
-              className={`fsearch__chip${selected?.key === option.key ? ' is-active' : ''}`}
-              title={`${titleOf(option)} · ${codeOf(option)}`}
-              onClick={() => choose(option)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

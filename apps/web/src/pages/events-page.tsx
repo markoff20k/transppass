@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Pencil, Plus, X } from 'lucide-react';
+import { Eye, Pencil, Plus, X } from 'lucide-react';
 import {
   EVENT_BACKDATE_MAX_DAYS,
   eventDateFloor,
@@ -9,7 +9,7 @@ import {
   EVENT_ORIGIN_LABELS,
   EVENT_STATUS_LABELS,
   EventOrigin,
-  EventStatus,
+  type EventStatus,
   eventEditScope,
   type CreateEventInput,
   type UpdateEventInput,
@@ -39,6 +39,8 @@ import { pagerOf, usePagerState } from '@/lib/pager';
 import { SortTh, useSortState } from '@/components/ui/sort-th';
 import type { EventSort } from '@app/shared';
 import { useUiState } from '@/features/auth/use-ui-pref';
+import { EventViewModal } from '@/components/events/event-view-modal';
+import { eventStatusTone } from '@/components/events/event-status-tone';
 
 /**
  * RF-01/RF-02 — registro do evento pelo CCO.
@@ -87,6 +89,19 @@ export function EventsPage() {
     setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // Evento aberto em diálogo, só para ler: o id fica na URL (?evento=) para o link reabrir o mesmo evento.
+  const viewingId = searchParams.get('evento');
+  const viewEvent = (id: string | null) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set('evento', id);
+        else next.delete('evento');
+        return next;
+      },
+      { replace: true },
+    );
   const codeQ = useDeferredValue(code.trim());
   const vehicleQ = useDeferredValue(vehicle.trim());
   const failureCodeQ = useDeferredValue(failureCode.trim());
@@ -343,7 +358,16 @@ export function EventsPage() {
                 )}
                 {rows.map((event) => (
                   <tr key={event.id}>
-                    <td className="is-strong">{event.code}</td>
+                    <td className="is-strong">
+                      <button
+                        type="button"
+                        className="ev-codelink"
+                        onClick={() => viewEvent(event.id)}
+                        title="Ver evento"
+                      >
+                        {event.code}
+                      </button>
+                    </td>
                     <td>
                       {event.vehicleCode}
                       <span className="tp-muted" style={{ marginLeft: 6 }}>
@@ -370,7 +394,7 @@ export function EventsPage() {
                     </td>
                     <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
                     <td>
-                      <span className={`tp-badge tp-badge--status ${statusBadge(event.status)}`}>
+                      <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
                         {EVENT_STATUS_LABELS[event.status]}
                       </span>
                     </td>
@@ -386,17 +410,28 @@ export function EventsPage() {
                       )}
                     </td>
                     <td className="is-action">
-                      {canEdit(event) && (
+                      <span className="ev-actions">
                         <button
                           type="button"
                           className="tp-btn tp-btn--ghost tp-btn--sm"
-                          onClick={() => setEditing(event)}
-                          aria-label={`Editar o evento ${event.code}`}
-                          title="Editar evento"
+                          onClick={() => viewEvent(event.id)}
+                          aria-label="Ver evento"
+                          title="Ver evento"
                         >
-                          <Pencil size={15} aria-hidden />
+                          <Eye size={15} aria-hidden />
                         </button>
-                      )}
+                        {canEdit(event) && (
+                          <button
+                            type="button"
+                            className="tp-btn tp-btn--ghost tp-btn--sm"
+                            onClick={() => setEditing(event)}
+                            aria-label={`Editar o evento ${event.code}`}
+                            title="Editar evento"
+                          >
+                            <Pencil size={15} aria-hidden />
+                          </button>
+                        )}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -406,6 +441,18 @@ export function EventsPage() {
           </div>
         )}
       </section>
+
+      <EventViewModal
+        eventId={viewingId}
+        seed={rows.find((r) => r.id === viewingId)}
+        onClose={() => viewEvent(null)}
+        canEdit={canEdit}
+        onEdit={(event) => {
+          // O painel de edição não abre por cima do diálogo: um Esc fecharia os dois.
+          viewEvent(null);
+          setEditing(event);
+        }}
+      />
 
       <EventFormDrawer
         open={open || Boolean(editing)}
@@ -421,22 +468,6 @@ export function EventsPage() {
       />
     </>
   );
-}
-
-function statusBadge(status: EventStatus): string {
-  switch (status) {
-    case EventStatus.CLOSED:
-      return 'tp-badge--success';
-    case EventStatus.IN_MAINTENANCE:
-    case EventStatus.FIELD_SERVICE:
-    case EventStatus.RECALLED:
-      return 'tp-badge--info';
-    case EventStatus.REGISTERED:
-    case EventStatus.IN_TRIAGE:
-      return 'tp-badge--warning';
-    default:
-      return '';
-  }
 }
 
 /**

@@ -4869,11 +4869,6 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 
 /* Código da falha: "O que aconteceu?" com atalhos, e o ajuste fino recolhido. */
 .fsearch { display: grid; gap: var(--tp-space-2); }
-.fsearch__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fsearch__chips-label { font-size: var(--tp-text-xs); color: var(--color-text-muted); margin-right: 2px; }
-.fcode button.fsearch__chip, .fsearch button.fsearch__chip { min-height: 30px; margin: 0; padding: 0 10px; border: var(--tp-border-thin) solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-medium); text-transform: none; letter-spacing: 0; cursor: pointer; }
-.fcode button.fsearch__chip:hover, .fsearch button.fsearch__chip:hover { border-color: var(--color-brand); }
-.fcode button.fsearch__chip.is-active, .fsearch button.fsearch__chip.is-active { border-color: var(--color-brand); background: var(--color-brand); color: var(--color-on-solid, #fff); }
 .fsearch__head { padding: 8px 10px 4px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
 .fsearch__item .tp-combo__label b { font-weight: var(--tp-weight-semibold); }
 .fcode__adjust { display: grid; gap: var(--tp-space-3); }
@@ -6731,3 +6726,42 @@ li.is-seen .alerts__kind { color: var(--color-text-muted); }
 .vpage__specs-list dt { font-size: var(--tp-text-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); font-weight: var(--tp-weight-semibold); }
 .vpage__specs-list dd { margin: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .vpage__specs .vpage__links { margin-top: var(--tp-space-3); padding-top: var(--tp-space-3); border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
+/* Eventos: o código abre o evento em diálogo, com cara de link como a OS ao lado. */
+button.ev-codelink { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--color-brand-text); font: inherit; font-weight: inherit; line-height: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
+button.ev-codelink:hover { background: none; color: var(--color-brand-active); }
+.ev-actions { display: inline-flex; gap: 2px; }
+/* Diálogo de leitura do evento: seções com título pequeno, linha do tempo no fim. */
+.evview__title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-2); }
+.evview .tp-modal__body { gap: var(--tp-space-5); }
+.evview__sec { display: grid; gap: var(--tp-space-3); min-width: 0; }
+.evview__sec + .evview__sec { padding-top: var(--tp-space-4); border-top: var(--tp-border-thin) solid var(--color-card-border); }
+.evview__h { margin: 0; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary); }
+.evview .tp-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.evview .tp-facts dd { font-size: var(--tp-text-sm); }
+/* Valor curto e valor de duas linhas na mesma fileira: todos colados ao rótulo, não centrados. */
+.evview .tp-facts div { align-content: start; }
+.evview__aside { margin-left: 6px; }
+.evview__code { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-2); }
+.evview__note { display: block; margin-top: 2px; font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
+.evview__text { white-space: pre-wrap; }
+.evview__timeline { list-style: none; margin: 0; padding: 0; display: grid; }
+.evview__timeline li { position: relative; display: grid; grid-template-columns: 12px 132px minmax(0, 1fr); align-items: baseline; gap: var(--tp-space-3); padding: 6px 0; font-size: var(--tp-text-sm); }
+.evview__timeline li:not(:last-child)::before { content: ''; position: absolute; left: 4px; top: 18px; bottom: -6px; width: 2px; border-radius: 999px; background: var(--color-border-subtle); }
+.evview__dot { width: 10px; height: 10px; border-radius: 999px; background: var(--color-brand); align-self: center; }
+.evview__timeline li.is-done .evview__dot,
+.evview__timeline li.is-done:not(:last-child)::before { background: var(--color-success-solid); }
+.evview__when { font-variant-numeric: tabular-nums; color: var(--color-text-muted); white-space: nowrap; }
+@media (max-width: 760px) {
+  .evview .tp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* No celular o diálogo vira folha de baixo, na largura toda. */
+@media (max-width: 600px) {
+  .tp-modal-layer:has(> .evview) { padding: 0; place-items: end stretch; }
+  .tp-modal.evview { max-width: none !important; max-height: calc(100dvh - 24px); border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0; border-bottom: 0; }
+  .evview .tp-modal__head { padding: 16px 16px 0; }
+  .evview .tp-modal__body { padding: 16px; }
+  .evview .tp-modal__foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .evview .tp-modal__foot .tp-btn { flex: 1; }
+  .evview__timeline li { grid-template-columns: 12px minmax(0, 1fr); row-gap: 0; }
+  .evview__timeline li > span:last-child { grid-column: 2; }
+}
