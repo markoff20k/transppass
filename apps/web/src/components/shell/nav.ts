@@ -84,9 +84,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     key: 'maintenance',
     items: [
+      { to: '/socorro', key: 'field', icon: Siren, roles: [ADMIN, SOCORRO, PCM, CCO] },
       { to: '/triagem', key: 'triage', icon: Stethoscope, roles: [ADMIN, PCM] },
       { to: '/fila', key: 'queue', icon: Warehouse, roles: [ADMIN, PCM, MANUTENCAO, PLANTAO] },
-      { to: '/socorro', key: 'field', icon: Siren, roles: [ADMIN, SOCORRO, PCM, CCO] },
       { to: '/preventiva', key: 'scheduling', icon: CalendarClock, roles: [ADMIN, PCM, MANUTENCAO, ESTOQUE] },
     ],
   },

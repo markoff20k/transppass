@@ -19,6 +19,7 @@ import {
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes } from '@/lib/format';
+import { workOrderStatusTone } from '@/lib/tones';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { SearchSelect } from '@/components/ui/search-select';
@@ -236,7 +237,8 @@ export function OperationsPage() {
                   <tr key={r.workOrderId} className={r.isOverdue ? 'is-danger' : undefined}>
                     <td className="is-strong">{r.vehicleCode} <span className="tp-muted">{r.vehiclePlate}</span></td>
                     <td><Link to={`/os/${r.workOrderId}`}>{r.workOrderCode}</Link></td>
-                    <td><span className="tp-badge tp-badge--status tp-badge--info">{WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus]}</span></td>
+                    {/* Mesma cor de estado da lista de OS: "Aberta" não pode ler como "Em execução". */}
+                    <td><span className={`tp-badge tp-badge--status ${workOrderStatusTone(r.status)}`}>{WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus]}</span></td>
                     <td className={r.isOverdue ? 'tp-error' : undefined}>{formatDateTime(r.estimatedCompletionAt)}</td>
                     <td className={`is-num ${r.isOverdue ? 'tp-error' : ''}`}>{r.minutesToReturn < 0 ? `−${formatMinutes(-r.minutesToReturn)}` : formatMinutes(r.minutesToReturn)}</td>
                     <td>
