@@ -1560,6 +1560,9 @@ model MaterialRequest {
   materialId      String                @db.Uuid
   quantity        Decimal               @db.Decimal(12, 3)
   status          MaterialRequestStatus @default(REQUESTED)
+  /// Segura a sub-OS ate a entrega. Pedida com saldo no almoxarifado nasce false:
+  /// o servico segue e a peca fica "a retirar" ate a retirada ser confirmada.
+  blocksTask      Boolean               @default(true)
   requestedById   String                @db.Uuid
   requestedAt     DateTime              @default(now())
   separatedById   String?               @db.Uuid

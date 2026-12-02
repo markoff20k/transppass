@@ -33,6 +33,8 @@ interface Scene {
   targetMissingParts?: number;
   /** A sub-OS que se tenta executar. */
   task?: Row | null;
+  /** A entrada da OS na fila. */
+  queueEntry?: Row | null;
 }
 
 /** Prisma de mentira com as OS em memória: o que uma ação grava, a leitura seguinte encontra. */
@@ -97,6 +99,8 @@ function build(scene: Scene = {}) {
     },
     queueEntry: {
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(scene.queueEntry ?? null),
+      update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({ id: 'q1' }),
     },
@@ -391,6 +395,49 @@ describe('Executar junto com a OS que já segura o carro', () => {
   it('só a OS que ainda aguarda atuação se junta a outra', async () => {
     const { svc } = build({ workOrder: { status: 'IN_PROGRESS' }, holding: { status: 'IN_PROGRESS' } });
     await expect(svc.merge(WO_ID, ACTOR)).rejects.toThrow('A atuação desta OS já começou');
+  });
+});
+
+describe('OS em execução com o carro ainda na fila', () => {
+  // A peça chegou para a OS que entrou aguardando peça, antes do conserto: OS em
+  // execução, carro esperando na fila até a liberação.
+  const stuck = { workOrder: { status: 'IN_PROGRESS' }, queueEntry: { id: 'q1', status: 'WAITING' } };
+  const task = { id: 't1', workOrderId: WO_ID, status: 'PENDING', startedAt: null, assignedToId: null };
+
+  it('iniciar a OS tira o carro da fila', async () => {
+    const { svc, prisma } = build(stuck);
+    await svc.start(WO_ID, ACTOR);
+    expect(prisma.queueEntry.update.mock.calls[0][0]).toMatchObject({ where: { id: 'q1' }, data: { status: 'IN_SERVICE' } });
+    expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'IN_MAINTENANCE' } });
+  });
+
+  it('iniciar um serviço também tira o carro da fila', async () => {
+    const { svc, prisma } = build({ ...stuck, task });
+    await svc.startTask('t1', ACTOR);
+    expect(prisma.queueEntry.update.mock.calls[0][0]).toMatchObject({ where: { id: 'q1' }, data: { status: 'IN_SERVICE' } });
+  });
+
+  it('com o carro já em atendimento, iniciar a OS de novo é recusado e o serviço não mexe na fila', async () => {
+    const serving = { workOrder: { status: 'IN_PROGRESS' }, queueEntry: { id: 'q1', status: 'IN_SERVICE' } };
+    const a = build(serving);
+    await expect(a.svc.start(WO_ID, ACTOR)).rejects.toThrow('A OS já está em atendimento');
+    const b = build({ ...serving, task });
+    await b.svc.startTask('t1', ACTOR);
+    expect(b.prisma.queueEntry.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('Concluir serviço com peça a retirar', () => {
+  it('só o pedido que segura o serviço impede a conclusão', async () => {
+    const task = { id: 't1', workOrderId: WO_ID, status: 'IN_PROGRESS', startedAt: new Date(), assignedToId: ACTOR };
+    const { svc, prisma } = build({ workOrder: { status: 'IN_PROGRESS' }, task });
+    await svc.finishTask('t1', {} as never, ACTOR);
+    expect(prisma.materialRequest.count.mock.calls[0][0].where).toEqual({
+      workOrderTaskId: 't1',
+      blocksTask: true,
+      status: { in: ['REQUESTED', 'SEPARATED', 'WAITING_PART'] },
+    });
+    expect(prisma.workOrderTask.update.mock.calls[0][0].data.status).toBe('DONE');
   });
 });
 

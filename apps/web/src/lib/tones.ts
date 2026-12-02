@@ -3,7 +3,7 @@
  * solicitado, cancelada) fica no selo suave; os estados que pedem o olho (em
  * execução, parada por peça, nos portões, liberada) ganham preenchimento sólido.
  */
-import type { MaterialRequestStatus, WorkOrderStatus } from '@app/shared';
+import { isAwaitingWithdrawal, type MaterialRequestStatus, type WorkOrderStatus } from '@app/shared';
 
 export function workOrderStatusTone(status: WorkOrderStatus | string): string {
   switch (status) {
@@ -23,6 +23,11 @@ export function workOrderStatusTone(status: WorkOrderStatus | string): string {
     default:
       return '';
   }
+}
+
+/** Tom do pedido de material: o "a retirar" (pedido com saldo) lê como informativo, não como espera. */
+export function materialRequestTone(r: { status: MaterialRequestStatus; blocksTask: boolean }): string {
+  return isAwaitingWithdrawal(r) ? 'tp-badge--info' : materialRequestStatusTone(r.status);
 }
 
 export function materialRequestStatusTone(status: MaterialRequestStatus | string): string {

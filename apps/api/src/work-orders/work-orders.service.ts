@@ -5,6 +5,7 @@ import {
   EventStatus,
   InspectionResult,
   MaterialRequestStatus,
+  QueueStatus,
   ReasonCodeList,
   ScheduleStatus,
   TaskStatus,
@@ -18,6 +19,8 @@ import {
   MATERIAL_STATUSES_BLOCKING,
   TASK_STATUSES_SETTLED,
   composeFailureCode,
+  isAwaitingWithdrawal,
+  isRequestBlocking,
   describeFailureCode,
   paginate,
   type CancelWorkOrderInput,
@@ -459,7 +462,8 @@ export class WorkOrdersService {
         where: { workOrderId: id, status: { not: TaskStatus.CANCELLED } },
         data: { status: TaskStatus.CANCELLED },
       });
-      // O que foi pedido ao Estoque para ela deixa de ser esperado.
+      // O que foi pedido ao Estoque para ela deixa de ser esperado, inclusive o
+      // "a retirar": a peça não chegou a sair do almoxarifado.
       await tx.partWaiting.updateMany({
         where: { resolvedAt: null, materialRequest: { workOrderId: id, status: { in: [...MATERIAL_STATUSES_BLOCKING] } } },
         data: { resolvedAt: now },
@@ -594,7 +598,7 @@ export class WorkOrdersService {
    */
   async start(id: string, actorId: string): Promise<WorkOrderDetail> {
     const workOrder = await this.requireEntered(id);
-    if (workOrder.status !== WorkOrderStatus.OPEN) {
+    if (workOrder.status !== WorkOrderStatus.OPEN && !(await this.stuckInQueue(workOrder))) {
       throw new BadRequestException('A OS já está em atendimento');
     }
     await this.prisma.$transaction(async (tx) => {
@@ -609,6 +613,17 @@ export class WorkOrdersService {
       after: { status: WorkOrderStatus.IN_PROGRESS },
     });
     return this.findOne(id);
+  }
+
+  /**
+   * OS "em execução" com o carro ainda esperando na fila: a peça chegou para uma OS
+   * que entrou na garagem já aguardando peça, antes de a chegada devolver a OS para
+   * a fila. Iniciar o serviço de novo é o que tira o carro de lá.
+   */
+  private async stuckInQueue(workOrder: { id: string; status: WorkOrderStatus }): Promise<boolean> {
+    if (workOrder.status !== WorkOrderStatus.IN_PROGRESS) return false;
+    const entry = await this.prisma.queueEntry.findFirst({ where: { workOrderId: workOrder.id }, select: { status: true } });
+    return entry?.status === QueueStatus.WAITING;
   }
 
   /** OS em execução, relógio em "execução", carro "em serviço", fila em atendimento. */
@@ -719,6 +734,7 @@ export class WorkOrdersService {
       throw new BadRequestException('Sub-OS bloqueada por material — aguarde a entrega');
     }
     const workOrder = await this.requireEntered(task.workOrderId);
+    const stuck = await this.stuckInQueue(workOrder);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.workOrderTask.update({
@@ -730,7 +746,7 @@ export class WorkOrdersService {
         },
       });
       // Começar o serviço com o carro ainda na fila tira o carro da fila: o relógio passa a execução.
-      if (workOrder.status === WorkOrderStatus.OPEN) await this.startExecution(tx, workOrder.id, workOrder.vehicleId);
+      if (workOrder.status === WorkOrderStatus.OPEN || stuck) await this.startExecution(tx, workOrder.id, workOrder.vehicleId);
     });
 
     return this.findOne(task.workOrderId);
@@ -777,8 +793,10 @@ export class WorkOrdersService {
       throw new BadRequestException(`Faltam ${pendingChecklist} item(ns) do checklist`);
     }
 
+    // Só o pedido que segura o serviço impede a conclusão; o "a retirar" fica
+    // como pendência do almoxarifado.
     const blocking = await this.prisma.materialRequest.count({
-      where: { workOrderTaskId: taskId, status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
+      where: { workOrderTaskId: taskId, blocksTask: true, status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
     });
     if (blocking > 0) {
       throw new BadRequestException(`Há ${blocking} solicitação(ões) de material em aberto`);
@@ -1031,7 +1049,7 @@ export class WorkOrdersService {
             include: {
               inspections: { orderBy: { inspectedAt: 'desc' }, take: 1, include: { reasonCode: { select: { description: true } } } },
               materialRequests: {
-                where: { status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
+                where: { blocksTask: true, status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
                 include: { material: { select: { description: true } } },
               },
             },
@@ -1598,7 +1616,8 @@ export class WorkOrdersService {
         confirmedFailureCode: t.confirmedFailureCode,
         confirmedFailureLabel: describeFailureCode(t.confirmedFailureModeCode, t.confirmedSubsystemCode, t.confirmedPosition),
         reopenedCount: t.reopenedCount,
-        openMaterialRequests: t.materialRequests.filter((m) => MATERIAL_STATUSES_BLOCKING.includes(m.status)).length,
+        openMaterialRequests: t.materialRequests.filter(isRequestBlocking).length,
+        pendingWithdrawals: t.materialRequests.filter(isAwaitingWithdrawal).length,
         // O S01 de uma OS com evento é o item do evento: o serviço da falha que trouxe o carro.
         isEventItem: Boolean(workOrder.event) && t.code === 'S01',
         materials: t.materialRequests.map((m) => ({
@@ -1608,6 +1627,7 @@ export class WorkOrdersService {
           quantity: Number(m.quantity),
           unit: m.material.unit,
           status: m.status,
+          blocksTask: m.blocksTask,
         })),
         checklist: t.checklistItems.map((c) => ({
           id: c.id,
@@ -1776,7 +1796,7 @@ export class WorkOrdersService {
   /**
    * Kaizen 2 — pede ao Estoque o kit corretivo inteiro da falha que trouxe o
    * carro, item a item, em nome da sub-OS. Cada item vira uma solicitação
-   * normal (RF-23), que bloqueia a sub-OS até a entrega.
+   * normal (RF-23): o que tem saldo fica "a retirar", o que falta bloqueia a sub-OS.
    */
   async requestCorrectiveKit(taskId: string, actorId: string): Promise<WorkOrderDetail> {
     const task = await this.requireTask(taskId);
@@ -1786,7 +1806,7 @@ export class WorkOrdersService {
     const already = new Set(existing.map((m) => m.materialId));
     for (const item of detail.correctiveKit.items) {
       if (already.has(item.materialId)) continue;
-      await this.materials.request({ workOrderTaskId: taskId, materialId: item.materialId, quantity: item.quantity, blocksTask: true }, actorId);
+      await this.materials.request({ workOrderTaskId: taskId, materialId: item.materialId, quantity: item.quantity }, actorId);
     }
     await this.audit.write({ actorId, action: 'task.requestKit', entity: 'WorkOrderTask', entityId: taskId, after: { kitId: detail.correctiveKit.id, items: detail.correctiveKit.items.length } });
     return this.findOne(task.workOrderId);

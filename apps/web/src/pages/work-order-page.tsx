@@ -5,7 +5,6 @@ import { ArrowLeft, ArrowRight, CalendarClock, Check, Combine, HardHat, Info, Lo
 import {
   DOWNTIME_CAUSE_LABELS,
   InspectionResult,
-  MATERIAL_REQUEST_STATUS_LABELS,
   ReasonCodeList,
   TASK_STATUS_LABELS,
   TaskStatus,
@@ -19,6 +18,7 @@ import {
   type TechnicianRow,
   type WorkOrderDetail,
   WorkOrderExecution,
+  materialRequestLabel,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes, toLocalInput } from '@/lib/format';
@@ -30,7 +30,7 @@ import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/compo
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
 import { SearchSelect } from '@/components/ui/search-select';
-import { materialRequestStatusTone, workOrderStatusTone } from '@/lib/tones';
+import { materialRequestTone, workOrderStatusTone } from '@/lib/tones';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
@@ -108,11 +108,11 @@ function nextStepFor(
   }
   const startable = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount === 0);
   if (startable && tasks.some((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL)) {
-    return { tone: 'brand', title: `Inicie o serviço ${startable.code} (${startable.specialtyName})`, text: 'Outro serviço espera material do Estoque; este já pode começar.', action: { label: `Iniciar ${startable.code}`, run: () => ctx.post(`tasks/${startable.id}/start`) } };
+    return { tone: 'brand', title: `Inicie o serviço ${startable.code} (${startable.specialtyName})`, text: 'Outro serviço espera material do Almoxarifado; este já pode começar.', action: { label: `Iniciar ${startable.code}`, run: () => ctx.post(`tasks/${startable.id}/start`) } };
   }
   const blocked = tasks.find((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL);
   if (blocked) {
-    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Estoque precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
+    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
   }
   const reopened = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount > 0);
   if (reopened) {
@@ -120,7 +120,7 @@ function nextStepFor(
   }
   const pending = tasks.find((t) => t.status === TaskStatus.PENDING);
   if (pending) {
-    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: 'O mecânico começa o serviço e o relógio passa a contar como execução.', action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
+    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: `O mecânico começa o serviço e o relógio passa a contar como execução.${pending.pendingWithdrawals > 0 ? ' A peça pedida tem saldo: é só retirar no Almoxarifado, que confirma a retirada.' : ''}`, action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
   }
   const inProgress = tasks.find((t) => t.status === TaskStatus.IN_PROGRESS);
   if (inProgress) {
@@ -198,7 +198,7 @@ export function WorkOrderPage() {
   };
 
   const action = useMutation({
-    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).includes('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Estoque' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
+    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).includes('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Almoxarifado' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
     mutationFn: (path: string) => {
       // Decisão da avaria: o caminho traz a escolha (?d=FIX_NOW|DEFER&s=especialidade), que vai no corpo.
       const [base, query] = path.split('?d=');
@@ -766,7 +766,7 @@ function TaskCard({
                 {task.materials.map((m) => (
                   <li key={m.id}>
                     <span><span className="tp-mono">{m.materialCode}</span> {m.materialDescription} × {m.quantity.toLocaleString('pt-BR')} {m.unit}</span>
-                    <span className={`tp-badge tp-badge--status ${materialRequestStatusTone(m.status)}`}>{MATERIAL_REQUEST_STATUS_LABELS[m.status]}</span>
+                    <span className={`tp-badge tp-badge--status ${materialRequestTone(m)}`}>{materialRequestLabel(m)}</span>
                   </li>
                 ))}
               </ul>
@@ -812,7 +812,13 @@ function TaskCard({
 
       {task.openMaterialRequests > 0 && (
         <div className="tp-alert tp-alert--warning">
-          {task.openMaterialRequests === 1 ? '1 material pedido ainda não entregue' : `${task.openMaterialRequests} materiais pedidos ainda não entregues`}: o serviço segue quando o Estoque entregar.
+          {task.openMaterialRequests === 1 ? '1 material pedido ainda não entregue' : `${task.openMaterialRequests} materiais pedidos ainda não entregues`}: o serviço segue quando o Almoxarifado entregar.
+        </div>
+      )}
+      {/* Pedida com saldo: não segura o serviço, só falta a retirada ser confirmada no balcão. */}
+      {task.pendingWithdrawals > 0 && (
+        <div className="tp-alert tp-alert--info">
+          {task.pendingWithdrawals === 1 ? '1 peça a retirar' : `${task.pendingWithdrawals} peças a retirar`}: confirme a retirada no Almoxarifado.
         </div>
       )}
 
@@ -959,7 +965,11 @@ function TechnicianDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
   );
 }
 
-/** Pede um material ao Estoque em nome do serviço (RF-23); o serviço espera a entrega. */
+/**
+ * Pede um material ao Almoxarifado em nome do serviço (RF-23). Quem decide se
+ * o serviço espera é o saldo: com saldo segue e a peça fica "a retirar"; sem,
+ * o serviço fica aguardando a entrega.
+ */
 function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClose: () => void; onDone: () => void }) {
   const [materialId, setMaterialId] = useState('');
   const [quantity, setQuantity] = useState('1');
@@ -973,8 +983,9 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
     setError(null);
   };
   const mutation = useMutation({
-    meta: { success: 'Material pedido ao Estoque' },
-    mutationFn: () => api.post('/materials/requests', { workOrderTaskId: task?.id, materialId, quantity: Number(quantity.replace(',', '.')), blocksTask: true }),
+    // O toast segue o que o servidor decidiu: o saldo pode ter mudado entre a escolha e o pedido.
+    meta: { success: (d: unknown) => ((d as { blocksTask?: boolean } | undefined)?.blocksTask === false ? 'Material pedido: o serviço segue, retire a peça no Almoxarifado' : 'Material pedido: o serviço aguarda a entrega do Almoxarifado') },
+    mutationFn: () => api.post<{ blocksTask?: boolean }>('/materials/requests', { workOrderTaskId: task?.id, materialId, quantity: Number(quantity.replace(',', '.')) }),
     onSuccess: () => {
       reset();
       onDone();
@@ -989,6 +1000,9 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
 
   if (!task) return null;
   const picked = (materials.data ?? []).find((m) => m.id === materialId) ?? null;
+  // Saldo livre, a mesma conta do servidor: o saldo menos o que já foi pedido e não saiu.
+  const free = picked ? (picked.availableQty ?? picked.stockQty) : 0;
+  const hasStock = picked !== null && qty > 0 && free >= qty;
 
   return (
     <Drawer
@@ -999,13 +1013,13 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
       }}
       eyebrow={`Serviço ${task.code}`}
       title="Pedir material"
-      description="O Estoque separa e entrega na valeta. O serviço fica aguardando até a entrega."
+      description="Com saldo, o serviço segue e a peça fica a retirar no Almoxarifado. Sem saldo, o serviço aguarda a entrega."
       footer={
         <>
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={() => { reset(); onClose(); }}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Pedindo…' : 'Pedir ao Estoque'}
+            {mutation.isPending ? 'Pedindo…' : 'Pedir ao Almoxarifado'}
           </button>
         </>
       }
@@ -1024,6 +1038,14 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
         <label className="tp-label" htmlFor="tm-qty">Quantidade{picked ? ` (${picked.unit})` : ''} <span className="tp-label__required">obrigatório</span></label>
         <input id="tm-qty" className="tp-input" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </div>
+      {/* Antes de pedir, quem pede já sabe se o serviço segue ou espera. */}
+      {picked && (
+        <div className={`tp-alert ${hasStock ? 'tp-alert--info' : 'tp-alert--warning'}`}>
+          {/* O alerta empilha os filhos: título numa linha, o que acontece na outra. */}
+          <b>Saldo livre: {free.toLocaleString('pt-BR')} {picked.unit}</b>
+          <span>{hasStock ? 'Tem saldo: o serviço segue e a peça fica a retirar no Almoxarifado.' : 'Sem saldo suficiente: o serviço fica aguardando o material.'}</span>
+        </div>
+      )}
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}
     </Drawer>
   );

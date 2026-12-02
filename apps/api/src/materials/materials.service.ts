@@ -3,6 +3,7 @@ import {
   DowntimeCause,
   MaterialRequestStatus,
   PoolComponentStatus,
+  QueueStatus,
   ReasonCodeList,
   TaskStatus,
   UserRole,
@@ -11,6 +12,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import {
   MATERIAL_STATUSES_BLOCKING,
+  TASK_STATUSES_SETTLED,
   type CreatePoolComponentInput,
   type DeliverMaterialInput,
   type LoanToolInput,
@@ -66,17 +68,30 @@ export class MaterialsService {
     if (!material?.isActive) throw new BadRequestException('Material inválido ou desativado');
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Com saldo no almoxarifado o serviço não espera: a peça fica "a retirar".
+      // O saldo livre desconta o que outros pedidos em aberto já reservaram.
+      const held = await tx.materialRequest.aggregate({
+        where: {
+          materialId: input.materialId,
+          status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] },
+        },
+        _sum: { quantity: true },
+      });
+      const available = Number(material.stockQty) - Number(held._sum.quantity ?? 0);
+      const blocksTask = input.blocksTask === true || available < input.quantity;
+
       const request = await tx.materialRequest.create({
         data: {
           workOrderId: task.workOrderId,
           workOrderTaskId: task.id,
           materialId: input.materialId,
           quantity: input.quantity,
+          blocksTask,
           requestedById: actorId,
         },
       });
 
-      if (input.blocksTask) {
+      if (blocksTask) {
         await tx.workOrderTask.update({
           where: { id: task.id },
           data: { status: TaskStatus.BLOCKED_BY_MATERIAL },
@@ -92,7 +107,7 @@ export class MaterialsService {
       action: 'material.request',
       entity: 'MaterialRequest',
       entityId: created.id,
-      after: { materialId: input.materialId, quantity: input.quantity },
+      after: { materialId: input.materialId, quantity: input.quantity, blocksTask: created.blocksTask },
     });
 
     return this.findOne(created.id);
@@ -133,14 +148,18 @@ export class MaterialsService {
     return this.findOne(id);
   }
 
-  /** RF-23 — a entrega registra quem recebeu na valeta. */
+  /**
+   * RF-23 — a entrega registra quem recebeu na valeta. O pedido "a retirar"
+   * (pedido com saldo) se confirma direto do balcão, sem passar pela separação.
+   */
   async deliver(
     id: string,
     input: DeliverMaterialInput,
     actorId: string,
   ): Promise<MaterialRequestRow> {
     const request = await this.requirePending(id);
-    if (request.status !== MaterialRequestStatus.SEPARATED) {
+    const withdrawal = !request.blocksTask && request.status === MaterialRequestStatus.REQUESTED;
+    if (request.status !== MaterialRequestStatus.SEPARATED && !withdrawal) {
       throw new BadRequestException('Separe a solicitação antes de entregar');
     }
     if (request.material.isSerialized && !(input.serialNumber ?? request.serialNumber)) {
@@ -150,16 +169,23 @@ export class MaterialsService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
       await tx.materialRequest.update({
         where: { id },
         data: {
           status: MaterialRequestStatus.DELIVERED,
+          ...(withdrawal ? { separatedById: actorId, separatedAt: now } : {}),
           deliveredById: actorId,
-          deliveredAt: new Date(),
+          deliveredAt: now,
           receivedByName: input.receivedByName,
           serialNumber: input.serialNumber ?? request.serialNumber,
         },
       });
+
+      // A peça saiu do almoxarifado: o saldo cai, sem ficar negativo se o cadastro estava errado.
+      const stock = await tx.material.findUnique({ where: { id: request.materialId }, select: { stockQty: true } });
+      const left = Math.max(0, Number(stock?.stockQty ?? 0) - Number(request.quantity));
+      await tx.material.update({ where: { id: request.materialId }, data: { stockQty: left } });
 
       await this.unblockTaskIfClear(tx, request.workOrderTaskId);
       await this.restoreExecutionClock(tx, request.workOrderId);
@@ -193,10 +219,17 @@ export class MaterialsService {
     }
     if (!reason.isActive) throw new BadRequestException('Este código de motivo está desativado');
 
+    // O pedido "a retirar" que dá em falta (o saldo estava errado) volta a segurar o
+    // serviço; o serviço já concluído não volta atrás por causa disso.
+    const task = request.workOrderTaskId
+      ? await this.prisma.workOrderTask.findUnique({ where: { id: request.workOrderTaskId }, select: { status: true } })
+      : null;
+    const taskSettled = !!task && (TASK_STATUSES_SETTLED.includes(task.status) || task.status === TaskStatus.CANCELLED);
+
     await this.prisma.$transaction(async (tx) => {
       await tx.materialRequest.update({
         where: { id },
-        data: { status: MaterialRequestStatus.WAITING_PART },
+        data: { status: MaterialRequestStatus.WAITING_PART, blocksTask: true },
       });
 
       await tx.partWaiting.upsert({
@@ -216,7 +249,7 @@ export class MaterialsService {
         : null;
       const awaitingEntry = current?.status === WorkOrderStatus.AWAITING_ENTRY;
 
-      if (request.workOrderId && !awaitingEntry) {
+      if (request.workOrderId && !awaitingEntry && !taskSettled) {
         await tx.workOrder.update({
           where: { id: request.workOrderId },
           data: { status: WorkOrderStatus.WAITING_PART },
@@ -225,7 +258,7 @@ export class MaterialsService {
         await syncVehicleWithWorkOrder(tx, request.workOrderId);
       }
 
-      if (request.workOrderTaskId) {
+      if (request.workOrderTaskId && !taskSettled) {
         await tx.workOrderTask.update({
           where: { id: request.workOrderTaskId },
           data: { status: TaskStatus.BLOCKED_BY_MATERIAL },
@@ -438,7 +471,16 @@ export class MaterialsService {
 
   /** Cadastro de materiais ativos — a lista de onde a valeta e o socorro escolhem. */
   async listMaterials(): Promise<MaterialOption[]> {
-    const rows = await this.prisma.material.findMany({ where: { isActive: true }, orderBy: { description: 'asc' } });
+    const [rows, held] = await Promise.all([
+      this.prisma.material.findMany({ where: { isActive: true }, orderBy: { description: 'asc' } }),
+      // O que já foi pedido e não saiu: a mesma conta do pedido, para a tela prever o que ele faz.
+      this.prisma.materialRequest.groupBy({
+        by: ['materialId'],
+        where: { status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
+        _sum: { quantity: true },
+      }),
+    ]);
+    const heldBy = new Map(held.map((h) => [h.materialId, Number(h._sum.quantity ?? 0)]));
     return rows.map((m) => ({
       id: m.id,
       code: m.code,
@@ -448,6 +490,7 @@ export class MaterialsService {
       manufacturerRef: m.manufacturerRef,
       location: m.location,
       stockQty: Number(m.stockQty),
+      availableQty: Math.max(0, Number(m.stockQty) - (heldBy.get(m.id) ?? 0)),
     }));
   }
 
@@ -568,8 +611,9 @@ export class MaterialsService {
   ): Promise<void> {
     if (!taskId) return;
 
+    // O pedido "a retirar" não segura o serviço (isRequestBlocking).
     const stillBlocking = await tx.materialRequest.count({
-      where: { workOrderTaskId: taskId, status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
+      where: { workOrderTaskId: taskId, blocksTask: true, status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
     });
     if (stillBlocking > 0) return;
 
@@ -582,7 +626,11 @@ export class MaterialsService {
     }
   }
 
-  /** Volta o relógio da OS para execução quando nenhuma peça mais a segura. */
+  /**
+   * Quando nenhuma peça mais segura a OS, o relógio volta para execução. A OS que
+   * entrou na garagem já esperando peça nunca saiu da fila: volta para a fila, e
+   * o início do serviço é que a tira de lá.
+   */
   private async restoreExecutionClock(
     tx: Prisma.TransactionClient,
     workOrderId: string | null,
@@ -596,11 +644,13 @@ export class MaterialsService {
 
     const workOrder = await tx.workOrder.findUnique({ where: { id: workOrderId } });
     if (workOrder?.status === WorkOrderStatus.WAITING_PART) {
+      const entry = await tx.queueEntry.findFirst({ where: { workOrderId }, select: { status: true } });
+      const inQueue = entry?.status === QueueStatus.WAITING;
       await tx.workOrder.update({
         where: { id: workOrderId },
-        data: { status: WorkOrderStatus.IN_PROGRESS },
+        data: { status: inQueue ? WorkOrderStatus.OPEN : WorkOrderStatus.IN_PROGRESS },
       });
-      await this.downtime.switchCause(tx, workOrderId, DowntimeCause.EXECUTION);
+      await this.downtime.switchCause(tx, workOrderId, inQueue ? DowntimeCause.QUEUE : DowntimeCause.EXECUTION);
       await syncVehicleWithWorkOrder(tx, workOrderId);
     }
   }
@@ -625,6 +675,8 @@ function toRequestRow(r: RequestWithRelations): MaterialRequestRow {
     materialDescription: r.material.description,
     isSerialized: r.material.isSerialized,
     quantity: Number(r.quantity),
+    blocksTask: r.blocksTask,
+    stockQty: Number(r.material.stockQty),
     serialNumber: r.serialNumber,
     workOrderId: r.workOrderId,
     workOrderCode: r.workOrder?.code ?? null,

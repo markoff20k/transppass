@@ -35,6 +35,8 @@ const TIMING: Record<PendingKind, Pick<PendingRule, 'base' | 'warnMin' | 'slaMin
   cleaning: { base: 'info', warnMin: 45, slaMin: 2 * H },
   material: { base: 'info', warnMin: 15, slaMin: 45 },
   delivery: { base: 'info', warnMin: 15, slaMin: 30 },
+  // A peça já saiu para o serviço; falta só o registro da retirada: um turno de folga.
+  withdrawal: { base: 'info', warnMin: 4 * H, slaMin: 24 * H },
   part: { base: 'warning', warnMin: 0, slaMin: 24 * H },
   // O kit entra 3 dias antes da parada; o prazo (dueAt) é a véspera.
   kit: { base: 'info', warnMin: 24 * H, slaMin: 48 * H },

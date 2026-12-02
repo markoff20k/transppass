@@ -357,7 +357,10 @@ export interface TaskRow {
   confirmedFailureLabel: string | null;
   reopenedCount: number;
   checklist: ChecklistItemRow[];
+  /** Pedidos que seguram o serviço (sem saldo ou aguardando peça). */
   openMaterialRequests: number;
+  /** Pedidos com saldo, sem a retirada confirmada no almoxarifado: não seguram o serviço. */
+  pendingWithdrawals: number;
   /** O S01 de uma OS com evento: o serviço da falha que trouxe o carro. */
   isEventItem: boolean;
   /** Material pedido para o item, na ordem do pedido (sem os cancelados). */
@@ -368,6 +371,7 @@ export interface TaskRow {
     quantity: number;
     unit: string;
     status: MaterialRequestStatus;
+    blocksTask: boolean;
   }[];
   lastInspection: {
     result: InspectionResult;

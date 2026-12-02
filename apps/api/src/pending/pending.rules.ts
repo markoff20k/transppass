@@ -216,12 +216,17 @@ export class PendingRules {
     }));
   }
 
-  /** Material pedido (separar), separado (entregar na valeta) e peça com prazo vencido. */
+  /**
+   * Material pedido (separar), separado (entregar na valeta), pedido com saldo a
+   * retirar e peça com prazo vencido. O "a retirar" não segura o serviço, então
+   * segue na lista do almoxarifado mesmo depois da liberação do carro, até a
+   * retirada ser confirmada.
+   */
   private async materials(now: Date): Promise<DerivedPending[]> {
     const [requests, parts] = await Promise.all([
       this.prisma.materialRequest.findMany({
-        where: { status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] }, OR: [{ workOrderId: null }, { workOrder: { status: OPEN_WO } }] },
-        select: { id: true, status: true, quantity: true, requestedAt: true, separatedAt: true, material: { select: { code: true, description: true, unit: true } }, workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } } },
+        where: { status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] }, OR: [{ workOrderId: null }, { workOrder: { status: OPEN_WO } }, { blocksTask: false }] },
+        select: { id: true, status: true, blocksTask: true, quantity: true, requestedAt: true, separatedAt: true, material: { select: { code: true, description: true, unit: true } }, workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } } },
       }),
       this.prisma.partWaiting.findMany({
         where: { resolvedAt: null, expectedAt: { lt: now } },
@@ -231,6 +236,19 @@ export class PendingRules {
     const out: DerivedPending[] = requests.map((r) => {
       const separated = r.status === MaterialRequestStatus.SEPARATED;
       const car = r.workOrder ? `Carro ${r.workOrder.vehicle.code}: ` : '';
+      if (!r.blocksTask) {
+        return {
+          key: `withdrawal:${r.id}`,
+          kind: 'withdrawal',
+          title: `${car}confirmar retirada de ${short(r.material.description, 60)}`,
+          detail: `${r.material.code} · ${Number(r.quantity).toLocaleString('pt-BR')} ${r.material.unit}${r.workOrder ? ` · ${r.workOrder.code}` : ''}`,
+          vehicleCode: r.workOrder?.vehicle.code ?? null,
+          href: '/estoque',
+          entity: 'MaterialRequest',
+          entityId: r.id,
+          since: r.requestedAt,
+        };
+      }
       return {
         key: `${separated ? 'delivery' : 'material'}:${r.id}`,
         kind: separated ? 'delivery' : 'material',

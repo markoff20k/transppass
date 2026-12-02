@@ -25,12 +25,31 @@ export const MATERIAL_REQUEST_STATUS_LABELS: Record<MaterialRequestStatus, strin
   CANCELLED: 'Cancelado',
 };
 
-/** Estados em que a solicitação ainda bloqueia a sub-OS (RF-18). */
+/** Estados em que a solicitação ainda está em aberto: bloqueia a sub-OS quando `blocksTask` (RF-18). */
 export const MATERIAL_STATUSES_BLOCKING: readonly MaterialRequestStatus[] = [
   MaterialRequestStatus.REQUESTED,
   MaterialRequestStatus.SEPARATED,
   MaterialRequestStatus.WAITING_PART,
 ];
+
+/**
+ * A solicitação segura a sub-OS? Só a que nasceu sem saldo (ou caiu em
+ * "aguardando peça") e ainda não foi entregue. Com saldo no almoxarifado o
+ * serviço segue, e a peça fica "a retirar" até a retirada ser confirmada.
+ */
+export function isRequestBlocking(r: { status: MaterialRequestStatus; blocksTask: boolean }): boolean {
+  return r.blocksTask && MATERIAL_STATUSES_BLOCKING.includes(r.status);
+}
+
+/** Pedida com saldo e ainda não retirada: o serviço já pode seguir, falta confirmar a retirada. */
+export function isAwaitingWithdrawal(r: { status: MaterialRequestStatus; blocksTask: boolean }): boolean {
+  return !r.blocksTask && (r.status === MaterialRequestStatus.REQUESTED || r.status === MaterialRequestStatus.SEPARATED);
+}
+
+/** Nome do estado para a tela: a que não segura o serviço aparece como "A retirar". */
+export function materialRequestLabel(r: { status: MaterialRequestStatus; blocksTask: boolean }): string {
+  return isAwaitingWithdrawal(r) ? 'A retirar' : MATERIAL_REQUEST_STATUS_LABELS[r.status];
+}
 
 export const PoolComponentStatus = {
   IN_STOCK: 'IN_STOCK',
@@ -52,8 +71,11 @@ export const requestMaterialSchema = z.object({
   workOrderTaskId: z.string().uuid(),
   materialId: z.string().uuid('Selecione o material'),
   quantity: z.coerce.number().positive('Quantidade deve ser maior que zero'),
-  /** Bloqueia a sub-OS até a entrega (RF-18). */
-  blocksTask: z.boolean().default(true),
+  /**
+   * Força o bloqueio da sub-OS até a entrega (RF-18). Sem ele, quem decide é o
+   * saldo: com saldo o serviço segue e a peça fica "a retirar"; sem, bloqueia.
+   */
+  blocksTask: z.boolean().optional(),
 });
 
 export const separateMaterialSchema = z.object({
@@ -61,7 +83,7 @@ export const separateMaterialSchema = z.object({
 });
 
 export const deliverMaterialSchema = z.object({
-  /** RF-23 — quem recebeu na valeta fica registrado. */
+  /** RF-23 — quem recebeu na valeta (ou retirou no balcão) fica registrado. */
   receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120),
   serialNumber: z.string().trim().max(64).optional(),
 });
@@ -116,6 +138,10 @@ export interface MaterialRequestRow {
   materialDescription: string;
   isSerialized: boolean;
   quantity: number;
+  /** Segura a sub-OS até a entrega; false = pedida com saldo, "a retirar". */
+  blocksTask: boolean;
+  /** Saldo do material agora, para o almoxarifado conferir antes de entregar. */
+  stockQty: number;
   serialNumber: string | null;
   workOrderId: string | null;
   workOrderCode: string | null;
@@ -155,6 +181,11 @@ export interface MaterialOption {
   manufacturerRef: string | null;
   location: string | null;
   stockQty: number;
+  /**
+   * Saldo livre: o saldo menos o que já foi pedido e ainda não saiu do almoxarifado.
+   * É a conta que decide se o pedido segura o serviço. Só no cadastro de /materials.
+   */
+  availableQty?: number;
 }
 
 export interface ToolRow {

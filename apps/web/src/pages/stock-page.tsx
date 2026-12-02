@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  MATERIAL_REQUEST_STATUS_LABELS,
   MaterialRequestStatus,
   POOL_STATUS_LABELS,
   PoolComponentStatus,
@@ -11,10 +10,12 @@ import {
   type ReasonCode,
   type KanbanRow,
   type ToolRow,
+  isAwaitingWithdrawal,
+  materialRequestLabel,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
-import { materialRequestStatusTone } from '@/lib/tones';
+import { materialRequestTone } from '@/lib/tones';
 import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
@@ -114,7 +115,7 @@ export function StockPage() {
     { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => r.workOrderCode, placeholder: 'Código' },
     { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}${r.isSerialized ? ' série' : ''}` },
     { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
-    { key: 'status', kind: 'select', label: 'estado', get: (r) => MATERIAL_REQUEST_STATUS_LABELS[r.status] },
+    { key: 'status', kind: 'select', label: 'estado', get: (r) => materialRequestLabel(r) },
     { key: 'waiting', kind: 'text', label: 'pendência', get: (r) => (r.partWaiting ? `${r.partWaiting.reasonDescription} · prazo ${formatDate(r.partWaiting.expectedAt)}${r.partWaiting.isOverdue ? ' vencido' : ''}` : ''), placeholder: 'Motivo, prazo' },
     { key: 'requestedAt', kind: 'text', label: 'data da solicitação', get: (r) => formatDateTime(r.requestedAt), placeholder: 'dd/mm' },
   ]);
@@ -150,7 +151,7 @@ export function StockPage() {
     workOrder: (r) => r.workOrderCode,
     material: (r) => r.materialCode,
     quantity: (r) => r.quantity,
-    status: (r) => MATERIAL_REQUEST_STATUS_LABELS[r.status],
+    status: (r) => materialRequestLabel(r),
     expectedAt: (r) => r.partWaiting?.expectedAt,
     requestedAt: (r) => r.requestedAt,
   });
@@ -231,11 +232,13 @@ export function StockPage() {
                     <td>
                       {row.materialCode} — {row.materialDescription}
                       {row.isSerialized && <span className="tp-badge" style={{ marginLeft: 6 }}>série</span>}
+                      {/* Saldo de agora: o almoxarife confere antes de separar ou confirmar a retirada. */}
+                      <span className="mat-sub" style={row.stockQty < row.quantity ? { color: 'var(--color-danger-text)' } : undefined}>saldo {formatNumber(row.stockQty)}</span>
                     </td>
                     <td className="is-num">{row.quantity}</td>
                     <td>
-                      <span className={`tp-badge tp-badge--status ${materialRequestStatusTone(row.status)}`}>
-                        {MATERIAL_REQUEST_STATUS_LABELS[row.status]}
+                      <span className={`tp-badge tp-badge--status ${materialRequestTone(row)}`}>
+                        {materialRequestLabel(row)}
                       </span>
                     </td>
                     <td className="tp-muted">
@@ -562,6 +565,11 @@ function RequestDrawer({
   const [expectedAt, setExpectedAt] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Pedido com saldo: não passa por separar/entregar, o balcão só confirma a retirada.
+  const withdrawal = request ? isAwaitingWithdrawal(request) : false;
+  // Peça seriada sem série informada: o servidor recusa a entrega sem ela.
+  const needsSerial = Boolean(request?.isSerialized && !request.serialNumber);
+
   const reasons = useQuery({
     queryKey: ['reason-codes', ReasonCodeList.PART_WAITING],
     queryFn: () => api.get<ReasonCode[]>(`/catalog/reason-codes?list=${ReasonCodeList.PART_WAITING}`),
@@ -569,7 +577,15 @@ function RequestDrawer({
   });
 
   const call = useMutation({
-    meta: { success: 'Solicitação atualizada' },
+    meta: {
+      success: (_d: unknown, v: unknown) => {
+        const path = (v as { path?: string } | undefined)?.path;
+        if (path === 'deliver') return withdrawal ? 'Retirada confirmada' : 'Material entregue na valeta';
+        if (path === 'separate') return 'Material separado';
+        if (path === 'wait-for-part') return 'Pedido aguardando peça: o serviço fica parado';
+        return 'Solicitação atualizada';
+      },
+    },
     mutationFn: ({ path, body }: { path: string; body?: unknown }) =>
       api.post(`/materials/requests/${request?.id}/${path}`, body),
     onSuccess: () => {
@@ -586,9 +602,10 @@ function RequestDrawer({
     onClose();
   };
 
-  // Um conjunto de obrigatórios por modo: entrega e aguardando peça.
+  // Um conjunto de obrigatórios por modo: entrega (ou retirada) e aguardando peça.
   const deliverReq = useRequired([
-    { id: 'dl-name', label: 'Quem recebeu', ok: receivedByName.trim().length >= 2 },
+    { id: 'dl-name', label: withdrawal ? 'Quem retirou' : 'Quem recebeu', ok: receivedByName.trim().length >= 2 },
+    ...(needsSerial ? [{ id: 'dl-serial', label: 'Número de série', ok: serialNumber.trim().length > 0 }] : []),
   ]);
   const waitReq = useRequired([
     { id: 'wt-reason', label: 'Motivo', ok: Boolean(reasonCodeId) },
@@ -598,16 +615,17 @@ function RequestDrawer({
   if (!request) return null;
 
   const canSeparate =
-    request.status === MaterialRequestStatus.REQUESTED ||
-    request.status === MaterialRequestStatus.WAITING_PART;
-  const canDeliver = request.status === MaterialRequestStatus.SEPARATED;
+    !withdrawal &&
+    (request.status === MaterialRequestStatus.REQUESTED ||
+      request.status === MaterialRequestStatus.WAITING_PART);
+  const canDeliver = !withdrawal && request.status === MaterialRequestStatus.SEPARATED;
   const canWait = request.status !== MaterialRequestStatus.WAITING_PART;
 
   return (
     <Drawer
       open
       onClose={close}
-      eyebrow="Solicitação de material"
+      eyebrow={withdrawal ? 'Material a retirar' : 'Solicitação de material'}
       title={`${request.materialCode} — ${request.materialDescription}`}
       description={`Carro ${request.vehicleCode ?? '—'} · ${request.workOrderCode ?? 'sem OS'}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
       footer={
@@ -636,6 +654,11 @@ function RequestDrawer({
                 Entregar na valeta
               </button>
             )}
+            {withdrawal && (
+              <button type="button" className="tp-btn tp-btn--primary" onClick={() => setMode('deliver')}>
+                Confirmar retirada
+              </button>
+            )}
           </>
         ) : mode === 'deliver' ? (
           <>
@@ -654,7 +677,7 @@ function RequestDrawer({
                 })
               }
             >
-              Confirmar entrega
+              {withdrawal ? 'Confirmar retirada' : 'Confirmar entrega'}
             </button>
           </>
         ) : (
@@ -684,12 +707,16 @@ function RequestDrawer({
         <div>
           <dt>Estado</dt>
           <dd>
-            <span className={`tp-badge tp-badge--status ${materialRequestStatusTone(request.status)}`}>{MATERIAL_REQUEST_STATUS_LABELS[request.status]}</span>
+            <span className={`tp-badge tp-badge--status ${materialRequestTone(request)}`}>{materialRequestLabel(request)}</span>
           </dd>
         </div>
         <div>
           <dt>Quantidade</dt>
           <dd>{request.quantity}</dd>
+        </div>
+        <div>
+          <dt>Saldo</dt>
+          <dd className={request.stockQty < request.quantity ? 'tp-error' : undefined}>{formatNumber(request.stockQty)}</dd>
         </div>
         <div>
           <dt>Solicitado</dt>
@@ -718,12 +745,18 @@ function RequestDrawer({
         )}
       </dl>
 
+      {withdrawal && mode === 'view' && (
+        <div className="tp-alert tp-alert--info">
+          Pedido com saldo: o serviço já pode seguir. Confirme aqui quando a peça sair do balcão; o saldo baixa na confirmação.
+        </div>
+      )}
+
       {mode === 'deliver' && (
         <div className="tp-stack">
-          <h3>Entrega na valeta (RF-23)</h3>
+          <h3>{withdrawal ? 'Confirmar retirada' : 'Entrega na valeta (RF-23)'}</h3>
           <div className="tp-field" {...deliverReq.mark('dl-name')}>
             <label className="tp-label" htmlFor="dl-name">
-              Quem recebeu <span className="tp-label__required">obrigatório</span>
+              {withdrawal ? 'Quem retirou' : 'Quem recebeu'} <span className="tp-label__required">obrigatório</span>
             </label>
             <input
               id="dl-name"
@@ -731,12 +764,13 @@ function RequestDrawer({
               value={receivedByName}
               onChange={(e) => setReceivedByName(e.target.value)}
             />
-            <span className="tp-help">Fica registrado com a entrega.</span>
+            <span className="tp-help">{withdrawal ? 'Fica registrado com a retirada.' : 'Fica registrado com a entrega.'}</span>
           </div>
           {request.isSerialized && (
-            <div className="tp-field">
+            <div className="tp-field" {...deliverReq.mark('dl-serial')}>
               <label className="tp-label" htmlFor="dl-serial">
-                Número de série entregue
+                Número de série {withdrawal ? 'retirado' : 'entregue'}
+                {needsSerial && <> <span className="tp-label__required">obrigatório</span></>}
               </label>
               <input
                 id="dl-serial"
