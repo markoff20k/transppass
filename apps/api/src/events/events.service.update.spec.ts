@@ -211,8 +211,9 @@ describe('EventsService.update', () => {
     // A hora do evento encerrado o ADMIN corrige, mas não passa do encerramento.
     const closedAt = new Date(Date.now() - 3_600_000);
     const fixed = build(baseEvent({ status: 'CLOSED', closedAt, reportedAt: new Date(Date.now() - 5 * 3_600_000) }));
-    await fixed.svc.update(EVENT_ID, { reportedAt: new Date(Date.now() - 4 * 3_600_000) }, 'user-1', 'ADMIN');
-    expect(savedData(fixed.prisma)).toEqual({ reportedAt: new Date(Date.now() - 4 * 3_600_000) });
+    const corrected = new Date(Date.now() - 4 * 3_600_000);
+    await fixed.svc.update(EVENT_ID, { reportedAt: corrected }, 'user-1', 'ADMIN');
+    expect(savedData(fixed.prisma)).toEqual({ reportedAt: corrected });
     const late = build(baseEvent({ status: 'CLOSED', closedAt }));
     await expect(late.svc.update(EVENT_ID, { reportedAt: new Date(closedAt.getTime() + 60_000) }, 'user-1', 'ADMIN')).rejects.toThrow('depois do encerramento');
     await expect(build(closed()).svc.update(EVENT_ID, { reportedAt: new Date(Date.now() - 4 * 3_600_000) }, 'user-1', 'CCO')).rejects.toBeInstanceOf(ForbiddenException);
