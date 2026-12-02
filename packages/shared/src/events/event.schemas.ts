@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefinement, type ResolvedFlags } from '../catalog/failure-codes.js';
 import { UserRole } from '../auth/auth.schemas.js';
+import type { VehicleTechnology } from '../fleet/vehicle.schemas.js';
 
 /**
  * E1 — Eventos corretivos (RF-01 a RF-06).
@@ -412,6 +413,10 @@ export interface FailureEventSummary {
   vehicleId: string;
   vehicleCode: string;
   vehiclePlate: string;
+  /** Modelo do chassi, lote e tecnologia: como a garagem reconhece o carro na lista. */
+  vehicleModel: string | null;
+  vehicleLot: string | null;
+  vehicleTechnology: VehicleTechnology;
   catalogItemId: string | null;
   catalog: CatalogIntelligence | null;
   /** Código composto do registro (Modo × Subsistema × Posição) e sua leitura. */

@@ -18,6 +18,7 @@ import {
   type FailureEventSummary,
   type Paginated,
   type Vehicle,
+  VEHICLE_TECHNOLOGY_LABELS,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatDateTime, toLocalInput } from '@/lib/format';
@@ -259,7 +260,7 @@ export function EventsPage() {
                       className="tp-input"
                       value={vehicle}
                       onChange={(e) => setVehicle(e.target.value)}
-                      placeholder="Prefixo ou placa"
+                      placeholder="Prefixo, modelo ou lote"
                       aria-label="Filtrar por carro"
                     />
                   </th>
@@ -368,10 +369,13 @@ export function EventsPage() {
                         {event.code}
                       </button>
                     </td>
-                    <td>
-                      {event.vehicleCode}
-                      <span className="tp-muted" style={{ marginLeft: 6 }}>
-                        {event.vehiclePlate}
+                    <td style={{ whiteSpace: 'normal', minWidth: 120, maxWidth: 170 }}>
+                      {/* Número, modelo do chassi, lote e tecnologia: como a garagem reconhece o carro. */}
+                      <b>{event.vehicleCode}</b>
+                      <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}>
+                        {[event.vehicleModel, event.vehicleLot ? `lote ${event.vehicleLot}` : null, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </td>
                     <td>

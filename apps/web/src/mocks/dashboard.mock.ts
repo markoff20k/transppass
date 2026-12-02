@@ -212,6 +212,9 @@ export function recentEvents(): FailureEventSummary[] {
     vehicleId: i.v.id,
     vehicleCode: i.v.code,
     vehiclePlate: i.v.plate,
+    vehicleModel: i.v.model,
+    vehicleLot: i.v.lot ?? null,
+    vehicleTechnology: i.v.technology,
     catalogItemId: i.cat.id,
     catalog: {
       code: i.cat.code,

@@ -942,7 +942,7 @@ export class EventsService {
     const and: Prisma.FailureEventWhereInput[] = [];
     if (query.vehicle)
       and.push({
-        vehicle: { OR: [{ code: contains(query.vehicle) }, { plate: contains(query.vehicle) }] },
+        vehicle: { OR: [{ code: contains(query.vehicle) }, { plate: contains(query.vehicle) }, { model: contains(query.vehicle) }, { lot: contains(query.vehicle) }] },
       });
     if (query.failure) {
       and.push({
@@ -1046,7 +1046,7 @@ export class EventsService {
 
 /** O que o resumo do evento carrega; checklists e fila vão para o alcance da edição na tela. */
 const SUMMARY_INCLUDE = {
-  vehicle: { select: { code: true, plate: true } },
+  vehicle: { select: { code: true, plate: true, model: true, lot: true, technology: true } },
   catalogItem: true,
   triage: true,
   fieldService: true,
@@ -1075,6 +1075,9 @@ function toSummary(event: EventWithRelations, rules: FailureCodeRule[], medians?
     vehicleId: event.vehicleId,
     vehicleCode: event.vehicle.code,
     vehiclePlate: event.vehicle.plate,
+    vehicleModel: event.vehicle.model,
+    vehicleLot: event.vehicle.lot,
+    vehicleTechnology: event.vehicle.technology,
     catalogItemId: event.catalogItemId,
     catalog: event.catalogItem
       ? {
