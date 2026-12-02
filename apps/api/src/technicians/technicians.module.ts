@@ -1,6 +1,6 @@
 import { Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { TaskStatus, UserRole } from '@prisma/client';
+import { TaskStatus, UserRole, WorkOrderStatus } from '@prisma/client';
 import {
   createTechnicianSchema,
   createTrainingSchema,
@@ -39,7 +39,8 @@ export class TechniciansService {
       include: {
         specialty: true,
         trainings: { select: { kind: true, validUntil: true } },
-        _count: { select: { tasks: { where: { status: { in: [TaskStatus.IN_PROGRESS, TaskStatus.PENDING, TaskStatus.BLOCKED_BY_MATERIAL] } } } } },
+        // Serviço de OS que ainda aguarda a entrada do carro não é carga do técnico: o carro está na rua.
+        _count: { select: { tasks: { where: { status: { in: [TaskStatus.IN_PROGRESS, TaskStatus.PENDING, TaskStatus.BLOCKED_BY_MATERIAL] }, workOrder: { status: { not: WorkOrderStatus.AWAITING_ENTRY } } } } } },
       },
     });
     const now = Date.now();

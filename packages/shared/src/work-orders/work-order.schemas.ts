@@ -23,6 +23,11 @@ export const WORK_ORDER_TYPE_LABELS: Record<WorkOrderType, string> = {
 };
 
 export const WorkOrderStatus = {
+  /**
+   * OS aberta à mão que aguarda a atuação da oficina: sinaliza a necessidade e o
+   * carro segue disponível, sem relógio e sem fila, até a atuação começar.
+   */
+  AWAITING_ENTRY: 'AWAITING_ENTRY',
   OPEN: 'OPEN',
   IN_PROGRESS: 'IN_PROGRESS',
   WAITING_PART: 'WAITING_PART',
@@ -35,10 +40,11 @@ export const WorkOrderStatus = {
 export type WorkOrderStatus = (typeof WorkOrderStatus)[keyof typeof WorkOrderStatus];
 
 export const WORK_ORDER_STATUS_LABELS: Record<WorkOrderStatus, string> = {
+  AWAITING_ENTRY: 'Aguarda atuação',
   OPEN: 'Aberta',
   IN_PROGRESS: 'Em execução',
   WAITING_PART: 'Aguardando peça',
-  TECH_CLOSED: 'Encerrada tecnicamente',
+  TECH_CLOSED: 'Concluída',
   IN_INSPECTION: 'Em inspeção',
   IN_CLEANING: 'Em limpeza',
   RELEASED: 'Liberada',
@@ -122,18 +128,75 @@ export const WORK_ORDER_EXECUTION_LABELS: Record<WorkOrderExecution, string> = {
   THIRD_PARTY: 'Terceiro',
 };
 
-export const openWorkOrderSchema = z.object({
-  vehicleId: z.string().uuid(),
-  type: z.nativeEnum(WorkOrderType).default(WorkOrderType.CORRECTIVE),
-  eventId: z.string().uuid().optional(),
-  scheduledMaintenanceId: z.string().uuid().optional(),
-  /** RN-03 — previsão de conclusão é obrigatória na abertura. */
+/**
+ * Abertura manual da OS ("Nova OS"): sem evento e sem parada programada. A OS
+ * do evento nasce na triagem e a da preventiva do plano na entrada da parada;
+ * por isso nenhum dos dois vínculos é aceito aqui. Quem executa é sempre a
+ * oficina própria.
+ *
+ * Abrir só sinaliza a necessidade: a OS nasce aguardando entrada e o carro
+ * segue em operação. A previsão de conclusão (RN-03) e o relógio (RN-02)
+ * começam na entrada do carro na garagem (`enterWorkOrderSchema`).
+ */
+export const openWorkOrderSchema = z
+  .object({
+    vehicleId: z.string().uuid('Selecione o carro'),
+    type: z.nativeEnum(WorkOrderType).default(WorkOrderType.CORRECTIVE),
+    jbWorkOrderNumber: z.string().trim().max(32).optional(),
+    /**
+     * O serviço a executar vira o primeiro item da OS (S01). Sai do cadastro
+     * de tarefas (Planos), com a especialidade da tarefa...
+     */
+    maintenanceTaskId: z.string().uuid('Selecione a tarefa').optional(),
+    /** ...ou, quando a tarefa não está no cadastro, vale o texto digitado. */
+    description: z.string().trim().min(3, 'Descreva o serviço').max(500).optional(),
+  })
+  .refine((v) => Boolean(v.maintenanceTaskId) !== Boolean(v.description), {
+    message: 'Informe o serviço a executar',
+    path: ['description'],
+  });
+
+/** Entrada do carro na garagem: a OS que aguardava passa a segurar o carro. */
+export const enterWorkOrderSchema = z.object({
+  /** RN-03 — a previsão de conclusão é obrigatória quando o carro para. */
   estimatedCompletionAt: z.coerce.date({ message: 'Informe a previsão de conclusão' }),
-  jbWorkOrderNumber: z.string().trim().max(32).optional(),
-  /** Kaizen 6 — quem executa: a oficina ou um terceiro. */
-  execution: z.nativeEnum(WorkOrderExecution).default(WorkOrderExecution.INTERNAL),
-  supplierName: z.string().trim().max(120).optional(),
 });
+
+/** Cancelamento da OS que ainda aguarda entrada: o carro nunca parou por ela. */
+export const cancelWorkOrderSchema = z.object({
+  reason: z.string().trim().min(3, 'Diga o motivo do cancelamento').max(300),
+});
+
+/** Tarefa do cadastro (Planos) que o carro pode receber na OS avulsa. */
+export interface WorkOrderOpeningTask {
+  id: string;
+  code: string;
+  description: string;
+  /** Seção do plano (Motor, Freios e Ar, Elétrica...). */
+  section: string | null;
+  specialtyName: string | null;
+  /** "Veículos equipados com elevador"...: a tarefa só vale para essa configuração. */
+  equipmentCondition: string | null;
+}
+
+/**
+ * O que a tela "Nova OS" precisa saber do carro antes de enviar. Nada aqui
+ * impede a abertura de um carro ativo: a OS avulsa só sinaliza e não mexe no
+ * carro. As OS em aberto e a parada programada vêm como aviso, para ninguém
+ * abrir em duplicidade sem saber.
+ */
+export interface WorkOrderOpeningCheck {
+  vehicleId: string;
+  vehicleCode: string;
+  /** Só o carro inativo impede a abertura; null quando pode. */
+  blocker: string | null;
+  /** As OS do carro ainda não liberadas (na garagem ou aguardando entrada), da mais nova para a mais antiga. */
+  openWorkOrders: { id: string; code: string; status: WorkOrderStatus; reason: string | null }[];
+  /** A parada preventiva programada do carro, em texto pronto: aviso para a preventiva avulsa. */
+  scheduledPreventive: string | null;
+  /** As tarefas do plano do carro, uma vez cada: é delas que sai o serviço a executar. */
+  tasks: WorkOrderOpeningTask[];
+}
 
 export const createTaskSchema = z.object({
   specialtyId: z.string().uuid('Selecione a especialidade'),
@@ -253,6 +316,8 @@ export const workOrderQuerySchema = z.object({
 });
 
 export type OpenWorkOrderInput = z.infer<typeof openWorkOrderSchema>;
+export type EnterWorkOrderInput = z.infer<typeof enterWorkOrderSchema>;
+export type CancelWorkOrderInput = z.infer<typeof cancelWorkOrderSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type FinishTaskInput = z.infer<typeof finishTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
@@ -385,8 +450,28 @@ export interface WorkOrderDetail {
   reason: string | null;
   eventId: string | null;
   eventCode: string | null;
+  /** Aguardando entrada: quando a necessidade foi sinalizada. Depois da entrada: quando o carro parou. */
   openedAt: string;
-  estimatedCompletionAt: string;
+  /** Sem previsão enquanto a OS aguarda entrada: ela é pedida na entrada (RN-03). */
+  estimatedCompletionAt: string | null;
+  /** OS aberta à mão: quando a necessidade foi sinalizada. Null na OS de evento ou de parada programada. */
+  signalledAt: string | null;
+  /** Só a OS que aguardava entrada é cancelada: quando e por quê. */
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  /**
+   * Só na OS que aguarda entrada: o que a entrada na garagem encontra no carro.
+   * Com outra OS já segurando o carro, o serviço se junta a ela em vez de abrir
+   * um segundo relógio (RN-02).
+   */
+  entry: {
+    /** `eventCode`: o evento (quebra) que trouxe o carro, quando a OS veio de um. */
+    activeWorkOrder: { id: string; code: string; eventCode: string | null; canReceiveServices: boolean } | null;
+    /** Impede a entrada agora (carro inativo, evento à espera de destino); null quando pode. */
+    blocker: string | null;
+  } | null;
+  /** Na OS que segura o carro: as OS do mesmo carro que aguardam entrada e podem ser feitas junto. */
+  awaitingSiblings: { id: string; code: string; reason: string | null }[];
   techClosedAt: string | null;
   releasedAt: string | null;
   releasedByName: string | null;
@@ -432,7 +517,7 @@ export interface WorkOrderSummary {
   technology: VehicleTechnology;
   reason: string | null;
   openedAt: string;
-  estimatedCompletionAt: string;
+  estimatedCompletionAt: string | null;
   downtimeMinutes: number;
   isOverdue: boolean;
   execution: WorkOrderExecution;

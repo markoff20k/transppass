@@ -1,7 +1,7 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Clock3, LayoutGrid, List, Search, X } from 'lucide-react';
+import { ChevronDown, Clock3, Info, LayoutGrid, List, Plus, Search, X } from 'lucide-react';
 import {
   WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
@@ -13,8 +13,10 @@ import {
 import { api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
+import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { MaintenancePendingCard } from '@/components/work-orders/maintenance-pending';
+import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
 import { BrandLoader } from '@/components/brand/brand-loader';
@@ -74,6 +76,7 @@ const COLUMNS: {
   },
 ];
 
+/** AWAITING_ENTRY não está em coluna nenhuma (o carro segue rodando): devolve null e a OS fica na faixa de cima. */
 function columnOf(status: string): ColumnKey | null {
   return COLUMNS.find((c) => c.statuses.includes(status))?.key ?? null;
 }
@@ -101,32 +104,44 @@ export function WorkOrdersPage() {
   const [search, setSearch] = useUiState<string>('os.search', '');
   const [view, setView] = useUiState<View>('os.view', 'board');
   const changeView = (v: View) => setView(v);
+  // "Nova OS": a OS aberta à mão, sem evento nem parada programada. Os mesmos perfis que a API aceita.
+  const role = useAuth().user?.role;
+  const canOpen = role === 'ADMIN' || role === 'PCM' || role === 'MANUTENCAO';
+  const [creating, setCreating] = useState(false);
 
   usePageHeader({
     eyebrow: 'Execução',
     title: 'Ordens de serviço',
-    description: 'O que está prendendo carro na garagem agora, da abertura à liberação.',
+    description:
+      'O que está prendendo carro na garagem agora, e o que já foi sinalizado e aguarda a atuação da oficina.',
     actions: (
-      <div className="tp-segmented" role="radiogroup" aria-label="Modo de visualização">
-        <button
-          type="button"
-          role="radio"
-          aria-checked={view === 'board'}
-          className={`tp-segmented__item${view === 'board' ? ' is-active' : ''}`}
-          onClick={() => changeView('board')}
-        >
-          <LayoutGrid size={14} /> Quadro
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={view === 'table'}
-          className={`tp-segmented__item${view === 'table' ? ' is-active' : ''}`}
-          onClick={() => changeView('table')}
-        >
-          <List size={14} /> Tabela
-        </button>
-      </div>
+      <>
+        <div className="tp-segmented wob-view" role="radiogroup" aria-label="Modo de visualização">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={view === 'board'}
+            className={`tp-segmented__item${view === 'board' ? ' is-active' : ''}`}
+            onClick={() => changeView('board')}
+          >
+            <LayoutGrid size={14} /> Quadro
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={view === 'table'}
+            className={`tp-segmented__item${view === 'table' ? ' is-active' : ''}`}
+            onClick={() => changeView('table')}
+          >
+            <List size={14} /> Tabela
+          </button>
+        </div>
+        {canOpen && (
+          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setCreating(true)}>
+            <Plus size={14} /> Nova OS
+          </button>
+        )}
+      </>
     ),
   });
 
@@ -136,6 +151,16 @@ export function WorkOrdersPage() {
     queryFn: () => api.get<Paginated<WorkOrderSummary>>('/work-orders?onlyOpen=true&perPage=100'),
     refetchInterval: 30_000,
   });
+  // Aguardando atuação: a OS só sinaliza, o carro segue disponível. Vem à parte e não entra nos KPIs.
+  const awaitingQuery = useQuery({
+    queryKey: ['work-orders', 'awaiting'],
+    queryFn: () =>
+      api.get<Paginated<WorkOrderSummary>>(
+        '/work-orders?status=AWAITING_ENTRY&perPage=100&sort=openedAt&dir=asc',
+      ),
+    refetchInterval: 30_000,
+  });
+  const [awaitingOpen, setAwaitingOpen] = useUiState<boolean>('os.awaiting.open', true);
   const term = useDeferredValue(search.trim());
   // Ordenação pelo cabeçalho da tabela, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
@@ -160,12 +185,12 @@ export function WorkOrdersPage() {
   const clock = open.reduce((sum, r) => sum + r.downtimeMinutes, 0);
 
   const q = search.trim().toLowerCase();
-  const matches = (r: WorkOrderSummary) =>
-    (!q ||
-      r.code.toLowerCase().includes(q) ||
-      r.vehicleCode.toLowerCase().includes(q) ||
-      r.vehiclePlate.toLowerCase().includes(q)) &&
-    (!onlyOverdue || r.isOverdue);
+  const matchesSearch = (r: WorkOrderSummary) =>
+    !q ||
+    r.code.toLowerCase().includes(q) ||
+    r.vehicleCode.toLowerCase().includes(q) ||
+    r.vehiclePlate.toLowerCase().includes(q);
+  const matches = (r: WorkOrderSummary) => matchesSearch(r) && (!onlyOverdue || r.isOverdue);
 
   const rows = listQuery.data?.data ?? [];
   const pager = pagerOf(paging, listQuery.data?.meta.total ?? 0);
@@ -195,6 +220,11 @@ export function WorkOrdersPage() {
     setOnlyOverdue(false);
     setStatus('');
   };
+  // A faixa das que aguardam entrada segue a busca, mas não o "só estouradas": sem relógio, nenhuma estoura.
+  const awaiting = awaitingQuery.data?.data ?? [];
+  const awaitingShown = awaiting.filter(matchesSearch);
+  // A faixa traz as 100 mais antigas; o resto fica a um clique, na tabela filtrada (nenhuma lista esconde itens).
+  const awaitingTotal = awaitingQuery.data?.meta.total ?? awaiting.length;
 
   return (
     <>
@@ -290,6 +320,58 @@ export function WorkOrdersPage() {
           </span>
         </div>
 
+        {awaitingShown.length > 0 && (
+          <section className="wob-await" aria-label="Aguardando atuação">
+            <header className="wob__head">
+              <div className="wob__title">
+                <b>
+                  Aguardando atuação ·{' '}
+                  {awaitingShown.length < awaiting.length
+                    ? `${awaitingShown.length} de ${awaiting.length}`
+                    : awaitingShown.length}
+                </b>
+                <span>a OS só sinaliza a necessidade; o carro só para quando a oficina iniciar a atuação</span>
+              </div>
+              <button
+                type="button"
+                className="tp-btn tp-btn--ghost tp-btn--sm wob-await__toggle"
+                aria-expanded={awaitingOpen}
+                aria-controls={awaitingOpen ? 'wob-await-list' : undefined}
+                title={awaitingOpen ? 'Recolher' : 'Expandir'}
+                aria-label={`${awaitingOpen ? 'Recolher' : 'Expandir'} as OS aguardando atuação`}
+                onClick={() => setAwaitingOpen(!awaitingOpen)}
+              >
+                <ChevronDown size={16} aria-hidden />
+              </button>
+            </header>
+            {awaitingOpen && (
+              <div id="wob-await-list" className="wob-await__grid">
+                {awaitingShown.map((r) => (
+                  <BoardCard key={r.id} row={r} awaiting />
+                ))}
+              </div>
+            )}
+            {awaitingOpen && awaitingTotal > awaiting.length && (
+              <p className="tp-note">
+                <Info size={14} aria-hidden />
+                <span>
+                  Mostrando as {awaiting.length} mais antigas de {awaitingTotal}.{' '}
+                  <button
+                    type="button"
+                    className="tp-btn tp-btn--ghost tp-btn--sm"
+                    onClick={() => {
+                      setStatus(WorkOrderStatus.AWAITING_ENTRY);
+                      setView('table');
+                    }}
+                  >
+                    Ver todas na tabela
+                  </button>
+                </span>
+              </p>
+            )}
+          </section>
+        )}
+
         {isPending ? (
           <BrandLoader size={44} label="Carregando" />
         ) : view === 'board' ? (
@@ -351,8 +433,14 @@ export function WorkOrdersPage() {
               <tbody>
                 {rows.map((row) => {
                   const pct = row.taskCount ? Math.round((row.tasksDone / row.taskCount) * 100) : 0;
+                  // Aguardando entrada: sem relógio nem previsão, então a linha nunca aparece como estourada.
+                  const awaitingEntry = row.status === WorkOrderStatus.AWAITING_ENTRY;
+                  const late = row.isOverdue && !awaitingEntry;
+                  // Sem previsão, a OS nunca deu entrada na garagem: o relógio não chegou a correr.
+                  const neverEntered = awaitingEntry || !row.estimatedCompletionAt;
+                  const cancelled = row.status === WorkOrderStatus.CANCELLED;
                   return (
-                    <tr key={row.id} className={row.isOverdue ? 'is-warning' : undefined}>
+                    <tr key={row.id} className={late ? 'is-warning' : undefined}>
                       <td className="is-strong">
                         <Link to={`/os/${row.id}`}>{row.code}</Link>
                       </td>
@@ -382,29 +470,40 @@ export function WorkOrdersPage() {
                           </span>
                         )}
                       </td>
-                      <td className={`is-num${row.isOverdue ? ' tp-error' : ''}`}>
-                        {formatMinutes(row.downtimeMinutes)}
+                      <td className={`is-num${late ? ' tp-error' : ''}`}>
+                        <span
+                          className="tp-muted"
+                          style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}
+                          title={neverEntered ? 'Sinalizada nesta data: a oficina ainda não iniciou a atuação' : 'Abertura da OS'}
+                        >
+                          {formatDateTime(row.openedAt)}
+                        </span>
+                        {neverEntered ? '—' : formatMinutes(row.downtimeMinutes)}
                       </td>
                       <td className="tp-muted">
-                        {formatDateTime(row.estimatedCompletionAt)}
-                        {row.isOverdue && (
+                        {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
+                        {late && (
                           <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>
                             estourada
                           </span>
                         )}
                       </td>
                       <td>
-                        <span
-                          className="tp-progress"
-                          title={`${row.tasksDone} de ${row.taskCount} sub-OS concluída(s)`}
-                        >
-                          <i className="tp-progress__bar" aria-hidden>
-                            <b style={{ width: `${pct}%` }} />
-                          </i>
-                          <span className="tp-progress__text">
-                            {row.tasksDone}/{row.taskCount}
+                        {cancelled ? (
+                          <span className="tp-muted">—</span>
+                        ) : (
+                          <span
+                            className="tp-progress"
+                            title={`${row.tasksDone} de ${row.taskCount} sub-OS concluída(s)`}
+                          >
+                            <i className="tp-progress__bar" aria-hidden>
+                              <b style={{ width: `${pct}%` }} />
+                            </i>
+                            <span className="tp-progress__text">
+                              {row.tasksDone}/{row.taskCount}
+                            </span>
                           </span>
-                        </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -417,23 +516,35 @@ export function WorkOrdersPage() {
       </section>
 
       <MaintenanceHistorySection />
+      <NewWorkOrderDrawer open={creating} onClose={() => setCreating(false)} />
     </>
   );
 }
 
-/** Card da OS no quadro: o carro, o motivo, o relógio e quanto do serviço já andou. */
-function BoardCard({ row }: { row: WorkOrderSummary }) {
+/**
+ * Card da OS no quadro: o carro, o motivo, o relógio e quanto do serviço já andou.
+ * Com `awaiting` é o cartão compacto da faixa "Aguardando entrada": o carro segue rodando,
+ * então saem o estado, o andamento, o relógio e a previsão, e fica só quando a OS foi sinalizada.
+ */
+function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?: boolean }) {
   const pct = row.taskCount ? Math.round((row.tasksDone / row.taskCount) * 100) : 0;
-  const tone = row.isOverdue
+  // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como estourada.
+  const late = row.isOverdue && !awaiting;
+  const tone = late
     ? 'stopped'
     : (COLUMNS.find((c) => c.statuses.includes(row.status))?.tone ?? 'waiting');
   return (
-    <Link to={`/os/${row.id}`} className={`wob-card${row.isOverdue ? ' is-overdue' : ''}`}>
+    <Link
+      to={`/os/${row.id}`}
+      className={`wob-card${awaiting ? ' wob-card--await' : ''}${late ? ' is-overdue' : ''}`}
+    >
       <header className="wob-card__head">
         <span className="wob-card__code">{row.code}</span>
-        <span className={`fleet-chip fleet-chip--${tone}`}>
-          {row.isOverdue ? 'estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
-        </span>
+        {!awaiting && (
+          <span className={`fleet-chip fleet-chip--${tone}`}>
+            {late ? 'estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
+          </span>
+        )}
       </header>
       <div className="wob-card__car">
         <span className="wob-card__render">
@@ -464,19 +575,31 @@ function BoardCard({ row }: { row: WorkOrderSummary }) {
               : ''}
         {row.reason ?? 'Sem motivo registrado'}
       </p>
-      <div className="wob-card__progress">
-        <span className="fleet-card__bar">
-          <i style={{ width: `${pct}%` }} />
-        </span>
-        <span className="wob-card__progress-text">
-          {row.tasksDone}/{row.taskCount} sub-OS
-        </span>
-      </div>
+      {!awaiting && (
+        <div className="wob-card__progress">
+          <span className="fleet-card__bar">
+            <i style={{ width: `${pct}%` }} />
+          </span>
+          <span className="wob-card__progress-text">
+            {row.tasksDone}/{row.taskCount} sub-OS
+          </span>
+        </div>
+      )}
       <footer className="wob-card__foot">
-        <span className={row.isOverdue ? 'tp-error' : undefined}>
-          <Clock3 size={12} aria-hidden /> {formatMinutes(row.downtimeMinutes)}
-        </span>
-        <span className="tp-muted">previsão {formatDateTime(row.estimatedCompletionAt)}</span>
+        {awaiting ? (
+          <span className="tp-muted">sinalizada {formatDateTime(row.openedAt)}</span>
+        ) : (
+          <>
+            <span className={late ? 'tp-error' : undefined}>
+              <Clock3 size={12} aria-hidden /> {formatMinutes(row.downtimeMinutes)}
+            </span>
+            <span className="tp-muted">
+              {row.estimatedCompletionAt
+                ? `previsão ${formatDateTime(row.estimatedCompletionAt)}`
+                : 'sem previsão'}
+            </span>
+          </>
+        )}
       </footer>
     </Link>
   );

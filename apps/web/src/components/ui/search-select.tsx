@@ -23,6 +23,14 @@ interface Props {
   max?: number;
   emptyText?: string;
   className?: string;
+  /**
+   * Texto fora da lista. Com `onCustom`, o campo aceita o que foi digitado mesmo sem opção
+   * correspondente, e as opções passam a ser sugestões. `custom` é o texto em uso.
+   */
+  custom?: string;
+  onCustom?: (text: string) => void;
+  /** Linha secundária da opção "Usar …" (ex.: "fora do cadastro"). */
+  customHint?: string;
 }
 
 // Sem acento, minúsculo e sem pontuação ("·", "/", "—"): o texto exibido no campo também acha a opção.
@@ -34,8 +42,12 @@ const display = (o: SearchOption) => `${o.label}${o.hint ? ` · ${o.hint}` : ''}
  * materiais): digita-se parte do nome, código ou placa e a lista filtra.
  * Teclado: setas, Enter escolhe, Esc fecha. Nada fica escondido: rolar até o
  * fim da lista traz os próximos. Sem dependência externa.
+ *
+ * Com `onCustom` vira campo de texto livre com sugestões: o que se digita já
+ * vale enquanto se digita; texto igual ao de uma opção vira a opção, e escolher
+ * na lista (clique, ou setas e Enter) troca o texto pela opção.
  */
-export function SearchSelect({ id, options, value, onChange, placeholder = 'Buscar…', disabled, max = 40, emptyText = 'Nada encontrado', className }: Props) {
+export function SearchSelect({ id, options, value, onChange, placeholder = 'Buscar…', disabled, max = 40, emptyText = 'Nada encontrado', className, custom = '', onCustom, customHint }: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -56,25 +68,62 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
   }, [options, query]);
   const results = useMemo(() => pool.slice(0, limit), [pool, limit]);
 
+  const free = Boolean(onCustom);
+  const typed = query.trim();
+  const offerCustom = free && typed.length > 0;
+
+  // Fechar a lista. No texto livre o valor já foi passado a cada tecla: aqui só se limpa a busca.
+  const settle = () => {
+    if (free && open) setQuery('');
+    setOpen(false);
+  };
+  const settleRef = useRef(settle);
+  useEffect(() => {
+    settleRef.current = settle;
+  });
+
+  const openList = () => {
+    // O texto em uso (livre ou o nome da opção) volta para o campo: dá para corrigir sem redigitar.
+    if (!open && free && !query) setQuery(selected ? selected.label : custom);
+    setOpen(true);
+  };
+
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (root.current && !root.current.contains(t) && !listRef.current?.contains(t)) setOpen(false);
+      if (root.current && !root.current.contains(t) && !listRef.current?.contains(t)) settleRef.current();
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, [open]);
 
+  // No texto livre nada vem destacado: Enter fica com o que foi digitado, não com a primeira sugestão.
   useEffect(() => {
-    setActive(0);
+    setActive(free ? -1 : 0);
     setLimit(max);
-  }, [query, open, max]);
+  }, [query, open, max, free]);
 
   const choose = (o: SearchOption) => {
     onChange(o.id);
+    if (free) onCustom?.('');
     setQuery('');
     setOpen(false);
+  };
+
+  // Texto livre: cada tecla já vale. Igual ao nome de uma opção, vira a opção; senão, é o texto.
+  const typeFree = (text: string) => {
+    setQuery(text);
+    setOpen(true);
+    const t = fold(text);
+    const exact = t ? options.find((o) => fold(o.label) === t) : undefined;
+    if (exact) {
+      if (exact.id !== value) onChange(exact.id);
+      if (custom) onCustom?.('');
+      return;
+    }
+    if (value) onChange('');
+    onCustom?.(text.trim());
   };
 
   return (
@@ -92,9 +141,18 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           // O navegador não sugere o que já foi digitado: a sugestão vira texto sem escolher opção nenhuma.
           autoComplete="off"
           placeholder={selected ? display(selected) : placeholder}
-          value={open ? query : selected ? display(selected) : ''}
-          onFocus={() => setOpen(true)}
+          // No texto livre o campo mostra só o nome da opção: o que se digita depois continua o nome.
+          value={open ? query : selected ? (free ? selected.label : display(selected)) : custom}
+          onFocus={openList}
+          // Sair do campo (Tab) também fecha o texto livre; com o mouse na lista, quem decide é o clique.
+          onBlur={() => {
+            if (free && !listRef.current?.matches(':hover')) settle();
+          }}
           onChange={(e) => {
+            if (free) {
+              typeFree(e.target.value);
+              return;
+            }
             // Texto igual ao nome de uma opção (colado ou vindo do navegador) já é a escolha.
             const typed = fold(e.target.value);
             const exact = typed ? options.find((o) => fold(display(o)) === typed || fold(o.label) === typed) : undefined;
@@ -106,14 +164,14 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
             setOpen(true);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); if (active >= results.length - 2) setLimit((l) => l + max); setActive((a) => Math.min(a + 1, pool.length - 1)); }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-            else if (e.key === 'Enter') { if (open && results[active]) { e.preventDefault(); choose(results[active]!); } }
+            if (e.key === 'ArrowDown') { e.preventDefault(); openList(); if (active >= results.length - 2) setLimit((l) => l + max); setActive((a) => Math.min(a + 1, pool.length - 1 + (offerCustom ? 1 : 0))); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, free ? -1 : 0)); }
+            else if (e.key === 'Enter') { if (open && active >= 0 && results[active]) { e.preventDefault(); choose(results[active]!); } else if (open && free) { e.preventDefault(); settle(); } }
             else if (e.key === 'Escape') { setOpen(false); setQuery(''); }
           }}
         />
-        {selected && !disabled ? (
-          <button type="button" className="tp-combo__clear" aria-label="Limpar" onClick={() => { onChange(''); setQuery(''); }}>
+        {(selected || (free && custom)) && !disabled ? (
+          <button type="button" className="tp-combo__clear" aria-label="Limpar" onClick={() => { onChange(''); onCustom?.(''); setQuery(''); }}>
             <X size={13} />
           </button>
         ) : (
@@ -148,6 +206,18 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           ))}
           {pool.length > results.length && (
             <li className="tp-combo__more">{results.length} de {pool.length} · role para ver o resto</li>
+          )}
+          {offerCustom && (
+            <li
+              role="option"
+              aria-selected={typed === custom}
+              className={`tp-combo__item tp-combo__custom${active === results.length ? ' is-active' : ''}`}
+              onMouseEnter={() => setActive(results.length)}
+              onMouseDown={(e) => { e.preventDefault(); settle(); }}
+            >
+              <span className="tp-combo__label">Usar “{typed}”</span>
+              {customHint && <span className="tp-combo__hint">{customHint}</span>}
+            </li>
           )}
         </ul>,
         document.body,

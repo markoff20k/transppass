@@ -376,11 +376,6 @@ export class SchedulingService implements OnApplicationBootstrap {
       throw new BadRequestException('Confirme a parada (kit + equipe) antes de dar entrada na garagem');
     }
 
-    const openWo = await this.prisma.workOrder.findFirst({
-      where: { vehicleId: schedule.vehicleId, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
-    });
-    if (openWo) throw new BadRequestException(`O carro já tem a OS ${openWo.code} em aberto`);
-
     const scope = await this.prisma.scheduleScopeItem.findMany({
       where: { scheduledMaintenanceId: id },
       include: { maintenanceTask: { include: { specialty: true } }, backlogItem: true },
@@ -389,6 +384,16 @@ export class SchedulingService implements OnApplicationBootstrap {
     const defaultSpecialty = await this.prisma.specialty.findFirst({ orderBy: { code: 'asc' } });
 
     await this.prisma.$transaction(async (tx) => {
+      // Trava o carro até o fim da transação: duas entradas ao mesmo tempo se
+      // enfileiram aqui, e a segunda já encontra a OS da primeira.
+      await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${schedule.vehicleId}::uuid FOR UPDATE`;
+      // A OS que só aguarda entrada não segura o carro: não impede a parada preventiva.
+      const openWo = await tx.workOrder.findFirst({
+        where: { vehicleId: schedule.vehicleId, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
+        select: { code: true },
+      });
+      if (openWo) throw new BadRequestException(`O carro já tem a OS ${openWo.code} em aberto`);
+
       const now = new Date();
       const wo = await tx.workOrder.create({
         data: {

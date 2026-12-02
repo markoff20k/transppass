@@ -1041,7 +1041,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
 
   // ---- Kaizen 16: sub-OS abertas com técnico responsável, por especialidade ------
   const technicians = await prisma.technician.findMany({ where: { isActive: true } });
-  const openTasks = await prisma.workOrderTask.findMany({ where: { technicianId: null, workOrder: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } } }, select: { id: true, specialtyId: true } });
+  const openTasks = await prisma.workOrderTask.findMany({ where: { technicianId: null, workOrder: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } } }, select: { id: true, specialtyId: true } });
   const rr: Record<string, number> = {};
   for (const task of openTasks) {
     const pool = technicians.filter((t) => t.specialtyId === task.specialtyId);

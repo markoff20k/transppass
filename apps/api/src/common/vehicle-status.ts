@@ -4,6 +4,8 @@ import { EventStatus, QueueStatus, VehicleStatus, WorkOrderStatus, type Prisma, 
  * O status do carro na garagem é um espelho do status da OS que o segura.
  * Uma única tabela de-para, usada em toda transição de OS, para o Dashboard
  * (fluxo, cartões e frota) nunca contar o mesmo carro em duas etapas.
+ * "Aguardando entrada" fica de fora de propósito: a OS só sinaliza a
+ * necessidade e o carro segue como está, até darem entrada na garagem.
  */
 export const VEHICLE_STATUS_BY_WORK_ORDER: Partial<Record<WorkOrderStatus, VehicleStatus>> = {
   [WorkOrderStatus.OPEN]: VehicleStatus.AWAITING_MAINTENANCE,
@@ -40,7 +42,8 @@ export async function syncVehicleWithWorkOrder(tx: Prisma.TransactionClient, wor
   await tx.vehicle.update({ where: { id: wo.vehicleId }, data: { status } });
 }
 
-const OPEN_WO = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] };
+// OS que segura o carro: a que só aguarda a entrada na garagem não segura, o carro está rodando.
+const OPEN_WO = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] };
 const OPEN_EVENT = { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED, EventStatus.DEFERRED] };
 
 /**

@@ -19,6 +19,7 @@ import {
   type MaintenanceHistorySummary,
   type ToolRow,
   type WorkOrderDetail,
+  type WorkOrderOpeningCheck,
   type WorkOrderSummary,
 } from '@app/shared';
 import { catalogItems, vehicles } from './fixtures';
@@ -71,6 +72,11 @@ function workOrder(id: string): WorkOrderDetail {
     eventCode: isFirst ? 'EV-2026-000141' : 'EV-2026-000142',
     openedAt: ago(isFirst ? 4.2 : 31.5),
     estimatedCompletionAt: new Date(Date.now() + (isFirst ? 1.5 : -6) * H).toISOString(),
+    signalledAt: null,
+    cancelledAt: null,
+    cancelReason: null,
+    entry: null,
+    awaitingSiblings: [],
     techClosedAt: null,
     releasedAt: null,
     releasedByName: null,
@@ -126,6 +132,45 @@ function workOrder(id: string): WorkOrderDetail {
         ? ['1 sub-OS ainda não concluída(s): S01', 'A limpeza ainda não foi concluída']
         : ['1 sub-OS ainda não concluída(s): S01', 'Há 1 solicitação de material em aberto'],
     },
+  };
+}
+
+/**
+ * OS aberta à mão ("Nova OS"): nasce aguardando entrada — sem previsão, sem
+ * relógio e sem fila, o carro segue rodando. `over` é o que a entrada na
+ * garagem ou o cancelamento mudam nela. Fica fora de `workOrderList`: a lista
+ * do mock é a das OS que seguram carro.
+ */
+const SIGNALLED_ID = 'wo-3';
+
+function signalledWorkOrder(over: Partial<WorkOrderDetail> = {}): WorkOrderDetail {
+  const base = workOrder(SIGNALLED_ID);
+  const v = vehicles[3]!;
+  return {
+    ...base,
+    code: 'OS-2026-000042',
+    status: WorkOrderStatus.AWAITING_ENTRY,
+    vehicleId: v.id,
+    vehicleCode: v.code,
+    vehiclePlate: v.plate,
+    vehicleClass: v.vehicleClass ?? null,
+    technology: v.technology,
+    reason: 'Verificar baterias e terminais',
+    eventId: null,
+    eventCode: null,
+    openedAt: ago(2),
+    signalledAt: ago(2),
+    estimatedCompletionAt: null,
+    entry: { activeWorkOrder: null, blocker: null },
+    downtimeMinutes: 0,
+    isOverdue: false,
+    tasks: [{
+      ...base.tasks[0]!, description: 'Verificar baterias e terminais', specialtyId: 'sp-2', specialtyName: 'Elétrica',
+      status: TaskStatus.PENDING, assignedToName: null, startedAt: null, checklist: [], openMaterialRequests: 0,
+    }],
+    breakdown: [],
+    gates: { ...base.gates, blockingReasons: ['1 sub-OS ainda não concluída(s): S01'] },
+    ...over,
   };
 }
 
@@ -374,7 +419,39 @@ export const r1Handlers = [
     const url = new URL(request.url);
     return HttpResponse.json([...url.searchParams.keys()].length === 0 ? historySummary : historySummaryOf(filterHistory(url)));
   }),
-  http.get('*/api/work-orders/:id', ({ params }) => HttpResponse.json(workOrder(String(params.id)))),
+  // "Nova OS": no mock o carro está ativo, sem outra OS e sem preventiva programada. Antes de ':id', pelo mesmo motivo.
+  http.get('*/api/work-orders/opening/:vehicleId', ({ params }) =>
+    HttpResponse.json({
+      vehicleId: String(params.vehicleId),
+      vehicleCode: '',
+      blocker: null,
+      openWorkOrders: [],
+      scheduledPreventive: null,
+      tasks: [
+        { id: 'mt-1', code: 'I05', description: 'Verificar espessura de lonas/pastilhas e curso das catracas de freio', section: 'Freios e Ar', specialtyName: 'Mecânica', equipmentCondition: null },
+        { id: 'mt-2', code: 'I09', description: 'Verificar baterias e terminais', section: 'Elétrica', specialtyName: 'Elétrica', equipmentCondition: null },
+      ],
+    } satisfies WorkOrderOpeningCheck),
+  ),
+  // A OS aberta à mão volta aguardando entrada, sem previsão.
+  http.post('*/api/work-orders', () => HttpResponse.json(signalledWorkOrder(), { status: 201 })),
+  http.get('*/api/work-orders/:id', ({ params }) => HttpResponse.json(params.id === SIGNALLED_ID ? signalledWorkOrder() : workOrder(String(params.id)))),
+  // Entrada na garagem: a OS passa a segurar o carro, com a previsão informada e o relógio a partir de agora.
+  http.post('*/api/work-orders/:id/enter', async ({ request }) => {
+    const body = (await request.json()) as { estimatedCompletionAt: string };
+    return HttpResponse.json(
+      signalledWorkOrder({ status: WorkOrderStatus.OPEN, openedAt: new Date().toISOString(), estimatedCompletionAt: new Date(body.estimatedCompletionAt).toISOString(), entry: null }),
+      { status: 201 },
+    );
+  }),
+  // Cancelar só retira a sinalização: o carro nunca parou por esta OS.
+  http.post('*/api/work-orders/:id/cancel', async ({ request }) => {
+    const body = (await request.json()) as { reason: string };
+    return HttpResponse.json(
+      signalledWorkOrder({ status: WorkOrderStatus.CANCELLED, cancelledAt: new Date().toISOString(), cancelReason: body.reason, entry: null }),
+      { status: 201 },
+    );
+  }),
   http.post('*/api/work-orders/*', () => HttpResponse.json(workOrder('wo-1'), { status: 201 })),
   http.patch('*/api/work-orders/*', () => HttpResponse.json(workOrder('wo-1'))),
 

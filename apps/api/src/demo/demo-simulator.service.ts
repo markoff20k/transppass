@@ -485,7 +485,8 @@ export class DemoSimulatorService implements OnModuleInit {
   /** A oficina: fila → valeta → material → encerramento → inspeção → limpeza → liberação. */
   private async workshop(now: Date, users: Users): Promise<number> {
     const rows = await this.prisma.workOrder.findMany({
-      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] }, event: { isSimulated: true } },
+      // Só OS que já seguram o carro: a que aguarda entrada ainda não está na oficina.
+      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, event: { isSimulated: true } },
       include: {
         event: { include: { catalogItem: true } },
         tasks: { where: { status: { not: TaskStatus.CANCELLED } }, include: { checklistItems: true, inspections: { orderBy: { inspectedAt: 'desc' }, take: 1 }, materialRequests: true } },

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, CalendarClock, Check, HardHat, Lock, Package, Plus, Unlock } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CalendarClock, Check, Combine, HardHat, Info, Lock, LogIn, Package, Plus, Unlock } from 'lucide-react';
 import {
   DOWNTIME_CAUSE_LABELS,
   InspectionResult,
@@ -18,11 +18,10 @@ import {
   type TaskRow,
   type TechnicianRow,
   type WorkOrderDetail,
-  WORK_ORDER_EXECUTION_LABELS,
   WorkOrderExecution,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
-import { formatDateTime, formatMinutes } from '@/lib/format';
+import { formatDateTime, formatMinutes, toLocalInput } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
@@ -31,7 +30,7 @@ import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/compo
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
 import { SearchSelect } from '@/components/ui/search-select';
-import { materialRequestStatusTone } from '@/lib/tones';
+import { materialRequestStatusTone, workOrderStatusTone } from '@/lib/tones';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
@@ -40,6 +39,8 @@ type Panel =
   | { kind: 'closed' }
   | { kind: 'add-task' }
   | { kind: 'estimate' }
+  | { kind: 'enter' }
+  | { kind: 'cancel' }
   | { kind: 'finish-task'; task: TaskRow }
   | { kind: 'technician'; task: TaskRow }
   | { kind: 'material'; task: TaskRow }
@@ -55,6 +56,8 @@ interface NextStep {
 }
 
 const settledStatuses: TaskStatus[] = [TaskStatus.DONE, TaskStatus.IN_INSPECTION, TaskStatus.APPROVED];
+/** Atalhos da previsão: horas a partir de agora. */
+const QUICK_HOURS = [2, 4, 8, 24] as const;
 
 function scrollTo(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -73,7 +76,23 @@ function nextStepFor(
   if (d.releasedAt) {
     return { tone: 'success', title: 'Carro liberado', text: `Liberado em ${formatDateTime(d.releasedAt)} por ${d.releasedByName ?? '—'}. Indisponibilidade total de ${formatMinutes(d.downtimeMinutes)}.` };
   }
-  if (d.status === WorkOrderStatus.CANCELLED) return { tone: 'warning', title: 'OS cancelada', text: 'Esta OS foi cancelada e não prende mais o carro.' };
+  if (d.status === WorkOrderStatus.CANCELLED) {
+    // O motivo já vem escrito, inclusive o "Incorporada à OS-…" da que foi executada junto com outra.
+    return { tone: 'warning', title: 'OS cancelada', text: `Esta OS foi cancelada${d.cancelledAt ? ` em ${formatDateTime(d.cancelledAt)}` : ''}.${d.cancelReason ? ` Motivo: ${d.cancelReason}` : ''}` };
+  }
+  if (d.status === WorkOrderStatus.AWAITING_ENTRY) {
+    // A OS só sinaliza o serviço. Iniciar (juntando ou entrando na fila) e cancelar ficam no cabeçalho; aqui, o que a atuação vai encontrar.
+    const holding = d.entry?.activeWorkOrder ?? null;
+    const blocker = d.entry?.blocker ?? null;
+    if (blocker) {
+      // O impedimento vem escrito do servidor e aparece como veio; com outra OS segurando o carro, o atalho até ela.
+      const link = holding ? { label: `Abrir a ${holding.code}`, to: `/os/${holding.id}` } : undefined;
+      return holding?.canReceiveServices
+        ? { tone: 'brand', title: `Inicie a atuação junto com a ${holding.code}`, text: blocker, link }
+        : { tone: 'warning', title: 'A atuação ainda não pode começar', text: blocker, link };
+    }
+    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e nada conta como parado. O relógio e a previsão começam no início da atuação.' };
+  }
 
   const tasks = d.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
   if (d.status === WorkOrderStatus.OPEN) {
@@ -93,7 +112,7 @@ function nextStepFor(
   }
   const blocked = tasks.find((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL);
   if (blocked) {
-    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Estoque precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Estoque', to: '/estoque' } };
+    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Estoque precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
   }
   const reopened = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount > 0);
   if (reopened) {
@@ -151,6 +170,7 @@ function nextStepFor(
  */
 export function WorkOrderPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
@@ -168,6 +188,13 @@ export function WorkOrderPage() {
     void queryClient.invalidateQueries({ queryKey: ['queue'] });
     void queryClient.invalidateQueries({ queryKey: ['fleet-panel'] });
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+  // Entrada, cancelamento e "executar junto" mudam também a ficha do carro, a operação e a outra OS do carro.
+  const invalidateEntry = () => {
+    invalidate();
+    void queryClient.invalidateQueries({ queryKey: ['work-order'] });
+    void queryClient.invalidateQueries({ queryKey: ['vehicle'] });
+    void queryClient.invalidateQueries({ queryKey: ['operations'] });
   };
 
   const action = useMutation({
@@ -187,19 +214,50 @@ export function WorkOrderPage() {
   });
 
   const canRelease = user?.role === 'MANUTENCAO' || user?.role === 'ADMIN';
-  const isOpen = data && data.status !== WorkOrderStatus.RELEASED && data.status !== WorkOrderStatus.CANCELLED;
+  // Aguardando entrada: a OS só sinaliza o serviço e o carro segue rodando. Nada de execução vale para ela.
+  const awaiting = data?.status === WorkOrderStatus.AWAITING_ENTRY;
+  const cancelled = data?.status === WorkOrderStatus.CANCELLED;
+  const isOpen = data && !awaiting && data.status !== WorkOrderStatus.RELEASED && data.status !== WorkOrderStatus.CANCELLED;
   const canEdit = isOpen && data.status !== WorkOrderStatus.TECH_CLOSED;
+  // Preparar (sub-OS, técnico, material) vale também antes da entrada; executar, não.
+  const canPrepare = canEdit || awaiting;
+  // Entrada, cancelamento e "executar junto": os mesmos perfis que a API aceita.
+  const canEnter = user?.role === 'ADMIN' || user?.role === 'PCM' || user?.role === 'MANUTENCAO';
+  const entry = data?.entry ?? null;
+  // O carro já está na garagem por outra OS que ainda recebe serviço: o caminho é levar os serviços para ela.
+  const mergeTarget = entry?.activeWorkOrder?.canReceiveServices ? entry.activeWorkOrder : null;
+
+  // Ações da OS; a de voltar vem antes, em toda OS.
+  const headerActions = awaiting ? (
+    canEnter ? (
+      <>
+        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'cancel' })}>
+          Cancelar OS
+        </button>
+        {/* Juntar ou entrar na fila se escolhe no painel. Sem caminho nenhum o botão fica apagado; o motivo está no "Próximo passo". */}
+        <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={!mergeTarget && Boolean(entry?.blocker)} title={!mergeTarget ? entry?.blocker ?? undefined : undefined} onClick={() => setPanel({ kind: 'enter' })}>
+          <LogIn size={14} /> Iniciar atuação
+        </button>
+      </>
+    ) : undefined
+  ) : data && isOpen ? (
+    <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'estimate' })}>
+      <CalendarClock size={14} /> Previsão
+    </button>
+  ) : undefined;
 
   usePageHeader({
     eyebrow: 'Execução',
     title: data ? `${data.code} · carro ${data.vehicleCode}` : 'Ordem de serviço',
-    description: data ? `${data.vehiclePlate} · ${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''}` : 'oficina própria'} · relógio único de indisponibilidade (RN-02)` : undefined,
+    description: !data ? undefined : awaiting ? `${data.vehiclePlate} · aguardando atuação · ${data.entry?.activeWorkOrder ? `o carro já está em manutenção pela ${data.entry.activeWorkOrder.code}` : 'o carro segue disponível'}` : cancelled ? `${data.vehiclePlate} · OS cancelada` : `${data.vehiclePlate} · ${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''} · ` : ''}relógio único de indisponibilidade (RN-02)`,
     crumbs: [{ label: 'Ordens de serviço', to: '/os' }],
-    actions: data && isOpen ? (
-      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'estimate' })}>
-        <CalendarClock size={14} /> Previsão e execução
-      </button>
-    ) : undefined,
+    // Voltar leva à lista como ela estava: visão, filtros e ordem ficam salvos na conta.
+    actions: (
+      <>
+        <Link to="/os" className="tp-btn tp-btn--secondary tp-btn--sm"><ArrowLeft size={14} /> Ordens de serviço</Link>
+        {headerActions}
+      </>
+    ),
   });
 
   if (isPending) return <BrandLoader size={44} label="Carregando OS" />;
@@ -209,7 +267,11 @@ export function WorkOrderPage() {
   const step = nextStepFor(data, { isInspector, canRelease, post: (path) => action.mutate(path), open: setPanel });
   const settledCount = data.tasks.filter((t) => settledStatuses.includes(t.status)).length;
   const approvedCount = data.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
+  // Cancelada sem nunca ter entrado: sem relógio e sem previsão, como a que ainda aguarda.
+  const neverEntered = awaiting || (cancelled && !data.estimatedCompletionAt);
   const path = [
+    // OS aberta à mão: a entrada na garagem é o primeiro passo, e é ela que começa o relógio.
+    ...(awaiting || data.signalledAt ? [{ label: 'Início da atuação', done: !awaiting, hint: awaiting ? (data.entry?.activeWorkOrder ? `o carro já está em manutenção pela ${data.entry.activeWorkOrder.code}` : 'o carro segue disponível até lá') : formatDateTime(data.openedAt) }] : []),
     { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} serviço(s) concluído(s)` : 'nenhum serviço ainda' },
     { label: 'Encerramento técnico', done: Boolean(data.techClosedAt), hint: data.techClosedAt ? formatDateTime(data.techClosedAt) : 'manda o carro para a inspeção' },
     { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} aprovada(s)` },
@@ -223,7 +285,7 @@ export function WorkOrderPage() {
     <>
       <section className={`wo-next wo-next--${step.tone}`} aria-live="polite">
         <div className="wo-next__body">
-          <span className="wo-next__eyebrow">{data.releasedAt ? 'Situação' : 'Próximo passo'}</span>
+          <span className="wo-next__eyebrow">{data.releasedAt || cancelled ? 'Situação' : 'Próximo passo'}</span>
           <h2 className="wo-next__title">{step.title}</h2>
           <p className="wo-next__text">{step.text}</p>
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
@@ -252,25 +314,31 @@ export function WorkOrderPage() {
         <dl className="wo-band__facts">
           <div className="wo-band__clock">
             <dt>Relógio</dt>
-            <dd className={data.isOverdue ? 'tp-error' : undefined}>{formatMinutes(data.downtimeMinutes)}</dd>
-            <span>{data.releasedAt ? 'travado na liberação' : 'correndo desde a abertura'}</span>
+            <dd className={data.isOverdue ? 'tp-error' : undefined}>{neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
+            <span>{awaiting ? 'começa no início da atuação' : neverEntered ? 'o carro não chegou a parar' : data.releasedAt ? 'travado na liberação' : data.signalledAt ? 'correndo desde o início da atuação' : 'correndo desde a abertura'}</span>
           </div>
           <div className="wo-band__due">
             <dt>Previsão</dt>
-            <dd className={data.isOverdue ? 'tp-error' : undefined}>{formatDateTime(data.estimatedCompletionAt)}</dd>
+            <dd className={data.isOverdue ? 'tp-error' : undefined}>{data.estimatedCompletionAt ? formatDateTime(data.estimatedCompletionAt) : '—'}</dd>
+            {awaiting && <span className="wo-band__note">definida no início da atuação</span>}
           </div>
           <div>
-            <dt>Aberta em</dt>
-            <dd>{formatDateTime(data.openedAt)}</dd>
+            <dt>{neverEntered ? 'Sinalizada em' : data.signalledAt ? 'Início da atuação' : 'Aberta em'}</dt>
+            <dd>{formatDateTime(neverEntered ? data.signalledAt ?? data.openedAt : data.openedAt)}</dd>
+            {!neverEntered && data.signalledAt && data.signalledAt !== data.openedAt && <span className="wo-band__note">sinalizada em {formatDateTime(data.signalledAt)}</span>}
           </div>
           <div>
             <dt>Tipo</dt>
-            <dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'} · {WORK_ORDER_EXECUTION_LABELS[data.execution]}</dd>
+            <dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'}</dd>
           </div>
         </dl>
         <div className="wo-band__foot">
           <div className="wo-hero__chips">
-            <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.isOverdue ? 'stopped' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
+            {awaiting || cancelled ? (
+              <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
+            ) : (
+              <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.isOverdue ? 'stopped' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
+            )}
             {data.isOverdue && <span className="fleet-chip fleet-chip--stopped">previsão estourada</span>}
             {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="fleet-chip">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
           </div>
@@ -287,9 +355,9 @@ export function WorkOrderPage() {
             <div className="tp-card__head">
               <div>
                 <h3>Serviços desta OS</h3>
-                <span className="chart__hint">{done} de {data.tasks.length} concluído(s) · o serviço da falha já vem na OS; cada sub-OS segue o mesmo modelo</span>
+                <span className="chart__hint">{awaiting ? 'dá para preparar antes: sub-OS, técnico e material. A execução começa no início da atuação' : cancelled ? (data.tasks.length ? 'OS cancelada: os serviços ficam só para consulta' : 'OS cancelada: os serviços seguiram para a OS que recebeu o carro') : `${done} de ${data.tasks.length} concluído(s) · ${data.eventCode ? 'o serviço da falha já vem na OS; ' : ''}cada sub-OS segue o mesmo modelo`}</span>
               </div>
-              {canEdit && (
+              {canPrepare && (
                 <button type="button" className="tp-btn tp-btn--sm" onClick={() => setPanel({ kind: 'add-task' })}>
                   <Plus size={14} /> Sub-OS
                 </button>
@@ -306,7 +374,7 @@ export function WorkOrderPage() {
               </div>
             )}
             {data.tasks.length === 0 ? (
-              <div className="tp-table__empty">Nenhum serviço registrado ainda.</div>
+              <div className="tp-table__empty">{cancelled ? 'Nenhum serviço ficou nesta OS.' : 'Nenhum serviço registrado ainda.'}</div>
             ) : (
               <div className="tp-stack">
                 {data.tasks.map((task) => (
@@ -315,7 +383,8 @@ export function WorkOrderPage() {
                     task={task}
                     eventCode={data.eventCode}
                     kit={data.correctiveKit}
-                    canEdit={Boolean(canEdit)}
+                    canEdit={Boolean(canPrepare)}
+                    signalOnly={awaiting}
                     busy={action.isPending}
                     onRequestKit={() => action.mutate(`tasks/${task.id}/request-kit`)}
                     onChanged={invalidate}
@@ -383,41 +452,44 @@ export function WorkOrderPage() {
         </div>
 
         <aside className="tp-card wo-side">
-          <section className="wo-side__sec wo-path">
-            <div className="tp-card__head">
-              <div>
-                <h3>Caminho até liberar o carro</h3>
-                <span className="chart__hint">o passo atual está em laranja</span>
+          {/* A OS cancelada não tem caminho até a liberação a mostrar. */}
+          {!cancelled && (
+            <section className="wo-side__sec wo-path">
+              <div className="tp-card__head">
+                <div>
+                  <h3>Caminho até liberar o carro</h3>
+                  <span className="chart__hint">o passo atual está em laranja</span>
+                </div>
               </div>
-            </div>
-            <ol className="wo-gates">
-              {path.map((g, i) => {
-                const current = i === currentIndex;
-                const last = i === path.length - 1;
-                return (
-                  <li key={g.label} className={`wo-gate${g.done ? ' wo-gate--open' : ''}${current ? ' wo-gate--current' : ''}${last ? ' wo-gate--final' : ''}`}>
-                    <span className="wo-gate__dot" aria-hidden>
-                      {g.done ? (last ? <Unlock size={14} strokeWidth={2.5} /> : <Check size={14} strokeWidth={3} />) : last ? <Lock size={13} strokeWidth={2.5} /> : i + 1}
-                    </span>
-                    <div className="wo-gate__text">
-                      <span className="wo-gate__label">{g.label}</span>
-                      <span className="wo-gate__hint">{g.hint}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-            {!data.releasedAt && data.gates.blockingReasons.length > 0 && (
-              <details className="wo-blocking">
-                <summary>O que ainda falta, em detalhe</summary>
-                <ul>
-                  {data.gates.blockingReasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
+              <ol className="wo-gates">
+                {path.map((g, i) => {
+                  const current = i === currentIndex;
+                  const last = i === path.length - 1;
+                  return (
+                    <li key={g.label} className={`wo-gate${g.done ? ' wo-gate--open' : ''}${current ? ' wo-gate--current' : ''}${last ? ' wo-gate--final' : ''}`}>
+                      <span className="wo-gate__dot" aria-hidden>
+                        {g.done ? (last ? <Unlock size={14} strokeWidth={2.5} /> : <Check size={14} strokeWidth={3} />) : last ? <Lock size={13} strokeWidth={2.5} /> : i + 1}
+                      </span>
+                      <div className="wo-gate__text">
+                        <span className="wo-gate__label">{g.label}</span>
+                        <span className="wo-gate__hint">{g.hint}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+              {!data.releasedAt && !awaiting && data.gates.blockingReasons.length > 0 && (
+                <details className="wo-blocking">
+                  <summary>O que ainda falta, em detalhe</summary>
+                  <ul>
+                    {data.gates.blockingReasons.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
 
           {data.breakdown.length > 0 && (
             <section className="wo-side__sec">
@@ -448,6 +520,29 @@ export function WorkOrderPage() {
             </section>
           )}
 
+          {data.awaitingSiblings.length > 0 && (
+            <section className="wo-side__sec">
+              <div className="tp-card__head">
+                <div>
+                  <h3>Serviços sinalizados para este carro</h3>
+                  <span className="chart__hint">Aguardam atuação. Abra a OS para executar junto com esta.</span>
+                </div>
+              </div>
+              {/* A mesma linha das avarias da limpeza: o que é, e o botão que leva até lá. */}
+              <div className="wo-damages">
+                {data.awaitingSiblings.map((s) => (
+                  <div key={s.id} className="wo-damage">
+                    <div className="wo-damage__body">
+                      <b className="tp-mono">{s.code}</b>
+                      <span>{s.reason ?? 'sem motivo registrado'}</span>
+                    </div>
+                    <Link to={`/os/${s.id}`} className="tp-btn tp-btn--secondary tp-btn--sm">Abrir a OS</Link>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section className="wo-side__sec">
             <h3>Vínculos</h3>
             <dl className="tp-facts">
@@ -472,12 +567,40 @@ export function WorkOrderPage() {
         </aside>
       </div>
 
-      <EstimateDrawer
-        open={panel.kind === 'estimate'}
-        workOrder={data}
-        onClose={() => setPanel({ kind: 'closed' })}
-        onDone={() => { setPanel({ kind: 'closed' }); invalidate(); }}
-      />
+      {/* A previsão nasce no início da atuação: antes dele não há o que ajustar. */}
+      {!awaiting && (
+        <EstimateDrawer
+          open={panel.kind === 'estimate'}
+          workOrder={data}
+          onClose={() => setPanel({ kind: 'closed' })}
+          onDone={() => { setPanel({ kind: 'closed' }); invalidate(); }}
+        />
+      )}
+      {awaiting && (
+        <>
+          <StartDrawer
+            open={panel.kind === 'enter'}
+            workOrder={data}
+            target={mergeTarget}
+            onClose={() => setPanel({ kind: 'closed' })}
+            onEntered={() => { setPanel({ kind: 'closed' }); invalidateEntry(); }}
+            onMerged={(merged) => {
+              // Os serviços foram para a OS que segura o carro: é lá que o trabalho continua.
+              setPanel({ kind: 'closed' });
+              invalidateEntry();
+              navigate(`/os/${merged.id}`);
+            }}
+            onRefused={invalidate}
+          />
+          <CancelDrawer
+            open={panel.kind === 'cancel'}
+            workOrder={data}
+            onClose={() => setPanel({ kind: 'closed' })}
+            onDone={() => { setPanel({ kind: 'closed' }); invalidateEntry(); }}
+            onRefused={invalidate}
+          />
+        </>
+      )}
       <AddTaskDrawer
         open={panel.kind === 'add-task'}
         workOrderId={id}
@@ -551,6 +674,7 @@ function TaskCard({
   eventCode,
   kit,
   canEdit,
+  signalOnly,
   busy,
   onRequestKit,
   onChanged,
@@ -563,6 +687,8 @@ function TaskCard({
   eventCode: string | null;
   kit: WorkOrderDetail['correctiveKit'];
   canEdit: boolean;
+  /** OS aguardando entrada na garagem: o serviço se prepara (técnico, material), mas não se inicia nem se conclui. */
+  signalOnly: boolean;
   busy: boolean;
   onRequestKit: () => void;
   onChanged: () => void;
@@ -669,7 +795,7 @@ function TaskCard({
             {task.startedAt ? (
               <span>{formatDateTime(task.startedAt)}{task.assignedToName ? ` · ${task.assignedToName}` : ''}</span>
             ) : (
-              <span className="tp-muted">{task.status === TaskStatus.BLOCKED_BY_MATERIAL ? 'aguardando o material' : 'não iniciado'}</span>
+              <span className="tp-muted">{task.status === TaskStatus.BLOCKED_BY_MATERIAL ? 'aguardando o material' : signalOnly ? 'começa com o início da atuação' : 'não iniciado'}</span>
             )}
           </dd>
         </div>
@@ -704,6 +830,8 @@ function TaskCard({
               <input
                 type="checkbox"
                 checked={item.isChecked}
+                // Marcar item já é executar: antes da atuação, e na OS cancelada, o checklist só se lê.
+                disabled={signalOnly || task.status === TaskStatus.CANCELLED}
                 onChange={(e) =>
                   api
                     .patch(`/work-orders/checklist/${item.id}`, { isChecked: e.target.checked })
@@ -728,12 +856,12 @@ function TaskCard({
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}
 
       <div className="wo-task__foot">
-        {task.status === TaskStatus.PENDING && canEdit && (
+        {task.status === TaskStatus.PENDING && canEdit && !signalOnly && (
           <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={start.isPending} onClick={() => start.mutate()}>
             {task.reopenedCount > 0 ? 'Reiniciar serviço' : 'Iniciar serviço'}
           </button>
         )}
-        {task.status === TaskStatus.IN_PROGRESS && (
+        {task.status === TaskStatus.IN_PROGRESS && !signalOnly && (
           <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={onFinish}>
             Concluir serviço
           </button>
@@ -1157,22 +1285,13 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
   );
 }
 
-/** Valor de <input type="datetime-local"> a partir de um ISO, no fuso local. */
-function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 /** RN-03 — a previsão de conclusão é obrigatória e pode ser ajustada; cada ajuste notifica os interessados (RF-09). */
 function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; workOrder: WorkOrderDetail; onClose: () => void; onDone: () => void }) {
-  const [value, setValue] = useState(() => toLocalInput(workOrder.estimatedCompletionAt));
-  const [execution, setExecution] = useState<WorkOrderExecution>(workOrder.execution);
-  const [supplierName, setSupplierName] = useState(workOrder.supplierName ?? '');
+  const [value, setValue] = useState(() => (workOrder.estimatedCompletionAt ? toLocalInput(new Date(workOrder.estimatedCompletionAt)) : ''));
   const [error, setError] = useState<string | null>(null);
   const mutation = useMutation({
     meta: { success: 'Previsão da OS atualizada' },
-    mutationFn: () => api.patch(`/work-orders/${workOrder.id}/estimate`, { estimatedCompletionAt: new Date(value).toISOString(), execution, supplierName: execution === WorkOrderExecution.THIRD_PARTY ? supplierName.trim() || null : null }),
+    mutationFn: () => api.patch(`/work-orders/${workOrder.id}/estimate`, { estimatedCompletionAt: new Date(value).toISOString() }),
     onSuccess: () => { setError(null); onDone(); },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao ajustar a previsão'),
   });
@@ -1196,26 +1315,193 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
     >
       <div className="tp-stack">
         <dl className="tp-facts">
-          <div><dt>Previsão atual</dt><dd>{formatDateTime(workOrder.estimatedCompletionAt)}</dd></div>
+          <div><dt>Previsão atual</dt><dd>{workOrder.estimatedCompletionAt ? formatDateTime(workOrder.estimatedCompletionAt) : '—'}</dd></div>
           <div><dt>Relógio</dt><dd>{formatMinutes(workOrder.downtimeMinutes)}</dd></div>
         </dl>
         <label className="tp-field" {...req.mark('es-when')}>
           <span className="tp-label">Nova previsão <span className="tp-label__required">obrigatório</span></span>
           <input id="es-when" className="tp-input" type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
-        <label className="tp-field">
-          <span className="tp-label">Quem executa <span className="tp-label__hint">Kaizen 6</span></span>
-          <select className="tp-select" value={execution} onChange={(e) => setExecution(e.target.value as WorkOrderExecution)}>
-            {Object.values(WorkOrderExecution).map((x) => <option key={x} value={x}>{WORK_ORDER_EXECUTION_LABELS[x]}</option>)}
-          </select>
-        </label>
-        <label className="tp-field" hidden={execution !== WorkOrderExecution.THIRD_PARTY}>
-          <span className="tp-label">Fornecedor</span>
-          <input className="tp-input" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} placeholder="Oficina ou retífica externa" />
-          <span className="tp-help">A OS de terceiro continua com o relógio único; o portão de liberação é o mesmo.</span>
-        </label>
         {error && <p className="tp-error">{error}</p>}
       </div>
+    </Drawer>
+  );
+}
+
+/**
+ * Início da atuação na OS que só sinalizava o serviço. Dois caminhos, e o
+ * estado do carro diz qual vale: com outra OS já segurando o carro (a do
+ * evento em andamento, por exemplo), os serviços se juntam a ela, porque o
+ * carro tem um relógio só (RN-02); sem nenhuma, a OS entra na fila da oficina
+ * atrás de toda quebra e o carro passa a contar como parado (RN-02, RN-03).
+ */
+function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, onRefused }: { open: boolean; workOrder: WorkOrderDetail; target: { id: string; code: string; eventCode: string | null } | null; onClose: () => void; onEntered: () => void; onMerged: (merged: WorkOrderDetail) => void; onRefused: () => void }) {
+  const holding = workOrder.entry?.activeWorkOrder ?? null;
+  const [mode, setMode] = useState<'join' | 'new'>(target ? 'join' : 'new');
+  const [when, setWhen] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  // Cada abertura começa limpa: a previsão digitada antes pode já ter ficado no passado.
+  useEffect(() => {
+    if (!open) return;
+    setMode(target ? 'join' : 'new');
+    setWhen('');
+    setError(null);
+  }, [open, target]);
+
+  const joining = mode === 'join';
+  const whenDate = when ? new Date(when) : null;
+  const whenError = whenDate && (Number.isNaN(whenDate.getTime()) || whenDate.getTime() <= Date.now()) ? 'A previsão precisa ser depois de agora.' : null;
+  const req = useRequired(joining ? [] : [{ id: 'en-when', label: 'Previsão de conclusão', ok: Boolean(when) && !whenError }]);
+
+  const refuse = (err: unknown, fallback: string) => {
+    setError(err instanceof ApiError ? err.message : fallback);
+    // A recusa quase sempre é o estado do carro que mudou: a OS recarrega e mostra o motivo atual.
+    onRefused();
+  };
+  const enter = useMutation({
+    meta: { success: `${workOrder.code}: atuação iniciada, relógio contando` },
+    mutationFn: () => api.post<WorkOrderDetail>(`/work-orders/${workOrder.id}/enter`, { estimatedCompletionAt: new Date(when).toISOString() }),
+    onSuccess: () => { setError(null); onEntered(); },
+    onError: (err) => refuse(err, 'Falha ao iniciar a atuação'),
+  });
+  const merge = useMutation({
+    meta: { success: target ? `Serviços levados para a ${target.code}` : 'Serviços levados para a OS em andamento' },
+    mutationFn: () => api.post<WorkOrderDetail>(`/work-orders/${workOrder.id}/merge`),
+    onSuccess: (merged) => { setError(null); onMerged(merged); },
+    onError: (err) => refuse(err, 'Falha ao levar os serviços para a outra OS'),
+  });
+  const pending = enter.isPending || merge.isPending;
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      eyebrow={`${workOrder.code} · carro ${workOrder.vehicleCode}`}
+      title="Iniciar atuação"
+      description="Junte esta OS ao atendimento que já está com o carro, ou ponha o carro na fila da oficina."
+      footer={
+        <>
+          <MissingHint req={req} />
+          <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Voltar</button>
+          {joining ? (
+            <button type="button" className="tp-btn tp-btn--primary" disabled={!target || pending} onClick={() => merge.mutate()}>
+              {merge.isPending ? 'Levando os serviços…' : target ? `Juntar à ${target.code}` : 'Juntar'}
+            </button>
+          ) : (
+            <button type="button" className="tp-btn tp-btn--primary" disabled={Boolean(holding) || !req.complete || pending} onClick={() => enter.mutate()}>
+              {enter.isPending ? 'Iniciando…' : 'Iniciar atuação'}
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="tp-field">
+        <span className="tp-label" id="st-mode">Como a oficina vai atuar</span>
+        <div className="tp-segmented tp-segmented--wide" role="radiogroup" aria-labelledby="st-mode">
+          <button type="button" role="radio" aria-checked={joining} className={`tp-segmented__item${joining ? ' is-active' : ''}`} disabled={!target} onClick={() => setMode('join')}>
+            <Combine size={14} aria-hidden /> Juntar ao atendimento em andamento
+          </button>
+          <button type="button" role="radio" aria-checked={!joining} className={`tp-segmented__item${!joining ? ' is-active' : ''}`} disabled={Boolean(holding)} onClick={() => setMode('new')}>
+            <LogIn size={14} aria-hidden /> Nova entrada na fila
+          </button>
+        </div>
+        {/* A opção apagada diz por quê: o estado do carro decide, não a preferência. */}
+        <span className="tp-help">
+          {holding
+            ? `O carro já está em manutenção pela ${holding.code}${target?.eventCode ? ` (evento ${target.eventCode})` : ''}: um carro tem um relógio só, então esta OS se junta a ela.`
+            : 'O carro não tem atendimento em andamento: a OS entra na fila da oficina.'}
+        </span>
+      </div>
+
+      {joining ? (
+        target && (
+          <p>
+            Os serviços desta OS passam para a {target.code}, que já está com o carro em manutenção, e seguem com a
+            numeração dela. Esta OS fica encerrada como incorporada.
+          </p>
+        )
+      ) : (
+        <>
+          <div className="tp-field" {...req.mark('en-when')}>
+            <label className="tp-label" htmlFor="en-when">Previsão de conclusão <span className="tp-label__required">obrigatório</span></label>
+            <input id="en-when" className="tp-input" type="datetime-local" value={when} min={toLocalInput(new Date())} onChange={(e) => setWhen(e.target.value)} />
+            {/* Atalhos preenchem o campo; não são opção exclusiva, por isso botões e não segmentado. */}
+            <div className="tp-row" role="group" aria-label="Atalhos da previsão">
+              {QUICK_HOURS.map((h) => (
+                <button key={h} type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setWhen(toLocalInput(new Date(Date.now() + h * 3_600_000)))}>
+                  Em {h} h
+                </button>
+              ))}
+            </div>
+            {whenError ? (
+              <span className="tp-error">{whenError}</span>
+            ) : (
+              <span className="tp-help">O Plantão e o CCO acompanham o carro por esta previsão. Dá para ajustar depois, na OS.</span>
+            )}
+          </div>
+          <p className="tp-note">
+            <Info size={14} aria-hidden />
+            <span>
+              A partir daqui o carro conta como parado. Entra na fila atrás dos carros de socorro/PAM e das corretivas;
+              a ordem se muda em <Link to="/fila" onClick={onClose}>Garagem / Fila</Link>.
+            </span>
+          </p>
+        </>
+      )}
+      {error && <div className="tp-alert tp-alert--danger" role="alert">{error}</div>}
+    </Drawer>
+  );
+}
+
+/**
+ * Só a OS que ainda aguarda entrada é cancelada: o carro nunca parou por ela,
+ * então não há relógio, fila nem estado do carro a desfazer.
+ */
+function CancelDrawer({ open, workOrder, onClose, onDone, onRefused }: { open: boolean; workOrder: WorkOrderDetail; onClose: () => void; onDone: () => void; onRefused: () => void }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setReason('');
+    setError(null);
+  }, [open]);
+
+  const text = reason.trim();
+  const req = useRequired([{ id: 'ca-reason', label: 'Motivo', ok: text.length >= 3 && text.length <= 300 }]);
+
+  const mutation = useMutation({
+    meta: { success: `${workOrder.code} cancelada` },
+    mutationFn: () => api.post<WorkOrderDetail>(`/work-orders/${workOrder.id}/cancel`, { reason: text }),
+    onSuccess: () => { setError(null); onDone(); },
+    onError: (err) => {
+      setError(err instanceof ApiError ? err.message : 'Falha ao cancelar a OS');
+      onRefused();
+    },
+  });
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      eyebrow={`${workOrder.code} · carro ${workOrder.vehicleCode}`}
+      title="Cancelar OS"
+      description="A OS sai da lista sem nunca ter parado o carro. Os pedidos de material dela são cancelados junto."
+      footer={
+        <>
+          <MissingHint req={req} />
+          <button type="button" className="tp-btn tp-btn--secondary" onClick={onClose}>Voltar</button>
+          <button type="button" className="tp-btn tp-btn--danger" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? 'Cancelando…' : 'Cancelar OS'}
+          </button>
+        </>
+      }
+    >
+      <div className="tp-field" {...req.mark('ca-reason')}>
+        <label className="tp-label" htmlFor="ca-reason">Motivo <span className="tp-label__required">obrigatório</span></label>
+        <textarea id="ca-reason" className="tp-textarea" rows={4} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: o serviço foi feito em outra parada" />
+        <span className="tp-help">De 3 a 300 caracteres. Fica registrado na OS.</span>
+      </div>
+      {error && <div className="tp-alert tp-alert--danger" role="alert">{error}</div>}
     </Drawer>
   );
 }

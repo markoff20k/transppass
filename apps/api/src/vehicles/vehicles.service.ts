@@ -23,6 +23,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AvailabilityService } from '../metrics/availability.service';
+import { reasonOf } from '../common/work-order-reason';
 
 const DAY_MS = 86_400_000;
 
@@ -119,7 +120,8 @@ export class VehiclesService {
       this.prisma.vehicle.findMany({ where, orderBy: { code: 'asc' }, include: { kmProjection: true } }),
       this.activePackages(now),
       this.prisma.dailyCheck.findMany({ where: { checkedAt: { gte: startToday } }, orderBy: { checkedAt: 'desc' }, select: { vehicleId: true, operator: { select: { name: true } } } }),
-      this.prisma.workOrder.findMany({ where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, orderBy: { openedAt: 'desc' }, select: { vehicleId: true, code: true } }),
+      // Só a OS que segura o carro: a que aguarda entrada não tira o motorista do cartão.
+      this.prisma.workOrder.findMany({ where: { status: { notIn: NOT_HOLDING } }, orderBy: { openedAt: 'desc' }, select: { vehicleId: true, code: true } }),
     ]);
     const driverByVehicle = new Map<string, string>();
     for (const c of checksToday) if (!driverByVehicle.has(c.vehicleId) && c.operator) driverByVehicle.set(c.vehicleId, c.operator.name);
@@ -191,12 +193,24 @@ export class VehiclesService {
     if (!v) throw new NotFoundException('Carro não encontrado');
     const d30 = new Date(now.getTime() - 30 * DAY_MS);
     const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const [packages, readings, events30, recentEvents, workOrders, components, lastCheck, openSchedule, records, records30, lineDays] = await Promise.all([
+    const [packages, readings, events30, recentEvents, workOrders, openWo, awaitingWos, components, lastCheck, openSchedule, records, records30, lineDays] = await Promise.all([
       this.activePackages(now),
       this.prisma.odometerReading.findMany({ where: { vehicleId: id, readAt: { gte: d30 }, status: { not: OdometerStatus.REJECTED } }, select: { readAt: true, deltaKm: true } }),
       this.prisma.failureEvent.count({ where: { vehicleId: id, reportedAt: { gte: d30 }, isUnscheduledReturn: true } }),
       this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
       this.prisma.workOrder.findMany({ where: { vehicleId: id }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
+      // A OS que segura o carro e as que só aguardam a entrada dele, lidas à parte: a lista acima é cortada em 40.
+      this.prisma.workOrder.findFirst({ where: { vehicleId: id, status: { notIn: NOT_HOLDING } }, orderBy: { openedAt: 'desc' }, select: { id: true, code: true, status: true, openedAt: true } }),
+      this.prisma.workOrder.findMany({
+        where: { vehicleId: id, status: WorkOrderStatus.AWAITING_ENTRY },
+        orderBy: { openedAt: 'asc' },
+        select: {
+          id: true, code: true, type: true, openedAt: true,
+          tasks: { select: { code: true, description: true } },
+          scheduledMaintenance: { select: { package: { select: { name: true } } } },
+          event: { select: { reportedDescription: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } } },
+        },
+      }),
       this.prisma.vehicleComponent.findMany({ where: { vehicleId: id, removedAt: null } }),
       this.prisma.dailyCheck.findFirst({ where: { vehicleId: id }, orderBy: { checkedAt: 'desc' }, include: { operator: { select: { name: true, registration: true } } } }),
       this.prisma.scheduledMaintenance.findFirst({ where: { vehicleId: id, status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION] } }, select: { targetKm: true, package: { select: { name: true, intervalKm: true } } } }),
@@ -239,7 +253,6 @@ export class VehiclesService {
       : nextPackageFor(packages, v);
     const avg = v.kmProjection ? Number(v.kmProjection.avgDailyKm) : null;
     const lastReadingAt = v.kmProjection?.lastReadingAt ?? v.lastReadingAt;
-    const openWo = workOrders.find((w) => w.status !== WorkOrderStatus.RELEASED && w.status !== WorkOrderStatus.CANCELLED) ?? null;
 
     return {
       vehicle: toVehicle(v),
@@ -252,10 +265,12 @@ export class VehiclesService {
       lastDailyCheck: lastCheck ? { at: lastCheck.checkedAt.toISOString(), result: lastCheck.result === 'NOK' ? 'NOK' : 'OK' } : null,
       nextPackage: next ? { ...next, daysToWindow: avg && avg > 0 ? Math.round(next.kmToWindow / avg) : null } : null,
       openWorkOrder: openWo ? { id: openWo.id, code: openWo.code, status: openWo.status, openedAt: openWo.openedAt.toISOString() } : null,
+      awaitingEntryWorkOrders: awaitingWos.map((w) => ({ id: w.id, code: w.code, openedAt: w.openedAt.toISOString(), reason: reasonOf(w) })),
       last30: {
         kmTraveled,
         returns: events30,
-        workOrders: workOrders.filter((w) => w.openedAt >= d30).length,
+        // A OS conta da entrada na garagem: a que ainda aguarda (ou foi cancelada) não é OS do período.
+        workOrders: workOrders.filter((w) => w.openedAt >= d30 && w.status !== WorkOrderStatus.AWAITING_ENTRY && w.status !== WorkOrderStatus.CANCELLED).length,
         mkbf: events30 > 0 ? Math.round(kmTraveled / events30) : null,
         downtimeHours: Math.round(avail.downMinutes / 60),
         availability: avail.operational,
@@ -294,6 +309,9 @@ export class VehiclesService {
     };
   }
 }
+
+/** Status de OS que não seguram o carro na garagem: liberada, cancelada e a que só aguarda a entrada. */
+const NOT_HOLDING = [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY];
 
 function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x));

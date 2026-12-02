@@ -14,6 +14,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NotificationsService } from '../common/notifications.service';
+import { reasonOf } from '../common/work-order-reason';
 
 type Tx = Prisma.TransactionClient;
 
@@ -279,7 +280,15 @@ export class QueueService implements OnApplicationBootstrap {
       include: {
         vehicle: { select: { code: true, plate: true } },
         event: { include: { catalogItem: true } },
-        workOrder: { select: { code: true, type: true } },
+        // Sem evento (OS aberta à mão, preventiva), a descrição da linha vem da própria OS.
+        workOrder: {
+          select: {
+            code: true,
+            type: true,
+            tasks: { select: { code: true, description: true } },
+            scheduledMaintenance: { select: { package: { select: { name: true } } } },
+          },
+        },
       },
     });
 
@@ -296,7 +305,7 @@ export class QueueService implements OnApplicationBootstrap {
       vehiclePlate: r.vehicle.plate,
       eventId: r.eventId,
       eventCode: r.event?.code ?? null,
-      failureDescription: describeFailureCode(r.event?.failureModeCode ?? null, r.event?.subsystemCode ?? null, r.event?.position) ?? r.event?.catalogItem?.description ?? r.event?.reportedDescription ?? null,
+      failureDescription: describeFailureCode(r.event?.failureModeCode ?? null, r.event?.subsystemCode ?? null, r.event?.position) ?? r.event?.catalogItem?.description ?? r.event?.reportedDescription ?? (r.workOrder ? reasonOf(r.workOrder) : null),
       isSafety: r.event?.isSafety ?? r.event?.catalogItem?.isSafety ?? false,
       workOrderId: r.workOrderId,
       workOrderCode: r.workOrder?.code ?? null,

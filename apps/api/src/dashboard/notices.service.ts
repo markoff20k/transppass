@@ -101,7 +101,8 @@ export class NoticesService {
    */
   private async garage(now: Date): Promise<DashboardNotice[]> {
     const rows = await this.prisma.workOrder.findMany({
-      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+      // OS aguardando entrada fica de fora: o carro ainda não está na garagem.
+      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
       orderBy: { openedAt: 'asc' },
       select: { status: true, openedAt: true, code: true, vehicle: { select: { code: true } }, cleaning: { select: { status: true } } },
     });
@@ -230,12 +231,14 @@ export class NoticesService {
 
   private async workOrders(now: Date): Promise<DashboardNotice[]> {
     const rows = await this.prisma.workOrder.findMany({
-      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] }, estimatedCompletionAt: { lt: now } },
+      // A previsão nasce na entrada na garagem: OS aguardando entrada não tem prazo a estourar.
+      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, estimatedCompletionAt: { lt: now } },
       orderBy: { estimatedCompletionAt: 'asc' },
       take: 12,
       select: { id: true, code: true, status: true, estimatedCompletionAt: true, openedAt: true, vehicle: { select: { code: true } } },
     });
     const stage: Record<WorkOrderStatus, string> = {
+      AWAITING_ENTRY: 'aguardando atuação',
       OPEN: 'ainda sem mecânico',
       IN_PROGRESS: 'em execução',
       WAITING_PART: 'parada aguardando peça',
@@ -245,18 +248,20 @@ export class NoticesService {
       RELEASED: 'liberada',
       CANCELLED: 'cancelada',
     };
-    return rows.map((w) => {
-      const lateH = (now.getTime() - w.estimatedCompletionAt.getTime()) / HOUR_MS;
-      const due = w.estimatedCompletionAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: TZ });
+    return rows.flatMap((w) => {
+      const forecast = w.estimatedCompletionAt;
+      if (!forecast) return [];
+      const lateH = (now.getTime() - forecast.getTime()) / HOUR_MS;
+      const due = forecast.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: TZ });
       return {
         id: `wo:${w.id}`,
         severity: lateH >= WO_CRIT_H ? 'critical' : 'warning',
         kind: 'workorders',
         area: 'Oficina',
-        title: `OS ${w.code} do carro ${w.vehicle.code} estourou o prazo ${since(w.estimatedCompletionAt, now)}, ${stage[w.status]}`,
+        title: `OS ${w.code} do carro ${w.vehicle.code} estourou o prazo ${since(forecast, now)}, ${stage[w.status]}`,
         text: `Aberta ${since(w.openedAt, now)}, previsão de conclusão era ${due}.`,
         to: `/os/${w.id}`,
-        at: w.estimatedCompletionAt.toISOString(),
+        at: forecast.toISOString(),
         vehicleCode: w.vehicle.code,
       } satisfies DashboardNotice;
     });
@@ -274,7 +279,7 @@ export class NoticesService {
         expectedAt: true,
         escalatedAt: true,
         reasonCode: { select: { description: true } },
-        materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } } } },
+        materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, vehicle: { select: { code: true } } } } } },
       },
     });
     return rows.map((p) => {
@@ -286,7 +291,11 @@ export class NoticesService {
         severity: lateH >= PART_CRIT_H ? 'critical' : 'warning',
         kind: 'parts',
         area: 'Almoxarifado',
-        title: `${part}${wo ? ` do carro ${wo.vehicle.code}` : ''} com prazo vencido ${since(p.expectedAt, now)}${wo ? `, OS ${wo.code} parada` : ''}`,
+        // OS aguardando entrada: a peça falta, mas o carro segue rodando; o aviso não fala em parada.
+        title:
+          wo && wo.status === WorkOrderStatus.AWAITING_ENTRY
+            ? `Peça em falta para a OS ${wo.code} do carro ${wo.vehicle.code}: ${part}, com prazo vencido ${since(p.expectedAt, now)}`
+            : `${part}${wo ? ` do carro ${wo.vehicle.code}` : ''} com prazo vencido ${since(p.expectedAt, now)}${wo ? `, OS ${wo.code} parada` : ''}`,
         text: `Motivo da espera: ${lower(p.reasonCode.description)}. ${p.escalatedAt ? `Escalonada ao PCM ${since(p.escalatedAt, now)}.` : 'Ainda não escalonada.'}`,
         to: wo ? `/os/${wo.id}` : '/estoque',
         at: p.expectedAt.toISOString(),

@@ -58,6 +58,9 @@ export class MaterialsService {
     if (task.workOrder.status === WorkOrderStatus.RELEASED) {
       throw new BadRequestException('A OS já foi liberada');
     }
+    if (task.workOrder.status === WorkOrderStatus.CANCELLED) {
+      throw new BadRequestException('A OS foi cancelada');
+    }
 
     const material = await this.prisma.material.findUnique({ where: { id: input.materialId } });
     if (!material?.isActive) throw new BadRequestException('Material inválido ou desativado');
@@ -206,7 +209,14 @@ export class MaterialsService {
         update: { reasonCodeId: input.reasonCodeId, expectedAt: input.expectedAt, resolvedAt: null },
       });
 
-      if (request.workOrderId) {
+      // A OS que só sinaliza o serviço não segura carro: a falta fica no pedido e no
+      // serviço, e vira "aguardando peça" na entrada na garagem, se ainda faltar.
+      const current = request.workOrderId
+        ? await tx.workOrder.findUnique({ where: { id: request.workOrderId }, select: { status: true } })
+        : null;
+      const awaitingEntry = current?.status === WorkOrderStatus.AWAITING_ENTRY;
+
+      if (request.workOrderId && !awaitingEntry) {
         await tx.workOrder.update({
           where: { id: request.workOrderId },
           data: { status: WorkOrderStatus.WAITING_PART },
@@ -224,7 +234,9 @@ export class MaterialsService {
 
       await this.notifications.notify(tx, {
         role: UserRole.PCM,
-        title: `Carro ${request.workOrder?.vehicle.code ?? '—'} aguardando peça`,
+        title: awaitingEntry
+          ? `Peça em falta para a OS ${request.workOrder?.code ?? '—'} do carro ${request.workOrder?.vehicle.code ?? '—'}`
+          : `Carro ${request.workOrder?.vehicle.code ?? '—'} aguardando peça`,
         body: `${reason.description}. Prazo previsto: ${input.expectedAt.toLocaleDateString('pt-BR')}.`,
         entity: 'MaterialRequest',
         entityId: id,

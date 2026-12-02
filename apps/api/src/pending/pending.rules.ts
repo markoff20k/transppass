@@ -225,7 +225,7 @@ export class PendingRules {
       }),
       this.prisma.partWaiting.findMany({
         where: { resolvedAt: null, expectedAt: { lt: now } },
-        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } } } } },
+        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, vehicle: { select: { code: true } } } } } } },
       }),
     ]);
     const out: DerivedPending[] = requests.map((r) => {
@@ -249,7 +249,7 @@ export class PendingRules {
         key: `part:${p.id}`,
         kind: 'part',
         title: `${wo ? `Carro ${wo.vehicle.code}: ` : ''}peça com prazo vencido`,
-        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} parada` : ''}`,
+        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : 'parada'}` : ''}`,
         vehicleCode: wo?.vehicle.code ?? null,
         href: '/estoque',
         entity: 'PartWaiting',

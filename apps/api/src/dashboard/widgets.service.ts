@@ -228,7 +228,7 @@ export class WidgetsService {
       }
       case 'woOpened': {
         const [w, m] = await Promise.all([
-          this.prisma.workOrder.findFirst({ where: { openedAt: { lt }, status: { not: WorkOrderStatus.CANCELLED }, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
+          this.prisma.workOrder.findFirst({ where: { openedAt: { lt }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
           this.prisma.maintenanceRecord.findFirst({ where: { openedAt: { lt }, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
         ]);
         const d = [w?.openedAt, m?.openedAt].filter((x): x is Date => !!x).sort((a, b) => b.getTime() - a.getTime())[0];
@@ -343,11 +343,12 @@ export class WidgetsService {
       }
       case 'woOpened': {
         // OS abertas no sistema + fichas/OS do histórico importado (que não passam pelo fluxo do app).
+        // A OS aberta à mão conta a partir da entrada na garagem: aguardando entrada ainda não entra na conta.
         const [n, imported] = await Promise.all([
           this.prisma.workOrder.count({
             where: {
               openedAt: { gte: from, lte: to },
-              status: { not: WorkOrderStatus.CANCELLED },
+              status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
               ...byVehicle,
             },
           }),
@@ -617,7 +618,7 @@ export class WidgetsService {
       case 'woOpened': {
         const [rows, imported] = await Promise.all([
           this.prisma.workOrder.findMany({
-            where: { openedAt: { gte: from, lte: to }, status: { not: WorkOrderStatus.CANCELLED }, ...byVehicle },
+            where: { openedAt: { gte: from, lte: to }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...byVehicle },
             select: { openedAt: true },
           }),
           this.prisma.maintenanceRecord.findMany({ where: { openedAt: { gte: from, lte: to }, ...byVehicle }, select: { openedAt: true } }),

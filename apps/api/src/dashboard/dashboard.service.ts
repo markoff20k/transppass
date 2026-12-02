@@ -35,6 +35,7 @@ import {
   type MkbfPoint,
 } from '@app/shared';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
+import { reasonOf } from '../common/work-order-reason';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
@@ -53,6 +54,10 @@ const HOUR_MS = 3_600_000;
  * reconstruída a partir dos relógios das OS — se o carro tinha OS aberta às
  * 14h, estava indisponível às 14h. É o princípio do PRD: o indicador emerge
  * do processo, ninguém digita.
+ *
+ * A OS aguardando entrada só sinaliza a necessidade: o carro segue rodando e
+ * ela fica fora de "OS abertas", das etapas, dos atrasos e do carro parado.
+ * O relógio começa na entrada na garagem.
  */
 @Injectable()
 export class DashboardService {
@@ -295,7 +300,7 @@ export class DashboardService {
         where: {
           isActive: true,
           status: { in: IN_SHOP_STATUSES },
-          workOrders: { some: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] }, openedAt: { gte: today } } },
+          workOrders: { some: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, openedAt: { gte: today } } },
         },
       }),
     ]);
@@ -318,7 +323,8 @@ export class DashboardService {
 
   /** OS: quantas em cada etapa e a mais atrasada. */
   private async workOrdersBack(now: Date): Promise<DashboardBacks['workOrders']> {
-    const openWhere = { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } };
+    // Aguardando entrada não é etapa da garagem nem tem prazo: fica fora das etapas e da mais atrasada.
+    const openWhere = { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } };
     const [stages, overdue] = await Promise.all([
       this.prisma.workOrder.groupBy({ by: ['status'], where: openWhere, _count: { _all: true } }),
       this.prisma.workOrder.findFirst({
@@ -342,7 +348,7 @@ export class DashboardService {
         inInspection: count(WorkOrderStatus.IN_INSPECTION),
         inCleaning: count(WorkOrderStatus.IN_CLEANING),
       },
-      mostOverdue: overdue
+      mostOverdue: overdue && overdue.estimatedCompletionAt
         ? {
             id: overdue.id,
             code: overdue.code,
@@ -831,10 +837,18 @@ export class DashboardService {
           include: { catalogItem: { select: { description: true } } },
         },
         workOrders: {
-          where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+          // Só a OS que prende o carro: a que aguarda entrada é mais nova e esconderia a verdadeira.
+          where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
           orderBy: { openedAt: 'desc' },
           take: 1,
-          select: { code: true, openedAt: true },
+          select: {
+            code: true,
+            openedAt: true,
+            type: true,
+            event: { select: { reportedDescription: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } } },
+            scheduledMaintenance: { select: { package: { select: { name: true } } } },
+            tasks: { select: { code: true, description: true } },
+          },
         },
       },
     });
@@ -860,10 +874,12 @@ export class DashboardService {
         technology: v.technology,
         vehicleClass: (v.vehicleClass as DashboardVehicle['vehicleClass']) ?? null,
         status: v.status,
+        // Sem quebra em aberto, vale o motivo da OS; a aberta à mão não tem evento nem preventiva
+        // programada, então mostra o primeiro serviço dela.
         reason:
           event?.catalogItem?.description ??
           event?.reportedDescription ??
-          (wo ? `OS ${wo.code}` : null),
+          (wo ? (reasonOf(wo) ?? `OS ${wo.code}`) : null),
         hoursInState: since
           ? Math.round(((now.getTime() - since.getTime()) / HOUR_MS) * 10) / 10
           : null,
@@ -897,7 +913,7 @@ export class DashboardService {
         where: {
           openedAt: { lte: then },
           OR: [{ releasedAt: null }, { releasedAt: { gte: then } }],
-          status: { not: WorkOrderStatus.CANCELLED },
+          status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
         },
       }),
       this.prisma.vehicle.count({
@@ -929,7 +945,7 @@ export class DashboardService {
       select: {
         code: true,
         queueEntries: { where: { status: QueueStatus.WAITING }, orderBy: { enteredAt: 'asc' }, take: 1, select: { enteredAt: true } },
-        workOrders: { where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, orderBy: { openedAt: 'desc' }, take: 1, select: { openedAt: true } },
+        workOrders: { where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } }, orderBy: { openedAt: 'desc' }, take: 1, select: { openedAt: true } },
         failureEvents: { where: { status: { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED] } }, orderBy: { reportedAt: 'desc' }, take: 1, select: { reportedAt: true } },
       },
     });
@@ -954,13 +970,14 @@ export class DashboardService {
   }
 
   private async workOrders(now: Date, from: Date, to: Date = now) {
+    // "OS abertas" conta a partir da entrada na garagem; a que aguarda entrada não tem prazo a estourar.
     const [open, overdue, released] = await Promise.all([
       this.prisma.workOrder.count({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
       }),
       this.prisma.workOrder.count({
         where: {
-          status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] },
+          status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
           estimatedCompletionAt: { lt: now },
         },
       }),

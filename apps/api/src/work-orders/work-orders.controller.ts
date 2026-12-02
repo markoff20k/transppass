@@ -1,11 +1,13 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
+  cancelWorkOrderSchema,
   checklistItemSchema,
   cleaningChecklistSchema,
   cleaningDamageSchema,
   damageDecisionSchema,
   createTaskSchema,
+  enterWorkOrderSchema,
   finishTaskSchema,
   inspectionSchema,
   maintenanceHistoryQuerySchema,
@@ -14,6 +16,7 @@ import {
   updateTaskSchema,
   UserRole,
   workOrderQuerySchema,
+  type CancelWorkOrderInput,
   type ChecklistItemInput,
   type CleaningChecklistInput,
   type CleaningDamageInput,
@@ -21,6 +24,7 @@ import {
   type CleaningQueue,
   type MaintenancePending,
   type CreateTaskInput,
+  type EnterWorkOrderInput,
   type FinishTaskInput,
   type InspectionInput,
   type MaintenanceHistoryQuery,
@@ -31,6 +35,7 @@ import {
   type UpdateEstimateInput,
   type UpdateTaskInput,
   type WorkOrderDetail,
+  type WorkOrderOpeningCheck,
   type WorkOrderQuery,
   type WorkOrderSummary,
 } from '@app/shared';
@@ -94,6 +99,13 @@ export class WorkOrdersController {
     return this.workOrders.listCleanings();
   }
 
+  /** "Nova OS": o que impede abrir uma OS para o carro, antes de enviar o formulário. */
+  @Get('opening/:vehicleId')
+  @Roles(UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO)
+  openingCheck(@Param('vehicleId', ParseUUIDPipe) vehicleId: string): Promise<WorkOrderOpeningCheck> {
+    return this.workOrders.openingCheck(vehicleId);
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<WorkOrderDetail> {
     return this.workOrders.findOne(id);
@@ -106,6 +118,35 @@ export class WorkOrdersController {
     @CurrentUser('sub') actorId: string,
   ): Promise<WorkOrderDetail> {
     return this.workOrders.open(body, actorId);
+  }
+
+  /** O carro chegou: a OS sinalizada passa a contar (relógio, previsão e fila). */
+  @Post(':id/enter')
+  @Roles(UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO)
+  enter(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(enterWorkOrderSchema)) body: EnterWorkOrderInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<WorkOrderDetail> {
+    return this.workOrders.enter(id, body, actorId);
+  }
+
+  /** Só a OS que ainda aguarda a entrada do carro pode ser cancelada. */
+  @Post(':id/cancel')
+  @Roles(UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO)
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(cancelWorkOrderSchema)) body: CancelWorkOrderInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<WorkOrderDetail> {
+    return this.workOrders.cancel(id, body, actorId);
+  }
+
+  /** "Executar junto": o serviço sinalizado passa para a OS que já segura o carro. */
+  @Post(':id/merge')
+  @Roles(UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO)
+  merge(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<WorkOrderDetail> {
+    return this.workOrders.merge(id, actorId);
   }
 
   @Patch(':id/estimate')

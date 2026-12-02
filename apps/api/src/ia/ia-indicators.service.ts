@@ -49,7 +49,7 @@ const LABELS: Record<WidgetKind, string> = {
   fleetReady: 'Frota apta na saída (carros aptos às 4h ÷ frota em operação; estimada pela operação e pelas fichas)',
   lostTrips: 'Viagens perdidas',
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
-  downtime: 'Tempo parado por OS (média, da quebra à liberação)',
+  downtime: 'Tempo parado por OS (média, da entrada na garagem à liberação)',
   woReleased: 'OS liberadas',
   woOpened: 'OS abertas',
   rescues: 'Socorros',
@@ -134,6 +134,7 @@ Regras:
 - Compare a janela atual ("current") com a anterior ("previous") quando houver; diga até que dia há dado ("dataThrough").
 - Aponte concentrações: carro, defeito, material ou fornecedor que se repete. Use os nomes e códigos como vêm nos dados.
 - Seções vazias (sem OS aberta, sem solicitação pendente) valem no máximo um item, tom info.
+- "awaitingEntry", quando vier, são as OS aguardando atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "OS aguardando atuação: N".
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <pagina>${JSON.stringify(data)}</pagina>`;
@@ -146,11 +147,14 @@ Regras:
   /** Ordens de serviço: as abertas agora e o histórico (fichas importadas + OS do sistema) em janelas de 30 dias. */
   private async workOrdersSnapshot() {
     const now = new Date();
-    const open = await this.prisma.workOrder.findMany({
+    const rows = await this.prisma.workOrder.findMany({
       where: { status: { notIn: ['RELEASED', 'CANCELLED'] } },
       select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, vehicle: { select: { code: true } } },
       orderBy: { openedAt: 'asc' },
     });
+    // A OS que aguarda entrada só sinaliza: vai em linha própria, fora das abertas, das atrasadas e das mais antigas.
+    const open = rows.filter((o) => o.status !== 'AWAITING_ENTRY');
+    const awaiting = rows.filter((o) => o.status === 'AWAITING_ENTRY');
     const last = await this.prisma.maintenanceRecord.findFirst({ orderBy: { openedAt: 'desc' }, select: { openedAt: true } });
     const end = last?.openedAt ?? now;
     const curFrom = new Date(end.getTime() - 30 * DAY);
@@ -189,6 +193,10 @@ Regras:
         byStatus: Object.entries(open.reduce<Record<string, number>>((a, o) => ({ ...a, [o.status]: (a[o.status] ?? 0) + 1 }), {})).map(([status, n]) => ({ status, n })),
         overdue: open.filter((o) => o.estimatedCompletionAt && o.estimatedCompletionAt < now).length,
         oldest: open.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.code, status: o.status, hoursOpen: Math.round((now.getTime() - o.openedAt.getTime()) / 3_600_000) })),
+      },
+      awaitingEntry: {
+        total: awaiting.length,
+        oldest: awaiting.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.code, daysWaiting: Math.floor((now.getTime() - o.openedAt.getTime()) / DAY) })),
       },
       history: { current, previous },
     };

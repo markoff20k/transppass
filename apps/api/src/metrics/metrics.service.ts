@@ -129,16 +129,19 @@ export class MetricsService {
       this.prisma.replacementDemand.count({
         where: { status: 'MISSED', windowEndsAt: { gte: d30 } },
       }),
+      // OS aberta conta a partir da entrada na garagem: a que aguarda entrada só sinaliza, sem prazo a estourar.
       this.prisma.workOrder.count({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
       }),
       this.prisma.workOrder.count({
         where: {
-          status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] },
+          status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
           estimatedCompletionAt: { lt: now },
         },
       }),
-      this.prisma.workOrder.count({ where: { openedAt: { gte: startYesterday, lt: startToday } } }),
+      this.prisma.workOrder.count({
+        where: { openedAt: { gte: startYesterday, lt: startToday }, status: { notIn: [WorkOrderStatus.AWAITING_ENTRY, WorkOrderStatus.CANCELLED] } },
+      }),
       this.prisma.workOrder.count({
         where: { releasedAt: { gte: startYesterday, lt: startToday } },
       }),

@@ -1287,6 +1287,9 @@ enum WorkOrderStatus {
   IN_CLEANING
   RELEASED
   CANCELLED
+  /// OS aberta a mao que aguarda a atuacao da oficina: sem relogio e sem fila.
+  /// No fim da lista porque o db push acrescenta o valor no fim num banco que ja existe.
+  AWAITING_ENTRY
 }
 
 /// RF-17 — OS-mae: relogio unico de indisponibilidade (RN-02) e previsao de
@@ -1299,8 +1302,15 @@ model WorkOrder {
   status                 WorkOrderStatus @default(OPEN)
   eventId                String?         @unique @db.Uuid
   scheduledMaintenanceId String?         @unique @db.Uuid
+  /// Aguardando entrada: quando a necessidade foi sinalizada. Depois: quando o carro parou.
   openedAt               DateTime        @default(now())
-  estimatedCompletionAt  DateTime
+  /// Nula enquanto a OS aguarda entrada; obrigatoria na entrada do carro (RN-03).
+  estimatedCompletionAt  DateTime?
+  /// OS aberta a mao: quando a necessidade foi sinalizada. Fica mesmo depois que a entrada zera o openedAt.
+  signalledAt            DateTime?
+  /// So a OS que aguardava entrada pode ser cancelada; o motivo e obrigatorio.
+  cancelledAt            DateTime?
+  cancelReason           String?         @db.VarChar(300)
   techClosedAt           DateTime?
   releasedAt             DateTime?
   releasedById           String?         @db.Uuid

@@ -9,8 +9,8 @@ import {
   VehicleTechnology,
   WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
+  WorkOrderStatus,
   type FleetPanelRow,
-  type WorkOrderStatus,
   type WorkOrderType,
 } from '@app/shared';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
@@ -205,10 +205,14 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
   }
 
   const o = query.data;
+  // A OS que segura o carro. A que só aguarda entrada vem à parte: o carro segue rodando.
   const wo = o.openWorkOrder;
   const woFam = wo ? WO_FAMILY[wo.status] ?? 'working' : 'running';
+  // Verso guardado em cache antes de o campo existir chega sem ele.
+  const awaiting = o.awaitingEntryWorkOrders ?? [];
   const alerts = o.components.filter((c) => c.status !== 'OK').slice(0, 2);
-  const lastWos = o.recentWorkOrders.filter((w) => !wo || w.id !== wo.id).slice(0, 2);
+  // A OS que aguarda entrada tem a linha dela acima: aqui ela pareceria uma OS passada.
+  const lastWos = o.recentWorkOrders.filter((w) => (!wo || w.id !== wo.id) && w.status !== WorkOrderStatus.AWAITING_ENTRY).slice(0, 2);
   const availability = o.last30.availability === null ? null : Math.round(o.last30.availability * 1000) / 10;
 
   return (
@@ -236,6 +240,14 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
             </span>
           </>
         )}
+        {awaiting.map((a) => (
+          <div key={a.id} className="fleet-back__row">
+            <Link to={`/os/${a.id}`} className="fleet-back__os" title={a.reason ?? undefined}>
+              {a.code} <ArrowUpRight size={13} aria-hidden />
+            </Link>
+            <span className="fleet-chip">{WORK_ORDER_STATUS_LABELS[WorkOrderStatus.AWAITING_ENTRY]}</span>
+          </div>
+        ))}
       </section>
 
       <dl className={`fleet-back__stats${compact ? ' fleet-back__stats--compact' : ''}`} aria-label="Últimos 30 dias">

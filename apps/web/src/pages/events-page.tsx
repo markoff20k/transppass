@@ -20,7 +20,7 @@ import {
   type Vehicle,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, toLocalInput } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
@@ -857,10 +857,4 @@ export function EventFormDrawer({
       </fieldset>
     </Drawer>
   );
-}
-
-/** Valor de um campo datetime-local na hora local (o navegador não aceita ISO com fuso). */
-function toLocalInput(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }

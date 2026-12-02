@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import {
   EVENT_STATUS_LABELS,
   KM_SOURCE_LABELS,
@@ -15,6 +16,8 @@ import {
 import { api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
+import { useAuth } from '@/features/auth/use-auth';
+import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
 import { familyOf } from '@/components/fleet/fleet-legend.utils';
@@ -43,11 +46,26 @@ export function VehiclePage() {
   const q = useQuery({ queryKey: ['vehicle', 'overview', id], queryFn: () => api.get<VehicleOverview>(`/vehicles/${id}/overview`), enabled: Boolean(id), refetchInterval: 30_000 });
   const o = q.data;
   const v = o?.vehicle;
+  // "Nova OS" já com este carro. Vale também com OS em aberto: a OS nova só sinaliza, o carro segue como está.
+  const role = useAuth().user?.role;
+  const canOpenOs = (role === 'ADMIN' || role === 'PCM' || role === 'MANUTENCAO') && Boolean(v?.isActive);
+  // Página guardada em cache antes de o campo existir chega sem ele.
+  const awaitingEntry = o?.awaitingEntryWorkOrders ?? [];
+  const [creating, setCreating] = useState(false);
   usePageHeader({
     eyebrow: 'Frota',
     title: v ? `Carro ${v.code}` : 'Carro',
     description: v ? [[v.manufacturer, v.model].filter(Boolean).join(' '), v.plate, v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : null, v.lot ? `lote ${v.lot}` : null].filter(Boolean).join(' · ') : '',
-    actions: <Link to="/frota" className="tp-btn tp-btn--secondary tp-btn--sm"><ArrowLeft size={14} /> Painel da frota</Link>,
+    actions: (
+      <>
+        <Link to="/frota" className="tp-btn tp-btn--secondary tp-btn--sm"><ArrowLeft size={14} /> Painel da frota</Link>
+        {canOpenOs && (
+          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setCreating(true)}>
+            <Plus size={14} /> Nova OS
+          </button>
+        )}
+      </>
+    ),
   });
 
   // Ordenação pelo cabeçalho, salva na conta; ordena a lista inteira antes de paginar.
@@ -144,6 +162,14 @@ export function VehiclePage() {
               <><Link to={`/os/${o.openWorkOrder.id}`} className="is-strong">{o.openWorkOrder.code}</Link> · {WORK_ORDER_STATUS_LABELS[o.openWorkOrder.status as WorkOrderStatus] ?? o.openWorkOrder.status} · desde {formatDate(o.openWorkOrder.openedAt)}</>
             ) : <span className="tp-muted">nenhuma</span>}
           </p>
+          {awaitingEntry.length > 0 && (
+            <p className="wo-band__reason">
+              <span>Aguardando atuação</span>
+              {awaitingEntry.map((a, i) => (
+                <span key={a.id}>{i > 0 ? ' · ' : ''}<Link to={`/os/${a.id}`} className="is-strong" title={a.reason ?? undefined}>{a.code}</Link> sinalizada {formatDateTime(a.openedAt)}</span>
+              ))}
+            </p>
+          )}
         </div>
       </section>
 
@@ -322,6 +348,11 @@ export function VehiclePage() {
           )}
         </section>
       </div>
+      <NewWorkOrderDrawer
+        open={creating}
+        vehicle={{ id: v.id, code: v.code, plate: v.plate, model: v.model }}
+        onClose={() => setCreating(false)}
+      />
     </div>
   );
 }

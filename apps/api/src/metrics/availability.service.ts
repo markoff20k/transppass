@@ -143,7 +143,8 @@ interface DayCalc {
  *
  * Duas fontes, unidas por carro sem contar a mesma hora duas vezes:
  *  - a operação e as fichas (availability-model), até o último dia de operação que chegou;
- *  - as OS do sistema, da abertura à liberação, nos dias em que a oficina trabalhou por elas.
+ *  - as OS do sistema, da entrada na garagem à liberação, nos dias em que a oficina trabalhou
+ *    por elas. A OS aguardando entrada só sinaliza: o carro segue rodando e não conta.
  *
  * O retrato da operação é montado uma vez e fica na memória; a cada minuto uma consulta barata
  * confere se chegou dado novo.
@@ -302,7 +303,8 @@ export class AvailabilityService {
     if (last < first) return [];
     const rows = await this.prisma.workOrder.findMany({
       where: {
-        status: { not: WorkOrderStatus.CANCELLED },
+        // Aguardando entrada: o carro ainda roda, a OS não prende hora nenhuma até a entrada na garagem.
+        status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
         openedAt: { lt: new Date(localMidnight(last) + WINDOW_END_MIN * MIN_MS) },
         OR: [{ releasedAt: null }, { releasedAt: { gt: new Date(localMidnight(first) + WINDOW_START_MIN * MIN_MS) } }],
       },

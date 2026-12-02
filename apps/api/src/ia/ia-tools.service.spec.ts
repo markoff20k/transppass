@@ -12,7 +12,7 @@ function build(overrides: Partial<Record<string, unknown>> = {}) {
     (overrides.board ?? board) as never,
     {} as never,
     {} as never,
-    {} as never,
+    (overrides.workOrders ?? {}) as never,
     {} as never,
     {} as never,
     {} as never,
@@ -83,6 +83,26 @@ describe('IaToolsService', () => {
     const r = await svc.execute('carro', { code: '999' });
     expect(r.ok).toBe(true);
     expect(JSON.parse(r.content)).toMatchObject({ tool: 'carro', found: false });
+  });
+
+  it('os_lista aceita o status Aguardando atuação e explica que o carro segue disponível', async () => {
+    const workOrders = { list: jest.fn().mockResolvedValue({ data: [], meta: { total: 0 } }) };
+    const { svc } = build({ workOrders });
+    const def = svc.definitions.find((d) => d.name === 'os_lista');
+    expect(def?.description).toContain('Aguarda atuação');
+    const status = (def?.input_schema.properties as Record<string, { enum?: string[] }>).status;
+    expect(status?.enum).toContain('AWAITING_ENTRY');
+    const r = await svc.execute('os_lista', { status: 'AWAITING_ENTRY' });
+    expect(r.ok).toBe(true);
+    expect(workOrders.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'AWAITING_ENTRY', onlyOpen: true }));
+  });
+
+  it('frota_resumo não explica carro parado por OS que só aguarda atuação', async () => {
+    const { svc, prisma } = build();
+    const r = await svc.execute('frota_resumo', {});
+    expect(r.ok).toBe(true);
+    const [args] = prisma.vehicle.findMany.mock.calls[0] as [{ select: { workOrders: { where: { status: { notIn: string[] } } } } }];
+    expect(args.select.workOrders.where.status.notIn).toEqual(expect.arrayContaining(['RELEASED', 'CANCELLED', 'AWAITING_ENTRY']));
   });
 
   it('resultado grande é cortado no teto, avisando', async () => {

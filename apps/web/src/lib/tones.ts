@@ -1,7 +1,7 @@
 /**
- * Tom do badge de estado. O estado "neutro" (aberta, solicitado, cancelada)
- * fica na pílula suave; os estados que pedem o olho (em execução, parada por
- * peça, nos portões, liberada) ganham preenchimento sólido.
+ * Tom do badge de estado. O estado "neutro" (aguardando entrada, aberta,
+ * solicitado, cancelada) fica no selo suave; os estados que pedem o olho (em
+ * execução, parada por peça, nos portões, liberada) ganham preenchimento sólido.
  */
 import type { MaterialRequestStatus, WorkOrderStatus } from '@app/shared';
 
@@ -17,6 +17,9 @@ export function workOrderStatusTone(status: WorkOrderStatus | string): string {
       return 'tp-badge--brand';
     case 'RELEASED':
       return 'tp-badge--success';
+    // Aguardando entrada: o carro segue rodando, nada parou e nada pede o olho.
+    case 'AWAITING_ENTRY':
+      return '';
     default:
       return '';
   }

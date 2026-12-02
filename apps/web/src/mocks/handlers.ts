@@ -258,7 +258,7 @@ export const handlers = [
     return HttpResponse.json({
       vehicle: v, garageName: 'Garagem Jaguaré', projectedKm: v.currentKm + 180, avgDailyKm: 195, isKmDegraded: false, daysSinceLastReading: 0,
       driverToday: { name: 'Carlos Henrique de Souza', registration: '30412' }, lastDailyCheck: { at: today.toISOString(), result: 'OK' },
-      nextPackage: { name: 'B', windowKm: v.currentKm + 4_200, kmToWindow: 4_200, progress: 0.72, daysToWindow: 22 }, openWorkOrder: null,
+      nextPackage: { name: 'B', windowKm: v.currentKm + 4_200, kmToWindow: 4_200, progress: 0.72, daysToWindow: 22 }, openWorkOrder: null, awaitingEntryWorkOrders: [],
       last30: { kmTraveled: kmByDay.reduce((a, b) => a + b.km, 0), returns: 1, workOrders: 2, mkbf: 5_400, downtimeHours: 31, availability: 0.957 },
       kmByDay,
       components: [{ id: 'c1', kind: 'ALTERNADOR', label: 'Alternador', lifePct: 91, remainingKm: 18_000, status: 'NEAR' }, { id: 'c2', kind: 'COMPRESSOR', label: 'Compressor de ar', lifePct: 64, remainingKm: 108_000, status: 'OK' }],

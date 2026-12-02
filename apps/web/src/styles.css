@@ -5052,6 +5052,34 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .tp-combo__hint { font-size: var(--tp-text-2xs); color: var(--color-text-muted); font-family: var(--tp-font-mono); }
 .tp-combo__empty, .tp-combo__more { padding: 8px 10px; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .tp-combo__more { border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
+/* Texto livre: a linha "Usar …" fica presa ao pé da lista, à vista com qualquer rolagem. */
+.tp-combo__custom {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-surface);
+  box-shadow: 0 -1px 0 var(--color-border-subtle);
+}
+.tp-combo__custom .tp-combo__label { font-weight: var(--tp-weight-semibold); overflow-wrap: anywhere; }
+
+/* Nota curta: o aviso de uma ou duas linhas, sem o peso do cartão de alerta. */
+.tp-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tp-space-2);
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--tp-radius-sm);
+  background: var(--color-info-soft);
+  color: var(--color-text-secondary);
+  font-size: var(--tp-text-xs);
+  line-height: 1.45;
+}
+.tp-note > svg { flex: none; margin-top: 2px; color: var(--color-info); }
+.tp-note > :not(svg) { min-width: 0; overflow-wrap: anywhere; }
+.tp-note--warning { background: var(--color-warning-soft); }
+.tp-note--warning > svg { color: var(--color-warning); }
+.tp-note a { font-weight: var(--tp-weight-semibold); }
+.tp-note__list { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 
 /* --- Materiais: inventário ------------------------------------------------ */
 
@@ -5367,6 +5395,20 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .wob-card__foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: var(--tp-border-thin) solid var(--color-border-subtle); font-size: var(--tp-text-2xs); }
 .wob-card__foot > span { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 @media (max-width: 1100px) { .wob { grid-template-columns: repeat(4, minmax(240px, 1fr)); } }
+/* Faixa "Aguardando atuação", acima do quadro: a OS só sinaliza e o carro segue disponível.
+   Mais discreta que as colunas: sem tinta de etapa, contorno tracejado, cartão sem relevo. */
+.wob-await { display: grid; gap: var(--tp-space-2); padding: var(--tp-space-3); border: 1px dashed var(--color-border); border-radius: var(--tp-radius-lg); min-width: 0; }
+.wob-await__toggle { flex: none; width: 28px; min-height: 28px; margin-left: auto; padding: 0; }
+.wob-await__toggle svg { transition: transform 240ms ease; }
+.wob-await__toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.wob-await__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--tp-space-2); align-items: stretch; }
+/* Código, carro, motivo, sinalizada: se o prefixo quebrar linha num cartão, a sobra fica no carro e o rodapé segue alinhado na linha. */
+.wob-card--await { grid-template-rows: auto 1fr auto auto; box-shadow: none; }
+/* No celular o seletor divide a linha com "Nova OS": sem o ícone os dois cabem, e o texto fica no centro. */
+@media (max-width: 639px) {
+  .wob-view .tp-segmented__item { flex: 1; }
+  .wob-view .tp-segmented__item > svg { display: none; }
+}
 
 /* --- Página da OS: carro, relógio e caminho no topo --------------------------- */
 .wo-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--tp-space-4); align-items: stretch; margin-bottom: var(--tp-space-4); }
@@ -6654,6 +6696,8 @@ li.is-seen .alerts__kind { color: var(--color-text-muted); }
 .wo-band__due dd { font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .wo-band__clock dd { font-family: var(--tp-font-display); font-size: var(--tp-text-2xl); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .wo-band__clock span { font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
+/* Nota sob previsão e abertura, igual à do relógio ("definida no início da atuação", "sinalizada em …"). */
+.wo-band__note { font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
 .wo-band__foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-3); padding-top: var(--tp-space-3); border-top: var(--tp-border-thin) solid var(--color-border); min-width: 0; }
 .wo-band__reason { flex: 1; min-width: 240px; margin: 0; font-size: var(--tp-text-sm); color: var(--color-text); }
 .wo-band__reason > span:first-child { margin-right: 6px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }

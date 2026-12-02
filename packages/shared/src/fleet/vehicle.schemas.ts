@@ -218,7 +218,10 @@ export interface VehicleOverview {
   driverToday: { name: string; registration: string } | null;
   lastDailyCheck: { at: string; result: 'OK' | 'NOK' } | null;
   nextPackage: { name: string; windowKm: number; kmToWindow: number; progress: number; daysToWindow: number | null } | null;
+  /** A OS que segura o carro agora. A que só aguarda entrada não entra aqui: o carro segue rodando. */
   openWorkOrder: { id: string; code: string; status: string; openedAt: string } | null;
+  /** OS abertas à mão que ainda aguardam a entrada do carro na garagem, da mais antiga para a mais nova. */
+  awaitingEntryWorkOrders: { id: string; code: string; openedAt: string; reason: string | null }[];
   last30: { kmTraveled: number; returns: number; workOrders: number; mkbf: number | null; downtimeHours: number; availability: number | null };
   kmByDay: { date: string; km: number }[];
   components: { id: string; kind: string; label: string; lifePct: number; remainingKm: number; status: 'OK' | 'NEAR' | 'OVER' }[];

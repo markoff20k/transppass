@@ -244,11 +244,14 @@ export class OperationsService {
     }));
   }
 
-  /** RF-31 — retornos previstos ao vivo, das OS em aberto. */
+  /**
+   * RF-31 — retornos previstos ao vivo, das OS em aberto. A OS que só aguarda a
+   * entrada na garagem fica de fora: o carro está rodando, não há retorno a esperar.
+   */
   async expectedReturns(now = new Date()): Promise<ExpectedReturnRow[]> {
     const [wos, demands] = await Promise.all([
       this.prisma.workOrder.findMany({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+        where: { status: { notIn: NOT_HOLDING } },
         orderBy: { estimatedCompletionAt: 'asc' },
         include: { vehicle: { select: { code: true, plate: true } } },
       }),
@@ -258,40 +261,53 @@ export class OperationsService {
       }),
     ]);
     const coverage = new Map(demands.filter((d) => d.originVehicleId).map((d) => [d.originVehicleId as string, d.id]));
-    return wos.map((wo) => ({
-      workOrderId: wo.id,
-      workOrderCode: wo.code,
-      vehicleId: wo.vehicleId,
-      vehicleCode: wo.vehicle.code,
-      vehiclePlate: wo.vehicle.plate,
-      status: wo.status,
-      estimatedCompletionAt: wo.estimatedCompletionAt.toISOString(),
-      isOverdue: wo.estimatedCompletionAt < now,
-      minutesToReturn: Math.round((wo.estimatedCompletionAt.getTime() - now.getTime()) / 60_000),
-      coveredByDemandId: coverage.get(wo.vehicleId) ?? null,
-    }));
+    return wos.flatMap((wo) => {
+      // Sem previsão não há retorno a mostrar.
+      const eta = wo.estimatedCompletionAt;
+      if (!eta) return [];
+      return [{
+        workOrderId: wo.id,
+        workOrderCode: wo.code,
+        vehicleId: wo.vehicleId,
+        vehicleCode: wo.vehicle.code,
+        vehiclePlate: wo.vehicle.plate,
+        status: wo.status,
+        estimatedCompletionAt: eta.toISOString(),
+        isOverdue: eta < now,
+        minutesToReturn: Math.round((eta.getTime() - now.getTime()) / 60_000),
+        coveredByDemandId: coverage.get(wo.vehicleId) ?? null,
+      }];
+    });
   }
 
   private async titularReturns(vehicleIds: string[]) {
     if (vehicleIds.length === 0) return new Map<string, DemandRow['titularReturn']>();
     const now = new Date();
     const wos = await this.prisma.workOrder.findMany({
-      where: { vehicleId: { in: vehicleIds }, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+      // Só a OS que segura o titular dá previsão de volta; a que aguarda entrada não tem relógio.
+      where: { vehicleId: { in: vehicleIds }, status: { notIn: NOT_HOLDING } },
     });
     return new Map(
-      wos.map((wo) => [
-        wo.vehicleId,
-        {
-          workOrderId: wo.id,
-          workOrderCode: wo.code,
-          estimatedCompletionAt: wo.estimatedCompletionAt.toISOString(),
-          status: wo.status,
-          isOverdue: wo.estimatedCompletionAt < now,
-        },
-      ]),
+      wos.flatMap((wo): [string, DemandRow['titularReturn']][] => {
+        const eta = wo.estimatedCompletionAt;
+        if (!eta) return [];
+        return [[
+          wo.vehicleId,
+          {
+            workOrderId: wo.id,
+            workOrderCode: wo.code,
+            estimatedCompletionAt: eta.toISOString(),
+            status: wo.status,
+            isOverdue: eta < now,
+          },
+        ]];
+      }),
     );
   }
 }
+
+/** Status de OS que não seguram o carro na garagem: liberada, cancelada e a que só aguarda a entrada. */
+const NOT_HOLDING = [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY];
 
 const demandInclude = {
   originVehicle: { select: { code: true } },

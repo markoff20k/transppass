@@ -11,6 +11,7 @@ import {
   UserRole,
   VehicleStatus,
   WorkOrderStatus,
+  WorkOrderType,
 } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import {
@@ -19,6 +20,7 @@ import {
   composeFailureCode,
   describeFailureCode,
   paginate,
+  type CancelWorkOrderInput,
   type ChecklistItemInput,
   type CleaningDamageInput,
   type CleaningQueue,
@@ -27,6 +29,7 @@ import {
   type MaintenancePendingItem,
   type DamageDecisionInput,
   type CreateTaskInput,
+  type EnterWorkOrderInput,
   type FinishTaskInput,
   type InspectionInput,
   type OpenWorkOrderInput,
@@ -34,6 +37,8 @@ import {
   type UpdateEstimateInput,
   type UpdateTaskInput,
   type WorkOrderDetail,
+  type WorkOrderOpeningCheck,
+  type WorkOrderOpeningTask,
   type WorkOrderQuery,
   type WorkOrderSummary,
 } from '@app/shared';
@@ -43,9 +48,34 @@ import { DowntimeService } from '../common/downtime.service';
 import { NotificationsService } from '../common/notifications.service';
 import { QueueService } from '../queue/queue.service';
 import { MaterialsService } from '../materials/materials.service';
+import { planMatches } from '../scheduling/scheduling.service';
 import { nextSequentialCode } from '../common/sequence';
+import { reasonOf } from '../common/work-order-reason';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { createEventTask } from './event-task';
+
+/** OS viva: a que segura o carro na garagem e a que só sinaliza o serviço e aguarda a entrada. */
+const OPEN_WORK_ORDER = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] };
+
+/** OS que segura o carro. A que aguarda entrada fica de fora: o carro dela segue rodando. */
+const HOLDING_WORK_ORDER = {
+  notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY],
+};
+
+/** Até o encerramento técnico a OS ainda recebe serviço. */
+const RECEIVES_SERVICES: WorkOrderStatus[] = [
+  WorkOrderStatus.OPEN,
+  WorkOrderStatus.IN_PROGRESS,
+  WorkOrderStatus.WAITING_PART,
+];
+
+/** Evento à espera de destino: a OS dele nasce na triagem ou no desfecho do atendimento na rua. */
+const EVENT_AWAITING_DESTINATION = [
+  EventStatus.REGISTERED,
+  EventStatus.IN_TRIAGE,
+  EventStatus.FIELD_SERVICE,
+  EventStatus.RECALLED,
+];
 
 /** Checklist mínimo de limpeza, conforme o padrão do contrato (RF-21). */
 const CLEANING_CHECKLIST = [
@@ -78,20 +108,174 @@ export class WorkOrdersService {
     private readonly materials: MaterialsService,
   ) {}
 
-  /** RF-17 — abertura manual (a triagem abre sozinha no caminho do recolhimento). */
-  async open(input: OpenWorkOrderInput, actorId: string): Promise<WorkOrderDetail> {
-    const vehicle = await this.prisma.vehicle.findUnique({ where: { id: input.vehicleId } });
+  /**
+   * O que a tela "Nova OS" precisa saber do carro antes de sinalizar. A mesma
+   * leitura serve à tela e à abertura, para a tela nunca prometer o que a API
+   * vai recusar.
+   *
+   * A OS aberta à mão só sinaliza a necessidade: o carro continua rodando até a
+   * entrada na garagem. Por isso só o carro inativo impede a abertura. As OS
+   * que o carro já tem e a parada preventiva programada viram aviso, não trava.
+   */
+  private async openingState(db: Prisma.TransactionClient, vehicleId: string): Promise<Omit<WorkOrderOpeningCheck, 'tasks'>> {
+    const vehicle = await db.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: { id: true, code: true, isActive: true },
+    });
     if (!vehicle) throw new NotFoundException('Carro não encontrado');
 
-    const openOne = await this.prisma.workOrder.findFirst({
-      where: { vehicleId: input.vehicleId, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
-      select: { code: true },
+    const openWorkOrders = await db.workOrder.findMany({
+      where: { vehicleId, status: OPEN_WORK_ORDER },
+      orderBy: { openedAt: 'desc' },
+      select: {
+        id: true,
+        code: true,
+        status: true,
+        type: true,
+        tasks: { select: { code: true, description: true } },
+        scheduledMaintenance: { select: { package: { select: { name: true } } } },
+        event: { select: { reportedDescription: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } } },
+      },
     });
-    if (openOne) {
-      // Duas OS-mãe no mesmo carro fariam dois relógios correndo em paralelo,
-      // e a indisponibilidade passaria a ser contada em dobro (RN-02).
-      throw new BadRequestException(`O carro já tem a OS ${openOne.code} em aberto`);
+    const openSchedule = await db.scheduledMaintenance.findFirst({
+      where: { vehicleId, status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] } },
+      orderBy: { plannedDate: 'asc' },
+      select: { package: { select: { name: true } } },
+    });
+
+    return {
+      vehicleId: vehicle.id,
+      vehicleCode: vehicle.code,
+      blocker: vehicle.isActive ? null : 'Carro inativo não aceita OS',
+      openWorkOrders: openWorkOrders.map((w) => ({ id: w.id, code: w.code, status: w.status, reason: reasonOf(w) })),
+      scheduledPreventive: openSchedule
+        ? `O carro tem a parada preventiva ${openSchedule.package.name} programada: a preventiva do plano entra pela tela Preventiva, em "Dar entrada na garagem"`
+        : null,
+    };
+  }
+
+  /** A tela "Nova OS" pergunta, antes de enviar, o que o carro já tem e que tarefas ele aceita. */
+  async openingCheck(vehicleId: string): Promise<WorkOrderOpeningCheck> {
+    const state = await this.openingState(this.prisma, vehicleId);
+    return { ...state, tasks: await this.openingTasks(vehicleId) };
+  }
+
+  /**
+   * As tarefas do cadastro (Planos) que servem ao carro: as do plano dele, uma
+   * vez cada, porque a mesma tarefa se repete nos pacotes do plano. Sem plano
+   * para o modelo, valem as dos planos ativos da tecnologia do carro.
+   */
+  private async openingTasks(vehicleId: string): Promise<WorkOrderOpeningTask[]> {
+    const vehicle = await this.prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: { technology: true, model: true, manufacturer: true },
+    });
+    if (!vehicle) throw new NotFoundException('Carro não encontrado');
+
+    const plans = await this.prisma.maintenancePlan.findMany({
+      where: { isActive: true, technology: vehicle.technology },
+      select: { id: true, technology: true, vehicleModel: true, manufacturer: true },
+    });
+    const plan = planMatches(vehicle, plans);
+    const rows = await this.prisma.maintenanceTask.findMany({
+      where: { package: { planId: { in: plan ? [plan.id] : plans.map((p) => p.id) } } },
+      orderBy: [{ package: { intervalKm: 'asc' } }, { code: 'asc' }],
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        section: true,
+        equipmentCondition: true,
+        specialty: { select: { name: true } },
+      },
+    });
+
+    const seen = new Set<string>();
+    const tasks: WorkOrderOpeningTask[] = [];
+    for (const r of rows) {
+      const key = `${r.description.trim().toLowerCase()}|${(r.equipmentCondition ?? '').trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      tasks.push({
+        id: r.id,
+        code: r.code,
+        description: r.description,
+        section: r.section,
+        specialtyName: r.specialty?.name ?? null,
+        equipmentCondition: r.equipmentCondition,
+      });
     }
+    // Por seção do plano e, dentro dela, pelo nome; tarefa sem seção vai para o fim.
+    return tasks.sort(
+      (a, b) =>
+        Number(a.section === null) - Number(b.section === null) ||
+        (a.section ?? '').localeCompare(b.section ?? '', 'pt-BR') ||
+        a.description.localeCompare(b.description, 'pt-BR'),
+    );
+  }
+
+  /** Serviço sem especialidade no cadastro parte da mecânica (a mesma partida da OS de evento). */
+  private async defaultSpecialtyId(): Promise<string> {
+    const fallback =
+      (await this.prisma.specialty.findUnique({ where: { code: 'MEC' }, select: { id: true } })) ??
+      (await this.prisma.specialty.findFirst({ orderBy: { code: 'asc' }, select: { id: true } }));
+    if (!fallback) throw new BadRequestException('Cadastre uma especialidade antes de abrir a OS');
+    return fallback.id;
+  }
+
+  /**
+   * O serviço que vira o S01. As tarefas do cadastro (Planos) são a sugestão:
+   * a escolhida precisa ser de um plano ativo e da tecnologia do carro, e leva
+   * a especialidade do cadastro. O que foi digitado e não está no cadastro vale
+   * como está, na especialidade de partida.
+   */
+  private async openingService(
+    input: OpenWorkOrderInput,
+    technology: string,
+  ): Promise<{ taskId: string | null; taskCode: string | null; description: string; specialtyId: string }> {
+    if (!input.maintenanceTaskId) {
+      if (!input.description) throw new BadRequestException('Informe o serviço a executar');
+      return { taskId: null, taskCode: null, description: input.description, specialtyId: await this.defaultSpecialtyId() };
+    }
+
+    const task = await this.prisma.maintenanceTask.findUnique({
+      where: { id: input.maintenanceTaskId },
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        specialtyId: true,
+        package: { select: { plan: { select: { isActive: true, technology: true } } } },
+      },
+    });
+    if (!task) throw new BadRequestException('Tarefa não encontrada no cadastro');
+    if (!task.package.plan.isActive || task.package.plan.technology !== technology) {
+      throw new BadRequestException('A tarefa escolhida não é do plano deste carro');
+    }
+    return {
+      taskId: task.id,
+      taskCode: task.code,
+      description: task.description,
+      specialtyId: task.specialtyId ?? (await this.defaultSpecialtyId()),
+    };
+  }
+
+  /**
+   * RF-17 — abertura manual ("Nova OS"). A OS do evento nasce na triagem e a da
+   * preventiva do plano na entrada da parada; esta é a OS avulsa, sem evento:
+   * não conta como falha no MKBF e só sinaliza a necessidade. Nasce aguardando
+   * a entrada, com o serviço como S01, e o carro continua rodando: sem relógio,
+   * sem fila e sem previsão, que começam em "Dar entrada na garagem" (enter).
+   * O carro pode ter outras OS, na garagem ou sinalizadas: nada disso trava.
+   */
+  async open(input: OpenWorkOrderInput, actorId: string): Promise<WorkOrderDetail> {
+    const vehicle = await this.prisma.vehicle.findUnique({
+      where: { id: input.vehicleId },
+      select: { isActive: true, technology: true },
+    });
+    if (!vehicle) throw new NotFoundException('Carro não encontrado');
+    if (!vehicle.isActive) throw new BadRequestException('Carro inativo não aceita OS');
+    const service = await this.openingService(input, vehicle.technology);
 
     const workOrder = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -100,31 +284,19 @@ export class WorkOrdersService {
           code: await nextSequentialCode(tx, 'workOrder', 'OS'),
           vehicleId: input.vehicleId,
           type: input.type,
-          eventId: input.eventId,
-          scheduledMaintenanceId: input.scheduledMaintenanceId,
+          status: WorkOrderStatus.AWAITING_ENTRY,
+          // Enquanto aguarda, a abertura é o momento do sinal; a entrada na garagem
+          // zera o openedAt, e o signalledAt guarda quando a necessidade foi vista.
           openedAt: now,
-          estimatedCompletionAt: input.estimatedCompletionAt,
+          signalledAt: now,
           jbWorkOrderNumber: input.jbWorkOrderNumber,
-          execution: input.execution,
-          supplierName: input.execution === 'THIRD_PARTY' ? input.supplierName : null,
           createdById: actorId,
         },
       });
 
-      await this.downtime.start(tx, created.id, DowntimeCause.QUEUE, now);
-      await createEventTask(tx, created.id);
-
-      await this.queue.enqueue(tx, {
-        vehicleId: input.vehicleId,
-        eventId: input.eventId,
-        workOrderId: created.id,
-        criticality: this.queue.criticalityFor({ type: input.type }),
-        isFastTrack: false,
-      });
-
-      await tx.vehicle.update({
-        where: { id: input.vehicleId },
-        data: { status: VehicleStatus.AWAITING_MAINTENANCE },
+      // A OS chega à oficina com o serviço já registrado (S01), como a OS de evento.
+      await tx.workOrderTask.create({
+        data: { workOrderId: created.id, code: 'S01', specialtyId: service.specialtyId, description: service.description },
       });
 
       return created;
@@ -135,10 +307,247 @@ export class WorkOrdersService {
       action: 'workOrder.open',
       entity: 'WorkOrder',
       entityId: workOrder.id,
-      after: { code: workOrder.code, type: input.type },
+      after: {
+        code: workOrder.code,
+        type: input.type,
+        vehicleId: input.vehicleId,
+        manual: true,
+        status: WorkOrderStatus.AWAITING_ENTRY,
+        description: service.description,
+        ...(service.taskId ? { maintenanceTaskId: service.taskId, maintenanceTaskCode: service.taskCode } : {}),
+      },
     });
 
     return this.findOne(workOrder.id);
+  }
+
+  // --- OS sinalizada: entrada na garagem, cancelamento e incorporação --------
+
+  /**
+   * O que a entrada na garagem encontra no carro. O relógio é único (RN-02):
+   * com outra OS já segurando o carro, o serviço se junta a ela (merge) em vez
+   * de abrir um segundo relógio. E o evento à espera de destino traz o carro
+   * pela triagem ou pelo desfecho do atendimento na rua; a OS dele nasce lá.
+   */
+  private async entryState(db: Prisma.TransactionClient, vehicleId: string): Promise<NonNullable<WorkOrderDetail['entry']>> {
+    const vehicle = await db.vehicle.findUnique({ where: { id: vehicleId }, select: { isActive: true } });
+    const holding = await db.workOrder.findFirst({
+      where: { vehicleId, status: HOLDING_WORK_ORDER },
+      orderBy: { openedAt: 'desc' },
+      select: { id: true, code: true, status: true, event: { select: { code: true } } },
+    });
+    const openEvent = holding
+      ? null
+      : await db.failureEvent.findFirst({
+          where: { vehicleId, status: { in: EVENT_AWAITING_DESTINATION } },
+          orderBy: { reportedAt: 'desc' },
+          select: { code: true, status: true },
+        });
+    const canReceiveServices = holding ? RECEIVES_SERVICES.includes(holding.status) : false;
+
+    let blocker: string | null = null;
+    if (!vehicle?.isActive) blocker = 'Carro inativo não recebe atuação';
+    else if (holding) {
+      blocker = canReceiveServices
+        ? `O carro já está em manutenção pela ${holding.code}: junte esta OS a ela`
+        : `O carro já está em manutenção pela ${holding.code}, que não recebe mais serviço: aguarde a liberação dela`;
+    } else if (openEvent) {
+      blocker =
+        openEvent.status === EventStatus.FIELD_SERVICE
+          ? `O carro tem o evento ${openEvent.code} em atendimento na rua: a atuação começa depois do desfecho do atendimento`
+          : `O carro tem o evento ${openEvent.code} aguardando triagem: é a triagem que traz o carro para a garagem`;
+    }
+
+    return {
+      activeWorkOrder: holding ? { id: holding.id, code: holding.code, eventCode: holding.event?.code ?? null, canReceiveServices } : null,
+      blocker,
+    };
+  }
+
+  /**
+   * Entrada, cancelamento e incorporação disputam a mesma OS sinalizada: travam
+   * o carro até o fim da transação e leem a OS depois da trava, para a segunda
+   * ação já encontrar o que a primeira fez. É a mesma trava da entrada da parada
+   * preventiva, então as duas portas da garagem se enfileiram no mesmo carro.
+   */
+  private async lockAwaitingEntry(tx: Prisma.TransactionClient, id: string, alreadyEntered: string) {
+    const found = await tx.workOrder.findUnique({ where: { id }, select: { vehicleId: true } });
+    if (!found) throw new NotFoundException('OS não encontrada');
+    await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${found.vehicleId}::uuid FOR UPDATE`;
+
+    const workOrder = await tx.workOrder.findUnique({ where: { id }, include: { vehicle: { select: { code: true } } } });
+    if (!workOrder) throw new NotFoundException('OS não encontrada');
+    if (workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+    if (workOrder.status !== WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException(alreadyEntered);
+    return workOrder;
+  }
+
+  /**
+   * "Dar entrada na garagem": o carro chegou e a OS sinalizada passa a contar.
+   * É aqui que começam o relógio de indisponibilidade (RN-02), a previsão de
+   * conclusão (RN-03) e a vez na fila; a abertura da OS passa a ser este
+   * momento, e o sinal fica guardado em signalledAt.
+   */
+  async enter(id: string, input: EnterWorkOrderInput, actorId: string): Promise<WorkOrderDetail> {
+    // RN-03 — a previsão é compromisso de entrega: no passado, a OS já entraria atrasada.
+    if (input.estimatedCompletionAt.getTime() <= Date.now()) {
+      throw new BadRequestException('A previsão de conclusão precisa ser depois de agora');
+    }
+
+    const entered = await this.prisma.$transaction(async (tx) => {
+      const workOrder = await this.lockAwaitingEntry(tx, id, 'A atuação desta OS já começou');
+      const state = await this.entryState(tx, workOrder.vehicleId);
+      if (state.blocker) throw new BadRequestException(state.blocker);
+
+      // Peça pedida antes da entrada e já dada como em falta: o carro entra
+      // esperando por ela, e o tempo parado conta como material desde o começo.
+      const missingParts = await tx.materialRequest.count({
+        where: { workOrderId: id, status: MaterialRequestStatus.WAITING_PART },
+      });
+      const status = missingParts > 0 ? WorkOrderStatus.WAITING_PART : WorkOrderStatus.OPEN;
+      const now = new Date();
+
+      await tx.workOrder.update({
+        where: { id },
+        data: { status, openedAt: now, estimatedCompletionAt: input.estimatedCompletionAt },
+      });
+      await this.downtime.start(tx, id, missingParts > 0 ? DowntimeCause.MATERIAL : DowntimeCause.QUEUE, now);
+
+      // Entra atrás de toda quebra (socorro/PAM e corretivo comum), seja qual for o
+      // tipo: a avulsa não tem janela agendada. A ordem se muda à mão em Garagem / Fila.
+      await this.queue.enqueue(tx, {
+        vehicleId: workOrder.vehicleId,
+        workOrderId: id,
+        criticality: this.queue.criticalityFor({ manual: true }),
+        isFastTrack: false,
+      });
+      await syncVehicleWithWorkOrder(tx, id);
+
+      return { status, signalledAt: workOrder.signalledAt ?? workOrder.openedAt, enteredAt: now };
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'workOrder.enter',
+      entity: 'WorkOrder',
+      entityId: id,
+      before: { status: WorkOrderStatus.AWAITING_ENTRY, signalledAt: entered.signalledAt },
+      after: { status: entered.status, enteredAt: entered.enteredAt, estimatedCompletionAt: input.estimatedCompletionAt },
+    });
+
+    return this.findOne(id);
+  }
+
+  /**
+   * Só a OS que ainda aguarda entrada pode ser cancelada: o carro nunca parou
+   * por ela, então não há relógio, fila nem estado do carro a desfazer. Depois
+   * da entrada, o serviço se encerra pela liberação.
+   */
+  async cancel(id: string, input: CancelWorkOrderInput, actorId: string): Promise<WorkOrderDetail> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockAwaitingEntry(
+        tx,
+        id,
+        'A atuação desta OS já começou e ela não pode mais ser cancelada: o serviço se encerra pela liberação',
+      );
+      const now = new Date();
+      await tx.workOrder.update({
+        where: { id },
+        data: { status: WorkOrderStatus.CANCELLED, cancelledAt: now, cancelReason: input.reason },
+      });
+      await tx.workOrderTask.updateMany({
+        where: { workOrderId: id, status: { not: TaskStatus.CANCELLED } },
+        data: { status: TaskStatus.CANCELLED },
+      });
+      // O que foi pedido ao Estoque para ela deixa de ser esperado.
+      await tx.partWaiting.updateMany({
+        where: { resolvedAt: null, materialRequest: { workOrderId: id, status: { in: [...MATERIAL_STATUSES_BLOCKING] } } },
+        data: { resolvedAt: now },
+      });
+      await tx.materialRequest.updateMany({
+        where: { workOrderId: id, status: { in: [...MATERIAL_STATUSES_BLOCKING] } },
+        data: { status: MaterialRequestStatus.CANCELLED },
+      });
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'workOrder.cancel',
+      entity: 'WorkOrder',
+      entityId: id,
+      before: { status: WorkOrderStatus.AWAITING_ENTRY },
+      after: { status: WorkOrderStatus.CANCELLED, reason: input.reason },
+    });
+
+    return this.findOne(id);
+  }
+
+  /**
+   * "Executar junto": o carro já está na garagem por outra OS, e o serviço
+   * sinalizado se junta a ela em vez de abrir um segundo relógio (RN-02). Os
+   * serviços mudam de OS com tudo o que já têm (técnico, checklist, pedido de
+   * material) e ganham a numeração seguinte da OS que os recebe; a sinalizada
+   * fica cancelada, apontando para onde foi. Devolve a OS que recebeu.
+   */
+  async merge(id: string, actorId: string): Promise<WorkOrderDetail> {
+    const merged = await this.prisma.$transaction(async (tx) => {
+      const signalled = await this.lockAwaitingEntry(tx, id, 'A atuação desta OS já começou');
+      const target = await tx.workOrder.findFirst({
+        where: { vehicleId: signalled.vehicleId, status: HOLDING_WORK_ORDER },
+        orderBy: { openedAt: 'desc' },
+        select: { id: true, code: true, status: true },
+      });
+      if (!target) throw new BadRequestException('O carro não tem OS em atuação: inicie a atuação nesta OS');
+      if (!RECEIVES_SERVICES.includes(target.status)) {
+        throw new BadRequestException(`A ${target.code} já foi encerrada tecnicamente e não recebe mais serviço`);
+      }
+
+      const tasks = await tx.workOrderTask.findMany({
+        where: { workOrderId: id, status: { not: TaskStatus.CANCELLED } },
+        orderBy: { code: 'asc' },
+        select: { id: true, code: true },
+      });
+      const count = await tx.workOrderTask.count({ where: { workOrderId: target.id } });
+      const moved: { from: string; to: string }[] = [];
+      for (const [index, task] of tasks.entries()) {
+        const code = `S${String(count + index + 1).padStart(2, '0')}`;
+        await tx.workOrderTask.update({ where: { id: task.id }, data: { workOrderId: target.id, code } });
+        moved.push({ from: task.code, to: code });
+      }
+      await tx.materialRequest.updateMany({
+        where: { workOrderId: id, workOrderTaskId: { in: tasks.map((t) => t.id) } },
+        data: { workOrderId: target.id },
+      });
+
+      // Serviço que chega com peça em falta segura a OS que o recebe, como
+      // seguraria se a falta fosse apontada nela.
+      const missingParts = await tx.materialRequest.count({
+        where: { workOrderId: target.id, status: MaterialRequestStatus.WAITING_PART },
+      });
+      if (missingParts > 0 && target.status !== WorkOrderStatus.WAITING_PART) {
+        await tx.workOrder.update({ where: { id: target.id }, data: { status: WorkOrderStatus.WAITING_PART } });
+        await this.downtime.switchCause(tx, target.id, DowntimeCause.MATERIAL);
+        await syncVehicleWithWorkOrder(tx, target.id);
+      }
+
+      await tx.workOrder.update({
+        where: { id },
+        data: { status: WorkOrderStatus.CANCELLED, cancelledAt: new Date(), cancelReason: `Incorporada à ${target.code}` },
+      });
+
+      return { target, moved };
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'workOrder.merge',
+      entity: 'WorkOrder',
+      entityId: id,
+      before: { status: WorkOrderStatus.AWAITING_ENTRY },
+      after: { status: WorkOrderStatus.CANCELLED, intoWorkOrderId: merged.target.id, intoWorkOrderCode: merged.target.code, tasks: merged.moved },
+    });
+
+    return this.findOne(merged.target.id);
   }
 
   /** RN-03 — a previsão pode mudar, mas nunca some, e o Plantão fica sabendo. */
@@ -147,7 +556,7 @@ export class WorkOrdersService {
     input: UpdateEstimateInput,
     actorId: string,
   ): Promise<WorkOrderDetail> {
-    const before = await this.requireOpen(id);
+    const before = await this.requireEntered(id);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.workOrder.update({
@@ -184,7 +593,7 @@ export class WorkOrdersService {
    * evento já traz o item do evento; outras sub-OS entram durante o serviço.
    */
   async start(id: string, actorId: string): Promise<WorkOrderDetail> {
-    const workOrder = await this.requireOpen(id);
+    const workOrder = await this.requireEntered(id);
     if (workOrder.status !== WorkOrderStatus.OPEN) {
       throw new BadRequestException('A OS já está em atendimento');
     }
@@ -309,7 +718,7 @@ export class WorkOrdersService {
     if (task.status === TaskStatus.BLOCKED_BY_MATERIAL) {
       throw new BadRequestException('Sub-OS bloqueada por material — aguarde a entrega');
     }
-    const workOrder = await this.requireOpen(task.workOrderId);
+    const workOrder = await this.requireEntered(task.workOrderId);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.workOrderTask.update({
@@ -336,6 +745,8 @@ export class WorkOrdersService {
       include: { task: { select: { workOrderId: true } } },
     });
     if (!item) throw new NotFoundException('Item de checklist não encontrado');
+    // Marcar item já é executar: a OS que só sinaliza (ou foi cancelada) não tem checklist a marcar.
+    await this.requireExecuted(item.task.workOrderId);
 
     await this.prisma.taskChecklistItem.update({
       where: { id: itemId },
@@ -357,6 +768,7 @@ export class WorkOrdersService {
     actorId: string,
   ): Promise<WorkOrderDetail> {
     const task = await this.requireTask(taskId);
+    await this.requireEntered(task.workOrderId);
 
     const pendingChecklist = await this.prisma.taskChecklistItem.count({
       where: { taskId, isChecked: false },
@@ -409,7 +821,7 @@ export class WorkOrdersService {
   // --- Portão 1: encerramento técnico (RF-19) -------------------------------
 
   async techClose(id: string, actorId: string): Promise<WorkOrderDetail> {
-    await this.requireOpen(id);
+    await this.requireEntered(id);
     const gates = await this.evaluateGates(id);
 
     if (!gates.canTechClose) {
@@ -457,6 +869,9 @@ export class WorkOrdersService {
 
   async inspect(taskId: string, input: InspectionInput, actorId: string): Promise<WorkOrderDetail> {
     const task = await this.requireTask(taskId);
+    // Sub-OS cancelada também conta como "assentada": sem esta trava, reprovar revivia a OS cancelada.
+    if (task.status === TaskStatus.CANCELLED) throw new BadRequestException('Esta sub-OS foi cancelada');
+    await this.requireExecuted(task.workOrderId);
     if (!TASK_STATUSES_SETTLED.includes(task.status)) {
       throw new BadRequestException('Só é possível inspecionar sub-OS concluída');
     }
@@ -606,7 +1021,8 @@ export class WorkOrdersService {
     const now = new Date();
     const [orders, backlog] = await Promise.all([
       this.prisma.workOrder.findMany({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+        // A OS que aguarda entrada não é pendência da oficina: o carro dela está rodando.
+        where: { status: HOLDING_WORK_ORDER },
         include: {
           vehicle: { select: { id: true, code: true } },
           tasks: {
@@ -653,7 +1069,7 @@ export class WorkOrdersService {
           items.push({ ...base, id: `inspection:${t.id}`, kind: 'inspection', severity: 'info', title: `${t.code} esperando a inspeção`, detail: t.description, since: (t.finishedAt ?? wo.techClosedAt).toISOString() });
         }
       }
-      if (wo.estimatedCompletionAt < now) {
+      if (wo.estimatedCompletionAt && wo.estimatedCompletionAt < now) {
         const late = hoursSince(wo.estimatedCompletionAt);
         items.push({ ...base, id: `overdue:${wo.id}`, kind: 'overdue', severity: late >= 24 ? 'critical' : 'warning', title: 'Previsão de conclusão estourada', detail: `Era para terminar em ${wo.estimatedCompletionAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}.`, since: wo.estimatedCompletionAt.toISOString() });
       }
@@ -786,7 +1202,7 @@ export class WorkOrdersService {
     actorId: string,
   ): Promise<WorkOrderDetail> {
     const cleaning = await this.requireCleaning(workOrderId);
-    await this.requireOpen(workOrderId);
+    await this.requireEntered(workOrderId);
 
     // A equipe da limpeza só registra o que viu; se o carro pode rodar assim é decisão da
     // Manutenção, que é avisada na hora. Até ela decidir, a avaria segura a liberação.
@@ -826,7 +1242,7 @@ export class WorkOrdersService {
     if (!report) throw new NotFoundException('Avaria não encontrada');
     if (report.backlogItem) throw new BadRequestException('Esta avaria já foi decidida');
     const workOrderId = report.cleaning.workOrderId;
-    const workOrder = await this.requireOpen(workOrderId);
+    const workOrder = await this.requireEntered(workOrderId);
     const specialty =
       input.decision === 'FIX_NOW' ? await this.prisma.specialty.findUnique({ where: { id: input.specialtyId ?? '' }, select: { id: true } }) : null;
     if (input.decision === 'FIX_NOW' && !specialty) throw new BadRequestException('Escolha a especialidade do conserto');
@@ -886,7 +1302,7 @@ export class WorkOrdersService {
       );
     }
 
-    const workOrder = await this.requireOpen(id);
+    const workOrder = await this.requireEntered(id);
     const gates = await this.evaluateGates(id);
     if (!gates.canRelease) {
       throw new BadRequestException(gates.blockingReasons.join('; '));
@@ -970,6 +1386,21 @@ export class WorkOrdersService {
       },
     });
     if (!workOrder) throw new NotFoundException('OS não encontrada');
+    // Sem entrada na garagem (ou cancelada) não há portão a avaliar: o motivo é um só.
+    if (workOrder.status === WorkOrderStatus.AWAITING_ENTRY || workOrder.status === WorkOrderStatus.CANCELLED) {
+      return {
+        allTasksSettled: false,
+        allInspectionsApproved: false,
+        cleaningDone: false,
+        canTechClose: false,
+        canRelease: false,
+        blockingReasons: [
+          workOrder.status === WorkOrderStatus.CANCELLED
+            ? 'A OS foi cancelada'
+            : 'A OS aguarda o início da atuação',
+        ],
+      };
+    }
     const pendingDamages = workOrder.cleaning?.damageReports.filter((d) => !d.backlogItem).length ?? 0;
 
     const blockingReasons: string[] = [];
@@ -1091,6 +1522,20 @@ export class WorkOrdersService {
         : this.downtime.currentMinutes(id, now),
     ]);
 
+    // A OS sinalizada mostra o que a entrada na garagem vai encontrar; a que segura
+    // o carro mostra as sinalizadas do mesmo carro, que podem ser feitas junto.
+    const awaitingEntry = workOrder.status === WorkOrderStatus.AWAITING_ENTRY;
+    const holdsVehicle =
+      !awaitingEntry && workOrder.status !== WorkOrderStatus.RELEASED && workOrder.status !== WorkOrderStatus.CANCELLED;
+    const entry = awaitingEntry ? await this.entryState(this.prisma, workOrder.vehicleId) : null;
+    const awaitingSiblings = holdsVehicle
+      ? await this.prisma.workOrder.findMany({
+          where: { vehicleId: workOrder.vehicleId, status: WorkOrderStatus.AWAITING_ENTRY },
+          orderBy: { openedAt: 'asc' },
+          select: { id: true, code: true, type: true, tasks: { select: { code: true, description: true } } },
+        })
+      : [];
+
     return {
       id: workOrder.id,
       code: workOrder.code,
@@ -1105,7 +1550,12 @@ export class WorkOrdersService {
       eventId: workOrder.event?.id ?? null,
       eventCode: workOrder.event?.code ?? null,
       openedAt: workOrder.openedAt.toISOString(),
-      estimatedCompletionAt: workOrder.estimatedCompletionAt.toISOString(),
+      estimatedCompletionAt: workOrder.estimatedCompletionAt?.toISOString() ?? null,
+      signalledAt: workOrder.signalledAt?.toISOString() ?? null,
+      cancelledAt: workOrder.cancelledAt?.toISOString() ?? null,
+      cancelReason: workOrder.cancelReason,
+      entry,
+      awaitingSiblings: awaitingSiblings.map((w) => ({ id: w.id, code: w.code, reason: reasonOf(w) })),
       techClosedAt: workOrder.techClosedAt?.toISOString() ?? null,
       releasedAt: workOrder.releasedAt?.toISOString() ?? null,
       releasedByName: workOrder.releasedById
@@ -1121,7 +1571,11 @@ export class WorkOrdersService {
           : null;
       })(),
       downtimeMinutes: minutes,
-      isOverdue: !workOrder.releasedAt && workOrder.estimatedCompletionAt < now,
+      isOverdue:
+        !workOrder.releasedAt &&
+        workOrder.status !== WorkOrderStatus.CANCELLED &&
+        !!workOrder.estimatedCompletionAt &&
+        workOrder.estimatedCompletionAt < now,
       breakdown,
       gates,
       tasks: workOrder.tasks.map((t) => ({
@@ -1201,9 +1655,9 @@ export class WorkOrdersService {
       ...(query.status ? { status: query.status } : {}),
       ...(query.type ? { type: query.type } : {}),
       ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}),
-      ...(query.onlyOpen
-        ? { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }
-        : {}),
+      // "Em aberto" é o que segura carro na garagem; a OS que aguarda entrada se pede
+      // pelo status, e o status pedido vale mais que o "em aberto".
+      ...(query.onlyOpen && !query.status ? { status: HOLDING_WORK_ORDER } : {}),
       ...(query.releasing
         ? { status: { in: [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING] } }
         : {}),
@@ -1227,7 +1681,7 @@ export class WorkOrdersService {
         take: query.perPage,
         include: {
           vehicle: { select: { code: true, plate: true, technology: true, vehicleClass: true } },
-          tasks: { select: { status: true } },
+          tasks: { select: { status: true, code: true, description: true } },
           scheduledMaintenance: { select: { package: { select: { name: true } } } },
           event: { select: { reportedDescription: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } } },
         },
@@ -1249,9 +1703,10 @@ export class WorkOrdersService {
         technology: r.vehicle.technology,
         reason: reasonOf(r),
         openedAt: r.openedAt.toISOString(),
-        estimatedCompletionAt: r.estimatedCompletionAt.toISOString(),
+        estimatedCompletionAt: r.estimatedCompletionAt?.toISOString() ?? null,
         downtimeMinutes: r.downtimeMinutes ?? (await this.downtime.currentMinutes(r.id, now)),
-        isOverdue: !r.releasedAt && r.estimatedCompletionAt < now,
+        isOverdue:
+          !r.releasedAt && r.status !== WorkOrderStatus.CANCELLED && !!r.estimatedCompletionAt && r.estimatedCompletionAt < now,
         execution: r.execution as WorkOrderSummary['execution'],
         supplierName: r.supplierName,
         taskCount: r.tasks.length,
@@ -1275,6 +1730,28 @@ export class WorkOrdersService {
       throw new BadRequestException('Esta OS foi cancelada');
     }
     return workOrder;
+  }
+
+  /** A OS que só sinaliza o serviço não é executada: a oficina ainda não iniciou a atuação. */
+  private async requireEntered(id: string) {
+    const workOrder = await this.requireOpen(id);
+    if (workOrder.status === WorkOrderStatus.AWAITING_ENTRY) {
+      throw new BadRequestException('Inicie a atuação antes: esta OS ainda só sinaliza o serviço');
+    }
+    return workOrder;
+  }
+
+  /**
+   * A OS que passou pela execução, liberada inclusive: o que já foi feito segue
+   * corrigível. Recusa só a que aguarda atuação e a cancelada.
+   */
+  private async requireExecuted(id: string) {
+    const workOrder = await this.prisma.workOrder.findUnique({ where: { id }, select: { status: true } });
+    if (!workOrder) throw new NotFoundException('OS não encontrada');
+    if (workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+    if (workOrder.status === WorkOrderStatus.AWAITING_ENTRY) {
+      throw new BadRequestException('Inicie a atuação antes: esta OS ainda só sinaliza o serviço');
+    }
   }
 
   private async requireTask(id: string) {
@@ -1324,18 +1801,6 @@ function formatMinutes(minutes: number): string {
 
 }
 
-/** O motivo da OS em uma linha: a falha do evento (catálogo ou código) ou o pacote da preventiva. */
-function reasonOf(wo: {
-  type: string;
-  event?: { reportedDescription: string | null; failureModeCode: string | null; subsystemCode: string | null; catalogItem?: { description?: string } | null } | null;
-  scheduledMaintenance?: { package: { name: string } } | null;
-}): string | null {
-  if (wo.scheduledMaintenance?.package?.name) return `Preventiva ${wo.scheduledMaintenance.package.name}`;
-  const e = wo.event;
-  if (!e) return wo.type === 'PREVENTIVE' ? 'Preventiva' : null;
-  return e.catalogItem?.description ?? describeFailureCode(e.failureModeCode, e.subsystemCode) ?? e.reportedDescription ?? null;
-}
-
 /** Ordem da lista de OS; a abertura é o desempate para a lista não embaralhar entre páginas. */
 function workOrderOrderOf(sort: WorkOrderQuery['sort'], d: WorkOrderQuery['dir']): Prisma.WorkOrderOrderByWithRelationInput[] {
   const dir = d ?? 'desc';
@@ -1349,7 +1814,8 @@ function workOrderOrderOf(sort: WorkOrderQuery['sort'], d: WorkOrderQuery['dir']
     case 'status':
       return [{ status: dir }, { openedAt: 'desc' }];
     case 'estimatedCompletionAt':
-      return [{ estimatedCompletionAt: dir }, { openedAt: 'desc' }];
+      // Sem previsão (aguardando entrada) vai para o fim, nos dois sentidos.
+      return [{ estimatedCompletionAt: { sort: dir, nulls: 'last' } }, { openedAt: 'desc' }];
     case 'openedAt':
     default:
       return [{ openedAt: dir }, { code: dir }];

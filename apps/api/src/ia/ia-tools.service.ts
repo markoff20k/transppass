@@ -75,7 +75,7 @@ export class IaToolsService {
       this.tool({
         name: 'carro',
         description:
-          'Tudo de um carro pelo prefixo (número) ou placa: estado atual, km projetado, OS aberta, últimos 30 dias (km, quebras, OS, MKBF), próxima preventiva, eventos e OS recentes, fichas de manutenção reais e as linhas em que rodou.',
+          'Tudo de um carro pelo prefixo (número) ou placa: estado atual, km projetado, OS aberta (a que segura o carro), OS aguardando atuação (sinalizadas, com o carro disponível), últimos 30 dias (km, quebras, OS, MKBF), próxima preventiva, eventos e OS recentes, fichas de manutenção reais e as linhas em que rodou.',
         schema: z.object({ code: z.string().trim().min(2).max(12).describe('Prefixo (ex.: 085) ou placa') }),
         inputSchema: { type: 'object', properties: { code: { type: 'string', description: 'Prefixo (ex.: 085) ou placa' } }, required: ['code'], additionalProperties: false },
         label: (i) => `Carro ${String(i.code ?? '')}`,
@@ -134,19 +134,20 @@ export class IaToolsService {
       }),
       this.tool({
         name: 'os_lista',
-        description: 'Ordens de serviço: por padrão as abertas (as que prendem o carro). Pode filtrar só atrasadas, por carro, por status ou por texto (código da OS, prefixo, placa).',
+        description:
+          'Ordens de serviço: por padrão as abertas, que são as que prendem o carro na garagem. As sinalizadas ficam à parte, no status AWAITING_ENTRY ("Aguarda atuação"): o carro segue disponível até a oficina iniciar a atuação, sem relógio de parada, sem fila e sem atraso; para vê-las, peça status AWAITING_ENTRY. Pode filtrar só atrasadas, por carro, por status ou por texto (código da OS, prefixo, placa).',
         schema: z.object({
           onlyOpen: z.boolean().default(true),
           onlyOverdue: z.boolean().default(false),
-          status: z.enum(['OPEN', 'IN_PROGRESS', 'WAITING_PART', 'TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING', 'RELEASED', 'CANCELLED']).optional(),
+          status: z.enum(['AWAITING_ENTRY', 'OPEN', 'IN_PROGRESS', 'WAITING_PART', 'TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING', 'RELEASED', 'CANCELLED']).optional(),
           search: z.string().trim().max(40).optional(),
         }),
         inputSchema: {
           type: 'object',
           properties: {
-            onlyOpen: { type: 'boolean', description: 'Só as que ainda prendem o carro (padrão true)' },
+            onlyOpen: { type: 'boolean', description: 'Só as que prendem o carro na garagem (padrão true); não inclui as que aguardam atuação. Com status informado, vale o status' },
             onlyOverdue: { type: 'boolean', description: 'Só as atrasadas' },
-            status: { type: 'string', enum: ['OPEN', 'IN_PROGRESS', 'WAITING_PART', 'TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING', 'RELEASED', 'CANCELLED'] },
+            status: { type: 'string', description: 'AWAITING_ENTRY = aguardando atuação (carro disponível)', enum: ['AWAITING_ENTRY', 'OPEN', 'IN_PROGRESS', 'WAITING_PART', 'TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING', 'RELEASED', 'CANCELLED'] },
             search: { type: 'string', description: 'Código da OS, prefixo ou placa' },
           },
           additionalProperties: false,
@@ -251,7 +252,8 @@ export class IaToolsService {
         status: true,
         technology: true,
         failureEvents: { where: { status: { notIn: ['CLOSED', 'CANCELLED'] } }, orderBy: { reportedAt: 'desc' }, take: 1, select: { reportedAt: true, reportedDescription: true, catalogItem: { select: { description: true } } } },
-        workOrders: { where: { status: { notIn: ['RELEASED', 'CANCELLED'] } }, orderBy: { openedAt: 'desc' }, take: 1, select: { code: true, status: true, openedAt: true } },
+        // A OS que segura o carro: a que só aguarda entrada não explica carro parado.
+        workOrders: { where: { status: { notIn: ['RELEASED', 'CANCELLED', 'AWAITING_ENTRY'] } }, orderBy: { openedAt: 'desc' }, take: 1, select: { code: true, status: true, openedAt: true } },
       },
     });
     const byStatus: Record<string, number> = {};
@@ -303,6 +305,7 @@ export class IaToolsService {
       lastDailyCheck: o.lastDailyCheck,
       nextPackage: o.nextPackage,
       openWorkOrder: o.openWorkOrder,
+      awaitingEntryWorkOrders: o.awaitingEntryWorkOrders,
       last30: o.last30,
       recentEvents: o.recentEvents.slice(0, 8),
       recentWorkOrders: o.recentWorkOrders.slice(0, 6),
