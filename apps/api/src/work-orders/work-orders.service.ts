@@ -6,6 +6,7 @@ import {
   InspectionResult,
   MaterialRequestStatus,
   ReasonCodeList,
+  ScheduleStatus,
   TaskStatus,
   UserRole,
   VehicleStatus,
@@ -915,6 +916,15 @@ export class WorkOrdersService {
         await tx.failureEvent.update({
           where: { id: workOrder.eventId },
           data: { status: EventStatus.CLOSED, closedAt: now },
+        });
+      }
+
+      // Preventiva programada: a parada se encerra com a OS. Em execução para
+      // sempre, ela impediria a próxima programação do carro.
+      if (workOrder.scheduledMaintenanceId) {
+        await tx.scheduledMaintenance.update({
+          where: { id: workOrder.scheduledMaintenanceId },
+          data: { status: ScheduleStatus.DONE },
         });
       }
 

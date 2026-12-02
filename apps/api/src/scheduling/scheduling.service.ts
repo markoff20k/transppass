@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   DowntimeCause,
   KitSeparationStatus,
@@ -91,7 +91,9 @@ export function packagesFor<T extends { intervalKm: number; plan: { technology: 
 }
 
 @Injectable()
-export class SchedulingService {
+export class SchedulingService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(SchedulingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -99,6 +101,19 @@ export class SchedulingService {
     private readonly notifications: NotificationsService,
     private readonly queue: QueueService,
   ) {}
+
+  /**
+   * A liberação da OS não encerrava a parada preventiva: ela ficava "em
+   * execução" com o carro já de volta à operação, e o carro não aceitava a
+   * próxima programação. Encerra as que ficaram para trás.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    const { count } = await this.prisma.scheduledMaintenance.updateMany({
+      where: { status: ScheduleStatus.IN_EXECUTION, workOrder: { status: WorkOrderStatus.RELEASED } },
+      data: { status: ScheduleStatus.DONE },
+    });
+    if (count) this.logger.log(`Paradas preventivas encerradas: ${count} estavam em execução com a OS já liberada`);
+  }
 
   // --- RF-10: linha do tempo por km projetado ------------------------------
 
