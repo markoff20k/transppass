@@ -53,7 +53,8 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  key: 'operation' | 'execution' | 'management' | 'registers' | 'system';
+  /** 'home' abre o menu sem título de grupo (Dashboard e Checklist diário). */
+  key: 'home' | 'operation' | 'maintenance' | 'execution' | 'management' | 'registers' | 'system';
   items: NavItem[];
 }
 
@@ -65,18 +66,28 @@ export interface NavGroup {
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
-    key: 'operation',
+    key: 'home',
     items: [
       { to: '/', key: 'dashboard', icon: LayoutDashboard },
       { to: '/daily', key: 'daily', icon: Sunrise, roles: [ADMIN, PCM, MANUTENCAO, CCO, PLANTAO, GESTAO], paused: 'Ajuste 6 do cliente' },
-      { to: '/frota', key: 'fleet', icon: Bus },
       { to: '/checklist', key: 'dailyCheck', icon: ListChecks, roles: [ADMIN, PCM, MANUTENCAO, MECANICO, INSPETOR, CCO, PLANTAO] },
+    ],
+  },
+  {
+    key: 'operation',
+    items: [
+      { to: '/frota', key: 'fleet', icon: Bus },
       { to: '/eventos', key: 'events', icon: Activity, roles: [ADMIN, CCO, PCM, MANUTENCAO, INSPETOR, LIMPEZA] },
+      { to: '/plantao', key: 'operations', icon: LifeBuoy, roles: [ADMIN, PLANTAO, CCO, PCM] },
+    ],
+  },
+  {
+    key: 'maintenance',
+    items: [
       { to: '/triagem', key: 'triage', icon: Stethoscope, roles: [ADMIN, PCM] },
       { to: '/fila', key: 'queue', icon: Warehouse, roles: [ADMIN, PCM, MANUTENCAO, PLANTAO] },
       { to: '/socorro', key: 'field', icon: Siren, roles: [ADMIN, SOCORRO, PCM, CCO] },
       { to: '/preventiva', key: 'scheduling', icon: CalendarClock, roles: [ADMIN, PCM, MANUTENCAO, ESTOQUE] },
-      { to: '/plantao', key: 'operations', icon: LifeBuoy, roles: [ADMIN, PLANTAO, CCO, PCM] },
     ],
   },
   {

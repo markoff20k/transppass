@@ -52,7 +52,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onNavigate, drawer, onClo
       <nav className="sidebar__nav">
         {groups.map((group) => (
           <div key={group.key} className="sidebar__group">
-            <div className="sidebar__group-title">{t.nav[group.key]}</div>
+            {group.key !== 'home' && <div className="sidebar__group-title">{t.nav[group.key]}</div>}
             {group.items.map((item) => {
               const render = (it: NavItem, child = false) => {
                 const Icon = it.icon;

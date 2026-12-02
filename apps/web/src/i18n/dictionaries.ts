@@ -20,6 +20,7 @@ export const LOCALE_LABELS: Record<Locale, string> = {
 const ptBR = {
   nav: {
     operation: 'Operação',
+    maintenance: 'Manutenção',
     execution: 'Execução',
     management: 'Gestão',
     registers: 'Cadastros',
@@ -666,6 +667,7 @@ export type Dictionary = typeof ptBR;
 const en: Dictionary = {
   nav: {
     operation: 'Operations',
+    maintenance: 'Maintenance',
     execution: 'Execution',
     management: 'Management',
     registers: 'Registers',
