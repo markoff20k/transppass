@@ -97,7 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/limpeza', key: 'cleaning', icon: Droplets, roles: [ADMIN, LIMPEZA, MANUTENCAO, PCM, INSPETOR] },
       { to: '/estoque', key: 'stock', icon: Package, roles: [ADMIN, ESTOQUE, MANUTENCAO, PCM] },
       { to: '/qualidade-pecas', key: 'partsLab', icon: FlaskConical, roles: [ADMIN, ESTOQUE, MANUTENCAO, PCM, INSPETOR], paused: 'Ajuste 11 do cliente' },
-      { to: '/componentes', key: 'components', icon: Cog, roles: [ADMIN, PCM, MANUTENCAO, GESTAO] },
+      { to: '/componentes', key: 'components', icon: Cog, roles: [ADMIN, PCM, MANUTENCAO, GESTAO], paused: 'Pedido do cliente em 02/12/2026' },
     ],
   },
   {
@@ -137,7 +137,7 @@ export function navItemsFor(role: UserRole | undefined): NavItem[] {
   return NAV_GROUPS.flatMap((g) => g.items).filter((i) => !i.paused && (!i.roles || (role !== undefined && i.roles.includes(role))));
 }
 
-/** Rotas das telas pausadas (ajustes 6 e 11): o roteador as manda de volta ao Dashboard. */
+/** Rotas das telas pausadas (ajustes 6 e 11, Vida de componentes): o roteador as manda de volta ao Dashboard. */
 export const PAUSED_PATHS = new Set(
   NAV_GROUPS.flatMap((g) => g.items.flatMap((i) => [i, ...(i.children ?? [])])).filter((i) => i.paused).map((i) => i.to),
 );

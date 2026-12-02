@@ -231,7 +231,6 @@ export function VehiclePage() {
             </div>
           ))}
           {o.components.length === 0 && <p className="tp-muted">Nenhum componente rastreado neste carro.</p>}
-          <Link to="/componentes" className="vpage__more">Vida de componentes</Link>
         </section>
       </div>
 

@@ -122,11 +122,11 @@ export function DailyPage() {
           <div className="tp-card__head"><div><h3>Rotina de hoje</h3><span className="chart__hint">o que a Daily confere antes de sair da sala</span></div></div>
           <ul className="daily-ritual">
             <li><b>{d.dailyChecks.checked}/{d.dailyChecks.fleet}</b><span>carros com checklist diário feito{d.dailyChecks.nok ? `, ${d.dailyChecks.nok} reprovado(s)` : ''} · <Link to="/checklist">checklist</Link></span></li>
-            <li><b>{d.workOrders.waitingPart}</b><span>OS paradas por peça: o Estoque diz prazo de cada uma · <Link to="/estoque">estoque</Link></span></li>
+            <li><b>{d.workOrders.waitingPart}</b><span>OS paradas por peça: o Estoque diz prazo de cada uma · <Link to="/estoque">almoxarifado</Link></span></li>
             <li><b>{d.workOrders.overdue}</b><span>OS com previsão estourada: a Manutenção repactua ou libera · <Link to="/os">ordens de serviço</Link></span></li>
             <li><b>{d.workOrders.inQueue}</b><span>carros na fila: o PCM confirma a ordem e os motivos · <Link to="/fila">fila</Link></span></li>
             <li><b>{d.staleOdometer}</b><span>carros sem km lançado há mais de 2 dias · <Link to="/km">lançar km</Link></span></li>
-            <li><b>{d.kanbanBelow}</b><span>materiais no ponto de pedido (kanban): o Estoque confirma o pedido · <Link to="/estoque">estoque</Link></span></li>
+            <li><b>{d.kanbanBelow}</b><span>materiais no ponto de pedido (kanban): o Estoque confirma o pedido · <Link to="/estoque">almoxarifado</Link></span></li>
             <li><b>{d.componentsOverLife}</b><span>componentes rodando além da vida esperada: trocar antes de falhar · <Link to="/componentes">componentes</Link></span></li>
             <li><b>{d.auditsOverdue}</b><span>auditorias 5S ou de conformidade devendo · <Link to="/auditorias">auditorias</Link></span></li>
           </ul>

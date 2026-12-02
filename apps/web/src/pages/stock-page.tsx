@@ -60,7 +60,7 @@ export function StockPage() {
 
   usePageHeader({
     eyebrow: 'Execução',
-    title: 'Estoque',
+    title: 'Almoxarifado',
     description: 'Fila única de solicitações, pool rotativo e ferramentas.',
     actions: (
       <button
