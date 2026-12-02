@@ -188,7 +188,21 @@ function EventBody({
             <span className="tp-muted">sem observação</span>
           )}
         </Fact>
-        <Fact label="Registrado por">{event.reporterRegistration ? `RE ${event.reporterRegistration}` : '—'}</Fact>
+        <Fact label="Registrado por">
+          {/* Nome do dono do RE quando ele está no cadastro; o RE fica ao lado, como foi digitado. */}
+          {event.reporterRegistration ? (
+            <>
+              {event.reporterName ? `${event.reporterName} · ` : ''}RE {event.reporterRegistration}
+            </>
+          ) : (
+            event.reporterName ?? '—'
+          )}
+          {event.reportedByName && event.reportedByName !== event.reporterName && (
+            <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}>
+              lançado no sistema por {event.reportedByName}
+            </span>
+          )}
+        </Fact>
         <Fact label="Data e hora">{fullDateTime(event.reportedAt)}</Fact>
         <Fact label="Linha">{event.lineCode ?? '—'}</Fact>
         <Fact label="Local">{event.locationDescription ?? '—'}</Fact>

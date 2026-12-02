@@ -428,6 +428,12 @@ export interface FailureEventSummary {
   reportedAt: string;
   /** Item 12: RE de quem registrou. */
   reporterRegistration: string | null;
+  /**
+   * Só no evento aberto um a um (GET /events/:id): o nome do dono do RE, achado no
+   * cadastro de usuários, técnicos ou operadores, e o usuário que lançou no sistema.
+   */
+  reporterName?: string | null;
+  reportedByName?: string | null;
   lineCode: string | null;
   locationDescription: string | null;
   isUnscheduledReturn: boolean;

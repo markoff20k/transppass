@@ -914,7 +914,24 @@ export class EventsService {
       include: SUMMARY_INCLUDE,
     });
     if (!event) throw new NotFoundException('Evento não encontrado');
-    return toSummary(event, await this.rules(), event.fieldService ? await this.fieldRepairMedians() : undefined);
+    const summary = toSummary(event, await this.rules(), event.fieldService ? await this.fieldRepairMedians() : undefined);
+    const [reporterName, reportedBy] = await Promise.all([
+      this.nameOfRegistration(event.reporterRegistration),
+      this.prisma.user.findUnique({ where: { id: event.reportedById }, select: { name: true } }),
+    ]);
+    return { ...summary, reporterName, reportedByName: reportedBy?.name ?? null };
+  }
+
+  /** Nome de quem tem o RE digitado no registro: usuário, técnico ou operador, nessa ordem. */
+  private async nameOfRegistration(registration: string | null): Promise<string | null> {
+    const re = registration?.trim();
+    if (!re) return null;
+    const [user, technician, operator] = await Promise.all([
+      this.prisma.user.findUnique({ where: { registration: re }, select: { name: true } }),
+      this.prisma.technician.findUnique({ where: { registration: re }, select: { name: true } }),
+      this.prisma.operator.findUnique({ where: { registration: re }, select: { name: true } }),
+    ]);
+    return user?.name ?? technician?.name ?? operator?.name ?? null;
   }
 
   async list(query: EventQuery): Promise<Paginated<FailureEventSummary>> {
