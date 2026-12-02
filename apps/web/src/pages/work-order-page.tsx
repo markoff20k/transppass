@@ -98,7 +98,7 @@ function nextStepFor(
   if (d.status === WorkOrderStatus.OPEN) {
     const first = tasks.find((t) => t.status === TaskStatus.PENDING);
     return first
-      ? { tone: 'brand', title: `Inicie o serviço ${first.code}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. Iniciar tira o carro da fila e o relógio passa a contar como execução.`, action: { label: `Iniciar ${first.code}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
+      ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. Iniciar tira o carro da fila e o relógio passa a contar como execução.`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
       : { tone: 'brand', title: 'Inicie o atendimento', text: 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
   }
   if (tasks.length === 0) {
@@ -108,11 +108,11 @@ function nextStepFor(
   }
   const startable = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount === 0);
   if (startable && tasks.some((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL)) {
-    return { tone: 'brand', title: `Inicie o serviço ${startable.code} (${startable.specialtyName})`, text: 'Outro serviço espera material do Almoxarifado; este já pode começar.', action: { label: `Iniciar ${startable.code}`, run: () => ctx.post(`tasks/${startable.id}/start`) } };
+    return { tone: 'brand', title: `Inicie o serviço ${startable.number} (${startable.specialtyName})`, text: 'Outro serviço espera material do Almoxarifado; este já pode começar.', action: { label: `Iniciar ${startable.number}`, run: () => ctx.post(`tasks/${startable.id}/start`) } };
   }
   const blocked = tasks.find((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL);
   if (blocked) {
-    return { tone: 'danger', title: `${blocked.code} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
+    return { tone: 'danger', title: `${blocked.number} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
   }
   const reopened = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount > 0);
   if (reopened) {
@@ -136,8 +136,8 @@ function nextStepFor(
   const toInspect = tasks.find((t) => settledStatuses.includes(t.status) && t.status !== TaskStatus.APPROVED);
   if (toInspect) {
     return ctx.isInspector
-      ? { tone: 'brand', title: `Inspecione a ${toInspect.code}`, text: 'Aprove ou reprove o serviço feito. Reprovar reabre o serviço automaticamente para o mecânico corrigir.', action: { label: `Inspecionar ${toInspect.code}`, run: () => ctx.open({ kind: 'inspect', task: toInspect }) } }
-      : { tone: 'warning', title: `Aguardando a inspeção da ${toInspect.code}`, text: 'Um inspetor precisa aprovar o serviço antes de o carro seguir. Seu perfil acompanha, não inspeciona.' };
+      ? { tone: 'brand', title: `Inspecione a ${toInspect.number}`, text: 'Aprove ou reprove o serviço feito. Reprovar reabre o serviço automaticamente para o mecânico corrigir.', action: { label: `Inspecionar ${toInspect.number}`, run: () => ctx.open({ kind: 'inspect', task: toInspect }) } }
+      : { tone: 'warning', title: `Aguardando a inspeção da ${toInspect.number}`, text: 'Um inspetor precisa aprovar o serviço antes de o carro seguir. Seu perfil acompanha, não inspeciona.' };
   }
   const pendingDamage = d.cleaning?.damageReports.filter((r) => r.decision === 'PENDING') ?? [];
   if (pendingDamage.length > 0) {
@@ -731,7 +731,7 @@ function TaskCard({
   return (
     <article className={`wo-task ${tone}`} id={`task-${task.id}`}>
       <div className="wo-task__head">
-        <span className="wo-task__code">{task.code}</span>
+        <span className="wo-task__code">{task.number}</span>
         <span className="wo-task__kind">{task.isEventItem ? 'serviço do evento' : 'sub-OS'}</span>
         <span className="tp-badge">{task.specialtyName}</span>
         {task.reopenedCount > 0 && <span className="tp-badge tp-badge--danger">reaberta {task.reopenedCount}×</span>}
@@ -930,7 +930,7 @@ function TechnicianDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
         setSeen(null);
         onClose();
       }}
-      eyebrow={`Serviço ${task.code}`}
+      eyebrow={`Serviço ${task.number}`}
       title="Técnico do serviço"
       description={task.description}
       footer={
@@ -1011,7 +1011,7 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
         reset();
         onClose();
       }}
-      eyebrow={`Serviço ${task.code}`}
+      eyebrow={`Serviço ${task.number}`}
       title="Pedir material"
       description="Com saldo, o serviço segue e a peça fica a retirar no Almoxarifado. Sem saldo, o serviço aguarda a entrega."
       footer={
@@ -1173,7 +1173,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Serviço ${task.code} · ${task.specialtyName}`}
+      eyebrow={`Serviço ${task.number} · ${task.specialtyName}`}
       title="Concluir serviço"
       description={task.description}
       footer={
@@ -1247,7 +1247,7 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Sub-OS ${task.code} · ${task.specialtyName}`}
+      eyebrow={`Sub-OS ${task.number} · ${task.specialtyName}`}
       title="Inspeção (RF-20)"
       description={task.description}
       footer={

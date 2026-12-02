@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CleaningStatus, EventStatus, KitSeparationStatus, MaterialRequestStatus, ReplacementDemandStatus, ScheduleStatus, TaskStatus, WorkOrderStatus } from '@prisma/client';
-import type { AlertSeverity, MaintenancePendingItem, PendingKind } from '@app/shared';
+import { subOsNumber, type AlertSeverity, type MaintenancePendingItem, type PendingKind } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 
@@ -187,7 +187,7 @@ export class PendingRules {
     return rows.map((t) => ({
       key: `task:${t.id}:${t.technician!.userId}`,
       kind: 'task',
-      title: `Carro ${t.workOrder.vehicle.code}: ${t.code} atribuído a você`,
+      title: `Carro ${t.workOrder.vehicle.code}: sub-OS ${subOsNumber(t.workOrder.code, t.code)} atribuída a você`,
       detail: short(`${t.workOrder.code} · ${t.description}`, 400),
       vehicleCode: t.workOrder.vehicle.code,
       href: `/os/${t.workOrder.id}`,

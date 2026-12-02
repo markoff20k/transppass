@@ -338,9 +338,19 @@ export interface ChecklistItemRow {
   unit: string | null;
 }
 
+/**
+ * Número da sub-OS para a tela: o número da OS e o sequencial dela, como
+ * "OS-2026-000006/01". No banco a sub-OS segue "S01".
+ */
+export function subOsNumber(workOrderCode: string, taskCode: string): string {
+  return `${workOrderCode}/${taskCode.replace(/^S/i, '').padStart(2, '0')}`;
+}
+
 export interface TaskRow {
   id: string;
   code: string;
+  /** Número completo para a tela (subOsNumber): "OS-2026-000006/01". */
+  number: string;
   description: string;
   specialtyId: string;
   specialtyName: string;

@@ -44,6 +44,7 @@ import {
   type WorkOrderOpeningTask,
   type WorkOrderQuery,
   type WorkOrderSummary,
+  subOsNumber,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -1599,6 +1600,7 @@ export class WorkOrdersService {
       tasks: workOrder.tasks.map((t) => ({
         id: t.id,
         code: t.code,
+        number: subOsNumber(workOrder.code, t.code),
         description: t.description,
         specialtyId: t.specialtyId,
         specialtyName: t.specialty.name,

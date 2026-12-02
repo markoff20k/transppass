@@ -146,6 +146,8 @@ export interface MaterialRequestRow {
   workOrderId: string | null;
   workOrderCode: string | null;
   workOrderTaskId: string | null;
+  /** Número da sub-OS que pediu: "OS-2026-000006/01". */
+  taskNumber: string | null;
   taskDescription: string | null;
   vehicleCode: string | null;
   requestedAt: string;

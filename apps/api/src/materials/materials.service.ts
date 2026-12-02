@@ -26,6 +26,7 @@ import {
   type KanbanRow,
   type ToolRow,
   type WaitForPartInput,
+  subOsNumber,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -660,7 +661,7 @@ const materialInclude = {
   material: true,
   partWaiting: { include: { reasonCode: true } },
   workOrder: { include: { vehicle: { select: { code: true } } } },
-  workOrderTask: { select: { description: true } },
+  workOrderTask: { select: { description: true, code: true } },
 } satisfies Prisma.MaterialRequestInclude;
 
 type RequestWithRelations = Prisma.MaterialRequestGetPayload<{ include: typeof materialInclude }>;
@@ -682,6 +683,7 @@ function toRequestRow(r: RequestWithRelations): MaterialRequestRow {
     workOrderCode: r.workOrder?.code ?? null,
     workOrderTaskId: r.workOrderTaskId,
     taskDescription: r.workOrderTask?.description ?? null,
+    taskNumber: r.workOrder && r.workOrderTask ? subOsNumber(r.workOrder.code, r.workOrderTask.code) : null,
     vehicleCode: r.workOrder?.vehicle.code ?? null,
     requestedAt: r.requestedAt.toISOString(),
     requestedByName: null,

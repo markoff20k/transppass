@@ -88,7 +88,7 @@ function workOrder(id: string): WorkOrderDetail {
     isOverdue: !isFirst,
     tasks: [
       {
-        id: `${id}-t1`, code: 'S01', description: isFirst ? 'Substituir válvula APU' : 'Substituir cuíca de freio dianteira', specialtyId: 'sp-3', specialtyName: 'Pneus',
+        id: `${id}-t1`, code: 'S01', number: `${isFirst ? 'OS-2026-000041' : 'OS-2026-000040'}/01`, description: isFirst ? 'Substituir válvula APU' : 'Substituir cuíca de freio dianteira', specialtyId: 'sp-3', specialtyName: 'Pneus',
         status: isFirst ? TaskStatus.IN_PROGRESS : TaskStatus.BLOCKED_BY_MATERIAL, assignedToId: null, assignedToName: 'Mecânico de turno', technicianId: null, technicianName: null,
         startedAt: ago(isFirst ? 3.5 : 30), finishedAt: null, confirmedCatalogItemId: null, confirmedCause: null, confirmedFailureCode: null, confirmedFailureLabel: null, reopenedCount: 0,
         checklist: [
@@ -104,7 +104,7 @@ function workOrder(id: string): WorkOrderDetail {
       },
       ...(isFirst
         ? [{
-            id: `${id}-t2`, code: 'S02', description: 'Verificar sistema de carga', specialtyId: 'sp-2', specialtyName: 'Elétrica',
+            id: `${id}-t2`, code: 'S02', number: 'OS-2026-000041/02', description: 'Verificar sistema de carga', specialtyId: 'sp-2', specialtyName: 'Elétrica',
             status: TaskStatus.APPROVED, assignedToId: null, assignedToName: 'Eletricista', technicianId: null, technicianName: null, startedAt: ago(4), finishedAt: ago(2.2),
             confirmedCatalogItemId: catalogItems[0]!.id, confirmedCause: `${catalogItems[0]!.code} — ${catalogItems[0]!.description}`, confirmedFailureCode: 'NC-030-001', confirmedFailureLabel: 'Não carrega / não pressuriza · Geração e partida', reopenedCount: 1,
             checklist: [], openMaterialRequests: 0, pendingWithdrawals: 0, isEventItem: false, materials: [],
@@ -309,9 +309,9 @@ const historySummaryOf = (rows: MaintenanceHistoryRow[]): MaintenanceHistorySumm
 const historySummary: MaintenanceHistorySummary = historySummaryOf(historyRows);
 
 const materialRequests: MaterialRequestRow[] = [
-  { id: 'mr-1', status: MaterialRequestStatus.WAITING_PART, materialId: 'm-1', materialCode: 'CUI-FR-DT', materialDescription: 'Cuíca de freio dianteira 24"', isSerialized: true, quantity: 1, blocksTask: true, stockQty: 0, serialNumber: null, workOrderId: 'wo-2', workOrderCode: 'OS-2026-000040', workOrderTaskId: 'wo-2-t1', taskDescription: 'Substituir cuíca de freio dianteira', vehicleCode: '10003', requestedAt: ago(30), requestedByName: null, separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: { reasonDescription: 'Aguardando compra', expectedAt: ago(20), isOverdue: true, escalatedAt: ago(2) } },
-  { id: 'mr-2', status: MaterialRequestStatus.REQUESTED, materialId: 'm-2', materialCode: 'FIL-AR-01', materialDescription: 'Filtro de ar motor', isSerialized: false, quantity: 2, blocksTask: false, stockQty: 4, serialNumber: null, workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderTaskId: 'wo-1-t1', taskDescription: 'Substituir válvula APU', vehicleCode: '10002', requestedAt: ago(1.2), requestedByName: null, separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: null },
-  { id: 'mr-3', status: MaterialRequestStatus.SEPARATED, materialId: 'm-3', materialCode: 'VAL-APU-01', materialDescription: 'Válvula APU', isSerialized: true, quantity: 1, blocksTask: true, stockQty: 1, serialNumber: 'APU-77812', workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderTaskId: 'wo-1-t1', taskDescription: 'Substituir válvula APU', vehicleCode: '10002', requestedAt: ago(3.9), requestedByName: null, separatedAt: ago(2.5), deliveredAt: null, receivedByName: null, partWaiting: null },
+  { id: 'mr-1', status: MaterialRequestStatus.WAITING_PART, materialId: 'm-1', materialCode: 'CUI-FR-DT', materialDescription: 'Cuíca de freio dianteira 24"', isSerialized: true, quantity: 1, blocksTask: true, stockQty: 0, serialNumber: null, workOrderId: 'wo-2', workOrderCode: 'OS-2026-000040', workOrderTaskId: 'wo-2-t1', taskNumber: 'OS-2026-000040/01', taskDescription: 'Substituir cuíca de freio dianteira', vehicleCode: '10003', requestedAt: ago(30), requestedByName: null, separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: { reasonDescription: 'Aguardando compra', expectedAt: ago(20), isOverdue: true, escalatedAt: ago(2) } },
+  { id: 'mr-2', status: MaterialRequestStatus.REQUESTED, materialId: 'm-2', materialCode: 'FIL-AR-01', materialDescription: 'Filtro de ar motor', isSerialized: false, quantity: 2, blocksTask: false, stockQty: 4, serialNumber: null, workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderTaskId: 'wo-1-t1', taskNumber: 'OS-2026-000041/01', taskDescription: 'Substituir válvula APU', vehicleCode: '10002', requestedAt: ago(1.2), requestedByName: null, separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: null },
+  { id: 'mr-3', status: MaterialRequestStatus.SEPARATED, materialId: 'm-3', materialCode: 'VAL-APU-01', materialDescription: 'Válvula APU', isSerialized: true, quantity: 1, blocksTask: true, stockQty: 1, serialNumber: 'APU-77812', workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderTaskId: 'wo-1-t1', taskNumber: 'OS-2026-000041/01', taskDescription: 'Substituir válvula APU', vehicleCode: '10002', requestedAt: ago(3.9), requestedByName: null, separatedAt: ago(2.5), deliveredAt: null, receivedByName: null, partWaiting: null },
 ];
 
 const pool: PoolComponentRow[] = [

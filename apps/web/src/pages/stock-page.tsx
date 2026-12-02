@@ -112,7 +112,7 @@ export function StockPage() {
   // Filtros por coluna, salvos na conta: as contagens do topo de cada cartão seguem a lista inteira, a tabela só o que passa.
   const filters = useTableFilters('estoque-pedidos', rows, [
     { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => r.vehicleCode, placeholder: 'Prefixo' },
-    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => r.workOrderCode, placeholder: 'Código' },
+    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => r.taskNumber ?? r.workOrderCode, placeholder: 'Código' },
     { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}${r.isSerialized ? ' série' : ''}` },
     { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
     { key: 'status', kind: 'select', label: 'estado', get: (r) => materialRequestLabel(r) },
@@ -148,7 +148,7 @@ export function StockPage() {
   const [sort, toggleSort] = useSortState<RequestSort>('estoque.solicitacoes.sort', { key: 'requestedAt', dir: 'desc' }, { quantity: 'desc', expectedAt: 'desc', requestedAt: 'desc' });
   const sortedRows = useSortedRows(filters.rows, sort, {
     vehicle: (r) => r.vehicleCode,
-    workOrder: (r) => r.workOrderCode,
+    workOrder: (r) => r.taskNumber ?? r.workOrderCode,
     material: (r) => r.materialCode,
     quantity: (r) => r.quantity,
     status: (r) => materialRequestLabel(r),
@@ -228,7 +228,8 @@ export function StockPage() {
                     onKeyDown={(e) => e.key === 'Enter' && setSelected(row)}
                   >
                     <td className="is-strong">{row.vehicleCode ?? '—'}</td>
-                    <td className="tp-muted">{row.workOrderCode ?? '—'}</td>
+                    {/* A sub-OS que pediu, com o número da OS: "OS-2026-000006/01". */}
+                    <td className="tp-muted">{row.taskNumber ?? row.workOrderCode ?? '—'}</td>
                     <td>
                       {row.materialCode} — {row.materialDescription}
                       {row.isSerialized && <span className="tp-badge" style={{ marginLeft: 6 }}>série</span>}
@@ -627,7 +628,7 @@ function RequestDrawer({
       onClose={close}
       eyebrow={withdrawal ? 'Material a retirar' : 'Solicitação de material'}
       title={`${request.materialCode} — ${request.materialDescription}`}
-      description={`Carro ${request.vehicleCode ?? '—'} · ${request.workOrderCode ?? 'sem OS'}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
+      description={`Carro ${request.vehicleCode ?? '—'} · ${request.taskNumber ?? request.workOrderCode ?? 'sem OS'}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
       footer={
         mode === 'view' ? (
           <>
