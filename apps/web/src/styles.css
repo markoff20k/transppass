@@ -2102,6 +2102,45 @@ small.muted {
 .sortable__grip:hover { color: var(--color-text); background: var(--color-surface-hover); }
 .sortable.is-dragging .sortable__grip { cursor: grabbing; }
 
+/* ---- Fila: cartões na ordem da valeta (alça para ADMIN/PCM) --------------- */
+.queue-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--tp-space-4); }
+.queue-cards > .sortable { display: flex; min-width: 0; }
+.queue-card { flex: 1 1 auto; min-width: 0; padding: var(--tp-space-4); gap: var(--tp-space-3); }
+.queue-card.is-selected { border-color: var(--color-brand); }
+/* Prefixo e placa nunca cortam: no celular o selo desce para a linha de baixo. */
+.queue-card__head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tp-space-2); min-width: 0; }
+.queue-card__pos {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: var(--tp-radius-md);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-weight: var(--tp-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.queue-card__car { display: flex; align-items: baseline; gap: 6px; flex: 1 0 auto; white-space: nowrap; }
+.queue-card__head .tp-badge { flex: none; margin-left: auto; }
+/* Falha em duas linhas fixas: cartões da mesma linha ficam com a mesma altura. */
+.queue-card__failure {
+  margin: 0;
+  min-height: calc(2 * 1.45em);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.queue-card__flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.queue-card__facts { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: var(--tp-space-2); margin: 0; }
+.queue-card__facts dt { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.queue-card__facts dd { margin: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.queue-card__actions { display: flex; justify-content: flex-end; gap: var(--tp-space-2); margin-top: auto; flex-wrap: wrap; }
+
 /* ---- Indicadores como widgets (cada um com o próprio período) ------------- */
 .dash-widgets { padding: var(--tp-space-4) var(--tp-space-5) var(--tp-space-5); min-width: 0; }
 .dash-widgets__grid {

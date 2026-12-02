@@ -68,6 +68,8 @@ function build(event: Row, extra: { queueEntry?: Row | null; task?: Row | null; 
     workOrderTask: { findUnique: jest.fn().mockResolvedValue(extra.task ?? null), update: jest.fn().mockResolvedValue({}) },
     queueEntry: { findUnique: jest.fn().mockResolvedValue(extra.queueEntry ?? null), update: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
     reasonCode: { findUnique: jest.fn().mockResolvedValue({ id: 'reason-sys' }) },
+    // Sem socorro/PAM: a criticidade é a das flags do código.
+    fieldService: { findUnique: jest.fn().mockResolvedValue(null) },
     queueChangeLog: { create: jest.fn().mockResolvedValue({}) },
     metricSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
   };

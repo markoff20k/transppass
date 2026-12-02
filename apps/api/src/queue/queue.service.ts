@@ -348,11 +348,17 @@ export class QueueService implements OnApplicationBootstrap {
     isFastTrack?: boolean;
     type?: WorkOrderType;
     wasDeferred?: boolean;
+    /** Carro que chegou pelo socorro ou pelo PAM: já parou a operação na rua. */
+    fieldService?: boolean;
+    /** OS aberta à mão: atrás de toda quebra, à frente só do deferido. */
+    manual?: boolean;
   }): number {
     if (input.isSafety) return CRITICALITY.SAFETY;
     if (input.isFastTrack && FAST_TRACK_ENABLED) return CRITICALITY.FAST_TRACK;
     if (input.wasDeferred) return CRITICALITY.DEFERRED;
     if (input.type === WorkOrderType.PREVENTIVE) return CRITICALITY.PREVENTIVE;
+    if (input.fieldService) return CRITICALITY.FIELD_SERVICE;
+    if (input.manual) return CRITICALITY.MANUAL;
     return CRITICALITY.STANDARD;
   }
 
@@ -375,7 +381,9 @@ export class QueueService implements OnApplicationBootstrap {
       select: { id: true, status: true, position: true, criticality: true, isFastTrack: true },
     });
     if (!entry) return null;
-    const criticality = this.criticalityFor(flags);
+    // Quem veio pelo socorro/PAM segue acima do corretivo comum depois da edição.
+    const fieldService = Boolean(await tx.fieldService.findUnique({ where: { eventId }, select: { id: true } }));
+    const criticality = this.criticalityFor({ ...flags, fieldService });
     const isFastTrack = flags.isFastTrack && FAST_TRACK_ENABLED;
     let changed: { from: number; to: number } | null = null;
     // Quem já está em atendimento não muda: a criticidade só ordena quem espera.

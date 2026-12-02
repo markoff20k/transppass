@@ -38,11 +38,26 @@ export const CRITICALITY = {
   FAST_TRACK: 80,
   /** Preventiva com janela agendada: tem data para cumprir. */
   PREVENTIVE: 50,
+  /** Carro trazido pelo socorro ou pelo PAM: já parou a operação na rua. */
+  FIELD_SERVICE: 40,
   /** Corretivo comum. */
   STANDARD: 30,
+  /** OS aberta à mão: entra atrás de toda quebra; a fila se reordena à mão se preciso. */
+  MANUAL: 20,
   /** Deferido antes: já esperou uma vez, entra pelo backlog. */
   DEFERRED: 10,
 } as const;
+
+/** Nome da criticidade para a tela; valor fora da escala cai na faixa de baixo mais próxima. */
+export function criticalityLabel(value: number): string {
+  if (value >= CRITICALITY.SAFETY) return 'Segurança';
+  if (value >= CRITICALITY.FAST_TRACK) return 'Fast-track';
+  if (value >= CRITICALITY.PREVENTIVE) return 'Preventiva';
+  if (value >= CRITICALITY.FIELD_SERVICE) return 'Socorro/PAM';
+  if (value >= CRITICALITY.STANDARD) return 'Corretiva';
+  if (value >= CRITICALITY.MANUAL) return 'OS manual';
+  return 'Adiada';
+}
 
 /** Minutos assumidos quando o catálogo não estima o reparo. */
 export const DEFAULT_REPAIR_MINUTES = 180;

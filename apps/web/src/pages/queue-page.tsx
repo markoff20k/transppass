@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   ReasonCodeList,
+  UserRole,
+  criticalityLabel,
   type QueueChangeRow,
   type QueueEntryRow,
   type ReasonCode,
@@ -19,22 +21,61 @@ import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { SortableList } from '@/components/ui/sortable-cards';
+import { useAuth } from '@/features/auth/use-auth';
+
+const CRITICALITY_LABELS = ['Segurança', 'Fast-track', 'Preventiva', 'Socorro/PAM', 'Corretiva', 'OS manual', 'Adiada'] as const;
+const GRIP_LABEL = 'Arrastar para mudar a posição';
+
+/** Cor do selo de criticidade: só as faixas que furam a fila ganham cor forte. */
+function criticalityTone(label: string): string {
+  if (label === 'Segurança') return 'tp-badge--danger';
+  if (label === 'Fast-track') return 'tp-badge--brand';
+  if (label === 'Preventiva') return 'tp-badge--info';
+  if (label === 'Socorro/PAM') return 'tp-badge--warning';
+  return '';
+}
+
+/** Ordem com um carro levado para `pos` (1-based): é a prévia enquanto o motivo não é confirmado. */
+function moveTo(ids: string[], id: string, pos: number): string[] {
+  const without = ids.filter((k) => k !== id);
+  const idx = Math.min(Math.max(pos, 1), ids.length) - 1;
+  return [...without.slice(0, idx), id, ...without.slice(idx)];
+}
+
+/** Qual cartão o arrastar mudou de lugar: tirando ele, as duas ordens ficam iguais. */
+function movedKey(prev: string[], next: string[]): string | null {
+  const i = prev.findIndex((k, n) => k !== next[n]);
+  if (i < 0) return null;
+  const same = (k: string) => prev.filter((x) => x !== k).join() === next.filter((x) => x !== k).join();
+  const up = next[i];
+  return up !== undefined && same(up) ? up : (prev[i] ?? null);
+}
 
 /**
  * RF-07/08/09 — a fila de manutenção.
  *
- * A ordem padrão vem da criticidade. Clicar num carro abre o painel lateral
- * com o histórico imutável e a ação de mover — que exige código de motivo
- * antes de confirmar. É o que o PRD chama de "autoridade que vira registro".
+ * A ordem padrão vem da criticidade. Quem aguarda valeta aparece em cartões,
+ * na ordem da fila: ADMIN e PCM mudam a posição arrastando pela alça ou
+ * digitando o número em "Mover na fila". Os dois caminhos abrem o mesmo
+ * painel, que exige código de motivo antes de confirmar — é o que o PRD chama
+ * de "autoridade que vira registro". Até confirmar, a nova ordem é só prévia:
+ * a lista sempre volta ao que o servidor diz.
  */
 export function QueuePage() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  // A API só aceita reordenar de ADMIN e PCM; os outros perfis veem a fila sem alça nem botão.
+  const canReorder = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
   const [selected, setSelected] = useState<QueueEntryRow | null>(null);
+  // Posição vinda do arrasto: o painel já abre no passo de mover, com ela preenchida.
+  const [dragTo, setDragTo] = useState<number | null>(null);
+  const [preview, setPreview] = useState<{ id: string; pos: number } | null>(null);
 
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Fila de manutenção',
-    description: 'Ordem automática por criticidade. Mover exige motivo e vira registro imutável.',
+    description: 'Ordem automática por criticidade. Arraste o cartão ou digite a posição; mover exige motivo e vira registro imutável.',
   });
 
   const queue = useQuery({
@@ -44,21 +85,96 @@ export function QueuePage() {
   });
 
   const rows = queue.data ?? [];
-  const waiting = rows.filter((r) => r.status === 'WAITING');
+  const waiting = rows.filter((r) => r.status === 'WAITING').sort((a, b) => a.position - b.position);
   const inService = rows.filter((r) => r.status === 'IN_SERVICE');
 
-  // Filtros por coluna, salvos na conta: os números do topo contam a fila inteira, a tabela só o que passa.
-  const filters = useTableFilters('fila', rows, [
-    { key: 'position', kind: 'none' },
+  const serverOrder = waiting.map((r) => r.id);
+  const order = preview && serverOrder.includes(preview.id) ? moveTo(serverOrder, preview.id, preview.pos) : serverOrder;
+  const byId = new Map(waiting.map((r) => [r.id, r]));
+
+  // Filtros por coluna, salvos na conta: valem para a tabela de quem já está na valeta.
+  const filters = useTableFilters('fila', inService, [
     { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.failureDescription ?? ''}${r.isSafety ? ' segurança' : ''}${r.isFastTrack ? ' fast-track' : ''}` },
-    { key: 'status', kind: 'select', label: 'estado', get: (r) => (r.status === 'IN_SERVICE' ? 'Em atendimento' : 'Aguardando'), options: ['Em atendimento', 'Aguardando'] },
+    { key: 'criticality', kind: 'select', label: 'criticidade', get: (r) => criticalityLabel(r.criticality), options: CRITICALITY_LABELS },
     { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => (r.workOrderId ? r.workOrderCode : ''), placeholder: 'Código' },
     { key: 'waiting', kind: 'number', label: 'espera em horas', get: (r) => r.waitingHours, placeholder: 'horas' },
     { key: 'eta', kind: 'text', label: 'previsão', get: (r) => (r.estimatedCompletionAt ? formatDateTime(r.estimatedCompletionAt) : ''), placeholder: 'dd/mm' },
   ]);
-
   const pager = usePager('fila', filters.rows.length, filters.resetKey);
+
+  const open = (row: QueueEntryRow, pos: number | null = null) => {
+    setSelected(row);
+    setDragTo(pos);
+    setPreview(pos === null ? null : { id: row.id, pos });
+  };
+  const close = () => {
+    setSelected(null);
+    setDragTo(null);
+    setPreview(null);
+  };
+
+  const onDrop = (next: string[]) => {
+    const id = movedKey(serverOrder, next);
+    const row = id ? byId.get(id) : undefined;
+    if (!id || !row) return;
+    open(row, next.indexOf(id) + 1);
+  };
+
+  const card = (row: QueueEntryRow, index: number) => (grip: ReactNode) => {
+    const label = criticalityLabel(row.criticality);
+    // A alça vem pronta do SortableList; aqui só ganha o nome que fala de posição.
+    const namedGrip = isValidElement(grip)
+      ? cloneElement(grip as ReactElement<{ title?: string; 'aria-label'?: string }>, { title: GRIP_LABEL, 'aria-label': GRIP_LABEL })
+      : grip;
+    return (
+      <article className={`tp-card queue-card${selected?.id === row.id ? ' is-selected' : ''}`}>
+        <header className="queue-card__head">
+          {canReorder && namedGrip}
+          <span className="queue-card__pos" aria-label={`Posição ${index + 1}`}>{index + 1}</span>
+          <div className="queue-card__car">
+            <strong>{row.vehicleCode}</strong>
+            <span className="tp-muted">{row.vehiclePlate}</span>
+          </div>
+          <span className={`tp-badge ${criticalityTone(label)}`}>{label}</span>
+        </header>
+        <p className="queue-card__failure">
+          {row.failureDescription ?? '—'}
+        </p>
+        {((row.isSafety && label !== 'Segurança') || (row.isFastTrack && label !== 'Fast-track')) && (
+          <div className="queue-card__flags">
+            {row.isSafety && label !== 'Segurança' && <span className="tp-badge tp-badge--danger">segurança</span>}
+            {row.isFastTrack && label !== 'Fast-track' && <span className="tp-badge tp-badge--brand">fast-track</span>}
+          </div>
+        )}
+        <dl className="queue-card__facts">
+          <div>
+            <dt>OS</dt>
+            <dd>{row.workOrderId ? <Link to={`/os/${row.workOrderId}`}>{row.workOrderCode}</Link> : '—'}</dd>
+          </div>
+          <div>
+            <dt>Espera</dt>
+            <dd>{row.waitingHours}h</dd>
+          </div>
+          <div>
+            <dt>Previsão</dt>
+            <dd>{row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}</dd>
+          </div>
+        </dl>
+        <footer className="queue-card__actions">
+          <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => open(row)}>
+            Histórico
+          </button>
+          {canReorder && (
+            <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => open(row, index + 1)}>
+              Mover na fila
+            </button>
+          )}
+        </footer>
+      </article>
+    );
+  };
+
   return (
     <>
       <div className="tp-kpi-row">
@@ -84,23 +200,49 @@ export function QueuePage() {
 
       <section className="tp-card">
         <div className="tp-card__head">
-          <h3>Fila</h3>
-          <FilterTools filters={filters}>clique num carro para ver o histórico ou mover</FilterTools>
+          <h3>Aguardando valeta</h3>
+          <span className="tp-muted">
+            {canReorder ? 'arraste pela alça ou use "Mover na fila" para digitar a posição' : 'ordem em que os carros entram na valeta'}
+          </span>
         </div>
 
         {queue.isPending ? (
           <BrandLoader size={44} label="Carregando" />
-        ) : rows.length === 0 ? (
-          <div className="tp-table__empty">Fila vazia.</div>
+        ) : waiting.length === 0 ? (
+          <div className="tp-table__empty">Nenhum carro aguardando valeta.</div>
+        ) : (
+          <div className="queue-cards">
+            <SortableList
+              grid
+              order={order}
+              onReorder={onDrop}
+              items={order.flatMap((id, i) => {
+                const row = byId.get(id);
+                return row ? [{ key: id, render: card(row, i) }] : [];
+              })}
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="tp-card">
+        <div className="tp-card__head">
+          <h3>Em atendimento</h3>
+          <FilterTools filters={filters}>clique num carro para ver o histórico</FilterTools>
+        </div>
+
+        {queue.isPending ? (
+          <BrandLoader size={44} label="Carregando" />
+        ) : inService.length === 0 ? (
+          <div className="tp-table__empty">Nenhum carro em atendimento.</div>
         ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
               <thead>
                 <tr>
-                  <th className="is-num">#</th>
                   <th>Carro</th>
                   <th>Falha</th>
-                  <th>Estado</th>
+                  <th>Criticidade</th>
                   <th>OS</th>
                   <th className="is-num">Espera</th>
                   <th>Previsão</th>
@@ -108,16 +250,15 @@ export function QueuePage() {
                 <FilterRow filters={filters} />
               </thead>
               <tbody>
-                <FilterEmpty filters={filters} colSpan={7}>Nenhum carro com esses filtros.</FilterEmpty>
+                <FilterEmpty filters={filters} colSpan={6}>Nenhum carro com esses filtros.</FilterEmpty>
                 {pager.slice([...filters.rows]).map((row) => (
                   <tr
                     key={row.id}
                     className={`is-clickable${row.isSafety ? ' is-danger' : ''}${selected?.id === row.id ? ' is-selected' : ''}`}
-                    onClick={() => setSelected(row)}
+                    onClick={() => open(row)}
                     tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && setSelected(row)}
+                    onKeyDown={(e) => e.key === 'Enter' && open(row)}
                   >
-                    <td className="is-num is-strong">{row.status === 'IN_SERVICE' ? '▸' : row.position}</td>
                     <td className="is-strong">
                       {row.vehicleCode}
                       <span className="tp-muted" style={{ marginLeft: 6 }}>{row.vehiclePlate}</span>
@@ -128,8 +269,8 @@ export function QueuePage() {
                       {row.isFastTrack && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
                     </td>
                     <td>
-                      <span className={`tp-badge tp-badge--status ${row.status === 'IN_SERVICE' ? 'tp-badge--info' : 'tp-badge--warning'}`}>
-                        {row.status === 'IN_SERVICE' ? 'Em atendimento' : 'Aguardando'}
+                      <span className={`tp-badge ${criticalityTone(criticalityLabel(row.criticality))}`}>
+                        {criticalityLabel(row.criticality)}
                       </span>
                     </td>
                     <td className="tp-muted">
@@ -155,12 +296,19 @@ export function QueuePage() {
       </section>
 
       <QueueDrawer
+        // Chave nova a cada abertura: motivo e observação voltam vazios, a posição vem do arrasto.
+        key={selected ? `${selected.id}:${dragTo ?? ''}` : 'none'}
         entry={selected}
+        initialPosition={dragTo}
+        canReorder={canReorder}
         maxPosition={waiting.length}
-        onClose={() => setSelected(null)}
+        onPreview={(pos) => setPreview(selected && pos !== null ? { id: selected.id, pos } : null)}
+        onClose={close}
         onChanged={() => {
           setSelected(null);
-          void queryClient.invalidateQueries({ queryKey: ['queue'] });
+          setDragTo(null);
+          // A prévia segura a nova ordem até a fila recarregada chegar, sem piscar a antiga.
+          void queryClient.invalidateQueries({ queryKey: ['queue'] }).finally(() => setPreview(null));
         }}
       />
     </>
@@ -169,17 +317,24 @@ export function QueuePage() {
 
 function QueueDrawer({
   entry,
+  initialPosition,
+  canReorder,
   maxPosition,
+  onPreview,
   onClose,
   onChanged,
 }: {
   entry: QueueEntryRow | null;
+  /** Posição já escolhida (arrasto ou botão do cartão): o painel abre no passo de mover. */
+  initialPosition: number | null;
+  canReorder: boolean;
   maxPosition: number;
+  onPreview: (pos: number | null) => void;
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [moving, setMoving] = useState(false);
-  const [toPosition, setToPosition] = useState(1);
+  const [moving, setMoving] = useState(initialPosition !== null);
+  const [toPosition, setToPosition] = useState(initialPosition ?? entry?.position ?? 1);
   const [reasonCodeId, setReasonCodeId] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -224,11 +379,17 @@ function QueueDrawer({
     setError(null);
     onClose();
   };
+  // Quem chegou pelo cartão (arrasto ou botão) cancela e volta à fila como estava.
+  const cancelMove = () => {
+    if (initialPosition !== null) return close();
+    setMoving(false);
+    onPreview(null);
+  };
   const req = useRequired([{ id: 'mv-reason', label: 'Motivo', ok: Boolean(reasonCodeId) }]);
 
   if (!entry) return null;
 
-  const canMove = entry.status === 'WAITING';
+  const canMove = entry.status === 'WAITING' && canReorder;
   const changes = history.data ?? [];
 
   return (
@@ -242,7 +403,7 @@ function QueueDrawer({
         moving ? (
           <>
             <MissingHint req={req} />
-            <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMoving(false)}>
+            <button type="button" className="tp-btn tp-btn--ghost" onClick={cancelMove}>
               Cancelar
             </button>
             <button
@@ -269,12 +430,13 @@ function QueueDrawer({
                 onClick={() => {
                   setToPosition(entry.position);
                   setMoving(true);
+                  onPreview(entry.position);
                 }}
               >
                 Mover na fila
               </button>
             )}
-            {canMove && entry.workOrderId && (
+            {entry.status === 'WAITING' && entry.workOrderId && (
               <button type="button" className="tp-btn tp-btn--primary" disabled={start.isPending} onClick={() => start.mutate()}>
                 {start.isPending ? 'Iniciando…' : 'Iniciar atendimento'}
               </button>
@@ -291,7 +453,7 @@ function QueueDrawer({
         <div>
           <dt>Criticidade</dt>
           <dd>
-            {entry.criticality}
+            {criticalityLabel(entry.criticality)}
             {entry.isSafety && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
             {entry.isFastTrack && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
           </dd>
@@ -329,7 +491,13 @@ function QueueDrawer({
               min={1}
               max={maxPosition}
               value={toPosition}
-              onChange={(e) => setToPosition(Number(e.target.value))}
+              onChange={(e) => {
+                // Acima do último lugar vira o último: o botão nunca promete posição que não existe.
+                const pos = Math.min(Number(e.target.value), Math.max(maxPosition, 1));
+                setToPosition(pos);
+                // A fila atrás do painel acompanha o número digitado, ainda só como prévia.
+                if (pos >= 1) onPreview(pos);
+              }}
             />
           </div>
           <div className="tp-field" {...req.mark('mv-reason')}>

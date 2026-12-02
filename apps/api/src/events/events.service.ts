@@ -594,6 +594,8 @@ export class EventsService {
       isFastTrack: boolean;
       estimatedRepairMinutes: number | null;
       actorId: string;
+      /** Veio pelo socorro/PAM: entra na fila acima do corretivo comum. */
+      fromFieldService?: boolean;
     },
   ): Promise<void> {
     const now = new Date();
@@ -625,6 +627,7 @@ export class EventsService {
       criticality: this.queue.criticalityFor({
         isSafety: input.isSafety,
         isFastTrack: input.isFastTrack,
+        fieldService: input.fromFieldService,
       }),
       isFastTrack: input.isFastTrack,
       estimatedRepairMinutes: input.estimatedRepairMinutes,
@@ -852,6 +855,7 @@ export class EventsService {
           isFastTrack: flags.isFastTrack,
           estimatedRepairMinutes: confirmed?.estimatedRepairMinutes ?? null,
           actorId,
+          fromFieldService: true,
         });
       }
 
