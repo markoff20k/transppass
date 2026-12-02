@@ -31,6 +31,10 @@ interface Props {
 export function Drawer({ open, onClose, title, eyebrow, description, footer, wide, children }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
+  // O pai costuma passar uma função nova a cada render; o efeito de abertura (foco no
+  // primeiro campo) não pode rodar de novo por isso, senão o foco pula enquanto se digita.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const { t } = useI18n();
   const [layout, setLayout] = usePanelLayout();
   const centered = layout === 'center';
@@ -48,7 +52,7 @@ export function Drawer({ open, onClose, title, eyebrow, description, footer, wid
     (first ?? panelRef.current?.querySelector<HTMLElement>('.tp-drawer__close'))?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
 
@@ -57,7 +61,7 @@ export function Drawer({ open, onClose, title, eyebrow, description, footer, wid
       document.body.style.overflow = '';
       restoreRef.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
