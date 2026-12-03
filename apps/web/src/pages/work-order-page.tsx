@@ -73,8 +73,10 @@ function nextStepFor(
   d: WorkOrderDetail,
   ctx: { isInspector: boolean; canRelease: boolean; post: (path: string) => void; open: (p: Panel) => void },
 ): NextStep {
+  // OS aberta à mão nunca conta o carro como parado: os textos não falam de relógio nem de indisponibilidade.
+  const manual = d.isManual;
   if (d.releasedAt) {
-    return { tone: 'success', title: 'Carro liberado', text: `Liberado em ${formatDateTime(d.releasedAt)} por ${d.releasedByName ?? '—'}. Indisponibilidade total de ${formatMinutes(d.downtimeMinutes)}.` };
+    return { tone: 'success', title: manual ? 'OS concluída' : 'Carro liberado', text: `${manual ? 'Concluída' : 'Liberado'} em ${formatDateTime(d.releasedAt)} por ${d.releasedByName ?? '—'}.${manual ? '' : ` Indisponibilidade total de ${formatMinutes(d.downtimeMinutes)}.`}` };
   }
   if (d.status === WorkOrderStatus.CANCELLED) {
     // O motivo já vem escrito, inclusive o "Incorporada à OS-…" da que foi executada junto com outra.
@@ -91,15 +93,15 @@ function nextStepFor(
         ? { tone: 'brand', title: `Inicie a atuação junto com a ${holding.code}`, text: blocker, link }
         : { tone: 'warning', title: 'A atuação ainda não pode começar', text: blocker, link };
     }
-    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e nada conta como parado. O relógio e a previsão começam no início da atuação.' };
+    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e não conta como parado em nenhum momento. A previsão começa no início da atuação, quando a OS entra na fila da oficina.' };
   }
 
   const tasks = d.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
   if (d.status === WorkOrderStatus.OPEN) {
     const first = tasks.find((t) => t.status === TaskStatus.PENDING);
     return first
-      ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. Iniciar tira o carro da fila e o relógio passa a contar como execução.`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
-      : { tone: 'brand', title: 'Inicie o atendimento', text: 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
+      ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. ${manual ? 'Iniciar tira a OS da fila da oficina.' : 'Iniciar tira o carro da fila e o relógio passa a contar como execução.'}`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
+      : { tone: 'brand', title: 'Inicie o atendimento', text: manual ? 'Tira a OS da fila da oficina e o serviço começa.' : 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
   }
   if (tasks.length === 0) {
     return d.eventCode
@@ -120,7 +122,7 @@ function nextStepFor(
   }
   const pending = tasks.find((t) => t.status === TaskStatus.PENDING);
   if (pending) {
-    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: `O mecânico começa o serviço e o relógio passa a contar como execução.${pending.pendingWithdrawals > 0 ? ' A peça pedida tem saldo: é só retirar no Almoxarifado, que confirma a retirada.' : ''}`, action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
+    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: `O mecânico começa o serviço${manual ? '' : ' e o relógio passa a contar como execução'}.${pending.pendingWithdrawals > 0 ? ' A peça pedida tem saldo: é só retirar no Almoxarifado, que confirma a retirada.' : ''}`, action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
   }
   const inProgress = tasks.find((t) => t.status === TaskStatus.IN_PROGRESS);
   if (inProgress) {
@@ -155,7 +157,7 @@ function nextStepFor(
   }
   if (d.gates.canRelease) {
     return ctx.canRelease
-      ? { tone: 'success', title: 'Tudo pronto: libere o carro', text: 'Serviços aprovados e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
+      ? { tone: 'success', title: manual ? 'Tudo pronto: conclua a OS' : 'Tudo pronto: libere o carro', text: manual ? 'Serviços aprovados e limpeza concluída. Liberar encerra a OS; o carro seguiu disponível o tempo todo.' : 'Serviços aprovados e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: manual ? 'Concluir OS' : 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
       : { tone: 'warning', title: 'Aguardando a Manutenção liberar', text: 'Os três portões estão abertos. Só a Manutenção libera o carro (RN-04).' };
   }
   return { tone: 'warning', title: 'Ainda falta algo para liberar', text: d.gates.blockingReasons.join('; ') || 'Confira os portões ao lado.' };
@@ -198,7 +200,7 @@ export function WorkOrderPage() {
   };
 
   const action = useMutation({
-    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? 'Carro liberado para a linha' : String(v).includes('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Almoxarifado' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
+    meta: { success: (_d: unknown, v: unknown) => String(v).endsWith('/release') ? (data?.isManual ? 'OS concluída' : 'Carro liberado para a linha') : String(v).includes('?d=FIX_NOW') ? 'Avaria vira serviço: o carro volta à oficina' : String(v).endsWith('?d=DEFER') ? 'Avaria vai para a próxima preventiva' : String(v).endsWith('/event-task') ? 'Serviço do evento criado' : String(v).endsWith('/request-kit') ? 'Kit da falha pedido ao Almoxarifado' : String(v).startsWith('tasks/') && String(v).endsWith('/start') ? 'Serviço iniciado' : String(v).endsWith('/start') ? 'Atendimento iniciado' : String(v).endsWith('/cleaning/start') ? 'Limpeza iniciada' : String(v).endsWith('/cleaning/finish') ? 'Limpeza concluída' : 'OS atualizada' },
     mutationFn: (path: string) => {
       // Decisão da avaria: o caminho traz a escolha (?d=FIX_NOW|DEFER&s=especialidade), que vai no corpo.
       const [base, query] = path.split('?d=');
@@ -249,7 +251,7 @@ export function WorkOrderPage() {
   usePageHeader({
     eyebrow: 'Execução',
     title: data ? `${data.code} · carro ${data.vehicleCode}` : 'Ordem de serviço',
-    description: !data ? undefined : awaiting ? `${data.vehiclePlate} · aguardando atuação · ${data.entry?.activeWorkOrder ? `o carro já está em manutenção pela ${data.entry.activeWorkOrder.code}` : 'o carro segue disponível'}` : cancelled ? `${data.vehiclePlate} · OS cancelada` : `${data.vehiclePlate} · ${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''} · ` : ''}relógio único de indisponibilidade (RN-02)`,
+    description: !data ? undefined : awaiting ? `${data.vehiclePlate} · aguardando atuação · ${data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível'}` : cancelled ? `${data.vehiclePlate} · OS cancelada` : `${data.vehiclePlate} · ${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''} · ` : ''}${data.isManual ? 'aberta à mão · o carro segue disponível' : 'relógio único de indisponibilidade (RN-02)'}`,
     crumbs: [{ label: 'Ordens de serviço', to: '/os' }],
     // Voltar leva à lista como ela estava: visão, filtros e ordem ficam salvos na conta.
     actions: (
@@ -269,9 +271,11 @@ export function WorkOrderPage() {
   const approvedCount = data.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
   // Cancelada sem nunca ter entrado: sem relógio e sem previsão, como a que ainda aguarda.
   const neverEntered = awaiting || (cancelled && !data.estimatedCompletionAt);
+  // OS aberta à mão não para o carro em nenhum estado: sem relógio de indisponibilidade.
+  const manual = data.isManual;
   const path = [
-    // OS aberta à mão: a entrada na garagem é o primeiro passo, e é ela que começa o relógio.
-    ...(awaiting || data.signalledAt ? [{ label: 'Início da atuação', done: !awaiting, hint: awaiting ? (data.entry?.activeWorkOrder ? `o carro já está em manutenção pela ${data.entry.activeWorkOrder.code}` : 'o carro segue disponível até lá') : formatDateTime(data.openedAt) }] : []),
+    // OS aberta à mão: o início da atuação é o primeiro passo e põe a OS na fila da oficina; o carro segue disponível.
+    ...(awaiting || manual ? [{ label: 'Início da atuação', done: !awaiting, hint: awaiting ? (data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível') : formatDateTime(data.openedAt) }] : []),
     { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} serviço(s) concluído(s)` : 'nenhum serviço ainda' },
     { label: 'Encerramento técnico', done: Boolean(data.techClosedAt), hint: data.techClosedAt ? formatDateTime(data.techClosedAt) : 'manda o carro para a inspeção' },
     { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} aprovada(s)` },
@@ -314,8 +318,8 @@ export function WorkOrderPage() {
         <dl className="wo-band__facts">
           <div className="wo-band__clock">
             <dt>Relógio</dt>
-            <dd className={data.isOverdue ? 'tp-error' : undefined}>{neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
-            <span>{awaiting ? 'começa no início da atuação' : neverEntered ? 'o carro não chegou a parar' : data.releasedAt ? 'travado na liberação' : data.signalledAt ? 'correndo desde o início da atuação' : 'correndo desde a abertura'}</span>
+            <dd className={data.isOverdue && !manual ? 'tp-error' : undefined}>{manual || neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
+            <span>{manual ? 'OS aberta à mão não conta o carro como parado' : neverEntered ? 'o carro não chegou a parar' : data.releasedAt ? 'travado na liberação' : 'correndo desde a abertura'}</span>
           </div>
           <div className="wo-band__due">
             <dt>Previsão</dt>
@@ -1338,7 +1342,7 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
       <div className="tp-stack">
         <dl className="tp-facts">
           <div><dt>Previsão atual</dt><dd>{workOrder.estimatedCompletionAt ? formatDateTime(workOrder.estimatedCompletionAt) : '—'}</dd></div>
-          <div><dt>Relógio</dt><dd>{formatMinutes(workOrder.downtimeMinutes)}</dd></div>
+          {!workOrder.isManual && <div><dt>Relógio</dt><dd>{formatMinutes(workOrder.downtimeMinutes)}</dd></div>}
         </dl>
         <label className="tp-field" {...req.mark('es-when')}>
           <span className="tp-label">Nova previsão <span className="tp-label__required">obrigatório</span></span>
@@ -1353,9 +1357,9 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
 /**
  * Início da atuação na OS que só sinalizava o serviço. Dois caminhos, e o
  * estado do carro diz qual vale: com outra OS já segurando o carro (a do
- * evento em andamento, por exemplo), os serviços se juntam a ela, porque o
- * carro tem um relógio só (RN-02); sem nenhuma, a OS entra na fila da oficina
- * atrás de toda quebra e o carro passa a contar como parado (RN-02, RN-03).
+ * evento em andamento, por exemplo), os serviços se juntam a ela; sem nenhuma,
+ * a OS entra na fila da oficina atrás de toda quebra (RN-03). Em nenhum dos
+ * dois o carro passa a contar como parado por esta OS.
  */
 function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, onRefused }: { open: boolean; workOrder: WorkOrderDetail; target: { id: string; code: string; eventCode: string | null } | null; onClose: () => void; onEntered: () => void; onMerged: (merged: WorkOrderDetail) => void; onRefused: () => void }) {
   const holding = workOrder.entry?.activeWorkOrder ?? null;
@@ -1381,7 +1385,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
     onRefused();
   };
   const enter = useMutation({
-    meta: { success: `${workOrder.code}: atuação iniciada, relógio contando` },
+    meta: { success: `${workOrder.code}: atuação iniciada, OS na fila da oficina` },
     mutationFn: () => api.post<WorkOrderDetail>(`/work-orders/${workOrder.id}/enter`, { estimatedCompletionAt: new Date(when).toISOString() }),
     onSuccess: () => { setError(null); onEntered(); },
     onError: (err) => refuse(err, 'Falha ao iniciar a atuação'),
@@ -1400,7 +1404,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
       onClose={onClose}
       eyebrow={`${workOrder.code} · carro ${workOrder.vehicleCode}`}
       title="Iniciar atuação"
-      description="Junte esta OS ao atendimento que já está com o carro, ou ponha o carro na fila da oficina."
+      description="Junte esta OS ao atendimento que já está com o carro, ou ponha a OS na fila da oficina."
       footer={
         <>
           <MissingHint req={req} />
@@ -1430,7 +1434,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
         {/* A opção apagada diz por quê: o estado do carro decide, não a preferência. */}
         <span className="tp-help">
           {holding
-            ? `O carro já está em manutenção pela ${holding.code}${target?.eventCode ? ` (evento ${target.eventCode})` : ''}: um carro tem um relógio só, então esta OS se junta a ela.`
+            ? `O carro já tem a ${holding.code}${target?.eventCode ? ` (evento ${target.eventCode})` : ''} em atuação: esta OS se junta a ela.`
             : 'O carro não tem atendimento em andamento: a OS entra na fila da oficina.'}
         </span>
       </div>
@@ -1464,8 +1468,8 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
           <p className="tp-note">
             <Info size={14} aria-hidden />
             <span>
-              A partir daqui o carro conta como parado. Entra na fila atrás dos carros de socorro/PAM e das corretivas;
-              a ordem se muda em <Link to="/fila" onClick={onClose}>Garagem / Fila</Link>.
+              A OS entra na fila da oficina atrás dos carros de socorro/PAM e das corretivas; a ordem se muda em{' '}
+              <Link to="/fila" onClick={onClose}>Garagem / Fila</Link>. OS aberta à mão não conta o carro como parado.
             </span>
           </p>
         </>

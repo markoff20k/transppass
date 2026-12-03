@@ -24,6 +24,7 @@ import {
   type R1Metrics,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { isManualWorkOrder, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 import { AvailabilityService } from './availability.service';
 
@@ -618,8 +619,9 @@ export class MetricsService {
     from: Date,
     to: Date,
   ): Promise<{ byCause: DowntimeByCause[]; total: number }> {
+    // A OS aberta à mão não tem relógio; segmento dela de antes da regra fica de fora.
     const segments = await this.prisma.downtimeSegment.findMany({
-      where: { startedAt: { gte: from, lte: to } },
+      where: { startedAt: { gte: from, lte: to }, workOrder: STOPS_VEHICLE },
       select: { cause: true, minutes: true, startedAt: true, endedAt: true },
     });
 
@@ -699,6 +701,10 @@ export class MetricsService {
     return { inspections, rejections, rate: inspections ? rejections / inspections : null };
   }
 
+  /**
+   * OS liberadas no período. A contagem é carga da oficina e inclui a OS aberta
+   * à mão; o tempo parado médio só vale para as que pararam o carro (stopped).
+   */
   async releasedWorkOrders(from: Date, to: Date, vehicleId?: string) {
     const rows = await this.prisma.workOrder.findMany({
       where: {
@@ -706,12 +712,13 @@ export class MetricsService {
         releasedAt: { gte: from, lte: to },
         ...(vehicleId ? { vehicleId } : {}),
       },
-      select: { downtimeMinutes: true },
+      select: { downtimeMinutes: true, signalledAt: true, eventId: true },
     });
 
-    const minutes = rows.map((r) => r.downtimeMinutes ?? 0);
+    const minutes = rows.filter((r) => !isManualWorkOrder(r)).map((r) => r.downtimeMinutes ?? 0);
     return {
       count: rows.length,
+      stopped: minutes.length,
       averageMinutes: minutes.length
         ? Math.round(minutes.reduce((a, b) => a + b, 0) / minutes.length)
         : null,

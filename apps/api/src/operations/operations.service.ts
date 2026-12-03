@@ -14,6 +14,7 @@ import {
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
+import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { NotificationsService } from '../common/notifications.service';
 
 /**
@@ -247,11 +248,12 @@ export class OperationsService {
   /**
    * RF-31 — retornos previstos ao vivo, das OS em aberto. A OS que só aguarda a
    * entrada na garagem fica de fora: o carro está rodando, não há retorno a esperar.
+   * A aberta à mão também, em etapa nenhuma: o carro dela não sai da operação.
    */
   async expectedReturns(now = new Date()): Promise<ExpectedReturnRow[]> {
     const [wos, demands] = await Promise.all([
       this.prisma.workOrder.findMany({
-        where: { status: { notIn: NOT_HOLDING } },
+        where: { status: { notIn: NOT_HOLDING }, ...STOPS_VEHICLE },
         orderBy: { estimatedCompletionAt: 'asc' },
         include: { vehicle: { select: { code: true, plate: true } } },
       }),
@@ -284,8 +286,8 @@ export class OperationsService {
     if (vehicleIds.length === 0) return new Map<string, DemandRow['titularReturn']>();
     const now = new Date();
     const wos = await this.prisma.workOrder.findMany({
-      // Só a OS que segura o titular dá previsão de volta; a que aguarda entrada não tem relógio.
-      where: { vehicleId: { in: vehicleIds }, status: { notIn: NOT_HOLDING } },
+      // Só a OS que segura o titular dá previsão de volta; a que aguarda entrada e a aberta à mão não seguram.
+      where: { vehicleId: { in: vehicleIds }, status: { notIn: NOT_HOLDING }, ...STOPS_VEHICLE },
     });
     return new Map(
       wos.flatMap((wo): [string, DemandRow['titularReturn']][] => {

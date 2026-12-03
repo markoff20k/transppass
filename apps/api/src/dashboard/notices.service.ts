@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventStatus, InspectionResult, OdometerStatus, QueueStatus, ReplacementDemandStatus, ScheduleStatus, WorkOrderStatus } from '@prisma/client';
 import type { DashboardNotice, DashboardNotices, NoticeSeverity } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 
 const MIN_MS = 60_000;
@@ -101,8 +102,9 @@ export class NoticesService {
    */
   private async garage(now: Date): Promise<DashboardNotice[]> {
     const rows = await this.prisma.workOrder.findMany({
-      // OS aguardando entrada fica de fora: o carro ainda não está na garagem.
-      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
+      // OS aguardando entrada fica de fora: o carro ainda não está na garagem. A aberta à mão
+      // também, em etapa nenhuma: o carro dela não conta como parado, como no fluxo da garagem.
+      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE },
       orderBy: { openedAt: 'asc' },
       select: { status: true, openedAt: true, code: true, vehicle: { select: { code: true } }, cleaning: { select: { status: true } } },
     });
@@ -309,7 +311,8 @@ export class NoticesService {
   private async queue(now: Date): Promise<DashboardNotice[]> {
     const limit = new Date(now.getTime() - QUEUE_WARN_H * HOUR_MS);
     const rows = await this.prisma.queueEntry.findMany({
-      where: { status: QueueStatus.WAITING, enteredAt: { lt: limit } },
+      // A OS aberta à mão espera a vez sem o carro contar como parado: não é alerta.
+      where: { status: QueueStatus.WAITING, enteredAt: { lt: limit }, ...QUEUE_STOPS_VEHICLE },
       orderBy: { enteredAt: 'asc' },
       take: 8,
       select: { id: true, enteredAt: true, position: true, criticality: true, vehicle: { select: { code: true } } },
@@ -390,7 +393,8 @@ export class NoticesService {
   private async releases(now: Date): Promise<DashboardNotice[]> {
     const from = new Date(now.getTime() - RELEASE_WINDOW_H * HOUR_MS);
     const rows = await this.prisma.workOrder.findMany({
-      where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from } },
+      // "Liberado para a linha" é a volta do carro parado: a OS aberta à mão não tirou o carro da linha.
+      where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from }, ...STOPS_VEHICLE },
       orderBy: { releasedAt: 'desc' },
       take: RELEASE_MAX,
       select: { id: true, code: true, releasedAt: true, downtimeMinutes: true, vehicle: { select: { code: true } } },

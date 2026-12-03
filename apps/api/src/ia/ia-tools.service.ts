@@ -19,6 +19,7 @@ import { EventsService } from '../events/events.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
+import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { PendingService } from '../pending/pending.service';
 
 /**
@@ -75,7 +76,7 @@ export class IaToolsService {
       this.tool({
         name: 'carro',
         description:
-          'Tudo de um carro pelo prefixo (número) ou placa: estado atual, km projetado, OS aberta (a que segura o carro), OS aguardando atuação (sinalizadas, com o carro disponível), últimos 30 dias (km, quebras, OS, MKBF), próxima preventiva, eventos e OS recentes, fichas de manutenção reais e as linhas em que rodou.',
+          'Tudo de um carro pelo prefixo (número) ou placa: estado atual, km projetado, OS aberta (em atuação na oficina; a aberta à mão não conta o carro como parado), OS aguardando atuação (sinalizadas, com o carro disponível), últimos 30 dias (km, quebras, OS, MKBF), próxima preventiva, eventos e OS recentes, fichas de manutenção reais e as linhas em que rodou.',
         schema: z.object({ code: z.string().trim().min(2).max(12).describe('Prefixo (ex.: 085) ou placa') }),
         inputSchema: { type: 'object', properties: { code: { type: 'string', description: 'Prefixo (ex.: 085) ou placa' } }, required: ['code'], additionalProperties: false },
         label: (i) => `Carro ${String(i.code ?? '')}`,
@@ -135,7 +136,7 @@ export class IaToolsService {
       this.tool({
         name: 'os_lista',
         description:
-          'Ordens de serviço: por padrão as abertas, que são as que prendem o carro na garagem. As sinalizadas ficam à parte, no status AWAITING_ENTRY ("Aguarda atuação"): o carro segue disponível até a oficina iniciar a atuação, sem relógio de parada, sem fila e sem atraso; para vê-las, peça status AWAITING_ENTRY. Pode filtrar só atrasadas, por carro, por status ou por texto (código da OS, prefixo, placa).',
+          'Ordens de serviço: por padrão as abertas, em atuação na oficina. A de evento ou de preventiva prende o carro na garagem; a aberta à mão (isManual) nunca conta o carro como parado, em etapa nenhuma, e não tem relógio de parada. As sinalizadas ficam à parte, no status AWAITING_ENTRY ("Aguarda atuação"): o carro segue disponível até a oficina iniciar a atuação, sem relógio de parada, sem fila e sem atraso; para vê-las, peça status AWAITING_ENTRY. Pode filtrar só atrasadas, por carro, por status ou por texto (código da OS, prefixo, placa).',
         schema: z.object({
           onlyOpen: z.boolean().default(true),
           onlyOverdue: z.boolean().default(false),
@@ -252,8 +253,8 @@ export class IaToolsService {
         status: true,
         technology: true,
         failureEvents: { where: { status: { notIn: ['CLOSED', 'CANCELLED'] } }, orderBy: { reportedAt: 'desc' }, take: 1, select: { reportedAt: true, reportedDescription: true, catalogItem: { select: { description: true } } } },
-        // A OS que segura o carro: a que só aguarda entrada não explica carro parado.
-        workOrders: { where: { status: { notIn: ['RELEASED', 'CANCELLED', 'AWAITING_ENTRY'] } }, orderBy: { openedAt: 'desc' }, take: 1, select: { code: true, status: true, openedAt: true } },
+        // A OS que segura o carro: a que só aguarda entrada e a aberta à mão não explicam carro parado.
+        workOrders: { where: { status: { notIn: ['RELEASED', 'CANCELLED', 'AWAITING_ENTRY'] }, ...STOPS_VEHICLE }, orderBy: { openedAt: 'desc' }, take: 1, select: { code: true, status: true, openedAt: true } },
       },
     });
     const byStatus: Record<string, number> = {};

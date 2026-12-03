@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CleaningStatus, EventStatus, KitSeparationStatus, MaterialRequestStatus, ReplacementDemandStatus, ScheduleStatus, TaskStatus, WorkOrderStatus } from '@prisma/client';
 import { subOsNumber, type AlertSeverity, type MaintenancePendingItem, type PendingKind } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { isManualWorkOrder } from '../common/manual-work-order';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 
 /** Uma espera encontrada no estado atual, antes de virar linha da tabela. */
@@ -230,7 +231,7 @@ export class PendingRules {
       }),
       this.prisma.partWaiting.findMany({
         where: { resolvedAt: null, expectedAt: { lt: now } },
-        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, vehicle: { select: { code: true } } } } } } },
+        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } } } } } },
       }),
     ]);
     const out: DerivedPending[] = requests.map((r) => {
@@ -267,7 +268,7 @@ export class PendingRules {
         key: `part:${p.id}`,
         kind: 'part',
         title: `${wo ? `Carro ${wo.vehicle.code}: ` : ''}peça com prazo vencido`,
-        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : 'parada'}` : ''}`,
+        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ''}`,
         vehicleCode: wo?.vehicle.code ?? null,
         href: '/estoque',
         entity: 'PartWaiting',

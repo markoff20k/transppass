@@ -73,6 +73,7 @@ function workOrder(id: string): WorkOrderDetail {
     openedAt: ago(isFirst ? 4.2 : 31.5),
     estimatedCompletionAt: new Date(Date.now() + (isFirst ? 1.5 : -6) * H).toISOString(),
     signalledAt: null,
+    isManual: false,
     cancelledAt: null,
     cancelReason: null,
     entry: null,
@@ -161,6 +162,7 @@ function signalledWorkOrder(over: Partial<WorkOrderDetail> = {}): WorkOrderDetai
     eventCode: null,
     openedAt: ago(2),
     signalledAt: ago(2),
+    isManual: true,
     estimatedCompletionAt: null,
     entry: { activeWorkOrder: null, blocker: null },
     downtimeMinutes: 0,
@@ -179,7 +181,7 @@ const workOrderList: WorkOrderSummary[] = ['wo-1', 'wo-2'].map((id) => {
   const w = workOrder(id);
   return {
     id: w.id, code: w.code, type: w.type, status: w.status, vehicleCode: w.vehicleCode, vehiclePlate: w.vehiclePlate, vehicleClass: w.vehicleClass, technology: w.technology, reason: w.reason,
-    openedAt: w.openedAt, estimatedCompletionAt: w.estimatedCompletionAt, downtimeMinutes: w.downtimeMinutes,
+    openedAt: w.openedAt, estimatedCompletionAt: w.estimatedCompletionAt, downtimeMinutes: w.downtimeMinutes, isManual: w.isManual,
     isOverdue: w.isOverdue, execution: w.execution, supplierName: w.supplierName, taskCount: w.tasks.length, tasksDone: w.tasks.filter((t) => t.status === TaskStatus.APPROVED).length,
   };
 });

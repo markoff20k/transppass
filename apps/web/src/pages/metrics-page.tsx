@@ -239,7 +239,7 @@ function WoBack({ data }: { data: R1Metrics }) {
     <>
       <KpiAi>
         {data.workOrdersReleased} OS liberadas
-        {data.averageDowntimeMinutes !== null ? `, com indisponibilidade média de ${formatMinutes(data.averageDowntimeMinutes)} por OS` : ''}
+        {data.averageDowntimeMinutes !== null ? `, com indisponibilidade média de ${formatMinutes(data.averageDowntimeMinutes)} nas OS que pararam o carro` : ''}
         {rework !== null ? ` e retrabalho de ${(rework * 100).toFixed(0)}%` : ''}.
       </KpiAi>
       <BackRows

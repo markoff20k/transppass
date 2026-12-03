@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DowntimeCause, WorkOrderStatus } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { isManualWorkOrder } from './manual-work-order';
 
 type Tx = Prisma.TransactionClient | PrismaService;
 
@@ -13,6 +14,9 @@ type Tx = Prisma.TransactionClient | PrismaService;
  * o próximo, então a soma dos segmentos reconstrói o relógio inteiro sem buraco
  * nem sobreposição — é isso que faz a decomposição do RF-39 sair de graça, e o
  * MKBF do RF-38 emergir do processo em vez de apuração manual.
+ *
+ * A OS aberta à mão não tem relógio: o carro dela nunca conta como parado
+ * (manual-work-order.ts). Por isso start e switchCause não fazem nada nela.
  */
 @Injectable()
 export class DowntimeService {
@@ -20,6 +24,7 @@ export class DowntimeService {
 
   /** Abre o primeiro segmento junto com a OS. */
   async start(tx: Tx, workOrderId: string, cause: DowntimeCause, at: Date): Promise<void> {
+    if (await this.isManual(tx, workOrderId)) return;
     await tx.downtimeSegment.create({
       data: { workOrderId, cause, startedAt: at },
     });
@@ -30,6 +35,7 @@ export class DowntimeService {
    * fatiar o mesmo motivo em vários segmentos só polui o histórico.
    */
   async switchCause(tx: Tx, workOrderId: string, cause: DowntimeCause, at = new Date()): Promise<void> {
+    if (await this.isManual(tx, workOrderId)) return;
     const open = await tx.downtimeSegment.findFirst({
       where: { workOrderId, endedAt: null },
       orderBy: { startedAt: 'desc' },
@@ -47,7 +53,10 @@ export class DowntimeService {
     await tx.downtimeSegment.create({ data: { workOrderId, cause, startedAt: at } });
   }
 
-  /** Fecha o último segmento e devolve o total acumulado da OS. */
+  /**
+   * Fecha o último segmento e devolve o total acumulado da OS. A OS aberta à
+   * mão devolve 0: um segmento antigo dela (de antes da regra) só é fechado.
+   */
   async stop(tx: Tx, workOrderId: string, at = new Date()): Promise<number> {
     const open = await tx.downtimeSegment.findFirst({
       where: { workOrderId, endedAt: null },
@@ -60,6 +69,7 @@ export class DowntimeService {
         data: { endedAt: at, minutes: minutesBetween(open.startedAt, at) },
       });
     }
+    if (await this.isManual(tx, workOrderId)) return 0;
 
     const segments = await tx.downtimeSegment.findMany({
       where: { workOrderId },
@@ -100,6 +110,11 @@ export class DowntimeService {
     return [...byCause.entries()]
       .map(([cause, minutes]) => ({ cause, minutes, share: total ? minutes / total : 0 }))
       .sort((a, b) => b.minutes - a.minutes);
+  }
+
+  private async isManual(tx: Tx, workOrderId: string): Promise<boolean> {
+    const wo = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { signalledAt: true, eventId: true } });
+    return wo ? isManualWorkOrder(wo) : false;
   }
 
   /**

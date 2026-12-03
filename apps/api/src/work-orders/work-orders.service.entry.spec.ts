@@ -72,8 +72,9 @@ function build(scene: Scene = {}) {
       }),
       findFirst: jest.fn().mockImplementation(() => Promise.resolve(holding)),
       update: jest.fn().mockImplementation(({ where, data }: { where: { id: string }; data: Row }) => {
-        Object.assign(byId(where.id) ?? {}, data);
-        return Promise.resolve({});
+        const row = byId(where.id);
+        Object.assign(row ?? {}, data);
+        return Promise.resolve(row ?? {});
       }),
     },
     failureEvent: { findFirst: jest.fn().mockResolvedValue(scene.openEvent ?? null) },
@@ -133,7 +134,7 @@ describe('Iniciar a atuação', () => {
     expect(enterWorkOrderSchema.safeParse({}).success).toBe(false);
   });
 
-  it('é aqui que a OS passa a contar: abertura, previsão, relógio, fila e carro', async () => {
+  it('a OS entra na oficina (abertura, previsão e fila), mas o carro não conta como parado', async () => {
     const { svc, prisma, signalled, audit } = build();
     const input = forecast();
     const before = Date.now();
@@ -147,7 +148,8 @@ describe('Iniciar a atuação', () => {
     expect(data.signalledAt).toBeUndefined();
     expect(signalled?.signalledAt).toBe(SIGNALLED_AT);
 
-    expect(prisma.downtimeSegment.create).toHaveBeenCalledWith({ data: { workOrderId: WO_ID, cause: 'QUEUE', startedAt: data.openedAt } });
+    // OS aberta à mão: sem relógio de indisponibilidade, em etapa nenhuma.
+    expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
     expect(prisma.queueEntry.create.mock.calls[0][0].data).toMatchObject({
       vehicleId: CAR,
       workOrderId: WO_ID,
@@ -156,7 +158,8 @@ describe('Iniciar a atuação', () => {
       criticality: 20,
       isFastTrack: false,
     });
-    expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'AWAITING_MAINTENANCE' } });
+    // O carro pode estar no estacionamento ou rodando: o status dele não muda.
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
 
     expect(audit.write.mock.calls[0][0]).toMatchObject({
       action: 'workOrder.enter',
@@ -174,13 +177,13 @@ describe('Iniciar a atuação', () => {
     expect(prisma.workOrder.findUnique.mock.calls[0][0].select).toEqual({ vehicleId: true });
   });
 
-  it('com peça já dada como em falta, o carro entra aguardando peça', async () => {
+  it('com peça já dada como em falta, a OS entra aguardando peça, sem parar o carro', async () => {
     const { svc, prisma } = build({ missingParts: 1 });
     await svc.enter(WO_ID, forecast(), ACTOR);
 
     expect(prisma.workOrder.update.mock.calls[0][0].data.status).toBe('WAITING_PART');
-    expect(prisma.downtimeSegment.create.mock.calls[0][0].data.cause).toBe('MATERIAL');
-    expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'AWAITING_PART' } });
+    expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
     expect(prisma.materialRequest.count).toHaveBeenCalledWith({ where: { workOrderId: WO_ID, status: 'WAITING_PART' } });
   });
 
@@ -237,7 +240,6 @@ describe('Iniciar a atuação', () => {
     const { svc, prisma } = build();
     await svc.enter(WO_ID, forecast(), ACTOR);
     await expect(svc.enter(WO_ID, forecast(), ACTOR)).rejects.toThrow('A atuação desta OS já começou');
-    expect(prisma.downtimeSegment.create).toHaveBeenCalledTimes(1);
     expect(prisma.queueEntry.create).toHaveBeenCalledTimes(1);
   });
 
@@ -372,6 +374,16 @@ describe('Executar junto com a OS que já segura o carro', () => {
     expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'AWAITING_PART' } });
   });
 
+  it('OS aberta à mão em atuação recebe o serviço com peça em falta sem relógio nem carro parado', async () => {
+    const { svc, prisma, holding } = build({ holding: { status: 'IN_PROGRESS', signalledAt: SIGNALLED_AT }, targetMissingParts: 1 });
+    await svc.merge(WO_ID, ACTOR);
+
+    expect(holding?.status).toBe('WAITING_PART');
+    expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
+    expect(prisma.downtimeSegment.update).not.toHaveBeenCalled();
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
+  });
+
   it('OS que já aguardava peça recebe o serviço sem trocar a causa do relógio', async () => {
     const { svc, prisma } = build({ holding: { status: 'WAITING_PART' }, targetMissingParts: 2 });
     await svc.merge(WO_ID, ACTOR);
@@ -404,11 +416,21 @@ describe('OS em execução com o carro ainda na fila', () => {
   const stuck = { workOrder: { status: 'IN_PROGRESS' }, queueEntry: { id: 'q1', status: 'WAITING' } };
   const task = { id: 't1', workOrderId: WO_ID, status: 'PENDING', startedAt: null, assignedToId: null };
 
-  it('iniciar a OS tira o carro da fila', async () => {
-    const { svc, prisma } = build(stuck);
+  it('iniciar a OS de evento tira o carro da fila e o põe em serviço', async () => {
+    const { svc, prisma } = build({ ...stuck, workOrder: { status: 'IN_PROGRESS', signalledAt: null, eventId: 'ev1' } });
     await svc.start(WO_ID, ACTOR);
     expect(prisma.queueEntry.update.mock.calls[0][0]).toMatchObject({ where: { id: 'q1' }, data: { status: 'IN_SERVICE' } });
     expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'IN_MAINTENANCE' } });
+  });
+
+  it('iniciar a OS aberta à mão anda a fila, mas não mexe no carro nem no relógio', async () => {
+    const { svc, prisma } = build(stuck);
+    await svc.start(WO_ID, ACTOR);
+    expect(prisma.queueEntry.update.mock.calls[0][0]).toMatchObject({ where: { id: 'q1' }, data: { status: 'IN_SERVICE' } });
+    expect(prisma.workOrder.update.mock.calls[0][0].data).toEqual({ status: 'IN_PROGRESS' });
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
+    expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
+    expect(prisma.downtimeSegment.update).not.toHaveBeenCalled();
   });
 
   it('iniciar um serviço também tira o carro da fila', async () => {

@@ -36,6 +36,7 @@ import {
 } from '@app/shared';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
 import { reasonOf } from '../common/work-order-reason';
+import { isManualWorkOrder, QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
@@ -145,8 +146,9 @@ export class DashboardService {
       number
     >;
     for (const v of vehicles) byStatus[v.status] += 1;
+    // Carro em limpeza é carro parado: a limpeza da OS aberta à mão não conta.
     const cleaning = await this.prisma.cleaning.count({
-      where: { status: { not: 'DONE' }, workOrder: { status: { in: ['TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING'] } } },
+      where: { status: { not: 'DONE' }, workOrder: { status: { in: ['TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING'] }, ...STOPS_VEHICLE } },
     });
 
     const available = vehicles.filter((v) => AVAILABLE_STATUSES.includes(v.status)).length;
@@ -283,7 +285,8 @@ export class DashboardService {
    * Fila: quem são os mais antigos (os mesmos carros que a frente conta),
    * quanto se espera em média e o movimento de hoje. O movimento vem dos
    * registros da fila; sem eles, dos próprios carros (quem está esperando
-   * desde hoje; quem entrou na oficina com OS aberta hoje).
+   * desde hoje; quem entrou na oficina com OS aberta hoje). A OS aberta à mão
+   * não conta o carro como parado, então a entrada dela na fila fica de fora.
    */
   private async queueBack(now: Date, from: Date): Promise<DashboardBacks['queue']> {
     const today = new Date(now);
@@ -291,16 +294,16 @@ export class DashboardService {
     const [waiting, served, enteredEntries, startedEntries, startedVehicles] = await Promise.all([
       this.waitingVehicles(now),
       this.prisma.queueEntry.findMany({
-        where: { startedAt: { gte: from } },
+        where: { startedAt: { gte: from }, ...QUEUE_STOPS_VEHICLE },
         select: { enteredAt: true, startedAt: true },
       }),
-      this.prisma.queueEntry.count({ where: { enteredAt: { gte: today } } }),
-      this.prisma.queueEntry.count({ where: { startedAt: { gte: today } } }),
+      this.prisma.queueEntry.count({ where: { enteredAt: { gte: today }, ...QUEUE_STOPS_VEHICLE } }),
+      this.prisma.queueEntry.count({ where: { startedAt: { gte: today }, ...QUEUE_STOPS_VEHICLE } }),
       this.prisma.vehicle.count({
         where: {
           isActive: true,
           status: { in: IN_SHOP_STATUSES },
-          workOrders: { some: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, openedAt: { gte: today } } },
+          workOrders: { some: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, openedAt: { gte: today }, ...STOPS_VEHICLE } },
         },
       }),
     ]);
@@ -655,8 +658,9 @@ export class DashboardService {
     end.setHours(23, 59, 59, 999);
     // Item 4: o mesmo recorte do relógio (segmentos que começaram no período, o aberto
     // conta até agora), agora também por carro — a média divide pelos carros distintos.
+    // A OS aberta à mão não tem relógio; segmento dela de antes da regra fica de fora.
     const segments = await this.prisma.downtimeSegment.findMany({
-      where: { startedAt: { gte: startOfDay(from), lte: end } },
+      where: { startedAt: { gte: startOfDay(from), lte: end }, workOrder: STOPS_VEHICLE },
       select: {
         cause: true,
         minutes: true,
@@ -837,8 +841,9 @@ export class DashboardService {
           include: { catalogItem: { select: { description: true } } },
         },
         workOrders: {
-          // Só a OS que prende o carro: a que aguarda entrada é mais nova e esconderia a verdadeira.
-          where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
+          // Só a OS que prende o carro: a que aguarda entrada é mais nova e esconderia a verdadeira,
+          // e a aberta à mão não prende o carro em etapa nenhuma.
+          where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE },
           orderBy: { openedAt: 'desc' },
           take: 1,
           select: {
@@ -914,6 +919,7 @@ export class DashboardService {
           openedAt: { lte: then },
           OR: [{ releasedAt: null }, { releasedAt: { gte: then } }],
           status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
+          ...STOPS_VEHICLE,
         },
       }),
       this.prisma.vehicle.count({
@@ -944,8 +950,8 @@ export class DashboardService {
       where: { isActive: true, status: VehicleStatus.AWAITING_MAINTENANCE },
       select: {
         code: true,
-        queueEntries: { where: { status: QueueStatus.WAITING }, orderBy: { enteredAt: 'asc' }, take: 1, select: { enteredAt: true } },
-        workOrders: { where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } }, orderBy: { openedAt: 'desc' }, take: 1, select: { openedAt: true } },
+        queueEntries: { where: { status: QueueStatus.WAITING, ...QUEUE_STOPS_VEHICLE }, orderBy: { enteredAt: 'asc' }, take: 1, select: { enteredAt: true } },
+        workOrders: { where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE }, orderBy: { openedAt: 'desc' }, take: 1, select: { openedAt: true } },
         failureEvents: { where: { status: { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED] } }, orderBy: { reportedAt: 'desc' }, take: 1, select: { reportedAt: true } },
       },
     });
@@ -971,6 +977,8 @@ export class DashboardService {
 
   private async workOrders(now: Date, from: Date, to: Date = now) {
     // "OS abertas" conta a partir da entrada na garagem; a que aguarda entrada não tem prazo a estourar.
+    // Abertas, atrasadas e liberadas são carga da oficina e contam a OS aberta à mão; o tempo
+    // parado médio não, porque o carro dela não parou.
     const [open, overdue, released] = await Promise.all([
       this.prisma.workOrder.count({
         where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
@@ -986,11 +994,11 @@ export class DashboardService {
           status: WorkOrderStatus.RELEASED,
           releasedAt: { gte: from, lte: to },
         },
-        select: { downtimeMinutes: true },
+        select: { downtimeMinutes: true, signalledAt: true, eventId: true },
       }),
     ]);
 
-    const minutes = released.map((r) => r.downtimeMinutes ?? 0);
+    const minutes = released.filter((r) => !isManualWorkOrder(r)).map((r) => r.downtimeMinutes ?? 0);
 
     return {
       open,

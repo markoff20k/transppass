@@ -25,9 +25,10 @@ const SERVICE_MAX = 500;
 
 /**
  * "Nova OS": a OS aberta à mão, sem evento e sem parada programada. Ela só
- * sinaliza um serviço: o carro continua rodando, sem relógio, sem fila e sem
- * previsão. Quem decide a hora de executar é a oficina, em "Iniciar atuação",
- * na própria OS. Por isso o carro já ter outra OS não impede nada.
+ * sinaliza um serviço: o carro continua rodando e nunca conta como parado por
+ * ela, nem depois da atuação (pode estar no estacionamento). Quem decide a hora
+ * de executar é a oficina, em "Iniciar atuação", na própria OS. Por isso o
+ * carro já ter outra OS não impede nada.
  *
  * Com `vehicle`, o carro vem escolhido e travado (página do carro).
  */
@@ -154,7 +155,7 @@ export function NewWorkOrderDrawer({
       onClose={onClose}
       eyebrow="Nova OS"
       title="Abrir ordem de serviço"
-      description="Para sinalizar um serviço sem evento nem parada programada. O carro só conta como parado quando a oficina iniciar a atuação, na própria OS."
+      description="Para sinalizar um serviço sem evento nem parada programada. A OS aberta à mão não conta o carro como parado: ele segue disponível, e a oficina inicia a atuação quando for executar."
       footer={
         <>
           <MissingHint req={req} />

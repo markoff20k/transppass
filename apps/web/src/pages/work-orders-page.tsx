@@ -330,7 +330,7 @@ export function WorkOrdersPage() {
                     ? `${awaitingShown.length} de ${awaiting.length}`
                     : awaitingShown.length}
                 </b>
-                <span>a OS só sinaliza a necessidade; o carro só para quando a oficina iniciar a atuação</span>
+                <span>a OS só sinaliza a necessidade; aberta à mão, ela nunca conta o carro como parado</span>
               </div>
               <button
                 type="button"
@@ -436,6 +436,8 @@ export function WorkOrdersPage() {
                   // Aguardando entrada: sem relógio nem previsão, então a linha nunca aparece como estourada.
                   const awaitingEntry = row.status === WorkOrderStatus.AWAITING_ENTRY;
                   const late = row.isOverdue && !awaitingEntry;
+                  // OS aberta à mão não conta o carro como parado: a coluna mostra só a abertura.
+                  const noClock = awaitingEntry || row.isManual;
                   // Sem previsão, a OS nunca deu entrada na garagem: o relógio não chegou a correr.
                   const neverEntered = awaitingEntry || !row.estimatedCompletionAt;
                   const cancelled = row.status === WorkOrderStatus.CANCELLED;
@@ -470,15 +472,15 @@ export function WorkOrdersPage() {
                           </span>
                         )}
                       </td>
-                      <td className={`is-num${late ? ' tp-error' : ''}`}>
+                      <td className={`is-num${late && !row.isManual ? ' tp-error' : ''}`}>
                         <span
                           className="tp-muted"
                           style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}
-                          title={neverEntered ? 'Sinalizada nesta data: a oficina ainda não iniciou a atuação' : 'Abertura da OS'}
+                          title={awaitingEntry ? 'Sinalizada nesta data: a oficina ainda não iniciou a atuação' : row.isManual ? 'Início da atuação: OS aberta à mão não conta o carro como parado' : 'Abertura da OS'}
                         >
                           {formatDateTime(row.openedAt)}
                         </span>
-                        {neverEntered ? '—' : formatMinutes(row.downtimeMinutes)}
+                        {noClock || neverEntered ? '—' : formatMinutes(row.downtimeMinutes)}
                       </td>
                       <td className="tp-muted">
                         {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
@@ -590,8 +592,9 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
           <span className="tp-muted">sinalizada {formatDateTime(row.openedAt)}</span>
         ) : (
           <>
-            <span className={late ? 'tp-error' : undefined}>
-              <Clock3 size={12} aria-hidden /> {formatMinutes(row.downtimeMinutes)}
+            {/* OS aberta à mão não conta o carro como parado: sem minutos de relógio no cartão. */}
+            <span className={late && !row.isManual ? 'tp-error' : undefined}>
+              <Clock3 size={12} aria-hidden /> {row.isManual ? 'sem relógio' : formatMinutes(row.downtimeMinutes)}
             </span>
             <span className="tp-muted">
               {row.estimatedCompletionAt

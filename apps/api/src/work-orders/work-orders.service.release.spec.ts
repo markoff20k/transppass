@@ -43,7 +43,7 @@ function build(workOrder: Row = {}) {
     .spyOn(svc as unknown as { evaluateGates: () => Promise<unknown> }, 'evaluateGates')
     .mockResolvedValue({ canRelease: true, blockingReasons: [] });
   jest.spyOn(svc, 'findOne').mockResolvedValue({ id: WO_ID } as never);
-  return { svc, prisma };
+  return { svc, prisma, notifications };
 }
 
 describe('Liberação da OS: a parada preventiva', () => {
@@ -67,6 +67,27 @@ describe('Liberação da OS: a parada preventiva', () => {
     const { svc, prisma } = build({ scheduledMaintenanceId: STOP });
     await expect(svc.release(WO_ID, ACTOR, UserRole.PCM)).rejects.toThrow(ForbiddenException);
     expect(prisma.scheduledMaintenance.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('Liberação da OS aberta à mão', () => {
+  it('OS de evento: o carro volta a ficar disponível e o aviso traz a indisponibilidade', async () => {
+    const { svc, prisma, notifications } = build({ eventId: 'ev1', signalledAt: null });
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'AVAILABLE' } });
+    expect(notifications.notifyMany.mock.calls[0][1][0]).toMatchObject({ title: 'Carro 1234 liberado' });
+  });
+
+  it('o carro não parou por ela: a conclusão não mexe no status do carro', async () => {
+    const { svc, prisma, notifications } = build({ signalledAt: new Date('2026-12-01T10:00:00.000Z') });
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
+    expect(prisma.workOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: WorkOrderStatus.RELEASED }) }),
+    );
+    const notice = notifications.notifyMany.mock.calls[0][1][0];
+    expect(notice.title).toBe('OS-2026-000050 concluída no carro 1234');
+    expect(notice.body).not.toMatch(/Indisponibilidade/);
   });
 });
 

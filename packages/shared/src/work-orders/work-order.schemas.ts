@@ -470,6 +470,8 @@ export interface WorkOrderDetail {
   estimatedCompletionAt: string | null;
   /** OS aberta à mão: quando a necessidade foi sinalizada. Null na OS de evento ou de parada programada. */
   signalledAt: string | null;
+  /** OS aberta à mão: nunca conta o carro como parado (sem relógio, carro no status em que está). */
+  isManual: boolean;
   /** Só a OS que aguardava entrada é cancelada: quando e por quê. */
   cancelledAt: string | null;
   cancelReason: string | null;
@@ -533,6 +535,8 @@ export interface WorkOrderSummary {
   openedAt: string;
   estimatedCompletionAt: string | null;
   downtimeMinutes: number;
+  /** OS aberta à mão: nunca conta o carro como parado. */
+  isManual: boolean;
   isOverdue: boolean;
   execution: WorkOrderExecution;
   supplierName: string | null;

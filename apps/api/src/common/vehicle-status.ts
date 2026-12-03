@@ -1,4 +1,5 @@
 import { EventStatus, QueueStatus, VehicleStatus, WorkOrderStatus, type Prisma, type PrismaClient } from '@prisma/client';
+import { isManualWorkOrder, QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from './manual-work-order';
 
 /**
  * O status do carro na garagem é um espelho do status da OS que o segura.
@@ -6,6 +7,8 @@ import { EventStatus, QueueStatus, VehicleStatus, WorkOrderStatus, type Prisma, 
  * (fluxo, cartões e frota) nunca contar o mesmo carro em duas etapas.
  * "Aguardando entrada" fica de fora de propósito: a OS só sinaliza a
  * necessidade e o carro segue como está, até darem entrada na garagem.
+ * A OS aberta à mão não entra nesta tabela em etapa nenhuma: ela nunca conta
+ * o carro como parado (manual-work-order.ts).
  */
 export const VEHICLE_STATUS_BY_WORK_ORDER: Partial<Record<WorkOrderStatus, VehicleStatus>> = {
   [WorkOrderStatus.OPEN]: VehicleStatus.AWAITING_MAINTENANCE,
@@ -35,14 +38,18 @@ const GARAGE_STATUSES: VehicleStatus[] = [
 
 /** Alinha o status do carro ao status atual da OS. Chamar dentro da mesma transação. */
 export async function syncVehicleWithWorkOrder(tx: Prisma.TransactionClient, workOrderId: string): Promise<void> {
-  const wo = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { status: true, vehicleId: true } });
-  if (!wo) return;
+  const wo = await tx.workOrder.findUnique({
+    where: { id: workOrderId },
+    select: { status: true, vehicleId: true, signalledAt: true, eventId: true },
+  });
+  if (!wo || isManualWorkOrder(wo)) return;
   const status = VEHICLE_STATUS_BY_WORK_ORDER[wo.status];
   if (!status) return;
   await tx.vehicle.update({ where: { id: wo.vehicleId }, data: { status } });
 }
 
 // OS que segura o carro: a que só aguarda a entrada na garagem não segura, o carro está rodando.
+// A aberta à mão também não, em etapa nenhuma (filtro STOPS_VEHICLE).
 const OPEN_WO = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] };
 const OPEN_EVENT = { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED, EventStatus.DEFERRED] };
 
@@ -52,15 +59,16 @@ const OPEN_EVENT = { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED, EventSta
  * recolhido para a fila); sem quebra, a entrada na fila. Sem nada disso, um
  * carro em estado de garagem é um órfão (registro apagado, montagem pela
  * metade) e volta ao pátio; "fora de operação" é administrativo e fica;
- * rodando e disponível ficam como estão.
+ * rodando e disponível ficam como estão. A OS aberta à mão e a entrada dela
+ * na fila não seguram o carro: são ignoradas.
  */
 export function deriveVehicleStatus(v: {
   status: VehicleStatus;
-  workOrders: { status: WorkOrderStatus }[];
+  workOrders: { status: WorkOrderStatus; signalledAt: Date | null; eventId: string | null }[];
   failureEvents: { status: EventStatus }[];
-  queueEntries: { status: QueueStatus }[];
+  queueEntries: { status: QueueStatus; workOrder: { signalledAt: Date | null; eventId: string | null } | null }[];
 }): VehicleStatus {
-  const wo = v.workOrders[0];
+  const wo = v.workOrders.find((w) => !isManualWorkOrder(w));
   if (wo) return VEHICLE_STATUS_BY_WORK_ORDER[wo.status] ?? v.status;
   const ev = v.failureEvents[0];
   if (ev) {
@@ -68,7 +76,7 @@ export function deriveVehicleStatus(v: {
     if (ev.status === EventStatus.FIELD_SERVICE) return VehicleStatus.FIELD_SERVICE;
     if (ev.status === EventStatus.RECALLED || ev.status === EventStatus.IN_MAINTENANCE) return VehicleStatus.AWAITING_MAINTENANCE;
   }
-  const q = v.queueEntries[0];
+  const q = v.queueEntries.find((e) => !e.workOrder || !isManualWorkOrder(e.workOrder));
   if (q) return q.status === QueueStatus.IN_SERVICE ? VehicleStatus.IN_MAINTENANCE : VehicleStatus.AWAITING_MAINTENANCE;
   if (GARAGE_STATUSES.includes(v.status)) return VehicleStatus.AVAILABLE;
   return v.status;
@@ -77,9 +85,22 @@ export function deriveVehicleStatus(v: {
 /** O que `deriveVehicleStatus` precisa ler do carro: o registro aberto mais recente de cada tipo. */
 const VEHICLE_HOLDERS = {
   status: true,
-  workOrders: { where: { status: OPEN_WO }, orderBy: { openedAt: 'desc' }, take: 1, select: { status: true } },
+  workOrders: {
+    where: { status: OPEN_WO, ...STOPS_VEHICLE },
+    orderBy: { openedAt: 'desc' },
+    take: 1,
+    select: { status: true, signalledAt: true, eventId: true },
+  },
   failureEvents: { where: { status: OPEN_EVENT }, orderBy: { reportedAt: 'desc' }, take: 1, select: { status: true } },
-  queueEntries: { where: { status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] } }, orderBy: { enteredAt: 'desc' }, take: 1, select: { status: true } },
+  queueEntries: {
+    where: {
+      status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] },
+      ...QUEUE_STOPS_VEHICLE,
+    },
+    orderBy: { enteredAt: 'desc' },
+    take: 1,
+    select: { status: true, workOrder: { select: { signalledAt: true, eventId: true } } },
+  },
 } satisfies Prisma.VehicleSelect;
 
 /**

@@ -56,6 +56,7 @@ import { planMatches } from '../scheduling/scheduling.service';
 import { nextSequentialCode } from '../common/sequence';
 import { reasonOf } from '../common/work-order-reason';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
+import { isManualWorkOrder } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
 
 /** OS viva: a que segura o carro na garagem e a que só sinaliza o serviço e aguarda a entrada. */
@@ -268,8 +269,9 @@ export class WorkOrdersService {
    * RF-17 — abertura manual ("Nova OS"). A OS do evento nasce na triagem e a da
    * preventiva do plano na entrada da parada; esta é a OS avulsa, sem evento:
    * não conta como falha no MKBF e só sinaliza a necessidade. Nasce aguardando
-   * a entrada, com o serviço como S01, e o carro continua rodando: sem relógio,
-   * sem fila e sem previsão, que começam em "Dar entrada na garagem" (enter).
+   * a entrada, com o serviço como S01, e o carro continua rodando: sem fila e
+   * sem previsão, que começam em "Iniciar atuação" (enter). Relógio de
+   * indisponibilidade ela não tem nunca: o carro não conta como parado por ela.
    * O carro pode ter outras OS, na garagem ou sinalizadas: nada disso trava.
    */
   async open(input: OpenWorkOrderInput, actorId: string): Promise<WorkOrderDetail> {
@@ -338,7 +340,7 @@ export class WorkOrdersService {
     const holding = await db.workOrder.findFirst({
       where: { vehicleId, status: HOLDING_WORK_ORDER },
       orderBy: { openedAt: 'desc' },
-      select: { id: true, code: true, status: true, event: { select: { code: true } } },
+      select: { id: true, code: true, status: true, signalledAt: true, eventId: true, event: { select: { code: true } } },
     });
     const openEvent = holding
       ? null
@@ -352,9 +354,11 @@ export class WorkOrdersService {
     let blocker: string | null = null;
     if (!vehicle?.isActive) blocker = 'Carro inativo não recebe atuação';
     else if (holding) {
+      // A OS aberta à mão em atuação não põe o carro em manutenção: o texto diz só que ela está em atuação.
+      const where = isManualWorkOrder(holding) ? `O carro já tem a ${holding.code} em atuação` : `O carro já está em manutenção pela ${holding.code}`;
       blocker = canReceiveServices
-        ? `O carro já está em manutenção pela ${holding.code}: junte esta OS a ela`
-        : `O carro já está em manutenção pela ${holding.code}, que não recebe mais serviço: aguarde a liberação dela`;
+        ? `${where}: junte esta OS a ela`
+        : `${where}, que não recebe mais serviço: aguarde a liberação dela`;
     } else if (openEvent) {
       blocker =
         openEvent.status === EventStatus.FIELD_SERVICE
@@ -387,10 +391,11 @@ export class WorkOrdersService {
   }
 
   /**
-   * "Dar entrada na garagem": o carro chegou e a OS sinalizada passa a contar.
-   * É aqui que começam o relógio de indisponibilidade (RN-02), a previsão de
+   * "Iniciar atuação": a oficina assume a OS sinalizada. Começam a previsão de
    * conclusão (RN-03) e a vez na fila; a abertura da OS passa a ser este
-   * momento, e o sinal fica guardado em signalledAt.
+   * momento, e o sinal fica guardado em signalledAt. O carro não conta como
+   * parado: pode estar no estacionamento ou rodando, então não há relógio de
+   * indisponibilidade nem mudança no status do carro (manual-work-order.ts).
    */
   async enter(id: string, input: EnterWorkOrderInput, actorId: string): Promise<WorkOrderDetail> {
     // RN-03 — a previsão é compromisso de entrega: no passado, a OS já entraria atrasada.
@@ -403,8 +408,8 @@ export class WorkOrdersService {
       const state = await this.entryState(tx, workOrder.vehicleId);
       if (state.blocker) throw new BadRequestException(state.blocker);
 
-      // Peça pedida antes da entrada e já dada como em falta: o carro entra
-      // esperando por ela, e o tempo parado conta como material desde o começo.
+      // Peça pedida antes da entrada e já dada como em falta: a OS entra
+      // esperando por ela.
       const missingParts = await tx.materialRequest.count({
         where: { workOrderId: id, status: MaterialRequestStatus.WAITING_PART },
       });
@@ -415,7 +420,6 @@ export class WorkOrdersService {
         where: { id },
         data: { status, openedAt: now, estimatedCompletionAt: input.estimatedCompletionAt },
       });
-      await this.downtime.start(tx, id, missingParts > 0 ? DowntimeCause.MATERIAL : DowntimeCause.QUEUE, now);
 
       // Entra atrás de toda quebra (socorro/PAM e corretivo comum), seja qual for o
       // tipo: a avulsa não tem janela agendada. A ordem se muda à mão em Garagem / Fila.
@@ -425,7 +429,6 @@ export class WorkOrdersService {
         criticality: this.queue.criticalityFor({ manual: true }),
         isFastTrack: false,
       });
-      await syncVehicleWithWorkOrder(tx, id);
 
       return { status, signalledAt: workOrder.signalledAt ?? workOrder.openedAt, enteredAt: now };
     });
@@ -627,11 +630,20 @@ export class WorkOrdersService {
     return entry?.status === QueueStatus.WAITING;
   }
 
-  /** OS em execução, relógio em "execução", carro "em serviço", fila em atendimento. */
+  /**
+   * OS em execução, relógio em "execução", carro "em serviço", fila em atendimento.
+   * A OS aberta à mão não mexe no carro: ele não conta como parado por ela.
+   */
   private async startExecution(tx: Prisma.TransactionClient, workOrderId: string, vehicleId: string): Promise<void> {
-    await tx.workOrder.update({ where: { id: workOrderId }, data: { status: WorkOrderStatus.IN_PROGRESS } });
+    const wo = await tx.workOrder.update({
+      where: { id: workOrderId },
+      data: { status: WorkOrderStatus.IN_PROGRESS },
+      select: { signalledAt: true, eventId: true },
+    });
     await this.downtime.switchCause(tx, workOrderId, DowntimeCause.EXECUTION);
-    await tx.vehicle.update({ where: { id: vehicleId }, data: { status: VehicleStatus.IN_MAINTENANCE } });
+    if (!isManualWorkOrder(wo)) {
+      await tx.vehicle.update({ where: { id: vehicleId }, data: { status: VehicleStatus.IN_MAINTENANCE } });
+    }
     const entry = await tx.queueEntry.findFirst({ where: { workOrderId } });
     if (entry) await this.queue.startService(tx, entry.id);
   }
@@ -1312,7 +1324,8 @@ export class WorkOrdersService {
 
   /**
    * Exclusiva da Manutenção (RN-04). Para o relógio, fecha o evento e devolve
-   * o carro à operação — é este ato que conta a falha no MKBF.
+   * o carro à operação — é este ato que conta a falha no MKBF. A OS aberta à
+   * mão só se conclui: o carro não parou por ela e fica no status em que está.
    */
   async release(id: string, actorId: string, actorRole: UserRole): Promise<WorkOrderDetail> {
     if (actorRole !== UserRole.MANUTENCAO && actorRole !== UserRole.ADMIN) {
@@ -1328,6 +1341,7 @@ export class WorkOrdersService {
     }
 
     const now = new Date();
+    const manual = isManualWorkOrder(workOrder);
 
     await this.prisma.$transaction(async (tx) => {
       const totalMinutes = await this.downtime.stop(tx, id, now);
@@ -1342,10 +1356,12 @@ export class WorkOrdersService {
         },
       });
 
-      await tx.vehicle.update({
-        where: { id: workOrder.vehicleId },
-        data: { status: VehicleStatus.AVAILABLE },
-      });
+      if (!manual) {
+        await tx.vehicle.update({
+          where: { id: workOrder.vehicleId },
+          data: { status: VehicleStatus.AVAILABLE },
+        });
+      }
 
       if (workOrder.eventId) {
         await tx.failureEvent.update({
@@ -1365,21 +1381,14 @@ export class WorkOrdersService {
 
       await this.queue.finish(tx, id);
 
+      // A OS aberta à mão não devolve carro nenhum à operação: o aviso é só da conclusão.
+      const title = manual ? `${workOrder.code} concluída no carro ${workOrder.vehicle.code}` : `Carro ${workOrder.vehicle.code} liberado`;
+      const body = manual
+        ? 'OS aberta à mão: o carro não contou como parado.'
+        : `OS ${workOrder.code} concluída. Indisponibilidade total: ${formatMinutes(totalMinutes)}.`;
       await this.notifications.notifyMany(tx, [
-        {
-          role: UserRole.PLANTAO,
-          title: `Carro ${workOrder.vehicle.code} liberado`,
-          body: `OS ${workOrder.code} concluída. Indisponibilidade total: ${formatMinutes(totalMinutes)}.`,
-          entity: 'WorkOrder',
-          entityId: id,
-        },
-        {
-          role: UserRole.PCM,
-          title: `Carro ${workOrder.vehicle.code} liberado`,
-          body: `OS ${workOrder.code} concluída. Indisponibilidade total: ${formatMinutes(totalMinutes)}.`,
-          entity: 'WorkOrder',
-          entityId: id,
-        },
+        { role: UserRole.PLANTAO, title, body, entity: 'WorkOrder', entityId: id },
+        { role: UserRole.PCM, title, body, entity: 'WorkOrder', entityId: id },
       ]);
     });
 
@@ -1533,12 +1542,16 @@ export class WorkOrdersService {
       : [];
     const nameById = new Map(users.map((u) => [u.id, u.name]));
 
+    // A OS aberta à mão não tem relógio: zero, mesmo com segmento de antes da regra.
+    const manual = isManualWorkOrder(workOrder);
     const [breakdown, gates, minutes] = await Promise.all([
-      this.downtime.breakdown(id, now),
+      manual ? Promise.resolve([]) : this.downtime.breakdown(id, now),
       this.evaluateGates(id),
-      workOrder.downtimeMinutes !== null
-        ? Promise.resolve(workOrder.downtimeMinutes)
-        : this.downtime.currentMinutes(id, now),
+      manual
+        ? Promise.resolve(0)
+        : workOrder.downtimeMinutes !== null
+          ? Promise.resolve(workOrder.downtimeMinutes)
+          : this.downtime.currentMinutes(id, now),
     ]);
 
     // A OS sinalizada mostra o que a entrada na garagem vai encontrar; a que segura
@@ -1571,6 +1584,7 @@ export class WorkOrdersService {
       openedAt: workOrder.openedAt.toISOString(),
       estimatedCompletionAt: workOrder.estimatedCompletionAt?.toISOString() ?? null,
       signalledAt: workOrder.signalledAt?.toISOString() ?? null,
+      isManual: manual,
       cancelledAt: workOrder.cancelledAt?.toISOString() ?? null,
       cancelReason: workOrder.cancelReason,
       entry,
@@ -1726,7 +1740,8 @@ export class WorkOrdersService {
         reason: reasonOf(r),
         openedAt: r.openedAt.toISOString(),
         estimatedCompletionAt: r.estimatedCompletionAt?.toISOString() ?? null,
-        downtimeMinutes: r.downtimeMinutes ?? (await this.downtime.currentMinutes(r.id, now)),
+        downtimeMinutes: isManualWorkOrder(r) ? 0 : (r.downtimeMinutes ?? (await this.downtime.currentMinutes(r.id, now))),
+        isManual: isManualWorkOrder(r),
         isOverdue:
           !r.releasedAt && r.status !== WorkOrderStatus.CANCELLED && !!r.estimatedCompletionAt && r.estimatedCompletionAt < now,
         execution: r.execution as WorkOrderSummary['execution'],

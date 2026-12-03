@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventStatus, FieldOutcome, InspectionResult, OdometerStatus, type Prisma, VehicleTechnology, WorkOrderStatus } from '@prisma/client';
 import type { DashboardWidget, WidgetBucket, WidgetKind, WidgetQuery, WidgetSeries, WidgetSeriesPoint } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { MetricsService } from '../metrics/metrics.service';
 import { BoardService } from '../metrics/board.service';
 import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from '../metrics/availability.service';
@@ -223,7 +224,7 @@ export class WidgetsService {
       }
       case 'downtime':
       case 'woReleased': {
-        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...(v ? { vehicleId: v } : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
+        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...(v ? { vehicleId: v } : {}), ...(kind === 'downtime' ? STOPS_VEHICLE : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
         return r?.releasedAt ? isoDay(r.releasedAt) : null;
       }
       case 'woOpened': {
@@ -328,8 +329,9 @@ export class WidgetsService {
           : { value: pct, detail: `${fmtInt(planned - lost)} de ${fmtInt(planned)} viagens` };
       }
       case 'downtime': {
+        // Tempo parado só das OS que pararam o carro: a aberta à mão não conta.
         const r = await this.metrics.releasedWorkOrders(from, to, v);
-        return { value: r.averageMinutes, detail: `${fmtInt(r.count)} OS liberadas` };
+        return { value: r.averageMinutes, detail: `${fmtInt(r.stopped)} OS liberadas com o carro parado` };
       }
       case 'woReleased': {
         const r = await this.metrics.releasedWorkOrders(from, to, v);
@@ -338,7 +340,7 @@ export class WidgetsService {
           detail:
             r.averageMinutes === null
               ? null
-              : `média de ${Math.round(r.averageMinutes / 60)} h parado por OS`,
+              : `média de ${Math.round(r.averageMinutes / 60)} h parado nas OS que pararam o carro`,
         };
       }
       case 'woOpened': {
@@ -597,8 +599,9 @@ export class WidgetsService {
       }
       case 'downtime':
       case 'woReleased': {
+        // OS liberadas contam todas; o tempo parado, só as que pararam o carro.
         const rows = await this.prisma.workOrder.findMany({
-          where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...byVehicle },
+          where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...byVehicle, ...(kind === 'downtime' ? STOPS_VEHICLE : {}) },
           select: { releasedAt: true, downtimeMinutes: true },
         });
         const acc = new Map<string, { n: number; minutes: number }>();

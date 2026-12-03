@@ -22,6 +22,7 @@ import {
 import { WidgetsService } from '../dashboard/widgets.service';
 import { ImpactService } from '../dashboard/impact.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
 
@@ -49,7 +50,7 @@ const LABELS: Record<WidgetKind, string> = {
   fleetReady: 'Frota apta na saída (carros aptos às 4h ÷ frota em operação; estimada pela operação e pelas fichas)',
   lostTrips: 'Viagens perdidas',
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
-  downtime: 'Tempo parado por OS (média, da entrada na garagem à liberação)',
+  downtime: 'Tempo parado por OS (média, da entrada na garagem à liberação; só OS de quebra ou preventiva: a aberta à mão não conta o carro como parado)',
   woReleased: 'OS liberadas',
   woOpened: 'OS abertas',
   rescues: 'Socorros',
@@ -135,6 +136,7 @@ Regras:
 - Aponte concentrações: carro, defeito, material ou fornecedor que se repete. Use os nomes e códigos como vêm nos dados.
 - Seções vazias (sem OS aberta, sem solicitação pendente) valem no máximo um item, tom info.
 - "awaitingEntry", quando vier, são as OS aguardando atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "OS aguardando atuação: N".
+- Em "openInSystem", "manual" conta as OS abertas à mão já em atuação: são carga da oficina, mas nunca contam o carro como parado. Não as chame de carro parado nem some o tempo delas como indisponibilidade.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <pagina>${JSON.stringify(data)}</pagina>`;
@@ -149,7 +151,7 @@ Regras:
     const now = new Date();
     const rows = await this.prisma.workOrder.findMany({
       where: { status: { notIn: ['RELEASED', 'CANCELLED'] } },
-      select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, vehicle: { select: { code: true } } },
+      select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } },
       orderBy: { openedAt: 'asc' },
     });
     // A OS que aguarda entrada só sinaliza: vai em linha própria, fora das abertas, das atrasadas e das mais antigas.
@@ -192,7 +194,8 @@ Regras:
         total: open.length,
         byStatus: Object.entries(open.reduce<Record<string, number>>((a, o) => ({ ...a, [o.status]: (a[o.status] ?? 0) + 1 }), {})).map(([status, n]) => ({ status, n })),
         overdue: open.filter((o) => o.estimatedCompletionAt && o.estimatedCompletionAt < now).length,
-        oldest: open.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.code, status: o.status, hoursOpen: Math.round((now.getTime() - o.openedAt.getTime()) / 3_600_000) })),
+        manual: open.filter((o) => isManualWorkOrder(o)).length,
+        oldest: open.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.code, status: o.status, manual: isManualWorkOrder(o), hoursOpen: Math.round((now.getTime() - o.openedAt.getTime()) / 3_600_000) })),
       },
       awaitingEntry: {
         total: awaiting.length,
