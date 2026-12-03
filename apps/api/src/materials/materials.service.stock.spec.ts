@@ -73,12 +73,18 @@ function build(scene: Scene = {}) {
         Object.assign(request, data);
         return Promise.resolve({});
       }),
+      updateMany: jest.fn().mockImplementation(({ where, data }: { where: Row; data: Row }) => {
+        if (where.status !== undefined && where.status !== request.status) return Promise.resolve({ count: 0 });
+        Object.assign(request, data);
+        return Promise.resolve({ count: 1 });
+      }),
       count: jest.fn().mockResolvedValue(0),
     },
     reasonCode: { findUnique: jest.fn().mockResolvedValue({ id: 'r1', code: 'COMPRA', description: 'Compra', list: 'PART_WAITING', isActive: true }) },
     partWaiting: { upsert: jest.fn().mockResolvedValue({}), update: jest.fn().mockResolvedValue({}) },
     queueEntry: { findFirst: jest.fn().mockResolvedValue(scene.queueEntry === undefined ? { status: 'IN_SERVICE' } : scene.queueEntry) },
     vehicle: { update: jest.fn().mockResolvedValue({}) },
+    user: { findUnique: jest.fn().mockResolvedValue({ name: 'Carlos Mecânico' }) },
   };
   const prisma = { ...models, $transaction: jest.fn() };
   prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
@@ -125,43 +131,110 @@ describe('Pedir material com saldo no almoxarifado', () => {
   });
 });
 
-describe('Confirmar a retirada no almoxarifado', () => {
-  const received = { receivedByName: 'João da Silva' };
-
-  it('o pedido a retirar se confirma direto do pedido, e o saldo cai', async () => {
+describe('Quem pediu confirma o recebimento da peça a retirar', () => {
+  it('confirma na OS: entregue, com o nome de quem confirmou, e o saldo cai', async () => {
     const { svc, request, material } = build({ stock: 5 });
-    await svc.deliver(REQ_ID, received, ACTOR);
+    await svc.confirmReceipt(REQ_ID, {}, ACTOR);
     expect(request.status).toBe('DELIVERED');
-    expect(request.receivedByName).toBe('João da Silva');
+    expect(request.receivedByName).toBe('Carlos Mecânico');
+    expect(request.deliveredById).toBe(ACTOR);
     expect(request.separatedById).toBe(ACTOR);
     expect(request.separatedAt).toBe(request.deliveredAt);
     expect(material.stockQty).toBe(3);
   });
 
+  it('vale o nome informado quando outro recebeu', async () => {
+    const { svc, request } = build({ stock: 5 });
+    await svc.confirmReceipt(REQ_ID, { receivedByName: 'João da Silva' }, ACTOR);
+    expect(request.receivedByName).toBe('João da Silva');
+  });
+
+  it('a peça já separada pelo almoxarifado mantém quem separou', async () => {
+    const separatedAt = new Date('2026-12-01T10:00:00.000Z');
+    const { svc, request } = build({ stock: 5, request: { status: 'SEPARATED', separatedAt, separatedById: 'almox' } });
+    await svc.confirmReceipt(REQ_ID, {}, ACTOR);
+    expect(request.status).toBe('DELIVERED');
+    expect(request.separatedById).toBe('almox');
+    expect(request.separatedAt).toBe(separatedAt);
+  });
+
   it('o saldo nunca fica negativo', async () => {
     const { svc, material } = build({ stock: 1 });
-    await svc.deliver(REQ_ID, received, ACTOR);
+    await svc.confirmReceipt(REQ_ID, {}, ACTOR);
     expect(material.stockQty).toBe(0);
   });
 
-  it('a entrega do pedido que segura o serviço também baixa o saldo', async () => {
-    const { svc, material, request } = build({ stock: 4, request: { blocksTask: true, status: 'SEPARATED', separatedAt: new Date() } });
+  it('material com número de série pede o número', async () => {
+    const { svc, prisma } = build({ stock: 4, isSerialized: true });
+    await expect(svc.confirmReceipt(REQ_ID, {}, ACTOR)).rejects.toThrow('número de série');
+    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
+    const ok = build({ stock: 4, isSerialized: true });
+    await ok.svc.confirmReceipt(REQ_ID, { serialNumber: 'SN-1' }, ACTOR);
+    expect(ok.request).toMatchObject({ status: 'DELIVERED', serialNumber: 'SN-1' });
+  });
+
+  it('o pedido que segura o serviço não se confirma na OS', async () => {
+    const { svc, prisma } = build({ stock: 4, request: { blocksTask: true, status: 'SEPARATED', separatedAt: new Date() } });
+    await expect(svc.confirmReceipt(REQ_ID, {}, ACTOR)).rejects.toThrow('o Almoxarifado entrega na valeta');
+    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
+    expect(prisma.material.update).not.toHaveBeenCalled();
+  });
+
+  it('o pedido já entregue não se confirma de novo', async () => {
+    const { svc, prisma } = build({ stock: 4, request: { status: 'DELIVERED' } });
+    await expect(svc.confirmReceipt(REQ_ID, {}, ACTOR)).rejects.toThrow('já foi entregue');
+    expect(prisma.material.update).not.toHaveBeenCalled();
+  });
+
+  it('a confirmação que chega depois de outra não baixa o saldo de novo', async () => {
+    const { svc, prisma, material, request } = build({ stock: 5 });
+    // Outra confirmação passou entre a leitura e a gravação.
+    prisma.materialRequest.updateMany.mockImplementationOnce(() => {
+      request.status = 'DELIVERED';
+      return Promise.resolve({ count: 0 });
+    });
+    await expect(svc.confirmReceipt(REQ_ID, {}, ACTOR)).rejects.toThrow('acabou de mudar');
+    expect(prisma.material.update).not.toHaveBeenCalled();
+    expect(material.stockQty).toBe(5);
+  });
+
+  it('o pedido em espera de peça não está a retirar', async () => {
+    const { svc } = build({ stock: 4, request: { status: 'WAITING_PART' } });
+    await expect(svc.confirmReceipt(REQ_ID, {}, ACTOR)).rejects.toThrow('não está a retirar');
+  });
+});
+
+describe('Entrega do almoxarifado na valeta', () => {
+  const received = { receivedByName: 'João da Silva' };
+
+  it('o almoxarifado não confirma mais a peça a retirar', async () => {
+    const { svc, prisma } = build({ stock: 5 });
+    await expect(svc.deliver(REQ_ID, received, ACTOR)).rejects.toThrow('Quem pediu confirma o recebimento na OS');
+    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
+    expect(prisma.material.update).not.toHaveBeenCalled();
+  });
+
+  it('a entrega do pedido que segura o serviço baixa o saldo', async () => {
+    const separatedAt = new Date('2026-12-01T10:00:00.000Z');
+    const { svc, material, request } = build({ stock: 4, request: { blocksTask: true, status: 'SEPARATED', separatedAt } });
     await svc.deliver(REQ_ID, received, ACTOR);
     expect(request.status).toBe('DELIVERED');
+    expect(request.receivedByName).toBe('João da Silva');
+    expect(request.separatedAt).toBe(separatedAt);
     expect(material.stockQty).toBe(2);
   });
 
   it('o pedido que segura o serviço ainda precisa ser separado antes', async () => {
     const { svc, prisma } = build({ stock: 4, request: { blocksTask: true } });
     await expect(svc.deliver(REQ_ID, received, ACTOR)).rejects.toThrow('Separe a solicitação antes de entregar');
-    expect(prisma.materialRequest.update).not.toHaveBeenCalled();
+    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
     expect(prisma.material.update).not.toHaveBeenCalled();
   });
 
-  it('material com número de série pede o número também na retirada', async () => {
-    const { svc, prisma } = build({ stock: 4, isSerialized: true });
+  it('material com número de série pede o número na entrega', async () => {
+    const { svc, prisma } = build({ stock: 4, isSerialized: true, request: { blocksTask: true, status: 'SEPARATED', separatedAt: new Date() } });
     await expect(svc.deliver(REQ_ID, received, ACTOR)).rejects.toThrow('número de série');
-    expect(prisma.materialRequest.update).not.toHaveBeenCalled();
+    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
   });
 });
 

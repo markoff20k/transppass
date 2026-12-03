@@ -54,7 +54,7 @@ export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   cleaning: 'Carro esperando limpeza',
   material: 'Material a separar',
   delivery: 'Material a entregar na valeta',
-  withdrawal: 'Retirada a confirmar no almoxarifado',
+  withdrawal: 'Recebimento a confirmar na OS',
   part: 'Peça com prazo vencido',
   kit: 'Kit de preventiva a separar',
   preventive: 'Preventiva vencida',
@@ -87,7 +87,8 @@ export const PENDING_KIND_TEAMS: Record<PendingKind, { teams: UserRole[]; escala
   cleaning: { teams: ['LIMPEZA'], escalateTo: ['MANUTENCAO'] },
   material: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   delivery: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
-  withdrawal: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
+  // Quem pediu a peça confirma o recebimento na OS (regra do dono, 02/12/2026).
+  withdrawal: { teams: ['MANUTENCAO', 'MECANICO'], escalateTo: ['PCM'] },
   part: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   kit: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   preventive: { teams: ['PCM'], escalateTo: ['GESTAO'] },

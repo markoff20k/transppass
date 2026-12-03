@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
+  confirmReceiptSchema,
   createPoolComponentSchema,
   deliverMaterialSchema,
   loanToolSchema,
@@ -10,6 +11,7 @@ import {
   separateMaterialSchema,
   UserRole,
   waitForPartSchema,
+  type ConfirmReceiptInput,
   type CreatePoolComponentInput,
   type DeliverMaterialInput,
   type LoanToolInput,
@@ -85,6 +87,17 @@ export class MaterialsController {
     @CurrentUser('sub') actorId: string,
   ): Promise<MaterialRequestRow> {
     return this.materials.deliver(id, body, actorId);
+  }
+
+  /** Peça "a retirar": quem pede é quem confirma o recebimento, na OS. */
+  @Post('requests/:id/confirm-receipt')
+  @Roles(...SHOP_FLOOR)
+  confirmReceipt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(confirmReceiptSchema)) body: ConfirmReceiptInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<MaterialRequestRow> {
+    return this.materials.confirmReceipt(id, body, actorId);
   }
 
   @Post('requests/:id/wait-for-part')

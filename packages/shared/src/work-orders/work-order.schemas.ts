@@ -369,7 +369,7 @@ export interface TaskRow {
   checklist: ChecklistItemRow[];
   /** Pedidos que seguram o serviço (sem saldo ou aguardando peça). */
   openMaterialRequests: number;
-  /** Pedidos com saldo, sem a retirada confirmada no almoxarifado: não seguram o serviço. */
+  /** Pedidos com saldo, sem o recebimento confirmado por quem pediu: não seguram o serviço. */
   pendingWithdrawals: number;
   /** O S01 de uma OS com evento: o serviço da falha que trouxe o carro. */
   isEventItem: boolean;
@@ -382,6 +382,8 @@ export interface TaskRow {
     unit: string;
     status: MaterialRequestStatus;
     blocksTask: boolean;
+    /** Com número de série, quem recebe informa o número. */
+    isSerialized: boolean;
   }[];
   lastInspection: {
     result: InspectionResult;

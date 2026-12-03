@@ -1529,7 +1529,7 @@ export class WorkOrdersService {
             materialRequests: {
               where: { status: { not: MaterialRequestStatus.CANCELLED } },
               orderBy: { requestedAt: 'asc' },
-              include: { material: { select: { code: true, description: true, unit: true } } },
+              include: { material: { select: { code: true, description: true, unit: true, isSerialized: true } } },
             },
           },
         },
@@ -1658,6 +1658,7 @@ export class WorkOrdersService {
           unit: m.material.unit,
           status: m.status,
           blocksTask: m.blocksTask,
+          isSerialized: m.material.isSerialized,
         })),
         checklist: t.checklistItems.map((c) => ({
           id: c.id,

@@ -12,12 +12,14 @@ import {
   WorkOrderStatus,
   type FailureCatalogItem,
   type MaterialOption,
+  type MaterialRequestRow,
   type Paginated,
   type ReasonCode,
   type TaskRow,
   type TechnicianRow,
   type WorkOrderDetail,
   WorkOrderExecution,
+  isAwaitingWithdrawal,
   materialRequestLabel,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
@@ -44,7 +46,13 @@ type Panel =
   | { kind: 'finish-task'; task: TaskRow }
   | { kind: 'technician'; task: TaskRow }
   | { kind: 'material'; task: TaskRow }
+  | { kind: 'receive'; task: TaskRow; material: TaskMaterial }
   | { kind: 'inspect'; task: TaskRow };
+
+type TaskMaterial = TaskRow['materials'][number];
+
+/** Quem pede material na OS é quem confirma o recebimento da peça a retirar. */
+const SHOP_FLOOR_ROLES: readonly string[] = ['ADMIN', 'MANUTENCAO', 'MECANICO'];
 
 interface NextStep {
   tone: 'brand' | 'success' | 'warning' | 'danger';
@@ -122,7 +130,7 @@ function nextStepFor(
   }
   const pending = tasks.find((t) => t.status === TaskStatus.PENDING);
   if (pending) {
-    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: `O mecânico começa o serviço${manual ? '' : ' e o relógio passa a contar como execução'}.${pending.pendingWithdrawals > 0 ? ' A peça pedida tem saldo: é só retirar no Almoxarifado, que confirma a retirada.' : ''}`, action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
+    return { tone: 'brand', title: `Inicie o serviço ${pending.code} (${pending.specialtyName})`, text: `O mecânico começa o serviço${manual ? '' : ' e o relógio passa a contar como execução'}.${pending.pendingWithdrawals > 0 ? ' A peça pedida tem saldo: retire no Almoxarifado e confirme o recebimento na OS.' : ''}`, action: { label: `Iniciar ${pending.code}`, run: () => ctx.post(`tasks/${pending.id}/start`) } };
   }
   const inProgress = tasks.find((t) => t.status === TaskStatus.IN_PROGRESS);
   if (inProgress) {
@@ -397,6 +405,7 @@ export function WorkOrderPage() {
                     onChanged={invalidate}
                     onTechnician={() => setPanel({ kind: 'technician', task })}
                     onMaterial={() => setPanel({ kind: 'material', task })}
+                    onReceive={(material) => setPanel({ kind: 'receive', task, material })}
                     onFinish={() => setPanel({ kind: 'finish-task', task })}
                     onInspect={() => setPanel({ kind: 'inspect', task })}
                   />
@@ -649,6 +658,15 @@ export function WorkOrderPage() {
           invalidate();
         }}
       />
+      <ReceiptDrawer
+        target={panel.kind === 'receive' ? { task: panel.task, material: panel.material } : null}
+        onClose={() => setPanel({ kind: 'closed' })}
+        onDone={() => {
+          setPanel({ kind: 'closed' });
+          invalidate();
+          void queryClient.invalidateQueries({ queryKey: ['materials'] });
+        }}
+      />
     </>
   );
 }
@@ -687,6 +705,7 @@ function TaskCard({
   onChanged,
   onTechnician,
   onMaterial,
+  onReceive,
   onFinish,
   onInspect,
 }: {
@@ -701,6 +720,7 @@ function TaskCard({
   onChanged: () => void;
   onTechnician: () => void;
   onMaterial: () => void;
+  onReceive: (material: TaskMaterial) => void;
   onFinish: () => void;
   onInspect: () => void;
 }) {
@@ -718,6 +738,8 @@ function TaskCard({
   });
 
   const isInspector = user?.role === 'INSPETOR' || user?.role === 'ADMIN';
+  // Vale mesmo com a OS encerrada: a peça a retirar não segura o serviço.
+  const canReceive = Boolean(user && SHOP_FLOOR_ROLES.includes(user.role));
   const tone =
     task.status === TaskStatus.BLOCKED_BY_MATERIAL || task.status === TaskStatus.REJECTED
       ? 'wo-task--danger'
@@ -774,6 +796,11 @@ function TaskCard({
                   <li key={m.id}>
                     <span><span className="tp-mono">{m.materialCode}</span> {m.materialDescription} × {m.quantity.toLocaleString('pt-BR')} {m.unit}</span>
                     <span className={`tp-badge tp-badge--status ${materialRequestTone(m)}`}>{materialRequestLabel(m)}</span>
+                    {canReceive && isAwaitingWithdrawal(m) && (
+                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => onReceive(m)}>
+                        <Check size={13} /> Confirmar recebimento
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -822,10 +849,10 @@ function TaskCard({
           {task.openMaterialRequests === 1 ? '1 material pedido ainda não entregue' : `${task.openMaterialRequests} materiais pedidos ainda não entregues`}: o serviço segue quando o Almoxarifado entregar.
         </div>
       )}
-      {/* Pedida com saldo: não segura o serviço, só falta a retirada ser confirmada no balcão. */}
+      {/* Pedida com saldo: não segura o serviço, só falta quem pediu confirmar o recebimento. */}
       {task.pendingWithdrawals > 0 && (
         <div className="tp-alert tp-alert--info">
-          {task.pendingWithdrawals === 1 ? '1 peça a retirar' : `${task.pendingWithdrawals} peças a retirar`}: confirme a retirada no Almoxarifado.
+          {task.pendingWithdrawals === 1 ? '1 peça a retirar' : `${task.pendingWithdrawals} peças a retirar`}: confirme o recebimento em cada peça.
         </div>
       )}
 
@@ -1051,6 +1078,88 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
           {/* O alerta empilha os filhos: título numa linha, o que acontece na outra. */}
           <b>Saldo livre: {free.toLocaleString('pt-BR')} {picked.unit}</b>
           <span>{hasStock ? 'Tem saldo: o serviço segue e a peça fica a retirar no Almoxarifado.' : 'Sem saldo suficiente: o serviço fica aguardando o material.'}</span>
+        </div>
+      )}
+      {error && <div className="tp-alert tp-alert--danger">{error}</div>}
+    </Drawer>
+  );
+}
+
+/**
+ * Peça "a retirar": quem pediu confirma aqui que recebeu. O saldo do
+ * Almoxarifado cai nessa hora.
+ */
+function ReceiptDrawer({
+  target,
+  onClose,
+  onDone,
+}: {
+  target: { task: TaskRow; material: TaskMaterial } | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { user } = useAuth();
+  const [receivedByName, setReceivedByName] = useState('');
+  const [serialNumber, setSerialNumber] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const materialId = target?.material.id ?? null;
+
+  // Cada peça aberta começa com o nome de quem está logado.
+  useEffect(() => {
+    if (!materialId) return;
+    setReceivedByName(user?.name ?? '');
+    setSerialNumber('');
+    setError(null);
+  }, [materialId, user?.name]);
+
+  const material = target?.material ?? null;
+  const mutation = useMutation({
+    meta: { success: (d: unknown) => `Recebimento confirmado: ${(d as MaterialRequestRow | undefined)?.materialDescription ?? 'material'}` },
+    mutationFn: () =>
+      api.post<MaterialRequestRow>(`/materials/requests/${materialId}/confirm-receipt`, {
+        receivedByName: receivedByName.trim(),
+        serialNumber: material?.isSerialized ? serialNumber.trim() : undefined,
+      }),
+    onSuccess: onDone,
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao confirmar o recebimento'),
+  });
+  const req = useRequired([
+    { id: 'rc-name', label: 'Quem recebeu', ok: receivedByName.trim().length >= 2 },
+    ...(material?.isSerialized ? [{ id: 'rc-serial', label: 'Número de série', ok: serialNumber.trim().length > 0 }] : []),
+  ]);
+
+  if (!target || !material) return null;
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      eyebrow={`Serviço ${target.task.number}`}
+      title="Confirmar recebimento"
+      description="Quem pediu a peça confirma que recebeu. Ela sai do saldo do Almoxarifado nessa hora."
+      footer={
+        <>
+          <MissingHint req={req} />
+          <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
+          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? 'Confirmando…' : 'Confirmar recebimento'}
+          </button>
+        </>
+      }
+    >
+      <div className="tp-alert tp-alert--info">
+        <b><span className="tp-mono">{material.materialCode}</span> {material.materialDescription}</b>
+        <span>Quantidade: {material.quantity.toLocaleString('pt-BR')} {material.unit}</span>
+      </div>
+      <div className="tp-field" {...req.mark('rc-name')}>
+        <label className="tp-label" htmlFor="rc-name">Quem recebeu <span className="tp-label__required">obrigatório</span></label>
+        <input id="rc-name" className="tp-input" value={receivedByName} maxLength={120} onChange={(e) => setReceivedByName(e.target.value)} />
+      </div>
+      {material.isSerialized && (
+        <div className="tp-field" {...req.mark('rc-serial')}>
+          <label className="tp-label" htmlFor="rc-serial">Número de série <span className="tp-label__required">obrigatório</span></label>
+          <input id="rc-serial" className="tp-input tp-mono" value={serialNumber} maxLength={64} onChange={(e) => setSerialNumber(e.target.value)} />
+          <span className="tp-help">Material controlado por número de série: informe o número da peça recebida.</span>
         </div>
       )}
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}

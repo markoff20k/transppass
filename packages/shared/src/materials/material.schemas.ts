@@ -88,6 +88,12 @@ export const deliverMaterialSchema = z.object({
   serialNumber: z.string().trim().max(64).optional(),
 });
 
+/** Peça "a retirar": quem pediu confirma o recebimento na OS. Sem nome, vale o de quem confirma. */
+export const confirmReceiptSchema = z.object({
+  receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120).optional(),
+  serialNumber: z.string().trim().max(64).optional(),
+});
+
 /** RF-24 — aguardando peça com motivo e prazo. */
 export const waitForPartSchema = z.object({
   reasonCodeId: z.string().uuid({ message: 'Selecione o motivo' }),
@@ -124,6 +130,7 @@ export const loanToolSchema = z.object({
 export type RequestMaterialInput = z.infer<typeof requestMaterialSchema>;
 export type SeparateMaterialInput = z.infer<typeof separateMaterialSchema>;
 export type DeliverMaterialInput = z.infer<typeof deliverMaterialSchema>;
+export type ConfirmReceiptInput = z.infer<typeof confirmReceiptSchema>;
 export type WaitForPartInput = z.infer<typeof waitForPartSchema>;
 export type MaterialQuery = z.infer<typeof materialQuerySchema>;
 export type PoolMovementInput = z.infer<typeof poolMovementSchema>;

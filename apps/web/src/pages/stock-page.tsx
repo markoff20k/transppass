@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   MaterialRequestStatus,
@@ -233,7 +234,7 @@ export function StockPage() {
                     <td>
                       {row.materialCode} — {row.materialDescription}
                       {row.isSerialized && <span className="tp-badge" style={{ marginLeft: 6 }}>série</span>}
-                      {/* Saldo de agora: o almoxarife confere antes de separar ou confirmar a retirada. */}
+                      {/* Saldo de agora: o almoxarife confere antes de separar ou entregar. */}
                       <span className="mat-sub" style={row.stockQty < row.quantity ? { color: 'var(--color-danger-text)' } : undefined}>saldo {formatNumber(row.stockQty)}</span>
                     </td>
                     <td className="is-num">{row.quantity}</td>
@@ -566,7 +567,7 @@ function RequestDrawer({
   const [expectedAt, setExpectedAt] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  // Pedido com saldo: não passa por separar/entregar, o balcão só confirma a retirada.
+  // Pedido com saldo: quem pediu confirma o recebimento na OS; aqui o almoxarifado só acompanha.
   const withdrawal = request ? isAwaitingWithdrawal(request) : false;
   // Peça seriada sem série informada: o servidor recusa a entrega sem ela.
   const needsSerial = Boolean(request?.isSerialized && !request.serialNumber);
@@ -581,7 +582,7 @@ function RequestDrawer({
     meta: {
       success: (_d: unknown, v: unknown) => {
         const path = (v as { path?: string } | undefined)?.path;
-        if (path === 'deliver') return withdrawal ? 'Retirada confirmada' : 'Material entregue na valeta';
+        if (path === 'deliver') return 'Material entregue na valeta';
         if (path === 'separate') return 'Material separado';
         if (path === 'wait-for-part') return 'Pedido aguardando peça: o serviço fica parado';
         return 'Solicitação atualizada';
@@ -603,9 +604,9 @@ function RequestDrawer({
     onClose();
   };
 
-  // Um conjunto de obrigatórios por modo: entrega (ou retirada) e aguardando peça.
+  // Um conjunto de obrigatórios por modo: entrega e aguardando peça.
   const deliverReq = useRequired([
-    { id: 'dl-name', label: withdrawal ? 'Quem retirou' : 'Quem recebeu', ok: receivedByName.trim().length >= 2 },
+    { id: 'dl-name', label: 'Quem recebeu', ok: receivedByName.trim().length >= 2 },
     ...(needsSerial ? [{ id: 'dl-serial', label: 'Número de série', ok: serialNumber.trim().length > 0 }] : []),
   ]);
   const waitReq = useRequired([
@@ -655,11 +656,6 @@ function RequestDrawer({
                 Entregar na valeta
               </button>
             )}
-            {withdrawal && (
-              <button type="button" className="tp-btn tp-btn--primary" onClick={() => setMode('deliver')}>
-                Confirmar retirada
-              </button>
-            )}
           </>
         ) : mode === 'deliver' ? (
           <>
@@ -678,7 +674,7 @@ function RequestDrawer({
                 })
               }
             >
-              {withdrawal ? 'Confirmar retirada' : 'Confirmar entrega'}
+              Confirmar entrega
             </button>
           </>
         ) : (
@@ -748,16 +744,19 @@ function RequestDrawer({
 
       {withdrawal && mode === 'view' && (
         <div className="tp-alert tp-alert--info">
-          Pedido com saldo: o serviço já pode seguir. Confirme aqui quando a peça sair do balcão; o saldo baixa na confirmação.
+          Aguardando quem pediu confirmar o recebimento na OS. O saldo baixa nessa confirmação.{' '}
+          {request.workOrderId && (
+            <Link to={`/os/${request.workOrderId}`}>Abrir {request.taskNumber ?? request.workOrderCode ?? 'a OS'}</Link>
+          )}
         </div>
       )}
 
       {mode === 'deliver' && (
         <div className="tp-stack">
-          <h3>{withdrawal ? 'Confirmar retirada' : 'Entrega na valeta (RF-23)'}</h3>
+          <h3>Entrega na valeta (RF-23)</h3>
           <div className="tp-field" {...deliverReq.mark('dl-name')}>
             <label className="tp-label" htmlFor="dl-name">
-              {withdrawal ? 'Quem retirou' : 'Quem recebeu'} <span className="tp-label__required">obrigatório</span>
+              Quem recebeu <span className="tp-label__required">obrigatório</span>
             </label>
             <input
               id="dl-name"
@@ -765,12 +764,12 @@ function RequestDrawer({
               value={receivedByName}
               onChange={(e) => setReceivedByName(e.target.value)}
             />
-            <span className="tp-help">{withdrawal ? 'Fica registrado com a retirada.' : 'Fica registrado com a entrega.'}</span>
+            <span className="tp-help">Fica registrado com a entrega.</span>
           </div>
           {request.isSerialized && (
             <div className="tp-field" {...deliverReq.mark('dl-serial')}>
               <label className="tp-label" htmlFor="dl-serial">
-                Número de série {withdrawal ? 'retirado' : 'entregue'}
+                Número de série entregue
                 {needsSerial && <> <span className="tp-label__required">obrigatório</span></>}
               </label>
               <input

@@ -223,8 +223,8 @@ export class PendingRules {
   /**
    * Material pedido (separar), separado (entregar na valeta), pedido com saldo a
    * retirar e peça com prazo vencido. O "a retirar" não segura o serviço, então
-   * segue na lista do almoxarifado mesmo depois da liberação do carro, até a
-   * retirada ser confirmada.
+   * segue na lista da manutenção mesmo depois da liberação do carro, até quem
+   * pediu confirmar o recebimento.
    */
   private async materials(now: Date): Promise<DerivedPending[]> {
     const [requests, parts] = await Promise.all([
@@ -244,10 +244,11 @@ export class PendingRules {
         return {
           key: `withdrawal:${r.id}`,
           kind: 'withdrawal',
-          title: `${car}confirmar retirada de ${short(r.material.description, 60)}`,
+          title: `${car}confirmar recebimento de ${short(r.material.description, 60)}`,
           detail: `${r.material.code} · ${Number(r.quantity).toLocaleString('pt-BR')} ${r.material.unit}${r.workOrder ? ` · ${r.workOrder.code}` : ''}`,
           vehicleCode: r.workOrder?.vehicle.code ?? null,
-          href: '/estoque',
+          // Quem pediu confirma o recebimento na própria OS.
+          href: r.workOrder ? `/os/${r.workOrder.id}` : '/estoque',
           entity: 'MaterialRequest',
           entityId: r.id,
           since: r.requestedAt,

@@ -12,8 +12,10 @@ import {
 import type { Prisma } from '@prisma/client';
 import {
   MATERIAL_STATUSES_BLOCKING,
+  isAwaitingWithdrawal,
   TASK_STATUSES_SETTLED,
   type CreatePoolComponentInput,
+  type ConfirmReceiptInput,
   type DeliverMaterialInput,
   type LoanToolInput,
   type MaterialOption,
@@ -150,8 +152,8 @@ export class MaterialsService {
   }
 
   /**
-   * RF-23 — a entrega registra quem recebeu na valeta. O pedido "a retirar"
-   * (pedido com saldo) se confirma direto do balcão, sem passar pela separação.
+   * RF-23 — a entrega registra quem recebeu na valeta. Só vale para o pedido que
+   * segura o serviço: o "a retirar" é quem pediu que confirma, na OS.
    */
   async deliver(
     id: string,
@@ -159,11 +161,51 @@ export class MaterialsService {
     actorId: string,
   ): Promise<MaterialRequestRow> {
     const request = await this.requirePending(id);
-    const withdrawal = !request.blocksTask && request.status === MaterialRequestStatus.REQUESTED;
-    if (request.status !== MaterialRequestStatus.SEPARATED && !withdrawal) {
+    if (!request.blocksTask) {
+      throw new BadRequestException('Quem pediu confirma o recebimento na OS');
+    }
+    if (request.status !== MaterialRequestStatus.SEPARATED) {
       throw new BadRequestException('Separe a solicitação antes de entregar');
     }
-    if (request.material.isSerialized && !(input.serialNumber ?? request.serialNumber)) {
+    await this.markDelivered(request, input.receivedByName, input.serialNumber, actorId, 'material.deliver');
+    return this.findOne(id);
+  }
+
+  /**
+   * Peça "a retirar": o recebimento é de quem pediu (regra do dono). O pedido
+   * que segura o serviço continua com a entrega do Almoxarifado na valeta.
+   */
+  async confirmReceipt(
+    id: string,
+    input: ConfirmReceiptInput,
+    actorId: string,
+  ): Promise<MaterialRequestRow> {
+    const request = await this.requirePending(id);
+    if (request.blocksTask) {
+      throw new BadRequestException('Este material segura o serviço: o Almoxarifado entrega na valeta');
+    }
+    if (!isAwaitingWithdrawal(request)) {
+      throw new BadRequestException('Este material não está a retirar');
+    }
+    let receivedByName = input.receivedByName;
+    if (!receivedByName) {
+      const actor = await this.prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+      receivedByName = actor?.name ?? 'Não informado';
+    }
+    await this.markDelivered(request, receivedByName, input.serialNumber, actorId, 'material.confirmReceipt');
+    return this.findOne(id);
+  }
+
+  /** Núcleo da entrega: baixa o saldo e solta o serviço e o relógio, se nada mais segura. */
+  private async markDelivered(
+    request: Awaited<ReturnType<MaterialsService['requirePending']>>,
+    receivedByName: string,
+    serialNumber: string | undefined,
+    actorId: string,
+    action: string,
+  ): Promise<void> {
+    const id = request.id;
+    if (request.material.isSerialized && !(serialNumber ?? request.serialNumber)) {
       throw new BadRequestException(
         'Este material é controlado por número de série — informe o número entregue',
       );
@@ -171,17 +213,22 @@ export class MaterialsService {
 
     await this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.materialRequest.update({
-        where: { id },
+      // Só passa quem ainda vê o estado lido: duas confirmações juntas não baixam o saldo duas vezes.
+      const claimed = await tx.materialRequest.updateMany({
+        where: { id, status: request.status },
         data: {
           status: MaterialRequestStatus.DELIVERED,
-          ...(withdrawal ? { separatedById: actorId, separatedAt: now } : {}),
+          // A peça a retirar não passa pela separação: a confirmação vale pelas duas.
+          ...(request.separatedAt ? {} : { separatedById: actorId, separatedAt: now }),
           deliveredById: actorId,
           deliveredAt: now,
-          receivedByName: input.receivedByName,
-          serialNumber: input.serialNumber ?? request.serialNumber,
+          receivedByName,
+          serialNumber: serialNumber ?? request.serialNumber,
         },
       });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Esta solicitação acabou de mudar: atualize a tela');
+      }
 
       // A peça saiu do almoxarifado: o saldo cai, sem ficar negativo se o cadastro estava errado.
       const stock = await tx.material.findUnique({ where: { id: request.materialId }, select: { stockQty: true } });
@@ -194,13 +241,11 @@ export class MaterialsService {
 
     await this.audit.write({
       actorId,
-      action: 'material.deliver',
+      action,
       entity: 'MaterialRequest',
       entityId: id,
-      after: { receivedByName: input.receivedByName },
+      after: { receivedByName },
     });
-
-    return this.findOne(id);
   }
 
   /**

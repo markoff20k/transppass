@@ -5127,8 +5127,9 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .wo-sheet__btn { margin-left: auto; }
 .wo-sheet__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--tp-space-2); margin-left: auto; }
 .wo-sheet__mats { flex-basis: 100%; display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.wo-sheet__mats li { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-2); min-width: 0; }
-.wo-sheet__mats li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.wo-sheet__mats li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tp-space-2); min-width: 0; }
+/* O texto ocupa a sobra: selo e "Confirmar recebimento" ficam juntos à direita. */
+.wo-sheet__mats li > span:first-child { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 560px) {
   .wo-sheet__row { grid-template-columns: 1fr; gap: 2px; }
   .wo-sheet__row dt { padding-top: 0; }
