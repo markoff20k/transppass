@@ -234,8 +234,8 @@ function CleaningCard({
 
       <footer className="clean-card__foot">
         {!isDone && (
-          <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm clean-card__damage" onClick={onDamage}>
-            <AlertTriangle size={14} aria-hidden /> Registrar avaria
+          <button type="button" className="tp-btn tp-btn--secondary tp-btn--touch clean-card__damage" onClick={onDamage}>
+            <AlertTriangle size={18} aria-hidden /> Registrar avaria
             {row.damageCount > 0 && <span className="clean-card__damage-n">{row.damageCount}</span>}
           </button>
         )}

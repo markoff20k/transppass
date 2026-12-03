@@ -4943,7 +4943,10 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .clean-item.is-locked, .clean-item.is-locked input { cursor: default; }
 .clean-item.is-locked:hover { border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border)); }
 .clean-card__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-3); padding-top: var(--tp-space-3); border-top: var(--tp-border-thin) solid var(--color-border); }
-.clean-card__damage { gap: 6px; }
+/* Avaria pesa na liberação: o botão tem a altura da ação principal e o contorno de alerta, sem competir com ela. */
+.clean-card__damage.tp-btn { gap: 8px; align-self: flex-start; border: 1.5px solid var(--color-warning-solid); color: var(--color-warning-text); }
+.clean-card__damage.tp-btn:hover:not(:disabled) { background: var(--color-warning-soft); border-color: var(--color-warning-solid); }
+.clean-card__damage > svg { flex: none; }
 .clean-card__damage-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: var(--color-warning-solid); color: var(--color-on-solid); font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); }
 .clean-card__action { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; }
 .clean-card__hint { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
@@ -4960,6 +4963,7 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
   .clean-card__bus { display: none; }
   .clean-card__action { width: 100%; align-items: stretch; }
   .clean-card__action .tp-btn { width: 100%; }
+  .clean-card__damage.tp-btn { width: 100%; }
 }
 
 /* Seletor de carro: a frota inteira em grade, por faixa de prefixo, com busca no próprio campo. */
