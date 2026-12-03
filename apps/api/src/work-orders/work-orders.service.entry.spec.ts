@@ -408,6 +408,18 @@ describe('Executar junto com a OS que já segura o carro', () => {
     const { svc } = build({ workOrder: { status: 'IN_PROGRESS' }, holding: { status: 'IN_PROGRESS' } });
     await expect(svc.merge(WO_ID, ACTOR)).rejects.toThrow('A atuação desta OS já começou');
   });
+
+  it('com a OS aberta à mão e a da preventiva juntas no carro, a junção e a entrada leem a que segura o carro', async () => {
+    // A de evento ou preventiva (signalledAt vazio) vem antes da aberta à mão; depois, a mais recente.
+    const holdingFirst = [{ signalledAt: { sort: 'asc', nulls: 'first' } }, { openedAt: 'desc' }];
+    const merged = build({ holding: { status: 'IN_PROGRESS' } });
+    await merged.svc.merge(WO_ID, ACTOR);
+    expect(merged.prisma.workOrder.findFirst.mock.calls[0][0].orderBy).toEqual(holdingFirst);
+
+    const entered = build({ holding: { status: 'IN_PROGRESS', signalledAt: null } });
+    await expect(entered.svc.enter(WO_ID, forecast(), ACTOR)).rejects.toThrow('O carro já está em manutenção pela OS-2026-000040: junte esta OS a ela');
+    expect(entered.prisma.workOrder.findFirst.mock.calls[0][0].orderBy).toEqual(holdingFirst);
+  });
 });
 
 describe('OS em execução com o carro ainda na fila', () => {

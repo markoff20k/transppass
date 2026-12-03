@@ -126,6 +126,8 @@ function CleaningCard({
   const isDone = row.status === 'DONE';
   // Quem pode liberar e já tem a inspeção aprovada conclui e devolve o carro num toque só.
   const releaseHere = canRelease && row.inspectionDone && row.pendingDamages === 0;
+  // A OS aberta à mão não tirou o carro da linha: o fim dela é concluir a OS, não liberar o carro.
+  const manual = row.isManual;
 
   const toggle = useMutation({
     mutationFn: ({ id, isChecked }: { id: string; isChecked: boolean }) => api.patch(`/work-orders/cleaning/checklist/${id}`, { isChecked }),
@@ -156,7 +158,11 @@ function CleaningCard({
   const finish = useMutation({
     meta: {
       success: (_d: unknown, release: unknown) =>
-        release ? `Carro ${row.vehicleCode} limpo e liberado para a linha` : `Limpeza do carro ${row.vehicleCode} concluída`,
+        release
+          ? manual
+            ? `Carro ${row.vehicleCode} limpo e ${row.workOrderCode} concluída`
+            : `Carro ${row.vehicleCode} limpo e liberado para a linha`
+          : `Limpeza do carro ${row.vehicleCode} concluída`,
     },
     mutationFn: async (release: boolean) => {
       if (!isDone) await api.post(`/work-orders/${row.workOrderId}/cleaning/finish`);
@@ -187,7 +193,9 @@ function CleaningCard({
           </span>
           <span className="clean-card__since">
             {isDone
-              ? 'limpo, aguardando a liberação'
+              ? manual
+                ? 'limpo, aguardando a conclusão da OS'
+                : 'limpo, aguardando a liberação'
               : waitingMin < 1
                 ? 'chegou agora'
                 : row.status === 'IN_PROGRESS'
@@ -240,7 +248,7 @@ function CleaningCard({
                 disabled={!allChecked || finish.isPending}
                 onClick={() => finish.mutate(releaseHere)}
               >
-                {finish.isPending ? 'Concluindo…' : releaseHere ? 'Concluir e liberar o carro' : 'Concluir limpeza'}
+                {finish.isPending ? 'Concluindo…' : releaseHere ? (manual ? 'Concluir limpeza e OS' : 'Concluir e liberar o carro') : 'Concluir limpeza'}
               </button>
               {!allChecked && (
                 <span className="clean-card__hint">
@@ -250,14 +258,16 @@ function CleaningCard({
             </>
           ) : releaseHere ? (
             <button type="button" className="tp-btn tp-btn--primary tp-btn--touch" disabled={finish.isPending} onClick={() => finish.mutate(true)}>
-              {finish.isPending ? 'Liberando…' : 'Liberar carro'}
+              {finish.isPending ? (manual ? 'Concluindo…' : 'Liberando…') : manual ? 'Concluir OS' : 'Liberar carro'}
             </button>
           ) : (
             <span className="clean-card__waiting">
               {row.pendingDamages > 0
                 ? 'Avaria aguardando a decisão da Manutenção'
                 : row.inspectionDone
-                  ? 'A Manutenção libera o carro'
+                  ? manual
+                    ? 'A Manutenção conclui a OS'
+                    : 'A Manutenção libera o carro'
                   : 'Aguardando a inspeção do serviço'}
             </span>
           )}

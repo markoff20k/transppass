@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarClock, Check, Combine, HardHat, Info, Lock, LogIn, Package, Plus, Unlock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarClock, Check, Combine, HardHat, Lock, LogIn, Package, Plus, Unlock } from 'lucide-react';
 import {
   DOWNTIME_CAUSE_LABELS,
   InspectionResult,
@@ -151,16 +151,19 @@ function nextStepFor(
   if (cleaning && cleaning.status !== 'DONE') {
     // A limpeza é da equipe terceirizada, na tela Limpeza; a OS só acompanha.
     const missing = cleaning.checklist.filter((c) => !c.isChecked).length;
+    const after = manual ? 'a OS pode ser concluída' : 'o carro pode ser liberado';
     return cleaning.status === 'PENDING'
-      ? { tone: 'brand', title: 'Carro na fila da limpeza', text: 'Serviço aprovado. A equipe da limpeza faz o checklist do contrato na tela Limpeza; depois o carro pode ser liberado.', link: { label: 'Abrir a Limpeza', to: '/limpeza' } }
-      : { tone: 'brand', title: 'Carro em limpeza', text: `A equipe da limpeza está no checklist: ${missing === 1 ? 'falta 1 item' : `faltam ${missing} itens`}. Concluída a limpeza, o carro pode ser liberado.`, link: { label: 'Abrir a Limpeza', to: '/limpeza' } };
+      ? { tone: 'brand', title: 'Carro na fila da limpeza', text: `Serviço aprovado. A equipe da limpeza faz o checklist do contrato na tela Limpeza; depois ${after}.`, link: { label: 'Abrir a Limpeza', to: '/limpeza' } }
+      : { tone: 'brand', title: 'Carro em limpeza', text: `A equipe da limpeza está no checklist: ${missing === 1 ? 'falta 1 item' : `faltam ${missing} itens`}. Concluída a limpeza, ${after}.`, link: { label: 'Abrir a Limpeza', to: '/limpeza' } };
   }
   if (d.gates.canRelease) {
     return ctx.canRelease
-      ? { tone: 'success', title: manual ? 'Tudo pronto: conclua a OS' : 'Tudo pronto: libere o carro', text: manual ? 'Serviços aprovados e limpeza concluída. Liberar encerra a OS; o carro seguiu disponível o tempo todo.' : 'Serviços aprovados e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: manual ? 'Concluir OS' : 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
-      : { tone: 'warning', title: 'Aguardando a Manutenção liberar', text: 'Os três portões estão abertos. Só a Manutenção libera o carro (RN-04).' };
+      ? { tone: 'success', title: manual ? 'Tudo pronto: conclua a OS' : 'Tudo pronto: libere o carro', text: manual ? 'Serviços aprovados e limpeza concluída. Concluir encerra a OS; o carro seguiu disponível o tempo todo.' : 'Serviços aprovados e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: manual ? 'Concluir OS' : 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
+      : manual
+        ? { tone: 'warning', title: 'Aguardando a Manutenção concluir', text: 'Os três portões estão abertos. Só a Manutenção conclui a OS (RN-04).' }
+        : { tone: 'warning', title: 'Aguardando a Manutenção liberar', text: 'Os três portões estão abertos. Só a Manutenção libera o carro (RN-04).' };
   }
-  return { tone: 'warning', title: 'Ainda falta algo para liberar', text: d.gates.blockingReasons.join('; ') || 'Confira os portões ao lado.' };
+  return { tone: 'warning', title: manual ? 'Ainda falta algo para concluir' : 'Ainda falta algo para liberar', text: d.gates.blockingReasons.join('; ') || 'Confira os portões ao lado.' };
 }
 
 /**
@@ -280,7 +283,7 @@ export function WorkOrderPage() {
     { label: 'Encerramento técnico', done: Boolean(data.techClosedAt), hint: data.techClosedAt ? formatDateTime(data.techClosedAt) : 'manda o carro para a inspeção' },
     { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} aprovada(s)` },
     { label: 'Limpeza', done: data.gates.cleaningDone, hint: data.cleaning ? (data.cleaning.status === 'DONE' ? 'checklist fechado' : data.cleaning.status === 'IN_PROGRESS' ? 'em andamento' : 'ainda não iniciada') : 'abre com o encerramento técnico' },
-    { label: 'Liberação', done: Boolean(data.releasedAt), hint: data.releasedAt ? `${formatDateTime(data.releasedAt)} · ${data.releasedByName ?? '—'}` : canRelease ? 'a Manutenção libera' : 'só a Manutenção libera (RN-04)' },
+    { label: manual ? 'Conclusão' : 'Liberação', done: Boolean(data.releasedAt), hint: data.releasedAt ? `${formatDateTime(data.releasedAt)} · ${data.releasedByName ?? '—'}` : manual ? (canRelease ? 'a Manutenção conclui' : 'só a Manutenção conclui (RN-04)') : canRelease ? 'a Manutenção libera' : 'só a Manutenção libera (RN-04)' },
   ];
   const currentIndex = path.findIndex((p) => !p.done);
 
@@ -461,7 +464,7 @@ export function WorkOrderPage() {
             <section className="wo-side__sec wo-path">
               <div className="tp-card__head">
                 <div>
-                  <h3>Caminho até liberar o carro</h3>
+                  <h3>{manual ? 'Caminho até concluir a OS' : 'Caminho até liberar o carro'}</h3>
                   <span className="chart__hint">o passo atual está em laranja</span>
                 </div>
               </div>
@@ -1091,7 +1094,7 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
   });
   const req = useRequired([
     { id: 'at-spec', label: 'Especialidade', ok: Boolean(specialtyId) },
-    { id: 'at-desc', label: 'Serviço a executar', ok: description.trim().length >= 3 },
+    { id: 'at-desc', label: 'Serviço a executar (Tarefa)', ok: description.trim().length >= 3 },
   ]);
 
   return (
@@ -1131,7 +1134,7 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
           options={(technicians.data ?? []).filter((t) => !specialtyId || t.specialtyId === specialtyId).map((t) => ({ id: t.id, label: t.name, hint: `${t.registration} · ${t.specialtyName} · N${t.level}` }))} />
       </div>
       <div className="tp-field" {...req.mark('at-desc')}>
-        <label className="tp-label" htmlFor="at-desc">Serviço a executar <span className="tp-label__required">obrigatório</span></label>
+        <label className="tp-label" htmlFor="at-desc">Serviço a executar (Tarefa) <span className="tp-label__required">obrigatório</span></label>
         <input id="at-desc" className="tp-input" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       <div className="tp-field">
@@ -1167,7 +1170,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
   });
   // A causa vale pelo código composto ou pelo atalho do catálogo.
   const req = useRequired([
-    { id: 'ft-search', label: 'Causa constatada', ok: Boolean(causeId || (code.subsystemCode && code.failureModeCode)) },
+    { id: 'ft-search', label: 'Defeito constatado', ok: Boolean(causeId || (code.subsystemCode && code.failureModeCode)) },
   ]);
 
   if (!task) return null;
@@ -1195,7 +1198,7 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       )}
       <div className="tp-stack">
         <h3>Causa constatada <span className="tp-label__hint">RN-13 — de lista, no código composto</span></h3>
-        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" missing={req.isMissing('ft-search')} />
+        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" missing={req.isMissing('ft-search')} label="Defeito constatado" />
         <label className="tp-field">
           <span className="tp-label">Ou um atalho do catálogo</span>
           <select id="ft-cause" className="tp-select" value={causeId} onChange={(e) => { setCauseId(e.target.value); const item = (catalog.data?.data ?? []).find((i) => i.id === e.target.value); if (item?.failureModeCode && item.subsystemCode) setCode({ failureModeCode: item.failureModeCode, subsystemCode: item.subsystemCode, position: '' }); }}>
@@ -1465,13 +1468,6 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
               <span className="tp-help">O Plantão e o CCO acompanham o carro por esta previsão. Dá para ajustar depois, na OS.</span>
             )}
           </div>
-          <p className="tp-note">
-            <Info size={14} aria-hidden />
-            <span>
-              A OS entra na fila da oficina atrás dos carros de socorro/PAM e das corretivas; a ordem se muda em{' '}
-              <Link to="/fila" onClick={onClose}>Garagem / Fila</Link>. OS aberta à mão não conta o carro como parado.
-            </span>
-          </p>
         </>
       )}
       {error && <div className="tp-alert tp-alert--danger" role="alert">{error}</div>}

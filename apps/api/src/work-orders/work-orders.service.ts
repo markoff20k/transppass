@@ -56,7 +56,7 @@ import { planMatches } from '../scheduling/scheduling.service';
 import { nextSequentialCode } from '../common/sequence';
 import { reasonOf } from '../common/work-order-reason';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
-import { isManualWorkOrder } from '../common/manual-work-order';
+import { HOLDING_FIRST, isManualWorkOrder } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
 
 /** OS viva: a que segura o carro na garagem e a que só sinaliza o serviço e aguarda a entrada. */
@@ -339,7 +339,7 @@ export class WorkOrdersService {
     const vehicle = await db.vehicle.findUnique({ where: { id: vehicleId }, select: { isActive: true } });
     const holding = await db.workOrder.findFirst({
       where: { vehicleId, status: HOLDING_WORK_ORDER },
-      orderBy: { openedAt: 'desc' },
+      orderBy: HOLDING_FIRST,
       select: { id: true, code: true, status: true, signalledAt: true, eventId: true, event: { select: { code: true } } },
     });
     const openEvent = holding
@@ -502,7 +502,7 @@ export class WorkOrdersService {
       const signalled = await this.lockAwaitingEntry(tx, id, 'A atuação desta OS já começou');
       const target = await tx.workOrder.findFirst({
         where: { vehicleId: signalled.vehicleId, status: HOLDING_WORK_ORDER },
-        orderBy: { openedAt: 'desc' },
+        orderBy: HOLDING_FIRST,
         select: { id: true, code: true, status: true },
       });
       if (!target) throw new BadRequestException('O carro não tem OS em atuação: inicie a atuação nesta OS');
@@ -1080,7 +1080,8 @@ export class WorkOrdersService {
     const items: MaintenancePendingItem[] = [];
     const hoursSince = (d: Date) => (now.getTime() - d.getTime()) / 3_600_000;
     for (const wo of orders) {
-      const base = { vehicleId: wo.vehicle.id, vehicleCode: wo.vehicle.code, workOrderId: wo.id, workOrderCode: wo.code };
+      const manual = isManualWorkOrder(wo);
+      const base = { vehicleId: wo.vehicle.id, vehicleCode: wo.vehicle.code, workOrderId: wo.id, workOrderCode: wo.code, isManual: manual };
       const tasks = wo.tasks;
       const pendingDamages = wo.cleaning?.damageReports.filter((d) => !d.backlogItem) ?? [];
       for (const d of pendingDamages) {
@@ -1113,7 +1114,16 @@ export class WorkOrdersService {
       }
       const inspected = tasks.length > 0 && tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED);
       if (wo.techClosedAt && inspected && wo.cleaning?.status === CleaningStatus.DONE && pendingDamages.length === 0) {
-        items.push({ ...base, id: `release:${wo.id}`, kind: 'release', severity: 'warning', title: 'Pronto para liberar', detail: 'Serviços aprovados e limpeza concluída. Falta só a liberação.', since: (wo.cleaning.finishedAt ?? wo.techClosedAt).toISOString() });
+        // A OS aberta à mão não devolve carro à linha: a pendência é concluir a OS.
+        items.push({
+          ...base,
+          id: `release:${wo.id}`,
+          kind: 'release',
+          severity: 'warning',
+          title: manual ? 'OS pronta para concluir' : 'Pronto para liberar',
+          detail: manual ? 'Serviços aprovados e limpeza concluída. Falta só concluir a OS.' : 'Serviços aprovados e limpeza concluída. Falta só a liberação.',
+          since: (wo.cleaning.finishedAt ?? wo.techClosedAt).toISOString(),
+        });
       }
     }
     // Pendências para a próxima preventiva, uma linha por carro.
@@ -1129,6 +1139,7 @@ export class WorkOrdersService {
         vehicleCode: first.vehicle.code,
         workOrderId: null,
         workOrderCode: null,
+        isManual: false,
         title: list.length === 1 ? '1 pendência para a próxima preventiva' : `${list.length} pendências para a próxima preventiva`,
         detail: list.map((b) => b.description).slice(0, 4).join(' · ') + (list.length > 4 ? ` · e mais ${list.length - 4}` : ''),
         since: first.createdAt.toISOString(),
@@ -1154,6 +1165,8 @@ export class WorkOrdersService {
               code: true,
               techClosedAt: true,
               openedAt: true,
+              signalledAt: true,
+              eventId: true,
               vehicle: { select: { id: true, code: true, plate: true, vehicleClass: true, technology: true } },
               tasks: {
                 where: { status: { not: TaskStatus.CANCELLED } },
@@ -1185,6 +1198,7 @@ export class WorkOrdersService {
           damageCount: c.damageReports.length,
           pendingDamages: c.damageReports.filter((d) => !d.backlogItem).length,
           inspectionDone: wo.tasks.length > 0 && wo.tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED),
+          isManual: isManualWorkOrder(wo),
         };
       })
       .sort((a, b) => order[a.status] - order[b.status] || a.waitingSince.localeCompare(b.waitingSince));
@@ -1221,8 +1235,8 @@ export class WorkOrdersService {
       entityId: cleaning.id,
     });
 
-    // A Manutenção, que libera (RN-04), fica sabendo pela pendência "Carro pronto para liberar",
-    // que só abre quando nada mais segura a liberação.
+    // A Manutenção, que libera (RN-04), fica sabendo pela pendência "Carro pronto para liberar"
+    // ("OS pronta para concluir", na aberta à mão), que só abre quando nada mais segura a liberação.
     return this.findOne(workOrderId);
   }
 

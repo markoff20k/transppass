@@ -24,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AvailabilityService } from '../metrics/availability.service';
 import { reasonOf } from '../common/work-order-reason';
+import { HOLDING_FIRST } from '../common/manual-work-order';
 
 const DAY_MS = 86_400_000;
 
@@ -121,7 +122,8 @@ export class VehiclesService {
       this.activePackages(now),
       this.prisma.dailyCheck.findMany({ where: { checkedAt: { gte: startToday } }, orderBy: { checkedAt: 'desc' }, select: { vehicleId: true, operator: { select: { name: true } } } }),
       // Só a OS que segura o carro: a que aguarda entrada não tira o motorista do cartão.
-      this.prisma.workOrder.findMany({ where: { status: { notIn: NOT_HOLDING } }, orderBy: { openedAt: 'desc' }, select: { vehicleId: true, code: true } }),
+      // Com a aberta à mão junto da de evento ou preventiva, o cartão mostra a que para o carro.
+      this.prisma.workOrder.findMany({ where: { status: { notIn: NOT_HOLDING } }, orderBy: HOLDING_FIRST, select: { vehicleId: true, code: true } }),
     ]);
     const driverByVehicle = new Map<string, string>();
     for (const c of checksToday) if (!driverByVehicle.has(c.vehicleId) && c.operator) driverByVehicle.set(c.vehicleId, c.operator.name);
@@ -200,7 +202,7 @@ export class VehiclesService {
       this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
       this.prisma.workOrder.findMany({ where: { vehicleId: id }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
       // A OS que segura o carro e as que só aguardam a entrada dele, lidas à parte: a lista acima é cortada em 40.
-      this.prisma.workOrder.findFirst({ where: { vehicleId: id, status: { notIn: NOT_HOLDING } }, orderBy: { openedAt: 'desc' }, select: { id: true, code: true, status: true, openedAt: true } }),
+      this.prisma.workOrder.findFirst({ where: { vehicleId: id, status: { notIn: NOT_HOLDING } }, orderBy: HOLDING_FIRST, select: { id: true, code: true, status: true, openedAt: true } }),
       this.prisma.workOrder.findMany({
         where: { vehicleId: id, status: WorkOrderStatus.AWAITING_ENTRY },
         orderBy: { openedAt: 'asc' },

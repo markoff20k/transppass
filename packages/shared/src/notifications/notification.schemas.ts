@@ -60,6 +60,15 @@ export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   preventive: 'Preventiva vencida',
 };
 
+/**
+ * Rótulo do tipo para uma espera: a da OS aberta à mão pronta não libera carro
+ * nenhum, só conclui a OS. A regra a marca pelo título (pending.rules.ts).
+ */
+export function pendingKindLabel(item: { kind: PendingKind; title: string }): string {
+  if (item.kind === 'release' && item.title.includes('OS pronta para concluir')) return 'OS pronta para concluir';
+  return PENDING_KIND_LABELS[item.kind];
+}
+
 /** Times que respondem por cada tipo (o primeiro é o dono nos indicadores) e quem recebe o escalonamento. */
 export const PENDING_KIND_TEAMS: Record<PendingKind, { teams: UserRole[]; escalateTo: UserRole[] }> = {
   triage: { teams: ['CCO'], escalateTo: ['GESTAO'] },

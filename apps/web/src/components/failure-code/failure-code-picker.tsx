@@ -33,6 +33,7 @@ export function FailureCodePicker({
   required = true,
   idPrefix = 'fc',
   missing,
+  label = 'O que aconteceu?',
 }: {
   value: FailureCodeValue;
   onChange: (next: FailureCodeValue) => void;
@@ -42,6 +43,8 @@ export function FailureCodePicker({
   idPrefix?: string;
   /** Código obrigatório ainda incompleto (useRequired, id `${idPrefix}-search`): borda vermelha. */
   missing?: boolean;
+  /** Rótulo do campo: no registro é "O que aconteceu?"; na conclusão do serviço, o defeito constatado. */
+  label?: string;
 }) {
   const rules = useFailureRules();
   const subsystem = subsystemByCode(value.subsystemCode);
@@ -65,7 +68,7 @@ export function FailureCodePicker({
     <div className="fcode">
       <div className="tp-field" data-missing={missing ? 'true' : undefined}>
         <label className="tp-label" htmlFor={`${idPrefix}-search`}>
-          O que aconteceu? {required && <span className="tp-label__required">obrigatório</span>}
+          {label} {required && <span className="tp-label__required">obrigatório</span>}
         </label>
         <FailureSearch id={`${idPrefix}-search`} value={value} onChange={onChange} />
       </div>

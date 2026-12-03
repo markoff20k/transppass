@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellOff, CheckCheck, Settings2 } from 'lucide-react';
-import { PENDING_KIND_LABELS, USER_ROLE_LABELS, type NotificationInbox, type NotificationItem, type PendingInbox, type PendingItem, type UserRole } from '@app/shared';
+import { pendingKindLabel, USER_ROLE_LABELS, type NotificationInbox, type NotificationItem, type PendingInbox, type PendingItem, type UserRole } from '@app/shared';
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { api } from '@/lib/api-client';
@@ -277,7 +277,7 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
       <span className="alerts__body">
         <span className={`alerts__kind is-${tone}`}>
           {!item.seen && <em className="alerts__new">Nova</em>}
-          {PENDING_KIND_LABELS[item.kind]}
+          {pendingKindLabel(item)}
           {showTeam && ` · ${USER_ROLE_LABELS[item.teams[0]!]}`}
           {item.escalatedAt && ' · escalado'}
         </span>

@@ -30,6 +30,7 @@ import { DowntimeService } from '../common/downtime.service';
 import { NotificationsService } from '../common/notifications.service';
 import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
+import { STOPS_VEHICLE } from '../common/manual-work-order';
 
 const DAY_MS = 86_400_000;
 
@@ -388,8 +389,14 @@ export class SchedulingService implements OnApplicationBootstrap {
       // enfileiram aqui, e a segunda já encontra a OS da primeira.
       await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${schedule.vehicleId}::uuid FOR UPDATE`;
       // A OS que só aguarda entrada não segura o carro: não impede a parada preventiva.
+      // A aberta à mão também não, nem em atuação: ela não conta o carro como parado, e
+      // as duas seguem juntas, com a preventiva segurando o relógio e o estado do carro.
       const openWo = await tx.workOrder.findFirst({
-        where: { vehicleId: schedule.vehicleId, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
+        where: {
+          vehicleId: schedule.vehicleId,
+          status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
+          ...STOPS_VEHICLE,
+        },
         select: { code: true },
       });
       if (openWo) throw new BadRequestException(`O carro já tem a OS ${openWo.code} em aberto`);

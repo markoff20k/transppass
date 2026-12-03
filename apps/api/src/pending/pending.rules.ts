@@ -202,13 +202,16 @@ export class PendingRules {
   private async cleaning(): Promise<DerivedPending[]> {
     const rows = await this.prisma.cleaning.findMany({
       where: { status: { not: CleaningStatus.DONE }, workOrder: { status: { in: [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING] } } },
-      select: { status: true, workOrder: { select: { id: true, code: true, techClosedAt: true, openedAt: true, vehicle: { select: { code: true } } } } },
+      select: { status: true, workOrder: { select: { id: true, code: true, techClosedAt: true, openedAt: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } } } },
     });
+    // A OS aberta à mão não libera carro: depois da limpeza, ela só é concluída.
     return rows.map((c) => ({
       key: `cleaning:${c.workOrder.id}`,
       kind: 'cleaning',
       title: c.status === CleaningStatus.IN_PROGRESS ? `Carro ${c.workOrder.vehicle.code}: limpeza em andamento` : `Carro ${c.workOrder.vehicle.code} esperando limpeza`,
-      detail: `${c.workOrder.code} encerrada na oficina. Depois da limpeza, o carro vai para a liberação.`,
+      detail: isManualWorkOrder(c.workOrder)
+        ? `${c.workOrder.code} encerrada na oficina. Depois da limpeza, a OS fica pronta para concluir.`
+        : `${c.workOrder.code} encerrada na oficina. Depois da limpeza, o carro vai para a liberação.`,
       vehicleCode: c.workOrder.vehicle.code,
       href: '/limpeza',
       entity: 'WorkOrder',

@@ -22,13 +22,17 @@ const KIND_LABEL: Record<MaintenancePendingKind, string> = {
   inspection: 'Inspeção',
   backlog: 'Preventiva',
 };
+/** O filtro "Liberar" vira "Concluir" quando só há OS abertas à mão prontas: nenhuma delas libera carro. */
+const kindLabel = (k: MaintenancePendingKind, items: MaintenancePendingItem[]) =>
+  k === 'release' && items.every((i) => i.kind !== 'release' || i.isManual) ? 'Concluir' : KIND_LABEL[k];
 /** Quantas linhas aparecem antes do "Mostrar todas". */
 const FIRST = 6;
 
 /**
  * Pendências da Manutenção, no topo das Ordens de serviço: tudo o que espera a oficina
  * agora, do mais urgente ao menos, com a ação no próprio item (decidir a avaria da
- * limpeza, liberar o carro) ou um toque para a OS. Recolhe e filtra, salvo na conta.
+ * limpeza, liberar o carro ou concluir a OS aberta à mão) ou um toque para a OS.
+ * Recolhe e filtra, salvo na conta.
  */
 export function MaintenancePendingCard() {
   const { user } = useAuth();
@@ -50,12 +54,13 @@ export function MaintenancePendingCard() {
   const act = useMutation({
     meta: {
       success: (_d: unknown, v: unknown) => {
-        const { path, body } = v as { path: string; body?: { decision: string } };
-        if (path.endsWith('/release')) return 'Carro liberado para a linha';
+        const { path, body, manual } = v as { path: string; body?: { decision: string }; manual?: boolean };
+        // A OS aberta à mão não tirou o carro da linha: o que se faz é concluir a OS.
+        if (path.endsWith('/release')) return manual ? 'OS concluída' : 'Carro liberado para a linha';
         return body?.decision === 'FIX_NOW' ? 'Avaria vira serviço: o carro volta à oficina' : 'Avaria vai para a próxima preventiva';
       },
     },
-    mutationFn: ({ path, body }: { path: string; body?: { decision: string; specialtyId?: string } }) => api.post(`/work-orders/${path}`, body),
+    mutationFn: ({ path, body }: { path: string; body?: { decision: string; specialtyId?: string }; manual?: boolean }) => api.post(`/work-orders/${path}`, body),
     onSettled: refresh,
   });
 
@@ -93,13 +98,13 @@ export function MaintenancePendingCard() {
             </button>
             {kinds.map((k) => (
               <button key={k} type="button" role="radio" aria-checked={current === k} className={`tp-segmented__item${current === k ? ' is-active' : ''}`} onClick={() => setKind(k)}>
-                {KIND_LABEL[k]} · {items.filter((i) => i.kind === k).length}
+                {kindLabel(k, items)} · {items.filter((i) => i.kind === k).length}
               </button>
             ))}
           </div>
           <ul className="mpend__list">
             {shown.map((item) => (
-              <PendingRow key={item.id} item={item} canAct={canAct} busy={act.isPending} onAct={(path, body) => act.mutate({ path, body })} />
+              <PendingRow key={item.id} item={item} canAct={canAct} busy={act.isPending} onAct={(path, body) => act.mutate({ path, body, manual: item.isManual })} />
             ))}
           </ul>
           {filtered.length > FIRST && (
@@ -131,7 +136,7 @@ function PendingRow({
       <span className="mpend__car">{item.vehicleCode}</span>
       <div className="mpend__body">
         <span className="mpend__kind">
-          {KIND_LABEL[item.kind]}
+          {item.kind === 'release' && item.isManual ? 'Concluir' : KIND_LABEL[item.kind]}
           {item.workOrderCode && ` · ${item.workOrderCode}`} · {formatRelative(item.since)}
         </span>
         <b>{item.title}</b>
@@ -146,7 +151,7 @@ function PendingRow({
           />
         ) : item.kind === 'release' && canAct ? (
           <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" disabled={busy} onClick={() => onAct(`${item.workOrderId}/release`)}>
-            Liberar carro
+            {item.isManual ? 'Concluir OS' : 'Liberar carro'}
           </button>
         ) : (
           to && (

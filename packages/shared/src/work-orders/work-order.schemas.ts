@@ -417,6 +417,8 @@ export interface CleaningQueueRow {
   pendingDamages: number;
   /** Todos os serviços aprovados na inspeção: com a limpeza feita, o carro pode ser liberado. */
   inspectionDone: boolean;
+  /** OS aberta à mão: o carro não parou por ela, então o fim é "concluir a OS", não liberar o carro. */
+  isManual: boolean;
 }
 
 export interface CleaningQueue {
@@ -443,6 +445,8 @@ export interface MaintenancePendingItem {
   since: string;
   /** Avaria da limpeza a decidir aqui mesmo. */
   damageId?: string;
+  /** OS aberta à mão: a pendência fala em concluir a OS, não em liberar o carro. */
+  isManual: boolean;
 }
 
 export interface MaintenancePending {
