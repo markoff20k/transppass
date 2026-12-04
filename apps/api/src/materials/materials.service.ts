@@ -311,11 +311,13 @@ export class MaterialsService {
         });
       }
 
+      // O carro pelo prefixo do CCO, como no resto da tela.
+      const car = request.workOrder?.vehicle.ccoPrefix ?? request.workOrder?.vehicle.code ?? '—';
       await this.notifications.notify(tx, {
         role: UserRole.PCM,
         title: awaitingEntry
-          ? `Peça em falta para a OS ${request.workOrder?.code ?? '—'} do carro ${request.workOrder?.vehicle.code ?? '—'}`
-          : `Carro ${request.workOrder?.vehicle.code ?? '—'} aguardando peça`,
+          ? `Peça em falta para a OS ${request.workOrder?.code ?? '—'} do carro ${car}`
+          : `Carro ${car} em bacalhau: aguardando peça`,
         body: `${reason.description}. Prazo previsto: ${input.expectedAt.toLocaleDateString('pt-BR')}.`,
         entity: 'MaterialRequest',
         entityId: id,
@@ -637,7 +639,7 @@ export class MaterialsService {
       include: {
         material: true,
         partWaiting: true,
-        workOrder: { include: { vehicle: { select: { code: true } } } },
+        workOrder: { include: { vehicle: { select: { code: true, ccoPrefix: true } } } },
       },
     });
     if (!request) throw new NotFoundException('Solicitação não encontrada');

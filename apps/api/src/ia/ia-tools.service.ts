@@ -67,7 +67,7 @@ export class IaToolsService {
       this.tool({
         name: 'frota_resumo',
         description:
-          'A frota agora: quantos carros em cada estado (em linha, disponível no pátio, aguardando triagem, socorro em campo, aguardando manutenção/fila, em execução, aguardando peça, inspeção, limpeza, fora de operação), disponibilidade e os carros parados com o motivo. Use para "como está a frota/garagem agora".',
+          'A frota agora: quantos carros em cada estado (em linha, disponível no pátio, aguardando triagem, socorro em campo, aguardando manutenção/fila, em execução, bacalhau (aguardando peça), inspeção, limpeza, fora de operação), disponibilidade e os carros parados com o motivo. Use para "como está a frota/garagem agora".',
         schema: z.object({}),
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         label: () => 'A frota agora',
@@ -278,7 +278,7 @@ export class IaToolsService {
       inShop: rows.filter((v) => (IN_SHOP_STATUSES as string[]).includes(v.status)).length,
       byStatus,
       stopped,
-      legend: 'IN_LINE = rodando; AVAILABLE = disponível no pátio; AWAITING_TRIAGE = aguardando triagem; FIELD_SERVICE = socorro na rua; AWAITING_MAINTENANCE = na fila; IN_MAINTENANCE = em execução; AWAITING_PART = aguardando peça; IN_INSPECTION = inspeção; IN_CLEANING = limpeza; OUT_OF_SERVICE = fora de operação',
+      legend: 'IN_LINE = rodando; AVAILABLE = disponível no pátio; AWAITING_TRIAGE = aguardando triagem; FIELD_SERVICE = socorro na rua; AWAITING_MAINTENANCE = na fila; IN_MAINTENANCE = em execução; AWAITING_PART = bacalhau (carro parado aguardando peça); IN_INSPECTION = inspeção; IN_CLEANING = limpeza; OUT_OF_SERVICE = fora de operação',
     };
   }
 
