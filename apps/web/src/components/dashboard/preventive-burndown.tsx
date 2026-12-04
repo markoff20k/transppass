@@ -70,6 +70,9 @@ export function PreventiveBurndownCard({
   const d = query.data;
   const stale = query.isPlaceholderData;
   const k = d?.kpis;
+  // Mês fechado (o último dia já passou em Brasília): nada fica "a vencer", o rodapé diz quando fechou.
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const closed = !!d && d.to.slice(0, 10) < today;
   const [carsOpen, setCarsOpen] = useState(false);
   const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : (formatValue(v, 'pct') ?? '—'));
   const num = (v: number | undefined) => (v === undefined ? '—' : formatNumber(v));
@@ -140,7 +143,7 @@ export function PreventiveBurndownCard({
         )}
       </div>
       <div className="ind-card__foot">
-        <span className="tp-muted">{k ? b.pending.replace('{n}', num(k.pending)) : ''}</span>
+        <span className="tp-muted">{!k || !d ? '' : closed ? b.closedOn.replace('{d}', fmtDay(d.to)) : b.pending.replace('{n}', num(k.pending))}</span>
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" disabled={!d || d.items.length === 0} onClick={() => setCarsOpen(true)}>
           {b.seeCars}
         </button>
