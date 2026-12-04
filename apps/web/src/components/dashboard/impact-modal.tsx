@@ -28,6 +28,7 @@ import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { SortTh, useSortState, useSortedRows, type SortValue } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { formatHours } from './downtime-cars';
 import { WidgetPeriodPicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
 
@@ -291,7 +292,7 @@ function TopList({ rows }: { rows: TopRow[] }) {
           <span className="impact__pos">{i + 1}</span>
           <div className="impact__main">
             <Link to={`/frota/${r.vehicleId}`} className="impact__car">
-              <b>{r.code}</b>
+              <b><CarCode code={r.code} /></b>
               {r.sub && <span>{r.sub}</span>}
             </Link>
             <span className="impact__bar" aria-hidden>
@@ -318,7 +319,7 @@ const carSub = (c: { plate: string | null; model: string | null }) => [c.plate, 
 function CarCell({ c }: { c: { vehicleId: string; code: string; plate: string | null } }) {
   return (
     <Link to={`/frota/${c.vehicleId}`} className="dtc__car">
-      <b>{c.code}</b>
+      <b><CarCode code={c.code} /></b>
       {c.plate && <span className="tp-muted">{c.plate}</span>}
     </Link>
   );
@@ -326,13 +327,14 @@ function CarCell({ c }: { c: { vehicleId: string; code: string; plate: string | 
 
 // ---- Disponibilidade -------------------------------------------------------------
 
-type AvRow = AvailabilityImpactCar & { rank: number };
+/** `label`: o carro pelo prefixo do CCO, para a ordem e o filtro da coluna. */
+type AvRow = AvailabilityImpactCar & { rank: number; label: string };
 type AvKey = 'car' | 'model' | 'group' | 'retained' | 'partial' | 'hours' | 'impact';
 
 const AV_ORDER: AvailabilityImpactGroup[] = ['ALL', 'RETAINED', 'PARTIAL'];
 const AV_SITUATION: Record<AvailabilityImpactGroup, string> = { ALL: 'Parado o período todo', RETAINED: 'Retido na saída', PARTIAL: 'Quebra em operação' };
 const AV_SORT: Record<AvKey, (r: AvRow) => SortValue> = {
-  car: (r) => r.code,
+  car: (r) => r.label,
   model: (r) => r.model,
   group: (r) => AV_ORDER.indexOf(r.group),
   retained: (r) => r.retainedDays,
@@ -353,10 +355,11 @@ function availabilityMeta(c: AvailabilityImpactCar, d: AvailabilityImpact): stri
 function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading: ReactNode; iaOn: boolean }) {
   const [view, setView] = useUiState<View>('dash.impact.view', 'top');
   const one = d.days === 1;
-  const rows = useMemo<AvRow[]>(() => d.cars.map((c, i) => ({ ...c, rank: i + 1 })), [d.cars]);
+  const carLabel = useCarLabel();
+  const rows = useMemo<AvRow[]>(() => d.cars.map((c, i) => ({ ...c, rank: i + 1, label: carLabel(c.code) })), [d.cars, carLabel]);
   const cols: FilterCol<AvRow>[] = [
     { key: 'rank', kind: 'none' },
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate ?? ''}`, placeholder: 'Prefixo, placa' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.label} ${r.plate ?? ''}`, placeholder: 'Prefixo, placa' },
     { key: 'model', kind: 'select', label: 'modelo', get: (r) => r.model },
     { key: 'group', kind: 'select', label: 'situação', get: (r) => AV_SITUATION[r.group], options: AV_ORDER.filter((g) => g !== 'ALL' || !one).map((g) => AV_SITUATION[g]), all: 'Todas' },
     { key: 'retained', kind: 'number', label: 'dias retido na saída', get: (r) => r.retainedDays },
@@ -482,7 +485,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
 
 // ---- MKBF ----------------------------------------------------------------------------
 
-type MkbfRow = MkbfImpactCar & { rank: number };
+type MkbfRow = MkbfImpactCar & { rank: number; label: string };
 type MkbfKey = 'car' | 'model' | 'breakdowns' | 'km' | 'mkbf' | 'defects' | 'impact';
 
 const mkbfGroup = (n: number): MkbfImpactGroup => (n >= 3 ? 'R3' : n === 2 ? 'R2' : 'R1');
@@ -499,7 +502,7 @@ const lossText = (loss: number) => {
   return v === 0 ? '0' : `${v > 0 ? '−' : '+'}${abs}`;
 };
 const MKBF_SORT: Record<MkbfKey, (r: MkbfRow) => SortValue> = {
-  car: (r) => r.code,
+  car: (r) => r.label,
   model: (r) => r.model,
   breakdowns: (r) => r.breakdowns,
   km: (r) => r.km,
@@ -511,10 +514,11 @@ const MKBF_SORT: Record<MkbfKey, (r: MkbfRow) => SortValue> = {
 
 function MkbfView({ d, reading, iaOn }: { d: MkbfImpact; reading: ReactNode; iaOn: boolean }) {
   const [view, setView] = useUiState<View>('dash.impact.view', 'top');
-  const rows = useMemo<MkbfRow[]>(() => d.cars.map((c, i) => ({ ...c, rank: i + 1 })), [d.cars]);
+  const carLabel = useCarLabel();
+  const rows = useMemo<MkbfRow[]>(() => d.cars.map((c, i) => ({ ...c, rank: i + 1, label: carLabel(c.code) })), [d.cars, carLabel]);
   const cols: FilterCol<MkbfRow>[] = [
     { key: 'rank', kind: 'none' },
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate ?? ''}`, placeholder: 'Prefixo, placa' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.label} ${r.plate ?? ''}`, placeholder: 'Prefixo, placa' },
     { key: 'model', kind: 'select', label: 'modelo', get: (r) => r.model },
     { key: 'breakdowns', kind: 'number', label: 'quebras', get: (r) => r.breakdowns, placeholder: '>2' },
     { key: 'km', kind: 'number', label: 'km rodados', get: (r) => Math.round(r.km) },

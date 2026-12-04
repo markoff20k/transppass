@@ -11,6 +11,7 @@ import {
   type ConsumptionVehicleRow,
 } from '@app/shared';
 import { formatNumber } from '@/lib/format';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { ENERGY_COLOR, dayLabel, fmtAmount, fmtDeviation, fmtRatio, improvement, monthLabel, pointLabel, unitsOf, type Granularity, type TrendPoint } from '@/lib/consumption';
 
 /**
@@ -452,6 +453,7 @@ export function FleetSwarm({
   const color = ENERGY_COLOR[energy];
   const u = unitsOf(energy);
   const [hover, setHover] = useState<{ row: ConsumptionVehicleRow; x: number; y: number; clamped: boolean } | null>(null);
+  const carLabel = useCarLabel();
 
   // Abaixo de 600px o desenho não encolhe: ganha rolagem lateral e mantém a régua legível.
   const width = measured === 0 ? 0 : Math.max(measured, 600);
@@ -527,7 +529,7 @@ export function FleetSwarm({
                     className="cons-swarm__dot"
                     tabIndex={0}
                     role="link"
-                    aria-label={`Carro ${p.row.code}: ${fmtRatio(p.row.ratio)} ${u.ratio}, ${fmtDeviation(p.row.deviation)} em relação ao grupo`}
+                    aria-label={`Carro ${carLabel(p.row.code)}: ${fmtRatio(p.row.ratio)} ${u.ratio}, ${fmtDeviation(p.row.deviation)} em relação ao grupo`}
                     onClick={() => open(p.row.vehicleId)}
                     onKeyDown={(e) => onKey(e, p.row.vehicleId)}
                     onMouseEnter={() => setHover({ row: p.row, x: p.x, y: cy, clamped: p.clamped })}
@@ -551,7 +553,7 @@ export function FleetSwarm({
       )}
       {hover && (
         <div className={`chart-tip cons-swarm__tip${hover.y < 120 ? ' is-below' : ''}`} style={{ left: Math.min(Math.max(hover.x, 100), Math.max(100, width - 100)), top: hover.y }}>
-          <div className="chart-tip__label">Carro {hover.row.code} · {hover.row.model ?? hover.row.tech}</div>
+          <div className="chart-tip__label">Carro <CarCode code={hover.row.code} /> · {hover.row.model ?? hover.row.tech}</div>
           <div className="chart-tip__row"><span>{u.ratio}</span><b>{fmtRatio(hover.row.ratio)}</b></div>
           <div className="chart-tip__row"><span>vs grupo</span><b>{fmtDeviation(hover.row.deviation)}{hover.clamped ? ' (fora da régua)' : ''}</b></div>
           <div className="chart-tip__row"><span>dias com registro</span><b>{hover.row.days}</b></div>

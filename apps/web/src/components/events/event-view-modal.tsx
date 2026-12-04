@@ -22,6 +22,7 @@ import { formatDuration, formatMinutes } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
 import { Modal } from '@/components/ui/modal';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CarCode } from '@/components/ui/car-code';
 import { eventStatusTone } from './event-status-tone';
 
 // No diálogo a data leva o ano: um evento pode ser aberto meses depois, por link.
@@ -94,9 +95,11 @@ export function EventViewModal({
         )
       }
       description={
-        event
-          ? `${event.vehicleCode} · ${EVENT_ORIGIN_LABELS[event.origin]} · registrado em ${fullDateTime(event.reportedAt)}`
-          : undefined
+        event ? (
+          <>
+            <CarCode code={event.vehicleCode} /> · {EVENT_ORIGIN_LABELS[event.origin]} · registrado em {fullDateTime(event.reportedAt)}
+          </>
+        ) : undefined
       }
       footer={
         <>
@@ -151,7 +154,9 @@ function EventBody({
     <>
       <Section title="Carro e falha">
         <Fact label="Carro">
-          <Link to={`/frota/${event.vehicleId}`}>{event.vehicleCode}</Link>
+          <Link to={`/frota/${event.vehicleId}`}>
+            <CarCode code={event.vehicleCode} />
+          </Link>
           <span className="tp-muted evview__aside">{event.vehiclePlate}</span>
         </Fact>
         <Fact label="Origem">{EVENT_ORIGIN_LABELS[event.origin]}</Fact>

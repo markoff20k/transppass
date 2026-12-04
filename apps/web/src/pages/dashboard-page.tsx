@@ -36,6 +36,7 @@ import { KpiAi } from '@/components/ui/flip-kpi';
 import { monthName, rangeLabel, todayIso } from '@/lib/period';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { RingGauge, Sparkline } from '@/components/charts/charts';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 /**
  * Dashboard — a tela que abre depois do login.
@@ -411,7 +412,7 @@ function RecentNow({ grip }: { grip?: ReactNode }) {
               {rows.map((e) => (
                 <li key={e.id} className="recent-now__item">
                   <span className="recent-now__top">
-                    <Link to={`/frota/${e.vehicleId}`} className="recent-now__car">{e.vehicleCode}</Link>
+                    <Link to={`/frota/${e.vehicleId}`} className="recent-now__car"><CarCode code={e.vehicleCode} /></Link>
                     <span className={`tp-badge tp-badge--status ${badgeFor(e.status)}`}>{EVENT_STATUS_LABELS[e.status]}</span>
                   </span>
                   <span className="recent-now__desc" title={e.catalog?.description ?? e.reportedDescription ?? e.code}>
@@ -604,6 +605,7 @@ function BackRow({
 
 function MkbfBack({ data }: { data: DashboardData }) {
   const { t } = useI18n();
+  const carLabel = useCarLabel();
   const b = data.backs.mkbf;
   const cur = data.mkbf.month;
   const prev = data.mkbf.previousMonth;
@@ -625,7 +627,7 @@ function MkbfBack({ data }: { data: DashboardData }) {
             (top ? t.dash.back.aiTop.replace('{s}', top.name) : '') +
             (b.worstVehicle
               ? t.dash.back.aiWorst
-                  .replace('{c}', b.worstVehicle.code)
+                  .replace('{c}', carLabel(b.worstVehicle.code))
                   .replace('{n}', String(b.worstVehicle.count))
               : '') +
             '.'}
@@ -651,6 +653,7 @@ function MkbfBack({ data }: { data: DashboardData }) {
 
 function QueueBack({ data }: { data: DashboardData }) {
   const { t } = useI18n();
+  const carLabel = useCarLabel();
   const b = data.backs.queue;
   const fmtH = (h: number) => `${h.toFixed(1).replace('.', ',')}${t.dash.hours}`;
   const first = b.oldest[0];
@@ -663,7 +666,7 @@ function QueueBack({ data }: { data: DashboardData }) {
             ? t.dash.back.aiQueueNoTime.replace('{n}', String(data.queue.waiting))
             : t.dash.back.aiQueue
               .replace('{n}', String(data.queue.waiting))
-              .replace('{c}', first.code)
+              .replace('{c}', carLabel(first.code))
               .replace('{h}', fmtH(first.hours)) +
             (b.averageWaitHours !== null
               ? t.dash.back.aiAvg.replace('{h}', fmtH(b.averageWaitHours))
@@ -680,7 +683,7 @@ function QueueBack({ data }: { data: DashboardData }) {
           b.oldest.slice(0, 1).map((q) => (
             <BackRow
               key={q.code}
-              label={`${t.dash.back.oldest}: ${q.code}`}
+              label={`${t.dash.back.oldest}: ${carLabel(q.code)}`}
               value={fmtH(q.hours)}
               tone={q.hours >= 12 ? 'danger' : undefined}
             />
@@ -697,6 +700,7 @@ function QueueBack({ data }: { data: DashboardData }) {
 
 function WorkOrdersBack({ data }: { data: DashboardData }) {
   const { t } = useI18n();
+  const carLabel = useCarLabel();
   const b = data.backs.workOrders;
   const stages: { key: keyof typeof b.byStage; label: string; tone?: 'danger' | 'warn' }[] = [
     { key: 'waitingPart', label: t.dash.back.stageWaitingPart, tone: 'danger' },
@@ -715,7 +719,7 @@ function WorkOrdersBack({ data }: { data: DashboardData }) {
     (b.mostOverdue
       ? t.dash.back.aiMostOverdue
           .replace('{code}', b.mostOverdue.code)
-          .replace('{c}', b.mostOverdue.vehicleCode)
+          .replace('{c}', carLabel(b.mostOverdue.vehicleCode))
           .replace('{h}', `${b.mostOverdue.lateHours.toLocaleString('pt-BR')}${t.dash.hours}`)
       : '') +
     '.';
@@ -850,11 +854,12 @@ function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; grip?: Rea
   const [selected, setSelected] = useUiState<Family | null>('dashboard.fleetStatus', null);
   const [search, setSearch] = useUiState<string>('dashboard.fleetSearch', '');
   const [hovered, setHovered] = useState<Family | null>(null);
+  const carLabel = useCarLabel();
 
-  // Busca pelo número do carro (ou placa): acha o carro onde ele estiver, rodando inclusive.
+  // Busca pelo número do carro, prefixo ou placa: acha o carro onde ele estiver, rodando inclusive.
   const q = search.trim().toLowerCase();
   const matches = (v: DashboardVehicle) =>
-    !q || v.code.toLowerCase().includes(q) || v.plate.toLowerCase().includes(q);
+    !q || v.code.toLowerCase().includes(q) || carLabel(v.code).includes(q) || v.plate.toLowerCase().includes(q);
   const visible = (selected ? vehicles.filter((v) => familyOf(v.status) === selected) : vehicles).filter(matches);
   const focus = hovered ?? selected;
 
@@ -958,6 +963,7 @@ function reasonPhase(status: DashboardVehicle['status']): string {
 function BusCard({ vehicle }: { vehicle: DashboardVehicle }) {
   const family = VEHICLE_STATE_FAMILY[vehicle.status] ?? 'waiting';
   const f = useFlip(vehicle.id);
+  const carLabel = useCarLabel();
   return (
     <article className={`bus-stage ${f.stageClass}`} onKeyDown={f.onKeyDown}>
       <div className="flip__inner" onTransitionEnd={f.onTransitionEnd}>
@@ -969,7 +975,7 @@ function BusCard({ vehicle }: { vehicle: DashboardVehicle }) {
           <Link
             to={`/frota/${vehicle.id}`}
             className="flip__link"
-            aria-label={`Abrir o carro ${vehicle.code}`}
+            aria-label={`Abrir o carro ${carLabel(vehicle.code)}`}
           />
           <FlipButton code={vehicle.code} flip={f} corner />
           {/* Item 3: a ilustração encolhe para a identificação caber na frente do cartão. */}
@@ -985,7 +991,7 @@ function BusCard({ vehicle }: { vehicle: DashboardVehicle }) {
             </span>
             <span className="bus-card__ident">
               <span className="bus-card__row">
-                <b>{vehicle.code}</b>
+                <b><CarCode code={vehicle.code} /></b>
                 <span className="tp-muted">{vehicle.plate}</span>
               </span>
             </span>

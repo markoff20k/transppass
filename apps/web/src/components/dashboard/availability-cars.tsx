@@ -16,6 +16,7 @@ import { formatNumber } from '@/lib/format';
 import { shiftDays } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import { formatHours } from './downtime-cars';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 const STATE_LABELS: Record<AvailabilityCarState, string> = {
   RETAINED: 'Retido na saída',
@@ -92,14 +93,15 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
   for (const c of d?.cars ?? []) counts[c.state] += 1;
   // A API já manda na ordem de quem mais pesa no número: retidos, parados no dia, reserva e imobilizados.
   const chipRows = (d?.cars ?? []).filter((c) => filter === 'ALL' || c.state === filter);
+  const carLabel = useCarLabel();
   // Filtros por coluna em cima do que a situação escolhida deixou passar; depois a ordem e a página.
   const filters = useTableFilters('dash.availabilityCars', chipRows, [
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate}`, placeholder: 'Prefixo, placa' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'state', kind: 'select', label: 'situação', get: (r) => STATE_LABELS[r.state], options: AVAILABILITY_CAR_STATES.map((s) => STATE_LABELS[s]), all: 'Todas' },
     { key: 'detail', kind: 'text', label: 'detalhe', get: (r) => Object.values(carDetail(r)).join(' ') },
     { key: 'hours', kind: 'number', label: 'horas indisponíveis', get: (r) => (r.state === 'RETAINED' || r.state === 'PARTIAL' ? shownHours(r.minutes) : null), placeholder: '>2 h' },
-  ]);
-  const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? a.code.localeCompare(b.code, 'pt-BR', { numeric: true }) : 0));
+  ], { car: (r) => r.code });
+  const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true }) : 0));
   const pager = usePager('dash.availabilityCars', rows.length, `${filters.resetKey}|${day ?? ''}|${filter}|${sortBy}`);
   const windowMin = d?.windowMinutes ?? 0;
   const go = (iso: string) => {
@@ -205,7 +207,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                       <tr key={r.vehicleId}>
                         <td>
                           <Link to={`/frota/${r.vehicleId}`} className="dtc__car">
-                            <b>{r.code}</b>
+                            <b><CarCode code={r.code} /></b>
                             <span className="tp-muted">{r.plate}</span>
                           </Link>
                         </td>

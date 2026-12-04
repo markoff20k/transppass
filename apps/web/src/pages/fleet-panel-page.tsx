@@ -29,6 +29,7 @@ import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { InfoTip } from '@/components/ui/info-tip';
+import { CarCode, LotSegmented, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
@@ -42,6 +43,10 @@ interface PanelResponse {
 }
 
 type View = 'grid' | 'table';
+
+/** Lote do cadastro e o começo do prefixo do CCO: E8 é 81, AR9 é 80. */
+const CCO_TO_LOT: Record<CcoLot, string> = { '81': 'E8', '80': 'AR9' };
+const LOT_TO_CCO: Record<string, CcoLot> = { E8: '81', AR9: '80' };
 
 /** Meta de disponibilidade — ARBITRADO em 85% até o PCM fixar (RF-38). */
 const AVAILABILITY_TARGET = 85;
@@ -151,7 +156,14 @@ export function FleetPanelPage() {
 
   // A busca vai para a API com um passo de atraso (o campo responde a cada letra) e a
   // consulta nova mantém a tela anterior sob o véu: digitar não remonta a página nem tira o foco.
-  const searchQ = useDeferredValue(search.trim());
+  const searchTerm = useDeferredValue(search.trim());
+  const prefixes = useCcoPrefixes();
+  const carLabel = useCarLabel();
+  // A API busca pelo número do carro: quem digita o prefixo do CCO ("81759") busca o 759.
+  const searchQ = useMemo(() => {
+    for (const [car, pre] of prefixes) if (pre === searchTerm) return car;
+    return searchTerm;
+  }, [prefixes, searchTerm]);
   const query = useMemo(() => {
     const p = new URLSearchParams();
     if (technology) p.set('technology', technology);
@@ -181,7 +193,7 @@ export function FleetPanelPage() {
   );
   // A tabela ordena pelo cabeçalho; a grade segue na ordem do prefixo.
   const sortedVisible = useSortedRows(visible, sort, {
-    code: (r) => r.code,
+    code: (r) => carLabel(r.code),
     plate: (r) => r.plate,
     class: (r) => (r.vehicleClass ? VEHICLE_CLASS_LABELS[r.vehicleClass] : null),
     technology: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology],
@@ -328,16 +340,11 @@ export function FleetPanelPage() {
               </option>
             ))}
           </select>
-          <select
-            className="tp-select"
-            aria-label="Lote"
-            value={lot}
-            onChange={(e) => setParam('lot', e.target.value)}
-          >
-            <option value="">Todos os lotes</option>
-            <option value="E8">Lote E8</option>
-            <option value="AR9">Lote AR9</option>
-          </select>
+          {/* Carros 81 são o lote E8 e carros 80 o AR9: o filtro vai para a API, e os KPIs acompanham. */}
+          <LotSegmented
+            value={LOT_TO_CCO[lot] ?? ''}
+            onChange={(v) => setParam('lot', v ? CCO_TO_LOT[v] : '')}
+          />
           {/* Aplicação do cadastro: a frota que roda e conta no MKBF, ou os carros de apoio. */}
           <select
             className="tp-select"
@@ -439,7 +446,7 @@ export function FleetPanelPage() {
                   const reading = readingOf(row);
                   return (
                     <tr key={row.id} className={row.isKmDegraded ? 'is-warning' : undefined}>
-                      <td className="is-strong">{row.code}</td>
+                      <td className="is-strong"><CarCode code={row.code} /></td>
                       <td className="tp-muted">{row.plate}</td>
                       <td className="tp-muted">
                         {row.vehicleClass ? VEHICLE_CLASS_LABELS[row.vehicleClass] : '—'}

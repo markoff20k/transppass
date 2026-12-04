@@ -2333,7 +2333,12 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
   .tp-table__filters input.tp-table__filter-num { min-width: 64px; }
 }
 /* Contagem e "Limpar filtros" no topo do cartão: o lugar fica reservado para a tabela não pular. */
-.tp-filter-tools { display: inline-flex; align-items: center; gap: var(--tp-space-3); min-height: 28px; margin-left: auto; white-space: nowrap; }
+.tp-filter-tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--tp-space-2) var(--tp-space-3); min-height: 28px; margin-left: auto; white-space: nowrap; }
+/* No celular o seletor 80/81, a contagem e a dica quebram em linhas dentro do cartão, sem rolagem lateral. */
+@media (max-width: 480px) {
+  .tp-filter-tools { white-space: normal; }
+  .tp-filter-tools > .car-lot, .tp-filter-tools > .tp-btn { white-space: nowrap; }
+}
 
 /* Gráficos com zoom: o clique para arrastar não deixa a borda de foco. */
 .chart--zoomable .recharts-wrapper:focus:not(:focus-visible) { outline: none; }
@@ -5083,6 +5088,11 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 /* --- Materiais: inventário ------------------------------------------------ */
 
 .tp-mono { font-family: var(--tp-font-mono); font-size: 0.95em; }
+/* Carro pelo prefixo do CCO: o lote (81/80) em negrito, o número do carro em peso normal. */
+.car-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Dupla classe: vence as regras "bloco b/span" das telas (.x b { semibold }). */
+.car-code > .car-code__lot { font-weight: 700; }
+.car-code > .car-code__num { font-weight: 400; }
 .mat-abc {
   display: inline-grid;
   place-items: center;
@@ -6537,7 +6547,7 @@ body:has(.tp-modal-layer) .period__backdrop { z-index: calc(var(--tp-z-overlay) 
 .impact__main { display: grid; gap: 4px; min-width: 0; }
 .impact__car { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
 .impact__car b { flex: none; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-bold); color: var(--color-text); }
-.impact__car span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.impact__car > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .impact__car:hover b { color: var(--color-brand); }
 .impact__bar { display: block; height: 4px; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
 .impact__bar i { display: block; height: 100%; border-radius: 999px; background: var(--tone); }

@@ -7,6 +7,7 @@ import { formatDate, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
+import { CarCode } from '@/components/ui/car-code';
 
 const pct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: digits })}%`);
 
@@ -111,7 +112,7 @@ export function DailyPage() {
             {d.repeatVehicles30d.map((v) => (
               <li key={v.vehicleId}>
                 <span className="daily-list__n">{v.count}×</span>
-                <Link to={`/frota?search=${v.vehicleCode}`} className="is-strong">{v.vehicleCode}</Link>
+                <Link to={`/frota?search=${v.vehicleCode}`} className="is-strong"><CarCode code={v.vehicleCode} /></Link>
                 <span className="tp-muted" style={{ marginLeft: 'auto', fontSize: 'var(--tp-text-xs)' }}>último {formatDate(v.lastAt)}</span>
               </li>
             ))}

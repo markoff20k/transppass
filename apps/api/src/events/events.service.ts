@@ -944,6 +944,8 @@ export class EventsService {
       and.push({
         vehicle: { OR: [{ code: contains(query.vehicle) }, { plate: contains(query.vehicle) }, { model: contains(query.vehicle) }, { lot: contains(query.vehicle) }] },
       });
+    // Carros 80 ou 81: começo do prefixo do CCO (somado à busca acima, não a substitui).
+    if (query.lot) and.push({ vehicle: { ccoPrefix: { startsWith: query.lot } } });
     if (query.failure) {
       and.push({
         OR: [
@@ -1167,7 +1169,8 @@ function eventOrderOf(sort: EventQuery['sort'], d: EventQuery['dir'], pendingTri
     case 'code':
       return [{ code: dir }];
     case 'vehicleCode':
-      return [{ vehicle: { code: dir } }, { reportedAt: 'desc' }];
+      // O carro pelo prefixo do CCO (80… antes de 81…); sem prefixo vai para o fim.
+      return [{ vehicle: { ccoPrefix: { sort: dir, nulls: 'last' } } }, { vehicle: { code: dir } }, { reportedAt: 'desc' }];
     case 'failureCode':
       return [{ failureCode: { sort: dir, nulls: 'last' } }, { reportedAt: 'desc' }];
     case 'origin':

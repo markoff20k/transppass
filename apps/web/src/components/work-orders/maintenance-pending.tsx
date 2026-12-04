@@ -8,6 +8,7 @@ import { formatRelative } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { CarCode } from '@/components/ui/car-code';
 import { DamageDecisionActions } from './damage-decision';
 
 const KIND_LABEL: Record<MaintenancePendingKind, string> = {
@@ -133,7 +134,7 @@ function PendingRow({
   return (
     <li className={`mpend__item is-${item.severity}`}>
       <i className="mpend__dot" aria-hidden />
-      <span className="mpend__car">{item.vehicleCode}</span>
+      <span className="mpend__car"><CarCode code={item.vehicleCode} /></span>
       <div className="mpend__body">
         <span className="mpend__kind">
           {item.kind === 'release' && item.isManual ? 'Concluir' : KIND_LABEL[item.kind]}

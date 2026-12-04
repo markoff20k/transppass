@@ -24,6 +24,7 @@ import { useRequired } from '@/lib/required';
 import { SearchSelect } from '@/components/ui/search-select';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -69,6 +70,7 @@ export function PartsLabPage() {
   const maxRej = Math.max(1, ...(s?.bySupplier.map((x) => x.rejected) ?? [1]));
 
   const rows = useMemo(() => list.data ?? [], [list.data]);
+  const carLabel = useCarLabel();
   const [sort, toggleSort] = useSortState<InspectionSort>('laboratorio.sort', { key: 'inspectedAt', dir: 'desc' }, { inspectedAt: 'desc' });
   // Filtros por coluna, salvos na conta: os cartões do topo contam tudo, a tabela só o que passa.
   const filters = useTableFilters('laboratorio', rows, [
@@ -77,7 +79,7 @@ export function PartsLabPage() {
       kind: 'text',
       label: 'peça',
       get: (r) =>
-        [r.materialDescription, r.materialCode, r.serialNumber && `nº ${r.serialNumber}`, r.vehicleCode && `carro ${r.vehicleCode}`, r.workOrderCode, r.kmInService ? `${formatNumber(r.kmInService)} km` : null]
+        [r.materialDescription, r.materialCode, r.serialNumber && `nº ${r.serialNumber}`, r.vehicleCode && `carro ${r.vehicleCode} ${carLabel(r.vehicleCode)}`, r.workOrderCode, r.kmInService ? `${formatNumber(r.kmInService)} km` : null]
           .filter(Boolean)
           .join(' '),
       placeholder: 'Peça, carro ou OS',
@@ -87,7 +89,7 @@ export function PartsLabPage() {
     { key: 'reason', kind: 'select', label: 'motivo', get: (r) => PART_REJECTION_REASONS[r.reason], options: Object.values(PART_REJECTION_REASONS) },
     { key: 'warranty', kind: 'select', label: 'garantia', get: warrantyLabel, options: [...Object.values(WARRANTY_CLAIM_LABELS), 'em garantia', 'fora da garantia'], all: 'Todas' },
     { key: 'inspectedAt', kind: 'text', label: 'data ou inspetor', get: (r) => `${formatDateTime(r.inspectedAt)} ${r.inspectedByName ?? ''}`, placeholder: 'dd/mm' },
-  ]);
+  ], { car: (r) => r.vehicleCode });
   const sorted = useSortedRows(filters.rows, sort, {
     material: (r) => r.materialDescription,
     supplier: (r) => r.supplierName,
@@ -145,7 +147,7 @@ export function PartsLabPage() {
                   <FilterEmpty filters={filters} colSpan={6}>Nenhuma inspeção com esses filtros.</FilterEmpty>
                   {pager.slice(sorted).map((r) => (
                     <tr key={r.id} className={r.result === 'REJECTED' ? 'is-danger' : undefined}>
-                      <td style={{ whiteSpace: 'normal', minWidth: 220 }}><span className="mat-desc is-strong">{r.materialDescription}</span><span className="mat-sub">{r.materialCode}{r.serialNumber ? ` · nº ${r.serialNumber}` : ''}{r.vehicleCode ? ` · carro ${r.vehicleCode}` : ''}{r.workOrderCode ? ` · ${r.workOrderCode}` : ''}{r.kmInService ? ` · ${formatNumber(r.kmInService)} km` : ''}</span></td>
+                      <td style={{ whiteSpace: 'normal', minWidth: 220 }}><span className="mat-desc is-strong">{r.materialDescription}</span><span className="mat-sub">{r.materialCode}{r.serialNumber ? ` · nº ${r.serialNumber}` : ''}{r.vehicleCode ? <> · carro <CarCode code={r.vehicleCode} /></> : ''}{r.workOrderCode ? ` · ${r.workOrderCode}` : ''}{r.kmInService ? ` · ${formatNumber(r.kmInService)} km` : ''}</span></td>
                       <td className="tp-muted">{r.supplierName ?? '—'}</td>
                       <td>{r.result === 'REJECTED' ? <span className="tp-badge tp-badge--status tp-badge--danger">reprovada</span> : <span className="tp-badge tp-badge--status tp-badge--success">aprovada</span>}</td>
                       <td className="tp-muted" style={{ whiteSpace: 'normal', minWidth: 220, maxWidth: 320 }}>{PART_REJECTION_REASONS[r.reason]}{r.note && <span className="mat-sub" style={{ whiteSpace: 'normal' }}>{r.note}</span>}</td>

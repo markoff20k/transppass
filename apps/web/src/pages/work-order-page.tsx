@@ -31,6 +31,7 @@ import { FailureCodePicker } from '@/components/failure-code/failure-code-picker
 import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { SearchSelect } from '@/components/ui/search-select';
 import { materialRequestTone, workOrderStatusTone } from '@/lib/tones';
 import { MissingHint } from '@/components/ui/missing-hint';
@@ -188,6 +189,7 @@ export function WorkOrderPage() {
   const { user } = useAuth();
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
   const [error, setError] = useState<string | null>(null);
+  const carLabel = useCarLabel();
 
   const { data, isPending } = useQuery({
     queryKey: ['work-order', id],
@@ -261,7 +263,7 @@ export function WorkOrderPage() {
 
   usePageHeader({
     eyebrow: 'Execução',
-    title: data ? `${data.code} · carro ${data.vehicleCode}` : 'Ordem de serviço',
+    title: data ? `${data.code} · carro ${carLabel(data.vehicleCode)}` : 'Ordem de serviço',
     description: !data ? undefined : awaiting ? `${data.vehiclePlate} · aguardando atuação · ${data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível'}` : cancelled ? `${data.vehiclePlate} · OS cancelada` : `${data.vehiclePlate} · ${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''} · ` : ''}${data.isManual ? 'aberta à mão · o carro segue disponível' : 'relógio único de indisponibilidade (RN-02)'}`,
     crumbs: [{ label: 'Ordens de serviço', to: '/os' }],
     // Voltar leva à lista como ela estava: visão, filtros e ordem ficam salvos na conta.
@@ -320,9 +322,9 @@ export function WorkOrderPage() {
       {/* Quem é o carro e o estado da OS numa faixa só: o espaço de cima fica para os serviços. */}
       <section className={`tp-card wo-band${data.isOverdue ? ' wo-band--overdue' : ''}`}>
         <Link to={`/frota/${data.vehicleId}`} className="wo-band__car" title="Abrir a ficha do carro">
-          <BusRender vehicleClass={data.vehicleClass} technology={data.technology} code={data.vehicleCode} width={150} title={`Carro ${data.vehicleCode}`} />
+          <BusRender vehicleClass={data.vehicleClass} technology={data.technology} code={data.vehicleCode} width={150} title={`Carro ${carLabel(data.vehicleCode)}`} />
           <span className="wo-band__id">
-            <b>Carro {data.vehicleCode}</b>
+            <b>Carro <CarCode code={data.vehicleCode} /></b>
             <span className="tp-mono">{data.vehiclePlate}</span>
           </span>
         </Link>
@@ -1434,11 +1436,12 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao ajustar a previsão'),
   });
   const req = useRequired([{ id: 'es-when', label: 'Nova previsão', ok: Boolean(value) }]);
+  const carLabel = useCarLabel();
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      eyebrow={`${workOrder.code} · carro ${workOrder.vehicleCode}`}
+      eyebrow={`${workOrder.code} · carro ${carLabel(workOrder.vehicleCode)}`}
       title="Ajustar previsão de conclusão"
       description="O Plantão e o CCO recebem a nova previsão na hora (RF-09)."
       footer={
@@ -1490,6 +1493,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
   const whenDate = when ? new Date(when) : null;
   const whenError = whenDate && (Number.isNaN(whenDate.getTime()) || whenDate.getTime() <= Date.now()) ? 'A previsão precisa ser depois de agora.' : null;
   const req = useRequired(joining ? [] : [{ id: 'en-when', label: 'Previsão de conclusão', ok: Boolean(when) && !whenError }]);
+  const carLabel = useCarLabel();
 
   const refuse = (err: unknown, fallback: string) => {
     setError(err instanceof ApiError ? err.message : fallback);
@@ -1514,7 +1518,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
     <Drawer
       open={open}
       onClose={onClose}
-      eyebrow={`${workOrder.code} · carro ${workOrder.vehicleCode}`}
+      eyebrow={`${workOrder.code} · carro ${carLabel(workOrder.vehicleCode)}`}
       title="Iniciar atuação"
       description="Junte esta OS ao atendimento que já está com o carro, ou ponha a OS na fila da oficina."
       footer={
@@ -1599,6 +1603,7 @@ function CancelDrawer({ open, workOrder, onClose, onDone, onRefused }: { open: b
 
   const text = reason.trim();
   const req = useRequired([{ id: 'ca-reason', label: 'Motivo', ok: text.length >= 3 && text.length <= 300 }]);
+  const carLabel = useCarLabel();
 
   const mutation = useMutation({
     meta: { success: `${workOrder.code} cancelada` },
@@ -1614,7 +1619,7 @@ function CancelDrawer({ open, workOrder, onClose, onDone, onRefused }: { open: b
     <Drawer
       open={open}
       onClose={onClose}
-      eyebrow={`${workOrder.code} · carro ${workOrder.vehicleCode}`}
+      eyebrow={`${workOrder.code} · carro ${carLabel(workOrder.vehicleCode)}`}
       title="Cancelar OS"
       description="A OS sai da lista sem nunca ter parado o carro. Os pedidos de material dela são cancelados junto."
       footer={

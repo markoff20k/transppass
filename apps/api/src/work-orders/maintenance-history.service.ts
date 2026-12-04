@@ -41,6 +41,8 @@ export class MaintenanceHistoryService {
     else if (q.onlyBreakdowns) where.kind = { in: [...MAINTENANCE_BREAKDOWN_KINDS] };
     if (q.onlyPreventive) where.isPreventive = true;
     if (q.vehicleId) where.vehicleId = q.vehicleId;
+    // Carros 80 ou 81: começo do prefixo do CCO; a busca abaixo fica no OR, este no AND.
+    if (q.lot) where.AND = [{ vehicle: { ccoPrefix: { startsWith: q.lot } } }];
 
     if (q.search) {
       const contains = { contains: q.search, mode: 'insensitive' as const };
@@ -170,7 +172,8 @@ function orderOf(sort: MaintenanceHistoryQuery['sort'], dir: MaintenanceHistoryQ
     case 'externalOs':
       return [{ externalOs: dir }];
     case 'vehicleCode':
-      return [{ vehicle: { code: dir } }, { openedAt: 'desc' }];
+      // O carro pelo prefixo do CCO (80… antes de 81…); sem prefixo vai para o fim.
+      return [{ vehicle: { ccoPrefix: { sort: dir, nulls: 'last' } } }, { vehicle: { code: dir } }, { openedAt: 'desc' }];
     case 'kind':
       return [{ kind: dir }, { openedAt: 'desc' }];
     case 'mechanicReg':

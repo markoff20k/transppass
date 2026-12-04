@@ -27,6 +27,7 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import { toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 /**
  * RF-04 — tela do socorro.
@@ -202,7 +203,7 @@ function FieldCard({
     <article className={`field-card field-card--${stage}${event.catalog?.isSafety ? ' field-card--safety' : ''}`}>
       <header className="field-card__head">
         <div className="field-card__id">
-          <b>{event.vehicleCode}</b>
+          <b><CarCode code={event.vehicleCode} /></b>
           <span className="tp-muted">{event.vehiclePlate}</span>
         </div>
         <div className="field-card__tags">
@@ -342,6 +343,7 @@ function OutcomeDrawer({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const carLabel = useCarLabel();
   const [outcome, setOutcome] = useState<FieldOutcome | null>(null);
   const [confirmedCatalogItemId, setConfirmedCatalogItemId] = useState(event.catalogItemId ?? '');
   const [note, setNote] = useState('');
@@ -383,7 +385,7 @@ function OutcomeDrawer({
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Socorro · carro ${event.vehicleCode}`}
+      eyebrow={`Socorro · carro ${carLabel(event.vehicleCode)}`}
       title="Registrar desfecho"
       description={event.catalog?.description ?? event.reportedDescription ?? undefined}
       footer={
@@ -547,6 +549,7 @@ function RepairEstimate({ field, now, onEdit }: { field: FieldInfo; now: number;
 const ESTIMATE_PRESETS = [15, 30, 45, 60, 90, 120];
 
 function EstimateDrawer({ event, field, onClose, onDone }: { event: FailureEventSummary; field: FieldInfo; onClose: () => void; onDone: () => void }) {
+  const carLabel = useCarLabel();
   const [minutes, setMinutes] = useState(String(field.estimatedRepairMinutes ?? field.suggestedRepairMinutes));
   const [error, setError] = useState<string | null>(null);
   const value = Number(minutes);
@@ -562,7 +565,7 @@ function EstimateDrawer({ event, field, onClose, onDone }: { event: FailureEvent
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Atendimento na rua · carro ${event.vehicleCode}`}
+      eyebrow={`Atendimento na rua · carro ${carLabel(event.vehicleCode)}`}
       title="Tempo estimado do reparo"
       description="O sistema sugere; o técnico confirma ou ajusta. A previsão de término conta do início do reparo."
       footer={
@@ -611,6 +614,7 @@ function EstimateDrawer({ event, field, onClose, onDone }: { event: FailureEvent
 }
 
 function DispatchDrawer({ event, onClose, onDone }: { event: FailureEventSummary; onClose: () => void; onDone: () => void }) {
+  const carLabel = useCarLabel();
   const [code, setCode] = useState(event.fieldService?.supportVehicleCode ?? '');
   const [error, setError] = useState<string | null>(null);
   const mutation = useMutation({
@@ -623,7 +627,7 @@ function DispatchDrawer({ event, onClose, onDone }: { event: FailureEventSummary
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Socorro · carro ${event.vehicleCode}`}
+      eyebrow={`Socorro · carro ${carLabel(event.vehicleCode)}`}
       title="Despacho da equipe"
       description="Qual viatura de apoio saiu para o carro. Quem registra fica como técnico responsável."
       footer={

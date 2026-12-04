@@ -27,6 +27,7 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
+import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState } from '@/components/ui/sort-th';
@@ -105,7 +106,7 @@ function QualityDetail({
         {cars.map((c) => (
           <li key={c.vehicleId} className="cons-quality__row">
             <Link to={href(c.vehicleId)} className="cons-quality__car">
-              {c.code}
+              <CarCode code={c.code} />
             </Link>
             <span className="tp-mono tp-muted">{c.plate}</span>
             <span className="cons-quality__days">
@@ -206,6 +207,7 @@ export function ConsumptionPage() {
   const { from, to } = period;
   const u = unitsOf(energy);
   const navigate = useNavigate();
+  const carLabel = useCarLabel();
 
   usePageHeader({
     eyebrow: 'Gestão',
@@ -243,6 +245,8 @@ export function ConsumptionPage() {
 
   const [search, setSearch] = useUiState<string>('consumo.search', '');
   const [flag, setFlag] = useUiState<FlagFilter>('consumo.flag', 'ALL');
+  const [lot, setLot] = useUiState<CcoLot | ''>('consumo.lot', '');
+  const prefixes = useCcoPrefixes();
   // Qual aviso da faixa de qualidade está aberto com a lista de carros e dias.
   const [qualityOpen, setQualityOpen] = useState<'kmNoFuel' | 'fuelNoKm' | null>(null);
   const [sort, toggleSort] = useSortState<SortKey>(
@@ -258,9 +262,11 @@ export function ConsumptionPage() {
       if (flag === 'OFF' && r.flag !== ConsumptionFlag.HIGH && r.flag !== ConsumptionFlag.WATCH)
         return false;
       if (flag !== 'ALL' && flag !== 'OFF' && r.flag !== flag) return false;
+      if (!matchesLot(prefixes, r.code, lot)) return false;
       if (
         term &&
         !r.code.toLowerCase().includes(term) &&
+        !carLabel(r.code).includes(term) &&
         !r.plate.toLowerCase().includes(term) &&
         !(r.model ?? '').toLowerCase().includes(term) &&
         !r.tech.toLowerCase().includes(term)
@@ -271,7 +277,7 @@ export function ConsumptionPage() {
     const dir = sort.dir === 'asc' ? 1 : -1;
     const val = (r: ConsumptionVehicleRow): number | string =>
       sort.key === 'code'
-        ? r.code
+        ? carLabel(r.code)
         : sort.key === 'deviation'
           ? (r.deviation ?? -Infinity)
           : sort.key === 'ratio'
@@ -284,14 +290,14 @@ export function ConsumptionPage() {
       if (sort.key === 'deviation' && tier(a) !== tier(b)) return tier(a) - tier(b);
       const va = val(a);
       const vb = val(b);
-      if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb) * dir;
-      return ((va as number) - (vb as number)) * dir || a.code.localeCompare(b.code);
+      if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb, 'pt-BR', { numeric: true }) * dir;
+      return ((va as number) - (vb as number)) * dir || carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true });
     });
-  }, [data, flag, term, sort]);
+  }, [data, flag, term, sort, carLabel, lot, prefixes]);
   const pager = usePager(
     'consumo-carros',
     rows.length,
-    `${energy}|${from}|${to}|${flag}|${term}|${sort.key}|${sort.dir}`,
+    `${energy}|${from}|${to}|${flag}|${term}|${lot}|${sort.key}|${sort.dir}`,
   );
 
   const weekly = period.days > WEEKLY_FROM_DAYS;
@@ -672,9 +678,9 @@ export function ConsumptionPage() {
                         <Link
                           to={carHref(s.vehicleId)}
                           className="cons-quality__car"
-                          title={`${s.code}: abasteceu sem km de ${formatDate(`${s.from}T12:00:00`).slice(0, 5)} a ${formatDate(`${s.to}T12:00:00`).slice(0, 5)}`}
+                          title={`${carLabel(s.code)}: abasteceu sem km de ${formatDate(`${s.from}T12:00:00`).slice(0, 5)} a ${formatDate(`${s.to}T12:00:00`).slice(0, 5)}`}
                         >
-                          {s.code}
+                          <CarCode code={s.code} />
                         </Link>
                       </span>
                     ))}
@@ -820,6 +826,7 @@ export function ConsumptionPage() {
                     aria-label="Buscar carro"
                   />
                 </label>
+                <LotSegmented value={lot} onChange={setLot} />
                 <div className="tp-segmented" role="radiogroup" aria-label="Situação">
                   {(
                     [
@@ -887,7 +894,7 @@ export function ConsumptionPage() {
                           }}
                         >
                           <td>
-                            <span className="is-strong">{r.code}</span>
+                            <CarCode code={r.code} className="is-strong" />
                             <span className="mat-sub tp-mono">{r.plate}</span>
                           </td>
                           <td className="tp-muted">{r.model ?? '—'}</td>

@@ -30,6 +30,7 @@ import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filte
 import { useTableFilters } from '@/lib/table-filters';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -48,6 +49,7 @@ type Panel =
  */
 export function SchedulingPage() {
   const queryClient = useQueryClient();
+  const carLabel = useCarLabel();
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
   const [sort, toggleSort] = useSortState<TimelineSortKey>('preventiva.sort', { key: 'vehicle', dir: 'desc' }, {
     currentKm: 'desc',
@@ -88,7 +90,7 @@ export function SchedulingPage() {
 
   // Filtros por coluna, salvos na conta: os números do topo contam a frota inteira, a tabela só o que passa.
   const filters = useTableFilters('preventiva', rows, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'technology', kind: 'select', label: 'tecnologia', get: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology], all: 'Todas' },
     { key: 'currentKm', kind: 'number', label: 'km atual', get: (r) => r.currentKm },
     { key: 'odometer', kind: 'select', label: 'leitura do odômetro', get: (r) => (r.isKmDegraded ? ODOMETER_LATE : ODOMETER_OK), options: [ODOMETER_LATE, ODOMETER_OK] },
@@ -97,18 +99,18 @@ export function SchedulingPage() {
     { key: 'arrival', kind: 'select', label: 'chegada à janela', get: (r) => arrivalLabel(r.daysToWindow), options: ARRIVAL_LABELS, all: 'Todas' },
     { key: 'backlog', kind: 'number', label: 'backlog', get: (r) => r.backlogCount, placeholder: '>0' },
     { key: 'schedule', kind: 'select', label: 'parada', get: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP), all: 'Todas' },
-  ]);
+  ], { car: (r) => r.vehicleCode });
   const stopFilters = useTableFilters('preventiva.paradas', schedules.data ?? [], [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => s.vehicleCode, placeholder: 'Prefixo' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => `${s.vehicleCode} ${carLabel(s.vehicleCode)}`, placeholder: 'Prefixo' },
     { key: 'package', kind: 'select', label: 'pacote', get: (s) => s.packageName },
     { key: 'date', kind: 'text', label: 'data', get: (s) => formatDate(s.plannedDate ?? s.projectedDate), placeholder: 'dd/mm' },
     { key: 'kit', kind: 'select', label: 'kit', get: (s) => (s.kitReady ? 'ok' : 'pendente') },
     { key: 'team', kind: 'select', label: 'equipe', get: (s) => (s.teamReserved ? 'ok' : 'pendente') },
     { key: 'status', kind: 'select', label: 'estado', get: (s) => SCHEDULE_STATUS_LABELS[s.status] },
-  ]);
+  ], { car: (s) => s.vehicleCode });
 
   const sortedRows = useSortedRows(filters.rows, sort, {
-    vehicle: (r) => r.vehicleCode,
+    vehicle: (r) => carLabel(r.vehicleCode),
     technology: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology],
     currentKm: (r) => r.currentKm,
     projectedKm: (r) => r.projectedKm,
@@ -119,7 +121,7 @@ export function SchedulingPage() {
     schedule: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP),
   });
   const sortedSchedules = useSortedRows(stopFilters.rows, stopSort, {
-    vehicle: (s) => s.vehicleCode,
+    vehicle: (s) => carLabel(s.vehicleCode),
     package: (s) => s.packageName,
     date: (s) => s.plannedDate ?? s.projectedDate,
     kit: (s) => (s.kitReady ? 'ok' : 'pendente'),
@@ -186,7 +188,7 @@ export function SchedulingPage() {
                     onKeyDown={(e) => e.key === 'Enter' && (r.scheduleId ? setPanel({ kind: 'detail', id: r.scheduleId }) : setPanel({ kind: 'create', row: r }))}
                   >
                     <td className="is-strong">
-                      {r.vehicleCode}
+                      <CarCode code={r.vehicleCode} />
                       <span className="tp-muted" style={{ marginLeft: 6 }}>{r.vehiclePlate}</span>
                     </td>
                     <td className="tp-muted">{VEHICLE_TECHNOLOGY_LABELS[r.technology]}</td>
@@ -248,7 +250,7 @@ export function SchedulingPage() {
                   <FilterEmpty filters={stopFilters} colSpan={6}>Nenhuma parada com esses filtros.</FilterEmpty>
                   {schedulePager.slice(sortedSchedules).map((s) => (
                     <tr key={s.id} className="is-clickable" onClick={() => setPanel({ kind: 'detail', id: s.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'detail', id: s.id })}>
-                      <td className="is-strong">{s.vehicleCode}</td>
+                      <td className="is-strong"><CarCode code={s.vehicleCode} /></td>
                       <td>{s.packageName}</td>
                       <td className="tp-muted">{s.plannedDate ? formatDate(s.plannedDate) : `~${formatDate(s.projectedDate)}`}</td>
                       <td><Gate ok={s.kitReady} /></td>
@@ -276,7 +278,7 @@ export function SchedulingPage() {
                 <div key={k.id} className={`tp-card ${k.isLate ? 'tp-card--danger' : k.isDueToday ? 'tp-card--warning' : k.status !== 'PENDING' ? 'tp-card--success' : ''}`} style={{ padding: 'var(--tp-space-3)' }}>
                   <div className="tp-card__head">
                     <div>
-                      <strong>{k.vehicleCode}</strong> <span className="tp-muted">· {k.kitName}</span>
+                      <CarCode code={k.vehicleCode} /> <span className="tp-muted">· {k.kitName}</span>
                     </div>
                     <span className={`tp-badge tp-badge--status ${k.status === 'PENDING' ? (k.isLate ? 'tp-badge--danger' : k.isDueToday ? 'tp-badge--warning' : '') : 'tp-badge--success'}`}>
                       {KIT_STATUS_LABELS[k.status]}
@@ -380,6 +382,7 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
   const vehicle = (timeline.data ?? []).find((r) => r.vehicleId === vehicleId);
   const pkgs = (packages.data ?? []).filter((p) => !vehicle || p.technology === vehicle.technology);
   const pkg = pkgs.find((p) => p.id === packageId);
+  const carLabel = useCarLabel();
   const req = useRequired([
     { id: 'sc-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
     { id: 'sc-pkg', label: 'Pacote do plano vigente', ok: Boolean(packageId) },
@@ -432,7 +435,7 @@ function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean
         <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(r.projectedWindowDate ? r.projectedWindowDate.slice(0, 10) : ''); } }}>
           <option value="">Selecione…</option>
           {(timeline.data ?? []).filter((r) => !r.scheduleId).map((r) => (
-            <option key={r.vehicleId} value={r.vehicleId}>{r.vehicleCode} — {r.vehiclePlate} · {formatNumber(r.currentKm)} km</option>
+            <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} — {r.vehiclePlate} · {formatNumber(r.currentKm)} km</option>
           ))}
         </select>
       </div>
@@ -548,6 +551,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
     // Vazio iria como 0 e o servidor recusa: de 1 a 20 pessoas.
     { id: 'tm-n', label: 'Pessoas', ok: Number(headcount) >= 1 && Number(headcount) <= 20 },
   ]);
+  const carLabel = useCarLabel();
 
   if (!id) return null;
   const d = detail.data;
@@ -562,7 +566,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
       onClose={close}
       wide
       eyebrow={d ? `${d.planName} · ${d.packageName}` : 'Parada preventiva'}
-      title={d ? `Carro ${d.vehicleCode} · ${formatNumber(d.targetKm)} km` : 'Carregando…'}
+      title={d ? `Carro ${carLabel(d.vehicleCode)} · ${formatNumber(d.targetKm)} km` : 'Carregando…'}
       description={d ? `${d.vehiclePlate} · ${VEHICLE_TECHNOLOGY_LABELS[d.technology]} · km atual ${formatNumber(d.currentKm)}` : undefined}
       footer={
         d && mode === 'view' ? (

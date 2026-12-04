@@ -1,4 +1,5 @@
 import { useUiState } from '@/features/auth/use-ui-pref';
+import { useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 
 /**
  * Filtros por coluna de toda tabela que já tem as linhas na tela: um controle
@@ -42,7 +43,16 @@ export interface TableFilters<T> {
   resetKey: string;
   /** Opções de uma coluna de lista. */
   optionsOf: (key: string) => string[];
+  /** Seletor de carros 80/81 no topo da tabela; só existe quando a tabela tem carro. */
+  lot: { value: CcoLot | ''; set: (v: CcoLot | '') => void } | null;
 }
+
+export interface TableFiltersOptions<T> {
+  /** Número do carro da linha: liga o seletor 80/81 (pelo prefixo do CCO). */
+  car?: (row: T) => string | null | undefined;
+}
+
+const LOT_KEY = '_lote';
 
 const NONE: Record<string, string> = {};
 const TZ = 'America/Sao_Paulo';
@@ -123,8 +133,9 @@ function rowTest<T>(col: FilterCol<T>, values: Record<string, string>): ((row: T
  * `<prefKey>.filters`. Devolve as linhas filtradas e o que a linha de filtros
  * precisa para se desenhar.
  */
-export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: readonly FilterCol<T>[]): TableFilters<T> {
+export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: readonly FilterCol<T>[], opts: TableFiltersOptions<T> = {}): TableFilters<T> {
   const [values, setValues] = useUiState<Record<string, string>>(`${prefKey}.filters`, NONE);
+  const prefixes = useCcoPrefixes();
 
   const set = (key: string, value: string) =>
     setValues((prev) => {
@@ -138,6 +149,9 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
 
   // Só vale o que é de uma coluna que existe: filtro salvo de coluna retirada não esconde linha.
   const tests = cols.map((c) => rowTest(c, values)).filter((t): t is (row: T) => boolean => t !== null);
+  const car = opts.car;
+  const lot = values[LOT_KEY] ?? '';
+  if (car && lot) tests.push((row) => (prefixes.get(car(row) ?? '') ?? '').startsWith(lot));
   const filtered = tests.length === 0 ? rows : rows.filter((row) => tests.every((t) => t(row)));
 
   const optionsOf = (key: string) => {
@@ -161,5 +175,6 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
     total: rows.length,
     resetKey: JSON.stringify(values),
     optionsOf,
+    lot: car ? { value: (lot as CcoLot | ''), set: (v) => set(LOT_KEY, v) } : null,
   };
 }

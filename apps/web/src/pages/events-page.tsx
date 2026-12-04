@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Eye, Pencil, Plus, X } from 'lucide-react';
@@ -42,6 +42,7 @@ import type { EventSort } from '@app/shared';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { EventViewModal } from '@/components/events/event-view-modal';
 import { eventStatusTone } from '@/components/events/event-status-tone';
+import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 
 /**
  * RF-01/RF-02 — registro do evento pelo CCO.
@@ -70,6 +71,8 @@ export function EventsPage() {
   const [from, setFrom] = useUiState<string>('eventos.from', '');
   const [to, setTo] = useUiState<string>('eventos.to', '');
   const [wo, setWo] = useUiState<'' | 'with' | 'without'>('eventos.wo', '');
+  // Carros 80 ou 81 (começo do prefixo do CCO).
+  const [lot, setLot] = useUiState<CcoLot | ''>('eventos.lot', '');
 
   // Vindo do "Top 10 falhas" do Dashboard: ?falha= ou ?codigo= com ?de=&ate= viram os filtros
   // da tabela (salvos na conta como os outros) e saem da URL; os demais filtros são limpos.
@@ -83,6 +86,7 @@ export function EventsPage() {
     setVehicle('');
     setOrigin('');
     setWo('');
+    setLot('');
     setFailure(falha ?? '');
     setFailureCode(codigo ?? '');
     setFrom(searchParams.get('de') ?? '');
@@ -105,9 +109,11 @@ export function EventsPage() {
     );
   const codeQ = useDeferredValue(code.trim());
   const vehicleQ = useDeferredValue(vehicle.trim());
+  const prefixes = useCcoPrefixes();
+  const codeByPrefix = useMemo(() => new Map([...prefixes].map(([c, p]) => [p, c])), [prefixes]);
   const failureCodeQ = useDeferredValue(failureCode.trim());
   const failureQ = useDeferredValue(failure.trim());
-  const filterKey = [status, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo].join(
+  const filterKey = [status, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo, lot].join(
     '|',
   );
   const anyFilter = filterKey.replace(/\|/g, '') !== '';
@@ -121,17 +127,20 @@ export function EventsPage() {
     setFrom('');
     setTo('');
     setWo('');
+    setLot('');
   };
   const qs = new URLSearchParams();
   if (status) qs.set('status', status);
   if (codeQ) qs.set('code', codeQ);
-  if (vehicleQ) qs.set('vehicle', vehicleQ);
+  // Prefixo do CCO digitado ("81759") vira o número do carro que a API conhece.
+  if (vehicleQ) qs.set('vehicle', codeByPrefix.get(vehicleQ) ?? vehicleQ);
   if (failureCodeQ) qs.set('failureCode', failureCodeQ);
   if (failureQ) qs.set('failure', failureQ);
   if (origin) qs.set('origin', origin);
   if (from) qs.set('from', `${from}T00:00:00`);
   if (to) qs.set('to', `${to}T23:59:59.999`);
   if (wo) qs.set('workOrder', wo);
+  if (lot) qs.set('lot', lot);
   const filterQs = qs.toString();
 
   usePageHeader({
@@ -211,7 +220,9 @@ export function EventsPage() {
               o mais recente primeiro — 20 por página, mude o tamanho no rodapé
             </span>
           </div>
-          <div className="tp-card__tools">
+          {/* tp-filter-tools: no celular o seletor 80/81, o "Limpar filtros" e a contagem quebram linha. */}
+          <div className="tp-card__tools tp-filter-tools">
+            <LotSegmented value={lot} onChange={setLot} />
             {anyFilter && (
               <button
                 type="button"
@@ -371,7 +382,7 @@ export function EventsPage() {
                     </td>
                     <td style={{ whiteSpace: 'normal', minWidth: 120, maxWidth: 170 }}>
                       {/* Número, modelo do chassi, lote e tecnologia: como a garagem reconhece o carro. */}
-                      <b>{event.vehicleCode}</b>
+                      <CarCode code={event.vehicleCode} />
                       <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}>
                         {[event.vehicleModel, event.vehicleLot ? `lote ${event.vehicleLot}` : null, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]]
                           .filter(Boolean)

@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client';
 import { shiftDays } from '@/lib/period';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatHours } from './downtime-cars';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 type Car = AvailabilityCars['cars'][number];
 
@@ -40,6 +41,7 @@ function useSettled<T>(value: T, ms: number): T {
 export function AvailabilityEvents({ day, hour }: { day: string; hour?: number }) {
   const qc = useQueryClient();
   const settled = useSettled(day, 120);
+  const carLabel = useCarLabel();
   const query = useQuery({ ...carsQuery(day), enabled: settled === day });
   // Os dias vizinhos já ficam prontos: passar o mouse para o lado não espera.
   useEffect(() => {
@@ -66,7 +68,7 @@ export function AvailabilityEvents({ day, hour }: { day: string; hour?: number }
   const inSlot = (c: Car) => slot === null || c.intervals.some(([a, b]) => a < slot + 60 && b > slot);
   const events = d.cars
     .filter((c) => (c.state === 'RETAINED' || c.state === 'PARTIAL') && c.minutes > 0 && inSlot(c))
-    .sort((a, b) => b.minutes - a.minutes || a.code.localeCompare(b.code, 'pt-BR', { numeric: true }));
+    .sort((a, b) => b.minutes - a.minutes || carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true }));
   const n = events.length;
   if (n === 0) {
     return (
@@ -116,7 +118,7 @@ export function AvailabilityEvents({ day, hour }: { day: string; hour?: number }
         {shown.map((c) => (
           <li key={c.vehicleId}>
             <i className={`ave__dot ave__dot--${c.state === 'RETAINED' ? 'retained' : 'partial'}`} aria-hidden />
-            Veículo <b>{c.code}</b> ficou indisponível por <b>{formatHours(c.minutes)}</b>
+            Veículo <CarCode code={c.code} /> ficou indisponível por <b>{formatHours(c.minutes)}</b>
           </li>
         ))}
         {!fits && <li className="tp-muted">+ {n - shown.length} veículos · clique para ver todos</li>}

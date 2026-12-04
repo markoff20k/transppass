@@ -1,5 +1,6 @@
 import { useId, type CSSProperties } from 'react';
 import { VehicleClass, VehicleTechnology, type VehicleStatus } from '@app/shared';
+import { splitCcoPrefix, useCcoPrefixes } from '@/components/ui/car-code';
 
 /**
  * Render do ônibus — o carro da Transppass como um produto em estúdio: vista
@@ -79,14 +80,47 @@ interface Props {
   vehicleClass?: VehicleClass | null;
   technology?: VehicleTechnology;
   status?: VehicleStatus;
-  /** Prefixo pintado na lataria. */
+  /** Número do carro; a lataria mostra o prefixo do CCO ("81759"). */
   code?: string;
+  /** Prefixo do CCO, quando a tela já o tem; senão vem da lista de carros. */
+  prefix?: string | null;
   width?: number;
   className?: string;
   title?: string;
 }
 
-export function BusRender({ vehicleClass, technology, status, code, width = 320, className, title }: Props) {
+/** Prefixo pintado: lote (81/80) em negrito e número do carro em peso normal. */
+type Painted = { lot: string; car: string };
+
+function PaintedPrefix({ painted }: { painted: Painted }) {
+  if (!painted.lot) return <>{painted.car}</>;
+  return (
+    <>
+      <tspan style={{ fontWeight: 700 }}>{painted.lot}</tspan>
+      <tspan style={{ fontWeight: 400 }}>{painted.car}</tspan>
+    </>
+  );
+}
+
+export function BusRender(props: Props) {
+  const { code, prefix } = props;
+  if (!code) return <BusView {...props} />;
+  if (prefix) return <BusView {...props} painted={splitCcoPrefix(code, prefix) ?? { lot: '', car: code }} />;
+  return <BusWithPrefix {...props} code={code} />;
+}
+
+/** Sem o prefixo em mãos, busca na lista de carros (aceita também quem já passou o prefixo como código). */
+function BusWithPrefix(props: Props & { code: string }) {
+  const prefixes = useCcoPrefixes();
+  const { code } = props;
+  let painted = splitCcoPrefix(code, prefixes.get(code));
+  if (!painted) {
+    for (const [car, pre] of prefixes) if (pre === code) painted = splitCcoPrefix(car, pre);
+  }
+  return <BusView {...props} painted={painted ?? { lot: '', car: code }} />;
+}
+
+function BusView({ vehicleClass, technology, status, painted, width = 320, className, title }: Props & { painted?: Painted }) {
   const id = useId().replace(/:/g, '');
   const cls = vehicleClass ?? (technology === VehicleTechnology.EBUS ? VehicleClass.EPADRON_13M : VehicleClass.BASICO_12M);
   const spec = SPECS[cls] ?? SPECS.BASICO_12M;
@@ -110,7 +144,7 @@ export function BusRender({ vehicleClass, technology, status, code, width = 320,
   const lastAxle = axles[axles.length - 1] ?? frontX - 40;
 
   return (
-    <svg viewBox={`0 ${CROP_Y} ${VIEW_W} ${CROP_H}`} width={width} height={(width * CROP_H) / VIEW_W} className={classes} role="img" aria-label={title ?? `Carro ${code ?? ''}`}>
+    <svg viewBox={`0 ${CROP_Y} ${VIEW_W} ${CROP_H}`} width={width} height={(width * CROP_H) / VIEW_W} className={classes} role="img" aria-label={title ?? `Carro ${painted ? painted.lot + painted.car : ''}`}>
       <defs>
         <linearGradient id={`${id}-body`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ffffff" />
@@ -211,7 +245,7 @@ export function BusRender({ vehicleClass, technology, status, code, width = 320,
         ))}
 
         {placed.map((seg) => (
-          <Body key={seg.x} id={id} seg={seg} spec={spec} electric={electric} code={seg.isRear ? code : undefined} />
+          <Body key={seg.x} id={id} seg={seg} spec={spec} electric={electric} code={seg.isRear ? painted : undefined} />
         ))}
 
         {/* Rodas por cima de tudo */}
@@ -223,7 +257,7 @@ export function BusRender({ vehicleClass, technology, status, code, width = 320,
   );
 }
 
-function Body({ id, seg, spec, electric, code }: { id: string; seg: Segment & { x: number; isRear: boolean; isFront: boolean }; spec: Spec; electric: boolean; code?: string }) {
+function Body({ id, seg, spec, electric, code }: { id: string; seg: Segment & { x: number; isRear: boolean; isFront: boolean }; spec: Spec; electric: boolean; code?: Painted }) {
   const { x, w, isRear, isFront } = seg;
   const right = x + w;
   const rxL = isRear ? 7 : 2;
@@ -314,7 +348,7 @@ function Body({ id, seg, spec, electric, code }: { id: string; seg: Segment & { 
 
         {/* Adesivos na faixa branca: no maior vão livre entre portas */}
         {decalGap && <Decals x={decalGap.start + 6} width={decalGap.width - 10} code={isRear ? code : undefined} />}
-        {!isRear && isFront && <text x={right - 52} y={SKIRT_Y - 8} className="busr__prefix" textAnchor="end">{code}</text>}
+        {!isRear && isFront && <text x={right - 52} y={SKIRT_Y - 8} className="busr__prefix" textAnchor="end">{code && <PaintedPrefix painted={code} />}</text>}
         {electric && electricGap && <text x={electricGap.start + 6} y={ROOF_Y + BODY_H - 10} className="busr__electric-text">100% ELÉTRICO</text>}
 
         {/* Caixas de roda (sombra) */}
@@ -399,13 +433,13 @@ function Wheel({ id, cx, cy }: { id: string; cx: number; cy: number }) {
 }
 
 /** Prefixo, marca e selos na faixa branca, como no carro real. */
-function Decals({ x, width, code }: { x: number; width: number; code?: string }) {
+function Decals({ x, width, code }: { x: number; width: number; code?: Painted }) {
   // Prefixo (24), marca (+42) e selo (+34): entram conforme o vão permite
   const showBrand = width >= 70;
   const showSeal = width >= 112;
   return (
     <g className="busr__decals">
-      {code && <text x={x} y={SKIRT_Y - 8} className="busr__prefix">{code}</text>}
+      {code && <text x={x} y={SKIRT_Y - 8} className="busr__prefix"><PaintedPrefix painted={code} /></text>}
       {showBrand && <g transform={`translate(${x + 46} ${SKIRT_Y - 15}) scale(0.056) translate(-70 -48)`}>
         <circle cx="118" cy="72" r="18.5" fill="#f87509" />
         <path fill="#444544" d="M84 95 H170 C184 95 194 106 194 122 V134 C194 152 184 164 168 167 L152 169 Q144 170 146 162 L150 150 H162 C168 150 170 144 170 136 V128 C170 122 166 120 160 120 H130 V208 Q130 215 123 215 H115 Q108 215 108 208 V120 H84 Q76 120 76 112 V103 Q76 95 84 95 Z" />

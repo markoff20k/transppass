@@ -23,6 +23,7 @@ import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filte
 import { useTableFilters } from '@/lib/table-filters';
 import { SortableList } from '@/components/ui/sortable-cards';
 import { useAuth } from '@/features/auth/use-auth';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 const CRITICALITY_LABELS = ['Segurança', 'Fast-track', 'Preventiva', 'Socorro/PAM', 'Corretiva', 'OS manual', 'Adiada'] as const;
 const GRIP_LABEL = 'Arrastar para mudar a posição';
@@ -65,6 +66,7 @@ function movedKey(prev: string[], next: string[]): string | null {
 export function QueuePage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const carLabel = useCarLabel();
   // A API só aceita reordenar de ADMIN e PCM; os outros perfis veem a fila sem alça nem botão.
   const canReorder = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
   const [selected, setSelected] = useState<QueueEntryRow | null>(null);
@@ -94,13 +96,13 @@ export function QueuePage() {
 
   // Filtros por coluna, salvos na conta: valem para a tabela de quem já está na valeta.
   const filters = useTableFilters('fila', inService, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.failureDescription ?? ''}${r.isSafety ? ' segurança' : ''}${r.isFastTrack ? ' fast-track' : ''}` },
     { key: 'criticality', kind: 'select', label: 'criticidade', get: (r) => criticalityLabel(r.criticality), options: CRITICALITY_LABELS },
     { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => (r.workOrderId ? r.workOrderCode : ''), placeholder: 'Código' },
     { key: 'waiting', kind: 'number', label: 'espera em horas', get: (r) => r.waitingHours, placeholder: 'horas' },
     { key: 'eta', kind: 'text', label: 'previsão', get: (r) => (r.estimatedCompletionAt ? formatDateTime(r.estimatedCompletionAt) : ''), placeholder: 'dd/mm' },
-  ]);
+  ], { car: (r) => r.vehicleCode });
   const pager = usePager('fila', filters.rows.length, filters.resetKey);
 
   const open = (row: QueueEntryRow, pos: number | null = null) => {
@@ -133,7 +135,7 @@ export function QueuePage() {
           {canReorder && namedGrip}
           <span className="queue-card__pos" aria-label={`Posição ${index + 1}`}>{index + 1}</span>
           <div className="queue-card__car">
-            <strong>{row.vehicleCode}</strong>
+            <strong><CarCode code={row.vehicleCode} /></strong>
             <span className="tp-muted">{row.vehiclePlate}</span>
           </div>
           <span className={`tp-badge ${criticalityTone(label)}`}>{label}</span>
@@ -260,7 +262,7 @@ export function QueuePage() {
                     onKeyDown={(e) => e.key === 'Enter' && open(row)}
                   >
                     <td className="is-strong">
-                      {row.vehicleCode}
+                      <CarCode code={row.vehicleCode} />
                       <span className="tp-muted" style={{ marginLeft: 6 }}>{row.vehiclePlate}</span>
                     </td>
                     <td>
@@ -386,6 +388,7 @@ function QueueDrawer({
     onPreview(null);
   };
   const req = useRequired([{ id: 'mv-reason', label: 'Motivo', ok: Boolean(reasonCodeId) }]);
+  const carLabel = useCarLabel();
 
   if (!entry) return null;
 
@@ -397,7 +400,7 @@ function QueueDrawer({
       open
       onClose={close}
       eyebrow={`Posição ${entry.position} · ${entry.status === 'IN_SERVICE' ? 'em atendimento' : 'aguardando'}`}
-      title={`Carro ${entry.vehicleCode}`}
+      title={`Carro ${carLabel(entry.vehicleCode)}`}
       description={entry.failureDescription ?? undefined}
       footer={
         moving ? (

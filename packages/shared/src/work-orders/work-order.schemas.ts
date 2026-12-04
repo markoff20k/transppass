@@ -313,6 +313,8 @@ export const workOrderQuerySchema = z.object({
   onlyOverdue: z.coerce.boolean().default(false),
   /** Código da OS, prefixo ou placa. */
   search: z.string().trim().max(40).optional(),
+  /** Carros 80 (lote AR9) ou 81 (lote E8), pelo prefixo do CCO. */
+  lot: z.enum(['80', '81']).optional(),
 });
 
 export type OpenWorkOrderInput = z.infer<typeof openWorkOrderSchema>;
@@ -581,6 +583,8 @@ export const maintenanceHistoryQuerySchema = z.object({
   vehicleId: z.string().uuid().optional(),
   /** Número da OS, ficha, prefixo, placa ou trecho do alegado/constatado. */
   search: z.string().trim().max(60).optional(),
+  /** Carros 80 (lote AR9) ou 81 (lote E8): começo do prefixo do CCO. */
+  lot: z.enum(['80', '81']).optional(),
 });
 export type MaintenanceHistoryQuery = z.infer<typeof maintenanceHistoryQuerySchema>;
 

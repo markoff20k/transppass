@@ -16,6 +16,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { SearchSelect } from '@/components/ui/search-select';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
@@ -37,6 +38,7 @@ type DailyCheckSort = 'vehicle' | 'checkedAt' | 'result' | 'who';
  */
 export function DailyCheckPage() {
   const queryClient = useQueryClient();
+  const carLabel = useCarLabel();
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Checklist diário',
@@ -61,14 +63,14 @@ export function DailyCheckPage() {
   const [sort, toggleSort] = useSortState<DailyCheckSort>('checklists.sort', { key: 'checkedAt', dir: 'desc' }, { checkedAt: 'desc' });
   // Filtros por coluna, salvos na conta: os números do topo contam o dia inteiro, a tabela só o que passa.
   const filters = useTableFilters('checklists', today.data ?? [], [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => `${c.vehicleCode} ${c.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => `${c.vehicleCode} ${carLabel(c.vehicleCode)} ${c.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'checkedAt', kind: 'text', label: 'hora', get: (c) => formatDateTime(c.checkedAt).slice(-5), placeholder: 'hh:mm' },
     { key: 'result', kind: 'select', label: 'resultado', get: (c) => (c.result === 'OK' ? 'OK' : 'reprovado'), options: ['OK', 'reprovado'] },
     { key: 'nokItems', kind: 'text', label: 'itens reprovados', get: (c) => c.nokItems.map((i) => i.label).join(', ') },
     { key: 'who', kind: 'text', label: 'quem checou', get: (c) => c.operatorName ?? c.checkedByName, placeholder: 'Nome' },
-  ]);
+  ], { car: (c) => c.vehicleCode });
   const sortedToday = useSortedRows(filters.rows, sort, {
-    vehicle: (c) => c.vehicleCode,
+    vehicle: (c) => carLabel(c.vehicleCode),
     checkedAt: (c) => c.checkedAt,
     result: (c) => (c.result === 'OK' ? 'OK' : 'reprovado'),
     who: (c) => c.operatorName ?? c.checkedByName ?? null,
@@ -137,7 +139,7 @@ export function DailyCheckPage() {
                     <FilterEmpty filters={filters} colSpan={5}>Nenhum checklist com esses filtros.</FilterEmpty>
                     {pager.slice(sortedToday).map((c) => (
                       <tr key={c.id} className={c.result === 'NOK' ? 'is-danger' : undefined}>
-                        <td className="is-strong">{c.vehicleCode} <span className="tp-muted tp-mono">{c.vehiclePlate}</span></td>
+                        <td className="is-strong"><CarCode code={c.vehicleCode} /> <span className="tp-muted tp-mono">{c.vehiclePlate}</span></td>
                         <td className="tp-muted">{formatDateTime(c.checkedAt).slice(-5)}</td>
                         <td>{c.result === 'OK' ? <span className="tp-badge tp-badge--status tp-badge--success">OK</span> : <span className="tp-badge tp-badge--status tp-badge--danger">reprovado</span>}{c.eventCode && <> · <Link to="/triagem">{c.eventCode}</Link></>}</td>
                         <td className="tp-muted">{c.nokItems.map((i) => i.label).join(', ') || '—'}</td>
@@ -206,7 +208,7 @@ function CheckForm({ vehicles, driverOptions, onDone }: { vehicles: Vehicle[]; d
         <div className={`dc-result dc-result--${result.result === 'OK' ? 'ok' : 'nok'}`} role="status">
           {result.result === 'OK' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
           <span>
-            Carro <b>{result.vehicleCode}</b> {result.result === 'OK' ? 'aprovado e liberado para a linha.' : <>reprovado em {result.nokItems.map((i) => i.label).join(', ')}. Evento <Link to="/triagem">{result.eventCode}</Link> aberto para a triagem do PCM.</>}
+            Carro <CarCode code={result.vehicleCode} /> {result.result === 'OK' ? 'aprovado e liberado para a linha.' : <>reprovado em {result.nokItems.map((i) => i.label).join(', ')}. Evento <Link to="/triagem">{result.eventCode}</Link> aberto para a triagem do PCM.</>}
           </span>
         </div>
       )}

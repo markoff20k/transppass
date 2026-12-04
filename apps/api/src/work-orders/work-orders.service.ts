@@ -1713,6 +1713,7 @@ export class WorkOrdersService {
         ? { status: { in: [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING] } }
         : {}),
       ...(query.onlyOverdue ? { releasedAt: null, estimatedCompletionAt: { lt: new Date() } } : {}),
+      ...(query.lot ? { vehicle: { ccoPrefix: { startsWith: query.lot } } } : {}),
       ...(query.search
         ? {
             OR: [
@@ -1860,7 +1861,8 @@ function workOrderOrderOf(sort: WorkOrderQuery['sort'], d: WorkOrderQuery['dir']
     case 'code':
       return [{ code: dir }];
     case 'vehicleCode':
-      return [{ vehicle: { code: dir } }, { openedAt: 'desc' }];
+      // O carro pelo prefixo do CCO (80… antes de 81…); sem prefixo vai para o fim.
+      return [{ vehicle: { ccoPrefix: { sort: dir, nulls: 'last' } } }, { vehicle: { code: dir } }, { openedAt: 'desc' }];
     case 'type':
       return [{ type: dir }, { openedAt: 'desc' }];
     case 'status':

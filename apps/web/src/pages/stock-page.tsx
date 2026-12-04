@@ -29,6 +29,7 @@ import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 type RequestSort = 'vehicle' | 'workOrder' | 'material' | 'quantity' | 'status' | 'expectedAt' | 'requestedAt';
 type KanbanSort = 'code' | 'description' | 'location' | 'stockQty' | 'reorderPoint' | 'reorderQty' | 'supplier' | 'pendingRequests';
@@ -44,6 +45,7 @@ type ToolSort = 'code' | 'description' | 'availableQty' | 'calibrationDueAt' | '
  */
 export function StockPage() {
   const queryClient = useQueryClient();
+  const carLabel = useCarLabel();
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<MaterialRequestRow | null>(null);
 
@@ -112,14 +114,14 @@ export function StockPage() {
 
   // Filtros por coluna, salvos na conta: as contagens do topo de cada cartão seguem a lista inteira, a tabela só o que passa.
   const filters = useTableFilters('estoque-pedidos', rows, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => r.vehicleCode, placeholder: 'Prefixo' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => (r.vehicleCode ? `${r.vehicleCode} ${carLabel(r.vehicleCode)}` : null), placeholder: 'Prefixo' },
     { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => r.taskNumber ?? r.workOrderCode, placeholder: 'Código' },
     { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}${r.isSerialized ? ' série' : ''}` },
     { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
     { key: 'status', kind: 'select', label: 'estado', get: (r) => materialRequestLabel(r) },
     { key: 'waiting', kind: 'text', label: 'pendência', get: (r) => (r.partWaiting ? `${r.partWaiting.reasonDescription} · prazo ${formatDate(r.partWaiting.expectedAt)}${r.partWaiting.isOverdue ? ' vencido' : ''}` : ''), placeholder: 'Motivo, prazo' },
     { key: 'requestedAt', kind: 'text', label: 'data da solicitação', get: (r) => formatDateTime(r.requestedAt), placeholder: 'dd/mm' },
-  ]);
+  ], { car: (r) => r.vehicleCode });
   const kanbanFilters = useTableFilters('estoque-kanban', kanbanRows, [
     { key: 'code', kind: 'text', label: 'código', get: (k) => k.code, placeholder: 'Código' },
     { key: 'description', kind: 'text', label: 'material', get: (k) => `${k.description} ${k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}${k.isPreventive ? ' · preventiva' : ''}` },
@@ -134,9 +136,9 @@ export function StockPage() {
     { key: 'serial', kind: 'text', label: 'série', get: (c) => c.serialNumber, placeholder: 'Nº de série' },
     { key: 'component', kind: 'select', label: 'componente', get: (c) => c.materialDescription },
     { key: 'status', kind: 'select', label: 'estado', get: (c) => POOL_STATUS_LABELS[c.status], options: Object.values(POOL_STATUS_LABELS) },
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => c.currentVehicleCode, placeholder: 'Prefixo' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => (c.currentVehicleCode ? `${c.currentVehicleCode} ${carLabel(c.currentVehicleCode)}` : null), placeholder: 'Prefixo' },
     { key: 'actions', kind: 'none' },
-  ]);
+  ], { car: (c) => c.currentVehicleCode });
   const toolFilters = useTableFilters('estoque-ferramentas', toolRows, [
     { key: 'code', kind: 'text', label: 'código', get: (t) => t.code, placeholder: 'Código' },
     { key: 'description', kind: 'text', label: 'ferramenta', get: (t) => t.description },
@@ -148,7 +150,7 @@ export function StockPage() {
 
   const [sort, toggleSort] = useSortState<RequestSort>('estoque.solicitacoes.sort', { key: 'requestedAt', dir: 'desc' }, { quantity: 'desc', expectedAt: 'desc', requestedAt: 'desc' });
   const sortedRows = useSortedRows(filters.rows, sort, {
-    vehicle: (r) => r.vehicleCode,
+    vehicle: (r) => (r.vehicleCode ? carLabel(r.vehicleCode) : null),
     workOrder: (r) => r.taskNumber ?? r.workOrderCode,
     material: (r) => r.materialCode,
     quantity: (r) => r.quantity,
@@ -172,7 +174,7 @@ export function StockPage() {
     serial: (c) => c.serialNumber,
     component: (c) => c.materialDescription,
     status: (c) => POOL_STATUS_LABELS[c.status],
-    vehicle: (c) => c.currentVehicleCode,
+    vehicle: (c) => (c.currentVehicleCode ? carLabel(c.currentVehicleCode) : null),
   });
   const [toolSort, toggleToolSort] = useSortState<ToolSort>('estoque.ferramentas.sort', { key: 'code', dir: 'desc' }, { availableQty: 'desc', calibrationDueAt: 'desc' });
   const sortedTools = useSortedRows(toolFilters.rows, toolSort, {
@@ -228,7 +230,7 @@ export function StockPage() {
                     tabIndex={0}
                     onKeyDown={(e) => e.key === 'Enter' && setSelected(row)}
                   >
-                    <td className="is-strong">{row.vehicleCode ?? '—'}</td>
+                    <td className="is-strong">{row.vehicleCode ? <CarCode code={row.vehicleCode} /> : '—'}</td>
                     {/* A sub-OS que pediu, com o número da OS: "OS-2026-000006/01". */}
                     <td className="tp-muted">{row.taskNumber ?? row.workOrderCode ?? '—'}</td>
                     <td>
@@ -345,7 +347,7 @@ export function StockPage() {
                     <td>
                       <span className={`tp-badge tp-badge--status ${poolBadge(c.status)}`}>{POOL_STATUS_LABELS[c.status]}</span>
                     </td>
-                    <td className="tp-muted">{c.currentVehicleCode ?? '—'}</td>
+                    <td className="tp-muted">{c.currentVehicleCode ? <CarCode code={c.currentVehicleCode} /> : '—'}</td>
                     <td className="is-num">
                       <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={(e) => { e.stopPropagation(); setComponent(c); }}>
                         Movimentar
@@ -509,6 +511,7 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao movimentar'),
   });
   const req = useRequired([{ id: 'pool-move', label: 'Para onde vai', ok: Boolean(toStatus) }]);
+  const carLabel = useCarLabel();
   if (!component) return null;
   return (
     <Drawer
@@ -516,7 +519,7 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
       onClose={onClose}
       eyebrow={`Pool rotativo · ${component.materialCode}`}
       title={component.serialNumber}
-      description={`${component.materialDescription} · hoje: ${POOL_STATUS_LABELS[component.status]}${component.currentVehicleCode ? ` no ${component.currentVehicleCode}` : ''}`}
+      description={`${component.materialDescription} · hoje: ${POOL_STATUS_LABELS[component.status]}${component.currentVehicleCode ? ` no ${carLabel(component.currentVehicleCode)}` : ''}`}
       footer={
         <>
           <MissingHint req={req} />
@@ -613,6 +616,7 @@ function RequestDrawer({
     { id: 'wt-reason', label: 'Motivo', ok: Boolean(reasonCodeId) },
     { id: 'wt-date', label: 'Prazo previsto', ok: Boolean(expectedAt) },
   ]);
+  const carLabel = useCarLabel();
 
   if (!request) return null;
 
@@ -629,7 +633,7 @@ function RequestDrawer({
       onClose={close}
       eyebrow={withdrawal ? 'Material a retirar' : 'Solicitação de material'}
       title={`${request.materialCode} — ${request.materialDescription}`}
-      description={`Carro ${request.vehicleCode ?? '—'} · ${request.taskNumber ?? request.workOrderCode ?? 'sem OS'}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
+      description={`Carro ${request.vehicleCode ? carLabel(request.vehicleCode) : '—'} · ${request.taskNumber ?? request.workOrderCode ?? 'sem OS'}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
       footer={
         mode === 'view' ? (
           <>

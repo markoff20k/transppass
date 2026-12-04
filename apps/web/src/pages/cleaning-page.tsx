@@ -9,6 +9,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
@@ -120,6 +121,8 @@ function CleaningCard({
   onDamage: () => void;
 }) {
   const queryClient = useQueryClient();
+  const carLabel = useCarLabel();
+  const car = carLabel(row.vehicleCode);
   const total = row.checklist.length;
   const checked = row.checklist.filter((c) => c.isChecked).length;
   const allChecked = total > 0 && checked === total;
@@ -160,9 +163,9 @@ function CleaningCard({
       success: (_d: unknown, release: unknown) =>
         release
           ? manual
-            ? `Carro ${row.vehicleCode} limpo e ${row.workOrderCode} concluída`
-            : `Carro ${row.vehicleCode} limpo e liberado para a linha`
-          : `Limpeza do carro ${row.vehicleCode} concluída`,
+            ? `Carro ${car} limpo e ${row.workOrderCode} concluída`
+            : `Carro ${car} limpo e liberado para a linha`
+          : `Limpeza do carro ${car} concluída`,
     },
     mutationFn: async (release: boolean) => {
       if (!isDone) await api.post(`/work-orders/${row.workOrderId}/cleaning/finish`);
@@ -178,10 +181,10 @@ function CleaningCard({
     <article className={`tp-card clean-card ${tone}`}>
       <header className="clean-card__head">
         <div className="clean-card__bus">
-          <BusRender vehicleClass={row.vehicleClass} technology={row.technology} code={row.vehicleCode} width={170} title={`Carro ${row.vehicleCode}`} />
+          <BusRender vehicleClass={row.vehicleClass} technology={row.technology} code={row.vehicleCode} width={170} title={`Carro ${car}`} />
         </div>
         <div className="clean-card__id">
-          <span className="clean-card__code">{row.vehicleCode}</span>
+          <span className="clean-card__code"><CarCode code={row.vehicleCode} /></span>
           <span className="clean-card__sub">
             <span className="tp-mono">{row.vehiclePlate}</span>
             {showOs && (
@@ -282,6 +285,7 @@ function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow | null; 
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const req = useRequired([{ id: 'cl-damage', label: 'O que foi encontrado', ok: description.trim().length >= 3 }]);
+  const carLabel = useCarLabel();
   const mutation = useMutation({
     meta: { success: 'Avaria enviada para a Manutenção' },
     mutationFn: () => api.post(`/work-orders/${row?.workOrderId}/cleaning/damage`, { description: description.trim() }),
@@ -297,7 +301,7 @@ function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow | null; 
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Limpeza · carro ${row.vehicleCode}`}
+      eyebrow={`Limpeza · carro ${carLabel(row.vehicleCode)}`}
       title="Registrar avaria"
       description="Banco rasgado, vidro trincado, corrimão solto: conte o que viu. A Manutenção é avisada na hora e decide o que fazer."
       footer={

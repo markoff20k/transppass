@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bus, ChevronDown, X } from 'lucide-react';
 import { useFloating } from './floating';
+import { LotSegmented, matchesLot, splitCcoPrefix, useCcoPrefixes, type CcoLot } from './car-code';
+import { useUiState } from '@/features/auth/use-ui-pref';
 
 export interface PickerVehicle {
   id: string;
@@ -21,15 +23,29 @@ interface Props {
 }
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const byCode = (a: PickerVehicle, b: PickerVehicle) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true });
 
-/** Faixa de prefixo (000–099, 100–199…); prefixo que não é número vai para "Outros". */
+/** Faixa de prefixo do CCO (80000–80099, 81700–81799…); prefixo que não é número vai para "Outros". */
 function bandOf(code: string): { key: string; label: string } {
   const n = Number(code);
   if (!Number.isFinite(n)) return { key: 'z', label: 'Outros' };
   const lo = Math.floor(n / 100) * 100;
   const width = Math.max(3, code.length);
   return { key: String(lo).padStart(8, '0'), label: `${String(lo).padStart(width, '0')}–${String(lo + 99).padStart(width, '0')}` };
+}
+
+/**
+ * Prefixo no botão da grade: lote em negrito, número em peso normal. Sem span
+ * por dentro, que o botão já estiliza o span da placa; os pesos vão no elemento.
+ */
+function PickerCode({ code, prefix }: { code: string; prefix: string }) {
+  const parts = splitCcoPrefix(code, prefix);
+  if (!parts) return <b>{code}</b>;
+  return (
+    <b style={{ fontWeight: 400 }}>
+      <b style={{ fontWeight: 700 }}>{parts.lot}</b>
+      {parts.car}
+    </b>
+  );
 }
 
 /**
@@ -50,22 +66,33 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   // A grade abre por cima de tudo, presa ao campo: num painel baixo ela não fica cortada.
   const floating = useFloating(field, open, 440, 6);
 
-  const all = useMemo(() => [...vehicles].sort(byCode), [vehicles]);
+  // O carro aparece e se ordena pelo prefixo do CCO ("81759"); a busca aceita também o número do carro.
+  const prefixes = useCcoPrefixes();
+  const all = useMemo(
+    () =>
+      vehicles
+        .map((v) => ({ ...v, label: prefixes.get(v.code) ?? v.code }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { numeric: true })),
+    [vehicles, prefixes],
+  );
   const selected = useMemo(() => all.find((v) => v.id === value) ?? null, [all, value]);
 
+  // 80/81 estreita a grade; fica salvo na conta e vale para todo seletor de carro.
+  const [lot, setLot] = useUiState<CcoLot | ''>('vpick.lot', '');
   const results = useMemo(() => {
     const terms = fold(query.trim()).split(/\s+/).filter(Boolean);
-    if (!terms.length) return all;
+    if (!terms.length && !lot) return all;
     return all.filter((v) => {
-      const hay = fold(`${v.code} ${v.plate} ${v.model ?? ''}`);
+      if (!matchesLot(prefixes, v.code, lot)) return false;
+      const hay = fold(`${v.code} ${v.label} ${v.plate} ${v.model ?? ''}`);
       return terms.every((t) => hay.includes(t));
     });
-  }, [all, query]);
+  }, [all, query, lot, prefixes]);
 
   const groups = useMemo(() => {
-    const out: { key: string; label: string; items: { v: PickerVehicle; i: number }[] }[] = [];
+    const out: { key: string; label: string; items: { v: (typeof results)[number]; i: number }[] }[] = [];
     results.forEach((v, i) => {
-      const b = bandOf(v.code);
+      const b = bandOf(v.label);
       const last = out.at(-1);
       if (last && last.key === b.key) last.items.push({ v, i });
       else out.push({ ...b, items: [{ v, i }] });
@@ -76,7 +103,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   // Ao filtrar, o prefixo digitado inteiro vem marcado; senão, o primeiro da lista.
   useEffect(() => {
     const q = query.trim();
-    const exact = q ? results.findIndex((v) => v.code === q || v.code === q.padStart(v.code.length, '0')) : -1;
+    const exact = q ? results.findIndex((v) => v.label === q || v.code === q || v.code === q.padStart(v.code.length, '0')) : -1;
     setActive(exact >= 0 ? exact : 0);
   }, [query, results]);
 
@@ -93,7 +120,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   // Abre com o carro escolhido à vista.
   useEffect(() => {
     if (!open || query) return;
-    const at = selected ? all.findIndex((v) => v.id === selected.id) : -1;
+    const at = selected ? results.findIndex((v) => v.id === selected.id) : -1;
     if (at >= 0) setActive(at);
     requestAnimationFrame(() => body.current?.querySelector('.is-selected')?.scrollIntoView({ block: 'center' }));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -116,7 +143,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
     return grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1;
   }
 
-  const shown = selected ? `${selected.code} · ${selected.plate}${selected.model ? ` · ${selected.model}` : ''}` : '';
+  const shown = selected ? `${selected.label} · ${selected.plate}${selected.model ? ` · ${selected.model}` : ''}` : '';
 
   return (
     <div ref={root} className={`vpick${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''}${className ? ` ${className}` : ''}`}>
@@ -161,16 +188,26 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
 
       {open && createPortal(
         <div ref={panel} id={panelId} className="vpick__panel is-floating" style={floating} role="listbox" aria-label="Carros da frota">
-          <div className="vpick__head">
+          {/* Campo estreito (gaveta no celular): o seletor 80/81 desce de linha em vez de vazar. */}
+          <div className="vpick__head" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <span>
-              {query.trim()
+              {query.trim() || lot
                 ? <><b>{results.length}</b> de {all.length} carros</>
                 : <><b>{all.length}</b> carros na frota</>}
+            </span>
+            {/* Sem roubar o foco do campo: as setas e o Enter seguem andando na grade. */}
+            <span className="vpick__lot" onMouseDown={(e) => e.preventDefault()}>
+              <LotSegmented value={lot} onChange={setLot} />
             </span>
             <span className="vpick__keys">setas para andar · Enter escolhe · Esc fecha</span>
           </div>
           <div ref={body} className="vpick__body">
-            {results.length === 0 && <p className="vpick__empty">Nenhum carro com “{query.trim()}”.</p>}
+            {results.length === 0 && (
+              <p className="vpick__empty">
+                {query.trim() ? `Nenhum carro com “${query.trim()}”` : 'Nenhum carro'}
+                {lot ? ` entre os ${lot}` : ''}.
+              </p>
+            )}
             {groups.map((g) => (
               <section key={g.key} className="vpick__band">
                 <h4 className="vpick__band-name">{g.label} <span>{g.items.length} {g.items.length === 1 ? 'carro' : 'carros'}</span></h4>
@@ -183,12 +220,12 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
                       tabIndex={-1}
                       aria-selected={v.id === value}
                       data-index={i}
-                      title={[v.code, v.plate, v.model].filter(Boolean).join(' · ')}
+                      title={[v.label, v.plate, v.model].filter(Boolean).join(' · ')}
                       className={`vpick__car${i === active ? ' is-active' : ''}${v.id === value ? ' is-selected' : ''}`}
                       onMouseEnter={() => setActive(i)}
                       onMouseDown={(e) => { e.preventDefault(); choose(v); }}
                     >
-                      <b>{v.code}</b>
+                      <PickerCode code={v.code} prefix={v.label} />
                       <span>{v.plate}</span>
                     </button>
                   ))}

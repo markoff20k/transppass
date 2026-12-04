@@ -7,6 +7,7 @@ import { Drawer } from '@/components/ui/drawer';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 const WEEKDAYS_PT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 
@@ -24,14 +25,15 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
   const pct = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
   const hour = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
+  const carLabel = useCarLabel();
   // Filtros por coluna das duas tabelas, salvos na conta: os números do topo contam o dia inteiro.
   const failureFilters = useTableFilters('indicadores.dia.quebras', d?.failures ?? [], [
     { key: 'hour', kind: 'text', label: 'hora', get: (f) => hour(f.reportedAt), placeholder: 'hh:mm' },
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (f) => f.vehicleCode, placeholder: 'Prefixo' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (f) => `${f.vehicleCode} ${carLabel(f.vehicleCode)}`, placeholder: 'Prefixo' },
     { key: 'line', kind: 'text', label: 'linha', get: (f) => f.line, placeholder: 'Linha' },
     { key: 'ficha', kind: 'select', label: 'ficha', get: (f) => f.fichaKind, all: 'Todas' },
     { key: 'defect', kind: 'text', label: 'defeito', get: (f) => f.defect },
-  ]);
+  ], { car: (f) => f.vehicleCode });
   const lostLines = (d?.trips ?? []).filter((t) => t.lost > 0);
   const tripFilters = useTableFilters('indicadores.dia.linhas', lostLines, [
     { key: 'line', kind: 'text', label: 'linha', get: (t) => t.line, placeholder: 'Linha' },
@@ -89,7 +91,7 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
                     {failureFilters.rows.map((f) => (
                       <tr key={f.id}>
                         <td className="tp-mono">{hour(f.reportedAt)}</td>
-                        <td><Link to={`/frota/${f.vehicleId}`} className="tp-kpi__link">{f.vehicleCode}</Link></td>
+                        <td><Link to={`/frota/${f.vehicleId}`} className="tp-kpi__link"><CarCode code={f.vehicleCode} /></Link></td>
                         <td>{f.line ?? '—'}</td>
                         <td><span className="tp-badge">{f.fichaKind ?? '—'}</span></td>
                         <td className="tp-muted">{f.defect ?? '—'}</td>

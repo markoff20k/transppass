@@ -7,6 +7,7 @@ import { formatMinutes, formatNumber } from '@/lib/format';
 import { isoOf, makePeriod, periodLabel, rangeLabel, shiftDays, todayIso } from '@/lib/period';
 import { PeriodPanel, type PeriodPanelPreset } from '@/components/ui/period-panel';
 import { useI18n } from '@/i18n/i18n.context';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 export const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -251,6 +252,7 @@ export function WidgetScopePicker({
   onChange: (id: string | null) => void;
 }) {
   const { t } = useI18n();
+  const carLabel = useCarLabel();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const root = useRef<HTMLSpanElement>(null);
@@ -289,7 +291,7 @@ export function WidgetScopePicker({
   const results = (
     q
       ? vehicles.filter(
-          (v) => v.code.toLowerCase().includes(q) || v.plate.toLowerCase().includes(q),
+          (v) => v.code.toLowerCase().includes(q) || carLabel(v.code).includes(q) || v.plate.toLowerCase().includes(q),
         )
       : vehicles
   ).slice(0, 8);
@@ -305,14 +307,14 @@ export function WidgetScopePicker({
         aria-controls={open ? panelId : undefined}
         title={
           selected
-            ? `${t.dash.widgets.scope.vehicle} ${selected.code} · ${selected.plate}`
+            ? `${t.dash.widgets.scope.vehicle} ${carLabel(selected.code)} · ${selected.plate}`
             : t.dash.widgets.scope.fleetHint
         }
         onClick={() => setOpen((o) => !o)}
       >
         <Bus size={13} aria-hidden className="wperiod__icon" />
         <span className="wperiod__label">
-          {selected ? selected.code : t.dash.widgets.scope.fleet}
+          {selected ? <CarCode code={selected.code} /> : t.dash.widgets.scope.fleet}
         </span>
         <ChevronDown size={12} aria-hidden className="wperiod__chevron" />
       </button>
@@ -358,7 +360,7 @@ export function WidgetScopePicker({
                 aria-pressed={value === v.id}
                 onClick={() => choose(v.id)}
               >
-                <span>{v.code}</span>
+                <span><CarCode code={v.code} /></span>
                 <span className="period__preset-range">{v.plate}</span>
                 {value === v.id && <Check size={14} aria-hidden className="period__check" />}
               </button>

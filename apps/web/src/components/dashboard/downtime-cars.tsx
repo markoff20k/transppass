@@ -7,6 +7,7 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { formatNumber } from '@/lib/format';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 /** Horas com uma casa abaixo de 10 h (a média por carro costuma ser pequena) e inteiras acima. */
 export function formatHours(minutes: number): string {
@@ -48,14 +49,15 @@ export function DowntimeCarsDrawer({
   const causeRows = data.cars
     .map((c) => ({ ...c, shown: cause ? (c.byCause[cause] ?? 0) : c.minutes }))
     .filter((c) => c.shown > 0);
+  const carLabel = useCarLabel();
   // Filtros por coluna em cima dos carros da causa escolhida; o resumo acima da tabela segue contando todos eles.
   const filters = useTableFilters('dash.downtimeCars', causeRows, [
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${r.plate}`, placeholder: 'Prefixo, placa' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'workOrders', kind: 'number', label: 'OS no período', get: (r) => r.workOrders },
     { key: 'causes', kind: 'text', label: 'causa', get: (r) => topCauses(r.byCause).map(([c, m]) => `${DOWNTIME_CAUSE_LABELS[c]} ${formatHours(m)}`).join(' '), placeholder: 'Causa' },
     { key: 'hours', kind: 'number', label: 'horas paradas', get: (r) => shownHours(r.shown), placeholder: '>2 h' },
-  ]);
-  const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? a.code.localeCompare(b.code, 'pt-BR', { numeric: true }) : b.shown - a.shown));
+  ], { car: (r) => r.code });
+  const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true }) : b.shown - a.shown));
   const pager = usePager('dash.downtimeCars', rows.length, `${filters.resetKey}|${cause ?? ''}|${data.from}|${data.to}|${sortBy}`);
   const total = causeRows.reduce((s, r) => s + r.shown, 0);
   const avg = causeRows.length ? total / causeRows.length : 0;
@@ -132,7 +134,7 @@ export function DowntimeCarsDrawer({
                   <tr key={r.vehicleId}>
                     <td>
                       <Link to={`/frota/${r.vehicleId}`} className="dtc__car">
-                        <b>{r.code}</b>
+                        <b><CarCode code={r.code} /></b>
                         <span className="tp-muted">{r.plate}</span>
                       </Link>
                     </td>

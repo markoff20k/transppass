@@ -27,6 +27,7 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
+import { CarCode, LotSegmented, type CcoLot } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
@@ -43,6 +44,7 @@ export function VehiclesPage() {
   const [search, setSearch] = useUiState<string>('cad-frota.search', '');
   const [cls, setCls] = useUiState<string>('cad-frota.cls', '');
   const [lot, setLot] = useUiState<string>('cad-frota.lot', '');
+  const [cco, setCco] = useUiState<CcoLot | ''>('cad-frota.cco', '');
   const [sort, toggleSort] = useSortState<SortKey>('cad-frota.sort', { key: 'code', dir: 'desc' }, { offset: 'desc', currentKm: 'desc' });
 
   usePageHeader({
@@ -69,16 +71,18 @@ export function VehiclesPage() {
   const lots = [...new Set(all.map((v) => v.lot).filter((l): l is string => Boolean(l)))].sort();
   const q = search.trim().toLowerCase();
   const rows = all
-    .filter((v) => (q ? `${v.code} ${v.plate} ${v.model ?? ''}`.toLowerCase().includes(q) : true))
+    .filter((v) => (q ? `${v.code} ${v.ccoPrefix ?? ''} ${v.plate} ${v.model ?? ''}`.toLowerCase().includes(q) : true))
     .filter((v) => (cls ? v.vehicleClass === cls : true))
-    .filter((v) => (lot ? v.lot === lot : true));
+    .filter((v) => (lot ? v.lot === lot : true))
+    // 80/81 pelo prefixo do próprio cadastro: vale também para o carro desativado.
+    .filter((v) => (cco ? (v.ccoPrefix ?? '').startsWith(cco) : true));
   const active = all.filter((v) => v.isActive);
   const diesel = active.filter((v) => v.technology === VehicleTechnology.DIESEL).length;
   const ebus = active.filter((v) => v.technology === VehicleTechnology.EBUS).length;
   const telemetry = active.filter((v) => v.kmSource === KmSource.TELEMETRY).length;
 
   const sorted = useSortedRows(rows, sort, {
-    code: (v) => v.code,
+    code: (v) => v.ccoPrefix ?? v.code,
     plate: (v) => v.plate,
     class: (v) => (v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : null),
     lot: (v) => v.lot,
@@ -90,7 +94,7 @@ export function VehiclesPage() {
     status: (v) => VEHICLE_STATUS_LABELS[v.status],
   });
 
-  const pager = usePager('veiculos', rows.length, `${search}|${cls}|${lot}|${sort.key}:${sort.dir}`);
+  const pager = usePager('veiculos', rows.length, `${search}|${cls}|${lot}|${cco}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -151,6 +155,7 @@ export function VehiclesPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
+          <LotSegmented value={cco} onChange={setCco} />
           <select
             className="tp-select"
             aria-label="Classe"
@@ -209,7 +214,7 @@ export function VehiclesPage() {
                       tabIndex={0}
                       onKeyDown={(e) => e.key === 'Enter' && setMode({ kind: 'edit', vehicle: v })}
                     >
-                      <td className="is-strong">{v.code}</td>
+                      <td className="is-strong"><CarCode code={v.code} prefix={v.ccoPrefix} /></td>
                       <td className="tp-mono">{v.plate}</td>
                       <td>
                         {v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : '—'}
@@ -363,7 +368,7 @@ function VehicleDrawer({
       open
       onClose={onClose}
       eyebrow={editing ? 'Editar carro' : 'Novo carro'}
-      title={editing ? `${editing.code} · ${editing.plate}` : 'Cadastrar carro'}
+      title={editing ? `${editing.ccoPrefix ?? editing.code} · ${editing.plate}` : 'Cadastrar carro'}
       description="Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são do RF-35."
       footer={
         <>

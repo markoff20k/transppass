@@ -21,6 +21,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
+import { CarCode } from '@/components/ui/car-code';
 import { familyOf } from '@/components/fleet/fleet-legend.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
@@ -55,7 +56,7 @@ export function VehiclePage() {
   const [creating, setCreating] = useState(false);
   usePageHeader({
     eyebrow: 'Frota',
-    title: v ? `Carro ${v.code}` : 'Carro',
+    title: v ? `Carro ${v.ccoPrefix ?? v.code}` : 'Carro',
     description: v ? [[v.manufacturer, v.model].filter(Boolean).join(' '), v.plate, v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : null, v.lot ? `lote ${v.lot}` : null].filter(Boolean).join(' · ') : '',
     actions: (
       <>
@@ -145,8 +146,8 @@ export function VehiclePage() {
     <div className="vpage">
       <section className={`tp-card wo-band vpage__band vpage__band--${fam}`}>
         <div className="wo-band__car">
-          <BusRender vehicleClass={v.vehicleClass} technology={v.technology} status={v.status} code={v.code} width={150} title={`Carro ${v.code}`} />
-          <span className="wo-band__id"><b>{v.code}</b><span className="tp-mono">{v.plate}</span></span>
+          <BusRender vehicleClass={v.vehicleClass} technology={v.technology} status={v.status} code={v.code} prefix={v.ccoPrefix} width={150} title={`Carro ${v.ccoPrefix ?? v.code}`} />
+          <span className="wo-band__id"><b><CarCode code={v.code} prefix={v.ccoPrefix} /></b><span className="tp-mono">{v.plate}</span></span>
         </div>
         <dl className="wo-band__facts">
           <div className="wo-band__due"><dt>Km atual</dt><dd>{formatNumber(v.currentKm)} km</dd></div>

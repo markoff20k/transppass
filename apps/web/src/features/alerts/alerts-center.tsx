@@ -6,7 +6,9 @@ import { pendingKindLabel, USER_ROLE_LABELS, type NotificationInbox, type Notifi
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { api } from '@/lib/api-client';
+import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
 import { waitLabel, useNow } from './alert-time';
+import { withCarPrefix } from './car-text';
 
 type Tab = 'waiting' | 'news';
 
@@ -270,10 +272,11 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
   const toDue = Math.round((new Date(item.dueAt).getTime() - now) / 60_000);
   const tone = item.overdue ? 'critical' : item.severity;
   const due = item.overdue ? `atrasado ${waitLabel(-toDue)}` : toDue <= 24 * 60 ? `prazo em ${waitLabel(toDue)}` : null;
+  const prefixes = useCcoPrefixes();
   const body = (
     <>
       <i className={`alerts__dot is-${tone}${item.seen ? ' is-read' : ''}`} aria-hidden />
-      {item.vehicleCode ? <span className="alerts__car">{item.vehicleCode}</span> : <span className="alerts__car is-empty" aria-hidden />}
+      {item.vehicleCode ? <span className="alerts__car"><CarCode code={item.vehicleCode} /></span> : <span className="alerts__car is-empty" aria-hidden />}
       <span className="alerts__body">
         <span className={`alerts__kind is-${tone}`}>
           {!item.seen && <em className="alerts__new">Nova</em>}
@@ -281,8 +284,8 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
           {showTeam && ` · ${USER_ROLE_LABELS[item.teams[0]!]}`}
           {item.escalatedAt && ' · escalado'}
         </span>
-        <b>{withoutCar(item.title, item.vehicleCode)}</b>
-        {item.detail && <span className="alerts__detail">{item.detail}</span>}
+        <b>{withCarPrefix(withoutCar(item.title, item.vehicleCode), prefixes)}</b>
+        {item.detail && <span className="alerts__detail">{withCarPrefix(item.detail, prefixes)}</span>}
       </span>
       <span className="alerts__time">
         <b className={item.overdue ? 'is-critical' : undefined}>há {waitLabel(waited)}</b>
@@ -308,12 +311,13 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
 function NewsRow({ item, now, onOpen, onRead }: { item: NotificationItem; now: number; onOpen: () => void; onRead: () => void }) {
   const ago = Math.max(0, Math.round((now - new Date(item.createdAt).getTime()) / 60_000));
   const tone = item.severity === 'good' ? 'good' : item.severity;
+  const prefixes = useCcoPrefixes();
   const body = (
     <>
       <i className={`alerts__dot is-${tone}${item.read ? ' is-read' : ''}`} aria-hidden />
       <span className="alerts__body">
-        <b>{item.title}</b>
-        <span className="alerts__detail">{item.body}</span>
+        <b>{withCarPrefix(item.title, prefixes)}</b>
+        <span className="alerts__detail">{withCarPrefix(item.body, prefixes)}</span>
       </span>
       <span className="alerts__time">
         <span>{ago < 1 ? 'agora' : `há ${waitLabel(ago)}`}</span>

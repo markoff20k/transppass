@@ -28,6 +28,7 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { EventFormDrawer } from './events-page';
 
 /**
@@ -41,6 +42,7 @@ type TriageSort = 'code' | 'vehicle' | 'failure' | 'origin' | 'reportedAt' | 'wa
 
 export function TriagePage() {
   const queryClient = useQueryClient();
+  const carLabel = useCarLabel();
   const [selected, setSelected] = useState<FailureEventSummary | null>(null);
   // Correção do registro antes de decidir: o painel da triagem dá lugar ao do evento e volta depois.
   const [editing, setEditing] = useState<FailureEventSummary | null>(null);
@@ -63,17 +65,17 @@ export function TriagePage() {
   // Filtros por coluna, salvos na conta: os cartões do topo contam a fila inteira, a tabela só o que passa.
   const filters = useTableFilters('triagem', rows, [
     { key: 'code', kind: 'text', label: 'evento', get: (r) => r.code, placeholder: 'Código' },
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.catalog?.description ?? r.reportedDescription ?? ''}${r.catalog?.isSafety ? ' segurança' : ''}${r.catalog?.isFastTrack ? ' fast-track' : ''}` },
     { key: 'origin', kind: 'select', label: 'origem', get: (r) => EVENT_ORIGIN_LABELS[r.origin], all: 'Todas' },
     { key: 'reportedAt', kind: 'text', label: 'registro', get: (r) => formatDateTime(r.reportedAt), placeholder: 'dd/mm' },
     { key: 'waiting', kind: 'number', label: 'minutos de espera', get: (r) => Math.round(r.waitingSeconds / 60), placeholder: '>30 min' },
-  ]);
+  ], { car: (r) => r.vehicleCode });
 
   const [sort, toggleSort] = useSortState<TriageSort>('triagem.sort', { key: 'reportedAt', dir: 'desc' }, { reportedAt: 'desc', waiting: 'desc' });
   const sorted = useSortedRows(filters.rows, sort, {
     code: (r) => r.code,
-    vehicle: (r) => r.vehicleCode,
+    vehicle: (r) => carLabel(r.vehicleCode),
     failure: (r) => r.catalog?.description ?? r.reportedDescription ?? null,
     origin: (r) => EVENT_ORIGIN_LABELS[r.origin],
     reportedAt: (r) => r.reportedAt,
@@ -141,7 +143,7 @@ export function TriagePage() {
                   >
                     <td className="is-strong">{event.code}</td>
                     <td>
-                      {event.vehicleCode}
+                      <CarCode code={event.vehicleCode} />
                       <span className="tp-muted" style={{ marginLeft: 6 }}>{event.vehiclePlate}</span>
                     </td>
                     <td>
@@ -245,6 +247,7 @@ function TriageDrawer({
     { id: 'tr-search', label: 'O que aconteceu', ok: !reclassify || Boolean(code.subsystemCode && code.failureModeCode) },
     { id: 'tr-reason', label: 'Motivo do deferimento', ok: destination !== TriageDestination.DEFER || Boolean(reasonCodeId) },
   ]);
+  const carLabel = useCarLabel();
 
   if (!event) return null;
 
@@ -257,7 +260,7 @@ function TriageDrawer({
       open
       onClose={onClose}
       eyebrow={`${event.code} · esperando há ${formatDuration(event.waitingSeconds)}`}
-      title={`Carro ${event.vehicleCode}`}
+      title={`Carro ${carLabel(event.vehicleCode)}`}
       description={event.catalog ? `${event.catalog.code} — ${event.catalog.description}` : (event.reportedDescription ?? 'Falha não classificada')}
       footer={
         <>

@@ -22,6 +22,7 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
+import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -41,6 +42,7 @@ export function ComponentsPage() {
   const queryClient = useQueryClient();
   const [kind, setKind] = useUiState<ComponentKind | ''>('componentes.kind', '');
   const [search, setSearch] = useUiState<string>('componentes.search', '');
+  const [lot, setLot] = useUiState<CcoLot | ''>('componentes.lot', '');
   const [onlyAttention, setOnlyAttention] = useUiState<boolean>('componentes.onlyAttention', true);
   const [panel, setPanel] = useState<{ vehicleId?: string; kind?: ComponentKind } | null>(null);
   const [sort, toggleSort] = useSortState<SortKey>('componentes.sort', { key: 'installed', dir: 'desc' }, {
@@ -73,24 +75,28 @@ export function ComponentsPage() {
     queryFn: () => api.get<ComponentRow[]>('/components'),
   });
   const s = summary.data;
+  const carLabel = useCarLabel();
+  const prefixes = useCcoPrefixes();
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (list.data ?? []).filter(
       (c) =>
         (!kind || c.kind === kind) &&
+        matchesLot(prefixes, c.vehicleCode, lot) &&
         (!onlyAttention || c.status !== 'OK') &&
         (!q ||
           c.vehicleCode.toLowerCase().includes(q) ||
+          carLabel(c.vehicleCode).includes(q) ||
           (c.serialNumber ?? '').toLowerCase().includes(q)),
     );
-  }, [list.data, kind, onlyAttention, search]);
+  }, [list.data, kind, onlyAttention, search, carLabel, lot, prefixes]);
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['components'] });
     void queryClient.invalidateQueries({ queryKey: ['metrics'] });
   };
 
   const sorted = useSortedRows(rows, sort, {
-    vehicle: (c) => c.vehicleCode,
+    vehicle: (c) => carLabel(c.vehicleCode),
     component: (c) => c.kindLabel,
     life: (c) => c.lifePct,
     remaining: (c) => c.remainingKm,
@@ -98,7 +104,7 @@ export function ComponentsPage() {
     previous: (c) => c.previousLifeKm,
   });
 
-  const pager = usePager('componentes', rows.length, `${kind}|${onlyAttention}|${search}|${sort.key}:${sort.dir}`);
+  const pager = usePager('componentes', rows.length, `${kind}|${onlyAttention}|${search}|${lot}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -207,6 +213,7 @@ export function ComponentsPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
+          <LotSegmented value={lot} onChange={setLot} />
           <select
             className="tp-select"
             value={kind}
@@ -233,9 +240,11 @@ export function ComponentsPage() {
           <BrandLoader size={44} label="Carregando" />
         ) : rows.length === 0 ? (
           <div className="tp-table__empty">
-            {onlyAttention
-              ? 'Nenhum componente perto do fim da vida. Desmarque o filtro para ver todos.'
-              : 'Nenhum componente rastreado.'}
+            {search.trim() || lot || kind
+              ? 'Nenhum componente com esses filtros.'
+              : onlyAttention
+                ? 'Nenhum componente perto do fim da vida. Desmarque o filtro para ver todos.'
+                : 'Nenhum componente rastreado.'}
           </div>
         ) : (
           <div className="tp-table-wrap">
@@ -254,7 +263,7 @@ export function ComponentsPage() {
               <tbody>
                 {pager.slice(sorted).map((c) => (
                   <tr key={c.id} className={c.status === 'OVER' ? 'is-danger' : undefined}>
-                    <td className="is-strong tp-mono">{c.vehicleCode}</td>
+                    <td className="is-strong tp-mono"><CarCode code={c.vehicleCode} /></td>
                     <td>
                       <span className="mat-desc">{c.kindLabel}</span>
                       <span className="mat-sub">

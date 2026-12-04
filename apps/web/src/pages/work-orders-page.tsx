@@ -19,6 +19,7 @@ import { MaintenancePendingCard } from '@/components/work-orders/maintenance-pen
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
+import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
@@ -102,12 +103,15 @@ export function WorkOrdersPage() {
   };
   const [onlyOverdue, setOnlyOverdue] = useUiState<boolean>('os.onlyOverdue', false);
   const [search, setSearch] = useUiState<string>('os.search', '');
+  const [lot, setLot] = useUiState<CcoLot | ''>('os.lot', '');
   const [view, setView] = useUiState<View>('os.view', 'board');
   const changeView = (v: View) => setView(v);
   // "Nova OS": a OS aberta à mão, sem evento nem parada programada. Os mesmos perfis que a API aceita.
   const role = useAuth().user?.role;
   const canOpen = role === 'ADMIN' || role === 'PCM' || role === 'MANUTENCAO';
   const [creating, setCreating] = useState(false);
+  const prefixes = useCcoPrefixes();
+  const carLabel = useCarLabel();
 
   usePageHeader({
     eyebrow: 'Execução',
@@ -161,15 +165,20 @@ export function WorkOrdersPage() {
     refetchInterval: 30_000,
   });
   const [awaitingOpen, setAwaitingOpen] = useUiState<boolean>('os.awaiting.open', true);
-  const term = useDeferredValue(search.trim());
+  const typed = useDeferredValue(search.trim());
+  // O servidor busca pelo número do carro: o prefixo do CCO digitado ("81759") vira o número.
+  const term = useMemo(() => {
+    for (const [code, prefix] of prefixes) if (prefix === typed) return code;
+    return typed;
+  }, [typed, prefixes]);
   // Ordenação pelo cabeçalho da tabela, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
-  const paging = usePagerState('work-orders', `${status}|${term}|${onlyOverdue}|${sort.key}:${sort.dir}`);
+  const paging = usePagerState('work-orders', `${status}|${term}|${onlyOverdue}|${lot}|${sort.key}:${sort.dir}`);
   const listQuery = useQuery({
-    queryKey: ['work-orders', 'list', paging.page, paging.pageSize, status, term, onlyOverdue, sort.key, sort.dir],
+    queryKey: ['work-orders', 'list', paging.page, paging.pageSize, status, term, onlyOverdue, lot, sort.key, sort.dir],
     queryFn: () =>
       api.get<Paginated<WorkOrderSummary>>(
-        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}`,
+        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${lot ? `&lot=${lot}` : ''}`,
       ),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
@@ -186,10 +195,12 @@ export function WorkOrdersPage() {
 
   const q = search.trim().toLowerCase();
   const matchesSearch = (r: WorkOrderSummary) =>
-    !q ||
-    r.code.toLowerCase().includes(q) ||
-    r.vehicleCode.toLowerCase().includes(q) ||
-    r.vehiclePlate.toLowerCase().includes(q);
+    matchesLot(prefixes, r.vehicleCode, lot) &&
+    (!q ||
+      r.code.toLowerCase().includes(q) ||
+      r.vehicleCode.toLowerCase().includes(q) ||
+      carLabel(r.vehicleCode).includes(q) ||
+      r.vehiclePlate.toLowerCase().includes(q));
   const matches = (r: WorkOrderSummary) => matchesSearch(r) && (!onlyOverdue || r.isOverdue);
 
   const rows = listQuery.data?.data ?? [];
@@ -208,15 +219,16 @@ export function WorkOrdersPage() {
       );
     return byColumn;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, q, onlyOverdue]);
+  }, [open, q, onlyOverdue, lot, prefixes, carLabel]);
   const focus = statusToColumn(status);
   // Busca e filtros ficam salvos na conta: com eles ligados, o quadro diz o que escondeu, para não
   // parecer que os cartões de cima (que contam todas as OS abertas) estão errados.
   const shown = [...board.values()].reduce((s, l) => s + l.length, 0);
-  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status);
+  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status) || Boolean(lot);
   const hiddenIn = (col: ColumnKey) => open.filter((r) => columnOf(r.status) === col && !matches(r)).length;
   const clearFilters = () => {
     setSearch('');
+    setLot('');
     setOnlyOverdue(false);
     setStatus('');
   };
@@ -283,6 +295,7 @@ export function WorkOrdersPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
+          <LotSegmented value={lot} onChange={setLot} />
           <select
             className="tp-select"
             style={{ maxWidth: 260 }}
@@ -447,7 +460,7 @@ export function WorkOrdersPage() {
                         <Link to={`/os/${row.id}`}>{row.code}</Link>
                       </td>
                       <td>
-                        <b>{row.vehicleCode}</b>
+                        <CarCode code={row.vehicleCode} />
                         <span className="tp-muted" style={{ marginLeft: 6 }}>
                           {row.vehiclePlate}
                         </span>
@@ -535,6 +548,7 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
   const tone = late
     ? 'stopped'
     : (COLUMNS.find((c) => c.statuses.includes(row.status))?.tone ?? 'waiting');
+  const carLabel = useCarLabel();
   return (
     <Link
       to={`/os/${row.id}`}
@@ -555,11 +569,11 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
             technology={row.technology}
             code={row.vehicleCode}
             width={96}
-            title={`Carro ${row.vehicleCode}`}
+            title={`Carro ${carLabel(row.vehicleCode)}`}
           />
         </span>
         <div className="wob-card__vehicle">
-          <b>{row.vehicleCode}</b>
+          <b><CarCode code={row.vehicleCode} /></b>
           <span className="tp-mono">{row.vehiclePlate}</span>
           <span className="wob-card__type">
             {WORK_ORDER_TYPE_LABELS[row.type]}

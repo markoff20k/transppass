@@ -308,6 +308,8 @@ export const eventQuerySchema = z.object({
   origin: z.nativeEnum(EventOrigin).optional(),
   /** Só com OS aberta a partir do evento, ou só sem. */
   workOrder: z.enum(['with', 'without']).optional(),
+  /** Carros 80 (lote AR9) ou 81 (lote E8): começo do prefixo do CCO. */
+  lot: z.enum(['80', '81']).optional(),
 });
 
 // --- Triagem (RF-03) --------------------------------------------------------

@@ -16,6 +16,7 @@ import { formatDate, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
+import { useCarLabel } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { usePager } from '@/lib/pager';
@@ -107,13 +108,14 @@ export function ConsumptionVehiclePage() {
     }
   }, [data, isPlaceholderData, period, id, queryClient]);
   const v = data?.vehicle;
+  const carLabel = useCarLabel();
   const energy = data?.energy ?? VehicleTechnology.DIESEL;
   // A tecnologia vai explícita: sem ela, Consumo abre na última salva na conta, que pode não ser a deste carro.
   const backTo = `/consumo${periodSearch(period, { energia: energy === VehicleTechnology.EBUS ? 'energia' : 'diesel' })}`;
 
   usePageHeader({
     eyebrow: 'Consumo',
-    title: v ? `Carro ${v.code}` : 'Carro',
+    title: v ? `Carro ${carLabel(v.code)}` : 'Carro',
     description: v
       ? [
           [v.manufacturer, v.model].filter(Boolean).join(' '),

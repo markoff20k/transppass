@@ -16,6 +16,7 @@ import {
 } from '@app/shared';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { BusRender } from '@/components/bus/bus-render';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
@@ -58,16 +59,17 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
   const f = useFlip(row.id);
   const fam = familyOf(row.status);
   const reading = readingOf(row);
+  const carLabel = useCarLabel();
 
   return (
     <article className={`fleet-card fleet-card--${fam}${row.isKmDegraded ? ' is-stale' : ''} ${f.stageClass}`} onKeyDown={f.onKeyDown}>
       <div className="flip__inner" onTransitionEnd={f.onTransitionEnd}>
         {/* ----- frente: o carro de relance ----- */}
         <div className="fleet-card__face fleet-card__face--front flip__face" aria-hidden={f.flipped} inert={f.flipped}>
-          <Link to={`/frota/${row.id}`} className="flip__link" aria-label={`Abrir o carro ${row.code}`} />
+          <Link to={`/frota/${row.id}`} className="flip__link" aria-label={`Abrir o carro ${carLabel(row.code)}`} />
           <header className="fleet-card__head">
             <div className="fleet-card__title">
-              <span className="fleet-card__code">{row.code}</span>
+              <CarCode code={row.code} className="fleet-card__code" />
               <span className="fleet-card__model">{[row.manufacturer, row.model].filter(Boolean).join(' ') || (row.vehicleClass ? VEHICLE_CLASS_LABELS[row.vehicleClass] : '—')}</span>
             </div>
             <span className={`fleet-chip fleet-chip--${fam}`} title={VEHICLE_STATUS_HINTS[row.status]}>{VEHICLE_STATUS_LABELS[row.status]}</span>
@@ -134,12 +136,13 @@ type Flip = ReturnType<typeof useFlip>;
 
 /** Botão redondo com a chave: vira o card. `corner` o pendura no canto da face. */
 export function FlipButton({ code, flip, corner = false }: { code: string; flip: Flip; corner?: boolean }) {
+  const carLabel = useCarLabel();
   return (
     <button
       ref={flip.flipBtn}
       type="button"
       className={`flip__btn${corner ? ' flip__btn--corner' : ''}`}
-      aria-label={`Ver a manutenção do carro ${code}`}
+      aria-label={`Ver a manutenção do carro ${carLabel(code)}`}
       aria-expanded={flip.flipped}
       title="Manutenção do carro"
       onPointerEnter={flip.prefetch}
@@ -157,7 +160,7 @@ export function BackHead({ code, flip }: { code: string; flip: Flip }) {
     <header className="fleet-back__head">
       <div className="fleet-card__title">
         <span className="fleet-back__eyebrow">Manutenção</span>
-        <span className="fleet-card__code">{code}</span>
+        <CarCode code={code} className="fleet-card__code" />
       </div>
       <button ref={flip.closeBtn} type="button" className="flip__btn" aria-label="Voltar para a frente do card" title="Voltar" onClick={() => flip.turn(false)}>
         <X size={14} aria-hidden />

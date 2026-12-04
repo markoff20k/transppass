@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
@@ -13,6 +13,7 @@ import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 
 /** 'AAAA-MM-DD' do <input type="date"> em "DD/MM/AAAA", sem passar por Date (que leria como UTC e poderia voltar um dia). */
 const ymdBr = (ymd: string) => ymd.split('-').reverse().join('/');
@@ -65,13 +66,21 @@ export function MaintenanceHistorySection() {
     'os.history.onlyPreventive',
     false,
   );
+  // Carros 80 ou 81 (começo do prefixo do CCO).
+  const [lot, setLot] = useUiState<CcoLot | ''>('os.history.lot', '');
   const [openId, setOpenId] = useState<string | null>(null);
   // Ordenação pelo cabeçalho, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<MaintenanceHistorySort>('os.history.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc' });
   const sortQs = `sort=${sort.key}&dir=${sort.dir}`;
 
-  const term = useDeferredValue(search.trim().slice(0, SEARCH_MAX));
-  const hasFilters = Boolean(term || from || to || kind || onlyBreakdowns || onlyPreventive);
+  const typed = useDeferredValue(search.trim().slice(0, SEARCH_MAX));
+  // O servidor busca pelo número do carro: o prefixo do CCO digitado ("81759") vira o número.
+  const prefixes = useCcoPrefixes();
+  const term = useMemo(() => {
+    for (const [code, prefix] of prefixes) if (prefix === typed) return code;
+    return typed;
+  }, [typed, prefixes]);
+  const hasFilters = Boolean(term || from || to || kind || onlyBreakdowns || onlyPreventive || lot);
   // Os `min`/`max` dos inputs de data não impedem digitar uma data fora da faixa;
   // com o período invertido não consultamos a API (ela responderia 400) e avisamos.
   const periodInvalid = Boolean(from && to && from > to);
@@ -84,6 +93,7 @@ export function MaintenanceHistorySection() {
     kind ? `kind=${encodeURIComponent(kind)}` : '',
     onlyBreakdowns ? 'onlyBreakdowns=true' : '',
     onlyPreventive ? 'onlyPreventive=true' : '',
+    lot ? `lot=${lot}` : '',
   ]
     .filter(Boolean)
     .join('&');
@@ -102,6 +112,7 @@ export function MaintenanceHistorySection() {
       kind,
       onlyBreakdowns,
       onlyPreventive,
+      lot,
       sort.key,
       sort.dir,
     ],
@@ -123,6 +134,7 @@ export function MaintenanceHistorySection() {
       kind,
       onlyBreakdowns,
       onlyPreventive,
+      lot,
     ],
     queryFn: () =>
       api.get<MaintenanceHistorySummary>(
@@ -191,6 +203,7 @@ export function MaintenanceHistorySection() {
       )}
 
       <div className="tp-toolbar">
+        <LotSegmented value={lot} onChange={setLot} />
         <label className="tp-search">
           <Search size={15} aria-hidden />
           <input
@@ -377,7 +390,7 @@ function HistoryRow({
         </td>
         <td>
           <Link to={`/frota/${r.vehicleId}`} onClick={(e) => e.stopPropagation()}>
-            <b>{r.vehicleCode}</b>
+            <CarCode code={r.vehicleCode} />
           </Link>
           <span className="tp-muted" style={{ marginLeft: 6 }}>
             {r.vehiclePlate}

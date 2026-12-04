@@ -14,6 +14,7 @@ import { ApiError, api } from '@/lib/api-client';
 import { todayLocalIso } from '@/lib/format';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
+import { CarCode } from '@/components/ui/car-code';
 import { usePager } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
@@ -91,13 +92,13 @@ export function OdometerEntryPage() {
   // não apaga a leitura, e o envio leva todas. A coluna da leitura fica sem filtro para ninguém digitar o km no lugar errado.
   const entryById = useMemo(() => new Map(entries.map((e) => [e.vehicle.id, e])), [entries]);
   const filters = useTableFilters('km-lancamento', vehicles, [
-    { key: 'code', kind: 'text', label: 'prefixo', get: (v) => v.code, placeholder: 'Prefixo' },
+    { key: 'code', kind: 'text', label: 'prefixo', get: (v) => `${v.code} ${v.ccoPrefix ?? ''}`, placeholder: 'Prefixo' },
     { key: 'plate', kind: 'text', label: 'placa', get: (v) => v.plate, placeholder: 'Placa' },
     { key: 'currentKm', kind: 'number', label: 'km anterior', get: (v) => (v.currentKm > 0 ? v.currentKm : null) },
     { key: 'reading', kind: 'none' },
     { key: 'delta', kind: 'number', label: 'delta de km', get: (v) => entryById.get(v.id)?.deltaKm },
     { key: 'validation', kind: 'select', label: 'validação', get: (v) => validationLabel(entryById.get(v.id)?.status), options: VALIDATION_LABELS, all: 'Todas' },
-  ]);
+  ], { car: (v) => v.code });
   // A linha em digitação fica na tela mesmo quando deixa de passar no filtro: o campo não some no meio da leitura.
   const [editingId, setEditingId] = useState<string | null>(null);
   const passing = new Set(filters.rows);
@@ -192,7 +193,7 @@ export function OdometerEntryPage() {
                       key={vehicle.id}
                       className={tone === 'danger' ? 'is-danger' : tone === 'warning' ? 'is-warning' : undefined}
                     >
-                      <td className="is-strong">{vehicle.code}</td>
+                      <td className="is-strong"><CarCode code={vehicle.code} prefix={vehicle.ccoPrefix} /></td>
                       <td className="tp-muted">{vehicle.plate}</td>
                       <td className="is-num">
                         {vehicle.currentKm > 0 ? vehicle.currentKm.toLocaleString('pt-BR') : '—'}
@@ -203,7 +204,7 @@ export function OdometerEntryPage() {
                           inputMode="numeric"
                           min={0}
                           className="tp-input km-input"
-                          aria-label={`Leitura do hodômetro do carro ${vehicle.code}`}
+                          aria-label={`Leitura do hodômetro do carro ${vehicle.ccoPrefix ?? vehicle.code}`}
                           value={values[vehicle.id] ?? ''}
                           onChange={(e) =>
                             setValues((prev) => ({ ...prev, [vehicle.id]: e.target.value }))
@@ -253,7 +254,7 @@ export function OdometerEntryPage() {
                 .filter((i) => i.message)
                 .map((i) => (
                   <li key={i.vehicleId}>
-                    <b>{i.vehicleCode}</b>: {i.message}
+                    <b><CarCode code={i.vehicleCode} /></b>: {i.message}
                   </li>
                 ))}
             </ul>

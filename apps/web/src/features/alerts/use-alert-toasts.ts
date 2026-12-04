@@ -3,7 +3,9 @@ import type { NotificationItem } from '@app/shared';
 import { useAuth } from '@/features/auth/use-auth';
 import { onLiveNotification } from '@/lib/live';
 import { toast, type ToastTone } from '@/lib/toast';
+import { useCcoPrefixes } from '@/components/ui/car-code';
 import { chime } from './chime';
+import { withCarPrefix } from './car-text';
 
 const TONE: Record<NotificationItem['severity'], ToastTone> = { critical: 'error', warning: 'warning', info: 'info', good: 'success' };
 /** Crítico fica até alguém fechar; o resto some sozinho. */
@@ -21,8 +23,12 @@ export function useAlertToasts(): void {
   const { user } = useAuth();
   const prefs = useRef(user?.preferences);
   prefs.current = user?.preferences;
+  const prefixes = useCcoPrefixes();
+  const prefixesRef = useRef(prefixes);
+  prefixesRef.current = prefixes;
 
   useEffect(() => {
+    const car = (text: string) => withCarPrefix(text, prefixesRef.current);
     let buffer: NotificationItem[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
@@ -32,14 +38,14 @@ export function useAlertToasts(): void {
       const worst = list[0]!;
       if (list.length > 2) {
         toast.show(TONE[worst.severity], `${list.length} novos avisos`, {
-          description: list.slice(0, 3).map((n) => n.title).join(' · ') + (list.length > 3 ? ` · e mais ${list.length - 3}` : ''),
+          description: list.slice(0, 3).map((n) => car(n.title)).join(' · ') + (list.length > 3 ? ` · e mais ${list.length - 3}` : ''),
           duration: DURATION[worst.severity] || 12_000,
           ...(worst.href ? { action: { label: 'Abrir o mais urgente', href: worst.href } } : {}),
         });
       } else {
         for (const n of list) {
-          toast.show(TONE[n.severity], n.title, {
-            description: n.body,
+          toast.show(TONE[n.severity], car(n.title), {
+            description: car(n.body),
             duration: DURATION[n.severity],
             ...(n.href ? { action: { label: 'Abrir', href: n.href } } : {}),
           });

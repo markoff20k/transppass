@@ -2,6 +2,7 @@ import { BRAND } from '@app/design-kit';
 import { DOWNTIME_CAUSE_LABELS, DowntimeCause, VEHICLE_CLASS_LABELS, VEHICLE_STATUS_LABELS, VehicleClass, VehicleStatus } from '@app/shared';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
+import { CarCode } from '@/components/ui/car-code';
 import { TransppassLogo, TransppassMark } from '@/components/brand/transppass-logo';
 import { BrandLoader } from '@/components/brand/brand-loader';
 
@@ -74,7 +75,7 @@ export function DesignKitPage() {
         <div className="bus-gallery bus-gallery--render">
           {Object.values(VehicleClass).map((cls) => (
             <div key={cls} className="bus-gallery__item">
-              <BusRender vehicleClass={cls} status={cls === 'BASICO_12M' ? 'IN_LINE' : 'AVAILABLE'} code="82001" width={320} />
+              <BusRender vehicleClass={cls} status={cls === 'BASICO_12M' ? 'IN_LINE' : 'AVAILABLE'} code="759" prefix="81759" width={320} />
               <span className="tp-muted">{VEHICLE_CLASS_LABELS[cls]}</span>
               <code>{cls}</code>
             </div>
@@ -94,7 +95,7 @@ export function DesignKitPage() {
         <div className="bus-gallery bus-gallery--render">
           {Object.values(VehicleStatus).map((status) => (
             <div key={status} className="bus-gallery__item">
-              <BusRender vehicleClass="PADRON_13M" status={status} code="82001" width={320} />
+              <BusRender vehicleClass="PADRON_13M" status={status} code="759" prefix="81759" width={320} />
               <span className="tp-muted">{VEHICLE_STATUS_LABELS[status]}</span>
               <code>{status}</code>
             </div>
@@ -195,7 +196,7 @@ export function DesignKitPage() {
           <div className="tp-stack">
             <div className="tp-field">
               <label className="tp-label" htmlFor="dk-1">Prefixo do carro</label>
-              <input id="dk-1" className="tp-input" placeholder="10001" />
+              <input id="dk-1" className="tp-input" placeholder="81759" />
             </div>
             <div className="tp-field">
               <label className="tp-label" htmlFor="dk-2">
@@ -293,7 +294,7 @@ export function DesignKitPage() {
         <h2>Avisos e portões</h2>
         <div className="tp-stack">
           <div className="tp-alert tp-alert--info">Previsão de retorno atualizada para 14:30.</div>
-          <div className="tp-alert tp-alert--success">Carro 10001 liberado.</div>
+          <div className="tp-alert tp-alert--success">Carro 81759 liberado.</div>
           <div className="tp-alert tp-alert--warning">
             <strong>Falta para liberar:</strong>
             <ul><li>1 sub-OS sem inspeção: S02</li><li>A limpeza ainda não foi concluída</li></ul>
@@ -315,9 +316,9 @@ export function DesignKitPage() {
           <table className="tp-table">
             <thead><tr><th>Carro</th><th>Estado</th><th className="is-num">Km atual</th><th>Última leitura</th></tr></thead>
             <tbody>
-              <tr><td className="is-strong">10001</td><td><span className="tp-state tp-state--running">Em linha</span></td><td className="is-num">184.320</td><td className="tp-muted">há 1 dia</td></tr>
-              <tr className="is-warning"><td className="is-strong">10003</td><td><span className="tp-state tp-state--stopped">Aguardando peça</span></td><td className="is-num">312.045</td><td className="tp-error">há 5 dias</td></tr>
-              <tr className="is-danger"><td className="is-strong">10002</td><td><span className="tp-state tp-state--working">Em manutenção</span> <span className="tp-badge tp-badge--danger">segurança</span></td><td className="is-num">241.870</td><td className="tp-muted">há 1 dia</td></tr>
+              <tr><td className="is-strong"><CarCode code="759" prefix="81759" /></td><td><span className="tp-state tp-state--running">Em linha</span></td><td className="is-num">184.320</td><td className="tp-muted">há 1 dia</td></tr>
+              <tr className="is-warning"><td className="is-strong"><CarCode code="761" prefix="81761" /></td><td><span className="tp-state tp-state--stopped">Aguardando peça</span></td><td className="is-num">312.045</td><td className="tp-error">há 5 dias</td></tr>
+              <tr className="is-danger"><td className="is-strong"><CarCode code="105" prefix="80105" /></td><td><span className="tp-state tp-state--working">Em manutenção</span> <span className="tp-badge tp-badge--danger">segurança</span></td><td className="is-num">241.870</td><td className="tp-muted">há 1 dia</td></tr>
             </tbody>
           </table>
         </div>
@@ -365,7 +366,7 @@ const TYPE_SCALE = [
   { token: 'tp-text-2xl', size: '28px', use: 'título de página · display', weight: 600, family: 'var(--tp-font-display)', sample: 'Painel da frota' },
   { token: 'tp-text-xl', size: '22px', use: 'título de seção', weight: 600, family: 'var(--tp-font-sans)', sample: 'Fila de manutenção' },
   { token: 'tp-text-md', size: '16px', use: 'corpo em tela de chão', weight: 400, family: 'var(--tp-font-sans)', sample: 'Alternador não carrega' },
-  { token: 'tp-text-base', size: '14px', use: 'corpo', weight: 400, family: 'var(--tp-font-sans)', sample: 'Carro 10001 — ABC1D23' },
+  { token: 'tp-text-base', size: '14px', use: 'corpo', weight: 400, family: 'var(--tp-font-sans)', sample: 'Carro 81759 — ABC1D23' },
   { token: 'tp-text-sm', size: '13px', use: 'texto auxiliar', weight: 400, family: 'var(--tp-font-sans)', sample: 'Sem leitura há 5 dias' },
   { token: 'tp-text-xs', size: '12px', use: 'legenda · mono para código', weight: 500, family: 'var(--tp-font-mono)', sample: 'EV-2026-000142 · 184.320 km' },
   { token: 'tp-text-2xs', size: '11px', use: 'rótulo de tabela', weight: 600, family: 'var(--tp-font-sans)', sample: 'PREFIXO' },

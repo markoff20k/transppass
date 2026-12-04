@@ -32,6 +32,7 @@ import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filte
 import { useTableFilters } from '@/lib/table-filters';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 type DemandSort = 'line' | 'vehicle' | 'window' | 'status' | 'reserve' | 'titularReturn';
 type ReturnSort = 'vehicle' | 'workOrder' | 'status' | 'estimate' | 'minutes';
@@ -47,6 +48,7 @@ type Panel = { kind: 'closed' } | { kind: 'create'; originVehicleId?: string } |
  */
 export function OperationsPage() {
   const queryClient = useQueryClient();
+  const carLabel = useCarLabel();
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
   const [, tick] = useState(0);
 
@@ -84,33 +86,33 @@ export function OperationsPage() {
   // Filtros por coluna, salvos na conta: os números do topo contam tudo, cada tabela só o que passa.
   const filters = useTableFilters('operacao-demandas', rows, [
     { key: 'line', kind: 'text', label: 'linha', get: (d) => d.lineCode, placeholder: 'Linha' },
-    { key: 'vehicle', kind: 'text', label: 'carro titular', get: (d) => `${d.originVehicleCode ?? ''} ${d.originReason ?? ''}`, placeholder: 'Prefixo, motivo' },
+    { key: 'vehicle', kind: 'text', label: 'carro titular', get: (d) => `${d.originVehicleCode ?? ''} ${carLabel(d.originVehicleCode)} ${d.originReason ?? ''}`, placeholder: 'Prefixo, motivo' },
     { key: 'window', kind: 'select', label: 'janela', get: windowLabel, options: WINDOW_LABELS, all: 'Todas' },
     { key: 'status', kind: 'select', label: 'estado', get: (d) => DEMAND_STATUS_LABELS[d.status] },
-    { key: 'reserve', kind: 'text', label: 'reserva', get: (d) => (d.assignment ? `${d.assignment.vehicleCode} ${d.assignment.operatorName}${d.assignment.returnedAt ? ' recolhida' : ''}` : ''), placeholder: 'Carro, operador' },
+    { key: 'reserve', kind: 'text', label: 'reserva', get: (d) => (d.assignment ? `${d.assignment.vehicleCode} ${carLabel(d.assignment.vehicleCode)} ${d.assignment.operatorName}${d.assignment.returnedAt ? ' recolhida' : ''}` : ''), placeholder: 'Carro, operador' },
     { key: 'titularReturn', kind: 'text', label: 'retorno do titular', get: (d) => (d.titularReturn ? `${formatDateTime(d.titularReturn.estimatedCompletionAt)} ${WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}` : ''), placeholder: 'dd/mm, estado' },
-  ]);
+  ], { car: (d) => d.originVehicleCode });
   const returnFilters = useTableFilters('operacao-retornos', returns.data ?? [], [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'workOrder', kind: 'text', label: 'OS', get: (r) => r.workOrderCode, placeholder: 'OS' },
     { key: 'status', kind: 'select', label: 'estado', get: (r) => WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus] },
     { key: 'estimate', kind: 'text', label: 'previsão', get: (r) => formatDateTime(r.estimatedCompletionAt), placeholder: 'dd/mm' },
     { key: 'minutes', kind: 'number', label: 'minutos até o retorno', get: (r) => r.minutesToReturn, placeholder: '<60 min' },
     { key: 'cover', kind: 'select', label: 'cobertura', get: (r) => (r.coveredByDemandId ? COVERED : UNCOVERED), options: [COVERED, UNCOVERED], all: 'Todas' },
-  ]);
+  ], { car: (r) => r.vehicleCode });
 
   const [sort, toggleSort] = useSortState<DemandSort>('operacao-demandas.sort', { key: 'window', dir: 'desc' }, { window: 'desc', titularReturn: 'desc' });
   const sortedRows = useSortedRows(filters.rows, sort, {
     line: (d) => d.lineCode,
-    vehicle: (d) => d.originVehicleCode,
+    vehicle: (d) => (d.originVehicleCode ? carLabel(d.originVehicleCode) : null),
     window: (d) => d.windowEndsAt,
     status: (d) => DEMAND_STATUS_LABELS[d.status],
-    reserve: (d) => d.assignment?.vehicleCode ?? null,
+    reserve: (d) => (d.assignment ? carLabel(d.assignment.vehicleCode) : null),
     titularReturn: (d) => d.titularReturn?.estimatedCompletionAt ?? null,
   });
   const [returnsSort, toggleReturnsSort] = useSortState<ReturnSort>('operacao-retornos.sort', { key: 'workOrder', dir: 'desc' }, { workOrder: 'desc', estimate: 'desc', minutes: 'desc' });
   const sortedReturns = useSortedRows(returnFilters.rows, returnsSort, {
-    vehicle: (r) => r.vehicleCode,
+    vehicle: (r) => carLabel(r.vehicleCode),
     workOrder: (r) => r.workOrderCode,
     status: (r) => WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus],
     estimate: (r) => r.estimatedCompletionAt,
@@ -173,7 +175,7 @@ export function OperationsPage() {
                     <tr key={d.id} className={`is-clickable${isOpen && left < 0 ? ' is-danger' : isOpen && left < 10 * 60 ? ' is-warning' : ''}`} onClick={() => setPanel({ kind: 'demand', id: d.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'demand', id: d.id })}>
                       <td className="is-strong">{d.lineCode}</td>
                       <td>
-                        {d.originVehicleCode ?? <span className="tp-muted">—</span>}
+                        {d.originVehicleCode ? <CarCode code={d.originVehicleCode} /> : <span className="tp-muted">—</span>}
                         {d.originReason && <span className="tp-muted" style={{ marginLeft: 6 }}>{d.originReason}</span>}
                       </td>
                       <td>
@@ -183,7 +185,7 @@ export function OperationsPage() {
                       <td>
                         {d.assignment ? (
                           <>
-                            <b>{d.assignment.vehicleCode}</b> <span className="tp-muted">· {d.assignment.operatorName}</span>
+                            <CarCode code={d.assignment.vehicleCode} /> <span className="tp-muted">· {d.assignment.operatorName}</span>
                             {d.assignment.returnedAt && <span className="tp-badge" style={{ marginLeft: 6 }}>recolhida</span>}
                           </>
                         ) : (
@@ -235,7 +237,7 @@ export function OperationsPage() {
                 <FilterEmpty filters={returnFilters} colSpan={6}>Nenhum retorno com esses filtros.</FilterEmpty>
                 {returnsPager.slice(sortedReturns).map((r) => (
                   <tr key={r.workOrderId} className={r.isOverdue ? 'is-danger' : undefined}>
-                    <td className="is-strong">{r.vehicleCode} <span className="tp-muted">{r.vehiclePlate}</span></td>
+                    <td className="is-strong"><CarCode code={r.vehicleCode} /> <span className="tp-muted">{r.vehiclePlate}</span></td>
                     <td><Link to={`/os/${r.workOrderId}`}>{r.workOrderCode}</Link></td>
                     {/* Mesma cor de estado da lista de OS: "Aberta" não pode ler como "Em execução". */}
                     <td><span className={`tp-badge tp-badge--status ${workOrderStatusTone(r.status)}`}>{WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus]}</span></td>
@@ -413,6 +415,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
     { id: 'as-vehicle', label: 'Carro reserva', ok: Boolean(vehicleId) },
     { id: 'as-op', label: 'Operador', ok: Boolean(operatorId) },
   ]);
+  const carLabel = useCarLabel();
 
   if (!id) return null;
   const d = demand.data;
@@ -426,7 +429,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
       onClose={close}
       eyebrow={d ? DEMAND_STATUS_LABELS[d.status] : 'Demanda'}
       title={d ? `Linha ${d.lineCode}` : 'Carregando…'}
-      description={d?.originVehicleCode ? `Titular ${d.originVehicleCode}${d.originReason ? ` · ${d.originReason}` : ''}` : undefined}
+      description={d?.originVehicleCode ? `Titular ${carLabel(d.originVehicleCode)}${d.originReason ? ` · ${d.originReason}` : ''}` : undefined}
       footer={
         d ? (
           <>
@@ -472,7 +475,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               <div className="is-full">
                 <dt>Reserva</dt>
                 <dd>
-                  <b>{d.assignment.vehicleCode}</b> com {d.assignment.operatorName} · desde {formatDateTime(d.assignment.assignedAt)}
+                  <CarCode code={d.assignment.vehicleCode} /> com {d.assignment.operatorName} · desde {formatDateTime(d.assignment.assignedAt)}
                   {d.assignment.returnedAt && ` · recolhida ${formatDateTime(d.assignment.returnedAt)}`}
                 </dd>
               </div>
@@ -486,7 +489,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
                 <label className="tp-label" htmlFor="as-vehicle">Carro reserva disponível <span className="tp-label__required">obrigatório</span></label>
                 <select id="as-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setOperatorId(''); }}>
                   <option value="">Selecione…</option>
-                  {(reserves.data ?? []).map((r) => <option key={r.vehicleId} value={r.vehicleId}>{r.vehicleCode} — {r.vehiclePlate} · {VEHICLE_TECHNOLOGY_LABELS[r.technology]}</option>)}
+                  {(reserves.data ?? []).map((r) => <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} — {r.vehiclePlate} · {VEHICLE_TECHNOLOGY_LABELS[r.technology]}</option>)}
                 </select>
               </div>
               <div className="tp-field" {...req.mark('as-op')}>
