@@ -40,12 +40,16 @@ export class FakeProvider implements IaProvider {
     // Indicadores do Dashboard: monta a leitura a partir dos próprios números dos cartões.
     const ind = req.prompt.match(/<indicadores>([\s\S]*?)<\/indicadores>/);
     if (ind) {
-      const cards = JSON.parse(ind[1] as string) as FakeCard[];
+      const all = JSON.parse(ind[1] as string) as (FakeCard | FakeBurndown)[];
+      // O burndown das preventivas vem em fatos próprios (sem value/previous): sai à parte, com a sua frase.
+      const burndown = all.find(isBurndown);
+      const cards = all.filter((c): c is FakeCard => !isBurndown(c));
       const withData = cards.filter((c) => !c.neverHadData && c.value !== null);
-      const items = withData.slice(0, 5).map((c) => ({ kind: c.kind, tone: fakeTone(c), title: `${c.indicator}: ${fmt(c.value)}`, text: fakeLine(c) }));
+      const items: { kind: string; tone: string; title: string; text: string }[] = withData.slice(0, burndown ? 4 : 5).map((c) => ({ kind: c.kind, tone: fakeTone(c), title: `${shortName(c.indicator)}: ${fmt(c.value)}`, text: fakeLine(c) }));
+      if (burndown) items.push({ kind: burndown.kind, tone: burndownTone(burndown), title: burndownTitle(burndown), text: `Leitura de teste: ${burndownLine(burndown)}` });
       const never = cards.filter((c) => c.neverHadData);
       if (never.length) items.push({ kind: never[0]!.kind, tone: 'info', title: `${never.length} indicador(es) ainda sem registro`, text: 'Começam a contar quando o sistema for usado no dia a dia (OS liberada, triagem, inspeção).' });
-      return { text: JSON.stringify({ summary: `Leitura de teste: ${withData.length} cartões com dado; os números abaixo vêm dos próprios cartões.`, items }), usage };
+      return { text: JSON.stringify({ summary: `Leitura de teste: ${withData.length + (burndown ? 1 : 0)} cartões com dado; os números abaixo vêm dos próprios cartões.`, items }), usage };
     }
     const pageData = req.prompt.match(/<pagina>([\s\S]*?)<\/pagina>/);
     if (pageData) {
@@ -77,7 +81,9 @@ export class FakeProvider implements IaProvider {
     let insights: unknown[] = [];
     let month = '';
     try {
-      const data = m ? (JSON.parse(m[1] as string) as { month?: string; insights?: unknown[] }) : {};
+      const data = m ? (JSON.parse(m[1] as string) as { month?: string; insights?: unknown[] } & FakeDay) : {};
+      // A frase do dia usa a mesma marca <dados>, sem mês: sai da foto da garagem e, quando vêm, das preventivas.
+      if (data.month === undefined && data.weekday !== undefined) return { text: JSON.stringify({ summary: dayLine(data) }), usage };
       insights = Array.isArray(data.insights) ? data.insights : [];
       month = data.month ?? '';
     } catch {
@@ -144,6 +150,11 @@ function pickTool(q: string, tools: Anthropic.Tool[]): { name: string; input: Re
   if (/tempo de resposta|pend[êe]ncia|escalad|prazo estourado/.test(s) && has('tempo_de_resposta')) return { name: 'tempo_de_resposta', input: { from: `${monthKey()}-01`, to: today() } };
   if (/\bfila\b|valeta|esperando/.test(s) && has('fila')) return { name: 'fila', input: {} };
   if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista')) return { name: 'os_lista', input: { onlyOpen: true } };
+  // Antes da regra geral de preventivas: aderência, burndown e planejadas x executadas são do plano do mês.
+  if (/burndown|planejad\w*\s+(?:x|vs\.?|versus|e|contra)\s+executad|ader[êe]ncia\b.*preventiv|preventiv.*\bader[êe]ncia/.test(s) && has('aderencia_preventivas')) {
+    const lot = s.match(/\blote\s*(80|81)\b/);
+    return { name: 'aderencia_preventivas', input: lot ? { lote: lot[1] } : {} };
+  }
   if (/preventiv|revis[ãa]o|plano de manuten/.test(s) && has('preventivas')) return { name: 'preventivas', input: {} };
   if (/oficina|retrabalho|triagem|sla|indisponibilidade|tempo parado/.test(s) && has('indicadores_oficina')) {
     return { name: 'indicadores_oficina', input: { from: `${monthKey()}-01`, to: today() } };
@@ -183,11 +194,58 @@ async function stream(text: string, onText: (d: string) => void, signal?: AbortS
 
 interface FakeCard { kind: string; indicator: string; value: number | null; previous: number | null; higherIsBetter: boolean; neverHadData: boolean; fellBack: boolean; used: { from: string; to: string } }
 const fmt = (v: number | null) => (v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }));
+/** O nome do indicador sem a explicação entre parênteses: o título da leitura tem limite de tamanho. */
+const shortName = (indicator: string) => indicator.replace(/\s*\(.*$/, '');
 function fakeTone(c: FakeCard): 'good' | 'bad' | 'info' {
   if (c.value === null || c.previous === null || c.previous === 0) return 'info';
   return c.value > c.previous === c.higherIsBetter ? 'good' : 'bad';
 }
+
+/** O cartão das preventivas como a leitura dos indicadores manda (burndownFacts): só o que a frase de teste usa. */
+interface FakeBurndown {
+  kind: 'preventiveBurndown';
+  recorte?: { lote: string | null; pacote: string | null };
+  fechado: boolean;
+  aderenciaAteHoje?: number | null;
+  aderencia?: number | null;
+  meta: number;
+  situacaoDaMeta: string | null;
+  planejadas: number;
+  executadas: number;
+  vencidas: number;
+  herdadas: { emAberto: number };
+}
+const isBurndown = (c: { kind: string }): c is FakeBurndown => c.kind === 'preventiveBurndown';
+const burndownRate = (b: FakeBurndown) => (b.fechado ? b.aderencia : b.aderenciaAteHoje) ?? null;
+const metaTone = (situacao: string | null | undefined): 'good' | 'warn' | 'bad' | 'info' => (situacao === 'na meta' ? 'good' : situacao === 'perto da meta' ? 'warn' : situacao === 'abaixo da meta' ? 'bad' : 'info');
+const burndownTone = (b: FakeBurndown) => metaTone(b.situacaoDaMeta);
+function burndownTitle(b: FakeBurndown): string {
+  const rate = burndownRate(b);
+  // Com recorte na tela, o título diz de que lote ou pacote é o número.
+  const cut = [b.recorte?.lote ? `lote ${b.recorte.lote}` : null, b.recorte?.pacote ?? null].filter(Boolean).join(', ');
+  const name = cut ? `Preventivas (${cut})` : 'Preventivas';
+  return rate === null ? `${name}: nenhuma janela venceu ainda` : `${name}: aderência ${fmt(rate)}%${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
+}
+function burndownLine(b: FakeBurndown): string {
+  return `${b.executadas} de ${b.planejadas} preventivas do mês executadas, ${b.vencidas} vencidas e ${b.herdadas.emAberto} herdadas em aberto${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
+}
+
+/** A frase do dia como o serviço manda: só o que a frase de teste usa. */
+interface FakeDay {
+  weekday?: string;
+  fleet?: { total: number; ready: number };
+  preventivas?: { aderenciaAteHoje: number | null; meta: number; situacaoDaMeta: string | null; vencidas: number; herdadasEmAberto: number };
+}
+function dayLine(d: FakeDay): string {
+  const fleet = d.fleet ? `${d.fleet.ready} de ${d.fleet.total} carros prontos` : 'a foto da garagem como o Dashboard mostra';
+  const p = d.preventivas;
+  // As preventivas só entram quando pesam: abaixo da meta ou com janela vencida.
+  const heavy = p && p.aderenciaAteHoje !== null && (p.situacaoDaMeta === 'abaixo da meta' || p.vencidas > 0);
+  const prev = p && heavy ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${p.vencidas} vencidas.` : '';
+  return `Leitura de teste: ${fleet}.${prev}`;
+}
+
 function fakeLine(c: FakeCard): string {
   const vs = c.previous === null || c.previous === 0 || c.value === null ? 'sem período anterior para comparar' : `${(((c.value - c.previous) / Math.abs(c.previous)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% contra o período anterior (${fmt(c.previous)})`;
-  return `${c.indicator} em ${fmt(c.value)}, ${vs}${c.fellBack ? `; dados até ${c.used.to.slice(8, 10)}/${c.used.to.slice(5, 7)}` : ''}.`;
+  return `${shortName(c.indicator)} em ${fmt(c.value)}, ${vs}${c.fellBack ? `; dados até ${c.used.to.slice(8, 10)}/${c.used.to.slice(5, 7)}` : ''}.`;
 }

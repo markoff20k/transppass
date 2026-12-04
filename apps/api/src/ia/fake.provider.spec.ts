@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { FakeProvider } from './fake.provider';
 
-const tools: Anthropic.Tool[] = ['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'indicadores_oficina', 'consumo_frota', 'consumo_carro', 'fila', 'os_lista', 'eventos', 'preventivas'].map((name) => ({
+const tools: Anthropic.Tool[] = ['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'indicadores_oficina', 'consumo_frota', 'consumo_carro', 'fila', 'os_lista', 'eventos', 'preventivas', 'aderencia_preventivas'].map((name) => ({
   name,
   description: name,
   input_schema: { type: 'object', properties: {} },
@@ -20,6 +20,10 @@ describe('FakeProvider', () => {
     ['quais OS estão atrasadas?', 'os_lista'],
     ['quantas quebras houve ontem?', 'eventos'],
     ['preventivas vencidas', 'preventivas'],
+    ['quando é a próxima revisão do plano?', 'preventivas'],
+    ['como está a aderência das preventivas?', 'aderencia_preventivas'],
+    ['mostra o burndown de dezembro', 'aderencia_preventivas'],
+    ['preventivas planejadas x executadas', 'aderencia_preventivas'],
     ['tempo parado por causa', 'indicadores_oficina'],
     ['como está a frota agora?', 'frota_resumo'],
   ])('escolhe a ferramenta pela pergunta: %s → %s', async (q, expected) => {
@@ -33,6 +37,19 @@ describe('FakeProvider', () => {
     const r = await p.turn(ask('como está o carro 085?'));
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     expect(use?.input).toEqual({ code: '085' });
+  });
+
+  it('aderência das preventivas de um lote vira entrada { lote }', async () => {
+    const r = await p.turn(ask('aderência das preventivas do lote 81'));
+    const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    expect(use?.name).toBe('aderencia_preventivas');
+    expect(use?.input).toEqual({ lote: '81' });
+  });
+
+  it('sem a ferramenta de aderência, a pergunta segue para preventivas', async () => {
+    const r = await p.turn({ ...ask('como está a aderência das preventivas?'), tools: tools.filter((t) => t.name !== 'aderencia_preventivas') });
+    const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    expect(use?.name).toBe('preventivas');
   });
 
   it('depois do resultado, redige texto em streaming e encerra', async () => {
@@ -61,5 +78,60 @@ describe('FakeProvider', () => {
     const parsed = JSON.parse(r.text) as { summary: string; insights: unknown[] };
     expect(parsed.summary).toContain('2026-11');
     expect(parsed.insights).toEqual(insights);
+  });
+
+  const card = { kind: 'mkbf', indicator: 'MKBF', value: 4000, previous: 3800, higherIsBetter: true, neverHadData: false, fellBack: false, used: { from: '2026-12-01', to: '2026-12-10' } };
+  const burndown = { kind: 'preventiveBurndown', mes: '2026-12', fechado: false, aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', planejadas: 40, executadas: 18, vencidas: 9, herdadas: { total: 5, feitas: 2, emAberto: 3 } };
+  const indicators = async (cards: unknown[]) => {
+    const r = await p.complete({ system: 's', maxTokens: 100, prompt: `regras <indicadores>${JSON.stringify(cards)}</indicadores>` });
+    return JSON.parse(r.text) as { summary: string; items: { kind: string; tone: string; title: string; text: string }[] };
+  };
+
+  it('a leitura dos indicadores corta a explicação do nome: título e texto cabem no formato', async () => {
+    const long = { ...card, kind: 'availability', indicator: 'Disponibilidade operacional (horas disponíveis ÷ horas da janela de operação, 4h à 1h; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)', value: 93.4, previous: 92.1 };
+    const parsed = await indicators([long]);
+    expect(parsed.items[0]!.title).toBe('Disponibilidade operacional: 93,4');
+    expect(parsed.items[0]!.text.startsWith('Disponibilidade operacional em 93,4, ')).toBe(true);
+  });
+
+  it('a leitura dos indicadores escreve o item das preventivas a partir dos fatos do burndown', async () => {
+    const parsed = await indicators([card, burndown]);
+    expect(parsed.items.map((i) => i.kind)).toEqual(['mkbf', 'preventiveBurndown']);
+    const pb = parsed.items[1]!;
+    expect(pb.tone).toBe('bad');
+    expect(pb.title).toBe('Preventivas: aderência 62,5% até hoje (meta 90%)');
+    expect(pb.text).toContain('18 de 40');
+    expect(pb.text).toContain('9 vencidas');
+    expect(pb.text).toContain('3 herdadas em aberto');
+    expect(pb.text).not.toContain('undefined');
+    expect(parsed.summary).toContain('2 cartões');
+  });
+
+  it('só o burndown na tela também rende leitura; mês fechado não diz "até hoje"', async () => {
+    const parsed = await indicators([{ ...burndown, fechado: true, aderenciaAteHoje: undefined, aderencia: 92.1, situacaoDaMeta: 'na meta' }]);
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]).toMatchObject({ kind: 'preventiveBurndown', tone: 'good', title: 'Preventivas: aderência 92,1% (meta 90%)' });
+  });
+
+  it('burndown com recorte: o título diz de que lote ou pacote é o número', async () => {
+    const title = async (recorte: { lote: string | null; pacote: string | null }) => (await indicators([{ ...burndown, recorte }])).items[0]!.title;
+    expect(await title({ lote: '81', pacote: null })).toBe('Preventivas (lote 81): aderência 62,5% até hoje (meta 90%)');
+    expect(await title({ lote: null, pacote: 'Revisão A' })).toBe('Preventivas (Revisão A): aderência 62,5% até hoje (meta 90%)');
+    expect(await title({ lote: '80', pacote: 'Revisão A' })).toBe('Preventivas (lote 80, Revisão A): aderência 62,5% até hoje (meta 90%)');
+  });
+
+  const day = { now: '2026-12-10T12:00:00.000Z', weekday: 'quinta-feira', hour: 9, fleet: { total: 200, ready: 180 } };
+  const dayPhrase = async (data: unknown) => (JSON.parse((await p.complete({ system: 's', maxTokens: 100, prompt: `regras <dados>${JSON.stringify(data)}</dados>` })).text) as { summary: string }).summary;
+
+  it('a frase do dia cita as preventivas quando estão abaixo da meta ou com janela vencida', async () => {
+    const s = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', vencidas: 9, herdadasEmAberto: 3, proximos7dias: 6 } });
+    expect(s).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 vencidas.');
+    expect(s.length).toBeLessThanOrEqual(360);
+  });
+
+  it('a frase do dia não força as preventivas: na meta e sem vencidas (ou sem o dado), ficam de fora', async () => {
+    const onGoal = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 100, meta: 90, situacaoDaMeta: 'na meta', vencidas: 0, herdadasEmAberto: 0, proximos7dias: 2 } });
+    expect(onGoal).toBe('Leitura de teste: 180 de 200 carros prontos.');
+    expect(await dayPhrase(day)).toBe(onGoal);
   });
 });

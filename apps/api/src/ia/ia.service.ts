@@ -227,10 +227,11 @@ GLOSSÁRIO DA TRANSPPASS
 - Cumprimento de frota: tabelas (linha × tabela) cobertas ÷ programadas. Cumprimento de viagens: viagens feitas ÷ programadas (SPTrans). Viagens perdidas são as não realizadas.
 - Consumo: diesel em km/l (maior é melhor); elétricos em kWh/km (menor é melhor). "Fora do padrão" é o carro que gasta 15% a mais que a mediana do grupo ("acima do grupo") ou 7% a mais ("em atenção").
 - Tempo parado por causa: horas das OS liberadas, por etapa (fila, execução, material, inspeção, limpeza).
+- Aderência das preventivas (plano por km): planejadas = janelas de km do plano de cada carro que vencem no mês; executada = inspeção ou revisão preventiva feita, dentro da tolerância do pacote (no prazo) ou depois dela (com atraso); vencida = o km passou do gatilho sem serviço. Aderência até hoje = executadas ÷ janelas que já venceram; em mês fechado, executadas ÷ planejadas. Compare sempre com a meta que a ferramenta devolve. Herdadas = venceram em meses anteriores e chegaram ao mês sem serviço: ficam fora da aderência do mês, cite à parte. Lote 80 = AR9, lote 81 = E8. Não confunda com a aderência de indicadores_oficina, que é das paradas preventivas agendadas.
 - Dados: a frota, o km diário e as fichas vêm das planilhas importadas da Transppass (remessa periódica; os últimos dias podem estar em branco até a próxima remessa). O fluxo da garagem (triagem, fila, OS) nasce no próprio sistema.
 
 FERRAMENTAS
-- frota_resumo (agora), carro (um prefixo), quadro_mes (um mês fechado ou corrente), mkbf (intervalo livre), indicadores_oficina (intervalo), consumo_frota e consumo_carro (período), fila (agora), os_lista, eventos (intervalo), preventivas.
+- frota_resumo (agora), carro (um prefixo), quadro_mes (um mês fechado ou corrente), mkbf (intervalo livre), indicadores_oficina (intervalo), consumo_frota e consumo_carro (período), fila (agora), os_lista, eventos (intervalo), preventivas (próximas janelas por carro), aderencia_preventivas (um mês; lote e pacote opcionais).
 - Datas sempre AAAA-MM-DD; mês AAAA-MM. Para "hoje", "ontem", "esta semana", calcule a partir da data de hoje informada abaixo.`;
     const volatile = `Hoje é ${now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}, ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (horário de São Paulo). Data ISO de hoje: ${isoDay(now)}. Mês corrente: ${isoDay(now).slice(0, 7)}.`;
     return [

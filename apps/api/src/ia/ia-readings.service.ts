@@ -7,7 +7,9 @@ import { IA_DAY_READING_TTL_MINUTES, IA_NAME, type BoardInsight, type IaReading,
 import { PrismaService } from '../prisma/prisma.service';
 import { BoardService } from '../metrics/board.service';
 import { DashboardService } from '../dashboard/dashboard.service';
+import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
+import { burndownDayFacts, type PreventiveDayFacts } from './preventive-facts';
 
 const insightSchema = z.object({
   kind: z.enum(['day', 'fleet', 'failures', 'mkbf', 'trips', 'consumption', 'data']),
@@ -47,6 +49,7 @@ export class IaReadingsService {
     private readonly config: ConfigService,
     @Inject(IA_PROVIDER) private readonly provider: IaProvider | null,
     private readonly dashboard: DashboardService,
+    private readonly burndown: PreventiveBurndownService,
   ) {
     this.hour = Number(this.config.get('IA_READING_HOUR') ?? 3);
   }
@@ -156,7 +159,7 @@ Regras:
   private async generateDay(key: string): Promise<IaReading> {
     const provider = this.provider as IaProvider;
     const now = new Date();
-    const d = await this.dashboard.build({ days: 30, back: 0 });
+    const [d, preventivas] = await Promise.all([this.dashboard.build({ days: 30, back: 0 }), this.preventiveDayFacts()]);
     const stopped = Object.entries(d.fleet.byStatus)
       .filter(([status, n]) => n > 0 && !['IN_LINE', 'AVAILABLE'].includes(status))
       .map(([status, n]) => ({ status, vehicles: n }));
@@ -172,6 +175,7 @@ Regras:
       mkbfPreviousMonth: d.mkbf.previousMonth,
       dataThrough: d.dataThrough,
       alerts: d.alerts,
+      ...(preventivas ? { preventivas } : {}),
     };
     const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você escreve, em português do Brasil, a frase que abre o Dashboard da manutenção: o que a equipe precisa saber ao olhar a tela agora. Nunca invente número, carro ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 92,4%). Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados".`;
     const prompt = `Escreva a leitura de agora a partir dos dados abaixo (JSON). Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"summary": "1 ou 2 frases, até 240 caracteres"}
@@ -180,6 +184,7 @@ Regras:
 - Comece pelo que mais importa agora: carros parados e onde estão segurando (fila, peça, OS estourada, socorro na rua), com números.
 - Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), dizendo até que dia há dado se a remessa não chegou até hoje (dataThrough).
 - Garagem sem carro parado e sem pendência: diga isso em uma frase e vá para o MKBF.
+- Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "vencidas". Aí diga a aderência contra a "meta" e quantas estão vencidas, com os números como vêm. Na meta, não cite.
 - Sem "hoje", sem "neste momento", sem listas, sem títulos.
 
 <dados>${JSON.stringify(data)}</dados>`;
@@ -203,6 +208,16 @@ Regras:
     });
     this.log.log(`frase do dia ${key} redigida (${provider.kind}, ${Math.round((Date.now() - started) / 100) / 10} s)`);
     return toReading(row);
+  }
+
+  /** As preventivas do mês para a frase do dia; se a conta falhar, a frase sai sem elas. */
+  private async preventiveDayFacts(): Promise<PreventiveDayFacts | null> {
+    try {
+      return burndownDayFacts(await this.burndown.build({}));
+    } catch (err) {
+      this.log.warn(`frase do dia: preventivas do mês fora da leitura (${err instanceof Error ? err.message.slice(0, 200) : String(err)})`);
+      return null;
+    }
   }
 
   /** A leitura de regras, sem a leitura redigida por cima (o quadro mescla a gravada quando existe). */

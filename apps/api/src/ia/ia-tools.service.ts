@@ -6,6 +6,8 @@ import {
   consumptionQuerySchema,
   eventQuerySchema,
   metricsQuerySchema,
+  PREVENTIVE_BURNDOWN_LOTS,
+  preventiveBurndownQuerySchema,
   queueQuerySchema,
   workOrderQuerySchema,
 } from '@app/shared';
@@ -21,6 +23,8 @@ import { SchedulingService } from '../scheduling/scheduling.service';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { PendingService } from '../pending/pending.service';
+import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
+import { burndownFacts } from './preventive-facts';
 
 /**
  * As ferramentas do agente: só leitura, cada uma um recorte compacto dos
@@ -32,6 +36,8 @@ import { PendingService } from '../pending/pending.service';
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const day = z.string().regex(ISO_DAY, 'AAAA-MM-DD');
 const month = z.string().regex(/^\d{4}-\d{2}$/, 'AAAA-MM');
+// O recorte do burndown vale pelas mesmas regras do cartão do Dashboard.
+const burndownQuery = preventiveBurndownQuerySchema.shape;
 const MAX_CHARS = 14_000;
 
 export interface IaToolDef {
@@ -62,6 +68,7 @@ export class IaToolsService {
     private readonly vehicles: VehiclesService,
     private readonly scheduling: SchedulingService,
     private readonly pending: PendingService,
+    private readonly burndown: PreventiveBurndownService,
   ) {
     this.tools = [
       this.tool({
@@ -175,6 +182,23 @@ export class IaToolsService {
         },
         label: (i) => `Quebras de ${range(String(i.from), String(i.to))}${i.vehicle ? ` do carro ${String(i.vehicle)}` : ''}${i.failure ? ` (${String(i.failure)})` : ''}`,
         run: (i) => this.eventList(i),
+      }),
+      this.tool({
+        name: 'aderencia_preventivas',
+        description:
+          'Aderência das preventivas do mês pelo plano de km (o cartão "Preventivas: planejadas x executadas" do Dashboard): janelas de km do plano que vencem no mês (planejadas), executadas, vencidas sem serviço, a vencer, aderência até hoje (executadas ÷ janelas que já venceram; em mês fechado, a do mês inteiro) contra a meta, herdadas de meses anteriores (fora da aderência do mês), o que vence nos próximos 7 dias, aderência por lote, os pacotes com pior aderência, os carros mais além do limite da tolerância e a evolução dos últimos meses. Pode recortar por lote (80 ou 81) ou por pacote; com recorte, "lotes" e "pioresPacotes" seguem sendo do mês inteiro. Use para "como está a aderência das preventivas?" e "planejadas x executadas". Não é a aderência de indicadores_oficina: aquela mede as paradas preventivas agendadas que entraram na garagem na data, num intervalo; esta é o plano por km, janelas que vencem no mês x executadas. Para as próximas janelas carro a carro use preventivas.',
+        schema: z.object({ mes: burndownQuery.month, lote: burndownQuery.lot, pacote: burndownQuery.package }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mes: { type: 'string', description: 'Mês no formato AAAA-MM; sem ele, o mês corrente' },
+            lote: { type: 'string', enum: [...PREVENTIVE_BURNDOWN_LOTS], description: 'Só os carros do lote: 80 (AR9) ou 81 (E8)' },
+            pacote: { type: 'string', description: 'Só as janelas deste pacote, com o nome como vem em "pioresPacotes"' },
+          },
+          additionalProperties: false,
+        },
+        label: (i) => `Aderência das preventivas ${i.mes ? `de ${String(i.mes)}` : 'do mês'}${i.lote ? `, lote ${String(i.lote)}` : ''}${i.pacote ? `, ${String(i.pacote)}` : ''}`,
+        run: (i) => this.preventiveAdherence(i),
       }),
       this.tool({
         name: 'preventivas',
@@ -439,6 +463,17 @@ export class IaToolsService {
       now: summary,
       recent: page.data.slice(0, 15).map((e) => ({ code: e.code, vehicle: e.vehicleCode, reportedAt: e.reportedAt, status: e.status, origin: e.origin, description: e.failureLabel ?? e.catalog?.description ?? e.reportedDescription ?? null, line: e.lineCode ?? null, isUnscheduledReturn: e.isUnscheduledReturn })),
     };
+  }
+
+  private async preventiveAdherence(i: Record<string, unknown>) {
+    const b = await this.burndown.build({
+      ...(i.mes ? { month: String(i.mes) } : {}),
+      ...(i.lote ? { lot: i.lote as (typeof PREVENTIVE_BURNDOWN_LOTS)[number] } : {}),
+      ...(i.pacote ? { package: String(i.pacote) } : {}),
+    });
+    const facts = burndownFacts(b);
+    // Pacote que não existe no mês devolve tudo zerado: melhor dizer quais existem do que parecer "sem preventiva".
+    return i.pacote && !b.packages.includes(String(i.pacote)) ? { ...facts, aviso: 'Pacote sem janela neste mês', pacotesDoMes: b.packages } : facts;
   }
 
   private async preventives(limit: number) {

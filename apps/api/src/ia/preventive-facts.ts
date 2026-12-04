@@ -1,0 +1,120 @@
+import { preventiveAdherenceTone, type PreventiveBurndown } from '@app/shared';
+
+/**
+ * O burndown das preventivas em fatos enxutos para a ia.Transppass: a leitura
+ * dos Indicadores, a frase do dia e a ferramenta do agente leem o mesmo objeto,
+ * com chaves em português e os números já calculados pelo sistema. A IA só
+ * redige; nenhuma conta é dela.
+ */
+
+const SITUACAO = { good: 'na meta', warn: 'perto da meta', danger: 'abaixo da meta' } as const;
+export type SituacaoDaMeta = (typeof SITUACAO)[keyof typeof SITUACAO];
+
+/**
+ * Pacote com poucas janelas já vencidas não entra no ranking: uma só já vira 0% ou 100%.
+ * Conta as que já venceram (a base da aderência), não as planejadas: no começo do mês
+ * quase nada venceu ainda. Em mês fechado as duas são o mesmo número.
+ */
+const PACKAGE_MIN_DUE = 3;
+const WORST_PACKAGES = 3;
+const CARS_PAST_LIMIT = 5;
+
+export interface PreventiveFacts {
+  indicador: string;
+  mes: string;
+  /** O último dia do mês já passou: a aderência é a do mês inteiro. */
+  fechado: boolean;
+  /** Até que dia a conta vale. */
+  ate: string;
+  /** Só quando a visão pedida é de um lote ou de um pacote. */
+  recorte?: { lote: string | null; pacote: string | null };
+  /** Mês em curso: executadas ÷ janelas que já venceram, em %. */
+  aderenciaAteHoje?: number | null;
+  /** Mês fechado: executadas ÷ planejadas, em %. */
+  aderencia?: number | null;
+  meta: number;
+  situacaoDaMeta: SituacaoDaMeta | null;
+  planejadas: number;
+  executadas: number;
+  vencidas: number;
+  aVencer: number;
+  /** Mês em curso: o denominador e o numerador da aderência até hoje. */
+  jaVenceram?: number;
+  executadasDasQueJaVenceram?: number;
+  /** Venceram em meses anteriores e chegaram a este sem serviço; fora da aderência do mês. */
+  herdadas: { total: number; feitas: number; emAberto: number };
+  /** Janelas sem serviço que vencem de hoje a 7 dias; nulo em mês fechado. */
+  proximos7dias: number | null;
+  lotes: { lote: string; aderencia: number | null; planejadas: number; executadas: number }[];
+  /** No mês em curso cada pacote leva a base da aderência dele: as janelas que já venceram e, delas, as executadas. */
+  pioresPacotes: { pacote: string; aderencia: number | null; planejadas: number; executadas: number; jaVenceram?: number; executadasDasQueJaVenceram?: number }[];
+  carrosMaisAlemDoLimite: { carro: string; pacote: string; kmAlemDoLimite: number; herdada?: true }[];
+  evolucao: { mes: string; aderencia: number | null; emCurso?: true }[];
+}
+
+export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
+  const k = b.kpis;
+  const tone = preventiveAdherenceTone(k.adherenceToDate, b.goal);
+  const filtered = b.filter.lot !== null || b.filter.package !== null;
+  return {
+    indicador: 'Preventivas planejadas x executadas no mês (janelas de km do plano)',
+    mes: b.month,
+    fechado: b.closed,
+    ate: b.asOf,
+    ...(filtered ? { recorte: { lote: b.filter.lot, pacote: b.filter.package } } : {}),
+    // Num mês fechado as duas contas dão o mesmo número: vai um nome só, sem "até hoje".
+    ...(b.closed ? { aderencia: k.adherenceToDate } : { aderenciaAteHoje: k.adherenceToDate }),
+    meta: b.goal,
+    situacaoDaMeta: tone ? SITUACAO[tone] : null,
+    planejadas: k.planned,
+    executadas: k.executed,
+    vencidas: k.overdue,
+    aVencer: k.pending,
+    ...(b.closed ? {} : { jaVenceram: k.dueToDate, executadasDasQueJaVenceram: k.executedToDate }),
+    herdadas: { total: k.carried, feitas: k.carriedExecuted, emAberto: k.carriedOpen },
+    proximos7dias: b.closed ? null : k.upcoming,
+    lotes: b.breakdown.lots.map((l) => ({ lote: l.key, aderencia: l.adherence, planejadas: l.planned, executadas: l.executed })),
+    pioresPacotes: b.breakdown.packages
+      .filter((p) => p.dueToDate >= PACKAGE_MIN_DUE && p.adherence !== null)
+      .sort((x, y) => (x.adherence as number) - (y.adherence as number) || y.dueToDate - x.dueToDate || x.key.localeCompare(y.key, 'pt-BR', { numeric: true }))
+      .slice(0, WORST_PACKAGES)
+      .map((p) => ({
+        pacote: p.key,
+        aderencia: p.adherence,
+        planejadas: p.planned,
+        executadas: p.executed,
+        ...(b.closed ? {} : { jaVenceram: p.dueToDate, executadasDasQueJaVenceram: p.executedToDate }),
+      })),
+    // Só as que ainda dá para executar: a janela perdida (carro já na faixa da seguinte) não tem ação.
+    carrosMaisAlemDoLimite: b.items
+      .filter((i) => i.status === 'overdue' && !i.superseded && i.kmPastLimit !== null && i.kmPastLimit > 0)
+      .sort((x, y) => (y.kmPastLimit as number) - (x.kmPastLimit as number) || x.vehicleCode.localeCompare(y.vehicleCode, 'pt-BR', { numeric: true }))
+      .slice(0, CARS_PAST_LIMIT)
+      .map((i) => ({ carro: i.vehicleCode, pacote: i.packageName, kmAlemDoLimite: Math.round(i.kmPastLimit as number), ...(i.carried ? { herdada: true as const } : {}) })),
+    evolucao: b.history.map((h) => ({ mes: h.month, aderencia: h.adherence, ...(h.partial ? { emCurso: true as const } : {}) })),
+  };
+}
+
+/** O recorte curto que entra na frase do dia: só o que decide se as preventivas merecem a frase. */
+export interface PreventiveDayFacts {
+  mes: string;
+  aderenciaAteHoje: number | null;
+  meta: number;
+  situacaoDaMeta: SituacaoDaMeta | null;
+  vencidas: number;
+  herdadasEmAberto: number;
+  proximos7dias: number;
+}
+
+export function burndownDayFacts(b: PreventiveBurndown): PreventiveDayFacts {
+  const tone = preventiveAdherenceTone(b.kpis.adherenceToDate, b.goal);
+  return {
+    mes: b.month,
+    aderenciaAteHoje: b.kpis.adherenceToDate,
+    meta: b.goal,
+    situacaoDaMeta: tone ? SITUACAO[tone] : null,
+    vencidas: b.kpis.overdue,
+    herdadasEmAberto: b.kpis.carriedOpen,
+    proximos7dias: b.kpis.upcoming,
+  };
+}

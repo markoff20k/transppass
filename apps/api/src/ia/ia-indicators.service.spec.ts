@@ -1,0 +1,161 @@
+import 'reflect-metadata';
+import type { IaIndicatorsInput } from '@app/shared';
+import { FakeProvider } from './fake.provider';
+import { IaIndicatorsService } from './ia-indicators.service';
+
+const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+
+/** O cartão de MKBF como o WidgetsService devolve, só com o que a leitura usa. */
+const widget = { kind: 'mkbf', unit: 'km', from: '2026-12-01', to: '2026-12-10', used: { from: '2026-12-01', to: '2026-12-10' }, fellBack: false, neverHadData: false, vehicleCode: null, value: 4000, previous: 3800, higherIsBetter: true, detail: null, series: null };
+/** O burndown do mês como o serviço devolve, só com o que os fatos da ia.Transppass leem. */
+const burndownData = {
+  month: '2026-12',
+  asOf: '2026-12-10',
+  closed: false,
+  filter: { lot: null, package: null },
+  goal: 90,
+  kpis: { planned: 40, executed: 18, overdue: 4, pending: 18, dueToDate: 20, executedToDate: 16, adherenceToDate: 80, carried: 5, carriedExecuted: 2, carriedOpen: 3, upcoming: 6 },
+  items: [],
+  packages: ['Inspeção I', 'Revisão A'],
+  breakdown: { lots: [], packages: [] },
+  history: [],
+};
+
+const mkbfRef = { kind: 'mkbf' as const, from: '2026-12-01', to: '2026-12-10' };
+const input = (over: Partial<IaIndicatorsInput> = {}): IaIndicatorsInput => ({ widgets: [mkbfRef], force: false, ...over });
+
+/** Provedor que guarda os prompts e responde com um item por kind pedido. */
+function scripted(kinds: string[]) {
+  const prompts: string[] = [];
+  const items = kinds.map((kind) => ({ kind, tone: 'warn', title: `Item de ${kind}`, text: 'Texto do item.' }));
+  const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async (req: { prompt: string }) => { prompts.push(req.prompt); return { text: JSON.stringify({ summary: 'O quadro geral dos indicadores.', items }), usage }; }) };
+  return { provider, prompts };
+}
+
+function build(provider: ConstructorParameters<typeof IaIndicatorsService>[1]) {
+  const widgets = { build: jest.fn().mockResolvedValue(widget) };
+  // Como o serviço: devolve o recorte pedido em "filter"; a lista de pacotes do mês não muda com ele.
+  const burndown = {
+    goal: jest.fn().mockResolvedValue(90),
+    build: jest.fn(async (q: { month: string; lot?: string; package?: string }) => ({ ...burndownData, month: q.month, filter: { lot: q.lot ?? null, package: q.package ?? null } })),
+  };
+  const svc = new IaIndicatorsService(widgets as never, provider, {} as never, {} as never, {} as never, burndown as never);
+  return { svc, widgets, burndown };
+}
+
+const cardsOf = (prompt: string) => JSON.parse(/<indicadores>([\s\S]*?)<\/indicadores>/.exec(prompt)![1]!) as Record<string, unknown>[];
+
+describe('IaIndicatorsService.section', () => {
+  it('com o cartão das preventivas na tela, lê o burndown do mês dele e mantém o item', async () => {
+    const { provider, prompts } = scripted(['mkbf', 'preventiveBurndown']);
+    const { svc, burndown } = build(provider);
+    const r = await svc.section(input({ preventiveBurndown: { month: '2026-12' } }));
+    expect(burndown.build).toHaveBeenCalledWith({ month: '2026-12' });
+    const cards = cardsOf(prompts[0]!);
+    expect(cards.map((c) => c.kind)).toEqual(['mkbf', 'preventiveBurndown']);
+    expect(cards[1]).toMatchObject({ mes: '2026-12', aderenciaAteHoje: 80, meta: 90, situacaoDaMeta: 'perto da meta', herdadas: { total: 5, feitas: 2, emAberto: 3 } });
+    expect(prompts[0]).toContain('O cartão "preventiveBurndown"');
+    expect(prompts[0]).toContain('executadas ÷ janelas que já venceram');
+    expect(cards[1]).not.toHaveProperty('recorte');
+    expect(prompts[0]).not.toContain('está com recorte na tela');
+    expect(r.items.map((i) => i.kind)).toEqual(['mkbf', 'preventiveBurndown']);
+  });
+
+  it('com recorte no cartão, lê o burndown do mesmo lote e pacote e manda dizer de que recorte é o número', async () => {
+    const { provider, prompts } = scripted(['mkbf', 'preventiveBurndown']);
+    const { svc, burndown } = build(provider);
+    await svc.section(input({ preventiveBurndown: { month: '2026-12', lot: '81', package: 'Revisão A' } }));
+    expect(burndown.build).toHaveBeenCalledTimes(1);
+    expect(burndown.build).toHaveBeenCalledWith({ month: '2026-12', lot: '81', package: 'Revisão A' });
+    expect(cardsOf(prompts[0]!)[1]).toMatchObject({ kind: 'preventiveBurndown', recorte: { lote: '81', pacote: 'Revisão A' } });
+    expect(prompts[0]).toContain('está com recorte na tela');
+    expect(prompts[0]).toContain('"lotes" e "pioresPacotes" seguem sendo do mês inteiro');
+  });
+
+  it('pacote sem janela no mês: a leitura é a de todos os pacotes, como o cartão mostra, e é redigida uma vez só', async () => {
+    const { provider, prompts } = scripted(['preventiveBurndown']);
+    const { svc, burndown } = build(provider);
+    const stale = { month: '2026-12', lot: '80' as const, package: 'Revisão Z' };
+    const r = await svc.section(input({ widgets: [], preventiveBurndown: stale }));
+    expect(burndown.build.mock.calls.map(([q]) => q)).toEqual([stale, { month: '2026-12', lot: '80' }]);
+    expect(cardsOf(prompts[0]!)[0]).toMatchObject({ kind: 'preventiveBurndown', recorte: { lote: '80', pacote: null } });
+    expect(prompts[0]).not.toContain('Revisão Z');
+    expect(r.items).toHaveLength(1);
+    // O cartão, já de volta a todos os pacotes, pede a mesma leitura; e o pacote salvo, de novo, também.
+    await svc.section(input({ widgets: [], preventiveBurndown: { month: '2026-12', lot: '80' } }));
+    await svc.section(input({ widgets: [], preventiveBurndown: stale }));
+    expect(provider.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('só o burndown na tela (widgets vazio) também rende leitura', async () => {
+    const { provider, prompts } = scripted(['preventiveBurndown']);
+    const { svc, widgets } = build(provider);
+    const r = await svc.section(input({ widgets: [], preventiveBurndown: { month: '2026-12' } }));
+    expect(widgets.build).not.toHaveBeenCalled();
+    expect(cardsOf(prompts[0]!)).toHaveLength(1);
+    expect(prompts[0]).toContain('- Um item por cartão, do mais importante para o menos.');
+    expect(r.items).toHaveLength(1);
+  });
+
+  it('sem o cartão das preventivas, não consulta o burndown, não muda as regras e descarta item dele', async () => {
+    const { provider, prompts } = scripted(['mkbf', 'preventiveBurndown']);
+    const { svc, burndown } = build(provider);
+    const r = await svc.section(input());
+    expect(burndown.build).not.toHaveBeenCalled();
+    expect(prompts[0]).not.toContain('preventiveBurndown');
+    expect(r.items.map((i) => i.kind)).toEqual(['mkbf']);
+  });
+
+  it('a leitura guardada vale por mês do burndown: outro mês redige de novo', async () => {
+    const { provider } = scripted(['mkbf']);
+    const { svc } = build(provider);
+    await svc.section(input({ preventiveBurndown: { month: '2026-12' } }));
+    await svc.section(input({ preventiveBurndown: { month: '2026-12' } }));
+    expect(provider.complete).toHaveBeenCalledTimes(1);
+    await svc.section(input({ preventiveBurndown: { month: '2026-11' } }));
+    await svc.section(input());
+    expect(provider.complete).toHaveBeenCalledTimes(3);
+  });
+
+  it('a leitura guardada vale também por lote, pacote e meta: mudou um deles, redige de novo', async () => {
+    const { provider } = scripted(['mkbf']);
+    const { svc, burndown } = build(provider);
+    const read = (preventiveBurndown: NonNullable<IaIndicatorsInput['preventiveBurndown']>) => svc.section(input({ preventiveBurndown }));
+    await read({ month: '2026-12' });
+    await read({ month: '2026-12', lot: '81' });
+    await read({ month: '2026-12', lot: '81' });
+    expect(provider.complete).toHaveBeenCalledTimes(2);
+    await read({ month: '2026-12', lot: '80' });
+    await read({ month: '2026-12', lot: '81', package: 'Revisão A' });
+    await read({ month: '2026-12', package: 'Revisão A' });
+    await read({ month: '2026-12', package: 'Revisão A' });
+    expect(provider.complete).toHaveBeenCalledTimes(5);
+    // A meta mudou no cartão: a situação é outra, a leitura de antes não serve.
+    burndown.goal.mockResolvedValue(80);
+    await read({ month: '2026-12', package: 'Revisão A' });
+    await read({ month: '2026-12' });
+    expect(provider.complete).toHaveBeenCalledTimes(7);
+  });
+
+  it('com o provedor simulado, o item das preventivas sai dos fatos do burndown', async () => {
+    const { svc } = build(new FakeProvider());
+    const r = await svc.section(input({ preventiveBurndown: { month: '2026-12' } }));
+    const pb = r.items.find((i) => i.kind === 'preventiveBurndown');
+    expect(pb).toMatchObject({ tone: 'warn', title: 'Preventivas: aderência 80% até hoje (meta 90%)' });
+    expect(pb?.text).toContain('18 de 40');
+  });
+
+  it('com o provedor simulado e recorte no cartão, o título diz o lote e o pacote', async () => {
+    const { svc } = build(new FakeProvider());
+    const r = await svc.section(input({ preventiveBurndown: { month: '2026-12', lot: '81', package: 'Revisão A' } }));
+    expect(r.items.find((i) => i.kind === 'preventiveBurndown')?.title).toBe('Preventivas (lote 81, Revisão A): aderência 80% até hoje (meta 90%)');
+  });
+
+  it('falha ao montar o burndown não vira leitura pela metade', async () => {
+    const { provider } = scripted(['mkbf']);
+    const { svc, burndown } = build(provider);
+    burndown.build.mockRejectedValueOnce(new Error('banco fora'));
+    await expect(svc.section(input({ preventiveBurndown: { month: '2026-12' } }))).rejects.toThrow('banco fora');
+    expect(provider.complete).not.toHaveBeenCalled();
+  });
+});

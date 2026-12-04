@@ -15,16 +15,19 @@ import {
   type IaWidgetRef,
   type IaPageReading,
   type IaPageReadingName,
+  type IndicatorKind,
   type MkbfImpact,
   percentShares,
   type WidgetKind,
 } from '@app/shared';
 import { WidgetsService } from '../dashboard/widgets.service';
 import { ImpactService } from '../dashboard/impact.service';
+import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
+import { burndownFacts } from './preventive-facts';
 
 const TONE = z.enum(['good', 'bad', 'warn', 'info']);
 const sectionSchema = z.object({
@@ -71,8 +74,9 @@ Formato: responda só com o JSON pedido, válido. Dentro dos textos nunca use as
  * Lê os mesmos números que os cartões mostram (o WidgetsService, com o recuo
  * para o último dia com dado) e escreve: a leitura da seção (um parágrafo e
  * até seis pontos) e, sob demanda, a de um cartão. Cada leitura vale uma
- * hora por combinação de cartões e períodos e fica na memória da API (some
- * com o reinício); quem pede a mesma enquanto ela é redigida espera a mesma.
+ * hora por combinação de cartões e períodos (no das preventivas, mês, recorte
+ * e meta) e fica na memória da API (some com o reinício); quem pede a mesma
+ * enquanto ela é redigida espera a mesma.
  */
 @Injectable()
 export class IaIndicatorsService {
@@ -86,6 +90,7 @@ export class IaIndicatorsService {
     private readonly prisma: PrismaService,
     private readonly materials: MaterialsService,
     private readonly impacts: ImpactService,
+    private readonly burndown: PreventiveBurndownService,
   ) {}
 
   /**
@@ -269,28 +274,48 @@ Regras:
     };
   }
 
-  section(input: IaIndicatorsInput): Promise<IaIndicatorsReading> {
+  async section(input: IaIndicatorsInput): Promise<IaIndicatorsReading> {
     const refs = dedupe(input.widgets);
-    const key = `section:${hash(refs)}`;
+    // O burndown das preventivas tem endpoint próprio: entra pelo mês e pelo recorte (lote, pacote) que o cartão
+    // mostra, e a leitura muda com eles e com a meta, que decide a situação. O pacote é texto livre: fecha a chave.
+    const cut = input.preventiveBurndown ?? null;
+    const key = `section:${hash(refs)}${cut ? `:pb:${cut.month}:${cut.lot ?? ''}:${await this.burndown.goal()}:${cut.package ?? ''}` : ''}`;
     return this.cached(key, input.force, async (provider) => {
-      const data = await Promise.all(refs.map((r) => this.snapshot(r)));
+      const [cards, b] = await Promise.all([Promise.all(refs.map((r) => this.snapshot(r))), cut ? this.burndown.build(cut) : null]);
+      // Pacote sem janela neste mês: o cartão volta para todos os pacotes, e a leitura é a de todos, como ele mostra.
+      if (b && cut?.package && !b.packages.includes(cut.package)) return this.section({ ...input, preventiveBurndown: { month: cut.month, ...(cut.lot ? { lot: cut.lot } : {}) } });
+      // Os mesmos fatos que a ferramenta do agente devolve.
+      const pb = b ? { kind: 'preventiveBurndown' as const, ...burndownFacts(b) } : null;
+      const data = pb ? [...cards, pb] : cards;
+      // Com um ou dois cartões na tela (só o burndown, por exemplo) não há três assuntos para pedir.
+      const count = data.length < 3 ? 'Um item por cartão, do mais importante para o menos.' : 'De 3 a 6 itens, do mais importante para o menos.';
+      const pbRule = pb
+        ? `
+- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "herdadas" venceram em meses anteriores e ficam fora da aderência do mês: cite à parte, sem somar. Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
+            pb.recorte
+              ? `
+- O cartão "preventiveBurndown" está com recorte na tela ("recorte": o lote e/ou o pacote escolhidos): os números dele valem só para esse recorte. Diga no título do item de que lote e/ou pacote eles são, com o que vem em "recorte", e não os apresente como da frota toda. "lotes" e "pioresPacotes" seguem sendo do mês inteiro, de todos os lotes e pacotes.`
+              : ''
+          }`
+        : '';
       const prompt = `Leia os cartões de indicadores abaixo (JSON, um por cartão, cada um com o seu período) e escreva a leitura da seção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
 {"summary": "1 ou 2 frases: o quadro geral, o que mais importa", "items": [{"kind": "o kind do cartão", "tone": "good|bad|warn|info", "title": "até 90 caracteres, com o número principal", "text": "1 ou 2 frases com a comparação e o porquê"}]}
 
 Regras:
-- De 3 a 6 itens, do mais importante para o menos. Um item por cartão relevante; pule cartões sem nada a dizer.
+- ${count} Um item por cartão relevante; pule cartões sem nada a dizer.
 - Use a variação contra o período anterior ("previous") e a série para apontar picos, quedas e o dia atípico.
 - Cartões com "neverHadData": no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
-- "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".
+- "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".${pbRule}
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
       const parsed = await this.completeJson(provider, prompt, 4000, sectionSchema, 'leitura dos indicadores');
       if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
-      const kinds = new Set(refs.map((r) => r.kind as string));
+      // Só vale item de cartão que está na tela (o burndown, quando foi lido).
+      const kinds = new Set<string>([...refs.map((r) => r.kind), ...(pb ? [pb.kind] : [])]);
       return {
         summary: parsed.summary,
-        items: parsed.items.filter((i) => kinds.has(i.kind)).map((i) => ({ ...i, kind: i.kind as WidgetKind })),
+        items: parsed.items.filter((i) => kinds.has(i.kind)).map((i) => ({ ...i, kind: i.kind as IndicatorKind })),
         generatedAt: new Date().toISOString(),
       } satisfies IaIndicatorsReading;
     }) as Promise<IaIndicatorsReading>;
