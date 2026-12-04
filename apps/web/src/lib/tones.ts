@@ -3,7 +3,21 @@
  * solicitado, cancelada) fica no selo suave; os estados que pedem o olho (em
  * execução, parada por peça, nos portões, liberada) ganham preenchimento sólido.
  */
-import { isAwaitingWithdrawal, type MaterialRequestStatus, type WorkOrderStatus } from '@app/shared';
+import { isAwaitingWithdrawal, type MaterialRequestStatus, type PreventiveBurndownStatus, type WorkOrderStatus } from '@app/shared';
+
+/** Preventiva do mês: no prazo em verde, com atraso em âmbar, vencida sem serviço em vermelho; a vencer fica neutra. */
+export function preventiveBurndownTone(status: PreventiveBurndownStatus): string {
+  switch (status) {
+    case 'done':
+      return 'tp-badge--success';
+    case 'late':
+      return 'tp-badge--warning';
+    case 'overdue':
+      return 'tp-badge--danger';
+    default:
+      return '';
+  }
+}
 
 export function workOrderStatusTone(status: WorkOrderStatus | string): string {
   switch (status) {

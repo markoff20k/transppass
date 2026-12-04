@@ -12,8 +12,11 @@ import { resolveWidgetPeriod } from './widgets';
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const HOUR = 60 * 60_000;
 
+/** Cartão que a ia.Transppass sabe ler: os servidos por /dashboard/widget (o burndown fica de fora). */
+type ReadablePref = DashboardWidgetPref & { kind: WidgetKind };
+
 /** O cartão como está na tela, para a ia.Transppass ler os mesmos números. */
-export function refOf(pref: DashboardWidgetPref): IaWidgetRef {
+export function refOf(pref: ReadablePref): IaWidgetRef {
   const { from, to } = resolveWidgetPeriod(pref.period);
   return { kind: pref.kind, from, to, ...(pref.vehicleId ? { vehicleId: pref.vehicleId } : {}) };
 }
@@ -24,7 +27,7 @@ export function refOf(pref: DashboardWidgetPref): IaWidgetRef {
  * pontos. Muda quando os cartões ou os períodos mudam; vale uma hora; "Redigir
  * de novo" força a releitura. Sem IA ligada, o bloco não aparece.
  */
-export function IndicatorsReading({ widgets, onPick }: { widgets: DashboardWidgetPref[]; onPick: (kind: WidgetKind) => void }) {
+export function IndicatorsReading({ widgets, onPick }: { widgets: ReadablePref[]; onPick: (kind: WidgetKind) => void }) {
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
@@ -102,7 +105,7 @@ const TONE_LABEL: Record<IaTone, string> = { good: 'melhorou', bad: 'piorou', wa
  * de altura), com o que o número está dizendo e a porta para aprofundar no
  * painel da ia.Transppass com a pergunta já montada.
  */
-export function CardReading({ pref, label, onClose }: { pref: DashboardWidgetPref; label: string; onClose: () => void }) {
+export function CardReading({ pref, label, onClose }: { pref: ReadablePref; label: string; onClose: () => void }) {
   const { t } = useI18n();
   const { ask } = useIa();
   const queryClient = useQueryClient();

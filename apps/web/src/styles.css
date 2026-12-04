@@ -6430,6 +6430,25 @@ input.tp-input.avc__date { width: auto; min-width: 150px; }
 a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-text); }
 .chart--widget .recharts-cartesian-axis-tick text { font-size: 10px; }
 
+/* Burndown das preventivas: quatro números no lugar do número único, cada rótulo com o ponto do estado. */
+.ind-card__headline.pbd__kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: 4px 12px; margin-top: 6px; }
+.pbd__kpi { --kpi-color: var(--color-border-strong); display: grid; gap: 2px; min-width: 0; }
+.pbd__kpi.is-good { --kpi-color: var(--color-success); }
+.pbd__kpi.is-brand { --kpi-color: var(--color-brand); }
+.pbd__kpi.is-danger { --kpi-color: var(--color-danger); }
+/* Recuo de 3 px: o overflow do rótulo cortaria o halo do ponto. */
+.pbd__kpi .tp-kpi__label { display: flex; min-width: 0; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pbd__kpi .tp-kpi__label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--kpi-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-color) 18%, transparent); flex-shrink: 0; }
+.pbd__kpi strong { font-family: var(--tp-font-display); font-size: clamp(22px, 1.8vw, 28px); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbd__kpi small { font-size: var(--tp-text-2xs); line-height: 1.3; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.pbd__sk { display: block; width: 56px; height: 26px; border-radius: 6px; }
+.pbd .ind-card__foot { justify-content: space-between; }
+.pbd__summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pbd__table td { white-space: nowrap; }
+@media (max-width: 560px) {
+  .ind-card__headline.pbd__kpis, .pbd__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Com o painel da IA aberto a área encolhe: três cartões viram dois antes. */
 @media (max-width: 1560px) { .shell--ia .ind-grid:not(.ind-grid--large) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .ind-grid:not(.ind-grid--large) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recent-now { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

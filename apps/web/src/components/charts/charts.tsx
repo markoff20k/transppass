@@ -27,12 +27,13 @@ import {
   type MetricKey,
   type DayCount,
   type MkbfSeriesPoint,
+  type PreventiveBurndownPoint,
   type WidgetBucket,
   type WidgetSeries,
   type WidgetUnit,
 } from '@app/shared';
 import { formatMinutes, formatNumber } from '@/lib/format';
-import { useChartZoom } from './use-chart-zoom';
+import { canHover, useChartZoom } from './use-chart-zoom';
 import { ZoomTools } from './chart-zoom';
 
 /**
@@ -809,6 +810,107 @@ export function EventsPerDayChart({
             }}
             isAnimationActive={false}
           />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// --- Burndown das preventivas ------------------------------------------------
+
+/**
+ * Preventivas do mês, dia a dia: a linha "Ideal" (tracejada) desce do total
+ * planejado a zero no último dia; "Faltam" (laranja) é o que ainda falta
+ * executar e para em hoje; as barras discretas são as executadas no dia, num
+ * eixo próprio escondido (ocupam o terço de baixo, para não competir com as
+ * linhas; o número exato está no tooltip).
+ */
+export function PreventiveBurndownChart({
+  points,
+  asOf,
+  labels,
+}: {
+  points: PreventiveBurndownPoint[];
+  asOf: string;
+  labels: { ideal: string; remaining: string; executedDay: string; due: string };
+}) {
+  const rows = points.map((p) => ({ ...p, label: p.day.slice(8, 10) }));
+  const lastIdx = rows.reduce((acc, r, i) => (r.remaining !== null ? i : acc), -1);
+  const last = lastIdx >= 0 ? rows[lastIdx] : undefined;
+  const maxDay = rows.reduce((m, r) => Math.max(m, r.executedDay), 0);
+  const today = rows.find((r) => r.day === asOf && r.day !== rows[rows.length - 1]?.day);
+  // No toque o Recharts só abre o tooltip sem o atraso dos eventos agrupados.
+  const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
+  return (
+    <div className="chart chart--fill">
+      <Legend
+        items={[
+          { kind: 'dash', color: 'var(--color-text-muted)', label: labels.ideal },
+          { kind: 'line', color: 'var(--chart-1)', label: labels.remaining },
+          { kind: 'bar', color: 'var(--chart-3)', label: labels.executedDay },
+        ]}
+      />
+      <ResponsiveContainer>
+        <ComposedChart data={rows} margin={{ top: 18, right: 12, left: 0, bottom: 0 }} barCategoryGap="30%" {...touch}>
+          <CartesianGrid vertical={false} yAxisId="left" />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={14} />
+          <YAxis yAxisId="left" axisLine={false} tickLine={false} width={34} allowDecimals={false} tickFormatter={(v: number) => formatNumber(v)} />
+          <YAxis yAxisId="day" hide orientation="right" domain={[0, Math.max(1, maxDay) * 3]} />
+          {today && <ReferenceLine yAxisId="left" x={today.label} stroke="var(--color-border-strong)" strokeDasharray="2 3" />}
+          <Tooltip
+            cursor={{ fill: 'var(--color-surface-hover)' }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]!.payload as (typeof rows)[number];
+              return (
+                <Tip
+                  title={weekdayLabel(p.day)}
+                  rows={[
+                    { label: labels.remaining, value: p.remaining === null ? '—' : formatNumber(p.remaining), color: 'var(--chart-1)' },
+                    { label: labels.ideal, value: formatNumber(Math.round(p.idealRemaining * 10) / 10), color: 'var(--color-text-muted)' },
+                    { label: labels.executedDay, value: formatNumber(p.executedDay), color: 'var(--chart-3)' },
+                    { label: labels.due, value: formatNumber(p.dueCumulative) },
+                  ]}
+                />
+              );
+            }}
+          />
+          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.45} radius={[3, 3, 0, 0]} maxBarSize={14} isAnimationActive={false} />
+          <Line
+            yAxisId="left"
+            type="linear"
+            dataKey="idealRemaining"
+            stroke="var(--color-text-muted)"
+            strokeWidth={1.6}
+            strokeDasharray="5 4"
+            dot={false}
+            activeDot={false}
+            isAnimationActive={false}
+          />
+          <Line
+            yAxisId="left"
+            type="linear"
+            dataKey="remaining"
+            stroke="var(--chart-1)"
+            strokeWidth={2.4}
+            connectNulls={false}
+            dot={false}
+            activeDot={{ r: 4.5, fill: 'var(--chart-1)', stroke: 'var(--color-surface)', strokeWidth: 2 }}
+            isAnimationActive={false}
+          >
+            <LabelList
+              dataKey="remaining"
+              content={({ x, y, value, index }) => {
+                // Só o último dia contado leva o número: quanto ainda falta hoje.
+                if (index !== lastIdx || !last || value === null || value === undefined || x === undefined || y === undefined) return null;
+                return (
+                  <text x={Number(x)} y={Number(y) - 10} textAnchor={lastIdx > rows.length - 4 ? 'end' : 'middle'} className="chart__endlabel">
+                    {formatNumber(Number(value))}
+                  </text>
+                );
+              }}
+            />
+          </Line>
         </ComposedChart>
       </ResponsiveContainer>
     </div>

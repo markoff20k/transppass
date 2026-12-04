@@ -8,6 +8,7 @@ import {
   dashboardQuerySchema,
   impactQuerySchema,
   mkbfSeriesQuerySchema,
+  preventiveBurndownQuerySchema,
   widgetQuerySchema,
   type AvailabilityCars,
   type AvailabilityCarsQuery,
@@ -29,6 +30,8 @@ import {
   type DashboardWidget,
   type MkbfSeries,
   type MkbfSeriesQuery,
+  type PreventiveBurndown,
+  type PreventiveBurndownQuery,
   type WidgetQuery,
 } from '@app/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -37,6 +40,7 @@ import { DashboardService } from './dashboard.service';
 import { NoticesService } from './notices.service';
 import { WidgetsService } from './widgets.service';
 import { ImpactService } from './impact.service';
+import { PreventiveBurndownService } from './preventive-burndown.service';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -48,6 +52,7 @@ export class DashboardController {
     private readonly noticesService: NoticesService,
     private readonly widgets: WidgetsService,
     private readonly impact: ImpactService,
+    private readonly preventiveBurndownService: PreventiveBurndownService,
   ) {}
 
   /** A foto da garagem numa chamada so — tela inicial apos o login. */
@@ -128,6 +133,14 @@ export class DashboardController {
   @Get('mkbf-impact')
   mkbfImpact(@Query(new ZodValidationPipe(impactQuerySchema)) query: ImpactQuery): Promise<MkbfImpact> {
     return this.impact.mkbf(query);
+  }
+
+  /** Preventivas planejadas x executadas no mês, dia a dia (card de burndown). */
+  @Get('preventive-burndown')
+  preventiveBurndown(
+    @Query(new ZodValidationPipe(preventiveBurndownQuerySchema)) query: PreventiveBurndownQuery,
+  ): Promise<PreventiveBurndown> {
+    return this.preventiveBurndownService.build(query);
   }
 
   /** Um widget da seção de indicadores: indicador + período → valor, anterior e detalhe. */

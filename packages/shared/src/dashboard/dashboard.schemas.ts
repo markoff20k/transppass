@@ -255,6 +255,17 @@ export type WidgetKind = (typeof WIDGET_KINDS)[number];
 /** Os dois indicadores-chave do PCM: cartões grandes, sempre na primeira linha da seção. */
 export const WIDGET_LARGE_KINDS: readonly WidgetKind[] = ['mkbf', 'availability'];
 
+/**
+ * Cartões do painel com endpoint próprio, fora de /dashboard/widget (e da
+ * leitura da IA, que só conhece WIDGET_KINDS): o burndown das preventivas.
+ */
+export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown'] as const;
+export const INDICATOR_KINDS = [...WIDGET_KINDS, ...INDICATOR_EXTRA_KINDS] as const;
+export type IndicatorKind = (typeof INDICATOR_KINDS)[number];
+/** Cartões grandes da seção Indicadores: dois por linha, nunca misturados com os pequenos. */
+export const INDICATOR_LARGE_KINDS: readonly IndicatorKind[] = [...WIDGET_LARGE_KINDS, 'preventiveBurndown'];
+export const isWidgetKind = (kind: IndicatorKind): kind is WidgetKind => (WIDGET_KINDS as readonly string[]).includes(kind);
+
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const widgetQuerySchema = z.object({
   kind: z.enum(WIDGET_KINDS),
@@ -321,7 +332,7 @@ export interface WidgetPeriod {
 
 export interface DashboardWidgetPref {
   id: string;
-  kind: WidgetKind;
+  kind: IndicatorKind;
   period: WidgetPeriod;
   /** Carro específico; null ou ausente = frota inteira. */
   vehicleId?: string | null;
@@ -750,4 +761,69 @@ export interface IaImpactReading {
   summary: string;
   items: { tone: IaTone; title: string; text: string }[];
   generatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Preventivas planejadas x executadas (burndown do mês). Planejada = janela de
+// km do plano do carro (a mesma conta da tela de Preventiva) que vence no mês;
+// executada = ficha de preventiva ou OS preventiva do sistema dentro da
+// tolerância do pacote (no prazo) ou antes da janela seguinte (com atraso).
+// ---------------------------------------------------------------------------
+
+export const preventiveBurndownQuerySchema = z.object({
+  /** "AAAA-MM"; sem ele, o mês corrente. */
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mês no formato AAAA-MM').optional(),
+});
+export type PreventiveBurndownQuery = z.infer<typeof preventiveBurndownQuerySchema>;
+
+export const PREVENTIVE_BURNDOWN_STATUSES = ['done', 'late', 'overdue', 'pending'] as const;
+export type PreventiveBurndownStatus = (typeof PREVENTIVE_BURNDOWN_STATUSES)[number];
+
+export interface PreventiveBurndownPoint {
+  /** Dia de Brasília, "AAAA-MM-DD". */
+  day: string;
+  /** Linha ideal: do total planejado a zero no último dia do mês. */
+  idealRemaining: number;
+  /** Planejadas menos executadas até o dia; nulo nos dias que ainda não chegaram. */
+  remaining: number | null;
+  /** Janelas vencidas até o dia. */
+  dueCumulative: number;
+  /** Janelas executadas no dia (as antecipadas antes do mês caem no dia 1). */
+  executedDay: number;
+}
+
+export interface PreventiveBurndownItem {
+  vehicleId: string;
+  vehicleCode: string;
+  ccoPrefix: string | null;
+  packageName: string;
+  triggerKm: number;
+  /** Dia em que o km do carro alcança o gatilho (lido ou projetado). */
+  dueDate: string;
+  status: PreventiveBurndownStatus;
+  executedAt: string | null;
+  executedKm: number | null;
+  source: 'ficha' | 'os' | null;
+}
+
+export interface PreventiveBurndown {
+  month: string;
+  from: string;
+  to: string;
+  /** Até que dia a conta vale: hoje no mês corrente, o último dia num mês fechado. */
+  asOf: string;
+  kpis: {
+    planned: number;
+    executed: number;
+    executedOnTime: number;
+    executedLate: number;
+    overdue: number;
+    pending: number;
+    /** Executadas ÷ planejadas, em %. */
+    adherence: number | null;
+    /** No prazo ÷ planejadas, em %. */
+    onTimeRate: number | null;
+  };
+  series: PreventiveBurndownPoint[];
+  items: PreventiveBurndownItem[];
 }

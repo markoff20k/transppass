@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import {
-  WIDGET_KINDS,
-  WIDGET_LARGE_KINDS,
+  INDICATOR_KINDS,
+  INDICATOR_LARGE_KINDS,
+  isWidgetKind,
   type DashboardDowntime,
   type DashboardVehicle,
   type DashboardWidget,
   type DashboardWidgetPref,
   type DowntimeCause,
+  type IndicatorKind,
   type WidgetKind,
   type WidgetPeriod,
 } from '@app/shared';
@@ -17,6 +19,7 @@ import { formatNumber } from '@/lib/format';
 import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import { useUiPref, useUiState } from '@/features/auth/use-ui-pref';
+import { useAuth } from '@/features/auth/use-auth';
 import { toast } from '@/lib/toast';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Modal } from '@/components/ui/modal';
@@ -30,6 +33,7 @@ import { WidgetPeriodPicker, WidgetScopePicker, fmtDay, formatValue, resolveWidg
 import { SortableList } from '@/components/ui/sortable-cards';
 import { CardReading, IndicatorsReading } from './indicators-reading';
 import { ImpactModal } from './impact-modal';
+import { PreventiveBurndownCard } from './preventive-burndown';
 import { IaBot } from '@/features/ia/ia-mark';
 import { useIa } from '@/features/ia/ia.context';
 
@@ -37,6 +41,7 @@ import { useIa } from '@/features/ia/ia.context';
 const DEFAULT_INDICATORS: DashboardWidgetPref[] = [
   { id: 'w-mkbf', kind: 'mkbf', period: { preset: 'thisMonth' } },
   { id: 'w-availability', kind: 'availability', period: { preset: 'today' } },
+  { id: 'w-preventiveBurndown', kind: 'preventiveBurndown', period: { preset: 'thisMonth' } },
   { id: 'w-breakdowns', kind: 'breakdowns', period: { preset: 'last30' } },
   { id: 'w-lostTrips', kind: 'lostTrips', period: { preset: 'thisMonth' } },
   { id: 'w-downtime', kind: 'downtime', period: { preset: 'last30' } },
@@ -45,7 +50,19 @@ const DEFAULT_INDICATORS: DashboardWidgetPref[] = [
   { id: 'w-topFailures', kind: 'topFailures', period: { preset: 'last30' } },
 ];
 
-const isLarge = (kind: WidgetKind) => WIDGET_LARGE_KINDS.includes(kind);
+/**
+ * Indicadores que chegaram depois de a pessoa já ter montado o painel: entram
+ * uma vez no fim do grupo deles (e ficam anotados em "dash.indicators.introduced");
+ * quem tirar depois não vê de novo. Novo indicador do padrão entra aqui também.
+ */
+const INTRODUCED_KINDS: IndicatorKind[] = ['preventiveBurndown'];
+const NONE_INTRODUCED: IndicatorKind[] = [];
+
+const isLarge = (kind: IndicatorKind) => INDICATOR_LARGE_KINDS.includes(kind);
+
+/** Preferência de um cartão servido por /dashboard/widget. */
+type WidgetPref = DashboardWidgetPref & { kind: WidgetKind };
+const isWidgetPref = (w: DashboardWidgetPref): w is WidgetPref => isWidgetKind(w.kind);
 
 /**
  * Seção 2 do Dashboard — Indicadores por período.
@@ -70,12 +87,27 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   const update = (id: string, patch: Partial<DashboardWidgetPref>) =>
     setWidgets((list) => list.map((w) => (w.id === id ? { ...w, ...patch } : w)));
   const remove = (id: string) => setWidgets((list) => list.filter((w) => w.id !== id));
+  // Indicador novo para quem já tinha o painel salvo: entra uma vez e fica anotado.
+  const userId = useAuth().user?.id ?? null;
+  const [introduced, setIntroduced] = useUiState<IndicatorKind[]>('dash.indicators.introduced', NONE_INTRODUCED);
+  useEffect(() => {
+    if (!userId) return;
+    const pending = INTRODUCED_KINDS.filter((k) => !introduced.includes(k));
+    if (pending.length === 0) return;
+    setWidgets((list) => {
+      const add = pending.filter((k) => !list.some((w) => w.kind === k));
+      if (add.length === 0) return list;
+      const fresh = add.map((kind) => DEFAULT_INDICATORS.find((d) => d.kind === kind) ?? { id: kind, kind, period: { preset: 'thisMonth' } as WidgetPeriod });
+      return [...list, ...fresh];
+    });
+    setIntroduced([...introduced, ...pending]);
+  }, [userId, introduced, setWidgets, setIntroduced]);
   // Tipos marcados no modal de escolha: saem os desmarcados (todas as cópias, se houver repetido de
   // antes), ficam os marcados na ordem em que estão, e os novos entram no fim do grupo deles.
-  const applyKinds = (kinds: WidgetKind[]) =>
+  const applyKinds = (kinds: IndicatorKind[]) =>
     setWidgets((list) => {
       const keep = new Set(kinds);
-      const seen = new Set<WidgetKind>();
+      const seen = new Set<IndicatorKind>();
       const kept = list.filter((w) => keep.has(w.kind) && !seen.has(w.kind) && seen.add(w.kind));
       const added = kinds
         .filter((k) => !seen.has(k))
@@ -102,6 +134,8 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     toast.success(t.dash.widgets.appliedAll);
   };
 
+  // A leitura da IA só conhece os cartões de /dashboard/widget.
+  const readable = useMemo(() => widgets.filter(isWidgetPref), [widgets]);
   const large = widgets.filter((w) => isLarge(w.kind));
   const regular = widgets.filter((w) => !isLarge(w.kind));
   // Arrastar reordena só dentro do grupo (grandes entre grandes, normais entre normais): as
@@ -116,9 +150,12 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     });
   const cardOf = (w: DashboardWidgetPref, i: number, isBig: boolean) => ({
     key: w.id,
-    render: (grip: ReactNode) => (
-      <IndicatorCard index={i} pref={w} vehicles={vehicles} large={isBig} grip={grip} onPeriod={(period) => update(w.id, { period })} onVehicle={(vehicleId) => update(w.id, { vehicleId })} onRemove={() => remove(w.id)} />
-    ),
+    render: (grip: ReactNode) =>
+      isWidgetPref(w) ? (
+        <IndicatorCard index={i} pref={w} vehicles={vehicles} large={isBig} grip={grip} onPeriod={(period) => update(w.id, { period })} onVehicle={(vehicleId) => update(w.id, { vehicleId })} onRemove={() => remove(w.id)} />
+      ) : (
+        <PreventiveBurndownCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} />
+      ),
   });
   const [allPeriod, setAllPeriod] = useState<WidgetPeriod>({ preset: 'last30' });
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -187,7 +224,7 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
       </header>
 
       <IndicatorsReading
-        widgets={widgets}
+        widgets={readable}
         onPick={(kind) => document.querySelector(`.ind-card[data-kind="${kind}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
       />
       {pickerOpen && <IndicatorPicker current={widgets.map((w) => w.kind)} onClose={() => setPickerOpen(false)} onApply={applyKinds} onReset={resetAll} />}
@@ -212,11 +249,11 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
  * construção. "Aplicar" grava; "Cancelar" descarta. "Restaurar padrão" pede um segundo clique e
  * devolve o painel inteiro ao padrão do sistema.
  */
-function IndicatorPicker({ current, onClose, onApply, onReset }: { current: WidgetKind[]; onClose: () => void; onApply: (kinds: WidgetKind[]) => void; onReset: () => void }) {
+function IndicatorPicker({ current, onClose, onApply, onReset }: { current: IndicatorKind[]; onClose: () => void; onApply: (kinds: IndicatorKind[]) => void; onReset: () => void }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState<Set<WidgetKind>>(() => new Set(current));
+  const [draft, setDraft] = useState<Set<IndicatorKind>>(() => new Set(current));
   const [armed, setArmed] = useState(false);
-  const toggle = (k: WidgetKind) =>
+  const toggle = (k: IndicatorKind) =>
     setDraft((d) => {
       const next = new Set(d);
       if (next.has(k)) next.delete(k);
@@ -225,8 +262,8 @@ function IndicatorPicker({ current, onClose, onApply, onReset }: { current: Widg
     });
   const dirty = draft.size !== new Set(current).size || current.some((k) => !draft.has(k));
   const groups = [
-    { key: 'large', label: t.dash.widgets.pick.large, kinds: WIDGET_KINDS.filter((k) => isLarge(k)) },
-    { key: 'regular', label: t.dash.widgets.pick.regular, kinds: WIDGET_KINDS.filter((k) => !isLarge(k)) },
+    { key: 'large', label: t.dash.widgets.pick.large, kinds: INDICATOR_KINDS.filter((k) => isLarge(k)) },
+    { key: 'regular', label: t.dash.widgets.pick.regular, kinds: INDICATOR_KINDS.filter((k) => !isLarge(k)) },
   ];
   return (
     <Modal
@@ -259,7 +296,7 @@ function IndicatorPicker({ current, onClose, onApply, onReset }: { current: Widg
             className="tp-btn tp-btn--primary"
             disabled={!dirty}
             onClick={() => {
-              onApply(WIDGET_KINDS.filter((k) => draft.has(k)));
+              onApply(INDICATOR_KINDS.filter((k) => draft.has(k)));
               onClose();
             }}
           >
@@ -287,7 +324,7 @@ function IndicatorPicker({ current, onClose, onApply, onReset }: { current: Widg
             </ul>
           </section>
         ))}
-        <p className="ind-pick__count tp-muted">{t.dash.widgets.pick.count.replace('{n}', String(draft.size)).replace('{t}', String(WIDGET_KINDS.length))}</p>
+        <p className="ind-pick__count tp-muted">{t.dash.widgets.pick.count.replace('{n}', String(draft.size)).replace('{t}', String(INDICATOR_KINDS.length))}</p>
       </div>
     </Modal>
   );
@@ -304,7 +341,7 @@ function IndicatorCard({
   onRemove,
 }: {
   index: number;
-  pref: DashboardWidgetPref;
+  pref: WidgetPref;
   vehicles: DashboardVehicle[];
   large?: boolean;
   /** Alça de arrastar, vinda da lista reordenável. */
@@ -424,7 +461,7 @@ function hasOwnVeil(kind: WidgetKind, vehicleId: string | null): boolean {
 }
 
 /** O corpo de cada tipo: os grandes e os de corpo próprio têm o seu; o resto é a série genérica. */
-function Body({ pref, w, from, to, vehicleId }: { pref: DashboardWidgetPref; w: DashboardWidget | undefined; from: string; to: string; vehicleId: string | null }) {
+function Body({ pref, w, from, to, vehicleId }: { pref: WidgetPref; w: DashboardWidget | undefined; from: string; to: string; vehicleId: string | null }) {
   const { t } = useI18n();
   const meta = t.dash.widgets.kinds[pref.kind];
   // Indicador que nunca teve dado: uma frase só, dizendo de onde o dado vai vir.
