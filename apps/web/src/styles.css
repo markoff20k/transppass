@@ -6431,11 +6431,13 @@ a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-
 .chart--widget .recharts-cartesian-axis-tick text { font-size: 10px; }
 
 /* Burndown das preventivas: quatro números no lugar do número único, cada rótulo com o ponto do estado. */
-.ind-card__headline.pbd__kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: 4px 12px; margin-top: 6px; }
+.ind-card__headline.pbd__kpis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.8fr); align-items: start; gap: 4px 12px; margin-top: 6px; }
 .pbd__kpi { --kpi-color: var(--color-border-strong); display: grid; gap: 2px; min-width: 0; }
 .pbd__kpi.is-good { --kpi-color: var(--color-success); }
 .pbd__kpi.is-brand { --kpi-color: var(--color-brand); }
 .pbd__kpi.is-danger { --kpi-color: var(--color-danger); }
+/* Aderência contra a meta: âmbar na faixa de atenção (até 10 pontos abaixo). */
+.pbd__kpi.is-warn { --kpi-color: var(--color-warning); }
 /* Recuo de 3 px: o overflow do rótulo cortaria o halo do ponto. */
 .pbd__kpi .tp-kpi__label { display: flex; min-width: 0; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pbd__kpi .tp-kpi__label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--kpi-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-color) 18%, transparent); flex-shrink: 0; }
@@ -6444,21 +6446,156 @@ a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-
 .pbd__sk { display: block; width: 56px; height: 26px; border-radius: 6px; }
 .pbd .ind-card__foot { justify-content: space-between; }
 .pbd__summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-/* Sem rolagem lateral no modal: o pacote quebra linha e os filtros de data (de/até) ficam um sobre o outro. */
+/* Rótulo que quebra em duas linhas não tira o número da linha dos vizinhos. */
+.pbd__summary > div { align-content: space-between; }
+/* Lista de carros do burndown. Chips: os de status valem para as janelas do mês; depois do traço, as listas à parte. */
+.pbd__chips { align-items: center; }
+.pbd__sep { flex: none; width: 1px; height: 18px; background: var(--color-border); }
+.pbd__help { margin: -4px 0 0; font-size: var(--tp-text-xs); line-height: 1.4; }
+.pbd__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-2) var(--tp-space-3); }
+/* Sem rolagem lateral no painel: células mais justas, o pacote quebra linha e os filtros de data (de/até) ficam um sobre o outro. */
+.pbd__table th, .pbd__table td { padding-left: 10px; padding-right: 10px; }
+.pbd__table th:first-child, .pbd__table td:first-child { padding-left: var(--tp-space-4); }
+.pbd__table th:last-child, .pbd__table td:last-child { padding-right: var(--tp-space-4); }
 .pbd__table td { white-space: nowrap; }
-.pbd__table td:nth-child(2) { white-space: normal; min-width: 140px; }
+.pbd__table td:nth-child(2) { white-space: normal; min-width: 130px; }
 .pbd__table .tp-table__dates { flex-direction: column; }
 .pbd__table .tp-table__dates input.tp-input { width: 124px; }
-/* Painel lateral (estreito): Pacote e Km do gatilho vão para baixo do carro, a tabela cabe sem rolar de lado. */
+.pbd__table .tp-table__filters select.tp-select, .pbd__table .tp-table__filters input.tp-input { min-width: 0; }
+.pbd__table .tp-table__filters input.tp-table__filter-num { min-width: 64px; }
+/* Quanto o carro passou do limite: em vermelho quando passou; "faltam" fica discreto. */
+.pbd__past { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.pbd__past.is-over { color: var(--color-danger-text); font-weight: var(--tp-weight-semibold); }
+.pbd__table .pbd__state { min-width: 0; }
+/* Selo e, embaixo, o serviço que cumpriu a janela (ou "janela perdida"): a altura é reservada para as linhas ficarem iguais. */
+.pbd__status { display: grid; align-content: center; justify-items: start; gap: 2px; min-height: 46px; }
+.pbd__note { font-size: var(--tp-text-xs); line-height: 1.3; font-variant-numeric: tabular-nums; }
+/* Ação da linha: programar a parada ou, se o carro já tem uma, o estado dela com atalho para a Preventiva. */
+.pbd__table button.pbd__act { min-height: 28px; padding: 0 10px; font-size: var(--tp-text-xs); white-space: nowrap; }
+.pbd__stop { display: inline-flex; align-items: center; gap: 2px; color: var(--color-text); font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); text-decoration: none; white-space: nowrap; }
+.pbd__stop svg { flex: none; color: var(--color-text-muted); }
+a.pbd__stop:hover { color: var(--color-brand-text); text-decoration: underline; text-underline-offset: 2px; }
+a.pbd__stop:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
+/* Depois de programar a parada, o foco volta para a linha do carro (o botão dela dá lugar à parada). */
+.pbd__table tbody tr:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+/* As oito colunas não cabem no painel: a tabela dobra pela largura dele e o que saiu reaparece na própria linha (.pbd__in).
+   As colunas somem pela posição: ao mexer nelas, acertar os nth-child daqui e o COLUMNS do painel. */
 .pbd__wrap { container-type: inline-size; }
-.pbd__inline { display: none; }
+.pbd__in { display: none; margin-top: 2px; font-size: var(--tp-text-xs); line-height: 1.35; }
+.pbd__in .pbd__state, .pbd__in .pbd__stop { font-size: var(--tp-text-xs); }
+/* Modal: Gatilho (3) vai para baixo do pacote e Situação do carro (6), para baixo do carro. */
+@container (max-width: 1040px) {
+  .pbd__table tr > :nth-child(3), .pbd__table tr > :nth-child(6) { display: none; }
+  .pbd__in--modal { display: block; }
+}
+/* Painel lateral: Pacote (2) vai para baixo do carro e Além do limite (5), para baixo do vencimento. */
 @container (max-width: 800px) {
-  .pbd__table tr > :nth-child(2), .pbd__table tr > :nth-child(3) { display: none; }
-  .pbd__table td:first-child { white-space: normal; min-width: 150px; }
-  .pbd__inline { display: block; margin-top: 2px; font-size: var(--tp-text-xs); line-height: 1.35; }
+  .pbd__table tr > :nth-child(2), .pbd__table tr > :nth-child(5) { display: none; }
+  .pbd__table td:first-child { white-space: normal; min-width: 140px; }
+  .pbd__table .tp-table__dates input.tp-input { width: 112px; }
+  .pbd__note { white-space: normal; }
+  .pbd__in--side { display: block; }
+}
+/* Celular: ficam Carro e Status; o vencimento (4) vai para baixo do carro e a ação (8), para baixo do selo. */
+@container (max-width: 520px) {
+  .pbd__table tr > :nth-child(4), .pbd__table tr > :nth-child(8) { display: none; }
+  .pbd__in--phone { display: block; }
+  .pbd__status .pbd__in--phone { margin-top: 4px; }
 }
 @media (max-width: 560px) {
   .ind-card__headline.pbd__kpis, .pbd__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Recorte do cartão: lote e pacote na linha do período, na mesma altura do seletor (28 px). */
+.pbd .widget__filters { align-items: center; }
+.pbd .widget__filters .car-lot { padding: 2px; box-shadow: none; }
+.pbd .widget__filters .car-lot .tp-segmented__item { min-height: 22px; padding: 0 9px; }
+.pbd .widget__filters select.tp-select.pbd__pkg { width: auto; min-width: 0; max-width: min(100%, 210px); height: 28px; min-height: 28px; padding: 0 6px 0 8px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); border-color: var(--color-card-border); text-overflow: ellipsis; cursor: pointer; }
+.pbd .widget__filters select.tp-select.pbd__pkg:hover { border-color: var(--color-border-strong); }
+/* Pacote escolhido: o seletor acende, como o período preso a um carro. */
+.pbd .widget__filters select.tp-select.pbd__pkg.is-on { border-color: var(--color-brand-soft-border); background: var(--color-brand-soft); color: var(--color-brand-text); }
+.pbd .widget__filters select.tp-select.pbd__pkg option { background: var(--color-surface); color: var(--color-text); font-weight: var(--tp-weight-normal); }
+
+/* Meta ao lado da aderência: texto para quem só lê; para quem define, o texto é o botão e vira campo ali mesmo. */
+.pbd__goal { display: inline-flex; align-items: center; justify-self: start; gap: 5px; min-height: 24px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); line-height: 1.3; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbd__kpi button.pbd__goal-edit { margin-left: -6px; padding: 0 6px; border: var(--tp-border-thin) solid transparent; border-radius: 6px; background: transparent; cursor: pointer; }
+.pbd__kpi button.pbd__goal-edit:hover { border-color: var(--color-card-border); background: var(--color-surface-hover); color: var(--color-text); }
+.pbd__kpi button.pbd__goal-edit:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+/* Ícone com tamanho travado: a regra global de botão encolhe svg em botão pequeno. */
+.pbd__kpi button.pbd__goal-edit svg { flex: none; width: 11px; height: 11px; max-width: none; color: var(--color-text-muted); }
+.pbd__goal-form { display: flex; align-items: center; justify-self: start; gap: 4px; min-height: 24px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); white-space: nowrap; }
+.pbd__goal-form input.tp-input.pbd__goal-input { width: 40px; height: 24px; min-height: 24px; padding: 0 5px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); text-align: right; font-variant-numeric: tabular-nums; }
+.pbd__goal-form button.pbd__goal-btn { flex: none; gap: 0; width: 24px; height: 24px; min-height: 24px; padding: 0; border: var(--tp-border-thin) solid var(--color-card-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); }
+.pbd__goal-form button.pbd__goal-btn:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text); }
+.pbd__goal-form button.pbd__goal-btn.is-save { border-color: transparent; background: var(--color-brand); color: var(--color-on-solid); }
+.pbd__goal-form button.pbd__goal-btn.is-save:hover:not(:disabled) { background: var(--color-brand-hover); color: var(--color-on-solid); }
+.pbd__goal-form button.pbd__goal-btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.pbd__goal-form button.pbd__goal-btn svg { flex: none; width: 13px; height: 13px; max-width: none; }
+
+/* Troca de visão do corpo (mês, evolução, recortes), fora do véu do gráfico. */
+.pbd__tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.pbd__view { padding: 2px; }
+.pbd__view .tp-segmented__item { min-height: 26px; padding: 0 10px; }
+
+/* Recortes: a lista ocupa o lugar do gráfico e rola por dentro (posição absoluta); o cartão tem a mesma altura nas três visões. */
+.pbd__cuts { position: relative; flex: 1; min-height: 200px; }
+.pbd__cuts-scroll { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-content: start; gap: 10px 20px; padding-right: 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.pbd__cut-group { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.pbd__cut-group > .ind-card__foot-label { padding-left: 8px; }
+.pbd__cut-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.pbd__cut-list > li { min-width: 0; }
+.pbd__cut-list button.pbd__cut { --cut-color: var(--color-text-muted); --cut-text: var(--color-text-secondary); display: grid; grid-template-columns: minmax(0, 1fr) 52px 72px; grid-template-areas: 'name pct count' 'bar bar bar'; align-items: baseline; gap: 5px 8px; width: 100%; min-height: 0; padding: 6px 8px 8px; border: var(--tp-border-thin) solid transparent; border-radius: var(--tp-radius-md); background: transparent; color: var(--color-text); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); line-height: 1.3; text-align: left; white-space: normal; cursor: pointer; }
+.pbd__cut-list button.pbd__cut:hover { background: var(--color-surface-hover); }
+.pbd__cut-list button.pbd__cut:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.pbd__cut-list button.pbd__cut.is-active { border-color: var(--color-brand-soft-border); background: var(--color-brand-soft); }
+.pbd__cut-list button.pbd__cut.is-good { --cut-color: var(--color-success); --cut-text: var(--color-success-text); }
+.pbd__cut-list button.pbd__cut.is-warn { --cut-color: var(--color-warning); --cut-text: var(--color-warning-text); }
+.pbd__cut-list button.pbd__cut.is-danger { --cut-color: var(--color-danger); --cut-text: var(--color-danger-text); }
+.pbd__cut-name { grid-area: name; min-width: 0; font-weight: var(--tp-weight-medium); overflow-wrap: anywhere; }
+.pbd__cut.is-active .pbd__cut-name { font-weight: var(--tp-weight-semibold); color: var(--color-brand-text); }
+.pbd__cut-pct { grid-area: pct; font-weight: var(--tp-weight-bold); color: var(--cut-text); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbd__cut-count { grid-area: count; color: var(--color-text-muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbd__cut-bar { grid-area: bar; position: relative; display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--color-text-muted) 16%, transparent); }
+.pbd__cut-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--cut-color); transition: width var(--tp-duration-slow) var(--tp-ease); }
+/* Risco da meta sobre a barra. */
+.pbd__cut-bar > b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--color-text-secondary); }
+.pbd__cuts .pbd__cut-none { padding: 6px 8px; font-size: var(--tp-text-xs); }
+.pbd__cuts .pbd__cuts-hint { grid-column: 1 / -1; padding: 0 8px 2px; font-size: var(--tp-text-2xs); line-height: 1.4; }
+
+/* Rodapé: a situação do mês e, abaixo, as herdadas e os próximos dias; cada linha é um botão de texto que abre o painel. */
+.pbd .ind-card__foot.pbd__foot { align-items: flex-end; flex-wrap: nowrap; gap: 8px 12px; }
+.pbd__foot > .tp-btn { flex: none; }
+.pbd__notes { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.pbd__notes > .tp-muted { font-size: var(--tp-text-xs); line-height: 1.35; }
+.pbd__notes button.pbd__link { justify-content: flex-start; gap: 3px; min-height: 0; padding: 1px 0; border: 0; border-radius: 4px; background: none; color: var(--color-text-secondary); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); line-height: 1.35; text-align: left; white-space: normal; cursor: pointer; }
+.pbd__notes button.pbd__link b { color: var(--color-text); font-weight: var(--tp-weight-semibold); font-variant-numeric: tabular-nums; }
+.pbd__notes button.pbd__link:hover { background: none; color: var(--color-text); }
+.pbd__notes button.pbd__link:hover > span { text-decoration: underline; text-underline-offset: 2px; }
+.pbd__notes button.pbd__link:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.pbd__notes button.pbd__link svg { flex: none; width: 13px; height: 13px; max-width: none; color: var(--color-text-muted); }
+/* Recorte novo a caminho: as linhas do rodapé apagam junto com os números. */
+.ind-card.is-stale .pbd__notes { opacity: 0.4; filter: saturate(0.4); transition: opacity 160ms ease; }
+
+/* Evolução da aderência: mês em curso hachurado, número sobre a barra e a meta em tracejado mais forte que a grade. */
+.chart__key--hatch { width: 10px; height: 10px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--key-color) 0 2px, color-mix(in srgb, var(--key-color) 18%, transparent) 2px 4px); }
+.chart__barlabel { fill: var(--color-text-secondary); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--color-surface); stroke-width: 3px; stroke-linejoin: round; }
+.recharts-reference-line.chart__goal line { stroke: var(--color-text-secondary); stroke-dasharray: 5 4; stroke-width: 1.5; }
+
+@media (max-width: 560px) {
+  /* Duas colunas: a da aderência (rótulo mais longo) fica mais larga. */
+  .ind-card__headline.pbd__kpis { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  /* Toque: alvos maiores na meta e nas linhas do rodapé. */
+  .pbd__kpi button.pbd__goal-edit, .pbd__goal-form { min-height: 30px; }
+  .pbd__goal-form input.tp-input.pbd__goal-input { height: 30px; min-height: 30px; }
+  .pbd__goal-form button.pbd__goal-btn { width: 30px; height: 30px; min-height: 30px; }
+  .pbd__view { display: flex; width: 100%; }
+  .pbd__view > .tp-segmented__item { flex: 1 1 auto; min-width: 0; }
+  .pbd .ind-card__foot.pbd__foot { flex-wrap: wrap; justify-content: flex-end; }
+  .pbd__notes { flex: 1 1 100%; }
+  .pbd__notes button.pbd__link { padding: 5px 0; }
+  /* Uma coluna só: os recortes aparecem inteiros, sem rolagem dentro do cartão. */
+  .pbd__cuts { min-height: 0; }
+  .pbd__cuts-scroll { position: static; overflow: visible; padding-right: 0; }
 }
 
 /* Com o painel da IA aberto a área encolhe: três cartões viram dois antes. */

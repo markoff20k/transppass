@@ -1,9 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import type { Subscription } from 'rxjs';
 import { OdometerStatus, ScheduleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
-import type { PreventiveBurndown, PreventiveBurndownQuery } from '@app/shared';
+import {
+  PREVENTIVE_ADHERENCE_DEFAULT_GOAL,
+  PREVENTIVE_HISTORY_MONTHS,
+  type PreventiveBurndown,
+  type PreventiveBurndownQuery,
+} from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { LiveService } from '../live/live.service';
 import { packagesFor } from '../scheduling/scheduling.service';
 import {
+  HISTORY_DAYS,
+  MATCH_MARGIN_DAYS,
   brtDay,
   brtStart,
   computePreventiveBurndown,
@@ -11,34 +20,164 @@ import {
   dayOf,
   isWindowFicha,
   monthBounds,
+  nearToleranceWindows,
+  shiftMonth,
+  type BurndownMemo,
   type BurndownService,
+  type BurndownVehicle,
+  type NearToleranceWindow,
 } from './preventive-burndown';
 
-/** Histórico de km antes do mês: dá a janela anterior para o casamento e a antecipada. */
-const HISTORY_DAYS = 120;
+/** Meta de aderência das preventivas (AppSetting), em %. */
+const GOAL_KEY = 'dashboard.preventiveBurndown.goal';
+/** A carga do km é a parte cara: trocar o recorte do cartão não vai ao banco de novo. */
+const LOAD_TTL_MS = 60_000;
+/** O sininho reconcilia toda hora; o km do carro muda uma vez por dia. */
+const NEAR_TTL_MS = 10 * 60_000;
+/**
+ * Gravações que não mexem em km, serviço, parada, carro nem pacote (material
+ * fica de fora da lista: a peça muda a situação do carro): as memórias
+ * acima seguem valendo. Qualquer outra área as derruba na hora, para o cartão e
+ * o sininho não mostrarem o que já foi resolvido.
+ */
+const UNRELATED_AREAS = new Set([
+  'pendencias',
+  'notifications',
+  'live',
+  'dashboard',
+  'suppliers',
+  'technicians',
+  'quality',
+  'audits',
+  'catalog',
+  'components',
+  'consumption',
+  'users',
+]);
+const OPEN_SCHEDULE = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
+
+type OpenSchedule = NonNullable<BurndownVehicle['schedule']>;
+interface Loaded {
+  vehicles: BurndownVehicle[];
+  services: BurndownService[];
+  /** Meses da evolução já contados sobre esta carga. */
+  memo: BurndownMemo;
+}
 
 /** Preventivas planejadas x executadas no mês (card de burndown do Dashboard). */
 @Injectable()
-export class PreventiveBurndownService {
-  constructor(private readonly prisma: PrismaService) {}
+export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy {
+  private readonly loads = new Map<string, { at: number; value: Promise<Loaded> }>();
+  private near: { key: string; at: number; value: Promise<NearToleranceWindow[]> } | null = null;
+  private sub?: Subscription;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly live: LiveService,
+  ) {}
+
+  onModuleInit(): void {
+    this.sub = this.live.stream.subscribe((c) => {
+      if (!UNRELATED_AREAS.has(c.area)) this.forget();
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.sub?.unsubscribe();
+  }
+
+  /** Esquece as cargas e a conta do sininho: o próximo pedido lê o banco de novo. */
+  forget(): void {
+    this.loads.clear();
+    this.near = null;
+  }
 
   async build(query: PreventiveBurndownQuery, now = new Date()): Promise<PreventiveBurndown> {
     const today = brtDay(now);
     const month = query.month ?? today.slice(0, 7);
-    const input = await this.load(month, now);
-    return computePreventiveBurndown({ ...input, month, today });
+    const [loaded, schedules, goal] = await Promise.all([this.loadCached(month, now, PREVENTIVE_HISTORY_MONTHS - 1), this.openSchedules(), this.goal()]);
+    return computePreventiveBurndown({
+      month,
+      today,
+      vehicles: withSchedules(loaded.vehicles, schedules),
+      services: loaded.services,
+      lot: query.lot ?? null,
+      package: query.package ?? null,
+      goal,
+      memo: loaded.memo,
+    });
   }
 
-  /** Carrega os dados do mês no formato da conta pura (também usado na conferência com a base real). */
-  async load(month: string, now = new Date()) {
-    const { from, to } = monthBounds(month);
-    const since = brtStart(dayOf(dayNum(from) - HISTORY_DAYS));
-    const until = brtStart(dayOf(dayNum(to) + 1));
+  /** Carros perto de estourar (ou já além de) a tolerância de uma preventiva — regra do sininho. */
+  nearTolerance(now = new Date()): Promise<NearToleranceWindow[]> {
+    const today = brtDay(now);
+    if (this.near && this.near.key === today && Date.now() - this.near.at < NEAR_TTL_MS) return this.near.value;
+    const value = Promise.all([this.loadCached(today.slice(0, 7), now, 0), this.openSchedules()]).then(([loaded, schedules]) =>
+      nearToleranceWindows({ today, vehicles: withSchedules(loaded.vehicles, schedules), services: loaded.services }),
+    );
+    const entry = { key: today, at: Date.now(), value };
+    this.near = entry;
+    value.catch(() => {
+      if (this.near === entry) this.near = null;
+    });
+    return value;
+  }
+
+  async goal(): Promise<number> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: GOAL_KEY } }).catch(() => null);
+    const n = row ? Number(row.value) : Number.NaN;
+    return Number.isInteger(n) && n >= 1 && n <= 100 ? n : PREVENTIVE_ADHERENCE_DEFAULT_GOAL;
+  }
+
+  async setGoal(goal: number, userId: string): Promise<{ goal: number }> {
+    const value = String(goal);
+    await this.prisma.appSetting.upsert({ where: { key: GOAL_KEY }, update: { value, updatedBy: userId }, create: { key: GOAL_KEY, value, updatedBy: userId } });
+    return { goal };
+  }
+
+  /** `load` com memória curta: pedidos iguais em sequência (e ao mesmo tempo) dividem uma carga só. */
+  private loadCached(month: string, now: Date, monthsBack: number): Promise<Loaded> {
+    const key = `${month}|${monthsBack}|${brtDay(now)}`;
+    const at = Date.now();
+    for (const [k, e] of this.loads) if (at - e.at >= LOAD_TTL_MS) this.loads.delete(k);
+    const hit = this.loads.get(key);
+    if (hit) return hit.value;
+    const value = this.load(month, now, monthsBack);
+    this.loads.set(key, { at, value });
+    value.catch(() => {
+      if (this.loads.get(key)?.value === value) this.loads.delete(key);
+    });
+    return value;
+  }
+
+  /** Parada preventiva em aberto de cada carro: a em execução, senão a de data mais próxima. */
+  private async openSchedules(): Promise<Map<string, OpenSchedule>> {
+    const rows = await this.prisma.scheduledMaintenance.findMany({
+      where: { status: { in: OPEN_SCHEDULE } },
+      select: { id: true, vehicleId: true, status: true, plannedDate: true, projectedDate: true },
+    });
+    const when = (r: (typeof rows)[number]) => (r.status === ScheduleStatus.IN_EXECUTION ? 0 : (r.plannedDate ?? r.projectedDate).getTime());
+    const out = new Map<string, OpenSchedule>();
+    for (const r of [...rows].sort((a, b) => when(a) - when(b))) {
+      if (!out.has(r.vehicleId)) out.set(r.vehicleId, { id: r.id, status: r.status });
+    }
+    return out;
+  }
+
+  /**
+   * Carrega os dados no formato da conta pura (também usado na conferência com
+   * a base real): do histórico (e da folga do casamento) do mês mais antigo
+   * pedido até hoje. `monthsBack` são os meses anteriores que a evolução mostra.
+   */
+  async load(month: string, now = new Date(), monthsBack = 0): Promise<Loaded> {
+    const { from } = monthBounds(shiftMonth(month, -monthsBack));
+    const since = brtStart(dayOf(dayNum(from) - HISTORY_DAYS - MATCH_MARGIN_DAYS));
+    const until = brtStart(dayOf(dayNum(brtDay(now)) + 1));
 
     const [vehicles, packages, readings, fichas, orders] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { isActive: true, application: 'FROTA' },
-        select: { id: true, code: true, ccoPrefix: true, technology: true, model: true, manufacturer: true, kmProjection: { select: { avgDailyKm: true } } },
+        select: { id: true, code: true, ccoPrefix: true, status: true, technology: true, model: true, manufacturer: true, kmProjection: { select: { avgDailyKm: true } } },
       }),
       this.prisma.maintenancePackage.findMany({
         where: { intervalKm: { gt: 0 }, plan: { isActive: true, effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] } },
@@ -57,9 +196,11 @@ export class PreventiveBurndownService {
         },
         select: { vehicleId: true, openedAt: true, items: { select: { componentLabel: true } } },
       }),
+      // A OS preventiva avulsa (sinalizada à mão) fica fora do plano: não fecha janela.
       this.prisma.workOrder.findMany({
         where: {
           type: WorkOrderType.PREVENTIVE,
+          signalledAt: null,
           OR: [
             { status: WorkOrderStatus.RELEASED, releasedAt: { gte: since, lt: until } },
             { scheduledMaintenance: { status: ScheduleStatus.DONE }, techClosedAt: { gte: since, lt: until } },
@@ -84,11 +225,14 @@ export class PreventiveBurndownService {
     ];
 
     return {
+      memo: new Map(),
       vehicles: vehicles.map((v) => ({
         id: v.id,
         code: v.code,
         ccoPrefix: v.ccoPrefix,
+        status: v.status,
         packages: packagesFor(packages, v).map((p) => ({
+          id: p.id,
           name: p.name,
           intervalKm: p.intervalKm,
           offsetKm: p.offsetKm,
@@ -101,4 +245,8 @@ export class PreventiveBurndownService {
       services,
     };
   }
+}
+
+function withSchedules(vehicles: BurndownVehicle[], schedules: Map<string, OpenSchedule>): BurndownVehicle[] {
+  return vehicles.map((v) => ({ ...v, schedule: schedules.get(v.id) ?? null }));
 }

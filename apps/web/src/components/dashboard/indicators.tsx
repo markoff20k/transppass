@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import {
   INDICATOR_KINDS,
@@ -11,6 +11,7 @@ import {
   type DashboardWidgetPref,
   type DowntimeCause,
   type IndicatorKind,
+  type PreventiveBurndown,
   type WidgetKind,
   type WidgetPeriod,
 } from '@app/shared';
@@ -24,6 +25,7 @@ import { toast } from '@/lib/toast';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Modal } from '@/components/ui/modal';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
+import { CCO_LOTS, type CcoLot } from '@/components/ui/car-code';
 import { DowntimeDonut, EventsPerDayChart, WidgetSeriesChart } from '@/components/charts/charts';
 import { AVAILABILITY_TARGET, AvailabilityBody, ChartLoading, MKBF_TARGET, MkbfBody, NoSeries } from './chart-cards';
 import { TopFailuresBody } from './top-failures';
@@ -31,7 +33,7 @@ import { AvailabilityCarsFoot } from './availability-cars';
 import { DowntimeCarsDrawer, formatHours } from './downtime-cars';
 import { WidgetPeriodPicker, WidgetScopePicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
 import { SortableList } from '@/components/ui/sortable-cards';
-import { CardReading, IndicatorsReading } from './indicators-reading';
+import { CardReading, IndicatorsReading, type BurndownRef } from './indicators-reading';
 import { ImpactModal } from './impact-modal';
 import { PreventiveBurndownCard } from './preventive-burndown';
 import { IaBot } from '@/features/ia/ia-mark';
@@ -63,6 +65,30 @@ const isLarge = (kind: IndicatorKind) => INDICATOR_LARGE_KINDS.includes(kind);
 /** Preferência de um cartão servido por /dashboard/widget. */
 type WidgetPref = DashboardWidgetPref & { kind: WidgetKind };
 const isWidgetPref = (w: DashboardWidgetPref): w is WidgetPref => isWidgetKind(w.kind);
+
+/**
+ * O recorte que o cartão das preventivas mostra, pela mesma regra dele: lote e
+ * pacote salvos na conta, e o pacote só vale se existir no mês (enquanto a
+ * lista do mês não chega ele vai; chegou sem ele, sai). A lista vem da resposta
+ * do próprio cartão: lê a memória da consulta dele, sem abrir outra (um segundo
+ * observador sem função de busca atrapalharia a recarga do cartão).
+ */
+function useBurndownCut(month: string | undefined): { lot: CcoLot | ''; pkg: string } {
+  const [savedLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
+  const [savedPkg] = useUiState<string>('dash.burndown.package', '');
+  const lot: CcoLot | '' = CCO_LOTS.includes(savedLot as CcoLot) ? savedLot : '';
+  const [known, setKnown] = useState<{ month: string; packages: string[] } | null>(null);
+  const monthPackages = known && known.month === month ? known.packages : null;
+  const pkg = savedPkg && (!monthPackages || monthPackages.includes(savedPkg)) ? savedPkg : '';
+  const qc = useQueryClient();
+  const watch = useCallback((changed: () => void) => qc.getQueryCache().subscribe(changed), [qc]);
+  const d = useSyncExternalStore(watch, () => qc.getQueryData<PreventiveBurndown>(['dashboard', 'preventive-burndown', month, lot, pkg]));
+  useEffect(() => {
+    if (!d) return;
+    setKnown((prev) => (prev && prev.month === d.month && prev.packages.join('\n') === d.packages.join('\n') ? prev : { month: d.month, packages: d.packages }));
+  }, [d]);
+  return { lot, pkg };
+}
 
 /**
  * Seção 2 do Dashboard — Indicadores por período.
@@ -114,8 +140,12 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
         .map((kind) => ({ id: `${kind}-${Date.now().toString(36)}`, kind, period: { preset: isLarge(kind) ? 'thisMonth' : 'last30' } as WidgetPeriod }));
       return [...kept, ...added];
     });
-  // "Restaurar padrão": indicadores, ordem das duas seções, períodos, escopos e cartões recolhidos.
+  // "Restaurar padrão": indicadores, ordem das duas seções, períodos, escopos (no cartão das
+  // preventivas, o lote, o pacote e a visão) e cartões recolhidos.
   const [, setNowOrder] = useUiState<string[]>('dash.order.now', []);
+  const [, setBurndownLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
+  const [, setBurndownPkg] = useUiState<string>('dash.burndown.package', '');
+  const [, setBurndownView] = useUiState<string>('dash.burndown.view', 'month');
   const [, setFlowCollapsed] = useUiPref<boolean>('collapsed.dash.flow', false);
   const [, setKpisCollapsed] = useUiPref<boolean>('collapsed.dash.kpis', false);
   const [, setRecentCollapsed] = useUiPref<boolean>('collapsed.dash.recent', false);
@@ -123,6 +153,9 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   const resetAll = () => {
     setWidgets(DEFAULT_INDICATORS);
     setNowOrder([]);
+    setBurndownLot('');
+    setBurndownPkg('');
+    setBurndownView('month');
     setFlowCollapsed(false);
     setKpisCollapsed(false);
     setRecentCollapsed(false);
@@ -134,8 +167,15 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     toast.success(t.dash.widgets.appliedAll);
   };
 
-  // A leitura da IA só conhece os cartões de /dashboard/widget.
+  // A leitura da IA recebe os cartões de /dashboard/widget e, à parte, o mês e o recorte do cartão das preventivas.
   const readable = useMemo(() => widgets.filter(isWidgetPref), [widgets]);
+  const burndownPref = widgets.find((w) => w.kind === 'preventiveBurndown');
+  // O mesmo mês que o cartão mostra (o do fim do período dele), com o mesmo lote e pacote.
+  const burndownMonth = burndownPref ? resolveWidgetPeriod(burndownPref.period).to.slice(0, 7) : undefined;
+  const burndownCut = useBurndownCut(burndownMonth);
+  const burndownRef: BurndownRef | undefined = burndownMonth
+    ? { month: burndownMonth, ...(burndownCut.lot ? { lot: burndownCut.lot } : {}), ...(burndownCut.pkg ? { package: burndownCut.pkg } : {}) }
+    : undefined;
   const large = widgets.filter((w) => isLarge(w.kind));
   const regular = widgets.filter((w) => !isLarge(w.kind));
   // Arrastar reordena só dentro do grupo (grandes entre grandes, normais entre normais): as
@@ -225,6 +265,7 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
 
       <IndicatorsReading
         widgets={readable}
+        burndown={burndownRef}
         onPick={(kind) => document.querySelector(`.ind-card[data-kind="${kind}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
       />
       {pickerOpen && <IndicatorPicker current={widgets.map((w) => w.kind)} onClose={() => setPickerOpen(false)} onApply={applyKinds} onReset={resetAll} />}

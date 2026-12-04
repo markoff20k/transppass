@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   availabilityCarsQuerySchema,
@@ -9,7 +9,9 @@ import {
   impactQuerySchema,
   mkbfSeriesQuerySchema,
   preventiveBurndownQuerySchema,
+  preventiveGoalSchema,
   widgetQuerySchema,
+  UserRole,
   type AvailabilityCars,
   type AvailabilityCarsQuery,
   type AvailabilityDays,
@@ -32,8 +34,11 @@ import {
   type MkbfSeriesQuery,
   type PreventiveBurndown,
   type PreventiveBurndownQuery,
+  type PreventiveGoalInput,
   type WidgetQuery,
 } from '@app/shared';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { DashboardService } from './dashboard.service';
@@ -141,6 +146,16 @@ export class DashboardController {
     @Query(new ZodValidationPipe(preventiveBurndownQuerySchema)) query: PreventiveBurndownQuery,
   ): Promise<PreventiveBurndown> {
     return this.preventiveBurndownService.build(query);
+  }
+
+  /** Meta de aderência das preventivas, em % (colore o cartão). */
+  @Put('preventive-burndown/goal')
+  @Roles(UserRole.ADMIN, UserRole.PCM, UserRole.GESTAO)
+  setPreventiveGoal(
+    @Body(new ZodValidationPipe(preventiveGoalSchema)) body: PreventiveGoalInput,
+    @CurrentUser('sub') userId: string,
+  ): Promise<{ goal: number }> {
+    return this.preventiveBurndownService.setGoal(body.goal, userId);
   }
 
   /** Um widget da seção de indicadores: indicador + período → valor, anterior e detalhe. */

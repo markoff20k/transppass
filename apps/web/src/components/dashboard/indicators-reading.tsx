@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, X } from 'lucide-react';
-import type { DashboardWidgetPref, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, WidgetKind } from '@app/shared';
+import type { DashboardWidgetPref, IaIndicatorsInput, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, IndicatorKind, WidgetKind } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
@@ -12,8 +12,11 @@ import { resolveWidgetPeriod } from './widgets';
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const HOUR = 60 * 60_000;
 
-/** Cartão que a ia.Transppass sabe ler: os servidos por /dashboard/widget (o burndown fica de fora). */
+/** Cartão que a ia.Transppass lê pelo período: os servidos por /dashboard/widget (o burndown vai à parte, pelo mês). */
 type ReadablePref = DashboardWidgetPref & { kind: WidgetKind };
+
+/** O cartão das preventivas como está na tela: o mês e o recorte (lote e pacote) que ele mostra. */
+export type BurndownRef = NonNullable<IaIndicatorsInput['preventiveBurndown']>;
 
 /** O cartão como está na tela, para a ia.Transppass ler os mesmos números. */
 export function refOf(pref: ReadablePref): IaWidgetRef {
@@ -25,33 +28,44 @@ export function refOf(pref: ReadablePref): IaWidgetRef {
  * A leitura da seção Indicadores: a ia.Transppass lê os cartões que estão na
  * tela, cada um com o seu período e escopo, e diz o que importa em poucos
  * pontos. Muda quando os cartões ou os períodos mudam; vale uma hora; "Redigir
- * de novo" força a releitura. Sem IA ligada, o bloco não aparece.
+ * de novo" força a releitura. Sem IA ligada, o bloco não aparece. O cartão das
+ * preventivas (burndown) entra pelo mês e pelo recorte que mostra (`burndown`),
+ * mesmo quando é o único na tela: mudou o lote ou o pacote, a leitura muda junto.
  */
-export function IndicatorsReading({ widgets, onPick }: { widgets: ReadablePref[]; onPick: (kind: WidgetKind) => void }) {
+export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: ReadablePref[]; burndown?: BurndownRef; onPick: (kind: IndicatorKind) => void }) {
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
-  const enabled = (status?.enabled ?? false) && widgets.length > 0;
+  const enabled = (status?.enabled ?? false) && (widgets.length > 0 || !!burndown);
   const refs = useMemo(() => widgets.map(refOf), [widgets]);
-  const signature = useMemo(() => refs.map((r) => `${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''}`).sort().join(';'), [refs]);
+  // O pacote é texto livre: vai por último na assinatura.
+  const burndownSignature = burndown ? `|pb:${burndown.month}|${burndown.lot ?? ''}|${burndown.package ?? ''}` : '';
+  const signature = useMemo(
+    () => `${refs.map((r) => `${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''}`).sort().join(';')}${burndownSignature}`,
+    [refs, burndownSignature],
+  );
   const queryKey = ['ia', 'indicators', signature];
+  const body = { widgets: refs, ...(burndown ? { preventiveBurndown: burndown } : {}) };
   const query = useQuery({
     queryKey,
-    queryFn: () => api.post<IaIndicatorsReading>('/ia/indicators/reading', { widgets: refs }),
+    queryFn: () => api.post<IaIndicatorsReading>('/ia/indicators/reading', body),
     enabled,
     staleTime: HOUR,
     placeholderData: keepPreviousData,
     retry: false,
   });
+  // A redação nova pertence ao recorte em que foi pedida: se o período ou o filtro mudar no meio, ela não cai no recorte novo.
   const redo = useMutation({
-    mutationFn: () => api.post<IaIndicatorsReading>('/ia/indicators/reading', { widgets: refs, force: true }),
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
+    mutationFn: (v: { signature: string; body: typeof body }) => api.post<IaIndicatorsReading>('/ia/indicators/reading', { ...v.body, force: true }),
+    onSuccess: (data, v) => queryClient.setQueryData(['ia', 'indicators', v.signature], data),
   });
   if (!enabled) return null;
-  const r = redo.data && !query.isPlaceholderData ? (query.data ?? redo.data) : query.data;
+  const mine = redo.variables?.signature === signature;
+  const redone = mine ? redo.data : undefined;
+  const r = redone && !query.isPlaceholderData ? (query.data ?? redone) : query.data;
   const busy = query.isFetching || redo.isPending;
-  const error = redo.error ?? (query.isError ? query.error : null);
-  const labelOf = (k: WidgetKind) => t.dash.widgets.kinds[k].label;
+  const error = (mine ? redo.error : null) ?? (query.isError ? query.error : null);
+  const labelOf = (k: IndicatorKind) => t.dash.widgets.kinds[k].label;
 
   return (
     <section className={`ind-ia${busy ? ' is-busy' : ''}`} aria-labelledby="ind-ia-title" aria-busy={busy}>
@@ -63,7 +77,7 @@ export function IndicatorsReading({ widgets, onPick }: { widgets: ReadablePref[]
             {busy ? t.dash.widgets.ia.reading : r ? t.dash.widgets.ia.at.replace('{t}', fmtTime(r.generatedAt)) : ''}
           </span>
         </div>
-        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate()}>
+        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate({ signature, body })}>
           <RefreshCw size={14} aria-hidden /> {t.dash.widgets.ia.redo}
         </button>
       </header>
@@ -118,8 +132,8 @@ export function CardReading({ pref, label, onClose }: { pref: ReadablePref; labe
     retry: false,
   });
   const redo = useMutation({
-    mutationFn: () => api.post<IaWidgetReading>('/ia/indicators/card', { ...ref, force: true }),
-    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
+    mutationFn: (v: { queryKey: typeof queryKey; ref: typeof ref }) => api.post<IaWidgetReading>('/ia/indicators/card', { ...v.ref, force: true }),
+    onSuccess: (data, v) => queryClient.setQueryData(v.queryKey, data),
   });
   const busy = query.isFetching || redo.isPending;
   const r = query.data;
@@ -130,7 +144,7 @@ export function CardReading({ pref, label, onClose }: { pref: ReadablePref; labe
       <div className="ind-card-ia__head">
         <IaBot size={24} live={busy} />
         <span className="ind-card-ia__label"><IaName /> {busy ? t.dash.widgets.ia.reading : r ? `· ${TONE_LABEL[r.tone]}` : ''}</span>
-        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" disabled={busy} onClick={() => redo.mutate()} aria-label={t.dash.widgets.ia.redo} title={t.dash.widgets.ia.redo}>
+        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" disabled={busy} onClick={() => redo.mutate({ queryKey, ref })} aria-label={t.dash.widgets.ia.redo} title={t.dash.widgets.ia.redo}>
           <RefreshCw size={14} aria-hidden />
         </button>
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" onClick={onClose} aria-label={t.dash.widgets.ia.close} title={t.dash.widgets.ia.close}>

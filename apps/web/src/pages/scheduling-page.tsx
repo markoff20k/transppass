@@ -8,11 +8,8 @@ import {
   SCHEDULE_STATUS_LABELS,
   ScheduleStatus,
   VEHICLE_TECHNOLOGY_LABELS,
-  type BacklogItemRow,
-  type CreateScheduleInput,
   type KitSeparationRow,
   type KmTimelineRow,
-  type PlanPackageRow,
   type ReasonCode,
   type ScheduleDetail,
   type ScheduleSummary,
@@ -31,6 +28,7 @@ import { useTableFilters } from '@/lib/table-filters';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -355,152 +353,6 @@ function Gate({ ok }: { ok: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-
-function CreateScheduleDrawer({ open, row, onClose, onCreated }: { open: boolean; row?: KmTimelineRow; onClose: () => void; onCreated: (id: string) => void }) {
-  const [vehicleId, setVehicleId] = useState(row?.vehicleId ?? '');
-  const [packageId, setPackageId] = useState(row?.nextPackageId ?? '');
-  const [targetKm, setTargetKm] = useState(row?.nextWindowKm ? String(row.nextWindowKm) : '');
-  const [plannedDate, setPlannedDate] = useState(row?.projectedWindowDate ? row.projectedWindowDate.slice(0, 10) : '');
-  const [backlogIds, setBacklogIds] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  // Ao abrir para um carro da linha do tempo, os campos vêm preenchidos.
-  const [seededFor, setSeededFor] = useState<string | undefined>();
-  if (row && seededFor !== row.vehicleId) {
-    setSeededFor(row.vehicleId);
-    setVehicleId(row.vehicleId);
-    setPackageId(row.nextPackageId ?? '');
-    setTargetKm(row.nextWindowKm ? String(row.nextWindowKm) : '');
-    setPlannedDate(row.projectedWindowDate ? row.projectedWindowDate.slice(0, 10) : '');
-    setBacklogIds([]);
-  }
-
-  const timeline = useQuery({ queryKey: ['scheduling', 'timeline'], queryFn: () => api.get<KmTimelineRow[]>('/scheduling/timeline'), enabled: open });
-  const packages = useQuery({ queryKey: ['scheduling', 'packages'], queryFn: () => api.get<PlanPackageRow[]>('/scheduling/packages'), enabled: open });
-  const backlog = useQuery({ queryKey: ['scheduling', 'backlog', vehicleId], queryFn: () => api.get<BacklogItemRow[]>(`/scheduling/backlog/${vehicleId}`), enabled: open && Boolean(vehicleId) });
-
-  const vehicle = (timeline.data ?? []).find((r) => r.vehicleId === vehicleId);
-  const pkgs = (packages.data ?? []).filter((p) => !vehicle || p.technology === vehicle.technology);
-  const pkg = pkgs.find((p) => p.id === packageId);
-  const carLabel = useCarLabel();
-  const req = useRequired([
-    { id: 'sc-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
-    { id: 'sc-pkg', label: 'Pacote do plano vigente', ok: Boolean(packageId) },
-    { id: 'sc-km', label: 'Km da janela', ok: Boolean(targetKm) },
-  ]);
-
-  const mutation = useMutation({
-    meta: { success: 'Parada preventiva programada' },
-    mutationFn: (body: CreateScheduleInput) => api.post<ScheduleDetail>('/scheduling', body),
-    onSuccess: (d) => {
-      setError(null);
-      onCreated(d.id);
-    },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao programar a parada'),
-  });
-
-  return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      eyebrow="Nova parada preventiva"
-      title="Programar parada"
-      description="Escopo = pacote vigente + backlog do carro (RF-11). O carro só sai da escala com kit e equipe confirmados."
-      footer={
-        <>
-          <MissingHint req={req} />
-          <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button
-            type="button"
-            className="tp-btn tp-btn--primary"
-            disabled={!req.complete || mutation.isPending}
-            onClick={() => {
-              setError(null);
-              mutation.mutate({
-                vehicleId,
-                packageId,
-                targetKm: Number(targetKm),
-                plannedDate: plannedDate ? new Date(`${plannedDate}T08:00:00`) : undefined,
-                backlogItemIds: backlogIds,
-              });
-            }}
-          >
-            {mutation.isPending ? 'Programando…' : 'Programar'}
-          </button>
-        </>
-      }
-    >
-      <div className="tp-field" {...req.mark('sc-vehicle')}>
-        <label className="tp-label" htmlFor="sc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
-        <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(r.projectedWindowDate ? r.projectedWindowDate.slice(0, 10) : ''); } }}>
-          <option value="">Selecione…</option>
-          {(timeline.data ?? []).filter((r) => !r.scheduleId).map((r) => (
-            <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} — {r.vehiclePlate} · {formatNumber(r.currentKm)} km</option>
-          ))}
-        </select>
-      </div>
-
-      {vehicle && (
-        <dl className="tp-facts">
-          <div><dt>Km atual</dt><dd>{formatNumber(vehicle.currentKm)}</dd></div>
-          <div><dt>Projetado hoje</dt><dd>{vehicle.projectedKm === null ? '—' : formatNumber(vehicle.projectedKm)}</dd></div>
-          <div><dt>Média diária</dt><dd>{vehicle.avgDailyKm === null ? '—' : `${formatNumber(vehicle.avgDailyKm)} km`}</dd></div>
-          <div><dt>Chega à janela</dt><dd>{vehicle.projectedWindowDate ? `${formatDate(vehicle.projectedWindowDate)} (${vehicle.daysToWindow}d)` : '—'}</dd></div>
-        </dl>
-      )}
-
-      <div className="tp-facts">
-        <div className="tp-field is-full" {...req.mark('sc-pkg')}>
-          <label className="tp-label" htmlFor="sc-pkg">Pacote do plano vigente <span className="tp-label__required">obrigatório</span></label>
-          <select id="sc-pkg" className="tp-select" value={packageId} onChange={(e) => setPackageId(e.target.value)}>
-            <option value="">Selecione…</option>
-            {pkgs.map((p) => (
-              <option key={p.id} value={p.id}>{p.name} · {p.planName} v{p.planVersion}{p.controlledDocument ? ` · ${p.controlledDocument}` : ''}</option>
-            ))}
-          </select>
-          {pkg && <span className="tp-help">{pkg.taskCount} tarefa(s) do pacote{pkg.kitName ? ` · kit ${pkg.kitName}` : ''} · tolerância {pkg.toleranceBelowKm !== null && pkg.toleranceBelowKm !== pkg.toleranceKm ? `−${formatNumber(pkg.toleranceBelowKm)} / +${formatNumber(pkg.toleranceKm)}` : `±${formatNumber(pkg.toleranceKm)}`} km</span>}
-        </div>
-        <div className="tp-field" {...req.mark('sc-km')}>
-          <label className="tp-label" htmlFor="sc-km">Km da janela <span className="tp-label__required">obrigatório</span></label>
-          <input id="sc-km" className="tp-input tp-input--num" type="number" value={targetKm} onChange={(e) => setTargetKm(e.target.value)} />
-        </div>
-        <div className="tp-field">
-          <label className="tp-label" htmlFor="sc-date">Data da parada</label>
-          <input id="sc-date" className="tp-input" type="date" value={plannedDate} onChange={(e) => setPlannedDate(e.target.value)} />
-        </div>
-      </div>
-
-      {vehicleId && (
-        <div className="tp-stack tp-stack--tight">
-          <h3>Backlog do carro — entra no escopo?</h3>
-          {(backlog.data ?? []).length === 0 ? (
-            <p className="tp-muted">Sem pendências no backlog.</p>
-          ) : (
-            (backlog.data ?? []).map((b) => (
-              <label key={b.id} className="tp-check">
-                <input
-                  type="checkbox"
-                  checked={backlogIds.includes(b.id)}
-                  onChange={(e) => setBacklogIds((prev) => (e.target.checked ? [...prev, b.id] : prev.filter((x) => x !== b.id)))}
-                />
-                <span>
-                  {b.description}
-                  <span className="tp-help" style={{ display: 'block' }}>{sourceLabel(b.source)} · {formatDate(b.createdAt)}</span>
-                </span>
-              </label>
-            ))
-          )}
-        </div>
-      )}
-
-      {error && <div className="tp-alert tp-alert--danger">{error}</div>}
-    </Drawer>
-  );
-}
-
-function sourceLabel(s: string): string {
-  return ({ DEFERRED_EVENT: 'deferido na triagem', INSPECTION: 'apontado na inspeção', CLEANING: 'avaria da limpeza', FIELD_SERVICE: 'constatado no socorro', MANUAL: 'manual' } as Record<string, string>)[s] ?? s;
-}
 
 function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { user } = useAuth();

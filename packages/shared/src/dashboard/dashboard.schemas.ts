@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { VehicleClass, VehicleStatus, VehicleTechnology } from '../fleet/vehicle.schemas.js';
 import type { DowntimeByCause } from '../metrics/metrics.schemas.js';
 import type { FailureEventSummary } from '../events/event.schemas.js';
+import type { ScheduleStatus } from '../scheduling/scheduling.schemas.js';
 
 /**
  * Dashboard — a tela que abre depois do login.
@@ -256,8 +257,8 @@ export type WidgetKind = (typeof WIDGET_KINDS)[number];
 export const WIDGET_LARGE_KINDS: readonly WidgetKind[] = ['mkbf', 'availability'];
 
 /**
- * Cartões do painel com endpoint próprio, fora de /dashboard/widget (e da
- * leitura da IA, que só conhece WIDGET_KINDS): o burndown das preventivas.
+ * Cartões do painel com endpoint próprio, fora de /dashboard/widget: o burndown
+ * das preventivas. A leitura da IA recebe o mês dele à parte (iaIndicatorsInputSchema).
  */
 export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown'] as const;
 export const INDICATOR_KINDS = [...WIDGET_KINDS, ...INDICATOR_EXTRA_KINDS] as const;
@@ -265,6 +266,14 @@ export type IndicatorKind = (typeof INDICATOR_KINDS)[number];
 /** Cartões grandes da seção Indicadores: dois por linha, nunca misturados com os pequenos. */
 export const INDICATOR_LARGE_KINDS: readonly IndicatorKind[] = [...WIDGET_LARGE_KINDS, 'preventiveBurndown'];
 export const isWidgetKind = (kind: IndicatorKind): kind is WidgetKind => (WIDGET_KINDS as readonly string[]).includes(kind);
+
+/** Lotes da frota no recorte das preventivas (começo do prefixo do CCO). */
+export const PREVENTIVE_BURNDOWN_LOTS = ['80', '81'] as const;
+export type PreventiveBurndownLot = (typeof PREVENTIVE_BURNDOWN_LOTS)[number];
+/** "AAAA-MM", só anos 20xx: cada mês pedido abre meses de histórico de km. */
+const burndownMonthSchema = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Mês no formato AAAA-MM');
+/** Nome do pacote como vem em `packages` (o cadastro aceita até 120 letras). */
+const burndownPackageSchema = z.string().trim().min(1).max(120);
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const widgetQuerySchema = z.object({
@@ -583,11 +592,17 @@ export const iaWidgetRefSchema = z.object({
 });
 export type IaWidgetRef = z.infer<typeof iaWidgetRefSchema>;
 
-export const iaIndicatorsInputSchema = z.object({
-  widgets: z.array(iaWidgetRefSchema).min(1).max(24),
-  /** Redige de novo, mesmo havendo leitura recente para estes cartões. */
-  force: z.boolean().default(false),
-});
+export const iaIndicatorsInputSchema = z
+  .object({
+    widgets: z.array(iaWidgetRefSchema).max(24),
+    /** O cartão das preventivas (burndown) tem endpoint próprio: vão o mês e o recorte que estão na tela. */
+    preventiveBurndown: z
+      .object({ month: burndownMonthSchema, lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(), package: burndownPackageSchema.optional() })
+      .optional(),
+    /** Redige de novo, mesmo havendo leitura recente para estes cartões. */
+    force: z.boolean().default(false),
+  })
+  .refine((v) => v.widgets.length > 0 || !!v.preventiveBurndown, { message: 'Nenhum cartão para ler', path: ['widgets'] });
 export type IaIndicatorsInput = z.infer<typeof iaIndicatorsInputSchema>;
 
 export const iaWidgetReadingInputSchema = iaWidgetRefSchema.extend({ force: z.boolean().default(false) });
@@ -598,7 +613,7 @@ export type IaTone = 'good' | 'bad' | 'warn' | 'info';
 /** A leitura da seção: um parágrafo curto e os pontos que importam, cada um ligado a um cartão. */
 export interface IaIndicatorsReading {
   summary: string;
-  items: { kind: WidgetKind; tone: IaTone; title: string; text: string }[];
+  items: { kind: IndicatorKind; tone: IaTone; title: string; text: string }[];
   generatedAt: string;
 }
 
@@ -772,9 +787,34 @@ export interface IaImpactReading {
 
 export const preventiveBurndownQuerySchema = z.object({
   /** "AAAA-MM"; sem ele, o mês corrente. */
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mês no formato AAAA-MM').optional(),
+  month: burndownMonthSchema.optional(),
+  /** Só os carros do lote (começo do prefixo do CCO). */
+  lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(),
+  /** Só as janelas deste pacote (nome como vem em `packages`). */
+  package: burndownPackageSchema.optional(),
 });
 export type PreventiveBurndownQuery = z.infer<typeof preventiveBurndownQuerySchema>;
+
+/** Meta de aderência das preventivas enquanto ninguém define outra, em %. */
+export const PREVENTIVE_ADHERENCE_DEFAULT_GOAL = 90;
+/** Faixa de atenção abaixo da meta, em pontos percentuais. */
+export const PREVENTIVE_ADHERENCE_WARN_BAND = 10;
+/** Janela do recorte "vencem nos próximos dias". */
+export const PREVENTIVE_UPCOMING_DAYS = 7;
+/** Meses da evolução da aderência (o do cartão e os anteriores). */
+export const PREVENTIVE_HISTORY_MONTHS = 6;
+
+export const preventiveGoalSchema = z.object({
+  goal: z.number().int().min(1).max(100),
+});
+export type PreventiveGoalInput = z.infer<typeof preventiveGoalSchema>;
+
+/** Aderência contra a meta: na meta, até 10 pontos abaixo (atenção) ou além disso. */
+export function preventiveAdherenceTone(value: number | null | undefined, goal: number): 'good' | 'warn' | 'danger' | null {
+  if (value === null || value === undefined) return null;
+  if (value >= goal) return 'good';
+  return value >= goal - PREVENTIVE_ADHERENCE_WARN_BAND ? 'warn' : 'danger';
+}
 
 export const PREVENTIVE_BURNDOWN_STATUSES = ['done', 'late', 'overdue', 'pending'] as const;
 export type PreventiveBurndownStatus = (typeof PREVENTIVE_BURNDOWN_STATUSES)[number];
@@ -796,14 +836,59 @@ export interface PreventiveBurndownItem {
   vehicleId: string;
   vehicleCode: string;
   ccoPrefix: string | null;
+  /** Situação do carro agora (rodando, em manutenção, aguardando peça...). */
+  vehicleStatus: VehicleStatus | null;
+  packageId: string;
   packageName: string;
   triggerKm: number;
+  /** Limite de cima da tolerância do pacote: depois dele a janela está estourada. */
+  limitKm: number;
   /** Dia em que o km do carro alcança o gatilho (lido ou projetado). */
   dueDate: string;
   status: PreventiveBurndownStatus;
   executedAt: string | null;
   executedKm: number | null;
   source: 'ficha' | 'os' | null;
+  /** Venceu num mês anterior sem serviço e entrou neste mês como saldo (herdada). */
+  carried: boolean;
+  /** Mês fechado: o serviço veio depois do último dia; no mês a janela segue vencida. */
+  executedAfterClose: boolean;
+  /**
+   * Km do carro hoje menos o limite da tolerância: positivo = quanto passou,
+   * negativo = quanto falta para estourar. Nulo se a janela já tem serviço ou
+   * se o km de hoje não é conhecido.
+   */
+  kmPastLimit: number | null;
+  /** O carro já entrou na faixa da janela seguinte: esta não tem mais como ser executada. */
+  superseded: boolean;
+  /** Parada preventiva em aberto do carro (tela de Preventiva), se houver. */
+  scheduleId: string | null;
+  scheduleStatus: ScheduleStatus | null;
+}
+
+/** Recorte do mês por lote ou por pacote. */
+export interface PreventiveBurndownSlice {
+  key: string;
+  planned: number;
+  executed: number;
+  overdue: number;
+  /** Janelas do recorte que já venceram e, delas, as executadas. */
+  dueToDate: number;
+  executedToDate: number;
+  /** Aderência até hoje do recorte, em %. */
+  adherence: number | null;
+}
+
+/** Um mês da evolução da aderência. */
+export interface PreventiveBurndownMonth {
+  month: string;
+  planned: number;
+  executed: number;
+  overdue: number;
+  /** Executadas ÷ vencidas até o fim do mês (ou até hoje, no mês em curso), em %. */
+  adherence: number | null;
+  /** Mês ainda em curso. */
+  partial: boolean;
 }
 
 export interface PreventiveBurndown {
@@ -812,6 +897,13 @@ export interface PreventiveBurndown {
   to: string;
   /** Até que dia a conta vale: hoje no mês corrente, o último dia num mês fechado. */
   asOf: string;
+  /** O último dia do mês já passou. */
+  closed: boolean;
+  /** Recorte pedido (lote e pacote); nulo = todos. */
+  filter: { lot: PreventiveBurndownLot | null; package: string | null };
+  /** Meta de aderência, em %. */
+  goal: number;
+  /** Os números do mês contam só as janelas que vencem nele; as herdadas vêm à parte. */
   kpis: {
     planned: number;
     executed: number;
@@ -819,11 +911,36 @@ export interface PreventiveBurndown {
     executedLate: number;
     overdue: number;
     pending: number;
-    /** Executadas ÷ planejadas, em %. */
+    /** Executadas ÷ planejadas do mês inteiro, em %. */
     adherence: number | null;
-    /** No prazo ÷ planejadas, em %. */
+    /** No prazo ÷ planejadas do mês inteiro, em %. */
     onTimeRate: number | null;
+    /** Janelas do mês que já venceram (gatilho alcançado antes de hoje). */
+    dueToDate: number;
+    /** Das que já venceram, as executadas. */
+    executedToDate: number;
+    /** Executadas ÷ vencidas até hoje, em %; num mês fechado é igual a `adherence`. */
+    adherenceToDate: number | null;
+    /** No prazo ÷ vencidas até hoje, em %. */
+    onTimeRateToDate: number | null;
+    /** Herdadas: venceram em meses anteriores e chegaram ao mês sem serviço. */
+    carried: number;
+    /** Herdadas executadas dentro deste mês. */
+    carriedExecuted: number;
+    /** Herdadas ainda sem serviço. */
+    carriedOpen: number;
+    /** Janelas sem serviço que vencem de hoje aos próximos dias (só no mês em curso). */
+    upcoming: number;
   };
   series: PreventiveBurndownPoint[];
+  /** Janelas do mês e, com `carried`, as herdadas. */
   items: PreventiveBurndownItem[];
+  /** Janelas sem serviço que vencem de hoje a +PREVENTIVE_UPCOMING_DAYS, mesmo se já no mês seguinte. */
+  upcoming: PreventiveBurndownItem[];
+  /** Pacotes com janela no mês, para o seletor (não muda com o recorte). */
+  packages: string[];
+  /** Recortes do mês inteiro (não mudam com o recorte pedido). */
+  breakdown: { lots: PreventiveBurndownSlice[]; packages: PreventiveBurndownSlice[] };
+  /** Evolução: os últimos meses até o do cartão, no recorte pedido. */
+  history: PreventiveBurndownMonth[];
 }

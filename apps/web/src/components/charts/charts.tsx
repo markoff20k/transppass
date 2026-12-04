@@ -27,6 +27,7 @@ import {
   type MetricKey,
   type DayCount,
   type MkbfSeriesPoint,
+  type PreventiveBurndownMonth,
   type PreventiveBurndownPoint,
   type WidgetBucket,
   type WidgetSeries,
@@ -153,7 +154,7 @@ function Legend({
   note,
   tools,
 }: {
-  items: { kind: 'line' | 'dash' | 'bar' | 'area'; color: string; label: string }[];
+  items: { kind: 'line' | 'dash' | 'bar' | 'area' | 'hatch'; color: string; label: string }[];
   note?: ReactNode;
   tools?: ReactNode;
 }) {
@@ -916,6 +917,89 @@ export function PreventiveBurndownChart({
               }}
             />
           </Line>
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// --- Evolução da aderência das preventivas --------------------------------------
+
+/**
+ * Aderência das preventivas mês a mês: uma barra por mês num eixo fixo de 0 a
+ * 100% (os meses se comparam de relance) e a meta em linha tracejada, por cima
+ * das barras. O mês ainda em curso vem hachurado: a conta dele vai só até hoje.
+ * Mês sem janela vencida fica em branco, nunca em zero.
+ */
+export function AdherenceHistory({
+  months,
+  goal,
+  labels,
+}: {
+  months: PreventiveBurndownMonth[];
+  goal: number;
+  labels: { months: readonly string[]; adherence: string; planned: string; executed: string; overdue: string; goal: string; partial: string; toDate: string };
+}) {
+  const hatchId = `adh-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const color = 'var(--chart-1)';
+  const pct = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const rows = months.map((m) => ({ ...m, label: labels.months[Number(m.month.slice(5, 7)) - 1] ?? m.month.slice(5, 7) }));
+  const legend: { kind: 'bar' | 'hatch' | 'dash'; color: string; label: string }[] = [{ kind: 'bar', color, label: labels.adherence }];
+  if (rows.some((r) => r.partial)) legend.push({ kind: 'hatch', color, label: labels.partial });
+  legend.push({ kind: 'dash', color: 'var(--color-text-secondary)', label: labels.goal });
+  // No toque o Recharts só abre o tooltip sem o atraso dos eventos agrupados.
+  const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
+  return (
+    <div className="chart chart--fill">
+      <Legend items={legend} />
+      <ResponsiveContainer>
+        <ComposedChart data={rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%" {...touch}>
+          <defs>
+            <pattern id={hatchId} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width={6} height={6} fill={color} fillOpacity={0.16} />
+              <rect width={2} height={6} fill={color} fillOpacity={0.75} />
+            </pattern>
+          </defs>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} interval={0} />
+          <YAxis axisLine={false} tickLine={false} width={40} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v: number) => `${v}%`} />
+          <Tooltip
+            cursor={{ fill: 'var(--color-surface-hover)' }}
+            // Mês sem aderência (nada venceu) também abre o tooltip: ele explica o vazio.
+            filterNull={false}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]!.payload as (typeof rows)[number];
+              return (
+                <Tip
+                  title={`${p.label}/${p.month.slice(2, 4)}${p.partial ? ` · ${labels.toDate}` : ''}`}
+                  rows={[
+                    { label: labels.adherence, value: p.adherence === null ? '—' : pct(p.adherence), color },
+                    { label: labels.planned, value: formatNumber(p.planned) },
+                    { label: labels.executed, value: formatNumber(p.executed) },
+                    { label: labels.overdue, value: formatNumber(p.overdue) },
+                  ]}
+                />
+              );
+            }}
+          />
+          <Bar dataKey="adherence" radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+            {rows.map((r) => (
+              <Cell key={r.month} fill={r.partial ? `url(#${hatchId})` : color} stroke={r.partial ? color : 'none'} strokeWidth={r.partial ? 1 : 0} />
+            ))}
+            <LabelList
+              dataKey="adherence"
+              content={({ x, y, width, value }) => {
+                if (value === null || value === undefined || x === undefined || y === undefined) return null;
+                return (
+                  <text x={Number(x) + Number(width ?? 0) / 2} y={Number(y) - 6} textAnchor="middle" className="chart__barlabel">
+                    {pct(Number(value))}
+                  </text>
+                );
+              }}
+            />
+          </Bar>
+          <ReferenceLine y={goal} className="chart__goal" stroke="var(--color-text-secondary)" strokeDasharray="5 4" />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
