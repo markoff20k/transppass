@@ -832,12 +832,13 @@ export function PreventiveBurndownChart({
 }: {
   points: PreventiveBurndownPoint[];
   asOf: string;
-  labels: { ideal: string; remaining: string; executedDay: string; due: string };
+  labels: { ideal: string; remaining: string; plannedDay: string; executedDay: string; due: string };
 }) {
-  const rows = points.map((p) => ({ ...p, label: p.day.slice(8, 10) }));
+  // Planejadas no dia: as janelas que vencem naquele dia (a diferença do acumulado).
+  const rows = points.map((p, i) => ({ ...p, label: p.day.slice(8, 10), plannedDay: p.dueCumulative - (i > 0 ? points[i - 1]!.dueCumulative : 0) }));
   const lastIdx = rows.reduce((acc, r, i) => (r.remaining !== null ? i : acc), -1);
   const last = lastIdx >= 0 ? rows[lastIdx] : undefined;
-  const maxDay = rows.reduce((m, r) => Math.max(m, r.executedDay), 0);
+  const maxDay = rows.reduce((m, r) => Math.max(m, r.executedDay, r.plannedDay), 0);
   const today = rows.find((r) => r.day === asOf && r.day !== rows[rows.length - 1]?.day);
   // No toque o Recharts só abre o tooltip sem o atraso dos eventos agrupados.
   const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
@@ -847,15 +848,17 @@ export function PreventiveBurndownChart({
         items={[
           { kind: 'dash', color: 'var(--color-text-muted)', label: labels.ideal },
           { kind: 'line', color: 'var(--chart-1)', label: labels.remaining },
+          { kind: 'bar', color: 'var(--color-text-muted)', label: labels.plannedDay },
           { kind: 'bar', color: 'var(--chart-3)', label: labels.executedDay },
         ]}
       />
       <ResponsiveContainer>
-        <ComposedChart data={rows} margin={{ top: 18, right: 12, left: 0, bottom: 0 }} barCategoryGap="30%" {...touch}>
+        <ComposedChart data={rows} margin={{ top: 18, right: 4, left: 0, bottom: 0 }} barCategoryGap="22%" barGap={1} {...touch}>
           <CartesianGrid vertical={false} yAxisId="left" />
           <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={14} />
           <YAxis yAxisId="left" axisLine={false} tickLine={false} width={34} allowDecimals={false} tickFormatter={(v: number) => formatNumber(v)} />
-          <YAxis yAxisId="day" hide orientation="right" domain={[0, Math.max(1, maxDay) * 3]} />
+          {/* Escala das barras do dia, à direita: as barras ficam no terço de baixo, sob as linhas. */}
+          <YAxis yAxisId="day" orientation="right" axisLine={false} tickLine={false} width={30} allowDecimals={false} domain={[0, Math.max(1, maxDay) * 2.5]} tickFormatter={(v: number) => (v <= maxDay ? formatNumber(v) : '')} />
           {today && <ReferenceLine yAxisId="left" x={today.label} stroke="var(--color-border-strong)" strokeDasharray="2 3" />}
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
@@ -868,6 +871,7 @@ export function PreventiveBurndownChart({
                   rows={[
                     { label: labels.remaining, value: p.remaining === null ? '—' : formatNumber(p.remaining), color: 'var(--chart-1)' },
                     { label: labels.ideal, value: formatNumber(Math.round(p.idealRemaining * 10) / 10), color: 'var(--color-text-muted)' },
+                    { label: labels.plannedDay, value: formatNumber(p.plannedDay), color: 'var(--color-text-muted)' },
                     { label: labels.executedDay, value: formatNumber(p.executedDay), color: 'var(--chart-3)' },
                     { label: labels.due, value: formatNumber(p.dueCumulative) },
                   ]}
@@ -875,7 +879,8 @@ export function PreventiveBurndownChart({
               );
             }}
           />
-          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.45} radius={[3, 3, 0, 0]} maxBarSize={14} isAnimationActive={false} />
+          <Bar yAxisId="day" dataKey="plannedDay" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={10} isAnimationActive={false} />
+          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.7} radius={[3, 3, 0, 0]} maxBarSize={10} isAnimationActive={false} />
           <Line
             yAxisId="left"
             type="linear"

@@ -133,7 +133,7 @@ export function PreventiveBurndownCard({
               <PreventiveBurndownChart
                 points={d.series}
                 asOf={d.asOf}
-                labels={{ ideal: b.ideal, remaining: b.remaining, executedDay: b.executedDay, due: b.due }}
+                labels={{ ideal: b.ideal, remaining: b.remaining, plannedDay: b.plannedDay, executedDay: b.executedDay, due: b.due }}
               />
             )}
           </RefreshVeil>

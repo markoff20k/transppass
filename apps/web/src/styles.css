@@ -6444,7 +6444,11 @@ a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-
 .pbd__sk { display: block; width: 56px; height: 26px; border-radius: 6px; }
 .pbd .ind-card__foot { justify-content: space-between; }
 .pbd__summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Sem rolagem lateral no modal: o pacote quebra linha e os filtros de data (de/até) ficam um sobre o outro. */
 .pbd__table td { white-space: nowrap; }
+.pbd__table td:nth-child(2) { white-space: normal; min-width: 140px; }
+.pbd__table .tp-table__dates { flex-direction: column; }
+.pbd__table .tp-table__dates input.tp-input { width: 124px; }
 @media (max-width: 560px) {
   .ind-card__headline.pbd__kpis, .pbd__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
