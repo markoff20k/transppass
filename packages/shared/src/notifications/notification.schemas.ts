@@ -33,6 +33,7 @@ export const PENDING_KINDS = [
   'part',
   'kit',
   'preventive',
+  'tolerance',
 ] as const;
 export type PendingKind = (typeof PENDING_KINDS)[number];
 
@@ -58,6 +59,7 @@ export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   part: 'Peça com prazo vencido',
   kit: 'Kit de preventiva a separar',
   preventive: 'Preventiva vencida',
+  tolerance: 'Preventiva no limite do km',
 };
 
 /**
@@ -92,6 +94,8 @@ export const PENDING_KIND_TEAMS: Record<PendingKind, { teams: UserRole[]; escala
   part: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   kit: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   preventive: { teams: ['PCM'], escalateTo: ['GESTAO'] },
+  // O PCM programa a parada; a Manutenção recebe quando a tolerância estoura.
+  tolerance: { teams: ['PCM'], escalateTo: ['MANUTENCAO', 'GESTAO'] },
 };
 
 /** Tipos que ninguém pode silenciar: carro parado na rua, segurança, linha descoberta. */

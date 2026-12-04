@@ -10,7 +10,7 @@ function build(request: Record<string, unknown>) {
     materialRequest: { findMany: jest.fn().mockResolvedValue([request]) },
     partWaiting: { findMany: jest.fn().mockResolvedValue([]) },
   };
-  const rules = new PendingRules(prisma as never, {} as never);
+  const rules = new PendingRules(prisma as never, {} as never, {} as never);
   return (rules as unknown as { materials(now: Date): Promise<Array<Record<string, unknown>>> }).materials(new Date());
 }
 

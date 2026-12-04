@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { CleaningStatus, EventStatus, KitSeparationStatus, MaterialRequestStatus, ReplacementDemandStatus, ScheduleStatus, TaskStatus, WorkOrderStatus } from '@prisma/client';
 import { subOsNumber, type AlertSeverity, type MaintenancePendingItem, type PendingKind } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
+import { brtStart } from '../dashboard/preventive-burndown';
+import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
 
 /** Uma espera encontrada no estado atual, antes de virar linha da tabela. */
 export interface DerivedPending {
@@ -27,6 +29,9 @@ export interface DerivedPending {
 const OPEN_WO = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] };
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 86_400_000;
+/** Falha passageira na conta do km: os avisos de tolerância ficam como estavam por até isto. */
+const TOLERANCE_KEEP_MS = 60 * 60_000;
+const fmtKm = (km: number) => Math.round(km).toLocaleString('pt-BR');
 const fmtDay = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: TZ });
 /** Minúscula só em palavra comum: sigla e texto digitado ("QA", "ABS") ficam como vieram. */
 const lowerFirst = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
@@ -51,9 +56,14 @@ const FROM_MAINTENANCE: Partial<Record<MaintenancePendingItem['kind'], PendingKi
  */
 @Injectable()
 export class PendingRules {
+  private readonly log = new Logger('Pendencias');
+  /** Última conta boa da tolerância de km (ver tolerance). */
+  private lastTolerance: { at: number; items: DerivedPending[] } | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workOrders: WorkOrdersService,
+    private readonly burndown: PreventiveBurndownService,
   ) {}
 
   async derive(now = new Date()): Promise<DerivedPending[]> {
@@ -68,6 +78,7 @@ export class PendingRules {
       this.materials(now),
       this.kits(now),
       this.preventive(now),
+      this.tolerance(now),
     ]);
     return parts.flat();
   }
@@ -331,5 +342,48 @@ export class PendingRules {
         since: date,
       } satisfies DerivedPending;
     });
+  }
+
+  /**
+   * Carro a poucos km do limite da tolerância de uma preventiva sem serviço, ou
+   * que acabou de passar dele. A conta é a do cartão de burndown (uma janela por
+   * carro, só com km lido há poucos dias); passou muito do limite, sai daqui e
+   * fica na lista de vencidas do cartão.
+   */
+  private async tolerance(now: Date): Promise<DerivedPending[]> {
+    try {
+      const windows = await this.burndown.nearTolerance(now);
+      const items = windows.flatMap((w) => {
+        // Parada em execução: o serviço já está acontecendo.
+        if (w.schedule?.status === ScheduleStatus.IN_EXECUTION) return [];
+        const past = w.kmPastLimit > 0;
+        const scheduled = w.schedule?.status === ScheduleStatus.PLANNED || w.schedule?.status === ScheduleStatus.CONFIRMED;
+        return [
+          {
+            // Uma espera por carro e janela: o km de hoje muda o texto, não a chave.
+            key: `prevtol:${w.vehicleId}:${w.triggerKm}`,
+            kind: 'tolerance',
+            title: `Carro ${w.vehicleCode}: preventiva ${w.packageName} ${past ? 'passou da tolerância' : 'perto de estourar a tolerância'}`,
+            detail: `Gatilho ${fmtKm(w.triggerKm)} km, limite ${fmtKm(w.limitKm)} km; carro em ${fmtKm(w.kmNow)} km (${past ? `+${fmtKm(w.kmPastLimit)}` : `faltam ${fmtKm(w.limitKm - w.kmNow)}`} km).${scheduled ? ' Parada já programada.' : ''}`,
+            vehicleCode: w.vehicleCode,
+            // É na programação que o PCM marca (ou antecipa) a parada.
+            href: '/preventiva',
+            entity: 'Vehicle',
+            entityId: w.vehicleId,
+            // Dia em que o km entrou na faixa de aviso: fixo, o prazo não anda a cada rodada.
+            since: brtStart(w.since),
+            floor: past ? 'critical' : undefined,
+          } satisfies DerivedPending,
+        ];
+      });
+      this.lastTolerance = { at: now.getTime(), items };
+      return items;
+    } catch (err) {
+      // As outras esperas não param por causa desta conta. Devolver vazio de cara
+      // fecharia os avisos abertos e avisaria todos de novo na rodada seguinte.
+      this.log.warn(`tolerância de km falhou: ${(err as Error).message}`);
+      const last = this.lastTolerance;
+      return last && now.getTime() - last.at < TOLERANCE_KEEP_MS ? last.items : [];
+    }
   }
 }
