@@ -6449,6 +6449,14 @@ a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-
 .pbd__table td:nth-child(2) { white-space: normal; min-width: 140px; }
 .pbd__table .tp-table__dates { flex-direction: column; }
 .pbd__table .tp-table__dates input.tp-input { width: 124px; }
+/* Painel lateral (estreito): Pacote e Km do gatilho vão para baixo do carro, a tabela cabe sem rolar de lado. */
+.pbd__wrap { container-type: inline-size; }
+.pbd__inline { display: none; }
+@container (max-width: 800px) {
+  .pbd__table tr > :nth-child(2), .pbd__table tr > :nth-child(3) { display: none; }
+  .pbd__table td:first-child { white-space: normal; min-width: 150px; }
+  .pbd__inline { display: block; margin-top: 2px; font-size: var(--tp-text-xs); line-height: 1.35; }
+}
 @media (max-width: 560px) {
   .ind-card__headline.pbd__kpis, .pbd__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

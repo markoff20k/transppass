@@ -171,7 +171,8 @@ function PreventiveBurndownDrawer({ data, stale, monthLabel, onClose }: { data: 
     'dash.burndownCars',
     chipRows,
     [
-      { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.ccoPrefix ?? carLabel(r.vehicleCode)}`, placeholder: 'Prefixo' },
+      // O pacote entra na busca do carro: no painel estreito a coluna Pacote some e ele vai para baixo do carro.
+      { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${r.ccoPrefix ?? carLabel(r.vehicleCode)} ${r.packageName}`, placeholder: 'Prefixo, pacote' },
       { key: 'package', kind: 'select', label: 'pacote', get: (r) => r.packageName, all: b.allPackages },
       { key: 'trigger', kind: 'number', label: 'km do gatilho', get: (r) => r.triggerKm, placeholder: '>100000' },
       { key: 'due', kind: 'date', label: 'vencimento', get: (r) => r.dueDate },
@@ -236,7 +237,7 @@ function PreventiveBurndownDrawer({ data, stale, monthLabel, onClose }: { data: 
             <FilterTools filters={filters} />
           </div>
 
-          <div className="tp-table-wrap">
+          <div className="tp-table-wrap pbd__wrap">
             <table className="tp-table dtc__table tp-table--filters pbd__table">
               <thead>
                 <tr>
@@ -257,6 +258,7 @@ function PreventiveBurndownDrawer({ data, stale, monthLabel, onClose }: { data: 
                       <Link to={`/frota/${r.vehicleId}`} className="dtc__car">
                         <b><CarCode code={r.vehicleCode} prefix={r.ccoPrefix} /></b>
                       </Link>
+                      <span className="pbd__inline tp-muted">{r.packageName} · {formatNumber(r.triggerKm)} km</span>
                     </td>
                     <td>{r.packageName}</td>
                     <td className="is-num">{formatNumber(r.triggerKm)} km</td>
