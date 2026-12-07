@@ -67,7 +67,7 @@ describe('IaIndicatorsService.section', () => {
     await svc.section(input({ preventiveBurndown: { month: '2026-12', lot: '81', package: 'Revisão A' } }));
     expect(burndown.build).toHaveBeenCalledTimes(1);
     expect(burndown.build).toHaveBeenCalledWith({ month: '2026-12', lot: '81', package: 'Revisão A' });
-    expect(cardsOf(prompts[0]!)[1]).toMatchObject({ kind: 'preventiveBurndown', recorte: { lote: '81', pacote: 'Revisão A' } });
+    expect(cardsOf(prompts[0]!)[1]).toMatchObject({ kind: 'preventiveBurndown', recorte: { lote: 'E8', pacote: 'Revisão A' } });
     expect(prompts[0]).toContain('está com recorte na tela');
     expect(prompts[0]).toContain('"lotes" e "pioresPacotes" seguem sendo do mês inteiro');
   });
@@ -78,7 +78,7 @@ describe('IaIndicatorsService.section', () => {
     const stale = { month: '2026-12', lot: '80' as const, package: 'Revisão Z' };
     const r = await svc.section(input({ widgets: [], preventiveBurndown: stale }));
     expect(burndown.build.mock.calls.map(([q]) => q)).toEqual([stale, { month: '2026-12', lot: '80' }]);
-    expect(cardsOf(prompts[0]!)[0]).toMatchObject({ kind: 'preventiveBurndown', recorte: { lote: '80', pacote: null } });
+    expect(cardsOf(prompts[0]!)[0]).toMatchObject({ kind: 'preventiveBurndown', recorte: { lote: 'AR9', pacote: null } });
     expect(prompts[0]).not.toContain('Revisão Z');
     expect(r.items).toHaveLength(1);
     // O cartão, já de volta a todos os pacotes, pede a mesma leitura; e o pacote salvo, de novo, também.
@@ -148,7 +148,7 @@ describe('IaIndicatorsService.section', () => {
   it('com o provedor simulado e recorte no cartão, o título diz o lote e o pacote', async () => {
     const { svc } = build(new FakeProvider());
     const r = await svc.section(input({ preventiveBurndown: { month: '2026-12', lot: '81', package: 'Revisão A' } }));
-    expect(r.items.find((i) => i.kind === 'preventiveBurndown')?.title).toBe('Preventivas (lote 81, Revisão A): aderência 80% até hoje (meta 90%)');
+    expect(r.items.find((i) => i.kind === 'preventiveBurndown')?.title).toBe('Preventivas (lote E8, Revisão A): aderência 80% até hoje (meta 90%)');
   });
 
   it('falha ao montar o burndown não vira leitura pela metade', async () => {

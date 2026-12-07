@@ -44,6 +44,8 @@ describe('FakeProvider', () => {
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     expect(use?.name).toBe('aderencia_preventivas');
     expect(use?.input).toEqual({ lote: '81' });
+    const named = await p.turn(ask('aderência das preventivas do lote AR9'));
+    expect(named.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')?.input).toEqual({ lote: '80' });
   });
 
   it('sem a ferramenta de aderência, a pergunta segue para preventivas', async () => {

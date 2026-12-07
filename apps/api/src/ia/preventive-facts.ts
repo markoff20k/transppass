@@ -1,5 +1,9 @@
 import { preventiveAdherenceTone, type PreventiveBurndown } from '@app/shared';
 
+/** O lote pelo nome que a Transppass usa (80 = AR9, 81 = E8): é o que a IA escreve. */
+const LOT_NAME: Record<string, string> = { '80': 'AR9', '81': 'E8' };
+const lotName = (lot: string | null) => (lot ? (LOT_NAME[lot] ?? lot) : null);
+
 /**
  * O burndown das preventivas em fatos enxutos para a ia.Transppass: a leitura
  * dos Indicadores, a frase do dia e a ferramenta do agente leem o mesmo objeto,
@@ -61,7 +65,7 @@ export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
     mes: b.month,
     fechado: b.closed,
     ate: b.asOf,
-    ...(filtered ? { recorte: { lote: b.filter.lot, pacote: b.filter.package } } : {}),
+    ...(filtered ? { recorte: { lote: lotName(b.filter.lot), pacote: b.filter.package } } : {}),
     // Num mês fechado as duas contas dão o mesmo número: vai um nome só, sem "até hoje".
     ...(b.closed ? { aderencia: k.adherenceToDate } : { aderenciaAteHoje: k.adherenceToDate }),
     meta: b.goal,
@@ -73,7 +77,7 @@ export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
     ...(b.closed ? {} : { jaVenceram: k.dueToDate, executadasDasQueJaVenceram: k.executedToDate }),
     herdadas: { total: k.carried, feitas: k.carriedExecuted, emAberto: k.carriedOpen },
     proximos7dias: b.closed ? null : k.upcoming,
-    lotes: b.breakdown.lots.map((l) => ({ lote: l.key, aderencia: l.adherence, planejadas: l.planned, executadas: l.executed })),
+    lotes: b.breakdown.lots.map((l) => ({ lote: lotName(l.key) ?? l.key, aderencia: l.adherence, planejadas: l.planned, executadas: l.executed })),
     pioresPacotes: b.breakdown.packages
       .filter((p) => p.dueToDate >= PACKAGE_MIN_DUE && p.adherence !== null)
       .sort((x, y) => (x.adherence as number) - (y.adherence as number) || y.dueToDate - x.dueToDate || x.key.localeCompare(y.key, 'pt-BR', { numeric: true }))

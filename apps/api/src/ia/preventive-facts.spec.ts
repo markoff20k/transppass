@@ -99,8 +99,8 @@ describe('burndownFacts', () => {
     expect(f).not.toHaveProperty('aderencia');
     expect(f).not.toHaveProperty('recorte');
     expect(f.lotes).toEqual([
-      { lote: '80', aderencia: 75, planejadas: 25, executadas: 12 },
-      { lote: '81', aderencia: 87.5, planejadas: 15, executadas: 6 },
+      { lote: 'AR9', aderencia: 75, planejadas: 25, executadas: 12 },
+      { lote: 'E8', aderencia: 87.5, planejadas: 15, executadas: 6 },
     ]);
     expect(f.evolucao).toEqual([
       { mes: '2026-11', aderencia: 92.1 },
@@ -217,7 +217,7 @@ describe('burndownFacts', () => {
   });
 
   it('visão recortada por lote ou pacote diz qual é o recorte', () => {
-    expect(burndownFacts(burndown({ filter: { lot: '81', package: null } })).recorte).toEqual({ lote: '81', pacote: null });
+    expect(burndownFacts(burndown({ filter: { lot: '81', package: null } })).recorte).toEqual({ lote: 'E8', pacote: null });
     expect(burndownFacts(burndown({ filter: { lot: null, package: 'Revisão A' } })).recorte).toEqual({ lote: null, pacote: 'Revisão A' });
   });
 

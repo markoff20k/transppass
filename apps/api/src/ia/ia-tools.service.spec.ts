@@ -134,7 +134,7 @@ describe('IaToolsService', () => {
     const { svc, burndown } = build();
     const r = await svc.execute('aderencia_preventivas', { mes: '2026-11', lote: '81', pacote: 'Revisão A' });
     expect(r.ok).toBe(true);
-    expect(r.label).toBe('Aderência das preventivas de 2026-11, lote 81, Revisão A');
+    expect(r.label).toBe('Aderência das preventivas de 2026-11, lote E8, Revisão A');
     expect(burndown.build).toHaveBeenCalledWith({ month: '2026-11', lot: '81', package: 'Revisão A' });
     expect(JSON.parse(r.content)).not.toHaveProperty('aviso');
   });

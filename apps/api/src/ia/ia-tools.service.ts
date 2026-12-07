@@ -197,7 +197,7 @@ export class IaToolsService {
           },
           additionalProperties: false,
         },
-        label: (i) => `Aderência das preventivas ${i.mes ? `de ${String(i.mes)}` : 'do mês'}${i.lote ? `, lote ${String(i.lote)}` : ''}${i.pacote ? `, ${String(i.pacote)}` : ''}`,
+        label: (i) => `Aderência das preventivas ${i.mes ? `de ${String(i.mes)}` : 'do mês'}${i.lote ? `, lote ${i.lote === '80' ? 'AR9' : i.lote === '81' ? 'E8' : String(i.lote)}` : ''}${i.pacote ? `, ${String(i.pacote)}` : ''}`,
         run: (i) => this.preventiveAdherence(i),
       }),
       this.tool({

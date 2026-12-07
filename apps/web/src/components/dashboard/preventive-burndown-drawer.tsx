@@ -29,7 +29,7 @@ import { ExportButtons } from '@/components/ui/export-buttons';
 import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, lotName, useCarLabel } from '@/components/ui/car-code';
 import { fmtDay, formatValue } from './widgets';
 
 /** Em que lista o painel de carros abre: todas as do mês, as dos próximos dias ou as herdadas. */
@@ -323,7 +323,7 @@ export function PreventiveBurndownDrawer({
     };
   };
 
-  const cut = [data.filter.lot ? b.cutsLot.replace('{v}', data.filter.lot) : '', data.filter.package ?? ''].filter(Boolean);
+  const cut = [data.filter.lot ? b.cutsLot.replace('{v}', lotName(data.filter.lot)) : '', data.filter.package ?? ''].filter(Boolean);
   const emptyText =
     view === 'upcoming' ? b.noneUpcoming.replace('{d}', days) : view === 'carried' ? b.noneCarried : statusFilter === 'ALL' ? b.none : b.noneStatus;
 

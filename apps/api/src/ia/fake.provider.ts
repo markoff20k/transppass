@@ -152,8 +152,10 @@ function pickTool(q: string, tools: Anthropic.Tool[]): { name: string; input: Re
   if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista')) return { name: 'os_lista', input: { onlyOpen: true } };
   // Antes da regra geral de preventivas: aderência, burndown e planejadas x executadas são do plano do mês.
   if (/burndown|planejad\w*\s+(?:x|vs\.?|versus|e|contra)\s+executad|ader[êe]ncia\b.*preventiv|preventiv.*\bader[êe]ncia/.test(s) && has('aderencia_preventivas')) {
-    const lot = s.match(/\blote\s*(80|81)\b/);
-    return { name: 'aderencia_preventivas', input: lot ? { lote: lot[1] } : {} };
+    // O lote vem pelo nome (E8, AR9) ou pelo começo do prefixo do carro (81, 80).
+    const lot = s.match(/\blote\s*(80|81|e8|ar9)\b/i)?.[1]?.toLowerCase();
+    const code = lot === 'e8' ? '81' : lot === 'ar9' ? '80' : lot;
+    return { name: 'aderencia_preventivas', input: code ? { lote: code } : {} };
   }
   if (/preventiv|revis[ãa]o|plano de manuten/.test(s) && has('preventivas')) return { name: 'preventivas', input: {} };
   if (/oficina|retrabalho|triagem|sla|indisponibilidade|tempo parado/.test(s) && has('indicadores_oficina')) {

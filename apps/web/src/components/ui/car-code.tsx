@@ -30,6 +30,11 @@ export function useCarLabel(): (code: string | null | undefined) => string {
 /** Começo do prefixo do CCO: 80 (lote AR9) ou 81 (lote E8). */
 export type CcoLot = '80' | '81';
 export const CCO_LOTS: readonly CcoLot[] = ['80', '81'];
+/** Nome do lote que a Transppass usa na tela: o 80/81 fica só no número do carro. */
+export const CCO_LOT_NAMES: Record<CcoLot, string> = { '80': 'AR9', '81': 'E8' };
+export const lotName = (lot: string): string => CCO_LOT_NAMES[lot as CcoLot] ?? lot;
+/** Ordem do seletor: E8 antes de AR9, como o cliente fala. */
+export const CCO_LOT_ORDER: readonly CcoLot[] = ['81', '80'];
 
 /** O carro passa no seletor 80/81 (vazio deixa passar todos; carro sem prefixo só com "Todos"). */
 export function matchesLot(prefixes: Map<string, string>, code: string | null | undefined, lot: CcoLot | ''): boolean {
@@ -63,13 +68,13 @@ export function CarCode({ code, prefix, className }: Props) {
   );
 }
 
-/** Seletor de carros 80/81 do topo das tabelas e listas de carros. */
+/** Seletor de lote (E8 = carros 81, AR9 = carros 80) do topo das tabelas e listas de carros. */
 export function LotSegmented({ value, onChange }: { value: CcoLot | ''; onChange: (v: CcoLot | '') => void }) {
-  const opts: { key: CcoLot | ''; label: string }[] = [{ key: '', label: 'Todos' }, ...CCO_LOTS.map((l) => ({ key: l, label: l }))];
+  const opts: { key: CcoLot | ''; label: string }[] = [{ key: '', label: 'Todos' }, ...CCO_LOT_ORDER.map((l) => ({ key: l, label: CCO_LOT_NAMES[l] }))];
   return (
-    <span className="tp-segmented car-lot" role="radiogroup" aria-label="Carros 80 ou 81">
+    <span className="tp-segmented car-lot" role="radiogroup" aria-label="Lote E8 ou AR9">
       {opts.map((o) => (
-        <button key={o.key || 'all'} type="button" role="radio" aria-checked={value === o.key} className={`tp-segmented__item${value === o.key ? ' is-active' : ''}`} onClick={() => onChange(o.key)}>
+        <button key={o.key || 'all'} type="button" role="radio" aria-checked={value === o.key} className={`tp-segmented__item${value === o.key ? ' is-active' : ''}`} title={o.key ? `Lote ${o.label}: carros ${o.key}` : undefined} onClick={() => onChange(o.key)}>
           {o.label}
         </button>
       ))}

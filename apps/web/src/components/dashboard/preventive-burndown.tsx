@@ -17,7 +17,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { InfoTip } from '@/components/ui/info-tip';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
-import { CCO_LOTS, LotSegmented, type CcoLot } from '@/components/ui/car-code';
+import { CCO_LOTS, CCO_LOT_ORDER, LotSegmented, lotName, type CcoLot } from '@/components/ui/car-code';
 import { AdherenceHistory, PreventiveBurndownChart } from '@/components/charts/charts';
 import { ChartLoading, NoSeries } from './chart-cards';
 import { PreventiveBurndownDrawer, type PreventiveBurndownDrawerView } from './preventive-burndown-drawer';
@@ -384,7 +384,7 @@ function BurndownCuts({
   return (
     <div className="pbd__cuts">
       <div className="pbd__cuts-scroll">
-        {group(b.cutsLots, data.breakdown.lots, lot, (key) => b.cutsLot.replace('{v}', key), (key) => onLot(CCO_LOTS.includes(key as CcoLot) ? (key as CcoLot) : ''))}
+        {group(b.cutsLots, [...data.breakdown.lots].sort((x, y) => CCO_LOT_ORDER.indexOf(x.key as CcoLot) - CCO_LOT_ORDER.indexOf(y.key as CcoLot)), lot, (key) => b.cutsLot.replace('{v}', lotName(key)), (key) => onLot(CCO_LOTS.includes(key as CcoLot) ? (key as CcoLot) : ''))}
         {group(b.cutsPackages, data.breakdown.packages, pkg, (key) => key, onPkg)}
         {/* Mês fechado: o percentual é a aderência do mês, não a de "até hoje". */}
         <p className="pbd__cuts-hint tp-muted">{data.closed ? b.cutsHintClosed : b.cutsHint}</p>
