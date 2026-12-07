@@ -45,7 +45,7 @@
   --color-text-inverse: #ffffff;
   /* Grafite, nao branco: branco sobre o laranja da marca da 2,79:1 e reprova.
      Grafite-950 sobre o mesmo laranja da 6,45:1. */
-  --color-text-on-brand: var(--tp-graphite-950);
+  --color-text-on-brand: var(--tp-graphite-800);
 
   /* ---- Marca -------------------------------------------------------------
      `brand` é o laranja do logo: identidade, preenchimento, indicador.
@@ -56,14 +56,18 @@
      Contrastes medidos:
        laranja 500 sobre branco    2,79:1  reprova em AA
        laranja 700 sobre branco    5,28:1  passa
-       grafite 950 sobre laranja   6,45:1  passa  <- texto sobre a marca */
+       grafite 800 sobre laranja   4,49:1  texto sobre a marca: o cinza da barra do topo, pedido do
+                                           cliente em 07/12/2026 (o grafite 950 dava 6,45:1, mas lia como preto)
+       grafite 800 sobre laranja 400  5,31:1  o hover clareia em vez de escurecer (no 600 cairia a 3,45:1) */
   --color-brand: var(--tp-orange-500);
-  --color-brand-hover: var(--tp-orange-600);
+  --color-brand-hover: var(--tp-orange-400);
   --color-brand-active: var(--tp-orange-700);
   --color-brand-text: var(--tp-orange-700);
   --color-brand-soft: var(--tp-orange-50);
   --color-brand-soft-border: var(--tp-orange-200);
-  --color-brand-contrast: var(--tp-graphite-950);
+  --color-brand-contrast: var(--tp-graphite-800);
+  /* Texto dos botões secundário e ghost: o cinza chumbo da Transppass, como no botão principal. */
+  --color-btn-text: var(--tp-graphite-800);
 
   /* Cor estrutural: cabeçalho, navegação, botão secundário. É o grafite. */
   --color-structure: var(--tp-graphite-700);
@@ -102,6 +106,9 @@
 
   --color-danger: var(--tp-red-600);
   --color-danger-text: var(--tp-red-700);
+  /* Escala da tolerância da preventiva: do mais claro (oportunidade) ao mais forte (vencida). Roxo
+     para não se confundir com segurança (vermelho), socorro (âmbar), preventiva (azul) e corretiva (cinza). */
+  --color-tol-text: var(--tp-violet-700);
   --color-on-danger: #ffffff;
   --color-danger-soft: var(--tp-red-50);
   --color-danger-border: var(--tp-red-200);
@@ -221,7 +228,7 @@
     --color-text-secondary: var(--tp-graphite-300);
     --color-text-muted: var(--tp-graphite-400);
     --color-text-inverse: var(--tp-graphite-950);
-    --color-text-on-brand: var(--tp-graphite-950);
+    --color-text-on-brand: var(--tp-graphite-800);
 
     --color-brand: var(--tp-orange-500);
     --color-brand-hover: var(--tp-orange-400);
@@ -229,7 +236,8 @@
     --color-brand-text: var(--tp-orange-400);
     --color-brand-soft: rgb(248 117 9 / 0.14);
     --color-brand-soft-border: rgb(248 117 9 / 0.35);
-    --color-brand-contrast: var(--tp-graphite-950);
+    --color-brand-contrast: var(--tp-graphite-800);
+    --color-btn-text: var(--color-text);
 
     --color-structure: var(--tp-graphite-100);
     --color-structure-hover: #ffffff;
@@ -259,6 +267,7 @@
 
     --color-danger: var(--tp-red-400);
     --color-danger-text: var(--tp-red-300);
+    --color-tol-text: var(--tp-violet-400);
     --color-on-danger: var(--tp-graphite-950);
     --color-danger-soft: rgb(227 68 68 / 0.16);
     --color-danger-border: rgb(227 68 68 / 0.4);
@@ -350,7 +359,7 @@
   --color-text-secondary: var(--tp-graphite-300);
   --color-text-muted: var(--tp-graphite-400);
   --color-text-inverse: var(--tp-graphite-950);
-  --color-text-on-brand: var(--tp-graphite-950);
+  --color-text-on-brand: var(--tp-graphite-800);
 
   --color-brand: var(--tp-orange-500);
   --color-brand-hover: var(--tp-orange-400);
@@ -358,7 +367,8 @@
   --color-brand-text: var(--tp-orange-400);
   --color-brand-soft: rgb(248 117 9 / 0.14);
   --color-brand-soft-border: rgb(248 117 9 / 0.35);
-  --color-brand-contrast: var(--tp-graphite-950);
+  --color-brand-contrast: var(--tp-graphite-800);
+  --color-btn-text: var(--color-text);
 
   --color-structure: var(--tp-graphite-100);
   --color-structure-hover: #ffffff;
@@ -385,6 +395,7 @@
 
   --color-danger: var(--tp-red-400);
   --color-danger-text: var(--tp-red-300);
+  --color-tol-text: var(--tp-violet-400);
   --color-on-danger: var(--tp-graphite-950);
   --color-danger-soft: rgb(227 68 68 / 0.16);
   --color-danger-border: rgb(227 68 68 / 0.4);

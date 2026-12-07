@@ -90,10 +90,10 @@ function build(scene: Scene = {}) {
   prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
   const audit = { write: jest.fn().mockResolvedValue(undefined) };
   const downtime = { switchCause: jest.fn().mockResolvedValue(undefined) };
-  const notifications = { notify: jest.fn().mockResolvedValue(undefined) };
+  const notifications = { notify: jest.fn().mockResolvedValue(undefined), notifyMany: jest.fn().mockResolvedValue([]) };
   const svc = new MaterialsService(prisma as never, audit as never, downtime as never, notifications as never);
   jest.spyOn(svc, 'findOne').mockImplementation((id: string) => Promise.resolve({ id } as never));
-  return { svc, prisma: models, downtime, task, workOrder, material, request };
+  return { svc, prisma: models, downtime, notifications, task, workOrder, material, request };
 }
 
 const ask = (quantity: number, blocksTask?: boolean) => ({ workOrderTaskId: TASK_ID, materialId: MAT_ID, quantity, blocksTask });
@@ -287,5 +287,75 @@ describe('A peça chega para a OS que entrou aguardando peça', () => {
     expect(workOrder.status).toBe('IN_PROGRESS');
     expect(downtime.switchCause).toHaveBeenCalledWith(expect.anything(), WO_ID, 'EXECUTION');
     expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: 'car' }, data: { status: 'IN_MAINTENANCE' } });
+  });
+});
+
+describe('Material chegou: a peça em falta entra e solta a OS', () => {
+  const waiting = { id: 'pw-1', resolvedAt: null };
+
+  it('dá entrada no saldo, separa o pedido, encerra a espera e tira a OS de aguardando peça', async () => {
+    const { svc, prisma, request, workOrder, downtime, notifications } = build({
+      stock: 0,
+      request: { status: 'WAITING_PART', blocksTask: true, partWaiting: waiting },
+      workOrder: { status: 'WAITING_PART' },
+    });
+    await svc.arrived(REQ_ID, ACTOR);
+    expect(request.status).toBe('SEPARATED');
+    expect(request.separatedById).toBe(ACTOR);
+    expect(prisma.material.update).toHaveBeenCalledWith({ where: { id: MAT_ID }, data: { stockQty: { increment: 2 } } });
+    expect(prisma.partWaiting.update.mock.calls[0][0].where).toEqual({ id: 'pw-1' });
+    // O carro já estava na valeta: volta para a execução.
+    expect(workOrder.status).toBe('IN_PROGRESS');
+    expect(downtime.switchCause).toHaveBeenCalledWith(expect.anything(), WO_ID, 'EXECUTION');
+    // Manutenção e PCM ficam sabendo.
+    expect(notifications.notifyMany.mock.calls[0][1].map((n: { role: string }) => n.role)).toEqual(['MANUTENCAO', 'PCM']);
+  });
+
+  it('o carro que ainda não entrou na valeta volta para a fila', async () => {
+    const { svc, workOrder, downtime } = build({
+      request: { status: 'WAITING_PART', blocksTask: true, partWaiting: waiting },
+      workOrder: { status: 'WAITING_PART' },
+      queueEntry: { status: 'WAITING' },
+    });
+    await svc.arrived(REQ_ID, ACTOR);
+    expect(workOrder.status).toBe('OPEN');
+    expect(downtime.switchCause).toHaveBeenCalledWith(expect.anything(), WO_ID, 'QUEUE');
+  });
+
+  it('a peça a retirar não falta no almoxarifado', async () => {
+    const { svc } = build({ request: { status: 'REQUESTED', blocksTask: false } });
+    await expect(svc.arrived(REQ_ID, ACTOR)).rejects.toThrow('Este material está a retirar: não falta no almoxarifado');
+  });
+
+  it('o pedido já separado não chega de novo', async () => {
+    const { svc, prisma } = build({ request: { status: 'SEPARATED', blocksTask: true } });
+    await expect(svc.arrived(REQ_ID, ACTOR)).rejects.toThrow('A chegada vale para o material em falta, ainda não separado');
+    expect(prisma.material.update).not.toHaveBeenCalled();
+  });
+
+  it('dois toques ao mesmo tempo não somam o saldo duas vezes', async () => {
+    const { svc, prisma, request } = build({ request: { status: 'REQUESTED', blocksTask: true } });
+    prisma.materialRequest.updateMany.mockImplementationOnce(() => Promise.resolve({ count: 0 }));
+    await expect(svc.arrived(REQ_ID, ACTOR)).rejects.toThrow('Esta solicitação acabou de mudar: atualize a tela');
+    expect(prisma.material.update).not.toHaveBeenCalled();
+    expect(request.status).toBe('REQUESTED');
+  });
+});
+
+describe('Separar não registra a chegada de peça em falta', () => {
+  it('o pedido aguardando peça é recusado: a chegada é pelo "Material chegou"', async () => {
+    const { svc } = build({ stock: 5, request: { status: 'WAITING_PART', blocksTask: true, partWaiting: { id: 'pw-1', resolvedAt: null } } });
+    await expect(svc.separate(REQ_ID, {}, ACTOR)).rejects.toThrow('Sem saldo livre: registre a chegada da peça em "Material chegou"');
+  });
+
+  it('sem saldo livre (o resto reservado por outros pedidos) também é recusado', async () => {
+    const { svc } = build({ stock: 3, held: 2, request: { status: 'REQUESTED', blocksTask: true } });
+    await expect(svc.separate(REQ_ID, {}, ACTOR)).rejects.toThrow('Sem saldo livre');
+  });
+
+  it('com saldo livre, separa como antes', async () => {
+    const { svc, request } = build({ stock: 5, request: { status: 'REQUESTED', blocksTask: true } });
+    await svc.separate(REQ_ID, {}, ACTOR);
+    expect(request.status).toBe('SEPARATED');
   });
 });

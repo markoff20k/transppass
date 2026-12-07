@@ -7,6 +7,7 @@ import {
   ScheduleStatus,
   TaskStatus,
   WorkOrderStatus,
+  WorkOrderType,
 } from '@prisma/client';
 import {
   FieldOutcome,
@@ -396,7 +397,7 @@ export class MetricsService {
     const [schedules, released] = await Promise.all([
       this.prisma.scheduledMaintenance.findMany({
         where: { plannedDate: { gte: from, lte: to }, status: { not: ScheduleStatus.CANCELLED } },
-        select: { plannedDate: true, status: true, workOrder: { select: { openedAt: true } } },
+        select: { id: true, plannedDate: true, status: true, workOrder: { select: { openedAt: true, type: true } } },
       }),
       this.prisma.workOrder.findMany({
         where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to } },
@@ -407,8 +408,20 @@ export class MetricsService {
       }),
     ]);
 
+    // A preventiva incluída numa OS de evento ("Encaixar preventiva") começa quando entrou nela, não na abertura da OS.
+    const joinedIds = schedules.filter((s) => s.workOrder && s.workOrder.type !== WorkOrderType.PREVENTIVE).map((s) => s.id);
+    const joinedAt = new Map(
+      joinedIds.length
+        ? (
+            await this.prisma.auditLog.findMany({
+              where: { action: 'schedule.seize', entity: 'ScheduledMaintenance', entityId: { in: joinedIds } },
+              select: { entityId: true, createdAt: true },
+            })
+          ).map((a) => [a.entityId, a.createdAt] as const)
+        : [],
+    );
     const onTime = schedules.filter((s) => {
-      const started = s.workOrder?.openedAt;
+      const started = joinedAt.get(s.id) ?? s.workOrder?.openedAt;
       if (!started || !s.plannedDate) return false;
       // Tolerância de um dia sobre a data planejada.
       return started.getTime() <= s.plannedDate.getTime() + 24 * 60 * 60_000;

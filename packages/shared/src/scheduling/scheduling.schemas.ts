@@ -68,6 +68,19 @@ export const createScheduleSchema = z.object({
   kitId: z.string().uuid().optional(),
 });
 
+/**
+ * "Encaixar preventiva": a preventiva da janela entra na OS que já segura o carro na
+ * garagem. Sem parada em aberto, ela nasce com este pacote e km; com uma
+ * programada, é ela que entra.
+ */
+export const seizeScheduleSchema = z.object({
+  vehicleId: z.string().uuid('Selecione o carro'),
+  /** A OS que a tela mostrou como destino: a preventiva entra nela, e não em outra escolhida depois. */
+  workOrderId: z.string().uuid('Selecione a OS'),
+  packageId: z.string().uuid('Selecione o pacote'),
+  targetKm: z.coerce.number().int().positive(),
+});
+
 export const rescheduleSchema = z.object({
   toDate: z.coerce.date({ message: 'Informe a nova data' }),
   /** RF-13 — reprogramação sempre com código de motivo. */
@@ -88,6 +101,16 @@ export const scheduleQuerySchema = z.object({
 });
 
 export type CreateScheduleInput = z.infer<typeof createScheduleSchema>;
+export type SeizeScheduleInput = z.infer<typeof seizeScheduleSchema>;
+
+/** O que o "Encaixar preventiva" fez: a parada, a OS que a recebeu e quantos serviços entraram nela. */
+export interface SeizeScheduleResult {
+  scheduleId: string;
+  workOrderId: string;
+  workOrderCode: string;
+  packageName: string;
+  tasks: number;
+}
 export type RescheduleInput = z.infer<typeof rescheduleSchema>;
 export type ReserveTeamInput = z.infer<typeof reserveTeamSchema>;
 export type ScheduleQuery = z.infer<typeof scheduleQuerySchema>;
@@ -107,6 +130,9 @@ export interface KmTimelineRow {
   /** Próxima janela pelo plano vigente. */
   nextPackageId: string | null;
   nextPackageName: string | null;
+  /** Modelo do carro e o plano que vale para ele (nulo: o modelo não tem plano vigente). */
+  vehicleModel: string | null;
+  planId: string | null;
   nextWindowKm: number | null;
   /** Km que faltam até a janela — negativo se já estourou. */
   kmToWindow: number | null;
@@ -216,9 +242,27 @@ export interface PlanPackageRow {
   offsetKm: number;
   vehicleModel: string | null;
   taskCount: number;
+  /** Previsão de execução do pacote, em minutos (60 por passo sem estimativa). */
+  estimatedMinutes: number;
   kitId: string | null;
   kitName: string | null;
 }
+
+/** Um passo da preventiva, com a duração prevista (60 min quando o plano não estima). */
+export interface PreventiveStep {
+  description: string;
+  specialtyName: string | null;
+  minutes: number;
+  /** Falso quando o plano não traz a estimativa e o passo conta 60 min. */
+  estimated: boolean;
+}
+
+export const preventiveStepsQuerySchema = z.object({
+  packageId: z.string().uuid(),
+  /** Com a parada já programada do mesmo pacote, os passos são o escopo dela (pacote + backlog). */
+  scheduleId: z.string().uuid().optional(),
+});
+export type PreventiveStepsQuery = z.infer<typeof preventiveStepsQuerySchema>;
 
 export interface BacklogItemRow {
   id: string;

@@ -12,7 +12,7 @@ const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**
  * A leitura da ia.Transppass no topo de uma página (Ordens de serviço,
- * Estoque): um parágrafo e os pontos que importam, a partir dos mesmos dados
+ * Estoque, Preventiva): um parágrafo e os pontos que importam, a partir dos mesmos dados
  * que a página mostra. Vale uma hora; "Redigir novamente" força. Sem IA ligada,
  * o bloco não aparece. Recolhe pelo botão do canto, e a escolha fica salva na
  * conta: recolhida, a leitura nem é pedida.
@@ -22,7 +22,8 @@ export function PageReading({ page, subject }: { page: IaPageReadingName; subjec
   const { status } = useIa();
   const queryClient = useQueryClient();
   const enabled = status?.enabled ?? false;
-  const [collapsed, setCollapsed] = useUiPref<boolean>(`collapsed.ia.page.${page}`, false);
+  // Começa recolhida (padrão do sistema para a ia.Transppass): a leitura só é pedida quando a pessoa abre.
+  const [collapsed, setCollapsed] = useUiPref<boolean>(`collapsed.ia.page.${page}`, true);
   const queryKey = ['ia', 'page', page];
   const query = useQuery({
     queryKey,

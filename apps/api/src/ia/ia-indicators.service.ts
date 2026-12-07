@@ -26,6 +26,7 @@ import { PreventiveBurndownService } from '../dashboard/preventive-burndown.serv
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
+import { SchedulingService } from '../scheduling/scheduling.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
 import { burndownFacts } from './preventive-facts';
 
@@ -91,6 +92,7 @@ export class IaIndicatorsService {
     private readonly materials: MaterialsService,
     private readonly impacts: ImpactService,
     private readonly burndown: PreventiveBurndownService,
+    private readonly scheduling: SchedulingService,
   ) {}
 
   /**
@@ -124,14 +126,19 @@ Regras:
   }
 
   /**
-   * A leitura de uma página (Ordens de serviço, Estoque): a ia.Transppass lê o
+   * A leitura de uma página (Ordens de serviço, Estoque, Preventiva): a ia.Transppass lê o
    * resumo dos mesmos dados que a página mostra e escreve um parágrafo e até
    * seis pontos. Vale uma hora; "force" redige de novo.
    */
   page(name: IaPageReadingName, force: boolean): Promise<IaPageReading> {
     return this.cached(`page:${name}`, force, async (provider) => {
-      const data = name === 'stock' ? await this.stockSnapshot() : await this.workOrdersSnapshot();
-      const subject = name === 'stock' ? 'o almoxarifado (estoque, reposição, solicitações das valetas, ferramentas, pool rotativo e consumo de peças)' : 'as ordens de serviço (as abertas agora no sistema e o histórico de fichas e OS da manutenção)';
+      const data = name === 'stock' ? await this.stockSnapshot() : name === 'preventive' ? await this.preventiveSnapshot() : await this.workOrdersSnapshot();
+      const subject =
+        name === 'stock'
+          ? 'o almoxarifado (estoque, reposição, solicitações das valetas, ferramentas, pool rotativo e consumo de peças)'
+          : name === 'preventive'
+            ? 'a preventiva (carros na tolerância do plano, vencidas, carros parados que dá para fazer a preventiva junto, paradas programadas, kits e a aderência do mês)'
+            : 'as ordens de serviço (as abertas agora no sistema e o histórico de fichas e OS da manutenção)';
       const prompt = `Leia o resumo abaixo (JSON) sobre ${subject} e escreva a leitura da página para a equipe de manutenção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
 {"summary": "1 ou 2 frases: o que mais importa nesta página agora", "items": [{"tone": "good|bad|warn|info", "title": "até 90 caracteres, com o número principal", "text": "1 ou 2 frases com a comparação, o porquê e onde agir"}]}
 
@@ -149,6 +156,62 @@ Regras:
       if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString(), dataThrough: (data as { dataThrough: string | null }).dataThrough } satisfies IaPageReading;
     }) as Promise<IaPageReading>;
+  }
+
+  /**
+   * Preventiva: a tolerância de hoje (com as vencidas e os carros parados que dá
+   * para fazer junto), a linha do tempo, as paradas programadas, os kits e o
+   * burndown do mês. Os carros vão pelo prefixo do CCO, como a garagem fala.
+   */
+  private async preventiveSnapshot() {
+    const now = new Date();
+    const [range, timeline, stops, kits, month] = await Promise.all([
+      this.burndown.range(now),
+      this.scheduling.timeline(now),
+      this.scheduling.list({ upcoming: true }),
+      this.scheduling.kits(now),
+      this.burndown.build({}, now),
+    ]);
+    const car = (it: { ccoPrefix: string | null; vehicleCode: string }) => it.ccoPrefix ?? it.vehicleCode;
+    const overdue = range.items.filter((it) => it.band === 'overdue').sort((a, b) => a.kmToLimit - b.kmToLimit);
+    const byPackage = new Map<string, number>();
+    for (const it of overdue) byPackage.set(it.packageName, (byPackage.get(it.packageName) ?? 0) + 1);
+    const count = <T extends string>(list: T[]) => list.reduce<Record<string, number>>((acc, k) => ({ ...acc, [k]: (acc[k] ?? 0) + 1 }), {});
+    return {
+      dataThrough: range.asOf,
+      tolerance: {
+        counts: range.counts,
+        worstOverdue: overdue.slice(0, 8).map((it) => ({ car: car(it), package: it.packageName, kmBeyondLimit: -it.kmToLimit, stopScheduled: it.schedule?.status ?? null })),
+        overdueByPackage: [...byPackage.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([pkg, n]) => ({ package: pkg, cars: n })),
+        joinNow: range.items
+          .filter((it) => it.seizeInto)
+          .map((it) => ({ car: car(it), package: it.packageName, band: it.band, workOrder: it.seizeInto!.code, steps: it.scope.tasks, minutes: it.scope.minutes })),
+        staleKm: range.counts.stale,
+      },
+      timeline: {
+        cars: timeline.length,
+        windowOverdue: timeline.filter((r) => r.alert === 'overdue').length,
+        dueWithin1000km: timeline.filter((r) => r.alert === 'due-soon').length,
+        arrivingIn7Days: timeline.filter((r) => r.daysToWindow !== null && r.daysToWindow >= 0 && r.daysToWindow <= 7).length,
+        degradedOdometer: timeline.filter((r) => r.isKmDegraded).length,
+      },
+      stops: {
+        byStatus: count(stops.map((s) => s.status)),
+        // Em execução o carro já saiu da escala ("Encaixar preventiva" incluso): kit e equipe não travam mais.
+        withoutKit: stops.filter((s) => s.status !== 'IN_EXECUTION' && !s.kitReady).length,
+        withoutTeam: stops.filter((s) => s.status !== 'IN_EXECUTION' && !s.teamReserved).length,
+      },
+      kits: { pending: kits.filter((k) => k.status === 'PENDING').length, late: kits.filter((k) => k.isLate).length, dueToday: kits.filter((k) => k.isDueToday).length },
+      month: {
+        month: month.month,
+        planned: month.kpis.planned,
+        executed: month.kpis.executed,
+        executedLate: month.kpis.executedLate,
+        overdue: month.kpis.overdue,
+        adherenceToDate: month.kpis.adherenceToDate,
+        carried: month.kpis.carried,
+      },
+    };
   }
 
   /** Ordens de serviço: as abertas agora e o histórico (fichas importadas + OS do sistema) em janelas de 30 dias. */

@@ -51,6 +51,7 @@ export function MonthReading({
   return (
     <CollapsibleCard
       id="indicadores.reading"
+      defaultCollapsed
       className="tp-card reading"
       label="ia.Transppass · Insights"
       head={

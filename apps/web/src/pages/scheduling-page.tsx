@@ -29,6 +29,10 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { PreventiveRangeList } from '@/components/events/preventive-range';
+import { PageReading } from '@/features/ia/page-reading';
+import { PreventiveJoinSection } from '@/components/queue/preventive-join';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -151,11 +155,29 @@ export function SchedulingPage() {
         </div>
       </div>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Linha do tempo por km projetado (RF-10)</h3>
-          <FilterTools filters={filters}>clique num carro para programar a parada</FilterTools>
-        </div>
+      <PageReading page="preventive" subject="a preventiva" />
+
+      {/* Em destaque: os carros já na oficina, em que a preventiva pode ser feita junto agora. */}
+      <PreventiveJoinSection place="preventiva" />
+
+      {/* O que já está na tolerância (ou passou dela) vem antes da projeção: é o que pede ação agora. */}
+      <PreventiveRangeList place="preventiva" />
+
+      <CollapsibleCard
+        id="preventiva.linha"
+        className="tp-card"
+        headClassName="tp-card__head"
+        label="Linha do tempo por km projetado"
+        head={
+          <>
+            <div>
+              <h3>Linha do tempo por km projetado (RF-10)</h3>
+              <span className="chart__hint">clique num carro para programar a parada</span>
+            </div>
+            <FilterTools filters={filters} />
+          </>
+        }
+      >
         {timeline.isPending ? (
           <BrandLoader size={44} label="Carregando" />
         ) : (
@@ -220,14 +242,23 @@ export function SchedulingPage() {
             <Pager pager={pager} label="carros" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <div className="tp-split">
-        <section className="tp-card">
-          <div className="tp-card__head">
-            <h3>Paradas programadas</h3>
-            <FilterTools filters={stopFilters} />
-          </div>
+        <CollapsibleCard
+          id="preventiva.paradas"
+          className="tp-card"
+          headClassName="tp-card__head"
+          label="Paradas programadas"
+          head={
+            <>
+              <div>
+                <h3>Paradas programadas</h3>
+              </div>
+              <FilterTools filters={stopFilters} />
+            </>
+          }
+        >
           {(schedules.data ?? []).length === 0 ? (
             <div className="tp-table__empty">Nenhuma parada programada.</div>
           ) : (
@@ -261,13 +292,20 @@ export function SchedulingPage() {
               <Pager pager={schedulePager} label="paradas" />
             </div>
           )}
-        </section>
+        </CollapsibleCard>
 
-        <section className="tp-card">
-          <div className="tp-card__head">
-            <h3>Kits em D-1 (RF-25)</h3>
-            <span className="tp-muted">o que o Estoque separa na véspera</span>
-          </div>
+        <CollapsibleCard
+          id="preventiva.kits"
+          className="tp-card"
+          headClassName="tp-card__head"
+          label="Kits em D-1"
+          head={
+            <div>
+              <h3>Kits em D-1 (RF-25)</h3>
+              <span className="chart__hint">o que o Estoque separa na véspera</span>
+            </div>
+          }
+        >
           {(kits.data ?? []).length === 0 ? (
             <div className="tp-table__empty">Nenhum kit pendente.</div>
           ) : (
@@ -291,7 +329,7 @@ export function SchedulingPage() {
               ))}
             </div>
           )}
-        </section>
+        </CollapsibleCard>
       </div>
 
       <CreateScheduleDrawer

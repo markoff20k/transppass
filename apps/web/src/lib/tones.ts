@@ -20,17 +20,9 @@ export function preventiveBurndownTone(status: PreventiveBurndownStatus): string
 }
 
 /** Faixa da preventiva: oportunidade neutra, no ponto em azul, no limite em âmbar, vencida em vermelho. */
+/** Tolerância da preventiva: escala roxa própria, que não repete a cor de nenhuma criticidade. */
 export function preventiveRangeTone(band: PreventiveRangeBand): string {
-  switch (band) {
-    case 'due':
-      return 'tp-badge--info';
-    case 'limit':
-      return 'tp-badge--warning';
-    case 'overdue':
-      return 'tp-badge--danger';
-    default:
-      return '';
-  }
+  return `tp-badge--tol-${band}`;
 }
 
 export function workOrderStatusTone(status: WorkOrderStatus | string): string {

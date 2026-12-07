@@ -23,6 +23,10 @@ import {
   type ScheduleDetail,
   type ScheduleQuery,
   type ScheduleSummary,
+  type SeizeScheduleInput,
+  type SeizeScheduleResult,
+  type PreventiveStep,
+  type PreventiveStepsQuery,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -33,6 +37,12 @@ import { nextSequentialCode } from '../common/sequence';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 
 const DAY_MS = 86_400_000;
+
+/** Parada que ainda não terminou: o carro não aceita outra. */
+const OPEN_SCHEDULE: ScheduleStatus[] = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
+
+/** Até o encerramento técnico a OS ainda recebe serviço. */
+const RECEIVES_SERVICES: WorkOrderStatus[] = [WorkOrderStatus.OPEN, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART];
 
 /**
  * E3 — preventiva por quilometragem projetada (RF-10 a RF-13, RF-25).
@@ -189,6 +199,8 @@ export class SchedulingService implements OnApplicationBootstrap {
         isKmDegraded: v.kmProjection?.isDegraded ?? false,
         nextPackageId: next?.pkg.id ?? null,
         nextPackageName: next ? `${next.pkg.name}` : null,
+        vehicleModel: v.model,
+        planId: plan[0]?.planId ?? null,
         nextWindowKm: windowKm,
         kmToWindow,
         daysToWindow,
@@ -204,55 +216,7 @@ export class SchedulingService implements OnApplicationBootstrap {
   // --- RF-11: parada = pacote vigente + backlog ---------------------------
 
   async create(input: CreateScheduleInput, actorId: string): Promise<ScheduleDetail> {
-    const vehicle = await this.prisma.vehicle.findUnique({ where: { id: input.vehicleId } });
-    if (!vehicle) throw new NotFoundException('Carro não encontrado');
-
-    const pkg = await this.prisma.maintenancePackage.findUnique({
-      where: { id: input.packageId },
-      include: { plan: true, tasks: true, kits: { where: { isActive: true }, orderBy: { version: 'desc' }, take: 1 } },
-    });
-    if (!pkg) throw new NotFoundException('Pacote não encontrado');
-    if (pkg.plan.technology !== vehicle.technology) {
-      throw new BadRequestException(`O pacote ${pkg.name} é do plano ${pkg.plan.technology}, e o carro é ${vehicle.technology}`);
-    }
-
-    const open = await this.prisma.scheduledMaintenance.findFirst({
-      where: { vehicleId: input.vehicleId, status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION] } },
-    });
-    if (open) throw new BadRequestException('O carro já tem uma parada preventiva em aberto');
-
-    const projection = await this.prisma.kmProjection.findUnique({ where: { vehicleId: input.vehicleId } });
-    const avg = projection ? Number(projection.avgDailyKm) : 0;
-    const kmToGo = input.targetKm - (projection?.projectedKm ?? vehicle.currentKm);
-    const projectedDate = avg > 0 ? new Date(Date.now() + Math.max(0, kmToGo / avg) * DAY_MS) : (input.plannedDate ?? new Date());
-
-    const kitId = input.kitId ?? pkg.kits[0]?.id ?? null;
-
-    const schedule = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.scheduledMaintenance.create({
-        data: {
-          vehicleId: input.vehicleId,
-          packageId: input.packageId,
-          targetKm: input.targetKm,
-          projectedDate,
-          plannedDate: input.plannedDate,
-        },
-      });
-
-      // Escopo = tarefas do pacote vigente + itens do backlog escolhidos.
-      await tx.scheduleScopeItem.createMany({
-        data: [
-          ...pkg.tasks.map((t) => ({ scheduledMaintenanceId: created.id, maintenanceTaskId: t.id })),
-          ...input.backlogItemIds.map((b) => ({ scheduledMaintenanceId: created.id, backlogItemId: b })),
-        ],
-      });
-
-      if (kitId) {
-        await tx.kitSeparation.create({ data: { scheduledMaintenanceId: created.id, kitId } });
-      }
-
-      return created;
-    });
+    const schedule = await this.prisma.$transaction((tx) => this.newSchedule(tx, input));
 
     await this.audit.write({
       actorId,
@@ -265,10 +229,161 @@ export class SchedulingService implements OnApplicationBootstrap {
     return this.findOne(schedule.id);
   }
 
+  /** A parada com o escopo (pacote vigente + backlog escolhido) e o kit a separar, dentro da transação de quem chama. */
+  private async newSchedule(tx: Prisma.TransactionClient, input: CreateScheduleInput) {
+    // Trava o carro até o fim da transação: programar e "Encaixar preventiva" ao mesmo tempo não criam duas paradas.
+    await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${input.vehicleId}::uuid FOR UPDATE`;
+    const vehicle = await tx.vehicle.findUnique({ where: { id: input.vehicleId } });
+    if (!vehicle) throw new NotFoundException('Carro não encontrado');
+
+    const pkg = await tx.maintenancePackage.findUnique({
+      where: { id: input.packageId },
+      include: { plan: true, tasks: true, kits: { where: { isActive: true }, orderBy: { version: 'desc' }, take: 1 } },
+    });
+    if (!pkg) throw new NotFoundException('Pacote não encontrado');
+    if (pkg.plan.technology !== vehicle.technology) {
+      throw new BadRequestException(`O pacote ${pkg.name} é do plano ${pkg.plan.technology}, e o carro é ${vehicle.technology}`);
+    }
+
+    const open = await tx.scheduledMaintenance.findFirst({
+      where: { vehicleId: input.vehicleId, status: { in: OPEN_SCHEDULE } },
+    });
+    if (open) throw new BadRequestException('O carro já tem uma parada preventiva em aberto');
+
+    const projection = await tx.kmProjection.findUnique({ where: { vehicleId: input.vehicleId } });
+    const avg = projection ? Number(projection.avgDailyKm) : 0;
+    const kmToGo = input.targetKm - (projection?.projectedKm ?? vehicle.currentKm);
+    const projectedDate = avg > 0 ? new Date(Date.now() + Math.max(0, kmToGo / avg) * DAY_MS) : (input.plannedDate ?? new Date());
+
+    const kitId = input.kitId ?? pkg.kits[0]?.id ?? null;
+
+    const created = await tx.scheduledMaintenance.create({
+      data: {
+        vehicleId: input.vehicleId,
+        packageId: input.packageId,
+        targetKm: input.targetKm,
+        projectedDate,
+        plannedDate: input.plannedDate,
+      },
+    });
+
+    // Escopo = tarefas do pacote vigente + itens do backlog escolhidos.
+    await tx.scheduleScopeItem.createMany({
+      data: [
+        ...pkg.tasks.map((t) => ({ scheduledMaintenanceId: created.id, maintenanceTaskId: t.id })),
+        ...input.backlogItemIds.map((b) => ({ scheduledMaintenanceId: created.id, backlogItemId: b })),
+      ],
+    });
+
+    if (kitId) {
+      await tx.kitSeparation.create({ data: { scheduledMaintenanceId: created.id, kitId } });
+    }
+
+    return created;
+  }
+
+  /**
+   * "Encaixar preventiva": o carro já está na garagem por uma OS de evento, e a
+   * preventiva da janela entra nela em vez de esperar a corretiva sair (o
+   * `start` recusaria: um relógio de parada só por carro, RN-02). O escopo vira
+   * sub-OS da OS que segura o carro, com a numeração seguinte, como no "Executar
+   * junto" das OS sinalizadas. A OS fica ligada à parada, que segue em execução
+   * e se encerra na liberação dela, como a da preventiva do plano; é a liberação
+   * que conta a janela como feita. Kit e equipe não travam: eles existem para
+   * tirar o carro da escala (RN-10), e o carro já está fora dela.
+   */
+  async seize(input: SeizeScheduleInput, actorId: string): Promise<SeizeScheduleResult> {
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Trava o carro: dois toques ao mesmo tempo se enfileiram, e o segundo já encontra a parada em execução.
+      await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${input.vehicleId}::uuid FOR UPDATE`;
+      const target = await tx.workOrder.findFirst({
+        where: {
+          id: input.workOrderId,
+          vehicleId: input.vehicleId,
+          status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
+          ...STOPS_VEHICLE,
+        },
+        select: { id: true, code: true, status: true, type: true, scheduledMaintenanceId: true, estimatedCompletionAt: true },
+      });
+      if (!target) throw new BadRequestException('Esta OS não segura mais o carro: atualize a lista');
+      if (target.type === WorkOrderType.PREVENTIVE || target.scheduledMaintenanceId) {
+        throw new BadRequestException(`A ${target.code} já traz uma preventiva`);
+      }
+      if (!RECEIVES_SERVICES.includes(target.status)) {
+        throw new BadRequestException(`A ${target.code} já foi encerrada tecnicamente e não recebe mais serviço`);
+      }
+
+      // A parada programada do carro é a que entra, se for do mesmo pacote; sem ela, nasce agora com o pacote e o km da janela.
+      const open = await tx.scheduledMaintenance.findMany({
+        where: { vehicleId: input.vehicleId, status: { in: OPEN_SCHEDULE } },
+        include: { package: { select: { name: true } } },
+      });
+      if (open.some((s) => s.status === ScheduleStatus.IN_EXECUTION)) throw new BadRequestException('A preventiva deste carro já está em execução');
+      const other = open.find((s) => s.packageId !== input.packageId);
+      if (other) {
+        throw new BadRequestException(`O carro já tem a parada ${other.package.name} programada: reprograme ou conclua essa parada antes`);
+      }
+      const schedule =
+        open[0] ?? (await this.newSchedule(tx, { vehicleId: input.vehicleId, packageId: input.packageId, targetKm: input.targetKm, backlogItemIds: [] }));
+
+      const [scope, defaultSpecialty, pkg, count] = await Promise.all([
+        tx.scheduleScopeItem.findMany({
+          where: { scheduledMaintenanceId: schedule.id },
+          include: { maintenanceTask: true, backlogItem: true },
+        }),
+        tx.specialty.findFirst({ orderBy: { code: 'asc' } }),
+        tx.maintenancePackage.findUnique({ where: { id: schedule.packageId }, select: { name: true } }),
+        tx.workOrderTask.count({ where: { workOrderId: target.id } }),
+      ]);
+
+      const now = new Date();
+      let added = 0;
+      let minutes = 0;
+      for (const item of scope) {
+        const specialtyId = item.maintenanceTask?.specialtyId ?? defaultSpecialty?.id;
+        if (!specialtyId) continue;
+        added += 1;
+        minutes += item.maintenanceTask?.estimatedMinutes ?? 60;
+        await tx.workOrderTask.create({
+          data: {
+            workOrderId: target.id,
+            code: `S${String(count + added).padStart(2, '0')}`,
+            specialtyId,
+            description: item.maintenanceTask?.description ?? item.backlogItem?.description ?? 'Item do escopo',
+          },
+        });
+        if (item.backlogItem) {
+          await tx.vehicleBacklogItem.update({ where: { id: item.backlogItem.id }, data: { resolvedAt: now } });
+        }
+      }
+
+      // A previsão da OS ganha o tempo da preventiva, contado de agora se ela já estava vencida.
+      const base = Math.max(target.estimatedCompletionAt?.getTime() ?? now.getTime(), now.getTime());
+      await tx.workOrder.update({
+        where: { id: target.id },
+        data: { scheduledMaintenanceId: schedule.id, estimatedCompletionAt: new Date(base + minutes * 60_000) },
+      });
+      await tx.scheduledMaintenance.update({ where: { id: schedule.id }, data: { status: ScheduleStatus.IN_EXECUTION } });
+
+      return { scheduleId: schedule.id, workOrderId: target.id, workOrderCode: target.code, packageName: pkg?.name ?? '', tasks: added };
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'schedule.seize',
+      entity: 'ScheduledMaintenance',
+      entityId: result.scheduleId,
+      after: { workOrderId: result.workOrderId, workOrderCode: result.workOrderCode, tasks: result.tasks },
+    });
+
+    return result;
+  }
+
   // --- RF-13: reprogramação com motivo --------------------------------------
 
   async reschedule(id: string, input: RescheduleInput, actorId: string): Promise<ScheduleDetail> {
     const schedule = await this.requireOpen(id);
+    if (schedule.status === ScheduleStatus.IN_EXECUTION) throw new BadRequestException('A parada já está em execução: não dá mais para reprogramar');
     const reason = await this.prisma.reasonCode.findUnique({ where: { id: input.reasonCodeId } });
     if (!reason || reason.list !== ReasonCodeList.SCHEDULE_RESCHEDULE || !reason.isActive) {
       throw new BadRequestException('Código de motivo inválido para reprogramação');
@@ -572,7 +687,7 @@ export class SchedulingService implements OnApplicationBootstrap {
   async packages(): Promise<PlanPackageRow[]> {
     const rows = await this.prisma.maintenancePackage.findMany({
       where: { plan: { isActive: true } },
-      include: { plan: true, _count: { select: { tasks: true } }, kits: { where: { isActive: true }, orderBy: { version: 'desc' }, take: 1 } },
+      include: { plan: true, tasks: { select: { estimatedMinutes: true } }, kits: { where: { isActive: true }, orderBy: { version: 'desc' }, take: 1 } },
       orderBy: [{ plan: { technology: 'asc' } }, { intervalKm: 'asc' }],
     });
     return rows.map((p) => ({
@@ -590,10 +705,45 @@ export class SchedulingService implements OnApplicationBootstrap {
       toleranceBelowKm: p.toleranceBelowKm,
       offsetKm: p.offsetKm,
       vehicleModel: p.plan.vehicleModel,
-      taskCount: p._count.tasks,
+      taskCount: p.tasks.length,
+      estimatedMinutes: p.tasks.reduce((t, x) => t + (x.estimatedMinutes ?? 60), 0),
       kitId: p.kits[0]?.id ?? null,
       kitName: p.kits[0]?.name ?? null,
     }));
+  }
+
+  /**
+   * Os passos de uma preventiva com a duração de cada um, na ordem do plano: os do
+   * pacote ou, com a parada já programada do mesmo pacote, o escopo dela (que soma
+   * o backlog). Sem estimativa no plano, o passo conta 60 min, como na previsão.
+   */
+  async steps(query: PreventiveStepsQuery): Promise<PreventiveStep[]> {
+    const step = (description: string, specialtyName: string | null, minutes: number | null): PreventiveStep => ({
+      description,
+      specialtyName,
+      minutes: minutes ?? 60,
+      estimated: minutes !== null,
+    });
+    if (query.scheduleId) {
+      const schedule = await this.prisma.scheduledMaintenance.findUnique({ where: { id: query.scheduleId }, select: { packageId: true } });
+      if (schedule?.packageId === query.packageId) {
+        const scope = await this.prisma.scheduleScopeItem.findMany({
+          where: { scheduledMaintenanceId: query.scheduleId },
+          include: { maintenanceTask: { include: { specialty: true } }, backlogItem: true },
+        });
+        return scope.map((s) =>
+          s.maintenanceTask
+            ? step(s.maintenanceTask.description, s.maintenanceTask.specialty?.name ?? null, s.maintenanceTask.estimatedMinutes)
+            : step(s.backlogItem?.description ?? 'Item do backlog', null, null),
+        );
+      }
+    }
+    const tasks = await this.prisma.maintenanceTask.findMany({
+      where: { packageId: query.packageId },
+      include: { specialty: true },
+      orderBy: { code: 'asc' },
+    });
+    return tasks.map((t) => step(t.description, t.specialty?.name ?? null, t.estimatedMinutes));
   }
 
   async backlog(vehicleId: string): Promise<BacklogItemRow[]> {
@@ -614,7 +764,8 @@ export class SchedulingService implements OnApplicationBootstrap {
   /** RF-25 — a fila de kits do Estoque, com o D-1 calculado. */
   async kits(now = new Date()): Promise<KitSeparationRow[]> {
     const rows = await this.prisma.kitSeparation.findMany({
-      where: { status: { not: KitSeparationStatus.CANCELLED }, scheduledMaintenance: { status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] } } },
+      // A em execução entra também: é a preventiva incluída numa OS de evento ("Encaixar preventiva"), com o kit ainda a separar.
+      where: { status: { not: KitSeparationStatus.CANCELLED }, scheduledMaintenance: { status: { in: OPEN_SCHEDULE } } },
       include: {
         kit: { include: { items: { include: { material: true } } } },
         scheduledMaintenance: { include: { vehicle: { select: { code: true } }, package: { select: { name: true } } } },
@@ -648,8 +799,10 @@ export class SchedulingService implements OnApplicationBootstrap {
       .sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9'));
   }
 
-  private gates(s: { kitReady: boolean; teamReserved: boolean; plannedDate: Date | null }) {
+  private gates(s: { status: ScheduleStatus; kitReady: boolean; teamReserved: boolean; plannedDate: Date | null }) {
     const blockingReasons: string[] = [];
+    // Em execução o carro já saiu da escala: kit, equipe e data não travam mais nada.
+    if (s.status === ScheduleStatus.IN_EXECUTION) return { canLeaveSchedule: true, blockingReasons };
     if (!s.plannedDate) blockingReasons.push('Defina a data da parada');
     if (!s.kitReady) blockingReasons.push('Kit ainda não separado pelo Estoque (RF-25)');
     if (!s.teamReserved) blockingReasons.push('Equipe ainda não reservada pela Manutenção (RF-12)');

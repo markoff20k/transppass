@@ -27,6 +27,7 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
+import { MissingMaterials, isMissing } from '@/components/stock/missing-materials';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
@@ -192,6 +193,9 @@ export function StockPage() {
   return (
     <>
       {notice && <div className="tp-alert tp-alert--info">{notice}</div>}
+
+      {/* O que falta e segura carro vem primeiro; a chegada solta a OS. */}
+      {!requests.isPending && <MissingMaterials rows={rows} onOpen={setSelected} />}
 
       <PageReading page="stock" subject="o estoque" />
 
@@ -587,6 +591,7 @@ function RequestDrawer({
         const path = (v as { path?: string } | undefined)?.path;
         if (path === 'deliver') return 'Material entregue na valeta';
         if (path === 'separate') return 'Material separado';
+        if (path === 'arrived') return 'Chegada registrada: entregue na valeta para liberar o serviço';
         if (path === 'wait-for-part') return 'Pedido aguardando peça: o serviço fica parado';
         return 'Solicitação atualizada';
       },
@@ -620,8 +625,11 @@ function RequestDrawer({
 
   if (!request) return null;
 
+  // A peça em falta entra pelo "Material chegou" (dá entrada no saldo); separar é para o que já tem saldo livre.
+  const missing = isMissing(request);
   const canSeparate =
     !withdrawal &&
+    !missing &&
     (request.status === MaterialRequestStatus.REQUESTED ||
       request.status === MaterialRequestStatus.WAITING_PART);
   const canDeliver = !withdrawal && request.status === MaterialRequestStatus.SEPARATED;
@@ -653,6 +661,11 @@ function RequestDrawer({
                 onClick={() => call.mutate({ path: 'separate', body: {} })}
               >
                 Separar
+              </button>
+            )}
+            {missing && (
+              <button type="button" className="tp-btn tp-btn--primary" disabled={call.isPending} onClick={() => call.mutate({ path: 'arrived' })}>
+                Material chegou
               </button>
             )}
             {canDeliver && (

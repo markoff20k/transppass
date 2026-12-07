@@ -1,0 +1,176 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { UserRole, WORK_ORDER_TYPE_LABELS, type MaterialRequestRow } from '@app/shared';
+import { api } from '@/lib/api-client';
+import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { usePager } from '@/lib/pager';
+import { useTableFilters } from '@/lib/table-filters';
+import { useAuth } from '@/features/auth/use-auth';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { Modal } from '@/components/ui/modal';
+import { Pager } from '@/components/ui/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+
+const TITLE = 'Materiais em falta';
+const NO_STOCK = 'Sem saldo';
+const WAITING = 'Aguardando peça';
+const COLUMNS = 8;
+
+/**
+ * Em falta: o pedido segura o serviço e o almoxarifado não tem a peça livre para ele
+ * (o saldo menos o que outros pedidos já reservaram), ou ele já está aguardando peça.
+ */
+export const isMissing = (r: MaterialRequestRow) =>
+  r.blocksTask && (r.status === 'WAITING_PART' || (r.status === 'REQUESTED' && r.availableQty < r.quantity));
+
+const situation = (r: MaterialRequestRow) => (r.status === 'WAITING_PART' ? WAITING : NO_STOCK);
+
+/**
+ * Almoxarifado: o que falta para OS em atendimento (corretiva, socorro,
+ * preventiva) e segura o carro. "Material chegou" registra a entrada da peça:
+ * o saldo sobe, o pedido sai separado, a espera termina e a OS deixa de
+ * aguardar peça; Manutenção e PCM são avisados. A entrega na valeta, que solta
+ * a sub-OS, segue no painel do pedido. Clicar na linha abre esse painel.
+ */
+export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[]; onOpen: (row: MaterialRequestRow) => void }) {
+  const { user } = useAuth();
+  const carLabel = useCarLabel();
+  const qc = useQueryClient();
+  // A API só deixa o Almoxarifado (e o ADMIN) registrar a chegada.
+  const canAct = user?.role === UserRole.ADMIN || user?.role === UserRole.ESTOQUE;
+  const [arriving, setArriving] = useState<MaterialRequestRow | null>(null);
+
+  // A espera mais antiga primeiro: é a que segura carro há mais tempo.
+  const missing = useMemo(() => rows.filter(isMissing).sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)), [rows]);
+  const filters = useTableFilters('estoque-falta', missing, [
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => (r.vehicleCode ? `${r.vehicleCode} ${carLabel(r.vehicleCode)}` : null), placeholder: 'Prefixo' },
+    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => `${r.taskNumber ?? r.workOrderCode ?? ''} ${r.workOrderType ? WORK_ORDER_TYPE_LABELS[r.workOrderType] : ''}`, placeholder: 'Código, tipo' },
+    { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}` },
+    { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
+    { key: 'situation', kind: 'select', label: 'situação', get: situation, options: [NO_STOCK, WAITING], all: 'Todas' },
+    { key: 'expected', kind: 'text', label: 'prazo', get: (r) => (r.partWaiting ? `${formatDate(r.partWaiting.expectedAt)}${r.partWaiting.isOverdue ? ' vencido' : ''}` : 'sem prazo'), placeholder: 'dd/mm' },
+    { key: 'requestedAt', kind: 'text', label: 'pedido em', get: (r) => formatDateTime(r.requestedAt), placeholder: 'dd/mm' },
+    { key: 'action', kind: 'none' },
+  ], { car: (r) => r.vehicleCode });
+  const pager = usePager('estoque-falta', filters.rows.length, filters.resetKey);
+
+  const arrive = useMutation({
+    meta: { success: (d: unknown) => `Chegada registrada${(d as MaterialRequestRow).workOrderCode ? ` para a ${(d as MaterialRequestRow).workOrderCode}` : ''}: entregue na valeta para liberar o serviço` },
+    mutationFn: (r: MaterialRequestRow) => api.post<MaterialRequestRow>(`/materials/requests/${r.id}/arrived`),
+    onSuccess: () => {
+      for (const key of [['materials'], ['work-order'], ['work-orders'], ['queue'], ['pending']]) void qc.invalidateQueries({ queryKey: key });
+      setArriving(null);
+    },
+  });
+
+  return (
+    <CollapsibleCard
+      id="estoque.falta"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label={TITLE}
+      head={
+        <>
+          <div>
+            <h3>{TITLE}</h3>
+            <span className="chart__hint">peças pedidas para OS que não há no almoxarifado; informe a chegada para liberar o serviço</span>
+          </div>
+          <FilterTools filters={filters} />
+        </>
+      }
+    >
+      {missing.length === 0 ? (
+        <div className="tp-table__empty">Nenhum material em falta: tudo o que as OS pediram tem saldo.</div>
+      ) : (
+        <div className="tp-table-wrap">
+          <table className="tp-table tp-table--filters">
+            <thead>
+              <tr>
+                <th>Carro</th>
+                <th>OS</th>
+                <th>Material</th>
+                <th className="is-num">Qtd</th>
+                <th>Situação</th>
+                <th>Prazo</th>
+                <th>Pedido em</th>
+                <th className="is-action" aria-label="Ações" />
+              </tr>
+              <FilterRow filters={filters} />
+            </thead>
+            <tbody>
+              <FilterEmpty filters={filters} colSpan={COLUMNS}>Nenhum material com esses filtros.</FilterEmpty>
+              {pager.slice([...filters.rows]).map((r) => (
+                <tr
+                  key={r.id}
+                  className={`is-clickable${r.partWaiting?.isOverdue ? ' is-danger' : ''}`}
+                  onClick={() => onOpen(r)}
+                  tabIndex={0}
+                  onKeyDown={(e) => e.key === 'Enter' && onOpen(r)}
+                >
+                  <td className="is-strong">{r.vehicleCode ? <CarCode code={r.vehicleCode} /> : '—'}</td>
+                  <td>
+                    {r.taskNumber ?? r.workOrderCode ?? '—'}
+                    {r.workOrderType && <span className="mat-sub">{WORK_ORDER_TYPE_LABELS[r.workOrderType]}</span>}
+                  </td>
+                  <td>
+                    {r.materialCode} — {r.materialDescription}
+                    <span className="mat-sub" style={{ color: 'var(--color-danger-text)' }}>saldo livre {formatNumber(r.availableQty)}</span>
+                  </td>
+                  <td className="is-num">{formatNumber(r.quantity)}</td>
+                  <td>
+                    <span className={`tp-badge tp-badge--status ${r.status === 'WAITING_PART' ? 'tp-badge--warning' : 'tp-badge--danger'}`}>{situation(r)}</span>
+                  </td>
+                  <td className="tp-muted">
+                    {r.partWaiting ? (
+                      <>
+                        {formatDate(r.partWaiting.expectedAt)}
+                        {r.partWaiting.isOverdue && <span className="mat-sub" style={{ color: 'var(--color-danger-text)' }}>vencido</span>}
+                      </>
+                    ) : (
+                      'sem prazo'
+                    )}
+                  </td>
+                  <td className="tp-muted">{formatDateTime(r.requestedAt)}</td>
+                  <td className="is-action" onClick={(e) => e.stopPropagation()}>
+                    {canAct && (
+                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setArriving(r)}>
+                        Material chegou
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager pager={pager} label="materiais" />
+        </div>
+      )}
+
+      {arriving && (
+        <Modal
+          open
+          onClose={() => !arrive.isPending && setArriving(null)}
+          title="Material chegou"
+          description={`${arriving.materialCode} — ${arriving.materialDescription} · ${formatNumber(arriving.quantity)} para a ${arriving.taskNumber ?? arriving.workOrderCode ?? 'OS'}${arriving.vehicleCode ? ` · carro ${carLabel(arriving.vehicleCode)}` : ''}`}
+          footer={
+            <>
+              <button type="button" className="tp-btn tp-btn--ghost" disabled={arrive.isPending} onClick={() => setArriving(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="tp-btn tp-btn--primary" disabled={arrive.isPending} onClick={() => arrive.mutate(arriving)}>
+                {arrive.isPending ? 'Registrando…' : 'Registrar a chegada'}
+              </button>
+            </>
+          }
+        >
+          <ul className="pvr__join">
+            <li>O saldo sobe {formatNumber(arriving.quantity)} e o pedido fica separado para a entrega na valeta.</li>
+            <li>Se nada mais falta para a {arriving.workOrderCode ?? 'OS'}, ela sai de "aguardando peça" e o carro volta para a execução (ou para a fila, se ainda não entrou na valeta).</li>
+            <li>Manutenção e PCM são avisados. A sub-OS é liberada quando a peça for entregue na valeta.</li>
+          </ul>
+        </Modal>
+      )}
+    </CollapsibleCard>
+  );
+}

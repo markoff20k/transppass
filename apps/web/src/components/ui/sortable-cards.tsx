@@ -33,18 +33,21 @@ export function SortableCards({ prefKey, items }: { prefKey: string; items: Sort
  * posição de queda vale pela diagonal do cartão (metade de cima/esquerda =
  * antes, de baixo/direita = depois) e a linha de queda fica entre colunas.
  * Cada lista só aceita os próprios cartões: arrastar de uma para outra não
- * faz nada, o que mantém cada grade com cartões do mesmo tamanho.
+ * faz nada, o que mantém cada grade com cartões do mesmo tamanho. Com
+ * `anywhere`, o cartão inteiro serve de alça (ex.: a fila da garagem).
  */
 export function SortableList({
   order,
   onReorder,
   items,
   grid = false,
+  anywhere = false,
 }: {
   order: string[];
   onReorder: (keys: string[]) => void;
   items: SortableItem[];
   grid?: boolean;
+  anywhere?: boolean;
 }) {
   const { t } = useI18n();
   const [dragging, setDragging] = useState<string | null>(null);
@@ -52,7 +55,7 @@ export function SortableList({
   const fromGrip = useRef(false);
 
   const onDragStart = (key: string) => (e: DragEvent<HTMLDivElement>) => {
-    if (!fromGrip.current) {
+    if (!anywhere && !fromGrip.current) {
       e.preventDefault();
       return;
     }
@@ -105,6 +108,7 @@ export function SortableList({
         const cls = [
           'sortable',
           grid ? 'sortable--grid' : '',
+          anywhere ? 'sortable--anywhere' : '',
           dragging === key ? 'is-dragging' : '',
           over?.key === key ? (over.after ? 'is-over-after' : 'is-over-before') : '',
         ]

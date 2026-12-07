@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { WorkOrderType } from '../work-orders/work-order.schemas.js';
 
 /**
  * E5 — Materiais, pool e ferramentas (RF-23 a RF-28).
@@ -149,9 +150,13 @@ export interface MaterialRequestRow {
   blocksTask: boolean;
   /** Saldo do material agora, para o almoxarifado conferir antes de entregar. */
   stockQty: number;
+  /** Saldo livre para este pedido: o saldo menos o que os outros pedidos em aberto já reservaram. */
+  availableQty: number;
   serialNumber: string | null;
   workOrderId: string | null;
   workOrderCode: string | null;
+  /** Corretiva (evento, socorro), preventiva...: o Almoxarifado vê para que serviço a peça falta. */
+  workOrderType: WorkOrderType | null;
   workOrderTaskId: string | null;
   /** Número da sub-OS que pediu: "OS-2026-000006/01". */
   taskNumber: string | null;
@@ -167,6 +172,8 @@ export interface MaterialRequestRow {
     expectedAt: string;
     isOverdue: boolean;
     escalatedAt: string | null;
+    /** Quando o Almoxarifado informou que a peça chegou ("Material chegou"). */
+    arrivedAt: string | null;
   } | null;
 }
 

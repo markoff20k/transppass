@@ -79,6 +79,13 @@ export class MaterialsController {
     return this.materials.separate(id, body, actorId);
   }
 
+  /** "Material chegou": a peça em falta entrou no almoxarifado; a OS deixa de esperar peça. */
+  @Post('requests/:id/arrived')
+  @Roles(...STOCK)
+  arrived(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<MaterialRequestRow> {
+    return this.materials.arrived(id, actorId);
+  }
+
   @Post('requests/:id/deliver')
   @Roles(...STOCK)
   deliver(

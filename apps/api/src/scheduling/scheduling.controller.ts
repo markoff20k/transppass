@@ -5,6 +5,8 @@ import {
   rescheduleSchema,
   reserveTeamSchema,
   scheduleQuerySchema,
+  seizeScheduleSchema,
+  preventiveStepsQuerySchema,
   UserRole,
   type BacklogItemRow,
   type CreateScheduleInput,
@@ -16,6 +18,10 @@ import {
   type ScheduleDetail,
   type ScheduleQuery,
   type ScheduleSummary,
+  type SeizeScheduleInput,
+  type SeizeScheduleResult,
+  type PreventiveStep,
+  type PreventiveStepsQuery,
 } from '@app/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -39,6 +45,12 @@ export class SchedulingController {
   @Get('packages')
   packages(): Promise<PlanPackageRow[]> {
     return this.scheduling.packages();
+  }
+
+  /** Os passos de uma preventiva com a duração de cada um (a janelinha de "N passos · ~Xh"). */
+  @Get('steps')
+  steps(@Query(new ZodValidationPipe(preventiveStepsQuerySchema)) query: PreventiveStepsQuery): Promise<PreventiveStep[]> {
+    return this.scheduling.steps(query);
   }
 
   @Get('backlog/:vehicleId')
@@ -69,6 +81,16 @@ export class SchedulingController {
     @CurrentUser('sub') actorId: string,
   ): Promise<ScheduleDetail> {
     return this.scheduling.create(body, actorId);
+  }
+
+  /** "Encaixar preventiva": a preventiva da janela entra na OS que já segura o carro na garagem. */
+  @Post('seize')
+  @Roles(UserRole.ADMIN, UserRole.PCM)
+  seize(
+    @Body(new ZodValidationPipe(seizeScheduleSchema)) body: SeizeScheduleInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<SeizeScheduleResult> {
+    return this.scheduling.seize(body, actorId);
   }
 
   @Post(':id/reschedule')

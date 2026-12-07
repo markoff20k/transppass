@@ -60,7 +60,7 @@
 
 .tp-btn--secondary {
   background: transparent;
-  color: var(--color-text);
+  color: var(--color-btn-text);
   border-color: var(--color-border-strong);
 }
 
@@ -68,16 +68,38 @@
   background: var(--color-surface-hover);
 }
 
+/* Secundário sem borda: fundo cinza já em repouso (o antigo estado de hover), para o botão
+   se ler como botão; no hover o cinza escurece um pouco. Padrão do sistema desde 07/12/2026. */
 .tp-btn--ghost {
-  background: transparent;
-  color: var(--color-text-secondary);
+  background: var(--color-surface-hover);
+  color: var(--color-btn-text);
   border-color: transparent;
 }
 
 .tp-btn--ghost:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 9%);
+  color: var(--color-btn-text);
 }
+
+/* Na linha de tabela com o mouse em cima o fundo da linha é o mesmo cinza: o botão escurece para continuar à vista. */
+tbody tr:hover td .tp-btn--ghost:not(:hover) {
+  background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 9%);
+}
+
+/* Oportunidade que pede ação agora (ex.: "Encaixar preventiva"): amarelo da paleta com o texto
+   no grafite da Transppass (~6,6:1). Destaca sem competir com o laranja do botão principal. */
+.tp-btn--attention {
+  background: var(--tp-amber-400);
+  color: var(--tp-graphite-800);
+  border-color: transparent;
+}
+
+.tp-btn--attention:hover:not(:disabled) {
+  background: var(--tp-amber-500);
+  color: var(--tp-graphite-800);
+}
+
+a.tp-btn--attention:hover { color: var(--tp-graphite-800); }
 
 /* Ação destrutiva ou irreversível: liberar carro, cancelar OS. */
 .tp-btn--danger {
@@ -105,7 +127,7 @@ a.tp-btn { text-decoration: none; }
 a.tp-btn:hover { color: var(--color-action-text); }
 a.tp-btn--primary:hover { color: var(--color-brand-contrast); }
 a.tp-btn--secondary:hover,
-a.tp-btn--ghost:hover { color: var(--color-text); }
+a.tp-btn--ghost:hover { color: var(--color-btn-text); }
 a.tp-btn--danger:hover { color: var(--color-on-danger); }
 
 .tp-btn--touch {
@@ -443,6 +465,12 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-badge--danger { background: var(--color-danger-solid); color: var(--color-on-solid); }
 .tp-badge--info { background: var(--color-info-solid); color: var(--color-on-solid); }
 .tp-badge--brand { background: var(--color-brand-solid, var(--color-primary)); color: var(--color-on-solid); }
+/* Tolerância da preventiva: escala roxa própria (Oportunidade → No ponto → No limite → Vencida), para
+   nunca repetir a cor de uma criticidade (Segurança, Socorro, Preventiva, Corretiva) na mesma tela. */
+.tp-badge--tol-opportunity { background: var(--tp-violet-200); color: var(--tp-graphite-800); }
+.tp-badge--tol-due { background: var(--tp-violet-400); color: var(--tp-graphite-800); }
+.tp-badge--tol-limit { background: var(--tp-violet-600); color: #ffffff; }
+.tp-badge--tol-overdue { background: var(--tp-violet-900); color: #ffffff; }
 
 /* Selo de estado: mesmo selo; a classe fica para quem já a usa. */
 .tp-badge--status { min-width: 7.75rem; }
@@ -1379,7 +1407,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 }
 
 .tp-segmented__item:hover { color: var(--color-text); background: var(--color-surface-hover); }
-.tp-segmented__item.is-active { background: var(--color-brand); color: var(--color-on-solid); font-weight: var(--tp-weight-semibold); }
+.tp-segmented__item.is-active { background: var(--color-brand); color: var(--color-brand-contrast); font-weight: var(--tp-weight-semibold); }
 .tp-segmented__item:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .tp-segmented--wide { display: flex; flex-wrap: wrap; }
 .tp-segmented--wide .tp-segmented__item { flex: 1; min-height: 32px; }

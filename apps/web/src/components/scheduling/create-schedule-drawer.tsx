@@ -7,6 +7,7 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { useCarLabel } from '@/components/ui/car-code';
+import { StepsTip } from '@/components/scheduling/steps-tip';
 
 /**
  * Parada já escolhida por quem abre o painel de fora da Preventiva (a lista de
@@ -72,7 +73,9 @@ export function CreateScheduleDrawer({
   const backlog = useQuery({ queryKey: ['scheduling', 'backlog', vehicleId], queryFn: () => api.get<BacklogItemRow[]>(`/scheduling/backlog/${vehicleId}`), enabled: open && Boolean(vehicleId) });
 
   const vehicle = (timeline.data ?? []).find((r) => r.vehicleId === vehicleId);
-  const pkgs = (packages.data ?? []).filter((p) => !vehicle || p.technology === vehicle.technology);
+  // Só os pacotes do plano que vale para o carro (modelo e tecnologia, inclusive os por tempo); sem plano para o modelo, os da tecnologia, com o aviso.
+  const noPlan = Boolean(vehicle && !vehicle.planId);
+  const pkgs = (packages.data ?? []).filter((p) => !vehicle || (noPlan ? p.technology === vehicle.technology : p.planId === vehicle.planId));
   const pkg = pkgs.find((p) => p.id === packageId);
   const carLabel = useCarLabel();
   const req = useRequired([
@@ -150,7 +153,12 @@ export function CreateScheduleDrawer({
               <option key={p.id} value={p.id}>{p.name} · {p.planName} v{p.planVersion}{p.controlledDocument ? ` · ${p.controlledDocument}` : ''}</option>
             ))}
           </select>
-          {pkg && <span className="tp-help">{pkg.taskCount} tarefa(s) do pacote{pkg.kitName ? ` · kit ${pkg.kitName}` : ''} · tolerância {pkg.toleranceBelowKm !== null && pkg.toleranceBelowKm !== pkg.toleranceKm ? `−${formatNumber(pkg.toleranceBelowKm)} / +${formatNumber(pkg.toleranceKm)}` : `±${formatNumber(pkg.toleranceKm)}`} km</span>}
+          {noPlan && (
+            <span className="tp-help">
+              Nenhum plano preventivo vigente para o modelo {vehicle?.vehicleModel ?? 'deste carro'}: escolha o pacote, ou cadastre o plano em Planos preventivos.
+            </span>
+          )}
+          {pkg && <span className="tp-help"><StepsTip packageId={pkg.id} tasks={pkg.taskCount} minutes={pkg.estimatedMinutes} suffix=" de execução" />{pkg.kitName ? ` · kit ${pkg.kitName}` : ''} · tolerância {pkg.toleranceBelowKm !== null && pkg.toleranceBelowKm !== pkg.toleranceKm ? `−${formatNumber(pkg.toleranceBelowKm)} / +${formatNumber(pkg.toleranceKm)}` : `±${formatNumber(pkg.toleranceKm)}`} km</span>}
         </div>
         <div className="tp-field" {...req.mark('sc-km')}>
           <label className="tp-label" htmlFor="sc-km">Km da janela <span className="tp-label__required">obrigatório</span></label>

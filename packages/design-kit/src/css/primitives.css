@@ -102,10 +102,13 @@
   --tp-blue-800: #1e40af;
   --tp-blue-900: #1e3a8a;
 
-  /* Roxo e ciano — só para a paleta categórica das causas de indisponibilidade */
+  /* Roxo e ciano — paleta categórica das causas de indisponibilidade; o roxo também é a
+     escala da tolerância da preventiva (selos), que nenhuma criticidade nem estado usa */
+  --tp-violet-200: #ddd6fe;
   --tp-violet-400: #a78bfa;
   --tp-violet-600: #7c3aed;
   --tp-violet-700: #6d28d9;
+  --tp-violet-900: #4c1d95;
   --tp-cyan-400: #22d3ee;
   --tp-cyan-600: #0891b2;
   --tp-cyan-700: #0e7490;

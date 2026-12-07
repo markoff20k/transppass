@@ -4,8 +4,10 @@ import { Link } from 'react-router-dom';
 import {
   ReasonCodeList,
   UserRole,
+  VEHICLE_TECHNOLOGY_LABELS,
   criticalityLabel,
   type QueueChangeRow,
+  type VehicleClass,
   type QueueEntryRow,
   type ReasonCode,
   type ReorderQueueInput,
@@ -14,8 +16,6 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
-import { MissingHint } from '@/components/ui/missing-hint';
-import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -24,9 +24,53 @@ import { useTableFilters } from '@/lib/table-filters';
 import { SortableList } from '@/components/ui/sortable-cards';
 import { useAuth } from '@/features/auth/use-auth';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { BusRender } from '@/components/bus/bus-render';
+import { PreventiveJoinSection } from '@/components/queue/preventive-join';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { InfoTip } from '@/components/ui/info-tip';
 
 const CRITICALITY_LABELS = ['Segurança', 'Fast-track', 'Preventiva', 'Socorro/PAM', 'Corretiva', 'OS manual', 'Adiada'] as const;
 const GRIP_LABEL = 'Arrastar para mudar a posição';
+
+/**
+ * Modelo do chassi e tecnologia: com o prefixo, é como a garagem reconhece o carro (a placa não).
+ * O lote fica de fora porque o prefixo já o mostra (80 = AR9, 81 = E8).
+ */
+const carInfo = (r: QueueEntryRow) => [r.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[r.vehicleTechnology]].filter(Boolean).join(' · ');
+
+/**
+ * O número do cartão do topo abre, no hover (ou no toque), a lista do que ele conta:
+ * cada carro com a OS e o dado ao lado. Vazio, diz que não há nenhum.
+ */
+function KpiList({ value, title, rows, side, empty }: {
+  value: string;
+  title: string;
+  rows: QueueEntryRow[];
+  side: (r: QueueEntryRow) => string;
+  empty: string;
+}) {
+  const carLabel = useCarLabel();
+  return (
+    <InfoTip label={`Ver a lista: ${title}`} align="start" wide trigger={value} className="kpi-list">
+      <b>{title}</b>
+      {rows.length === 0 ? (
+        <span>{empty}</span>
+      ) : (
+        <ol className="steps-tip__list">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <span>
+                {carLabel(r.vehicleCode)} · {r.workOrderCode ?? '—'}
+                <small>{r.failureDescription ?? 'sem falha registrada'}</small>
+              </span>
+              <span>{side(r)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </InfoTip>
+  );
+}
 
 /** Cor do selo de criticidade: só as faixas que furam a fila ganham cor forte. */
 function criticalityTone(label: string): string {
@@ -57,11 +101,11 @@ function movedKey(prev: string[], next: string[]): string | null {
  * RF-07/08/09 — a fila de manutenção.
  *
  * A ordem padrão vem da criticidade. Quem aguarda valeta aparece em cartões,
- * na ordem da fila: ADMIN e PCM mudam a posição arrastando pela alça ou
- * digitando o número em "Mover na fila". Os dois caminhos abrem o mesmo
- * painel, que exige código de motivo antes de confirmar — é o que o PRD chama
- * de "autoridade que vira registro". Até confirmar, a nova ordem é só prévia:
- * a lista sempre volta ao que o servidor diz.
+ * na ordem da fila: ADMIN e PCM mudam a posição arrastando o cartão por
+ * qualquer ponto, e a mudança vale ao soltar, sem confirmação; no painel do
+ * carro dá para digitar a posição. Toda mudança fica no histórico da fila com
+ * quem moveu. Até a API responder, a nova ordem é prévia: em erro, a lista
+ * volta ao que o servidor diz.
  */
 export function QueuePage() {
   const queryClient = useQueryClient();
@@ -70,14 +114,12 @@ export function QueuePage() {
   // A API só aceita reordenar de ADMIN e PCM; os outros perfis veem a fila sem alça nem botão.
   const canReorder = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
   const [selected, setSelected] = useState<QueueEntryRow | null>(null);
-  // Posição vinda do arrasto: o painel já abre no passo de mover, com ela preenchida.
-  const [dragTo, setDragTo] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ id: string; pos: number } | null>(null);
 
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Fila de manutenção',
-    description: 'Ordem automática por criticidade. Arraste o cartão ou digite a posição; mover exige motivo e vira registro imutável.',
+    description: 'Ordem automática por criticidade. Arraste o cartão para mudar a posição; toda mudança fica no histórico.',
   });
 
   const queue = useQuery({
@@ -96,7 +138,7 @@ export function QueuePage() {
 
   // Filtros por coluna, salvos na conta: valem para a tabela de quem já está na valeta.
   const filters = useTableFilters('fila', inService, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${carInfo(r)}`, placeholder: 'Prefixo, modelo' },
     { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.failureDescription ?? ''}${r.isSafety ? ' segurança' : ''}${r.isFastTrack ? ' fast-track' : ''}` },
     { key: 'criticality', kind: 'select', label: 'criticidade', get: (r) => criticalityLabel(r.criticality), options: CRITICALITY_LABELS },
     { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => (r.workOrderId ? r.workOrderCode : ''), placeholder: 'Código' },
@@ -105,25 +147,32 @@ export function QueuePage() {
   ], { car: (r) => r.vehicleCode });
   const pager = usePager('fila', filters.rows.length, filters.resetKey);
 
-  const open = (row: QueueEntryRow, pos: number | null = null) => {
+  // Enquanto o arrasto salva, a prévia segura a nova ordem: abrir ou fechar o painel não a desfaz.
+  const open = (row: QueueEntryRow) => {
     setSelected(row);
-    setDragTo(pos);
-    setPreview(pos === null ? null : { id: row.id, pos });
+    if (!reorder.isPending) setPreview(null);
   };
   const close = () => {
     setSelected(null);
-    setDragTo(null);
-    setPreview(null);
+    if (!reorder.isPending) setPreview(null);
   };
 
+  // Soltar o cartão já muda a posição: a prévia segura a nova ordem até a fila recarregada chegar.
+  const reorder = useMutation({
+    meta: { success: 'Posição alterada na fila' },
+    mutationFn: (body: ReorderQueueInput) => api.post<QueueEntryRow[]>('/queue/reorder', body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['queue'] }).finally(() => setPreview(null)),
+  });
   const onDrop = (next: string[]) => {
     const id = movedKey(serverOrder, next);
-    const row = id ? byId.get(id) : undefined;
-    if (!id || !row) return;
-    open(row, next.indexOf(id) + 1);
+    if (!id || !byId.has(id) || reorder.isPending) return;
+    const pos = next.indexOf(id) + 1;
+    setPreview({ id, pos });
+    reorder.mutate({ queueEntryId: id, toPosition: pos });
   };
 
   const card = (row: QueueEntryRow, index: number) => (grip: ReactNode) => {
+    // O cartão inteiro arrasta; a alça fica como sinal visual de que dá para mover.
     const label = criticalityLabel(row.criticality);
     // A alça vem pronta do SortableList; aqui só ganha o nome que fala de posição.
     const namedGrip = isValidElement(grip)
@@ -133,13 +182,27 @@ export function QueuePage() {
       <article className={`tp-card queue-card${selected?.id === row.id ? ' is-selected' : ''}`}>
         <header className="queue-card__head">
           {canReorder && namedGrip}
-          <span className="queue-card__pos" aria-label={`Posição ${index + 1}`}>{index + 1}</span>
-          <div className="queue-card__car">
-            <strong><CarCode code={row.vehicleCode} /></strong>
-            <span className="tp-muted">{row.vehiclePlate}</span>
-          </div>
+          <span className="queue-card__pos" aria-hidden>{index + 1}º</span>
+          <span className="queue-card__order">{index === 0 ? 'Próximo a entrar' : `${index} ${index === 1 ? 'carro' : 'carros'} na frente`}</span>
           <span className={`tp-badge ${criticalityTone(label)}`}>{label}</span>
         </header>
+        {/* O carro como no Quadro de OS: a figura do ônibus pela classe, tecnologia e estado. */}
+        <div className="queue-card__vehicle">
+          <span className="wob-card__render">
+            <BusRender
+              vehicleClass={row.vehicleClass as VehicleClass | null}
+              technology={row.vehicleTechnology}
+              status={row.vehicleStatus}
+              code={row.vehicleCode}
+              width={96}
+              title={`Carro ${carLabel(row.vehicleCode)}`}
+            />
+          </span>
+          <div className="queue-card__car">
+            <strong><CarCode code={row.vehicleCode} /></strong>
+            <span className="tp-muted">{carInfo(row)}</span>
+          </div>
+        </div>
         <p className="queue-card__failure">
           {row.failureDescription ?? '—'}
         </p>
@@ -167,11 +230,6 @@ export function QueuePage() {
           <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => open(row)}>
             Histórico
           </button>
-          {canReorder && (
-            <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => open(row, index + 1)}>
-              Mover na fila
-            </button>
-          )}
         </footer>
       </article>
     );
@@ -179,43 +237,90 @@ export function QueuePage() {
 
   return (
     <>
+      {/* Números fixos da fila; o "i" de cada um diz exatamente o que entra na conta. */}
       <div className="tp-kpi-row">
         <div className="tp-kpi">
-          <span className="tp-kpi__label">Aguardando valeta</span>
-          <strong className="tp-kpi__value">{waiting.length}</strong>
+          <span className="tp-kpi__label">
+            Aguardando valeta
+            <InfoTip label="O que é Aguardando valeta" align="start" className="fleet-tip">
+              <b>Aguardando valeta</b>
+              <span>Carros na fila que ainda não entraram em atendimento. Estão nos cartões logo abaixo, na ordem em que vão para a valeta: pela criticidade da falha ou como o ADMIN e o PCM arrastaram.</span>
+            </InfoTip>
+          </span>
+          <strong className="tp-kpi__value">
+            <KpiList value={String(waiting.length)} title="Aguardando valeta, na ordem da fila" rows={order.flatMap((id) => byId.get(id) ?? [])} side={(r) => `${r.waitingHours}h`} empty="Nenhum carro aguardando valeta." />
+          </strong>
         </div>
         <div className="tp-kpi tp-kpi--brand">
-          <span className="tp-kpi__label">Em atendimento</span>
-          <strong className="tp-kpi__value">{inService.length}</strong>
+          <span className="tp-kpi__label">
+            Em atendimento
+            <InfoTip label="O que é Em atendimento" align="start" className="fleet-tip">
+              <b>Em atendimento</b>
+              <span>Carros que já saíram da espera e estão com a OS em atuação na oficina. A lista é a da seção Em atendimento, mais abaixo.</span>
+            </InfoTip>
+          </span>
+          <strong className="tp-kpi__value">
+            <KpiList value={String(inService.length)} title="Em atendimento" rows={inService} side={(r) => `${r.waitingHours}h`} empty="Nenhum carro em atendimento." />
+          </strong>
         </div>
         <div className={`tp-kpi ${waiting.some((r) => r.isSafety) ? 'tp-kpi--danger' : ''}`}>
-          <span className="tp-kpi__label">Falhas de segurança</span>
-          <strong className="tp-kpi__value">{waiting.filter((r) => r.isSafety).length}</strong>
+          <span className="tp-kpi__label">
+            Falhas de segurança
+            <InfoTip label="O que é Falhas de segurança" align="start" className="fleet-tip">
+              <b>Falhas de segurança</b>
+              <span>Quantos carros aguardando valeta têm falha de segurança, marcada no evento ou no catálogo de falhas. Eles entram na fila à frente dos carros de criticidade menor. Os que já estão em atendimento não entram nesta conta. O cartão fica vermelho quando há pelo menos um.</span>
+            </InfoTip>
+          </span>
+          <strong className="tp-kpi__value">
+            <KpiList value={String(waiting.filter((r) => r.isSafety).length)} title="Falhas de segurança aguardando valeta" rows={waiting.filter((r) => r.isSafety)} side={(r) => `${r.position}º na fila`} empty="Nenhum carro com falha de segurança aguardando valeta." />
+          </strong>
         </div>
         <div className="tp-kpi">
-          <span className="tp-kpi__label">Espera mais longa</span>
+          <span className="tp-kpi__label">
+            Espera mais longa
+            <InfoTip label="O que é Espera mais longa" align="start" className="fleet-tip">
+              <b>Espera mais longa</b>
+              <span>Há quantas horas o carro que espera há mais tempo entrou na fila. Só conta quem ainda aguarda valeta; sem carro aguardando, aparece um traço.</span>
+            </InfoTip>
+          </span>
           <strong className="tp-kpi__value">
-            {waiting.length ? `${Math.max(...waiting.map((r) => r.waitingHours))}h` : '—'}
+            {waiting.length ? (
+              <KpiList value={`${Math.max(...waiting.map((r) => r.waitingHours))}h`} title="Esperas mais longas na fila" rows={[...waiting].sort((a, b) => b.waitingHours - a.waitingHours).slice(0, 5)} side={(r) => `${r.waitingHours}h`} empty="" />
+            ) : (
+              '—'
+            )}
           </strong>
         </div>
       </div>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Aguardando valeta</h3>
-          <span className="tp-muted">
-            {canReorder ? 'arraste pela alça ou use "Mover na fila" para digitar a posição' : 'ordem em que os carros entram na valeta'}
-          </span>
-        </div>
+      {/* A decisão de fazer a preventiva junto vem antes de o carro entrar na valeta. */}
+      <PreventiveJoinSection place="fila" />
+
+      <CollapsibleCard
+        id="fila.valeta"
+        className="tp-card"
+        headClassName="tp-card__head"
+        label="Aguardando valeta"
+        head={
+          <div>
+            <h3>Aguardando valeta</h3>
+            <span className="chart__hint">
+              {canReorder ? 'a fila anda da esquerda para a direita; arraste o cartão para mudar a posição' : 'a fila anda da esquerda para a direita: o primeiro é o próximo a entrar'}
+            </span>
+          </div>
+        }
+      >
 
         {queue.isPending ? (
           <BrandLoader size={44} label="Carregando" />
         ) : waiting.length === 0 ? (
           <div className="tp-table__empty">Nenhum carro aguardando valeta.</div>
         ) : (
-          <div className="queue-cards">
+          <div className="queue-cards queue-cards--lane" role="list" aria-label="Fila para a valeta, na ordem de entrada">
             <SortableList
               grid
+              // Um arrasto por vez: enquanto o anterior salva, os cartões ficam parados.
+              anywhere={canReorder && !reorder.isPending}
               order={order}
               onReorder={onDrop}
               items={order.flatMap((id, i) => {
@@ -225,13 +330,23 @@ export function QueuePage() {
             />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Em atendimento</h3>
-          <FilterTools filters={filters}>clique num carro para ver o histórico</FilterTools>
-        </div>
+      <CollapsibleCard
+        id="fila.atendimento"
+        className="tp-card"
+        headClassName="tp-card__head"
+        label="Em atendimento"
+        head={
+          <>
+            <div>
+              <h3>Em atendimento</h3>
+              <span className="chart__hint">clique num carro para ver o histórico</span>
+            </div>
+            <FilterTools filters={filters} />
+          </>
+        }
+      >
 
         {queue.isPending ? (
           <BrandLoader size={44} label="Carregando" />
@@ -263,7 +378,7 @@ export function QueuePage() {
                   >
                     <td className="is-strong">
                       <CarCode code={row.vehicleCode} />
-                      <span className="tp-muted" style={{ marginLeft: 6 }}>{row.vehiclePlate}</span>
+                      <span className="pvr__sub">{carInfo(row)}</span>
                     </td>
                     <td>
                       {row.failureDescription ?? '—'}
@@ -296,20 +411,18 @@ export function QueuePage() {
             <Pager pager={pager} label="carros" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <QueueDrawer
-        // Chave nova a cada abertura: motivo e observação voltam vazios, a posição vem do arrasto.
-        key={selected ? `${selected.id}:${dragTo ?? ''}` : 'none'}
+        // Chave nova a cada abertura: motivo e observação voltam vazios.
+        key={selected ? selected.id : 'none'}
         entry={selected}
-        initialPosition={dragTo}
         canReorder={canReorder}
         maxPosition={waiting.length}
         onPreview={(pos) => setPreview(selected && pos !== null ? { id: selected.id, pos } : null)}
         onClose={close}
         onChanged={() => {
           setSelected(null);
-          setDragTo(null);
           // A prévia segura a nova ordem até a fila recarregada chegar, sem piscar a antiga.
           void queryClient.invalidateQueries({ queryKey: ['queue'] }).finally(() => setPreview(null));
         }}
@@ -320,7 +433,6 @@ export function QueuePage() {
 
 function QueueDrawer({
   entry,
-  initialPosition,
   canReorder,
   maxPosition,
   onPreview,
@@ -328,16 +440,14 @@ function QueueDrawer({
   onChanged,
 }: {
   entry: QueueEntryRow | null;
-  /** Posição já escolhida (arrasto ou botão do cartão): o painel abre no passo de mover. */
-  initialPosition: number | null;
   canReorder: boolean;
   maxPosition: number;
   onPreview: (pos: number | null) => void;
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [moving, setMoving] = useState(initialPosition !== null);
-  const [toPosition, setToPosition] = useState(initialPosition ?? entry?.position ?? 1);
+  const [moving, setMoving] = useState(false);
+  const [toPosition, setToPosition] = useState(entry?.position ?? 1);
   const [reasonCodeId, setReasonCodeId] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -382,13 +492,10 @@ function QueueDrawer({
     setError(null);
     onClose();
   };
-  // Quem chegou pelo cartão (arrasto ou botão) cancela e volta à fila como estava.
   const cancelMove = () => {
-    if (initialPosition !== null) return close();
     setMoving(false);
     onPreview(null);
   };
-  const req = useRequired([{ id: 'mv-reason', label: 'Motivo', ok: Boolean(reasonCodeId) }]);
   const carLabel = useCarLabel();
 
   if (!entry) return null;
@@ -406,17 +513,16 @@ function QueueDrawer({
       footer={
         moving ? (
           <>
-            <MissingHint req={req} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={cancelMove}>
               Cancelar
             </button>
             <button
               type="button"
               className="tp-btn tp-btn--primary"
-              disabled={!req.complete || mutation.isPending}
+              disabled={mutation.isPending}
               onClick={() => {
                 setError(null);
-                mutation.mutate({ queueEntryId: entry.id, toPosition, reasonCodeId, note: note || undefined });
+                mutation.mutate({ queueEntryId: entry.id, toPosition, reasonCodeId: reasonCodeId || undefined, note: note || undefined });
               }}
             >
               {mutation.isPending ? 'Movendo…' : `Mover para a posição ${toPosition}`}
@@ -451,8 +557,8 @@ function QueueDrawer({
     >
       <dl className="tp-facts">
         <div>
-          <dt>Placa</dt>
-          <dd>{entry.vehiclePlate}</dd>
+          <dt>Carro</dt>
+          <dd>{carInfo(entry)}</dd>
         </div>
         <div>
           <dt>Criticidade</dt>
@@ -504,19 +610,17 @@ function QueueDrawer({
               }}
             />
           </div>
-          <div className="tp-field" {...req.mark('mv-reason')}>
-            <label className="tp-label" htmlFor="mv-reason">
-              Motivo <span className="tp-label__required">obrigatório</span>
-            </label>
+          <div className="tp-field">
+            <label className="tp-label" htmlFor="mv-reason">Motivo</label>
             <select id="mv-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
-              <option value="">Selecione…</option>
-              {(reasons.data ?? []).map((r) => (
+              <option value="">Sem motivo</option>
+              {(reasons.data ?? []).filter((r) => r.code !== 'SISTEMA' && r.code !== 'TELA').map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.code} — {r.description}
                 </option>
               ))}
             </select>
-            <span className="tp-help">Sem motivo, a fila não muda.</span>
+            <span className="tp-help">Opcional: fica no histórico junto com a mudança.</span>
           </div>
           <div className="tp-field">
             <label className="tp-label" htmlFor="mv-note">Observação</label>

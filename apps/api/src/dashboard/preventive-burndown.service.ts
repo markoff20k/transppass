@@ -11,6 +11,7 @@ import {
   type PreventiveRangeItem,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { HOLDING_FIRST } from '../common/manual-work-order';
 import { LiveService } from '../live/live.service';
 import { packagesFor } from '../scheduling/scheduling.service';
 import {
@@ -63,6 +64,8 @@ const UNRELATED_AREAS = new Set([
 const OPEN_SCHEDULE = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
 /** Carro rodando: fora destes estados, ele está parado em algum ponto do fluxo. */
 const RUNNING: VehicleStatus[] = [VehicleStatus.AVAILABLE, VehicleStatus.IN_LINE];
+/** OS que ainda recebe serviço (até o encerramento técnico): a preventiva pode entrar junto. */
+const RECEIVES_SERVICES: WorkOrderStatus[] = [WorkOrderStatus.OPEN, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART];
 
 type OpenSchedule = NonNullable<BurndownVehicle['schedule']>;
 interface Loaded {
@@ -145,18 +148,21 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     const [loaded, schedules] = await Promise.all([this.loadCached(today.slice(0, 7), now, 0), this.openSchedules()]);
     const windows = preventiveRangeWindows({ today, vehicles: withSchedules(loaded.vehicles, schedules), services: loaded.services });
     const ids = windows.map((w) => w.vehicleId);
-    const [orders, events] = await Promise.all([
+    const [orders, events, cars] = await Promise.all([
       this.prisma.workOrder.findMany({
         where: { vehicleId: { in: ids }, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
-        select: { id: true, code: true, vehicleId: true, type: true, status: true },
-        orderBy: { openedAt: 'asc' },
+        select: { id: true, code: true, vehicleId: true, type: true, status: true, signalledAt: true, scheduledMaintenanceId: true },
+        // A que segura o carro vem primeiro (evento ou preventiva do plano, a mais recente), como no resto do sistema.
+        orderBy: HOLDING_FIRST,
       }),
       this.prisma.failureEvent.findMany({
         where: { vehicleId: { in: ids }, status: { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED] } },
         select: { id: true, code: true, vehicleId: true, status: true },
         orderBy: { reportedAt: 'desc' },
       }),
+      this.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, vehicleClass: true, technology: true, model: true } }),
     ]);
+    const carBy = new Map(cars.map((c) => [c.id, c]));
     const ordersBy = new Map<string, typeof orders>();
     for (const o of orders) ordersBy.set(o.vehicleId, [...(ordersBy.get(o.vehicleId) ?? []), o]);
     const eventBy = new Map<string, (typeof events)[number]>();
@@ -170,15 +176,27 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       // A preventiva já em atendimento não é oportunidade: ela mesma fecha a janela.
       const running =
         w.schedule?.status === ScheduleStatus.IN_EXECUTION ||
-        own.some((o) => o.type === WorkOrderType.PREVENTIVE && o.status !== WorkOrderStatus.AWAITING_ENTRY);
+        own.some((o) => (o.type === WorkOrderType.PREVENTIVE || o.scheduledMaintenanceId) && o.status !== WorkOrderStatus.AWAITING_ENTRY);
       const stopped = w.vehicleStatus !== null && !RUNNING.includes(w.vehicleStatus as VehicleStatus);
+      const seize = !running && (stopped || !!corrective || !!event);
+      // A OS de evento que segura o carro e ainda recebe serviço: é nela que a preventiva entra junto.
+      const holding = own.find(
+        (o) => o.signalledAt === null && RECEIVES_SERVICES.includes(o.status) && o.type !== WorkOrderType.PREVENTIVE && !o.scheduledMaintenanceId,
+      );
+      const car = carBy.get(w.vehicleId);
       return {
         ...w,
+        vehicleClass: car?.vehicleClass ?? null,
+        technology: car?.technology ?? 'DIESEL',
+        vehicleModel: car?.model ?? null,
         workOrder: order ? { id: order.id, code: order.code, type: order.type, status: order.status } : null,
         event: event ? { id: event.id, code: event.code, status: event.status } : null,
-        seize: !running && (stopped || !!corrective || !!event),
+        seize,
+        seizeInto: seize && holding ? { id: holding.id, code: holding.code } : null,
+        scope: { tasks: 0, minutes: 0 },
       };
     });
+    await this.scopes(items);
     // Quem dá para aproveitar agora vem primeiro; dentro de cada grupo, o mais perto (ou mais além) do limite.
     items.sort((a, b) => Number(b.seize) - Number(a.seize));
 
@@ -189,6 +207,37 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       if (it.kmStale) counts.stale += 1;
     }
     return { asOf: today, pointKm: PREVENTIVE_RANGE_POINT_KM, counts, items };
+  }
+
+  /**
+   * O tamanho de cada preventiva: passos e previsão de execução (60 min por
+   * passo sem estimativa, como no "Encaixar preventiva"). Com parada já programada do
+   * mesmo pacote, vale o escopo dela; se ela for de outro pacote, o "Executar
+   * junto" seria recusado, então a linha deixa de oferecê-lo.
+   */
+  private async scopes(items: PreventiveRangeItem[]): Promise<void> {
+    if (!items.length) return;
+    const scheduleIds = items.flatMap((it) => (it.schedule ? [it.schedule.id] : []));
+    const [scheduled, scopes, tasks] = await Promise.all([
+      this.prisma.scheduledMaintenance.findMany({ where: { id: { in: scheduleIds } }, select: { id: true, packageId: true } }),
+      this.prisma.scheduleScopeItem.findMany({
+        where: { scheduledMaintenanceId: { in: scheduleIds } },
+        select: { scheduledMaintenanceId: true, maintenanceTask: { select: { estimatedMinutes: true } } },
+      }),
+      this.prisma.maintenanceTask.findMany({
+        where: { packageId: { in: [...new Set(items.map((it) => it.packageId))] } },
+        select: { packageId: true, estimatedMinutes: true },
+      }),
+    ]);
+    const packageOf = new Map(scheduled.map((s) => [s.id, s.packageId]));
+    const sum = (list: { minutes: number | null }[]) => ({ tasks: list.length, minutes: list.reduce((t, x) => t + (x.minutes ?? 60), 0) });
+    for (const it of items) {
+      const own = it.schedule && packageOf.get(it.schedule.id) === it.packageId;
+      if (it.schedule && !own) it.seizeInto = null;
+      it.scope = own
+        ? sum(scopes.filter((s) => s.scheduledMaintenanceId === it.schedule!.id).map((s) => ({ minutes: s.maintenanceTask?.estimatedMinutes ?? null })))
+        : sum(tasks.filter((t) => t.packageId === it.packageId).map((t) => ({ minutes: t.estimatedMinutes })));
+    }
   }
 
   async goal(): Promise<number> {
@@ -264,14 +313,19 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
         },
         select: { vehicleId: true, openedAt: true, items: { select: { componentLabel: true } } },
       }),
-      // A OS preventiva avulsa (sinalizada à mão) fica fora do plano: não fecha janela.
+      // A OS preventiva avulsa (sinalizada à mão) fica fora do plano: não fecha janela. A de
+      // evento que recebeu a preventiva ("Encaixar preventiva") fecha, pela parada ligada a ela.
       this.prisma.workOrder.findMany({
         where: {
-          type: WorkOrderType.PREVENTIVE,
           signalledAt: null,
-          OR: [
-            { status: WorkOrderStatus.RELEASED, releasedAt: { gte: since, lt: until } },
-            { scheduledMaintenance: { status: ScheduleStatus.DONE }, techClosedAt: { gte: since, lt: until } },
+          AND: [
+            { OR: [{ type: WorkOrderType.PREVENTIVE }, { scheduledMaintenanceId: { not: null } }] },
+            {
+              OR: [
+                { status: WorkOrderStatus.RELEASED, releasedAt: { gte: since, lt: until } },
+                { scheduledMaintenance: { status: ScheduleStatus.DONE }, techClosedAt: { gte: since, lt: until } },
+              ],
+            },
           ],
         },
         select: { vehicleId: true, releasedAt: true, techClosedAt: true, openedAt: true },

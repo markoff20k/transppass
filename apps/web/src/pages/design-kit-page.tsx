@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { BRAND } from '@app/design-kit';
 import { DOWNTIME_CAUSE_LABELS, DowntimeCause, VEHICLE_CLASS_LABELS, VEHICLE_STATUS_LABELS, VehicleClass, VehicleStatus } from '@app/shared';
 import { usePageHeader } from '@/components/shell/page-header.context';
@@ -5,6 +6,10 @@ import { BusRender } from '@/components/bus/bus-render';
 import { CarCode } from '@/components/ui/car-code';
 import { TransppassLogo, TransppassMark } from '@/components/brand/transppass-logo';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { Drawer } from '@/components/ui/drawer';
+import { Modal } from '@/components/ui/modal';
+import { InfoTip } from '@/components/ui/info-tip';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
 
 /**
  * Referência viva do design kit.
@@ -16,6 +21,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
  * O tema e o contraste se trocam no header, como em qualquer outra tela.
  */
 export function DesignKitPage() {
+  const [panel, setPanel] = useState(false);
+  const [dialog, setDialog] = useState(false);
   usePageHeader({
     eyebrow: 'Sistema',
     title: 'Design kit',
@@ -165,11 +172,15 @@ export function DesignKitPage() {
         <h2>Botões</h2>
         <p className="tp-muted">
           A ação padrão é grafite. O laranja fica para a ação principal da tela — no máximo uma por
-          tela, senão deixa de significar alguma coisa.
+          tela, senão deixa de significar alguma coisa. O amarelo é a oportunidade que pede ação agora
+          (ex.: "Encaixar preventiva"). O texto de todos os botões é o cinza chumbo da Transppass (#333433,
+          o da barra do topo), nunca preto; no tema escuro, secundário e discreto seguem o texto claro.
+          O discreto já tem fundo cinza em repouso; no hover o laranja clareia e o cinza escurece.
         </p>
         <div className="tp-btn-group">
           <button type="button" className="tp-btn">Ação padrão</button>
           <button type="button" className="tp-btn tp-btn--primary">Ação principal</button>
+          <button type="button" className="tp-btn tp-btn--attention">Encaixar preventiva</button>
           <button type="button" className="tp-btn tp-btn--secondary">Secundária</button>
           <button type="button" className="tp-btn tp-btn--ghost">Discreta</button>
           <button type="button" className="tp-btn tp-btn--danger">Destrutiva</button>
@@ -265,7 +276,96 @@ export function DesignKitPage() {
           <span className="tp-badge tp-badge--info">Em execução</span>
           <span className="tp-badge tp-badge--brand">Fast-track</span>
         </div>
+        <h3>Tolerância da preventiva</h3>
+        <p className="tp-muted">
+          Escala roxa própria, do mais claro ao mais forte. Nunca repete a cor de uma criticidade
+          (Segurança vermelho, Socorro âmbar, Preventiva azul, Corretiva cinza), que aparece na mesma tela.
+        </p>
+        <div className="tp-row">
+          <span className="tp-badge tp-badge--status tp-badge--tol-opportunity">Oportunidade</span>
+          <span className="tp-badge tp-badge--status tp-badge--tol-due">No ponto</span>
+          <span className="tp-badge tp-badge--status tp-badge--tol-limit">No limite</span>
+          <span className="tp-badge tp-badge--status tp-badge--tol-overdue">Vencida</span>
+        </div>
       </section>
+
+      {/* ---- Painéis, diálogos e dicas ---- */}
+      <section className="tp-card">
+        <h2>Painéis, diálogos e dicas</h2>
+        <p className="tp-muted">
+          Todo painel de edição abre centralizado, como janela; o diálogo curto (confirmar) também. A dica (i)
+          abre no hover, no foco e no toque, e se desloca para caber na tela; o texto sublinhado pontilhado é
+          dica em texto, para listas (os passos da preventiva).
+        </p>
+        <div className="tp-btn-group">
+          <button type="button" className="tp-btn tp-btn--secondary" onClick={() => setPanel(true)}>Abrir painel</button>
+          <button type="button" className="tp-btn tp-btn--secondary" onClick={() => setDialog(true)}>Abrir confirmação</button>
+          <span className="tp-row" style={{ alignItems: 'center', gap: 6 }}>
+            Falhas de segurança
+            <InfoTip label="O que é Falhas de segurança" align="start" className="fleet-tip">
+              <b>Falhas de segurança</b>
+              <span>Quantos carros aguardando valeta têm falha de segurança.</span>
+            </InfoTip>
+          </span>
+          <InfoTip label="Ver os passos" align="start" wide trigger="4 passos · ~2h30">
+            <b>4 passos · ~2h30</b>
+            <ol className="steps-tip__list">
+              <li><span>Trocar o óleo do motor<small>Mecânica</small></span><span>45min</span></li>
+              <li><span>Trocar o filtro de combustível<small>Mecânica</small></span><span>30min</span></li>
+              <li><span>Inspecionar freios<small>Freios e ar</small></span><span>45min</span></li>
+              <li><span>Conferir a iluminação<small>Elétrica</small></span><span>30min</span></li>
+            </ol>
+          </InfoTip>
+        </div>
+        <Drawer
+          open={panel}
+          onClose={() => setPanel(false)}
+          eyebrow="Exemplo"
+          title="Painel de edição"
+          description="Sempre centralizado. Fecha no Esc, no véu e no X."
+          footer={
+            <>
+              <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setPanel(false)}>Cancelar</button>
+              <button type="button" className="tp-btn tp-btn--primary" onClick={() => setPanel(false)}>Salvar</button>
+            </>
+          }
+        >
+          <p className="tp-muted">O conteúdo do painel rola; o cabeçalho e o rodapé ficam.</p>
+        </Drawer>
+        <Modal
+          open={dialog}
+          onClose={() => setDialog(false)}
+          title="Encaixar preventiva"
+          description="Carro 80066 · Inspeção I — 7.500 km"
+          footer={
+            <>
+              <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setDialog(false)}>Cancelar</button>
+              <button type="button" className="tp-btn tp-btn--primary" onClick={() => setDialog(false)}>Encaixar na OS-2026-000004</button>
+            </>
+          }
+        >
+          <p className="tp-muted">Decisão curta: o que acontece, em poucas linhas, antes de confirmar.</p>
+        </Modal>
+      </section>
+
+      {/* ---- Seção que recolhe ---- */}
+      <CollapsibleCard
+        id="kit.recolher"
+        className="tp-card"
+        headClassName="tp-card__head"
+        label="Seção que recolhe"
+        head={
+          <div>
+            <h3>Seção que recolhe</h3>
+            <span className="chart__hint">toda seção com título recolhe; o botão fica sempre no canto de cima, à direita</span>
+          </div>
+        }
+      >
+        <p className="tp-muted">
+          O estado fica salvo na conta. As leituras da ia.Transppass começam recolhidas ("abra para ler") e só
+          são pedidas quando a pessoa abre.
+        </p>
+      </CollapsibleCard>
 
       {/* ---- KPI e composição ---- */}
       <section className="tp-card">
@@ -335,6 +435,11 @@ export function DesignKitPage() {
           <li><strong>O escuro não é preto.</strong> Preto puro com texto branco vibra e cansa em turno de 8 horas.</li>
           <li><strong>Um laranja por tela.</strong> A ação padrão é grafite; o laranja é a ação principal daquela tela.</li>
           <li><strong>Responsivo é inegociável.</strong> Sidebar vira gaveta abaixo de 1024px; abaixo de 640px, tudo que é ação vira alvo de largura cheia.</li>
+          <li><strong>Texto de botão é cinza chumbo.</strong> #333433 em todos os botões, o mesmo cinza da barra do topo; preto, nunca.</li>
+          <li><strong>Painel é sempre centralizado.</strong> Nada de painel encostado na lateral.</li>
+          <li><strong>Um selo por situação, uma cor por significado.</strong> Duas coisas diferentes na mesma tela nunca dividem a cor do selo.</li>
+          <li><strong>Toda seção recolhe.</strong> O botão de recolher fica no mesmo lugar em todas as telas e larguras.</li>
+          <li><strong>Carro em destaque leva o ônibus.</strong> Cartão de carro mostra a figura pela classe, tecnologia e estado.</li>
         </ul>
       </section>
     </>
@@ -355,8 +460,8 @@ const BREAKDOWN: { cause: DowntimeCause; share: number }[] = [
 const SEMANTIC_TOKENS = [
   { title: 'Superfície', tokens: ['color-bg', 'color-surface', 'color-surface-sunken', 'color-sidebar-bg'] },
   { title: 'Texto', tokens: ['color-text', 'color-text-secondary', 'color-text-muted', 'color-brand-text'] },
-  { title: 'Marca e ação', tokens: ['color-brand', 'color-text-on-brand', 'color-action', 'color-focus'] },
-  { title: 'Semântico', tokens: ['color-success', 'color-warning', 'color-danger', 'color-info'] },
+  { title: 'Marca e ação', tokens: ['color-brand', 'color-brand-hover', 'color-brand-contrast', 'color-btn-text', 'color-action', 'color-focus'] },
+  { title: 'Semântico', tokens: ['color-success', 'color-warning', 'color-danger', 'color-info', 'color-tol-text'] },
   { title: 'Estado do carro', tokens: ['color-state-running', 'color-state-waiting', 'color-state-working', 'color-state-stopped'] },
   { title: 'Gráficos', tokens: ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-6'] },
 ];

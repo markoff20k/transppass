@@ -1,0 +1,62 @@
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { PreventiveRangeItem, SeizeScheduleResult } from '@app/shared';
+import { api } from '@/lib/api-client';
+import { formatNumber } from '@/lib/format';
+import { joinTimeText } from '@/lib/preventive-range';
+import { useCarLabel } from '@/components/ui/car-code';
+import { Modal } from '@/components/ui/modal';
+
+/** Listas que mudam quando a preventiva entra numa OS: a da tolerância, a fila, a preventiva, as OS e o painel da frota. */
+const TOUCHED = [['dashboard'], ['queue'], ['scheduling'], ['work-orders'], ['fleet-panel']];
+
+/**
+ * "Encaixar preventiva": a confirmação e a chamada (POST /scheduling/seize), iguais
+ * em todo lugar que oferece a ação (Garagem / Fila e Preventiva). `ask` abre a
+ * confirmação para a linha; `modal` vai no fim da tela que usa.
+ */
+export function useJoinPreventive() {
+  const qc = useQueryClient();
+  const carLabel = useCarLabel();
+  const [joining, setJoining] = useState<PreventiveRangeItem | null>(null);
+  const join = useMutation({
+    meta: { success: (d: unknown) => `Preventiva encaixada na ${(d as SeizeScheduleResult).workOrderCode}` },
+    mutationFn: (r: PreventiveRangeItem) =>
+      api.post<SeizeScheduleResult>('/scheduling/seize', { vehicleId: r.vehicleId, workOrderId: r.seizeInto?.id, packageId: r.packageId, targetKm: r.triggerKm }),
+    onSuccess: () => {
+      for (const key of TOUCHED) void qc.invalidateQueries({ queryKey: key });
+      setJoining(null);
+    },
+  });
+
+  const target = joining?.seizeInto;
+  const modal =
+    joining && target ? (
+      <Modal
+        open
+        onClose={() => !join.isPending && setJoining(null)}
+        title="Encaixar preventiva"
+        description={`Carro ${joining.ccoPrefix ?? carLabel(joining.vehicleCode)} · ${joining.packageName} aos ${formatNumber(joining.triggerKm)} km`}
+        footer={
+          <>
+            <button type="button" className="tp-btn tp-btn--ghost" disabled={join.isPending} onClick={() => setJoining(null)}>
+              Cancelar
+            </button>
+            <button type="button" className="tp-btn tp-btn--primary" disabled={join.isPending} onClick={() => join.mutate(joining)}>
+              {join.isPending ? 'Encaixando…' : `Encaixar na ${target.code}`}
+            </button>
+          </>
+        }
+      >
+        <ul className="pvr__join">
+          <li>
+            {`${joining.scope.tasks} ${joining.scope.tasks === 1 ? 'passo entra' : 'passos entram'} como sub-OS da ${target.code}, sem abrir outra parada; a previsão da OS ganha ${joinTimeText(joining.scope.minutes)}.`}
+          </li>
+          <li>A preventiva conta como feita quando a {target.code} for liberada.</li>
+          {joining.schedule && <li>A parada já programada para o carro é a que entra.</li>}
+        </ul>
+      </Modal>
+    ) : null;
+
+  return { ask: setJoining, modal };
+}

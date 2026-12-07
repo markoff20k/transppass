@@ -17,6 +17,7 @@ export function CollapsibleCard({
   head,
   grip,
   label,
+  defaultCollapsed = false,
   children,
 }: {
   /** Chave única da preferência, ex.: "dash.flow". */
@@ -27,10 +28,12 @@ export function CollapsibleCard({
   /** Alça de arrastar (vem do SortableCards), antes do título. */
   grip?: ReactNode;
   label?: string;
+  /** Como começa para quem nunca mexeu nele (a ia.Transppass começa recolhida). */
+  defaultCollapsed?: boolean;
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const [collapsed, setCollapsed] = useUiPref<boolean>(`collapsed.${id}`, false);
+  const [collapsed, setCollapsed] = useUiPref<boolean>(`collapsed.${id}`, defaultCollapsed);
   const title = collapsed ? t.dash.expand : t.dash.collapse;
   // Durante a animação de altura o corpo precisa de overflow: hidden; depois,
   // aberto, fica livre, para menus e painéis do conteúdo passarem da borda.

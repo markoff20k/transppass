@@ -42,9 +42,9 @@ const DAY = 24 * H;
 const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 const packages: PlanPackageRow[] = [
-  { id: 'pkg-1', planId: 'plan-1', planName: 'Plano preventivo — frota diesel', planCode: 'PLAN-DIESEL', planVersion: 1, controlledDocument: 'IT.MAN-01', technology: 'DIESEL', code: 'P1', name: 'Revisão de 7.500 km', intervalKm: 7500, toleranceKm: 500, toleranceBelowKm: null, offsetKm: 0, vehicleModel: null, taskCount: 6, kitId: 'kit-1', kitName: 'Kit 7.500 km diesel' },
-  { id: 'pkg-2', planId: 'plan-1', planName: 'Plano preventivo — frota diesel', planCode: 'PLAN-DIESEL', planVersion: 1, controlledDocument: 'IT.MAN-01', technology: 'DIESEL', code: 'P2', name: 'Revisão de 15.000 km', intervalKm: 15000, toleranceKm: 500, toleranceBelowKm: null, offsetKm: 0, vehicleModel: null, taskCount: 11, kitId: 'kit-2', kitName: 'Kit 15.000 km diesel' },
-  { id: 'pkg-3', planId: 'plan-2', planName: 'Plano preventivo — eBUS', planCode: 'PLAN-EBUS', planVersion: 1, controlledDocument: 'IT.MAN-54', technology: 'EBUS', code: 'E1', name: 'Revisão de 10.000 km', intervalKm: 10000, toleranceKm: 500, toleranceBelowKm: null, offsetKm: 0, vehicleModel: null, taskCount: 5, kitId: 'kit-3', kitName: 'Kit 10.000 km eBUS' },
+  { id: 'pkg-1', planId: 'plan-1', planName: 'Plano preventivo — frota diesel', planCode: 'PLAN-DIESEL', planVersion: 1, controlledDocument: 'IT.MAN-01', technology: 'DIESEL', code: 'P1', name: 'Revisão de 7.500 km', intervalKm: 7500, toleranceKm: 500, toleranceBelowKm: null, offsetKm: 0, vehicleModel: null, taskCount: 6, estimatedMinutes: 360, kitId: 'kit-1', kitName: 'Kit 7.500 km diesel' },
+  { id: 'pkg-2', planId: 'plan-1', planName: 'Plano preventivo — frota diesel', planCode: 'PLAN-DIESEL', planVersion: 1, controlledDocument: 'IT.MAN-01', technology: 'DIESEL', code: 'P2', name: 'Revisão de 15.000 km', intervalKm: 15000, toleranceKm: 500, toleranceBelowKm: null, offsetKm: 0, vehicleModel: null, taskCount: 11, estimatedMinutes: 660, kitId: 'kit-2', kitName: 'Kit 15.000 km diesel' },
+  { id: 'pkg-3', planId: 'plan-2', planName: 'Plano preventivo — eBUS', planCode: 'PLAN-EBUS', planVersion: 1, controlledDocument: 'IT.MAN-54', technology: 'EBUS', code: 'E1', name: 'Revisão de 10.000 km', intervalKm: 10000, toleranceKm: 500, toleranceBelowKm: null, offsetKm: 0, vehicleModel: null, taskCount: 5, estimatedMinutes: 300, kitId: 'kit-3', kitName: 'Kit 10.000 km eBUS' },
 ];
 
 function nextWindow(km: number, interval: number) {
@@ -72,6 +72,8 @@ function buildTimeline(): KmTimelineRow[] {
       isKmDegraded: v.code === '10003',
       nextPackageId: pkg.id,
       nextPackageName: pkg.name,
+      vehicleModel: null,
+      planId: pkg.planId,
       nextWindowKm: windowKm,
       kmToWindow: kmTo,
       daysToWindow: days,

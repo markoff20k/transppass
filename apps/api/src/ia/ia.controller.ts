@@ -139,7 +139,7 @@ export class IaController {
 
   @Post('pages/:page/reading')
   @HttpCode(200)
-  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre uma página (Ordens de serviço, Estoque); vale por uma hora' })
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre uma página (Ordens de serviço, Estoque, Preventiva); vale por uma hora' })
   pageReading(
     @Param(new ZodValidationPipe(iaPageReadingParamsSchema)) p: { page: IaPageReadingName },
     @Body(new ZodValidationPipe(iaPageReadingInputSchema)) body: IaPageReadingInput,

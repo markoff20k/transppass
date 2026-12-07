@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { VehicleStatus, VehicleTechnology } from '../fleet/vehicle.schemas.js';
 
 /**
  * E2 — Priorização e fila (RF-07 a RF-09).
@@ -65,8 +66,8 @@ export const DEFAULT_REPAIR_MINUTES = 180;
 export const reorderQueueSchema = z.object({
   queueEntryId: z.string().uuid(),
   toPosition: z.coerce.number().int().min(1),
-  /** RF-08 — sem código de motivo a fila não muda. */
-  reasonCodeId: z.string().uuid({ message: 'Selecione o motivo da mudança' }),
+  /** Opcional: arrastar o cartão muda a posição na hora; a mudança fica no histórico com quem moveu. */
+  reasonCodeId: z.string().uuid({ message: 'Motivo inválido' }).optional(),
   note: z.string().trim().max(255).optional(),
 });
 
@@ -87,6 +88,12 @@ export interface QueueEntryRow {
   vehicleId: string;
   vehicleCode: string;
   vehiclePlate: string;
+  /** Modelo do chassi e tecnologia: como a garagem reconhece o carro, junto do prefixo (a placa não). */
+  vehicleModel: string | null;
+  vehicleTechnology: VehicleTechnology;
+  /** Classe e estado do carro: a figura do ônibus no cartão, como no Quadro de OS. */
+  vehicleClass: string | null;
+  vehicleStatus: VehicleStatus;
   eventId: string | null;
   eventCode: string | null;
   failureDescription: string | null;

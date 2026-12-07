@@ -20,14 +20,16 @@ type Tx = Prisma.TransactionClient;
 
 /** Motivo usado quando o próprio sistema move a fila (fast-track, RF-06). */
 const SYSTEM_REASON_CODE = 'SISTEMA';
+/** Motivo gravado quando a pessoa arrasta o cartão na tela da fila, sem escolher motivo. */
+const SCREEN_REASON_CODE = 'TELA';
 
 /**
  * E2 — a fila de manutenção.
  *
  * O PRD descreve o problema atual como "a ordem de atendimento muda por
  * conversa; não há como auditar nem aprender com as decisões". A resposta aqui
- * é estrutural: a posição nunca muda sem passar por `reorder`, que exige código
- * de motivo e grava um registro imutável antes de confirmar.
+ * é estrutural: a posição nunca muda sem passar por `reorder`, que grava um
+ * registro imutável com quem moveu (o motivo é opcional).
  */
 @Injectable()
 export class QueueService implements OnApplicationBootstrap {
@@ -114,7 +116,7 @@ export class QueueService implements OnApplicationBootstrap {
     return entry;
   }
 
-  /** RF-08 — mudança manual de posição. Sem motivo, não confirma. */
+  /** RF-08 — mudança manual de posição. Sem motivo escolhido, fica o da tela (arrastar o cartão). */
   async reorder(input: ReorderQueueInput, actorId: string): Promise<QueueEntryRow[]> {
     return this.prisma.$transaction(async (tx) => {
       const entry = await tx.queueEntry.findUnique({
@@ -126,7 +128,9 @@ export class QueueService implements OnApplicationBootstrap {
         throw new BadRequestException('Só é possível reordenar itens que ainda aguardam');
       }
 
-      const reason = await tx.reasonCode.findUnique({ where: { id: input.reasonCodeId } });
+      const reason = input.reasonCodeId
+        ? await tx.reasonCode.findUnique({ where: { id: input.reasonCodeId } })
+        : await this.screenReasonCode(tx);
       if (!reason || reason.list !== ReasonCodeList.QUEUE_PRIORITY) {
         throw new BadRequestException('Código de motivo inválido para priorização de fila');
       }
@@ -278,7 +282,7 @@ export class QueueService implements OnApplicationBootstrap {
           : { status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] } },
       orderBy: [{ status: 'asc' }, { position: 'asc' }],
       include: {
-        vehicle: { select: { code: true, plate: true } },
+        vehicle: { select: { code: true, plate: true, model: true, technology: true, vehicleClass: true, status: true } },
         event: { include: { catalogItem: true } },
         // Sem evento (OS aberta à mão, preventiva), a descrição da linha vem da própria OS.
         workOrder: {
@@ -303,6 +307,10 @@ export class QueueService implements OnApplicationBootstrap {
       vehicleId: r.vehicleId,
       vehicleCode: r.vehicle.code,
       vehiclePlate: r.vehicle.plate,
+      vehicleModel: r.vehicle.model,
+      vehicleTechnology: r.vehicle.technology,
+      vehicleClass: r.vehicle.vehicleClass,
+      vehicleStatus: r.vehicle.status,
       eventId: r.eventId,
       eventCode: r.event?.code ?? null,
       failureDescription: describeFailureCode(r.event?.failureModeCode ?? null, r.event?.subsystemCode ?? null, r.event?.position) ?? r.event?.catalogItem?.description ?? r.event?.reportedDescription ?? (r.workOrder ? reasonOf(r.workOrder) : null),
@@ -416,6 +424,22 @@ export class QueueService implements OnApplicationBootstrap {
       await this.recalculateForecasts(tx);
     }
     return changed;
+  }
+
+  /** Cria sob demanda o motivo de quem arrasta o cartão na tela, sem escolher outro. */
+  private async screenReasonCode(tx: Tx) {
+    const existing = await tx.reasonCode.findUnique({
+      where: { list_code: { list: ReasonCodeList.QUEUE_PRIORITY, code: SCREEN_REASON_CODE } },
+    });
+    if (existing) return existing;
+
+    return tx.reasonCode.create({
+      data: {
+        list: ReasonCodeList.QUEUE_PRIORITY,
+        code: SCREEN_REASON_CODE,
+        description: 'Posição ajustada na tela da fila',
+      },
+    });
   }
 
   /** Cria sob demanda o motivo reservado às movimentações do próprio sistema. */

@@ -126,6 +126,16 @@ export class MaterialsService {
         request.status !== MaterialRequestStatus.WAITING_PART) {
       throw new BadRequestException('Só é possível separar uma solicitação em aberto');
     }
+    // A peça em falta chega pelo "Material chegou", que dá entrada no saldo; separar sem ela
+    // baixaria na entrega o que outros pedidos reservaram.
+    const others = await this.prisma.materialRequest.aggregate({
+      where: { materialId: request.materialId, id: { not: id }, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
+      _sum: { quantity: true },
+    });
+    const free = Number(request.material.stockQty) - Number(others._sum.quantity ?? 0);
+    if (request.blocksTask && (request.status === MaterialRequestStatus.WAITING_PART || free < Number(request.quantity))) {
+      throw new BadRequestException('Sem saldo livre: registre a chegada da peça em "Material chegou"');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.materialRequest.update({
@@ -146,6 +156,56 @@ export class MaterialsService {
         });
         await this.restoreExecutionClock(tx, request.workOrderId);
       }
+    });
+
+    return this.findOne(id);
+  }
+
+  /**
+   * "Material chegou": a peça que faltava (sem saldo ou aguardando peça) entrou no
+   * almoxarifado. A quantidade pedida entra no saldo e sai separada para o pedido;
+   * a espera termina e, se nada mais falta, a OS deixa "aguardando peça" (o relógio
+   * volta para a execução, ou para a fila se o carro ainda não entrou na valeta).
+   * Manutenção e PCM ficam sabendo; a entrega na valeta é que solta a sub-OS.
+   */
+  async arrived(id: string, actorId: string): Promise<MaterialRequestRow> {
+    const request = await this.requirePending(id);
+    if (!request.blocksTask) throw new BadRequestException('Este material está a retirar: não falta no almoxarifado');
+    if (request.status !== MaterialRequestStatus.REQUESTED && request.status !== MaterialRequestStatus.WAITING_PART) {
+      throw new BadRequestException('A chegada vale para o material em falta, ainda não separado');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // Só passa quem ainda vê o estado lido: dois toques juntos não somam o saldo duas vezes.
+      const claimed = await tx.materialRequest.updateMany({
+        where: { id, status: request.status },
+        data: { status: MaterialRequestStatus.SEPARATED, separatedById: actorId, separatedAt: now },
+      });
+      if (claimed.count === 0) throw new BadRequestException('Esta solicitação acabou de mudar: atualize a tela');
+      await tx.material.update({ where: { id: request.materialId }, data: { stockQty: { increment: request.quantity } } });
+
+      if (request.partWaiting && !request.partWaiting.resolvedAt) {
+        await tx.partWaiting.update({ where: { id: request.partWaiting.id }, data: { resolvedAt: now, arrivalNotifiedAt: now } });
+      }
+      await this.restoreExecutionClock(tx, request.workOrderId);
+
+      // O carro pelo prefixo do CCO, como no resto da tela.
+      const car = request.workOrder?.vehicle.ccoPrefix ?? request.workOrder?.vehicle.code ?? '—';
+      const title = `Peça chegou para a ${request.workOrder?.code ?? 'OS'} do carro ${car}`;
+      const body = `${request.material.code} — ${request.material.description} (${Number(request.quantity)}). O Almoxarifado entrega na valeta; o serviço pode seguir.`;
+      await this.notifications.notifyMany(tx, [
+        { role: UserRole.MANUTENCAO, title, body, entity: 'MaterialRequest', entityId: id },
+        { role: UserRole.PCM, title, body, entity: 'MaterialRequest', entityId: id },
+      ]);
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'material.arrived',
+      entity: 'MaterialRequest',
+      entityId: id,
+      after: { quantity: Number(request.quantity), workOrderId: request.workOrderId },
     });
 
     return this.findOne(id);
@@ -621,7 +681,8 @@ export class MaterialsService {
       include: materialInclude,
     });
 
-    return rows.map(toRequestRow);
+    const held = await this.heldBy(rows.map((r) => r.materialId));
+    return rows.map((r) => toRequestRow(r, held));
   }
 
   async findOne(id: string): Promise<MaterialRequestRow> {
@@ -630,7 +691,18 @@ export class MaterialsService {
       include: materialInclude,
     });
     if (!row) throw new NotFoundException('Solicitação não encontrada');
-    return toRequestRow(row);
+    return toRequestRow(row, await this.heldBy([row.materialId]));
+  }
+
+  /** O que cada material tem reservado por pedidos em aberto (a mesma conta do pedido), por pedido. */
+  private async heldBy(materialIds: string[]): Promise<Map<string, { id: string; quantity: number }[]>> {
+    const open = await this.prisma.materialRequest.findMany({
+      where: { materialId: { in: [...new Set(materialIds)] }, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
+      select: { id: true, materialId: true, quantity: true },
+    });
+    const out = new Map<string, { id: string; quantity: number }[]>();
+    for (const r of open) out.set(r.materialId, [...(out.get(r.materialId) ?? []), { id: r.id, quantity: Number(r.quantity) }]);
+    return out;
   }
 
   private async requirePending(id: string) {
@@ -713,8 +785,10 @@ const materialInclude = {
 
 type RequestWithRelations = Prisma.MaterialRequestGetPayload<{ include: typeof materialInclude }>;
 
-function toRequestRow(r: RequestWithRelations): MaterialRequestRow {
+function toRequestRow(r: RequestWithRelations, held: Map<string, { id: string; quantity: number }[]>): MaterialRequestRow {
   const now = new Date();
+  // Livre para este pedido: o saldo menos o que os outros pedidos em aberto reservaram.
+  const others = (held.get(r.materialId) ?? []).filter((h) => h.id !== r.id).reduce((t, h) => t + h.quantity, 0);
   return {
     id: r.id,
     status: r.status,
@@ -725,9 +799,11 @@ function toRequestRow(r: RequestWithRelations): MaterialRequestRow {
     quantity: Number(r.quantity),
     blocksTask: r.blocksTask,
     stockQty: Number(r.material.stockQty),
+    availableQty: Math.max(0, Number(r.material.stockQty) - others),
     serialNumber: r.serialNumber,
     workOrderId: r.workOrderId,
     workOrderCode: r.workOrder?.code ?? null,
+    workOrderType: r.workOrder?.type ?? null,
     workOrderTaskId: r.workOrderTaskId,
     taskDescription: r.workOrderTask?.description ?? null,
     taskNumber: r.workOrder && r.workOrderTask ? subOsNumber(r.workOrder.code, r.workOrderTask.code) : null,
@@ -743,6 +819,7 @@ function toRequestRow(r: RequestWithRelations): MaterialRequestRow {
           expectedAt: r.partWaiting.expectedAt.toISOString(),
           isOverdue: !r.partWaiting.resolvedAt && r.partWaiting.expectedAt < now,
           escalatedAt: r.partWaiting.escalatedAt?.toISOString() ?? null,
+          arrivedAt: r.partWaiting.resolvedAt ? (r.partWaiting.arrivalNotifiedAt ?? r.partWaiting.resolvedAt).toISOString() : null,
         }
       : null,
   };

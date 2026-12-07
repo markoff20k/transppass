@@ -633,7 +633,7 @@ export interface IaWidgetReading {
 export const IA_INDICATORS_TTL_MINUTES = 60;
 
 /** Páginas que têm a leitura da ia.Transppass no topo. */
-export const IA_PAGE_READINGS = ['work-orders', 'stock'] as const;
+export const IA_PAGE_READINGS = ['work-orders', 'stock', 'preventive'] as const;
 export type IaPageReadingName = (typeof IA_PAGE_READINGS)[number];
 export const iaPageReadingParamsSchema = z.object({ page: z.enum(IA_PAGE_READINGS) });
 export const iaPageReadingInputSchema = z.object({ force: z.boolean().default(false) });
@@ -994,6 +994,11 @@ export interface PreventiveRangeItem {
   vehicleCode: string;
   ccoPrefix: string | null;
   vehicleStatus: VehicleStatus | null;
+  /** Classe, tecnologia e modelo do carro: a figura do ônibus e "modelo · tecnologia" nos cartões. */
+  vehicleClass: string | null;
+  technology: VehicleTechnology;
+  vehicleModel: string | null;
+  packageId: string;
   packageName: string;
   /** Km do vencimento e a faixa da tolerância do pacote em volta dele. */
   triggerKm: number;
@@ -1022,6 +1027,17 @@ export interface PreventiveRangeItem {
    * preventiva junto. Falso quando a própria preventiva já está em execução.
    */
   seize: boolean;
+  /**
+   * OS de evento em atuação que pode receber a preventiva ("Encaixar preventiva"):
+   * nula quando o carro não está na garagem por uma OS que ainda recebe serviço.
+   */
+  seizeInto: { id: string; code: string } | null;
+  /**
+   * O tamanho da preventiva: os passos (tarefas do pacote, ou o escopo da parada
+   * já programada do mesmo pacote) e a previsão de execução, em minutos (60 por
+   * passo sem estimativa). É também o que o "Encaixar preventiva" soma à OS.
+   */
+  scope: { tasks: number; minutes: number };
 }
 
 export interface PreventiveRange {

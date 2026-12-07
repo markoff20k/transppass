@@ -63,7 +63,7 @@ export function EventsPage() {
     return scope.text || scope.code || scope.reportedAt || scope.vehicle;
   };
   // Filtros por coluna, todos salvos na conta; o texto vai à API depois de uma pausa na digitação.
-  // A mesma tela mostra os eventos ou os carros na faixa da preventiva (o que dá para aproveitar numa parada).
+  // A mesma tela mostra os eventos ou as preventivas na tolerância (com os carros parados primeiro).
   const [view, setView] = useUiState<'events' | 'range'>('eventos.view', 'events');
   const [status, setStatus] = useUiState<EventStatus | ''>('eventos.status', '');
   const [code, setCode] = useUiState<string>('eventos.code', '');
@@ -151,7 +151,7 @@ export function EventsPage() {
     title: 'Eventos',
     description:
       view === 'range'
-        ? 'Carros que já estão na faixa da preventiva: o que está parado pode aproveitar a parada.'
+        ? 'Carros que já entraram na tolerância da preventiva; os parados vêm primeiro, para a preventiva ser feita junto.'
         : 'Registro de falhas com o catálogo ajudando — data e hora preenchidas e ajustáveis.',
     actions: (
       <>
@@ -172,7 +172,7 @@ export function EventsPage() {
             className={`tp-segmented__item${view === 'range' ? ' is-active' : ''}`}
             onClick={() => setView('range')}
           >
-            Faixa da preventiva
+            Preventivas na tolerância
           </button>
         </div>
         <button

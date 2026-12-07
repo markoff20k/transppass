@@ -300,11 +300,31 @@ export class PendingRules {
     const rows = await this.prisma.kitSeparation.findMany({
       where: {
         status: KitSeparationStatus.PENDING,
-        scheduledMaintenance: { status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] }, plannedDate: { not: null, lte: horizon } },
+        // A em execução sem kit é a preventiva incluída numa OS de evento ("Encaixar preventiva"): o kit já é para agora.
+        scheduledMaintenance: {
+          OR: [
+            { status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] }, plannedDate: { not: null, lte: horizon } },
+            { status: ScheduleStatus.IN_EXECUTION },
+          ],
+        },
       },
-      select: { id: true, kit: { select: { name: true } }, scheduledMaintenance: { select: { id: true, plannedDate: true, vehicle: { select: { code: true } } } } },
+      select: { id: true, kit: { select: { name: true } }, scheduledMaintenance: { select: { id: true, status: true, plannedDate: true, updatedAt: true, vehicle: { select: { code: true } } } } },
     });
     return rows.map((k) => {
+      if (k.scheduledMaintenance.status === ScheduleStatus.IN_EXECUTION) {
+        return {
+          key: `kit:${k.id}`,
+          kind: 'kit',
+          title: `Carro ${k.scheduledMaintenance.vehicle.code}: separar o kit da preventiva`,
+          detail: `${k.kit.name} · preventiva em execução na oficina`,
+          vehicleCode: k.scheduledMaintenance.vehicle.code,
+          href: '/preventiva',
+          entity: 'ScheduledMaintenance',
+          entityId: k.scheduledMaintenance.id,
+          since: k.scheduledMaintenance.updatedAt,
+          dueAt: k.scheduledMaintenance.updatedAt,
+        } satisfies DerivedPending;
+      }
       const date = k.scheduledMaintenance.plannedDate!;
       return {
         key: `kit:${k.id}`,

@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, X } from 'lucide-react';
+import { ChevronDown, RefreshCw, X } from 'lucide-react';
 import type { DashboardWidgetPref, IaIndicatorsInput, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, IndicatorKind, WidgetKind } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
+import { useUiPref } from '@/features/auth/use-ui-pref';
 import { useIa } from '@/features/ia/ia.context';
 import { IaBot, IaName } from '@/features/ia/ia-mark';
 import { resolveWidgetPeriod } from './widgets';
@@ -31,12 +32,14 @@ export function refOf(pref: ReadablePref): IaWidgetRef {
  * de novo" força a releitura. Sem IA ligada, o bloco não aparece. O cartão das
  * preventivas (burndown) entra pelo mês e pelo recorte que mostra (`burndown`),
  * mesmo quando é o único na tela: mudou o lote ou o pacote, a leitura muda junto.
+ * Começa recolhida, como toda leitura da ia.Transppass; recolhida, nem é pedida.
  */
 export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: ReadablePref[]; burndown?: BurndownRef; onPick: (kind: IndicatorKind) => void }) {
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
   const enabled = (status?.enabled ?? false) && (widgets.length > 0 || !!burndown);
+  const [collapsed, setCollapsed] = useUiPref<boolean>('collapsed.ia.indicators', true);
   const refs = useMemo(() => widgets.map(refOf), [widgets]);
   // O pacote é texto livre: vai por último na assinatura.
   const burndownSignature = burndown ? `|pb:${burndown.month}|${burndown.lot ?? ''}|${burndown.package ?? ''}` : '';
@@ -49,7 +52,7 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Read
   const query = useQuery({
     queryKey,
     queryFn: () => api.post<IaIndicatorsReading>('/ia/indicators/reading', body),
-    enabled,
+    enabled: enabled && !collapsed,
     staleTime: HOUR,
     placeholderData: keepPreviousData,
     retry: false,
@@ -68,20 +71,32 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Read
   const labelOf = (k: IndicatorKind) => t.dash.widgets.kinds[k].label;
 
   return (
-    <section className={`ind-ia${busy ? ' is-busy' : ''}`} aria-labelledby="ind-ia-title" aria-busy={busy}>
+    <section className={`ind-ia${busy ? ' is-busy' : ''}${collapsed ? ' is-collapsed' : ''}`} aria-labelledby="ind-ia-title" aria-busy={busy}>
       <header className="ind-ia__head">
         <IaBot size={30} live={busy} />
         <div className="ind-ia__title">
           <h3 id="ind-ia-title"><IaName /> {t.dash.widgets.ia.reads}</h3>
           <span className="tp-muted">
-            {busy ? t.dash.widgets.ia.reading : r ? t.dash.widgets.ia.at.replace('{t}', fmtTime(r.generatedAt)) : ''}
+            {collapsed ? t.ia.pageReading.hidden : busy ? t.dash.widgets.ia.reading : r ? t.dash.widgets.ia.at.replace('{t}', fmtTime(r.generatedAt)) : ''}
           </span>
         </div>
-        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate({ signature, body })}>
-          <RefreshCw size={14} aria-hidden /> {t.dash.widgets.ia.redo}
+        {!collapsed && (
+          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate({ signature, body })}>
+            <RefreshCw size={14} aria-hidden /> {t.dash.widgets.ia.redo}
+          </button>
+        )}
+        <button
+          type="button"
+          className="tp-btn tp-btn--ghost tp-btn--sm ind-ia__toggle"
+          aria-expanded={!collapsed}
+          title={collapsed ? t.ia.pageReading.show : t.ia.pageReading.hide}
+          aria-label={collapsed ? t.ia.pageReading.show : t.ia.pageReading.hide}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          <ChevronDown size={16} aria-hidden />
         </button>
       </header>
-      {!r && busy ? (
+      {collapsed ? null : !r && busy ? (
         <div className="ind-ia__skeleton" aria-hidden>
           <span className="skel skel--line" />
           <span className="skel skel--line" />

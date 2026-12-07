@@ -689,6 +689,7 @@ export interface RangeWindow {
   ccoPrefix: string | null;
   vehicleStatus: VehicleStatus | null;
   schedule: { id: string; status: ScheduleStatus } | null;
+  packageId: string;
   packageName: string;
   triggerKm: number;
   lowerKm: number;
@@ -747,6 +748,7 @@ export function preventiveRangeWindows(
       ccoPrefix: v.ccoPrefix,
       vehicleStatus: v.status ?? null,
       schedule: v.schedule ?? null,
+      packageId: w.packageId,
       packageName: w.packageName,
       triggerKm: w.triggerKm,
       lowerKm: w.lowerKm,
