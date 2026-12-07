@@ -182,6 +182,36 @@ describe('preventive-burndown', () => {
     expect(nov.series.every((p) => p.executedDay === 0)).toBe(true);
   });
 
+  it('período de vários meses: soma as janelas do período e os meses fecham com o total', () => {
+    // Mesma conta do caso acima: a 277.500 vence em 28/10 e é feita em 03/11, dentro do período out–nov.
+    const readings = daily('2026-07-10', '2026-11-10', 250000, 250);
+    const services = [{ vehicleId: 'v1', day: '2026-11-03', source: 'ficha' as const }];
+    const vehicles = [car({ readings, avgDailyKm: 250 })];
+    const both = computePreventiveBurndown({ month: '2026-11', fromMonth: '2026-10', today: '2026-11-11', vehicles, services });
+    expect(both).toMatchObject({ range: true, fromMonth: '2026-10', month: '2026-11', from: '2026-10-01', to: '2026-11-30', series: [] });
+    const oct = computePreventiveBurndown({ month: '2026-10', today: '2026-11-11', vehicles, services });
+    const nov = computePreventiveBurndown({ month: '2026-11', today: '2026-11-11', vehicles, services });
+    // As planejadas do período são as de outubro mais as de novembro; a de outubro feita em novembro conta como executada.
+    expect(both.kpis.planned).toBe(oct.kpis.planned + nov.kpis.planned);
+    expect(both.items.find((it) => it.triggerKm === 277500)).toMatchObject({ status: 'late', carried: false });
+    expect(both.history.map((m) => m.month)).toEqual(['2026-10', '2026-11']);
+    expect(both.history.reduce((s, m) => s + m.planned, 0)).toBe(both.kpis.planned);
+    expect(both.history.reduce((s, m) => s + m.executed, 0)).toBe(both.kpis.executed);
+    expect(both.history[0]).toMatchObject({ planned: 1, executed: 1, overdue: 0, partial: false });
+    // Cada mês do período tem as mesmas planejadas do cartão do mês; "dentro do mês" é o executado que ele mostra.
+    expect(both.history.map((m) => [m.planned, m.executedInMonth])).toEqual([[oct.kpis.planned, oct.kpis.executed], [nov.kpis.planned, nov.kpis.executed]]);
+    // Mês só (sem fromMonth, ou fromMonth igual): o burndown de sempre.
+    const single = computePreventiveBurndown({ month: '2026-11', fromMonth: '2026-11', today: '2026-11-11', vehicles, services });
+    expect(single).toMatchObject({ range: false, fromMonth: '2026-11' });
+    expect(single.series.length).toBe(30);
+  });
+
+  it('período mais longo que o limite começa no limite', () => {
+    const out = computePreventiveBurndown({ month: '2026-12', fromMonth: '2023-01', today: '2026-12-07', vehicles: [], services: [] });
+    expect(out.fromMonth).toBe('2025-01');
+    expect(out.history).toHaveLength(24);
+  });
+
   it('herdada sem serviço sai do saldo quando o carro entra na faixa da janela seguinte', () => {
     // 277.500 vence em 28/10 e fica sem serviço; a faixa da 285.000 (283.000) chega em 19/11.
     const readings = daily('2026-07-10', '2026-12-10', 250000, 250);

@@ -18,7 +18,7 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { InfoTip } from '@/components/ui/info-tip';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CCO_LOTS, CCO_LOT_ORDER, LotSegmented, lotName, type CcoLot } from '@/components/ui/car-code';
-import { AdherenceHistory, PreventiveBurndownChart } from '@/components/charts/charts';
+import { AdherenceHistory, PreventiveBurndownChart, PreventiveMonthsChart } from '@/components/charts/charts';
 import { ChartLoading, NoSeries } from './chart-cards';
 import { PreventiveBurndownDrawer, type PreventiveBurndownDrawerView } from './preventive-burndown-drawer';
 import { WidgetPeriodPicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
@@ -37,8 +37,10 @@ type BurndownView = (typeof BURNDOWN_VIEWS)[number];
 
 /**
  * Cartão grande "Preventivas: planejadas x executadas": o burndown do mês das
- * preventivas por km. O burndown é mensal, então o período do cartão (o mesmo
- * seletor dos outros) vale pelo mês em que termina, e o subtítulo diz qual.
+ * preventivas por km. Período dentro de um mês: o burndown dia a dia daquele
+ * mês. Período de vários meses (este ano, trimestre, intervalo livre): os
+ * números somam os meses e o gráfico vira planejadas x executadas mês a mês;
+ * o subtítulo diz qual dos dois.
  * Lote (80/81) e pacote recortam a conta; o corpo troca entre o mês, a
  * evolução da aderência e os recortes, sem mudar o tamanho do cartão.
  * Tem endpoint próprio (/dashboard/preventive-burndown), fora da série
@@ -61,10 +63,13 @@ export function PreventiveBurndownCard({
   const meta = t.dash.widgets.kinds.preventiveBurndown;
   const about = t.dash.widgets.about.preventiveBurndown;
   const b = t.dash.widgets.burndown;
-  const { to } = resolveWidgetPeriod(pref.period);
-  // O corpo segue o mês PEDIDO: o subtítulo troca na hora e o véu cobre o gráfico até o novo chegar.
+  const { from, to } = resolveWidgetPeriod(pref.period);
+  // O corpo segue o período PEDIDO: o subtítulo troca na hora e o véu cobre o gráfico até o novo chegar.
   const month = to.slice(0, 7);
-  const shownMonth = monthText(month, b.months);
+  const fromMonth = from.slice(0, 7) < month ? from.slice(0, 7) : month;
+  const range = fromMonth !== month;
+  const shownMonth = range ? `${monthText(fromMonth, b.months)} – ${monthText(month, b.months)}` : monthText(month, b.months);
+  const periodKey = `${fromMonth}|${month}`;
   const [savedLot, setLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
   const [savedPkg, setPkg] = useUiState<string>('dash.burndown.package', '');
   const [savedView, setView] = useUiState<BurndownView>('dash.burndown.view', 'month');
@@ -72,14 +77,16 @@ export function PreventiveBurndownCard({
   const view: BurndownView = BURNDOWN_VIEWS.includes(savedView) ? savedView : 'month';
   // Pacotes do mês pedido, da última resposta. O pacote salvo só vale se existir no mês: enquanto
   // a lista não chega ele vai na consulta; chegou sem ele, o cartão volta para todos (e não o envia).
-  const [known, setKnown] = useState<{ month: string; packages: string[] } | null>(null);
-  const monthPackages = known?.month === month ? known.packages : null;
+  const [known, setKnown] = useState<{ period: string; packages: string[] } | null>(null);
+  const monthPackages = known?.period === periodKey ? known.packages : null;
   const pkg = savedPkg && (!monthPackages || monthPackages.includes(savedPkg)) ? savedPkg : '';
   const params = new URLSearchParams({ month });
+  if (range) params.set('fromMonth', fromMonth);
   if (lot) params.set('lot', lot);
   if (pkg) params.set('package', pkg);
   const query = useQuery({
-    queryKey: ['dashboard', 'preventive-burndown', month, lot, pkg],
+    // Mês só mantém a chave de antes (a leitura da IA lê o cartão por ela); período ganha o primeiro mês no fim.
+    queryKey: range ? ['dashboard', 'preventive-burndown', month, lot, pkg, fromMonth] : ['dashboard', 'preventive-burndown', month, lot, pkg],
     queryFn: () => api.get<PreventiveBurndown>(`/dashboard/preventive-burndown?${params.toString()}`),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
@@ -89,13 +96,14 @@ export function PreventiveBurndownCard({
   const k = d?.kpis;
   useEffect(() => {
     if (!d) return;
-    setKnown((prev) => (prev && prev.month === d.month && prev.packages.join('\n') === d.packages.join('\n') ? prev : { month: d.month, packages: d.packages }));
+    const period = `${d.fromMonth}|${d.month}`;
+    setKnown((prev) => (prev && prev.period === period && prev.packages.join('\n') === d.packages.join('\n') ? prev : { period, packages: d.packages }));
   }, [d]);
   const packageOptions = monthPackages ?? (pkg ? [pkg] : []);
   // Mês fechado (o último dia já passou em Brasília): nada fica "a vencer", e a aderência é a do mês inteiro.
   // Enquanto o mês pedido não chega, vale a conta pelo calendário: os rótulos trocam junto com o subtítulo.
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-  const closed = d && d.month === month ? d.closed : month < today.slice(0, 7);
+  const closed = d && d.month === month && d.fromMonth === fromMonth ? d.closed : month < today.slice(0, 7);
   const tone = d && k ? preventiveAdherenceTone(k.adherenceToDate, d.goal) : null;
   const canEditGoal = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM || user?.role === UserRole.GESTAO;
   const [drawer, setDrawer] = useState<PreventiveBurndownDrawerView | null>(null);
@@ -122,7 +130,7 @@ export function PreventiveBurndownCard({
             <span className="tp-tip__body"><b>{t.dash.widgets.about.formula}:</b> {about.formula}</span>
           </InfoTip>
         </span>
-        <span className="ind-card__range tp-muted" title={b.monthHint.replace('{m}', shownMonth)}>{b.monthOf.replace('{m}', shownMonth)}</span>
+        <span className="ind-card__range tp-muted" title={(range ? b.rangeHint : b.monthHint).replace('{m}', shownMonth)}>{range ? shownMonth : b.monthOf.replace('{m}', shownMonth)}</span>
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
@@ -200,6 +208,11 @@ export function PreventiveBurndownCard({
               )
             ) : d.kpis.planned === 0 ? (
               <NoSeries text={lot || pkg ? b.emptyFiltered : b.empty} />
+            ) : d.range ? (
+              <PreventiveMonthsChart
+                months={d.history}
+                labels={{ months: b.months, planned: b.planned, executed: b.executedToDateLong, executedInMonth: b.executedInMonth, overdue: b.overdue, adherence: b.adherence, toDate: b.toDate }}
+              />
             ) : (
               <PreventiveBurndownChart
                 points={d.series}

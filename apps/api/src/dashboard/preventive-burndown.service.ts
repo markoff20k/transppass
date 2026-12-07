@@ -20,7 +20,9 @@ import {
   dayOf,
   isWindowFicha,
   monthBounds,
+  monthsBetween,
   nearToleranceWindows,
+  rangeStart,
   shiftMonth,
   type BurndownMemo,
   type BurndownService,
@@ -95,9 +97,13 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
   async build(query: PreventiveBurndownQuery, now = new Date()): Promise<PreventiveBurndown> {
     const today = brtDay(now);
     const month = query.month ?? today.slice(0, 7);
-    const [loaded, schedules, goal] = await Promise.all([this.loadCached(month, now, PREVENTIVE_HISTORY_MONTHS - 1), this.openSchedules(), this.goal()]);
+    const first = rangeStart(month, query.fromMonth);
+    // A carga cobre a evolução (6 meses) ou o período pedido, o que for mais longo.
+    const back = Math.max(PREVENTIVE_HISTORY_MONTHS - 1, monthsBetween(first, month));
+    const [loaded, schedules, goal] = await Promise.all([this.loadCached(month, now, back), this.openSchedules(), this.goal()]);
     return computePreventiveBurndown({
       month,
+      fromMonth: first,
       today,
       vehicles: withSchedules(loaded.vehicles, schedules),
       services: loaded.services,

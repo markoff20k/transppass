@@ -1006,6 +1006,86 @@ export function AdherenceHistory({
   );
 }
 
+/**
+ * Preventivas de um período de vários meses: planejadas e executadas lado a
+ * lado em cada mês, com a aderência no topo. As barras somam os números do
+ * cartão (a executada depois da virada conta no mês em que venceu).
+ */
+export function PreventiveMonthsChart({
+  months,
+  labels,
+}: {
+  months: PreventiveBurndownMonth[];
+  labels: { months: readonly string[]; planned: string; executed: string; executedInMonth: string; overdue: string; adherence: string; toDate: string };
+}) {
+  const pct = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const rows = months.map((m) => ({ ...m, label: labels.months[Number(m.month.slice(5, 7)) - 1] ?? m.month.slice(5, 7) }));
+  const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
+  // O percentual sobre a barra só cabe com uns 38 px por mês; abaixo disso (12 meses no celular) fica no tooltip.
+  const box = useRef<HTMLDivElement>(null);
+  const [roomy, setRoomy] = useState(true);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const check = () => setRoomy((el.clientWidth - 48) / Math.max(1, rows.length) >= 38);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [rows.length]);
+  return (
+    <div className="chart chart--fill" ref={box}>
+      <Legend
+        items={[
+          { kind: 'bar', color: 'var(--color-text-muted)', label: labels.planned },
+          { kind: 'bar', color: 'var(--chart-3)', label: labels.executed },
+        ]}
+      />
+      <ResponsiveContainer>
+        <ComposedChart data={rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }} barCategoryGap="22%" barGap={2} {...touch}>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} interval={0} />
+          <YAxis axisLine={false} tickLine={false} width={40} allowDecimals={false} />
+          <Tooltip
+            cursor={{ fill: 'var(--color-surface-hover)' }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]!.payload as (typeof rows)[number];
+              return (
+                <Tip
+                  title={`${p.label}/${p.month.slice(2, 4)}${p.partial ? ` · ${labels.toDate}` : ''}`}
+                  rows={[
+                    { label: labels.planned, value: formatNumber(p.planned), color: 'var(--color-text-muted)' },
+                    { label: labels.executed, value: formatNumber(p.executed), color: 'var(--chart-3)' },
+                    ...(p.executedInMonth !== undefined && p.executedInMonth !== p.executed ? [{ label: labels.executedInMonth, value: formatNumber(p.executedInMonth) }] : []),
+                    { label: labels.overdue, value: formatNumber(p.overdue) },
+                    { label: labels.adherence, value: p.adherence === null ? '—' : pct(p.adherence) },
+                  ]}
+                />
+              );
+            }}
+          />
+          <Bar dataKey="planned" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+          <Bar dataKey="executed" fill="var(--chart-3)" fillOpacity={0.75} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+            {/* A aderência do mês fica sobre a barra das executadas; com a barra fina (12 meses no celular) ela fica só no tooltip. */}
+            <LabelList
+              dataKey="adherence"
+              content={({ x, y, width, value }) => {
+                if (!roomy || value === null || value === undefined || x === undefined || y === undefined) return null;
+                return (
+                  <text x={Number(x) + Number(width ?? 0) / 2} y={Number(y) - 6} textAnchor="middle" className="chart__barlabel">
+                    {pct(Number(value))}
+                  </text>
+                );
+              }}
+            />
+          </Bar>
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 // --- Rosca das causas ------------------------------------------------------
 
 export function DowntimeDonut({

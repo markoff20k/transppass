@@ -36,6 +36,8 @@ function burndown(over: Partial<Omit<PreventiveBurndown, 'kpis'>> & { kpis?: Par
   const { kpis, ...rest } = over;
   return {
     month: '2026-12',
+    fromMonth: '2026-12',
+    range: false,
     from: '2026-12-01',
     to: '2026-12-31',
     asOf: '2026-12-10',

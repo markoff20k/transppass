@@ -2,6 +2,7 @@ import {
   PREVENTIVE_ADHERENCE_DEFAULT_GOAL,
   PREVENTIVE_BURNDOWN_LOTS,
   PREVENTIVE_HISTORY_MONTHS,
+  PREVENTIVE_MAX_RANGE_MONTHS,
   PREVENTIVE_UPCOMING_DAYS,
   type PreventiveBurndown,
   type PreventiveBurndownItem,
@@ -87,8 +88,10 @@ export interface BurndownService {
 }
 
 export interface BurndownInput {
-  /** "AAAA-MM". */
+  /** "AAAA-MM": o último mês do período. */
   month: string;
+  /** Primeiro mês do período, quando o cartão pede mais de um mês. */
+  fromMonth?: string | null;
   /** Hoje, dia de Brasília. */
   today: string;
   vehicles: BurndownVehicle[];
@@ -135,6 +138,19 @@ export function dayOf(n: number): string {
 export function monthBounds(month: string): { from: string; to: string } {
   const [y, m] = month.split('-').map(Number) as [number, number];
   return { from: `${month}-01`, to: dayOf(Math.round(Date.UTC(y, m, 0) / DAY_MS)) };
+}
+
+/** Meses de `a` até `b` ("AAAA-MM"), sem contar `a`: 0 quando são o mesmo mês. */
+export function monthsBetween(a: string, b: string): number {
+  const [ya, ma] = a.split('-').map(Number) as [number, number];
+  const [yb, mb] = b.split('-').map(Number) as [number, number];
+  return (yb - ya) * 12 + (mb - ma);
+}
+
+/** Primeiro mês do período pedido: nunca depois do último, nem mais longe que PREVENTIVE_MAX_RANGE_MONTHS. */
+export function rangeStart(month: string, fromMonth?: string | null): string {
+  if (!fromMonth || fromMonth >= month) return month;
+  return monthsBetween(fromMonth, month) >= PREVENTIVE_MAX_RANGE_MONTHS ? shiftMonth(month, -(PREVENTIVE_MAX_RANGE_MONTHS - 1)) : fromMonth;
 }
 
 /** O mês "AAAA-MM" deslocado de `delta` meses. */
@@ -358,7 +374,8 @@ function servicesByVehicle(services: BurndownService[]): Map<string, BurndownSer
   return by;
 }
 
-type Row = PreventiveBurndownItem & { dueN: number; burnDay: number | null };
+/** `matchLate`: o serviço casado passou da tolerância (vale também para o feito depois do fechamento do mês). */
+type Row = PreventiveBurndownItem & { dueN: number; burnDay: number | null; matchLate: boolean };
 
 interface MonthFrame {
   month: string;
@@ -371,8 +388,9 @@ interface MonthFrame {
   asOfN: number;
 }
 
-function frameOf(month: string, today: string): MonthFrame {
-  const { from, to } = monthBounds(month);
+function frameOf(month: string, today: string, firstMonth = month): MonthFrame {
+  const { from } = monthBounds(firstMonth);
+  const { to } = monthBounds(month);
   const monthStart = dayNum(from);
   const monthEnd = dayNum(to);
   const todayN = dayNum(today);
@@ -413,6 +431,7 @@ function monthRows(input: BurndownInput, by: Map<string, BurndownService[]>, f: 
         scheduleId: v.schedule?.id ?? null,
         scheduleStatus: v.schedule?.status ?? null,
         dueN: w.due,
+        matchLate: !!m?.late,
       };
       const doneStatus: PreventiveBurndownStatus = m?.late ? 'late' : 'done';
       if (w.due >= f.monthStart && w.due <= f.monthEnd) {
@@ -488,7 +507,7 @@ function sliceOf(key: string, rows: Row[], f: MonthFrame): PreventiveBurndownSli
   return { key, planned: k.planned, executed: k.executed, overdue: k.overdue, dueToDate: k.dueToDate, executedToDate: k.executedToDate, adherence: k.adherenceToDate };
 }
 
-const toItem = ({ dueN: _d, burnDay: _b, ...it }: Row): PreventiveBurndownItem => it;
+const toItem = ({ dueN: _d, burnDay: _b, matchLate: _l, ...it }: Row): PreventiveBurndownItem => it;
 
 /**
  * Janelas de um mês anterior, para a evolução. Com `memo` (uma por carga de
@@ -505,28 +524,75 @@ function pastRows(input: BurndownInput, by: Map<string, BurndownService[]>, f: M
   return rows;
 }
 
+/**
+ * Janelas de um período de vários meses: as de cada mês, com a mesma conta do
+ * cartão daquele mês (planejadas iguais), e as herdadas do primeiro. A feita
+ * depois do fechamento do mês, mas até hoje dentro do período, passa a contar
+ * como executada (com atraso se passou da tolerância). A parada em aberto vem
+ * do pedido, não da memória dos meses.
+ */
+function rangeRows(input: BurndownInput, by: Map<string, BurndownService[]>, first: string, f: MonthFrame): { rows: Row[]; upcoming: Row[]; inMonth: Map<string, Row[]> } {
+  const schedules = new Map(input.vehicles.map((v) => [v.id, v.schedule ?? null]));
+  const settle = (r: Row): Row => {
+    const s = schedules.get(r.vehicleId) ?? null;
+    const row: Row = { ...r, scheduleId: s?.id ?? null, scheduleStatus: s?.status ?? null };
+    if (!r.executedAfterClose || r.executedAt === null || dayNum(r.executedAt) > f.asOfN) return row;
+    return { ...row, status: r.matchLate ? 'late' : 'done', executedAfterClose: false, burnDay: dayNum(r.executedAt) };
+  };
+  const rows: Row[] = [];
+  let upcoming: Row[] = [];
+  const inMonth = new Map<string, Row[]>();
+  for (let back = monthsBetween(first, input.month); back >= 0; back -= 1) {
+    const mf = frameOf(shiftMonth(input.month, -back), input.today);
+    const current = mf.todayN >= mf.monthStart && mf.todayN <= mf.monthEnd;
+    // O mês de hoje é contado na hora (traz as dos próximos dias); os outros vêm da memória.
+    const own = current ? monthRows(input, by, mf) : { rows: pastRows(input, by, mf), upcoming: [] };
+    if (current) upcoming = own.upcoming;
+    inMonth.set(mf.month, own.rows.filter((r) => !r.carried));
+    for (const r of own.rows) if (!r.carried || back === monthsBetween(first, input.month)) rows.push(settle(r));
+  }
+  rows.sort(byDueThenCar);
+  return { rows, upcoming, inMonth };
+}
+
 export function computePreventiveBurndown(input: BurndownInput): PreventiveBurndown {
   const lot = input.lot ?? null;
   const pkg = input.package ?? null;
   const inFilter = (r: Row) => (!lot || (r.ccoPrefix ?? '').startsWith(lot)) && (!pkg || r.packageName === pkg);
   const by = servicesByVehicle(input.services);
 
-  const f = frameOf(input.month, input.today);
-  const all = monthRows(input, by, f);
+  // Período de vários meses: as janelas de cada mês somadas (ver rangeRows); as herdadas são as do primeiro.
+  const first = rangeStart(input.month, input.fromMonth);
+  const range = first !== input.month;
+  const f = frameOf(input.month, input.today, first);
+  const ranged = range ? rangeRows(input, by, first, f) : null;
+  const all = ranged ?? monthRows(input, by, f);
   const rows = all.rows.filter(inFilter);
   const upcoming = all.upcoming.filter(inFilter);
   const kpis = kpisOf(rows, f);
 
   const history: PreventiveBurndownMonth[] = [];
-  for (let back = PREVENTIVE_HISTORY_MONTHS - 1; back >= 0; back -= 1) {
-    const hf = back === 0 ? f : frameOf(shiftMonth(input.month, -back), input.today);
-    const k = back === 0 ? kpis : kpisOf(pastRows(input, by, hf).filter(inFilter), hf);
-    history.push({ month: hf.month, planned: k.planned, executed: k.executed, overdue: k.overdue, adherence: k.adherenceToDate, partial: !hf.closed });
+  if (ranged) {
+    // Os meses do período a partir das mesmas janelas do total: a soma das barras fecha com os números do topo.
+    for (let back = monthsBetween(first, input.month); back >= 0; back -= 1) {
+      const hf = frameOf(shiftMonth(input.month, -back), input.today);
+      const k = kpisOf(rows.filter((r) => !r.carried && r.dueN >= hf.monthStart && r.dueN <= hf.monthEnd), hf);
+      const own = kpisOf((ranged.inMonth.get(hf.month) ?? []).filter(inFilter), hf);
+      history.push({ month: hf.month, planned: k.planned, executed: k.executed, executedInMonth: own.executed, overdue: k.overdue, adherence: k.adherenceToDate, partial: !hf.closed });
+    }
+  } else {
+    for (let back = PREVENTIVE_HISTORY_MONTHS - 1; back >= 0; back -= 1) {
+      const hf = back === 0 ? f : frameOf(shiftMonth(input.month, -back), input.today);
+      const k = back === 0 ? kpis : kpisOf(pastRows(input, by, hf).filter(inFilter), hf);
+      history.push({ month: hf.month, planned: k.planned, executed: k.executed, overdue: k.overdue, adherence: k.adherenceToDate, partial: !hf.closed });
+    }
   }
 
   const names = [...new Set(all.rows.map((r) => r.packageName))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
   return {
     month: input.month,
+    fromMonth: first,
+    range,
     from: f.from,
     to: f.to,
     asOf: dayOf(f.asOfN),
@@ -534,7 +600,8 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
     filter: { lot, package: pkg },
     goal: input.goal ?? PREVENTIVE_ADHERENCE_DEFAULT_GOAL,
     kpis: { ...kpis, upcoming: upcoming.length },
-    series: seriesOf(rows, f),
+    // Num período longo o gráfico é mês a mês (history): a série diária não é usada.
+    series: range ? [] : seriesOf(rows, f),
     items: rows.map(toItem),
     upcoming: upcoming.map(toItem),
     packages: names,

@@ -789,14 +789,19 @@ export interface IaImpactReading {
 // ---------------------------------------------------------------------------
 
 export const preventiveBurndownQuerySchema = z.object({
-  /** "AAAA-MM"; sem ele, o mês corrente. */
+  /** "AAAA-MM"; sem ele, o mês corrente. É o último mês do período. */
   month: burndownMonthSchema.optional(),
+  /** Primeiro mês do período ("AAAA-MM"), quando o cartão pede mais de um mês (este ano, trimestre…). */
+  fromMonth: burndownMonthSchema.optional(),
   /** Só os carros do lote (começo do prefixo do CCO). */
   lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(),
   /** Só as janelas deste pacote (nome como vem em `packages`). */
   package: burndownPackageSchema.optional(),
 });
 export type PreventiveBurndownQuery = z.infer<typeof preventiveBurndownQuerySchema>;
+
+/** Período mais longo que o cartão soma, em meses. */
+export const PREVENTIVE_MAX_RANGE_MONTHS = 24;
 
 /** Meta de aderência das preventivas enquanto ninguém define outra, em %. */
 export const PREVENTIVE_ADHERENCE_DEFAULT_GOAL = 90;
@@ -887,6 +892,8 @@ export interface PreventiveBurndownMonth {
   month: string;
   planned: number;
   executed: number;
+  /** Num período de vários meses: das executadas, as feitas dentro do próprio mês (o que o cartão do mês mostra). */
+  executedInMonth?: number;
   overdue: number;
   /** Executadas ÷ vencidas até o fim do mês (ou até hoje, no mês em curso), em %. */
   adherence: number | null;
@@ -895,7 +902,12 @@ export interface PreventiveBurndownMonth {
 }
 
 export interface PreventiveBurndown {
+  /** Último mês do período. */
   month: string;
+  /** Primeiro mês do período; igual a `month` no burndown de um mês só. */
+  fromMonth: string;
+  /** Mais de um mês: os números somam o período, `series` vem vazia e `history` traz os meses dele. */
+  range: boolean;
   from: string;
   to: string;
   /** Até que dia a conta vale: hoje no mês corrente, o último dia num mês fechado. */
@@ -944,7 +956,11 @@ export interface PreventiveBurndown {
   packages: string[];
   /** Recortes do mês inteiro (não mudam com o recorte pedido). */
   breakdown: { lots: PreventiveBurndownSlice[]; packages: PreventiveBurndownSlice[] };
-  /** Evolução: os últimos meses até o do cartão, no recorte pedido. */
+  /**
+   * Evolução: os últimos meses até o do cartão, no recorte pedido. Num período
+   * de vários meses, os meses dele, contados com as mesmas janelas do total
+   * (a executada no mês seguinte conta no mês em que venceu): a soma fecha.
+   */
   history: PreventiveBurndownMonth[];
 }
 

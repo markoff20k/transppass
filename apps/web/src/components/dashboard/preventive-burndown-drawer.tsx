@@ -334,8 +334,8 @@ export function PreventiveBurndownDrawer({
         wide
         onClose={onClose}
         eyebrow={[t.dash.widgets.kinds.preventiveBurndown.label, monthLabel, ...cut].join(' · ')}
-        title={b.drawerTitle}
-        description={b.drawerDescription}
+        title={data.range ? b.drawerTitleRange : b.drawerTitle}
+        description={data.range ? b.drawerDescriptionRange : b.drawerDescription}
       >
         <RefreshVeil active={stale} delay={0}>
           <div ref={listRef} className="tp-stack">
