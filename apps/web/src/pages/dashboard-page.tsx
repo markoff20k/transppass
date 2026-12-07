@@ -52,13 +52,17 @@ const AVAILABILITY_TARGET = 85;
 
 type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'release';
 
-/** Etapas do fluxo da garagem, na ordem em que um carro as atravessa. */
-const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string }[] = [
+/**
+ * Etapas do fluxo da garagem, na ordem em que um carro as atravessa. O Bacalhau
+ * fica por último porque não é etapa do trilho: é um desvio da Oficina, por onde
+ * só passa o carro que ficou sem peça (com peça de pronta entrega no almoxarifado,
+ * ele vai da Oficina direto para a Limpeza).
+ */
+const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string; branch?: boolean }[] = [
   { key: 'triage', statuses: ['AWAITING_TRIAGE'], family: 'waiting', to: '/triagem' },
   { key: 'field', statuses: ['FIELD_SERVICE'], family: 'waiting', to: '/socorro' },
   { key: 'queue', statuses: ['AWAITING_MAINTENANCE'], family: 'waiting', to: '/fila' },
   { key: 'shop', statuses: ['IN_MAINTENANCE'], family: 'working', to: '/os?status=IN_PROGRESS' },
-  { key: 'part', statuses: ['AWAITING_PART'], family: 'stopped', to: '/estoque' },
   { key: 'cleaning', statuses: ['IN_INSPECTION', 'IN_CLEANING'], family: 'working', to: '/limpeza' },
   {
     key: 'release',
@@ -66,7 +70,9 @@ const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: st
     family: 'working',
     to: '/os?status=RELEASING',
   },
+  { key: 'part', statuses: ['AWAITING_PART'], family: 'stopped', to: '/estoque', branch: true },
 ];
+const RAIL_STAGES = STAGES.filter((s) => !s.branch).length;
 
 /** "17/11" de um dia ISO. */
 const fmtDayIso = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -739,8 +745,8 @@ function WorkOrdersBack({ data }: { data: DashboardData }) {
 /**
  * O fluxo da garagem como um trilho: cada nó é uma etapa, o número dentro é
  * quantos carros estão nela agora. Nó apagado = etapa vazia; nó aceso = há
- * carro ali; "aguardando peça" pulsa porque é o único estado em que o carro
- * está parado sem ninguém trabalhando nele (RN-09).
+ * carro ali. O Bacalhau pende da Oficina, fora do trilho, e pulsa porque é o
+ * único estado em que o carro está parado sem ninguém trabalhando nele (RN-09).
  */
 function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, number>; cleaning: number }) {
   const { t } = useI18n();
@@ -763,16 +769,22 @@ function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, nu
       {stages.map((s, i) => (
         <li
           key={s.key}
-          className={`dash-flow__stage dash-flow__stage--${s.family}${s.n > 0 ? ' is-active' : ''}`}
+          className={`dash-flow__stage dash-flow__stage--${s.family}${s.branch ? ' dash-flow__stage--branch' : ''}${s.n > 0 ? ' is-active' : ''}`}
         >
-          {i > 0 && <i className="dash-flow__rail" aria-hidden />}
+          {s.branch ? (
+            <span className="dash-flow__branch">
+              <span>{t.dash.flowBranch}</span>
+            </span>
+          ) : (
+            i > 0 && <i className="dash-flow__rail" aria-hidden />
+          )}
           <Link to={s.to} className="dash-flow__node" aria-label={`${s.label}: ${s.n}`}>
             <b>{s.n}</b>
           </Link>
           <span className="dash-flow__label">{s.label}</span>
           <InfoTip
             label={`${t.dash.whatIs} ${s.label}`}
-            align={i === 0 ? 'start' : i === stages.length - 1 ? 'end' : 'center'}
+            align={i === 0 ? 'start' : i === RAIL_STAGES - 1 ? 'end' : 'center'}
             className="dash-flow__info"
           >
             <span className="tp-tip__title">

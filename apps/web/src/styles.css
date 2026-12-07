@@ -1612,15 +1612,36 @@ small.muted {
 .dash-flow-legend__item--stopped { --legend-color: var(--color-state-stopped); }
 .dash-flow-legend__item--empty::before { box-shadow: none; }
 
+/* Seis etapas no trilho; o Bacalhau na linha de baixo, pendurado na Oficina (4ª coluna). */
 .dash-flow {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0;
 }
+.dash-flow__stage--branch { grid-column: 4; grid-row: 2; gap: var(--tp-space-1); }
+
+/* Ligação Oficina ↔ Bacalhau: tracejada porque o carro só passa por ela se faltar peça. */
+.dash-flow__branch {
+  position: relative;
+  width: 0;
+  height: 22px;
+  border-left: 2px dashed var(--dash-ring-track);
+}
+.dash-flow__branch > span {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: var(--tp-text-2xs);
+  color: var(--color-text-muted);
+}
+.dash-flow__stage--branch.is-active .dash-flow__branch { border-left-color: var(--flow-color); }
+/* O Bacalhau fica vermelho mesmo vazio: é o estado que a oficina não quer ver; com carro, ainda pulsa. */
+.dash-flow__stage--branch .dash-flow__node { border-color: var(--flow-color); }
 
 .dash-flow__stage {
   position: relative;
@@ -2685,7 +2706,8 @@ button.ticker__cap--btn:not(:disabled):hover .ticker__label { color: var(--color
     gap: var(--tp-space-4);
   }
   .dash-kpis__grid { grid-template-columns: minmax(0, 1fr); }
-  .dash-flow { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--tp-space-4); }
+  .dash-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--tp-space-4); }
+  .dash-flow__stage--branch { grid-column: 1; grid-row: 3; margin-top: calc(var(--tp-space-4) * -1); }
   .dash-flow__rail { display: none; }
   .dash-flow__stage:nth-child(3n + 1) .tp-tip__panel { left: calc(50% - 20px); right: auto; transform: translate(0, -6px); }
   .dash-flow__stage:nth-child(3n + 1) .tp-tip__panel::before { left: 15px; right: auto; }
