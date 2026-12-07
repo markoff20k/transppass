@@ -258,13 +258,14 @@ export const WIDGET_LARGE_KINDS: readonly WidgetKind[] = ['mkbf', 'availability'
 
 /**
  * Cartões do painel com endpoint próprio, fora de /dashboard/widget: o burndown
- * das preventivas. A leitura da IA recebe o mês dele à parte (iaIndicatorsInputSchema).
+ * das preventivas e os defeitos constatados por família. A leitura da IA recebe
+ * o mês do burndown à parte (iaIndicatorsInputSchema); os defeitos ainda não entram nela.
  */
-export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown'] as const;
+export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown', 'foundDefects'] as const;
 export const INDICATOR_KINDS = [...WIDGET_KINDS, ...INDICATOR_EXTRA_KINDS] as const;
 export type IndicatorKind = (typeof INDICATOR_KINDS)[number];
 /** Cartões grandes da seção Indicadores: dois por linha, nunca misturados com os pequenos. */
-export const INDICATOR_LARGE_KINDS: readonly IndicatorKind[] = [...WIDGET_LARGE_KINDS, 'preventiveBurndown'];
+export const INDICATOR_LARGE_KINDS: readonly IndicatorKind[] = [...WIDGET_LARGE_KINDS, 'preventiveBurndown', 'foundDefects'];
 export const isWidgetKind = (kind: IndicatorKind): kind is WidgetKind => (WIDGET_KINDS as readonly string[]).includes(kind);
 
 /** Lotes da frota no recorte das preventivas (começo do prefixo do CCO). */
@@ -276,6 +277,8 @@ const burndownMonthSchema = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Mês 
 const burndownPackageSchema = z.string().trim().min(1).max(120);
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** O dia existe no calendário (31/02 não vira 03/03). */
+const isRealDay = (d: string) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 export const widgetQuerySchema = z.object({
   kind: z.enum(WIDGET_KINDS),
   /** Dias civis (AAAA-MM-DD), inclusivos, no fuso de São Paulo. */
@@ -943,4 +946,81 @@ export interface PreventiveBurndown {
   breakdown: { lots: PreventiveBurndownSlice[]; packages: PreventiveBurndownSlice[] };
   /** Evolução: os últimos meses até o do cartão, no recorte pedido. */
   history: PreventiveBurndownMonth[];
+}
+
+// ---------------------------------------------------------------------------
+// Defeitos constatados nas fichas, agrupados por família de defeito semelhante
+// (taxonomia fixa por código, em apps/api/src/dashboard/found-defects.ts).
+// ---------------------------------------------------------------------------
+
+/** all = toda ficha com defeito constatado; breakdowns = só A, S e T (a quebra da carta). */
+export const FOUND_DEFECTS_SCOPES = ['all', 'breakdowns'] as const;
+export type FoundDefectsScope = (typeof FOUND_DEFECTS_SCOPES)[number];
+
+export const foundDefectsQuerySchema = z.object({
+  /** Dias civis (AAAA-MM-DD), inclusivos, no fuso de São Paulo. */
+  from: z.string().regex(ISO_DAY).refine(isRealDay, 'Dia inexistente'),
+  to: z.string().regex(ISO_DAY).refine(isRealDay, 'Dia inexistente'),
+  /** Só os carros do lote (começo do prefixo do CCO). */
+  lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(),
+  scope: z.enum(FOUND_DEFECTS_SCOPES).default('all'),
+});
+export type FoundDefectsQuery = z.infer<typeof foundDefectsQuerySchema>;
+
+/** Um defeito: as variantes do mesmo item (posição, troca, plural) somadas. */
+export interface FoundDefectItem {
+  key: string;
+  label: string;
+  /** Códigos de defeito constatado que caem no item (os vistos no período e os do cadastro). */
+  codes: string[];
+  count: number;
+  /** Parte do item dentro da família (0 a 1). */
+  share: number;
+  /** Carros distintos com o defeito. */
+  vehicles: number;
+  /** Fichas no período anterior de mesmo tamanho. */
+  previous: number;
+  /** Fichas de troca ("TR ...") entre as do item. */
+  replaced: number;
+}
+
+export interface FoundDefectVehicle {
+  vehicleId: string;
+  code: string;
+  ccoPrefix: string | null;
+  count: number;
+}
+
+export interface FoundDefectFamily {
+  key: string;
+  label: string;
+  count: number;
+  /** Parte da família no total que é defeito (0 a 1). */
+  share: number;
+  vehicles: number;
+  previous: number;
+  replaced: number;
+  items: FoundDefectItem[];
+  /** Os 5 carros que mais repetem defeito da família. */
+  topVehicles: FoundDefectVehicle[];
+}
+
+export interface FoundDefects {
+  scope: FoundDefectsScope;
+  lot: PreventiveBurndownLot | null;
+  families: FoundDefectFamily[];
+  /** Fichas com defeito (fora as que "não é defeito"). */
+  total: number;
+  /** Carros distintos com ao menos uma ficha com defeito. */
+  vehicles: number;
+  /** Fichas com defeito no período anterior de mesmo tamanho. */
+  previousTotal: number;
+  /** Serviço reprogramado, não consta defeito, aguardando material, ficha duplicada…: fora do total. */
+  notDefect: { count: number; items: { label: string; count: number }[] };
+  /** Fichas do escopo sem código de defeito constatado. */
+  unclassified: number;
+  previousRange: { from: string; to: string };
+  requested: { from: string; to: string };
+  used: { from: string; to: string };
+  fellBack: boolean;
 }

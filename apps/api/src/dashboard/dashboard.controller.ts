@@ -4,6 +4,7 @@ import {
   availabilityCarsQuerySchema,
   availabilityDaysQuerySchema,
   topFailuresQuerySchema,
+  foundDefectsQuerySchema,
   availabilityHoursQuerySchema,
   dashboardQuerySchema,
   impactQuerySchema,
@@ -23,6 +24,8 @@ import {
   type DashboardRecentEvents,
   type TopFailures,
   type TopFailuresQuery,
+  type FoundDefects,
+  type FoundDefectsQuery,
   type AvailabilityDaysQuery,
   type AvailabilityHours,
   type AvailabilityHoursQuery,
@@ -46,6 +49,7 @@ import { NoticesService } from './notices.service';
 import { WidgetsService } from './widgets.service';
 import { ImpactService } from './impact.service';
 import { PreventiveBurndownService } from './preventive-burndown.service';
+import { FoundDefectsService } from './found-defects.service';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -58,6 +62,7 @@ export class DashboardController {
     private readonly widgets: WidgetsService,
     private readonly impact: ImpactService,
     private readonly preventiveBurndownService: PreventiveBurndownService,
+    private readonly foundDefectsService: FoundDefectsService,
   ) {}
 
   /** A foto da garagem numa chamada so — tela inicial apos o login. */
@@ -92,6 +97,12 @@ export class DashboardController {
   @Get('top-failures')
   topFailures(@Query(new ZodValidationPipe(topFailuresQuerySchema)) query: TopFailuresQuery): Promise<TopFailures> {
     return this.dashboard.topFailures(query);
+  }
+
+  /** Defeitos constatados nas fichas do período por família de defeito semelhante (cartão "Defeitos constatados"). */
+  @Get('found-defects')
+  foundDefects(@Query(new ZodValidationPipe(foundDefectsQuerySchema)) query: FoundDefectsQuery): Promise<FoundDefects> {
+    return this.foundDefectsService.build(query);
   }
 
   /** Últimos 6 eventos de um intervalo, recuando ao último dia com evento (card "Últimos eventos"). */

@@ -36,14 +36,16 @@ import { SortableList } from '@/components/ui/sortable-cards';
 import { CardReading, IndicatorsReading, type BurndownRef } from './indicators-reading';
 import { ImpactModal } from './impact-modal';
 import { PreventiveBurndownCard } from './preventive-burndown';
+import { FoundDefectsCard } from './found-defects';
 import { IaBot } from '@/features/ia/ia-mark';
 import { useIa } from '@/features/ia/ia.context';
 
-/** O painel de quem ainda não montou o seu: os dois grandes e os cinco que o cliente mais olha. */
+/** O painel de quem ainda não montou o seu: os quatro grandes (2 + 2) e os que o cliente mais olha. */
 const DEFAULT_INDICATORS: DashboardWidgetPref[] = [
   { id: 'w-mkbf', kind: 'mkbf', period: { preset: 'thisMonth' } },
   { id: 'w-availability', kind: 'availability', period: { preset: 'today' } },
   { id: 'w-preventiveBurndown', kind: 'preventiveBurndown', period: { preset: 'thisMonth' } },
+  { id: 'w-foundDefects', kind: 'foundDefects', period: { preset: 'last30' } },
   { id: 'w-breakdowns', kind: 'breakdowns', period: { preset: 'last30' } },
   { id: 'w-lostTrips', kind: 'lostTrips', period: { preset: 'thisMonth' } },
   { id: 'w-downtime', kind: 'downtime', period: { preset: 'last30' } },
@@ -57,10 +59,13 @@ const DEFAULT_INDICATORS: DashboardWidgetPref[] = [
  * uma vez no fim do grupo deles (e ficam anotados em "dash.indicators.introduced");
  * quem tirar depois não vê de novo. Novo indicador do padrão entra aqui também.
  */
-const INTRODUCED_KINDS: IndicatorKind[] = ['preventiveBurndown'];
+const INTRODUCED_KINDS: IndicatorKind[] = ['preventiveBurndown', 'foundDefects'];
 const NONE_INTRODUCED: IndicatorKind[] = [];
 
 const isLarge = (kind: IndicatorKind) => INDICATOR_LARGE_KINDS.includes(kind);
+/** Período de um cartão novo: o do padrão quando há; senão, mês corrente nos grandes e 30 dias nos demais. */
+const defaultPeriod = (kind: IndicatorKind): WidgetPeriod =>
+  DEFAULT_INDICATORS.find((d) => d.kind === kind)?.period ?? { preset: isLarge(kind) ? 'thisMonth' : 'last30' };
 
 /** Preferência de um cartão servido por /dashboard/widget. */
 type WidgetPref = DashboardWidgetPref & { kind: WidgetKind };
@@ -95,8 +100,8 @@ function useBurndownCut(month: string | undefined): { lot: CcoLot | ''; pkg: str
  *
  * Tudo é widget e todo widget tem gráfico: número, variação contra o período
  * igual logo antes, meta quando há, e a série do período no mesmo cartão.
- * MKBF e Disponibilidade são os cartões grandes, sempre na primeira linha,
- * dois por linha; os demais vêm abaixo, três por linha — nunca se misturam
+ * MKBF, Disponibilidade, Preventivas e Defeitos constatados são os cartões
+ * grandes, sempre no topo, dois por linha; os demais vêm abaixo, três por linha — nunca se misturam
  * tamanhos numa mesma linha. Período e escopo por cartão, "aplicar a todos"
  * como atalho, e a lista fica salva na conta.
  */
@@ -123,7 +128,7 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     setWidgets((list) => {
       const add = pending.filter((k) => !list.some((w) => w.kind === k));
       if (add.length === 0) return list;
-      const fresh = add.map((kind) => DEFAULT_INDICATORS.find((d) => d.kind === kind) ?? { id: kind, kind, period: { preset: 'thisMonth' } as WidgetPeriod });
+      const fresh = add.map((kind) => DEFAULT_INDICATORS.find((d) => d.kind === kind) ?? { id: kind, kind, period: defaultPeriod(kind) });
       return [...list, ...fresh];
     });
     setIntroduced([...introduced, ...pending]);
@@ -137,15 +142,19 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
       const kept = list.filter((w) => keep.has(w.kind) && !seen.has(w.kind) && seen.add(w.kind));
       const added = kinds
         .filter((k) => !seen.has(k))
-        .map((kind) => ({ id: `${kind}-${Date.now().toString(36)}`, kind, period: { preset: isLarge(kind) ? 'thisMonth' : 'last30' } as WidgetPeriod }));
+        .map((kind) => ({ id: `${kind}-${Date.now().toString(36)}`, kind, period: defaultPeriod(kind) }));
       return [...kept, ...added];
     });
   // "Restaurar padrão": indicadores, ordem das duas seções, períodos, escopos (no cartão das
-  // preventivas, o lote, o pacote e a visão) e cartões recolhidos.
+  // preventivas, o lote, o pacote e a visão; no dos defeitos, o escopo, o lote e as famílias abertas)
+  // e cartões recolhidos.
   const [, setNowOrder] = useUiState<string[]>('dash.order.now', []);
   const [, setBurndownLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
   const [, setBurndownPkg] = useUiState<string>('dash.burndown.package', '');
   const [, setBurndownView] = useUiState<string>('dash.burndown.view', 'month');
+  const [, setDefectsScope] = useUiState<string>('dash.foundDefects.scope', 'all');
+  const [, setDefectsLot] = useUiState<CcoLot | ''>('dash.foundDefects.lot', '');
+  const [, setDefectsOpen] = useUiState<string[]>('dash.foundDefects.open', []);
   const [, setFlowCollapsed] = useUiPref<boolean>('collapsed.dash.flow', false);
   const [, setKpisCollapsed] = useUiPref<boolean>('collapsed.dash.kpis', false);
   const [, setRecentCollapsed] = useUiPref<boolean>('collapsed.dash.recent', false);
@@ -156,6 +165,9 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     setBurndownLot('');
     setBurndownPkg('');
     setBurndownView('month');
+    setDefectsScope('all');
+    setDefectsLot('');
+    setDefectsOpen([]);
     setFlowCollapsed(false);
     setKpisCollapsed(false);
     setRecentCollapsed(false);
@@ -193,9 +205,11 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     render: (grip: ReactNode) =>
       isWidgetPref(w) ? (
         <IndicatorCard index={i} pref={w} vehicles={vehicles} large={isBig} grip={grip} onPeriod={(period) => update(w.id, { period })} onVehicle={(vehicleId) => update(w.id, { vehicleId })} onRemove={() => remove(w.id)} />
-      ) : (
+      ) : w.kind === 'preventiveBurndown' ? (
         <PreventiveBurndownCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} />
-      ),
+      ) : w.kind === 'foundDefects' ? (
+        <FoundDefectsCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} />
+      ) : null,
   });
   const [allPeriod, setAllPeriod] = useState<WidgetPeriod>({ preset: 'last30' });
   const [pickerOpen, setPickerOpen] = useState(false);
