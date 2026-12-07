@@ -41,6 +41,7 @@ import { SortTh, useSortState } from '@/components/ui/sort-th';
 import type { EventSort } from '@app/shared';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { EventViewModal } from '@/components/events/event-view-modal';
+import { PreventiveRangeList } from '@/components/events/preventive-range';
 import { eventStatusTone } from '@/components/events/event-status-tone';
 import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 
@@ -62,6 +63,8 @@ export function EventsPage() {
     return scope.text || scope.code || scope.reportedAt || scope.vehicle;
   };
   // Filtros por coluna, todos salvos na conta; o texto vai à API depois de uma pausa na digitação.
+  // A mesma tela mostra os eventos ou os carros na faixa da preventiva (o que dá para aproveitar numa parada).
+  const [view, setView] = useUiState<'events' | 'range'>('eventos.view', 'events');
   const [status, setStatus] = useUiState<EventStatus | ''>('eventos.status', '');
   const [code, setCode] = useUiState<string>('eventos.code', '');
   const [vehicle, setVehicle] = useUiState<string>('eventos.vehicle', '');
@@ -146,15 +149,40 @@ export function EventsPage() {
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Eventos',
-    description: 'Registro de falhas com o catálogo ajudando — data e hora preenchidas e ajustáveis.',
+    description:
+      view === 'range'
+        ? 'Carros que já estão na faixa da preventiva: o que está parado pode aproveitar a parada.'
+        : 'Registro de falhas com o catálogo ajudando — data e hora preenchidas e ajustáveis.',
     actions: (
-      <button
-        type="button"
-        className="tp-btn tp-btn--primary tp-btn--sm"
-        onClick={() => setOpen(true)}
-      >
-        <Plus size={14} /> Registrar evento
-      </button>
+      <>
+        <div className="tp-segmented ev-view" role="radiogroup" aria-label="O que a tela mostra">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={view === 'events'}
+            className={`tp-segmented__item${view === 'events' ? ' is-active' : ''}`}
+            onClick={() => setView('events')}
+          >
+            Eventos
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={view === 'range'}
+            className={`tp-segmented__item${view === 'range' ? ' is-active' : ''}`}
+            onClick={() => setView('range')}
+          >
+            Faixa da preventiva
+          </button>
+        </div>
+        <button
+          type="button"
+          className="tp-btn tp-btn--primary tp-btn--sm"
+          onClick={() => setOpen(true)}
+        >
+          <Plus size={14} /> Registrar evento
+        </button>
+      </>
     ),
   });
 
@@ -189,273 +217,279 @@ export function EventsPage() {
 
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
-          <span className="tp-kpi__label">Registrados hoje</span>
-          <strong className="tp-kpi__value">{registeredToday}</strong>
-          <span className="tp-kpi__note">pelo CCO, socorro e oficina</span>
-        </div>
-        <div className={`tp-kpi ${awaitingTriage > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Aguardando triagem</span>
-          <strong className="tp-kpi__value">{awaitingTriage}</strong>
-          <span className="tp-kpi__note">o SLA de decisão corre sobre estes</span>
-        </div>
-        <div className={`tp-kpi ${safetyOpen > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Segurança em aberto</span>
-          <strong className="tp-kpi__value">{safetyOpen}</strong>
-          <span className="tp-kpi__note">não voltam à linha nem podem ser deferidos</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Deferidos</span>
-          <strong className="tp-kpi__value">{deferred}</strong>
-          <span className="tp-kpi__note">esperam a próxima parada preventiva</span>
-        </div>
-      </div>
-
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Eventos</h3>
-            <span className="chart__hint">
-              o mais recente primeiro — 20 por página, mude o tamanho no rodapé
-            </span>
+      {view === 'range' ? (
+        <PreventiveRangeList onViewEvent={viewEvent} />
+      ) : (
+        <>
+          <div className="tp-kpi-row">
+            <div className="tp-kpi tp-kpi--brand">
+              <span className="tp-kpi__label">Registrados hoje</span>
+              <strong className="tp-kpi__value">{registeredToday}</strong>
+              <span className="tp-kpi__note">pelo CCO, socorro e oficina</span>
+            </div>
+            <div className={`tp-kpi ${awaitingTriage > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
+              <span className="tp-kpi__label">Aguardando triagem</span>
+              <strong className="tp-kpi__value">{awaitingTriage}</strong>
+              <span className="tp-kpi__note">o SLA de decisão corre sobre estes</span>
+            </div>
+            <div className={`tp-kpi ${safetyOpen > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
+              <span className="tp-kpi__label">Segurança em aberto</span>
+              <strong className="tp-kpi__value">{safetyOpen}</strong>
+              <span className="tp-kpi__note">não voltam à linha nem podem ser deferidos</span>
+            </div>
+            <div className="tp-kpi">
+              <span className="tp-kpi__label">Deferidos</span>
+              <strong className="tp-kpi__value">{deferred}</strong>
+              <span className="tp-kpi__note">esperam a próxima parada preventiva</span>
+            </div>
           </div>
-          {/* tp-filter-tools: no celular o seletor 80/81, o "Limpar filtros" e a contagem quebram linha. */}
-          <div className="tp-card__tools tp-filter-tools">
-            <LotSegmented value={lot} onChange={setLot} />
-            {anyFilter && (
-              <button
-                type="button"
-                className="tp-btn tp-btn--ghost tp-btn--sm"
-                onClick={clearFilters}
-              >
-                <X size={14} aria-hidden /> Limpar filtros
-              </button>
-            )}
-            <span className="tp-muted">{pager.total.toLocaleString('pt-BR')} evento(s)</span>
-          </div>
-        </div>
 
-        {events.isPending ? (
-          <BrandLoader size={44} label="Carregando" />
-        ) : (
-          <div className="tp-table-wrap">
-            <table className="tp-table tp-table--filters tp-table--pin-action">
-              <thead>
-                <tr>
-                  <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>
-                  <SortTh col="vehicleCode" sort={sort} onSort={toggleSort}>Carro</SortTh>
-                  <SortTh col="failureCode" sort={sort} onSort={toggleSort}>Código</SortTh>
-                  <th>Falha</th>
-                  <SortTh col="origin" sort={sort} onSort={toggleSort}>Origem</SortTh>
-                  <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
-                  <SortTh col="reportedAt" sort={sort} onSort={toggleSort}>Registrado</SortTh>
-                  <th>OS</th>
-                  <th className="is-action" aria-label="Ações" />
-                </tr>
-                {/* Filtros por coluna: um controle embaixo de cada título, salvos na conta. */}
-                <tr className="tp-table__filters">
-                  <th>
-                    <input
-                      type="text"
-                      className="tp-input"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                      placeholder="EV-…"
-                      aria-label="Filtrar por evento"
-                    />
-                  </th>
-                  <th>
-                    <input
-                      type="text"
-                      className="tp-input"
-                      value={vehicle}
-                      onChange={(e) => setVehicle(e.target.value)}
-                      placeholder="Prefixo, modelo ou lote"
-                      aria-label="Filtrar por carro"
-                    />
-                  </th>
-                  <th>
-                    <input
-                      type="text"
-                      className="tp-input"
-                      value={failureCode}
-                      onChange={(e) => setFailureCode(e.target.value)}
-                      placeholder="NR-031…"
-                      aria-label="Filtrar por código"
-                    />
-                  </th>
-                  <th>
-                    <input
-                      type="text"
-                      className="tp-input"
-                      value={failure}
-                      onChange={(e) => setFailure(e.target.value)}
-                      placeholder="Descrição"
-                      aria-label="Filtrar por falha"
-                    />
-                  </th>
-                  <th>
-                    <select
-                      className="tp-select"
-                      value={origin}
-                      onChange={(e) => setOrigin(e.target.value as EventOrigin | '')}
-                      aria-label="Filtrar por origem"
-                    >
-                      <option value="">Todas</option>
-                      {Object.entries(EVENT_ORIGIN_LABELS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </th>
-                  <th>
-                    <select
-                      className="tp-select"
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value as EventStatus | '')}
-                      aria-label="Filtrar por estado"
-                    >
-                      <option value="">Todos</option>
-                      {Object.entries(EVENT_STATUS_LABELS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </th>
-                  <th>
-                    <span className="tp-table__dates">
-                      <input
-                        type="date"
-                        className="tp-input"
-                        value={from}
-                        max={to || undefined}
-                        onChange={(e) => setFrom(e.target.value)}
-                        aria-label="Registrado de"
-                      />
-                      <input
-                        type="date"
-                        className="tp-input"
-                        value={to}
-                        min={from || undefined}
-                        onChange={(e) => setTo(e.target.value)}
-                        aria-label="Registrado até"
-                      />
-                    </span>
-                  </th>
-                  <th>
-                    <select
-                      className="tp-select"
-                      value={wo}
-                      onChange={(e) => setWo(e.target.value as '' | 'with' | 'without')}
-                      aria-label="Filtrar por OS"
-                    >
-                      <option value="">Todas</option>
-                      <option value="with">Com OS</option>
-                      <option value="without">Sem OS</option>
-                    </select>
-                  </th>
-                  <th className="is-action" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="tp-table__empty-row">
-                      {anyFilter ? 'Nenhum evento com esses filtros.' : 'Nenhum evento registrado.'}
-                    </td>
-                  </tr>
+          <section className="tp-card">
+            <div className="tp-card__head">
+              <div>
+                <h3>Eventos</h3>
+                <span className="chart__hint">
+                  o mais recente primeiro — 20 por página, mude o tamanho no rodapé
+                </span>
+              </div>
+              {/* tp-filter-tools: no celular o seletor 80/81, o "Limpar filtros" e a contagem quebram linha. */}
+              <div className="tp-card__tools tp-filter-tools">
+                <LotSegmented value={lot} onChange={setLot} />
+                {anyFilter && (
+                  <button
+                    type="button"
+                    className="tp-btn tp-btn--ghost tp-btn--sm"
+                    onClick={clearFilters}
+                  >
+                    <X size={14} aria-hidden /> Limpar filtros
+                  </button>
                 )}
-                {rows.map((event) => (
-                  <tr key={event.id}>
-                    <td className="is-strong">
-                      <button
-                        type="button"
-                        className="ev-codelink"
-                        onClick={() => viewEvent(event.id)}
-                        title="Ver evento"
-                      >
-                        {event.code}
-                      </button>
-                    </td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 120, maxWidth: 170 }}>
-                      {/* Número, modelo do chassi, lote e tecnologia: como a garagem reconhece o carro. */}
-                      <CarCode code={event.vehicleCode} />
-                      <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}>
-                        {[event.vehicleModel, event.vehicleLot ? `lote ${event.vehicleLot}` : null, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                    </td>
-                    <td>
-                      {event.failureCode ? (
-                        <code className="fcode__inline">{event.failureCode}</code>
-                      ) : (
-                        <span className="tp-muted">—</span>
-                      )}
-                    </td>
-                    <td className="is-wrap">
-                      {event.failureLabel ??
-                        event.catalog?.description ??
-                        event.reportedDescription ??
-                        '—'}
-                      {event.flags.isSafety && (
-                        <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>
-                          segurança
-                        </span>
-                      )}
-                    </td>
-                    <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
-                    <td>
-                      <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
-                        {EVENT_STATUS_LABELS[event.status]}
-                      </span>
-                    </td>
-                    <td className="tp-muted">
-                      {formatDateTime(event.reportedAt)}
-                      {event.reporterRegistration && <span className="ev-re">RE {event.reporterRegistration}</span>}
-                    </td>
-                    <td>
-                      {event.workOrderId ? (
-                        <Link to={`/os/${event.workOrderId}`}>{event.workOrderCode}</Link>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="is-action">
-                      <span className="ev-actions">
-                        <button
-                          type="button"
-                          className="tp-btn tp-btn--ghost tp-btn--sm"
-                          onClick={() => viewEvent(event.id)}
-                          aria-label="Ver evento"
-                          title="Ver evento"
+                <span className="tp-muted">{pager.total.toLocaleString('pt-BR')} evento(s)</span>
+              </div>
+            </div>
+
+            {events.isPending ? (
+              <BrandLoader size={44} label="Carregando" />
+            ) : (
+              <div className="tp-table-wrap">
+                <table className="tp-table tp-table--filters tp-table--pin-action">
+                  <thead>
+                    <tr>
+                      <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>
+                      <SortTh col="vehicleCode" sort={sort} onSort={toggleSort}>Carro</SortTh>
+                      <SortTh col="failureCode" sort={sort} onSort={toggleSort}>Código</SortTh>
+                      <th>Falha</th>
+                      <SortTh col="origin" sort={sort} onSort={toggleSort}>Origem</SortTh>
+                      <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
+                      <SortTh col="reportedAt" sort={sort} onSort={toggleSort}>Registrado</SortTh>
+                      <th>OS</th>
+                      <th className="is-action" aria-label="Ações" />
+                    </tr>
+                    {/* Filtros por coluna: um controle embaixo de cada título, salvos na conta. */}
+                    <tr className="tp-table__filters">
+                      <th>
+                        <input
+                          type="text"
+                          className="tp-input"
+                          value={code}
+                          onChange={(e) => setCode(e.target.value)}
+                          placeholder="EV-…"
+                          aria-label="Filtrar por evento"
+                        />
+                      </th>
+                      <th>
+                        <input
+                          type="text"
+                          className="tp-input"
+                          value={vehicle}
+                          onChange={(e) => setVehicle(e.target.value)}
+                          placeholder="Prefixo, modelo ou lote"
+                          aria-label="Filtrar por carro"
+                        />
+                      </th>
+                      <th>
+                        <input
+                          type="text"
+                          className="tp-input"
+                          value={failureCode}
+                          onChange={(e) => setFailureCode(e.target.value)}
+                          placeholder="NR-031…"
+                          aria-label="Filtrar por código"
+                        />
+                      </th>
+                      <th>
+                        <input
+                          type="text"
+                          className="tp-input"
+                          value={failure}
+                          onChange={(e) => setFailure(e.target.value)}
+                          placeholder="Descrição"
+                          aria-label="Filtrar por falha"
+                        />
+                      </th>
+                      <th>
+                        <select
+                          className="tp-select"
+                          value={origin}
+                          onChange={(e) => setOrigin(e.target.value as EventOrigin | '')}
+                          aria-label="Filtrar por origem"
                         >
-                          <Eye size={15} aria-hidden />
-                        </button>
-                        {canEdit(event) && (
+                          <option value="">Todas</option>
+                          {Object.entries(EVENT_ORIGIN_LABELS).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </th>
+                      <th>
+                        <select
+                          className="tp-select"
+                          value={status}
+                          onChange={(e) => setStatus(e.target.value as EventStatus | '')}
+                          aria-label="Filtrar por estado"
+                        >
+                          <option value="">Todos</option>
+                          {Object.entries(EVENT_STATUS_LABELS).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </th>
+                      <th>
+                        <span className="tp-table__dates">
+                          <input
+                            type="date"
+                            className="tp-input"
+                            value={from}
+                            max={to || undefined}
+                            onChange={(e) => setFrom(e.target.value)}
+                            aria-label="Registrado de"
+                          />
+                          <input
+                            type="date"
+                            className="tp-input"
+                            value={to}
+                            min={from || undefined}
+                            onChange={(e) => setTo(e.target.value)}
+                            aria-label="Registrado até"
+                          />
+                        </span>
+                      </th>
+                      <th>
+                        <select
+                          className="tp-select"
+                          value={wo}
+                          onChange={(e) => setWo(e.target.value as '' | 'with' | 'without')}
+                          aria-label="Filtrar por OS"
+                        >
+                          <option value="">Todas</option>
+                          <option value="with">Com OS</option>
+                          <option value="without">Sem OS</option>
+                        </select>
+                      </th>
+                      <th className="is-action" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="tp-table__empty-row">
+                          {anyFilter ? 'Nenhum evento com esses filtros.' : 'Nenhum evento registrado.'}
+                        </td>
+                      </tr>
+                    )}
+                    {rows.map((event) => (
+                      <tr key={event.id}>
+                        <td className="is-strong">
                           <button
                             type="button"
-                            className="tp-btn tp-btn--ghost tp-btn--sm"
-                            onClick={() => setEditing(event)}
-                            aria-label={`Editar o evento ${event.code}`}
-                            title="Editar evento"
+                            className="ev-codelink"
+                            onClick={() => viewEvent(event.id)}
+                            title="Ver evento"
                           >
-                            <Pencil size={15} aria-hidden />
+                            {event.code}
                           </button>
-                        )}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager pager={pager} label="eventos" />
-          </div>
-        )}
-      </section>
+                        </td>
+                        <td style={{ whiteSpace: 'normal', minWidth: 120, maxWidth: 170 }}>
+                          {/* Número, modelo do chassi, lote e tecnologia: como a garagem reconhece o carro. */}
+                          <CarCode code={event.vehicleCode} />
+                          <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}>
+                            {[event.vehicleModel, event.vehicleLot ? `lote ${event.vehicleLot}` : null, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        </td>
+                        <td>
+                          {event.failureCode ? (
+                            <code className="fcode__inline">{event.failureCode}</code>
+                          ) : (
+                            <span className="tp-muted">—</span>
+                          )}
+                        </td>
+                        <td className="is-wrap">
+                          {event.failureLabel ??
+                            event.catalog?.description ??
+                            event.reportedDescription ??
+                            '—'}
+                          {event.flags.isSafety && (
+                            <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>
+                              segurança
+                            </span>
+                          )}
+                        </td>
+                        <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
+                        <td>
+                          <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
+                            {EVENT_STATUS_LABELS[event.status]}
+                          </span>
+                        </td>
+                        <td className="tp-muted">
+                          {formatDateTime(event.reportedAt)}
+                          {event.reporterRegistration && <span className="ev-re">RE {event.reporterRegistration}</span>}
+                        </td>
+                        <td>
+                          {event.workOrderId ? (
+                            <Link to={`/os/${event.workOrderId}`}>{event.workOrderCode}</Link>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="is-action">
+                          <span className="ev-actions">
+                            <button
+                              type="button"
+                              className="tp-btn tp-btn--ghost tp-btn--sm"
+                              onClick={() => viewEvent(event.id)}
+                              aria-label="Ver evento"
+                              title="Ver evento"
+                            >
+                              <Eye size={15} aria-hidden />
+                            </button>
+                            {canEdit(event) && (
+                              <button
+                                type="button"
+                                className="tp-btn tp-btn--ghost tp-btn--sm"
+                                onClick={() => setEditing(event)}
+                                aria-label={`Editar o evento ${event.code}`}
+                                title="Editar evento"
+                              >
+                                <Pencil size={15} aria-hidden />
+                              </button>
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <Pager pager={pager} label="eventos" />
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
       <EventViewModal
         eventId={viewingId}

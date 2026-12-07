@@ -38,6 +38,7 @@ import {
   type PreventiveBurndown,
   type PreventiveBurndownQuery,
   type PreventiveGoalInput,
+  type PreventiveRange,
   type WidgetQuery,
 } from '@app/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -157,6 +158,12 @@ export class DashboardController {
     @Query(new ZodValidationPipe(preventiveBurndownQuerySchema)) query: PreventiveBurndownQuery,
   ): Promise<PreventiveBurndown> {
     return this.preventiveBurndownService.build(query);
+  }
+
+  /** Carros na faixa da preventiva e o que está aberto para cada um (lista do CCO em Eventos). */
+  @Get('preventive-range')
+  preventiveRange(): Promise<PreventiveRange> {
+    return this.preventiveBurndownService.range();
   }
 
   /** Meta de aderência das preventivas, em % (colore o cartão). */

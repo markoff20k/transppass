@@ -1,11 +1,14 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
-import { OdometerStatus, ScheduleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
+import { EventStatus, OdometerStatus, ScheduleStatus, VehicleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
 import {
   PREVENTIVE_ADHERENCE_DEFAULT_GOAL,
   PREVENTIVE_HISTORY_MONTHS,
+  PREVENTIVE_RANGE_POINT_KM,
   type PreventiveBurndown,
   type PreventiveBurndownQuery,
+  type PreventiveRange,
+  type PreventiveRangeItem,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { LiveService } from '../live/live.service';
@@ -22,6 +25,7 @@ import {
   monthBounds,
   monthsBetween,
   nearToleranceWindows,
+  preventiveRangeWindows,
   rangeStart,
   shiftMonth,
   type BurndownMemo,
@@ -57,6 +61,8 @@ const UNRELATED_AREAS = new Set([
   'users',
 ]);
 const OPEN_SCHEDULE = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
+/** Carro rodando: fora destes estados, ele está parado em algum ponto do fluxo. */
+const RUNNING: VehicleStatus[] = [VehicleStatus.AVAILABLE, VehicleStatus.IN_LINE];
 
 type OpenSchedule = NonNullable<BurndownVehicle['schedule']>;
 interface Loaded {
@@ -127,6 +133,62 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       if (this.near === entry) this.near = null;
     });
     return value;
+  }
+
+  /**
+   * Carros na faixa da preventiva, com o que está aberto para cada um agora
+   * (lista do CCO na tela de Eventos). `seize` marca quem está parado ou com
+   * falha em aberto: a hora de fazer a preventiva junto.
+   */
+  async range(now = new Date()): Promise<PreventiveRange> {
+    const today = brtDay(now);
+    const [loaded, schedules] = await Promise.all([this.loadCached(today.slice(0, 7), now, 0), this.openSchedules()]);
+    const windows = preventiveRangeWindows({ today, vehicles: withSchedules(loaded.vehicles, schedules), services: loaded.services });
+    const ids = windows.map((w) => w.vehicleId);
+    const [orders, events] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        where: { vehicleId: { in: ids }, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+        select: { id: true, code: true, vehicleId: true, type: true, status: true },
+        orderBy: { openedAt: 'asc' },
+      }),
+      this.prisma.failureEvent.findMany({
+        where: { vehicleId: { in: ids }, status: { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED] } },
+        select: { id: true, code: true, vehicleId: true, status: true },
+        orderBy: { reportedAt: 'desc' },
+      }),
+    ]);
+    const ordersBy = new Map<string, typeof orders>();
+    for (const o of orders) ordersBy.set(o.vehicleId, [...(ordersBy.get(o.vehicleId) ?? []), o]);
+    const eventBy = new Map<string, (typeof events)[number]>();
+    for (const e of events) if (!eventBy.has(e.vehicleId)) eventBy.set(e.vehicleId, e);
+
+    const items: PreventiveRangeItem[] = windows.map((w) => {
+      const own = ordersBy.get(w.vehicleId) ?? [];
+      const corrective = own.find((o) => o.type === WorkOrderType.CORRECTIVE);
+      const order = corrective ?? own[0] ?? null;
+      const event = eventBy.get(w.vehicleId) ?? null;
+      // A preventiva já em atendimento não é oportunidade: ela mesma fecha a janela.
+      const running =
+        w.schedule?.status === ScheduleStatus.IN_EXECUTION ||
+        own.some((o) => o.type === WorkOrderType.PREVENTIVE && o.status !== WorkOrderStatus.AWAITING_ENTRY);
+      const stopped = w.vehicleStatus !== null && !RUNNING.includes(w.vehicleStatus as VehicleStatus);
+      return {
+        ...w,
+        workOrder: order ? { id: order.id, code: order.code, type: order.type, status: order.status } : null,
+        event: event ? { id: event.id, code: event.code, status: event.status } : null,
+        seize: !running && (stopped || !!corrective || !!event),
+      };
+    });
+    // Quem dá para aproveitar agora vem primeiro; dentro de cada grupo, o mais perto (ou mais além) do limite.
+    items.sort((a, b) => Number(b.seize) - Number(a.seize));
+
+    const counts = { total: items.length, seize: 0, stale: 0, opportunity: 0, due: 0, limit: 0, overdue: 0 };
+    for (const it of items) {
+      counts[it.band] += 1;
+      if (it.seize) counts.seize += 1;
+      if (it.kmStale) counts.stale += 1;
+    }
+    return { asOf: today, pointKm: PREVENTIVE_RANGE_POINT_KM, counts, items };
   }
 
   async goal(): Promise<number> {

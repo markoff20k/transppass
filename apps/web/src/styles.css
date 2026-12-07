@@ -3961,7 +3961,8 @@ a.bus-card:hover { transform: translateY(-1px); }
   color: var(--color-text);
 }
 
-.users__state { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+/* Usuários: o e-mail embaixo do nome, na mesma coluna. */
+.users__mail { display: block; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
 
 .dash-error { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--tp-space-3); flex-wrap: wrap; }
 .dash-error .tp-btn { flex-shrink: 0; }
@@ -7102,4 +7103,23 @@ button.ev-codelink:hover { background: none; color: var(--color-brand-active); }
   .fdf__scroll { min-height: 0; }
   .fdf__scroll > .fdf__wrap { position: static; overflow-x: hidden; overflow-y: visible; }
   .fdf__tools { justify-content: flex-start; }
+}
+
+/* Eventos, visão "Faixa da preventiva": a lista do CCO com os carros que já podem fazer a preventiva. */
+.ev-view { flex: none; }
+.pvr__show { padding: 2px; }
+.pvr__show .tp-segmented__item { min-height: 26px; padding: 0 10px; white-space: nowrap; }
+.pvr__sub { display: block; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); color: var(--color-text-muted); white-space: nowrap; }
+.pvr__band { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.pvr__open { display: block; white-space: nowrap; }
+.pvr__open + .pvr__open { margin-top: 4px; }
+.pvr__gap { white-space: nowrap; }
+.pvr__note { margin: 0; padding: 0 var(--tp-space-4) var(--tp-space-3); font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.pvr__gap.is-over { color: var(--color-danger-text); font-weight: var(--tp-weight-semibold); }
+/* No celular o seletor divide a linha com "Registrar evento". */
+@media (max-width: 639px) {
+  .ev-view { flex: 1 1 100%; display: flex; }
+  .ev-view .tp-segmented__item { flex: 1; }
+  .pvr__show { display: flex; width: 100%; }
+  .pvr__show .tp-segmented__item { flex: 1 1 auto; min-width: 0; }
 }

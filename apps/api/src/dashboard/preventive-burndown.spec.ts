@@ -8,6 +8,7 @@ import {
   kmCurve,
   matchWindows,
   nearToleranceWindows,
+  preventiveRangeWindows,
   windowsBetween,
   type BurndownPackage,
   type BurndownVehicle,
@@ -340,6 +341,52 @@ describe('preventive-burndown', () => {
     // Fora do mês em curso não há "próximos dias".
     const closed = computePreventiveBurndown({ month: '2026-10', today: '2026-11-25', vehicles: [car({ readings: r1, avgDailyKm: 250 })], services: [] });
     expect(closed.upcoming).toEqual([]);
+  });
+
+  it('faixa da preventiva: da tolerância de baixo ao limite, depois vencida, até a janela seguinte', () => {
+    // 277.500 vence em 28/10; faixa de 275.500 (20/10) a 278.500 (01/11); a seguinte começa em 283.000 (19/11).
+    const upTo = (day: string) => [car({ readings: daily('2026-07-10', day, 250000, 250), avgDailyKm: 250 })];
+    // A janela anterior (270.000, em 28/09) foi feita no dia: sem isso ela seguiria vencida até 20/10.
+    const before = { vehicleId: 'v1', day: '2026-09-28', source: 'ficha' as const };
+    const at = (today: string, last: string, services: { vehicleId: string; day: string; source: 'ficha' }[] = [before]) =>
+      preventiveRangeWindows({ today, vehicles: upTo(last), services });
+    expect(at('2026-10-19', '2026-10-18')).toEqual([]);
+    expect(at('2026-10-19', '2026-10-18', [])[0]).toMatchObject({ band: 'overdue', triggerKm: 270000, packageName: 'Revisão B', kmToLimit: -4250 });
+    expect(at('2026-10-21', '2026-10-20')[0]).toMatchObject({
+      vehicleCode: '001',
+      packageName: 'Inspeção I',
+      triggerKm: 277500,
+      lowerKm: 275500,
+      upperKm: 278500,
+      kmNow: 275750,
+      kmDay: '2026-10-20',
+      kmStale: false,
+      kmToTrigger: 1750,
+      kmToLimit: 2750,
+      band: 'opportunity',
+      limitDay: '2026-11-01',
+    });
+    expect(at('2026-10-27', '2026-10-26')[0]).toMatchObject({ band: 'due', kmToTrigger: 250 });
+    expect(at('2026-10-31', '2026-10-30')[0]).toMatchObject({ band: 'limit', kmToTrigger: -750, kmToLimit: 250, limitDay: '2026-11-01' });
+    expect(at('2026-11-03', '2026-11-02')[0]).toMatchObject({ band: 'overdue', triggerKm: 277500, kmToLimit: -500, limitDay: null });
+    // Entrou na faixa da janela seguinte: a linha passa a ser a dela.
+    expect(at('2026-11-20', '2026-11-19')[0]).toMatchObject({ band: 'opportunity', triggerKm: 285000, packageName: 'Revisão A' });
+    // Serviço dentro da faixa: sai da lista.
+    expect(at('2026-10-27', '2026-10-26', [before, { vehicleId: 'v1', day: '2026-10-25', source: 'ficha' }])).toEqual([]);
+  });
+
+  it('faixa da preventiva: sem leitura recente vale o último km lido, sem projetar', () => {
+    // Última leitura em 26/10 com 277.000; em 10/11 a média levaria o carro a 280.750 (vencida).
+    const vehicles = [car({ readings: daily('2026-07-10', '2026-10-26', 250000, 250), avgDailyKm: 250 })];
+    const out = preventiveRangeWindows({ today: '2026-11-10', vehicles, services: [] });
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ kmNow: 277000, kmDay: '2026-10-26', kmStale: true, band: 'due', kmToTrigger: 500, limitDay: null });
+  });
+
+  it('faixa da preventiva: gatilho já alcançado na primeira leitura não entra', () => {
+    // Primeira leitura já em 278.000: não dá para saber se a de 277.500 foi feita antes.
+    const vehicles = [car({ readings: daily('2026-10-20', '2026-10-26', 278000, 10), avgDailyKm: 10 })];
+    expect(preventiveRangeWindows({ today: '2026-10-27', vehicles, services: [] })).toEqual([]);
   });
 
   it('sininho: carro a 500 km do limite da tolerância, antes ou depois dele', () => {

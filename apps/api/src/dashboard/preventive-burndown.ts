@@ -3,6 +3,7 @@ import {
   PREVENTIVE_BURNDOWN_LOTS,
   PREVENTIVE_HISTORY_MONTHS,
   PREVENTIVE_MAX_RANGE_MONTHS,
+  PREVENTIVE_RANGE_POINT_KM,
   PREVENTIVE_UPCOMING_DAYS,
   type PreventiveBurndown,
   type PreventiveBurndownItem,
@@ -11,6 +12,7 @@ import {
   type PreventiveBurndownPoint,
   type PreventiveBurndownSlice,
   type PreventiveBurndownStatus,
+  type PreventiveRangeBand,
   type ScheduleStatus,
   type VehicleStatus,
 } from '@app/shared';
@@ -678,4 +680,85 @@ export function nearToleranceWindows(
     if (worst) out.push(worst);
   }
   return out.sort((a, b) => b.kmPastLimit - a.kmPastLimit || a.vehicleCode.localeCompare(b.vehicleCode, 'pt-BR', { numeric: true }));
+}
+
+/** Carro dentro da faixa de uma preventiva ainda sem serviço (ou já além dela). */
+export interface RangeWindow {
+  vehicleId: string;
+  vehicleCode: string;
+  ccoPrefix: string | null;
+  vehicleStatus: VehicleStatus | null;
+  schedule: { id: string; status: ScheduleStatus } | null;
+  packageName: string;
+  triggerKm: number;
+  lowerKm: number;
+  upperKm: number;
+  kmNow: number;
+  kmDay: string;
+  kmStale: boolean;
+  kmToTrigger: number;
+  kmToLimit: number;
+  band: PreventiveRangeBand;
+  limitDay: string | null;
+}
+
+/**
+ * Carros na faixa da preventiva: o km já entrou na tolerância de baixo de uma
+ * janela do plano e o serviço ainda não casou com ela. Cada km pertence a uma
+ * janela só (da tolerância de baixo dela à da seguinte), então sai uma linha
+ * por carro. Passou da tolerância de cima sem serviço: vencida, até o carro
+ * entrar na faixa da janela seguinte.
+ *
+ * Com leitura recente vale o km de hoje (projetado pela média); sem ela, o da
+ * última leitura, marcado como `kmStale`: projetar semanas sem dado encheria a
+ * lista de vencidas que ninguém consegue conferir.
+ */
+export function preventiveRangeWindows(
+  input: Pick<BurndownInput, 'today' | 'vehicles' | 'services'>,
+  pointKm = PREVENTIVE_RANGE_POINT_KM,
+  freshDays = TOLERANCE_FRESH_DAYS,
+): RangeWindow[] {
+  const f = frameOf(input.today.slice(0, 7), input.today);
+  const by = servicesByVehicle(input.services);
+  const freshFrom = dayOf(f.todayN - freshDays);
+  const out: RangeWindow[] = [];
+  for (const v of input.vehicles) {
+    const view = vehicleView(v, by.get(v.id) ?? [], f.monthStart, f.monthEnd, f.todayN);
+    if (!view || view.kmNow === null) continue;
+    let last: { day: string; km: number } | null = null;
+    for (const r of v.readings) {
+      if (r.day > input.today) continue;
+      if (!last || r.day > last.day || (r.day === last.day && r.km > last.km)) last = r;
+    }
+    if (!last) continue;
+    const kmStale = last.day < freshFrom;
+    const km = kmStale ? last.km : view.kmNow;
+    const w = view.windows.find((x) => km >= x.lowerKm && km < x.nextLowerKm);
+    if (!w || w.match) continue;
+    // Gatilho já alcançado na primeira leitura carregada: não dá para saber se o serviço veio antes dela.
+    if (w.reached === null && km >= w.triggerKm) continue;
+    const kmToTrigger = w.triggerKm - km;
+    const kmToLimit = w.upperKm - km;
+    const band: PreventiveRangeBand = kmToLimit < 0 ? 'overdue' : kmToTrigger > pointKm ? 'opportunity' : kmToTrigger >= -pointKm ? 'due' : 'limit';
+    const avg = v.avgDailyKm ?? 0;
+    out.push({
+      vehicleId: v.id,
+      vehicleCode: v.code,
+      ccoPrefix: v.ccoPrefix,
+      vehicleStatus: v.status ?? null,
+      schedule: v.schedule ?? null,
+      packageName: w.packageName,
+      triggerKm: w.triggerKm,
+      lowerKm: w.lowerKm,
+      upperKm: w.upperKm,
+      kmNow: km,
+      kmDay: last.day,
+      kmStale,
+      kmToTrigger,
+      kmToLimit,
+      band,
+      limitDay: !kmStale && kmToLimit >= 0 && avg > 0 ? dayOf(f.todayN + Math.ceil(kmToLimit / avg)) : null,
+    });
+  }
+  return out.sort((a, b) => a.kmToLimit - b.kmToLimit || a.vehicleCode.localeCompare(b.vehicleCode, 'pt-BR', { numeric: true }));
 }

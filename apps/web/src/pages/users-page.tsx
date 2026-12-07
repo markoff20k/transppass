@@ -31,6 +31,12 @@ import { ExportButtons } from '@/components/ui/export-buttons';
 import { describeFilters, type ReportSpec } from '@/lib/report/report';
 
 type UserSort = 'name' | 'email' | 'registration' | 'role' | 'state' | 'createdAt';
+
+/** Situação da conta: um selo só. "Senha provisória" é a conta ativa que ainda não definiu a própria senha. */
+type UserState = 'Ativa' | 'Senha provisória' | 'Desativada';
+const stateOf = (u: PublicUser): UserState => (!u.isActive ? 'Desativada' : u.mustChangePassword ? 'Senha provisória' : 'Ativa');
+const STATE_TONE: Record<UserState, 'success' | 'warning' | 'neutral'> = { Ativa: 'success', 'Senha provisória': 'warning', Desativada: 'neutral' };
+const PASSWORD_HINT = 'Ainda não definiu a própria senha: entra com a provisória e troca no primeiro acesso';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; user: PublicUser };
 
 /**
@@ -84,11 +90,19 @@ export function UsersPage() {
   );
   // Filtros por coluna, salvos na conta: os números do topo contam todas as contas, a tabela só o que passa.
   const filters = useTableFilters('usuarios', rows, [
-    { key: 'name', kind: 'text', label: 'nome', get: (u) => u.name },
-    { key: 'email', kind: 'text', label: 'e-mail', get: (u) => u.email },
+    // O e-mail fica embaixo do nome, na mesma coluna: a busca dela vale para os dois.
+    { key: 'name', kind: 'text', label: 'nome ou e-mail', get: (u) => `${u.name} ${u.email}`, placeholder: 'Nome ou e-mail' },
     { key: 'registration', kind: 'text', label: 'matrícula', get: (u) => u.registration, placeholder: 'Matrícula' },
     { key: 'role', kind: 'select', label: 'perfil', get: (u) => USER_ROLE_LABELS[u.role] },
-    { key: 'state', kind: 'select', label: 'situação', get: (u) => (u.isActive ? 'Ativa' : 'Desativada'), all: 'Todas' },
+    // "Desativada" só é opção com as desativadas na lista.
+    {
+      key: 'state',
+      kind: 'select',
+      label: 'situação',
+      get: stateOf,
+      options: showInactive ? ['Ativa', 'Senha provisória', 'Desativada'] : ['Ativa', 'Senha provisória'],
+      all: 'Todas',
+    },
     { key: 'createdAt', kind: 'text', label: 'data de criação', get: (u) => formatDate(u.createdAt), placeholder: 'dd/mm' },
     { key: 'actions', kind: 'none' },
   ]);
@@ -97,7 +111,7 @@ export function UsersPage() {
     email: (u) => u.email,
     registration: (u) => u.registration,
     role: (u) => USER_ROLE_LABELS[u.role],
-    state: (u) => (u.isActive ? 'Ativa' : 'Desativada'),
+    state: stateOf,
     createdAt: (u) => u.createdAt,
   });
   const pager = usePager('usuarios', filters.rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
@@ -120,8 +134,7 @@ export function UsersPage() {
       { key: 'email', label: 'E-mail', kind: 'muted', weight: 2.6, xlsxWidth: 36 },
       { key: 'registration', label: 'Matrícula', kind: 'muted', weight: 0.9, xlsxWidth: 12 },
       { key: 'role', label: 'Perfil', kind: 'badge', weight: 1.2, xlsxWidth: 18 },
-      { key: 'state', label: 'Situação', kind: 'badge', weight: 1.2, xlsxWidth: 14 },
-      { key: 'password', label: 'Senha', kind: 'badge', weight: 1.2, xlsxWidth: 18 },
+      { key: 'state', label: 'Situação', kind: 'badge', weight: 1.3, xlsxWidth: 18 },
       { key: 'createdAt', label: 'Desde', kind: 'muted', weight: 0.9, xlsxWidth: 12 },
     ],
     rows: sorted.map((u) => ({
@@ -129,8 +142,7 @@ export function UsersPage() {
       email: u.email,
       registration: u.registration,
       role: { text: USER_ROLE_LABELS[u.role], tone: 'neutral' },
-      state: u.isActive ? { text: 'Ativa', tone: 'success' } : { text: 'Desativada', tone: 'neutral' },
-      password: u.isActive && u.mustChangePassword ? { text: 'Senha provisória', tone: 'warning' } : { text: 'Definida', tone: 'neutral' },
+      state: { text: stateOf(u), tone: STATE_TONE[stateOf(u)] },
       createdAt: formatDate(u.createdAt),
     })),
     unit: ['conta', 'contas'],
@@ -195,7 +207,6 @@ export function UsersPage() {
               <thead>
                 <tr>
                   <SortTh col="name" sort={sort} onSort={toggleSort}>Nome</SortTh>
-                  <SortTh col="email" sort={sort} onSort={toggleSort}>E-mail</SortTh>
                   <SortTh col="registration" sort={sort} onSort={toggleSort}>Matrícula</SortTh>
                   <SortTh col="role" sort={sort} onSort={toggleSort}>Perfil</SortTh>
                   <SortTh col="state" sort={sort} onSort={toggleSort}>Situação</SortTh>
@@ -205,7 +216,7 @@ export function UsersPage() {
                 <FilterRow filters={filters} />
               </thead>
               <tbody>
-                <FilterEmpty filters={filters} colSpan={7}>Nenhuma conta com esses filtros.</FilterEmpty>
+                <FilterEmpty filters={filters} colSpan={6}>Nenhuma conta com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((u) => (
                   <tr
                     key={u.id}
@@ -214,27 +225,20 @@ export function UsersPage() {
                     onClick={() => setMode({ kind: 'edit', user: u })}
                     onKeyDown={(e) => e.key === 'Enter' && setMode({ kind: 'edit', user: u })}
                   >
-                    <td className="is-strong">{u.name}</td>
-                    <td className="tp-muted">{u.email}</td>
+                    <td className="is-strong">
+                      {u.name}
+                      <span className="users__mail">{u.email}</span>
+                    </td>
                     <td className="tp-muted">{u.registration ?? '—'}</td>
                     <td>
                       <span className="tp-badge tp-badge--status">{USER_ROLE_LABELS[u.role]}</span>
                     </td>
                     <td>
-                      <span className="users__state">
-                        <span
-                          className={`tp-badge tp-badge--status ${u.isActive ? 'tp-badge--success' : ''}`}
-                        >
-                          {u.isActive ? 'Ativa' : 'Desativada'}
-                        </span>
-                        {u.isActive && u.mustChangePassword && (
-                          <span
-                            className="tp-badge tp-badge--status tp-badge--warning"
-                            title="Ainda não definiu a própria senha: entra com a provisória e troca no primeiro acesso"
-                          >
-                            Senha provisória
-                          </span>
-                        )}
+                      <span
+                        className={`tp-badge tp-badge--status ${STATE_TONE[stateOf(u)] === 'neutral' ? '' : `tp-badge--${STATE_TONE[stateOf(u)]}`}`}
+                        title={stateOf(u) === 'Senha provisória' ? PASSWORD_HINT : undefined}
+                      >
+                        {stateOf(u)}
                       </span>
                     </td>
                     <td className="tp-muted">{formatDate(u.createdAt)}</td>
@@ -247,7 +251,7 @@ export function UsersPage() {
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="tp-table__empty">
+                    <td colSpan={6} className="tp-table__empty">
                       Nenhuma conta.
                     </td>
                   </tr>

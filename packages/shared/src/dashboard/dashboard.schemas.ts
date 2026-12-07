@@ -3,6 +3,8 @@ import type { VehicleClass, VehicleStatus, VehicleTechnology } from '../fleet/ve
 import type { DowntimeByCause } from '../metrics/metrics.schemas.js';
 import type { FailureEventSummary } from '../events/event.schemas.js';
 import type { ScheduleStatus } from '../scheduling/scheduling.schemas.js';
+import type { EventStatus } from '../events/event.schemas.js';
+import type { WorkOrderStatus, WorkOrderType } from '../work-orders/work-order.schemas.js';
 
 /**
  * Dashboard — a tela que abre depois do login.
@@ -962,6 +964,72 @@ export interface PreventiveBurndown {
    * (a executada no mês seguinte conta no mês em que venceu): a soma fecha.
    */
   history: PreventiveBurndownMonth[];
+}
+
+// ---------------------------------------------------------------------------
+// Carros na faixa da preventiva (lista do CCO, na tela de Eventos): quem já
+// entrou na tolerância do pacote do plano e ainda não fez o serviço.
+// ---------------------------------------------------------------------------
+
+/** "No ponto" = até tantos km antes ou depois do vencimento. */
+export const PREVENTIVE_RANGE_POINT_KM = 500;
+
+/**
+ * Onde o carro está na faixa: entrou e ainda não chegou ao ponto (opportunity),
+ * no ponto (due), passou do ponto e segue na tolerância (limit) ou passou da
+ * tolerância sem serviço (overdue).
+ */
+export const PREVENTIVE_RANGE_BANDS = ['opportunity', 'due', 'limit', 'overdue'] as const;
+export type PreventiveRangeBand = (typeof PREVENTIVE_RANGE_BANDS)[number];
+
+export const PREVENTIVE_RANGE_BAND_LABELS: Record<PreventiveRangeBand, string> = {
+  opportunity: 'Oportunidade',
+  due: 'No ponto',
+  limit: 'No limite',
+  overdue: 'Vencida',
+};
+
+export interface PreventiveRangeItem {
+  vehicleId: string;
+  vehicleCode: string;
+  ccoPrefix: string | null;
+  vehicleStatus: VehicleStatus | null;
+  packageName: string;
+  /** Km do vencimento e a faixa da tolerância do pacote em volta dele. */
+  triggerKm: number;
+  lowerKm: number;
+  upperKm: number;
+  /** Km do carro: o de hoje com leitura recente; sem ela (`kmStale`), o da última leitura. */
+  kmNow: number;
+  /** Dia da última leitura de km (AAAA-MM-DD). */
+  kmDay: string;
+  kmStale: boolean;
+  /** Km até o vencimento: negativo = já passou. */
+  kmToTrigger: number;
+  /** Km até o fim da tolerância: negativo = já passou. */
+  kmToLimit: number;
+  band: PreventiveRangeBand;
+  /** Dia estimado do fim da tolerância, pela média diária do carro; nulo sem leitura recente ou já passado. */
+  limitDay: string | null;
+  /** Parada preventiva em aberto do carro. */
+  schedule: { id: string; status: ScheduleStatus } | null;
+  /** OS aberta do carro (a corretiva antes da preventiva). */
+  workOrder: { id: string; code: string; type: WorkOrderType; status: WorkOrderStatus } | null;
+  /** Evento aberto do carro, ainda sem desfecho. */
+  event: { id: string; code: string; status: EventStatus } | null;
+  /**
+   * O carro está parado ou com falha em aberto agora: é a hora de fazer a
+   * preventiva junto. Falso quando a própria preventiva já está em execução.
+   */
+  seize: boolean;
+}
+
+export interface PreventiveRange {
+  /** Dia de Brasília da conta. */
+  asOf: string;
+  pointKm: number;
+  counts: Record<PreventiveRangeBand, number> & { total: number; seize: number; stale: number };
+  items: PreventiveRangeItem[];
 }
 
 // ---------------------------------------------------------------------------
