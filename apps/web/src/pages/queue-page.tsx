@@ -267,8 +267,9 @@ export function QueuePage() {
                     </td>
                     <td>
                       {row.failureDescription ?? '—'}
-                      {row.isSafety && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
-                      {row.isFastTrack && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
+                      {/* Como no cartão: a marca só aparece quando a criticidade ao lado não diz a mesma coisa. */}
+                      {row.isSafety && criticalityLabel(row.criticality) !== 'Segurança' && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
+                      {row.isFastTrack && criticalityLabel(row.criticality) !== 'Fast-track' && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
                     </td>
                     <td>
                       <span className={`tp-badge ${criticalityTone(criticalityLabel(row.criticality))}`}>
@@ -457,8 +458,8 @@ function QueueDrawer({
           <dt>Criticidade</dt>
           <dd>
             {criticalityLabel(entry.criticality)}
-            {entry.isSafety && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
-            {entry.isFastTrack && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
+            {entry.isSafety && criticalityLabel(entry.criticality) !== 'Segurança' && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
+            {entry.isFastTrack && criticalityLabel(entry.criticality) !== 'Fast-track' && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
           </dd>
         </div>
         <div>
