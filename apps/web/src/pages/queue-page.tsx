@@ -26,6 +26,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BusRender } from '@/components/bus/bus-render';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
+import { PageReading } from '@/features/ia/page-reading';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { InfoTip } from '@/components/ui/info-tip';
 
@@ -292,6 +293,8 @@ export function QueuePage() {
           </strong>
         </div>
       </div>
+
+      <PageReading page="queue" subject="a garagem" />
 
       {/* A decisão de fazer a preventiva junto vem antes de o carro entrar na valeta. */}
       <PreventiveJoinSection place="fila" />

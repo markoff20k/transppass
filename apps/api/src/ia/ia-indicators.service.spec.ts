@@ -39,7 +39,7 @@ function build(provider: ConstructorParameters<typeof IaIndicatorsService>[1]) {
     goal: jest.fn().mockResolvedValue(90),
     build: jest.fn(async (q: { month: string; lot?: string; package?: string }) => ({ ...burndownData, month: q.month, filter: { lot: q.lot ?? null, package: q.package ?? null } })),
   };
-  const svc = new IaIndicatorsService(widgets as never, provider, {} as never, {} as never, {} as never, burndown as never, {} as never);
+  const svc = new IaIndicatorsService(widgets as never, provider, {} as never, {} as never, {} as never, burndown as never, {} as never, {} as never);
   return { svc, widgets, burndown };
 }
 

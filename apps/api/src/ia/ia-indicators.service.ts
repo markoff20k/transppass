@@ -18,6 +18,7 @@ import {
   type IndicatorKind,
   type MkbfImpact,
   percentShares,
+  criticalityLabel,
   type WidgetKind,
 } from '@app/shared';
 import { WidgetsService } from '../dashboard/widgets.service';
@@ -27,6 +28,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
+import { QueueService } from '../queue/queue.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
 import { burndownFacts } from './preventive-facts';
 
@@ -93,6 +95,7 @@ export class IaIndicatorsService {
     private readonly impacts: ImpactService,
     private readonly burndown: PreventiveBurndownService,
     private readonly scheduling: SchedulingService,
+    private readonly queue: QueueService,
   ) {}
 
   /**
@@ -126,19 +129,28 @@ Regras:
   }
 
   /**
-   * A leitura de uma página (Ordens de serviço, Estoque, Preventiva): a ia.Transppass lê o
+   * A leitura de uma página (Ordens de serviço, Estoque, Preventiva, Garagem / Fila): a ia.Transppass lê o
    * resumo dos mesmos dados que a página mostra e escreve um parágrafo e até
    * seis pontos. Vale uma hora; "force" redige de novo.
    */
   page(name: IaPageReadingName, force: boolean): Promise<IaPageReading> {
     return this.cached(`page:${name}`, force, async (provider) => {
-      const data = name === 'stock' ? await this.stockSnapshot() : name === 'preventive' ? await this.preventiveSnapshot() : await this.workOrdersSnapshot();
+      const data =
+        name === 'stock'
+          ? await this.stockSnapshot()
+          : name === 'preventive'
+            ? await this.preventiveSnapshot()
+            : name === 'queue'
+              ? await this.queueSnapshot()
+              : await this.workOrdersSnapshot();
       const subject =
         name === 'stock'
           ? 'o almoxarifado (estoque, reposição, solicitações das valetas, ferramentas, pool rotativo e consumo de peças)'
           : name === 'preventive'
             ? 'a preventiva (carros na tolerância do plano, vencidas, carros parados que dá para fazer a preventiva junto, paradas programadas, kits e a aderência do mês)'
-            : 'as ordens de serviço (as abertas agora no sistema e o histórico de fichas e OS da manutenção)';
+            : name === 'queue'
+              ? 'a garagem agora (a fila para a valeta, na ordem de entrada; os carros em atendimento; falhas de segurança; esperas e previsões; preventivas que dá para encaixar na OS que já está com o carro; peças em falta que seguram carro)'
+              : 'as ordens de serviço (as abertas agora no sistema e o histórico de fichas e OS da manutenção)';
       const prompt = `Leia o resumo abaixo (JSON) sobre ${subject} e escreva a leitura da página para a equipe de manutenção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
 {"summary": "1 ou 2 frases: o que mais importa nesta página agora", "items": [{"tone": "good|bad|warn|info", "title": "até 90 caracteres, com o número principal", "text": "1 ou 2 frases com a comparação, o porquê e onde agir"}]}
 
@@ -156,6 +168,61 @@ Regras:
       if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString(), dataThrough: (data as { dataThrough: string | null }).dataThrough } satisfies IaPageReading;
     }) as Promise<IaPageReading>;
+  }
+
+  /**
+   * Garagem / Fila: a fila para a valeta na ordem de entrada, os carros em
+   * atendimento, as esperas, as preventivas que dá para encaixar e as peças em
+   * falta que seguram carro. Os carros vão pelo prefixo do CCO.
+   */
+  private async queueSnapshot() {
+    const now = new Date();
+    const [rows, range, waitingParts] = await Promise.all([
+      this.queue.list({ includeFinished: false }),
+      this.burndown.range(now),
+      this.prisma.materialRequest.findMany({
+        where: { status: 'WAITING_PART', blocksTask: true, workOrder: { status: { notIn: ['RELEASED', 'CANCELLED'] } } },
+        select: {
+          material: { select: { code: true, description: true } },
+          partWaiting: { select: { expectedAt: true } },
+          workOrder: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
+        },
+      }),
+    ]);
+    const prefixes = new Map(
+      (await this.prisma.vehicle.findMany({ where: { id: { in: rows.map((r) => r.vehicleId) } }, select: { id: true, ccoPrefix: true } })).map((v) => [v.id, v.ccoPrefix]),
+    );
+    const car = (r: { vehicleId: string; vehicleCode: string }) => prefixes.get(r.vehicleId) ?? r.vehicleCode;
+    const line = (r: (typeof rows)[number]) => ({
+      car: car(r),
+      workOrder: r.workOrderCode,
+      criticality: criticalityLabel(r.criticality),
+      safety: r.isSafety,
+      failure: r.failureDescription,
+      waitingHours: r.waitingHours,
+      forecast: r.estimatedCompletionAt,
+    });
+    const waiting = rows.filter((r) => r.status === 'WAITING').sort((a, b) => a.position - b.position);
+    const inService = rows.filter((r) => r.status === 'IN_SERVICE');
+    const hours = waiting.map((r) => r.waitingHours);
+    return {
+      dataThrough: range.asOf,
+      queueForPit: { count: waiting.length, inOrder: waiting.map((r) => ({ position: r.position, ...line(r) })) },
+      inService: { count: inService.length, cars: inService.map(line) },
+      safetyWaiting: waiting.filter((r) => r.isSafety).length,
+      safetyInService: inService.filter((r) => r.isSafety).length,
+      waitHours: { longest: hours.length ? Math.max(...hours) : null, average: hours.length ? Math.round((hours.reduce((t, h) => t + h, 0) / hours.length) * 10) / 10 : null },
+      preventivesToFit: range.items
+        .filter((it) => it.seizeInto)
+        .map((it) => ({ car: it.ccoPrefix ?? it.vehicleCode, package: it.packageName, band: it.band, workOrder: it.seizeInto!.code, steps: it.scope.tasks, minutes: it.scope.minutes })),
+      partsMissing: waitingParts.map((p) => ({
+        car: p.workOrder?.vehicle.ccoPrefix ?? p.workOrder?.vehicle.code ?? null,
+        workOrder: p.workOrder?.code ?? null,
+        material: `${p.material.code} — ${p.material.description}`,
+        expected: p.partWaiting?.expectedAt ?? null,
+        overdue: !!p.partWaiting && p.partWaiting.expectedAt < now,
+      })),
+    };
   }
 
   /**

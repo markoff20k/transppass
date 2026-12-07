@@ -12,7 +12,7 @@ const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**
  * A leitura da ia.Transppass no topo de uma página (Ordens de serviço,
- * Estoque, Preventiva): um parágrafo e os pontos que importam, a partir dos mesmos dados
+ * Estoque, Preventiva, Garagem / Fila): um parágrafo e os pontos que importam, a partir dos mesmos dados
  * que a página mostra. Vale uma hora; "Redigir novamente" força. Sem IA ligada,
  * o bloco não aparece. Recolhe pelo botão do canto, e a escolha fica salva na
  * conta: recolhida, a leitura nem é pedida.

@@ -633,7 +633,7 @@ export interface IaWidgetReading {
 export const IA_INDICATORS_TTL_MINUTES = 60;
 
 /** Páginas que têm a leitura da ia.Transppass no topo. */
-export const IA_PAGE_READINGS = ['work-orders', 'stock', 'preventive'] as const;
+export const IA_PAGE_READINGS = ['work-orders', 'stock', 'preventive', 'queue'] as const;
 export type IaPageReadingName = (typeof IA_PAGE_READINGS)[number];
 export const iaPageReadingParamsSchema = z.object({ page: z.enum(IA_PAGE_READINGS) });
 export const iaPageReadingInputSchema = z.object({ force: z.boolean().default(false) });
