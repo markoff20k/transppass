@@ -54,6 +54,9 @@ services:
     restart: unless-stopped
     expose:
       - '80'
+    # Arquivos das versões anteriores do front, para a tela aberta durante um deploy seguir funcionando.
+    volumes:
+      - web_assets:/srv/assets
     depends_on:
       - api
 
@@ -77,5 +80,6 @@ services:
 
 volumes:
   pgdata:
+  web_assets:
   caddy_data:
   caddy_config:

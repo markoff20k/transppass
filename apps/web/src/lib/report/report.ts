@@ -59,13 +59,31 @@ export interface ReportSpec<K extends string = string> {
 
 export type ReportFormat = 'pdf' | 'xlsx';
 
+/**
+ * Baixa a parte pesada no clique. Quando o sistema é atualizado com a tela
+ * aberta, a parte que esta tela conhece não existe mais no servidor (o nome do
+ * arquivo muda a cada versão): só recarregando a página. O aviso diz isso, no
+ * lugar do erro cru do navegador.
+ */
+async function loadPart<T>(load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch {
+    throw new Error(
+      navigator.onLine
+        ? 'O sistema foi atualizado com esta tela aberta. Atualize a página (F5) e gere o arquivo de novo.'
+        : 'Sem conexão com o servidor. Confira a rede e tente de novo.',
+    );
+  }
+}
+
 export async function exportReport(format: ReportFormat, spec: ReportSpec): Promise<void> {
   const generatedAt = new Date();
   if (format === 'pdf') {
-    const { buildPdf } = await import('./report-pdf');
+    const { buildPdf } = await loadPart(() => import('./report-pdf'));
     await buildPdf(spec, generatedAt);
   } else {
-    const { buildXlsx } = await import('./report-xlsx');
+    const { buildXlsx } = await loadPart(() => import('./report-xlsx'));
     await buildXlsx(spec, generatedAt);
   }
 }

@@ -24,4 +24,7 @@ RUN npm run build -w @app/shared \
 FROM nginx:1.27-alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+# Os arquivos de cada versão ficam no volume web_assets (ver keep-assets.sh).
+COPY apps/web/keep-assets.sh /docker-entrypoint.d/40-keep-assets.sh
+RUN chmod +x /docker-entrypoint.d/40-keep-assets.sh
 EXPOSE 80
