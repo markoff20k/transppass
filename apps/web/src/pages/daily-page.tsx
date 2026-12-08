@@ -86,7 +86,7 @@ export function DailyPage() {
         <div className={`daily-tile daily-tile--${d.workOrders.overdue > 0 ? 'warn' : 'good'}`}>
           <span className="daily-tile__label">Ordens de serviço</span>
           <span className="daily-tile__value">{d.workOrders.open} <small>abertas</small></span>
-          <span className={`daily-tile__delta ${d.workOrders.overdue ? 'is-down' : 'is-up'}`}>{d.workOrders.overdue} com previsão estourada</span>
+          <span className={`daily-tile__delta ${d.workOrders.overdue ? 'is-pending' : 'is-up'}`}>{d.workOrders.overdue} com previsão estourada</span>
           <div className="daily-tile__row"><span>ontem: <b>{d.workOrders.openedYesterday}</b> abertas</span><span><b>{d.workOrders.releasedYesterday}</b> liberadas</span><span><b>{d.events.yesterday}</b> falhas na rua</span></div>
           {d.maintenanceRecords && <div className="daily-tile__row"><span><b>{formatNumber(d.maintenanceRecords.last30)}</b> fichas em 30 dias · peças R$ {formatNumber(d.maintenanceRecords.partsCostLast30)}</span></div>}
         </div>

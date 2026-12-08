@@ -163,7 +163,7 @@ export function PreventiveBurndownCard({
           {k && <small title={k.onTimeRateToDate === null ? undefined : b.onTime.replace('{v}', pct(k.onTimeRateToDate))}>{dueLine}</small>}
           {d && <AdherenceGoal goal={d.goal} canEdit={canEditGoal} />}
         </div>
-        <div className={`pbd__kpi${k && k.overdue > 0 ? ' is-danger' : ''}`}>
+        <div className={`pbd__kpi${k && k.overdue > 0 ? ' is-pending' : ''}`}>
           <span className="tp-kpi__label">{b.overdue}</span>
           {k ? <strong>{num(k.overdue)}</strong> : <span className="skeleton pbd__sk" />}
         </div>

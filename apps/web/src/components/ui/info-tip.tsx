@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 
 interface Props {
@@ -27,6 +27,12 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
   const id = useId();
   const [pinned, setPinned] = useState(false);
   const [shift, setShift] = useState(0);
+  // Painel largo (lista): fica aberto um instante depois que o mouse sai, para dar tempo de chegar nele e rolar.
+  const [lingering, setLingering] = useState(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+  }, []);
   const ref = useRef<HTMLSpanElement>(null);
   // Onde o painel cairia pelo alinhamento, a partir do "i"; o que passar da tela (com 8 px de folga) vira deslocamento.
   const place = () => {
@@ -50,9 +56,18 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
     <span
       ref={ref}
       style={{ '--tip-shift': `${Math.round(shift)}px` } as CSSProperties}
-      onMouseEnter={place}
+      onMouseEnter={() => {
+        if (leaveTimer.current) clearTimeout(leaveTimer.current);
+        if (wide) setLingering(true);
+        place();
+      }}
+      onMouseLeave={() => {
+        if (!wide) return;
+        if (leaveTimer.current) clearTimeout(leaveTimer.current);
+        leaveTimer.current = setTimeout(() => setLingering(false), 350);
+      }}
       onFocus={place}
-      className={`tp-tip tp-tip--${align}${pinned ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
+      className={`tp-tip tp-tip--${align}${pinned || lingering ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
       onKeyDown={(e) => {
         if (e.key === 'Escape') setPinned(false);
       }}

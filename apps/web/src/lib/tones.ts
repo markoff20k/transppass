@@ -5,7 +5,7 @@
  */
 import { isAwaitingWithdrawal, type MaterialRequestStatus, type PreventiveBurndownStatus, type PreventiveRangeBand, type WorkOrderStatus } from '@app/shared';
 
-/** Preventiva do mês: no prazo em verde, com atraso em âmbar, vencida sem serviço em vermelho; a vencer fica neutra. */
+/** Preventiva do mês: no prazo em verde, com atraso em âmbar, vencida sem serviço em roxo (pede ação); a vencer fica neutra. */
 export function preventiveBurndownTone(status: PreventiveBurndownStatus): string {
   switch (status) {
     case 'done':
@@ -13,13 +13,12 @@ export function preventiveBurndownTone(status: PreventiveBurndownStatus): string
     case 'late':
       return 'tp-badge--warning';
     case 'overdue':
-      return 'tp-badge--danger';
+      return 'tp-badge--pending';
     default:
       return '';
   }
 }
 
-/** Faixa da preventiva: oportunidade neutra, no ponto em azul, no limite em âmbar, vencida em vermelho. */
 /** Tolerância da preventiva: escala roxa própria, que não repete a cor de nenhuma criticidade. */
 export function preventiveRangeTone(band: PreventiveRangeBand): string {
   return `tp-badge--tol-${band}`;

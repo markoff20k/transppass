@@ -28,7 +28,7 @@ describe('Criticidade da fila', () => {
   it('a tela mostra o nome da faixa, não o número', () => {
     expect(criticalityLabel(CRITICALITY.SAFETY)).toBe('Segurança');
     expect(criticalityLabel(CRITICALITY.FIELD_SERVICE)).toBe('Socorro/PAM');
-    expect(criticalityLabel(CRITICALITY.STANDARD)).toBe('Corretiva');
+    expect(criticalityLabel(CRITICALITY.STANDARD)).toBe('Normal');
     expect(criticalityLabel(CRITICALITY.MANUAL)).toBe('OS manual');
     expect(criticalityLabel(CRITICALITY.DEFERRED)).toBe('Adiada');
   });

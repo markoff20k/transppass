@@ -89,7 +89,7 @@ export function TriagePage() {
           <span className="tp-kpi__label">Aguardando decisão</span>
           <strong className="tp-kpi__value">{rows.length}</strong>
         </div>
-        <div className={`tp-kpi ${oldest > 30 * 60 ? 'tp-kpi--danger' : ''}`}>
+        <div className={`tp-kpi ${oldest > 30 * 60 ? 'tp-kpi--pending' : ''}`}>
           <span className="tp-kpi__label">Espera mais longa</span>
           <strong className="tp-kpi__value">{rows.length ? formatDuration(oldest) : '—'}</strong>
         </div>
@@ -153,7 +153,7 @@ export function TriagePage() {
                     </td>
                     <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
                     <td className="tp-muted">{formatDateTime(event.reportedAt)}</td>
-                    <td className={`is-num ${event.waitingSeconds > 30 * 60 ? 'tp-error' : ''}`}>
+                    <td className={`is-num ${event.waitingSeconds > 30 * 60 ? 'tp-pending-text' : ''}`}>
                       {formatDuration(event.waitingSeconds)}
                     </td>
                   </tr>

@@ -226,7 +226,7 @@ export function FleetPanelPage() {
     stale === 0
       ? 'tp-kpi--good'
       : stale >= Math.max(3, rows.length * 0.25)
-        ? 'tp-kpi--danger'
+        ? 'tp-kpi--pending'
         : 'tp-kpi--warn';
 
   const pager = pagerOf(tablePaging, visible.length);

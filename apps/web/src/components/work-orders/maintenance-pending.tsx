@@ -30,7 +30,7 @@ const kindLabel = (k: MaintenancePendingKind, items: MaintenancePendingItem[]) =
 const FIRST = 6;
 
 /**
- * Pendências da Manutenção, no topo das Ordens de serviço: tudo o que espera a oficina
+ * Ações pendentes da oficina, no topo das Ordens de serviço: tudo o que espera a oficina
  * agora, do mais urgente ao menos, com a ação no próprio item (decidir a avaria da
  * limpeza, liberar o carro ou concluir a OS aberta à mão) ou um toque para a OS.
  * Recolhe e filtra, salvo na conta.
@@ -76,14 +76,14 @@ export function MaintenancePendingCard() {
     <CollapsibleCard
       id="os.pending"
       className="tp-card mpend"
-      label="Pendências da Manutenção"
+      label="Ações pendentes da oficina"
       head={
         <div>
           <h3>
-            Pendências da Manutenção{' '}
+            Ações pendentes da oficina{' '}
             {items.length > 0 && <span className={`mpend__total${urgent > 0 ? ' is-urgent' : ''}`}>{urgent > 0 ? `${urgent} para agir` : `${items.length}`}</span>}
           </h3>
-          <span className="chart__hint">o que espera a oficina agora, do mais urgente ao menos; a ação está no próprio item</span>
+          <span className="chart__hint">OS e carros que esperam alguém da oficina, do mais urgente para o menos urgente. Resolva pelo botão de cada linha.</span>
         </div>
       }
     >
@@ -132,7 +132,8 @@ function PendingRow({
 }) {
   const to = item.kind === 'backlog' ? '/preventiva' : item.workOrderId ? `/os/${item.workOrderId}` : null;
   return (
-    <li className={`mpend__item is-${item.severity}`}>
+    // Vermelho só para o serviço reprovado (refazer); o resto que estourou ou espera decisão pede ação: roxo.
+    <li className={`mpend__item is-${item.severity === 'critical' && item.kind !== 'rework' ? 'pending' : item.severity}`}>
       <i className="mpend__dot" aria-hidden />
       <span className="mpend__car"><CarCode code={item.vehicleCode} /></span>
       <div className="mpend__body">
@@ -157,7 +158,7 @@ function PendingRow({
         ) : (
           to && (
             <Link to={to} className="tp-btn tp-btn--secondary tp-btn--sm">
-              {item.kind === 'backlog' ? 'Preventiva' : 'Abrir OS'} <ArrowRight size={14} aria-hidden />
+              {item.kind === 'backlog' ? 'Ver preventiva' : 'Ver OS'} <ArrowRight size={14} aria-hidden />
             </Link>
           )
         )}

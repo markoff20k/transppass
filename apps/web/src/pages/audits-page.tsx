@@ -100,7 +100,7 @@ export function AuditsPage() {
           <strong className="tp-kpi__value">{s?.averageCompliance === null || s?.averageCompliance === undefined ? '—' : `${s.averageCompliance}%`}</strong>
           <span className="tp-kpi__note">dez procedimentos, conforme ou não, por trimestre</span>
         </div>
-        <div className={`tp-kpi ${s && s.overdue ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
+        <div className={`tp-kpi ${s && s.overdue ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
           <span className="tp-kpi__label">Auditorias devendo</span>
           <strong className="tp-kpi__value">{s?.overdue ?? '—'}</strong>
           <span className="tp-kpi__note">área sem auditoria ou com a próxima data vencida</span>
@@ -174,7 +174,7 @@ function AreaBoard({ title, hint, rows, onAudit }: { title: string; hint: string
               <span className="audit-area__meta">
                 {r.lastScore !== null && r.previousScore !== null && <span className={r.lastScore >= r.previousScore ? 'is-good' : 'is-bad'}>{r.lastScore >= r.previousScore ? '▲' : '▼'} {Math.abs(r.lastScore - r.previousScore)} pp</span>}
                 {r.lastAt ? <span>última {formatDate(r.lastAt)}</span> : <span>nunca auditada</span>}
-                {r.nextDueAt && <span className={r.isOverdue ? 'is-bad' : ''}>{r.isOverdue ? 'venceu' : 'próxima'} {formatDate(r.nextDueAt)}</span>}
+                {r.nextDueAt && <span className={r.isOverdue ? 'tp-pending-text' : ''}>{r.isOverdue ? 'venceu' : 'próxima'} {formatDate(r.nextDueAt)}</span>}
               </span>
               <span className="audit-area__bar" aria-hidden><i style={{ width: `${r.lastScore ?? 0}%` }} /></span>
             </button>

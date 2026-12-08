@@ -5,6 +5,7 @@ import {
   ReasonCodeList,
   UserRole,
   VEHICLE_TECHNOLOGY_LABELS,
+  WORK_ORDER_TYPE_LABELS,
   criticalityLabel,
   type QueueChangeRow,
   type VehicleClass,
@@ -30,7 +31,21 @@ import { PageReading } from '@/features/ia/page-reading';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { InfoTip } from '@/components/ui/info-tip';
 
-const CRITICALITY_LABELS = ['Segurança', 'Fast-track', 'Preventiva', 'Socorro/PAM', 'Corretiva', 'OS manual', 'Adiada'] as const;
+const CRITICALITY_LABELS = ['Segurança', 'Fast-track', 'Preventiva', 'Socorro/PAM', 'Normal', 'OS manual', 'Adiada'] as const;
+
+/** O tipo da OS: vai em cima, no selo da criticidade (que diz a prioridade na fila). */
+const kindOf = (r: QueueEntryRow) => (r.workOrderType ? WORK_ORDER_TYPE_LABELS[r.workOrderType] : 'Sem OS');
+
+/** Um selo só, em duas linhas: "CORRETIVA" em cima e a prioridade embaixo, na cor da prioridade. */
+function KindBadge({ row }: { row: QueueEntryRow }) {
+  const label = criticalityLabel(row.criticality);
+  return (
+    <span className={`tp-badge tp-badge--stacked ${criticalityTone(label)}`} title={`${kindOf(row)} · prioridade ${label}`}>
+      <small>{kindOf(row)}</small>
+      <span>{label}</span>
+    </span>
+  );
+}
 const GRIP_LABEL = 'Arrastar para mudar a posição';
 
 /**
@@ -185,7 +200,7 @@ export function QueuePage() {
           {canReorder && namedGrip}
           <span className="queue-card__pos" aria-hidden>{index + 1}º</span>
           <span className="queue-card__order">{index === 0 ? 'Próximo a entrar' : `${index} ${index === 1 ? 'carro' : 'carros'} na frente`}</span>
-          <span className={`tp-badge ${criticalityTone(label)}`}>{label}</span>
+          <KindBadge row={row} />
         </header>
         {/* O carro como no Quadro de OS: a figura do ônibus pela classe, tecnologia e estado. */}
         <div className="queue-card__vehicle">
@@ -362,7 +377,7 @@ export function QueuePage() {
                 <tr>
                   <th>Carro</th>
                   <th>Falha</th>
-                  <th>Criticidade</th>
+                  <th>Tipo e criticidade</th>
                   <th>OS</th>
                   <th className="is-num">Espera</th>
                   <th>Previsão</th>
@@ -390,9 +405,7 @@ export function QueuePage() {
                       {row.isFastTrack && criticalityLabel(row.criticality) !== 'Fast-track' && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
                     </td>
                     <td>
-                      <span className={`tp-badge ${criticalityTone(criticalityLabel(row.criticality))}`}>
-                        {criticalityLabel(row.criticality)}
-                      </span>
+                      <KindBadge row={row} />
                     </td>
                     <td className="tp-muted">
                       {row.workOrderId ? (
@@ -564,9 +577,9 @@ function QueueDrawer({
           <dd>{carInfo(entry)}</dd>
         </div>
         <div>
-          <dt>Criticidade</dt>
+          <dt>Tipo e criticidade</dt>
           <dd>
-            {criticalityLabel(entry.criticality)}
+            {kindOf(entry)} · {criticalityLabel(entry.criticality)}
             {entry.isSafety && criticalityLabel(entry.criticality) !== 'Segurança' && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
             {entry.isFastTrack && criticalityLabel(entry.criticality) !== 'Fast-track' && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
           </dd>

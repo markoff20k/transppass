@@ -103,7 +103,7 @@ export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[];
               {pager.slice([...filters.rows]).map((r) => (
                 <tr
                   key={r.id}
-                  className={`is-clickable${r.partWaiting?.isOverdue ? ' is-danger' : ''}`}
+                  className={`is-clickable${r.partWaiting?.isOverdue ? ' is-pending' : ''}`}
                   onClick={() => onOpen(r)}
                   tabIndex={0}
                   onKeyDown={(e) => e.key === 'Enter' && onOpen(r)}
@@ -115,17 +115,17 @@ export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[];
                   </td>
                   <td>
                     {r.materialCode} — {r.materialDescription}
-                    <span className="mat-sub" style={{ color: 'var(--color-danger-text)' }}>saldo livre {formatNumber(r.availableQty)}</span>
+                    <span className="mat-sub" style={{ color: 'var(--color-pending-text)' }}>saldo livre {formatNumber(r.availableQty)}</span>
                   </td>
                   <td className="is-num">{formatNumber(r.quantity)}</td>
                   <td>
-                    <span className={`tp-badge tp-badge--status ${r.status === 'WAITING_PART' ? 'tp-badge--warning' : 'tp-badge--danger'}`}>{situation(r)}</span>
+                    <span className={`tp-badge tp-badge--status ${r.status === 'WAITING_PART' ? 'tp-badge--warning' : 'tp-badge--pending'}`}>{situation(r)}</span>
                   </td>
                   <td className="tp-muted">
                     {r.partWaiting ? (
                       <>
                         {formatDate(r.partWaiting.expectedAt)}
-                        {r.partWaiting.isOverdue && <span className="mat-sub" style={{ color: 'var(--color-danger-text)' }}>vencido</span>}
+                        {r.partWaiting.isOverdue && <span className="mat-sub" style={{ color: 'var(--color-pending-text)' }}>vencido</span>}
                       </>
                     ) : (
                       'sem prazo'

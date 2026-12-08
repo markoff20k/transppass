@@ -66,7 +66,8 @@ export type TaskStatus = (typeof TaskStatus)[keyof typeof TaskStatus];
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   PENDING: 'Pendente',
   IN_PROGRESS: 'Em execução',
-  BLOCKED_BY_MATERIAL: 'Bloqueada por material',
+  // Serviço parado à espera de material: o mesmo nome do carro nesse estado.
+  BLOCKED_BY_MATERIAL: 'Bacalhau',
   DONE: 'Concluída',
   IN_INSPECTION: 'Em inspeção',
   REJECTED: 'Reprovada',

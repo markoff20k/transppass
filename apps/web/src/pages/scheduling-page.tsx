@@ -136,7 +136,7 @@ export function SchedulingPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className={`tp-kpi ${overdue > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
+        <div className={`tp-kpi ${overdue > 0 ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
           <span className="tp-kpi__label">Janelas estouradas</span>
           <strong className="tp-kpi__value">{overdue}</strong>
         </div>
@@ -202,7 +202,7 @@ export function SchedulingPage() {
                 {pager.slice(sortedRows).map((r) => (
                   <tr
                     key={r.vehicleId}
-                    className={`is-clickable${r.alert === 'overdue' ? ' is-danger' : r.alert === 'due-soon' ? ' is-warning' : ''}`}
+                    className={`is-clickable${r.alert === 'overdue' ? ' is-pending' : r.alert === 'due-soon' ? ' is-warning' : ''}`}
                     onClick={() => (r.scheduleId ? setPanel({ kind: 'detail', id: r.scheduleId }) : setPanel({ kind: 'create', row: r }))}
                     tabIndex={0}
                     onKeyDown={(e) => e.key === 'Enter' && (r.scheduleId ? setPanel({ kind: 'detail', id: r.scheduleId }) : setPanel({ kind: 'create', row: r }))}
@@ -221,7 +221,7 @@ export function SchedulingPage() {
                       {r.nextPackageName ?? '—'}
                       {r.nextWindowKm !== null && <span className="tp-muted" style={{ marginLeft: 6 }}>{formatNumber(r.nextWindowKm)} km</span>}
                     </td>
-                    <td className={`is-num ${r.alert === 'overdue' ? 'tp-error' : ''}`}>
+                    <td className={`is-num ${r.alert === 'overdue' ? 'tp-pending-text' : ''}`}>
                       {r.kmToWindow === null ? '—' : `${r.kmToWindow < 0 ? '−' : ''}${formatNumber(Math.abs(r.kmToWindow))} km`}
                     </td>
                     <td className="tp-muted">
@@ -311,12 +311,12 @@ export function SchedulingPage() {
           ) : (
             <div className="tp-stack tp-stack--tight">
               {(kits.data ?? []).map((k) => (
-                <div key={k.id} className={`tp-card ${k.isLate ? 'tp-card--danger' : k.isDueToday ? 'tp-card--warning' : k.status !== 'PENDING' ? 'tp-card--success' : ''}`} style={{ padding: 'var(--tp-space-3)' }}>
+                <div key={k.id} className={`tp-card ${k.isLate ? 'tp-card--pending' : k.isDueToday ? 'tp-card--warning' : k.status !== 'PENDING' ? 'tp-card--success' : ''}`} style={{ padding: 'var(--tp-space-3)' }}>
                   <div className="tp-card__head">
                     <div>
                       <CarCode code={k.vehicleCode} /> <span className="tp-muted">· {k.kitName}</span>
                     </div>
-                    <span className={`tp-badge tp-badge--status ${k.status === 'PENDING' ? (k.isLate ? 'tp-badge--danger' : k.isDueToday ? 'tp-badge--warning' : '') : 'tp-badge--success'}`}>
+                    <span className={`tp-badge tp-badge--status ${k.status === 'PENDING' ? (k.isLate ? 'tp-badge--pending' : k.isDueToday ? 'tp-badge--warning' : '') : 'tp-badge--success'}`}>
                       {KIT_STATUS_LABELS[k.status]}
                     </span>
                   </div>

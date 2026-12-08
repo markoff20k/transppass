@@ -276,6 +276,28 @@ export function DesignKitPage() {
           <span className="tp-badge tp-badge--info">Em execução</span>
           <span className="tp-badge tp-badge--brand">Fast-track</span>
         </div>
+        <h3>Cores de estado</h3>
+        <p className="tp-muted">
+          Vermelho só para o crítico (segurança, erro, ação destrutiva). Roxo para o que precisa de ação
+          (atrasada, estourada, vencida). Âmbar para o que pede atenção (quase vencendo, no limite).
+        </p>
+        <div className="tp-row">
+          <span className="tp-badge tp-badge--danger">Segurança</span>
+          <span className="tp-badge tp-badge--pending">Atrasada</span>
+          <span className="tp-badge tp-badge--warning">No limite</span>
+        </div>
+        <div className="tp-row">
+          <span className="tp-error">Falta preencher</span>
+          <span className="tp-pending-text">Previsão estourada</span>
+        </div>
+        <h3>Selo em duas linhas</h3>
+        <p className="tp-muted">O tipo em cima e a situação embaixo, na cor da situação (OS na fila: tipo e prioridade).</p>
+        <div className="tp-row">
+          <span className="tp-badge tp-badge--stacked tp-badge--danger"><small>Corretiva</small><span>Segurança</span></span>
+          <span className="tp-badge tp-badge--stacked tp-badge--warning"><small>Corretiva</small><span>Socorro/PAM</span></span>
+          <span className="tp-badge tp-badge--stacked"><small>Corretiva</small><span>Normal</span></span>
+          <span className="tp-badge tp-badge--stacked tp-badge--info"><small>Preventiva</small><span>Preventiva</span></span>
+        </div>
         <h3>Tolerância da preventiva</h3>
         <p className="tp-muted">
           Escala roxa própria, do mais claro ao mais forte. Nunca repete a cor de uma criticidade
@@ -374,7 +396,7 @@ export function DesignKitPage() {
           <div className="tp-kpi tp-kpi--brand"><span className="tp-kpi__label">MKBF</span><strong className="tp-kpi__value">8.420 km</strong></div>
           <div className="tp-kpi tp-kpi--good"><span className="tp-kpi__label">Disponibilidade</span><strong className="tp-kpi__value">87,4%</strong></div>
           <div className="tp-kpi tp-kpi--warn"><span className="tp-kpi__label">Km degradado</span><strong className="tp-kpi__value">3</strong><span className="tp-kpi__note">Sem leitura há mais de 2 dias</span></div>
-          <div className="tp-kpi tp-kpi--danger"><span className="tp-kpi__label">Prazos vencidos</span><strong className="tp-kpi__value">2</strong></div>
+          <div className="tp-kpi tp-kpi--pending"><span className="tp-kpi__label">Prazos vencidos</span><strong className="tp-kpi__value">2</strong></div>
         </div>
         <h3>Decomposição da indisponibilidade (RF-39)</h3>
         <div className="tp-bar">

@@ -17,8 +17,8 @@ type Row = ResponseStat & { team?: string };
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 const mins = (v: number | null) => (v === null ? '—' : formatMinutes(v));
-/** Abaixo de 80% no prazo acende atenção; abaixo de 60%, crítico. */
-const slaTone = (v: number | null) => (v === null ? '' : v < 0.6 ? 'is-critical' : v < 0.8 ? 'is-warning' : 'is-good');
+/** Abaixo de 80% no prazo acende atenção; abaixo de 60%, roxo: prazos estourados pedem ação. */
+const slaTone = (v: number | null) => (v === null ? '' : v < 0.6 ? 'is-pending' : v < 0.8 ? 'is-warning' : 'is-good');
 
 /**
  * Tempo de resposta das equipes no mês: das esperas que o sininho registrou (carro

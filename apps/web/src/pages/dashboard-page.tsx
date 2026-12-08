@@ -317,7 +317,7 @@ export function DashboardPage() {
                       label={t.dash.openWo}
                       hint={t.dash.openWoHint}
                       value={String(data.workOrders.open)}
-                      tone={data.workOrders.overdue > 0 ? 'danger' : 'neutral'}
+                      tone={data.workOrders.overdue > 0 ? 'pending' : 'neutral'}
                       note={[
                         data.workOrders.overdue > 0
                           ? `${data.workOrders.overdue} ${t.dash.overdue}`
@@ -447,7 +447,7 @@ function RecentNow({ grip }: { grip?: ReactNode }) {
   );
 }
 
-type Tone = 'good' | 'warn' | 'danger' | 'brand' | 'neutral';
+type Tone = 'good' | 'warn' | 'danger' | 'pending' | 'brand' | 'neutral';
 
 function Delta({
   value,
@@ -599,7 +599,7 @@ function BackRow({
 }: {
   label: string;
   value: string;
-  tone?: 'danger' | 'warn' | 'neutral';
+  tone?: 'danger' | 'pending' | 'warn' | 'neutral';
 }) {
   return (
     <li className={`kpi-back__row${tone ? ` kpi-back__row--${tone}` : ''}`}>
@@ -691,7 +691,7 @@ function QueueBack({ data }: { data: DashboardData }) {
               key={q.code}
               label={`${t.dash.back.oldest}: ${carLabel(q.code)}`}
               value={fmtH(q.hours)}
-              tone={q.hours >= 12 ? 'danger' : undefined}
+              tone={q.hours >= 12 ? 'pending' : undefined}
             />
           ))
         )}
@@ -708,8 +708,8 @@ function WorkOrdersBack({ data }: { data: DashboardData }) {
   const { t } = useI18n();
   const carLabel = useCarLabel();
   const b = data.backs.workOrders;
-  const stages: { key: keyof typeof b.byStage; label: string; tone?: 'danger' | 'warn' }[] = [
-    { key: 'waitingPart', label: t.dash.back.stageWaitingPart, tone: 'danger' },
+  const stages: { key: keyof typeof b.byStage; label: string; tone?: 'pending' | 'warn' }[] = [
+    { key: 'waitingPart', label: t.dash.back.stageWaitingPart, tone: 'pending' },
     { key: 'open', label: t.dash.back.stageOpen, tone: 'warn' },
     { key: 'inProgress', label: t.dash.back.stageInProgress },
     { key: 'techClosed', label: t.dash.back.stageTechClosed },

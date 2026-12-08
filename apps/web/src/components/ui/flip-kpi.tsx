@@ -139,7 +139,7 @@ export function KpiAi({ children }: { children: ReactNode }) {
 export interface BackRowItem {
   label: string;
   value: string;
-  tone?: 'danger' | 'warn' | 'neutral';
+  tone?: 'danger' | 'pending' | 'warn' | 'neutral';
 }
 
 /** As linhas de apoio do verso: rótulo à esquerda, valor à direita. */

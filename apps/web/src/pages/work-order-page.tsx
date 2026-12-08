@@ -56,7 +56,7 @@ type TaskMaterial = TaskRow['materials'][number];
 const SHOP_FLOOR_ROLES: readonly string[] = ['ADMIN', 'MANUTENCAO', 'MECANICO'];
 
 interface NextStep {
-  tone: 'brand' | 'success' | 'warning' | 'danger';
+  tone: 'brand' | 'success' | 'warning' | 'danger' | 'pending';
   title: string;
   text: string;
   /** Botão principal: ou executa, ou abre o painel, ou leva a um ponto da tela. */
@@ -123,7 +123,7 @@ function nextStepFor(
   }
   const blocked = tasks.find((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL);
   if (blocked) {
-    return { tone: 'danger', title: `${blocked.number} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
+    return { tone: 'pending', title: `${blocked.number} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
   }
   const reopened = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount > 0);
   if (reopened) {
@@ -153,7 +153,7 @@ function nextStepFor(
   const pendingDamage = d.cleaning?.damageReports.filter((r) => r.decision === 'PENDING') ?? [];
   if (pendingDamage.length > 0) {
     return ctx.canRelease
-      ? { tone: 'danger', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => scrollTo('limpeza') } }
+      ? { tone: 'pending', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => scrollTo('limpeza') } }
       : { tone: 'warning', title: 'Avaria da limpeza aguardando a Manutenção', text: 'A Manutenção decide se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.' };
   }
   const cleaning = d.cleaning;
@@ -331,12 +331,12 @@ export function WorkOrderPage() {
         <dl className="wo-band__facts">
           <div className="wo-band__clock">
             <dt>Relógio</dt>
-            <dd className={data.isOverdue && !manual ? 'tp-error' : undefined}>{manual || neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
+            <dd className={data.isOverdue && !manual ? 'tp-pending-text' : undefined}>{manual || neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
             <span>{manual ? 'OS aberta à mão não conta o carro como parado' : neverEntered ? 'o carro não chegou a parar' : data.releasedAt ? 'travado na liberação' : 'correndo desde a abertura'}</span>
           </div>
           <div className="wo-band__due">
             <dt>Previsão</dt>
-            <dd className={data.isOverdue ? 'tp-error' : undefined}>{data.estimatedCompletionAt ? formatDateTime(data.estimatedCompletionAt) : '—'}</dd>
+            <dd className={data.isOverdue ? 'tp-pending-text' : undefined}>{data.estimatedCompletionAt ? formatDateTime(data.estimatedCompletionAt) : '—'}</dd>
             {awaiting && <span className="wo-band__note">definida no início da atuação</span>}
           </div>
           <div>
@@ -354,9 +354,9 @@ export function WorkOrderPage() {
             {awaiting || cancelled ? (
               <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
             ) : (
-              <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.isOverdue ? 'stopped' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
+              <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
             )}
-            {data.isOverdue && <span className="fleet-chip fleet-chip--stopped">previsão estourada</span>}
+            {data.isOverdue && <span className="fleet-chip fleet-chip--pending">previsão estourada</span>}
             {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="fleet-chip">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
           </div>
           <p className="wo-band__reason">
@@ -554,7 +554,7 @@ export function WorkOrderPage() {
                       <b className="tp-mono">{s.code}</b>
                       <span>{s.reason ?? 'sem motivo registrado'}</span>
                     </div>
-                    <Link to={`/os/${s.id}`} className="tp-btn tp-btn--secondary tp-btn--sm">Abrir a OS</Link>
+                    <Link to={`/os/${s.id}`} className="tp-btn tp-btn--secondary tp-btn--sm">Ver a OS</Link>
                   </div>
                 ))}
               </div>
@@ -683,7 +683,9 @@ function taskBadge(status: TaskStatus): string {
     case TaskStatus.IN_PROGRESS:
     case TaskStatus.IN_INSPECTION:
       return 'tp-badge--info';
+    // Bacalhau no roxo de "pede ação" (como o cartão wo-task--pending); o vermelho fica para a reprovação.
     case TaskStatus.BLOCKED_BY_MATERIAL:
+      return 'tp-badge--pending';
     case TaskStatus.REJECTED:
       return 'tp-badge--danger';
     default:
@@ -743,8 +745,10 @@ function TaskCard({
   // Vale mesmo com a OS encerrada: a peça a retirar não segura o serviço.
   const canReceive = Boolean(user && SHOP_FLOOR_ROLES.includes(user.role));
   const tone =
-    task.status === TaskStatus.BLOCKED_BY_MATERIAL || task.status === TaskStatus.REJECTED
+    task.status === TaskStatus.REJECTED
       ? 'wo-task--danger'
+      : task.status === TaskStatus.BLOCKED_BY_MATERIAL
+        ? 'wo-task--pending'
       : task.status === TaskStatus.APPROVED || task.status === TaskStatus.DONE
         ? 'wo-task--done'
         : task.status === TaskStatus.IN_PROGRESS || task.status === TaskStatus.IN_INSPECTION

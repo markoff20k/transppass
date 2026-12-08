@@ -104,7 +104,9 @@
 
   /* Roxo e ciano — paleta categórica das causas de indisponibilidade; o roxo também é a
      escala da tolerância da preventiva (selos), que nenhuma criticidade nem estado usa */
+  --tp-violet-50: #f5f3ff;
   --tp-violet-200: #ddd6fe;
+  --tp-violet-300: #c4b5fd;
   --tp-violet-400: #a78bfa;
   --tp-violet-600: #7c3aed;
   --tp-violet-700: #6d28d9;

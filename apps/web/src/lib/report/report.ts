@@ -9,7 +9,7 @@ import type { TableFilters } from '@/lib/table-filters';
  * aplicados, todas as páginas (o paginador não corta o relatório).
  */
 
-export type ReportTone = 'success' | 'warning' | 'danger' | 'info' | 'brand' | 'neutral';
+export type ReportTone = 'success' | 'warning' | 'danger' | 'pending' | 'info' | 'brand' | 'neutral';
 
 /** Selo (como o .tp-badge da tela): texto curto com o tom do estado. */
 export interface ReportBadge {

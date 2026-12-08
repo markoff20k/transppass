@@ -317,6 +317,7 @@ export class QueueService implements OnApplicationBootstrap {
       isSafety: r.event?.isSafety ?? r.event?.catalogItem?.isSafety ?? false,
       workOrderId: r.workOrderId,
       workOrderCode: r.workOrder?.code ?? null,
+      workOrderType: r.workOrder?.type ?? null,
       enteredAt: r.enteredAt.toISOString(),
       startedAt: r.startedAt?.toISOString() ?? null,
       estimatedCompletionAt: r.estimatedCompletionAt?.toISOString() ?? null,

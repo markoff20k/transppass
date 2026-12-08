@@ -229,7 +229,7 @@ export function StockPage() {
                 {pager.slice(sortedRows).map((row) => (
                   <tr
                     key={row.id}
-                    className={`is-clickable${row.partWaiting?.isOverdue ? ' is-danger' : ''}${selected?.id === row.id ? ' is-selected' : ''}`}
+                    className={`is-clickable${row.partWaiting?.isOverdue ? ' is-pending' : ''}${selected?.id === row.id ? ' is-selected' : ''}`}
                     onClick={() => setSelected(row)}
                     tabIndex={0}
                     onKeyDown={(e) => e.key === 'Enter' && setSelected(row)}
@@ -241,7 +241,7 @@ export function StockPage() {
                       {row.materialCode} — {row.materialDescription}
                       {row.isSerialized && <span className="tp-badge" style={{ marginLeft: 6 }}>série</span>}
                       {/* Saldo de agora: o almoxarife confere antes de separar ou entregar. */}
-                      <span className="mat-sub" style={row.stockQty < row.quantity ? { color: 'var(--color-danger-text)' } : undefined}>saldo {formatNumber(row.stockQty)}</span>
+                      <span className="mat-sub" style={row.stockQty < row.quantity ? { color: 'var(--color-pending-text)' } : undefined}>saldo {formatNumber(row.stockQty)}</span>
                     </td>
                     <td className="is-num">{row.quantity}</td>
                     <td>
@@ -254,7 +254,7 @@ export function StockPage() {
                         <>
                           {row.partWaiting.reasonDescription} · prazo {formatDate(row.partWaiting.expectedAt)}
                           {row.partWaiting.isOverdue && (
-                            <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>vencido</span>
+                            <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencido</span>
                           )}
                         </>
                       ) : (
@@ -274,7 +274,7 @@ export function StockPage() {
       <section className="tp-card stock-kanban">
         <div className="tp-card__head">
           <div><h3>Kanban — repor</h3><span className="chart__hint">materiais no ponto de pedido ou abaixo; o ponto e o lote ficam no cadastro do material</span></div>
-          <FilterTools filters={kanbanFilters}><span className={(kanban.data?.length ?? 0) > 0 ? 'tp-error' : undefined}>{kanban.data?.length ?? 0} item(ns)</span></FilterTools>
+          <FilterTools filters={kanbanFilters}><span className={(kanban.data?.length ?? 0) > 0 ? 'tp-pending-text' : undefined}>{kanban.data?.length ?? 0} item(ns)</span></FilterTools>
         </div>
         {kanban.isPending ? (
           <BrandLoader size={40} label="Carregando" />
@@ -299,18 +299,18 @@ export function StockPage() {
               <tbody>
                 <FilterEmpty filters={kanbanFilters} colSpan={8}>Nenhum material com esses filtros.</FilterEmpty>
                 {kanbanPager.slice(sortedKanban).map((k) => (
-                  <tr key={k.id} className={k.stockQty <= 0 ? 'is-danger' : undefined}>
+                  <tr key={k.id} className={k.stockQty <= 0 ? 'is-pending' : undefined}>
                     <td className="is-strong tp-mono">{k.code}</td>
                     <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
                       <span className="mat-desc">{k.description}</span>
                       <span className="mat-sub">{k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}{k.isPreventive ? ' · preventiva' : ''}</span>
                     </td>
                     <td className="tp-muted tp-mono">{k.location ?? '—'}</td>
-                    <td className={`is-num${k.stockQty <= 0 ? ' tp-error' : ''}`}>{formatNumber(k.stockQty)} <small className="tp-muted">{k.unit}</small></td>
+                    <td className={`is-num${k.stockQty <= 0 ? ' tp-pending-text' : ''}`}>{formatNumber(k.stockQty)} <small className="tp-muted">{k.unit}</small></td>
                     <td className="is-num tp-muted">{formatNumber(k.reorderPoint)}</td>
                     <td className="is-num is-strong">{k.reorderQty === null ? '—' : formatNumber(k.reorderQty)}</td>
                     <td className="tp-muted">{k.supplierName ?? '—'}{k.supplierSlaDays ? <span className="mat-sub">SLA {k.supplierSlaDays} dias</span> : null}</td>
-                    <td className={`is-num${k.pendingRequests ? ' tp-error' : ' tp-muted'}`}>{k.pendingRequests}</td>
+                    <td className={`is-num${k.pendingRequests ? ' tp-pending-text' : ' tp-muted'}`}>{k.pendingRequests}</td>
                   </tr>
                 ))}
               </tbody>
@@ -391,14 +391,14 @@ export function StockPage() {
               <tbody>
                 <FilterEmpty filters={toolFilters} colSpan={6}>Nenhuma ferramenta com esses filtros.</FilterEmpty>
                 {toolsPager.slice(sortedTools).map((t) => (
-                  <tr key={t.id} className={t.isCalibrationExpired ? 'is-danger' : undefined}>
+                  <tr key={t.id} className={t.isCalibrationExpired ? 'is-pending' : undefined}>
                     <td className="is-strong">{t.code}</td>
                     <td>{t.description}</td>
-                    <td className={`is-num${t.availableQty < t.requiredQty ? ' tp-error' : ''}`}>{t.availableQty} / {t.requiredQty}</td>
+                    <td className={`is-num${t.availableQty < t.requiredQty ? ' tp-pending-text' : ''}`}>{t.availableQty} / {t.requiredQty}</td>
                     <td className="tp-muted">
                       {t.calibrationDueAt ? formatDate(t.calibrationDueAt) : '—'}
                       {t.isCalibrationExpired && (
-                        <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>vencida</span>
+                        <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencida</span>
                       )}
                     </td>
                     <td className="tp-muted">{t.loanedToName ?? 'disponível'}</td>
@@ -481,7 +481,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
       <dl className="tp-facts">
         <div>
           <dt>Calibração</dt>
-          <dd>{tool.calibrationDueAt ? formatDate(tool.calibrationDueAt) : '—'}{tool.isCalibrationExpired && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>vencida</span>}</dd>
+          <dd>{tool.calibrationDueAt ? formatDate(tool.calibrationDueAt) : '—'}{tool.isCalibrationExpired && <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencida</span>}</dd>
         </div>
         <div>
           <dt>{returning ? 'Com quem' : 'Sai com'}</dt>
@@ -489,7 +489,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
         </div>
       </dl>
       {!returning && tool.isCalibrationExpired && (
-        <div className="tp-alert tp-alert--danger">Calibração vencida: a ferramenta não pode sair da ferramentaria até ser recalibrada (RF-28).</div>
+        <div className="tp-alert tp-alert--pending">Calibração vencida: a ferramenta não pode sair da ferramentaria até ser recalibrada (RF-28).</div>
       )}
       {error && <p className="tp-error">{error}</p>}
     </Drawer>
@@ -730,7 +730,7 @@ function RequestDrawer({
         </div>
         <div>
           <dt>Saldo</dt>
-          <dd className={request.stockQty < request.quantity ? 'tp-error' : undefined}>{formatNumber(request.stockQty)}</dd>
+          <dd className={request.stockQty < request.quantity ? 'tp-pending-text' : undefined}>{formatNumber(request.stockQty)}</dd>
         </div>
         <div>
           <dt>Solicitado</dt>
@@ -752,7 +752,7 @@ function RequestDrawer({
             <dd>
               {request.partWaiting.reasonDescription} · prazo {formatDate(request.partWaiting.expectedAt)}
               {request.partWaiting.isOverdue && (
-                <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>vencido</span>
+                <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencido</span>
               )}
             </dd>
           </div>

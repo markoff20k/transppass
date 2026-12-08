@@ -63,7 +63,7 @@ const COLUMNS: {
   },
   {
     key: 'part',
-    title: 'Aguardando peça',
+    title: 'Aguardando peça (Bacalhau)',
     hint: 'parada pelo Estoque',
     statuses: [WorkOrderStatus.WAITING_PART],
     tone: 'stopped',
@@ -252,11 +252,11 @@ export function WorkOrdersPage() {
           <span className="tp-kpi__note">mecânico na valeta agora</span>
         </div>
         <div className={`tp-kpi ${waitingPart > 0 ? 'tp-kpi--warn' : ''}`}>
-          <span className="tp-kpi__label">Aguardando peça</span>
+          <span className="tp-kpi__label">Aguardando peça (Bacalhau)</span>
           <strong className="tp-kpi__value">{waitingPart}</strong>
           <span className="tp-kpi__note">serviço parado pelo estoque</span>
         </div>
-        <div className={`tp-kpi ${overdue > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
+        <div className={`tp-kpi ${overdue > 0 ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
           <span className="tp-kpi__label">Prazo estourado</span>
           <strong className="tp-kpi__value">{overdue}</strong>
           <span className="tp-kpi__note">previsão de conclusão vencida</span>
@@ -485,7 +485,7 @@ export function WorkOrdersPage() {
                           </span>
                         )}
                       </td>
-                      <td className={`is-num${late && !row.isManual ? ' tp-error' : ''}`}>
+                      <td className={`is-num${late && !row.isManual ? ' tp-pending-text' : ''}`}>
                         <span
                           className="tp-muted"
                           style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}
@@ -498,7 +498,7 @@ export function WorkOrdersPage() {
                       <td className="tp-muted">
                         {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
                         {late && (
-                          <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>
+                          <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>
                             estourada
                           </span>
                         )}
@@ -546,7 +546,7 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
   // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como estourada.
   const late = row.isOverdue && !awaiting;
   const tone = late
-    ? 'stopped'
+    ? 'pending'
     : (COLUMNS.find((c) => c.statuses.includes(row.status))?.tone ?? 'waiting');
   const carLabel = useCarLabel();
   return (
@@ -607,7 +607,7 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
         ) : (
           <>
             {/* OS aberta à mão não conta o carro como parado: sem minutos de relógio no cartão. */}
-            <span className={late && !row.isManual ? 'tp-error' : undefined}>
+            <span className={late && !row.isManual ? 'tp-pending-text' : undefined}>
               <Clock3 size={12} aria-hidden /> {row.isManual ? 'sem relógio' : formatMinutes(row.downtimeMinutes)}
             </span>
             <span className="tp-muted">

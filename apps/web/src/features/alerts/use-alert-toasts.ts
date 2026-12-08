@@ -8,6 +8,10 @@ import { chime } from './chime';
 import { withCarPrefix } from './car-text';
 
 const TONE: Record<NotificationItem['severity'], ToastTone> = { critical: 'error', warning: 'warning', info: 'info', good: 'success' };
+/** Vermelho só para segurança, socorro e retrabalho; o resto do crítico fica roxo (pede ação). */
+const RED_KINDS: ReadonlySet<string> = new Set(['safety', 'rescue', 'rework']);
+const toneOf = (n: NotificationItem): ToastTone =>
+  n.severity === 'critical' && n.kind != null && !RED_KINDS.has(n.kind) ? 'pending' : TONE[n.severity];
 /** Crítico fica até alguém fechar; o resto some sozinho. */
 const DURATION: Record<NotificationItem['severity'], number> = { critical: 0, warning: 9_000, info: 6_500, good: 5_000 };
 const ORDER: Record<NotificationItem['severity'], number> = { critical: 0, warning: 1, info: 2, good: 3 };
@@ -37,14 +41,14 @@ export function useAlertToasts(): void {
       if (list.length === 0) return;
       const worst = list[0]!;
       if (list.length > 2) {
-        toast.show(TONE[worst.severity], `${list.length} novos avisos`, {
+        toast.show(toneOf(worst), `${list.length} novos avisos`, {
           description: list.slice(0, 3).map((n) => car(n.title)).join(' · ') + (list.length > 3 ? ` · e mais ${list.length - 3}` : ''),
           duration: DURATION[worst.severity] || 12_000,
           ...(worst.href ? { action: { label: 'Abrir o mais urgente', href: worst.href } } : {}),
         });
       } else {
         for (const n of list) {
-          toast.show(TONE[n.severity], car(n.title), {
+          toast.show(toneOf(n), car(n.title), {
             description: car(n.body),
             duration: DURATION[n.severity],
             ...(n.href ? { action: { label: 'Abrir', href: n.href } } : {}),

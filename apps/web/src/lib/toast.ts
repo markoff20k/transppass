@@ -6,7 +6,7 @@
  * mostra. Sem contexto, sem provider: o que acontece no servidor precisa
  * aparecer mesmo quando a tela que disparou já trocou.
  */
-export type ToastTone = 'success' | 'error' | 'info' | 'warning';
+export type ToastTone = 'success' | 'error' | 'info' | 'warning' | 'pending';
 
 export interface ToastItem {
   id: number;

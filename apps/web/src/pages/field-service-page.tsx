@@ -89,7 +89,7 @@ export function FieldServicePage() {
           <span className="tp-kpi__label">Em reparo na rua</span>
           <strong className="tp-kpi__value">{repairing.length}</strong>
         </div>
-        <div className={`tp-kpi ${oldestMinutes !== null && oldestMinutes > 60 ? 'tp-kpi--danger' : ''}`}>
+        <div className={`tp-kpi ${oldestMinutes !== null && oldestMinutes > 60 ? 'tp-kpi--pending' : ''}`}>
           <span className="tp-kpi__label">Despacho mais antigo</span>
           <strong className="tp-kpi__value">{oldestMinutes === null ? '—' : formatMinutes(oldestMinutes)}</strong>
           <span className="tp-kpi__note">desde o acionamento</span>

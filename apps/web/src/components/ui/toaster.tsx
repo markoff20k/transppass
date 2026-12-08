@@ -34,6 +34,7 @@ const ICON: Record<ToastItem['tone'], string> = {
   error: 'M6 6l12 12M18 6L6 18',
   info: 'M12 8h.01M12 11v6',
   warning: 'M12 8v5M12 17h.01',
+  pending: 'M12 7v5l3 2',
 };
 
 function ToastCard({ item }: { item: ToastItem }) {
@@ -61,7 +62,7 @@ function ToastCard({ item }: { item: ToastItem }) {
   return (
     <div
       className={`tp-toast tp-toast--${item.tone}${leaving ? ' is-leaving' : ''}`}
-      role={item.tone === 'error' ? 'alert' : 'status'}
+      role={item.tone === 'error' || item.tone === 'pending' ? 'alert' : 'status'}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >

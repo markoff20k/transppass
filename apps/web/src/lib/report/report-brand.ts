@@ -22,6 +22,8 @@ export const TONE_FILL: Record<ReportTone, string> = {
   success: '#1c9e60',
   warning: '#c4710b',
   danger: '#cf2727',
+  // Roxo de "pede ação" (atrasada, vencida): o --color-pending-solid do kit.
+  pending: '#4c1d95',
   info: '#3b82f6',
   brand: '#dc6206',
   neutral: '#8c8f8b',

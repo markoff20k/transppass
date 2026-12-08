@@ -113,6 +113,16 @@
   --color-danger-soft: var(--tp-red-50);
   --color-danger-border: var(--tp-red-200);
 
+  /* Pendente de ação: o que pede alguém agir (atrasada, estourada, vencida, prazo passado,
+     abaixo do mínimo). Roxo, o mesmo da "Vencida" da preventiva. O vermelho (danger) fica só
+     para o crítico: segurança, erro, reprovação, ação destrutiva. */
+  --color-pending: var(--tp-violet-600);
+  --color-pending-text: var(--tp-violet-700);
+  --color-on-pending: #ffffff;
+  --color-pending-soft: var(--tp-violet-50);
+  --color-pending-border: var(--tp-violet-200);
+  --color-pending-solid: var(--tp-violet-900);
+
   --color-info: var(--tp-blue-600);
   --color-info-text: var(--tp-blue-700);
   --color-on-info: #ffffff;
@@ -271,6 +281,12 @@
     --color-on-danger: var(--tp-graphite-950);
     --color-danger-soft: rgb(227 68 68 / 0.16);
     --color-danger-border: rgb(227 68 68 / 0.4);
+    --color-pending: var(--tp-violet-400);
+    --color-pending-text: var(--tp-violet-300);
+    --color-on-pending: var(--tp-graphite-950);
+    --color-pending-soft: rgb(167 139 250 / 0.16);
+    --color-pending-border: rgb(167 139 250 / 0.4);
+    --color-pending-solid: var(--tp-violet-400);
 
     --color-info: var(--tp-blue-400);
     --color-info-text: var(--tp-blue-300);
@@ -399,6 +415,12 @@
   --color-on-danger: var(--tp-graphite-950);
   --color-danger-soft: rgb(227 68 68 / 0.16);
   --color-danger-border: rgb(227 68 68 / 0.4);
+  --color-pending: var(--tp-violet-400);
+  --color-pending-text: var(--tp-violet-300);
+  --color-on-pending: var(--tp-graphite-950);
+  --color-pending-soft: rgb(167 139 250 / 0.16);
+  --color-pending-border: rgb(167 139 250 / 0.4);
+  --color-pending-solid: var(--tp-violet-400);
 
   --color-info: var(--tp-blue-400);
   --color-info-text: var(--tp-blue-300);

@@ -132,7 +132,7 @@ export function OperationsPage() {
           <span className="tp-kpi__label">Reservas na rua</span>
           <strong className="tp-kpi__value">{onStreet.length}</strong>
         </div>
-        <div className={`tp-kpi ${missed > 0 ? 'tp-kpi--danger' : ''}`}>
+        <div className={`tp-kpi ${missed > 0 ? 'tp-kpi--pending' : ''}`}>
           <span className="tp-kpi__label">Janelas estouradas</span>
           <strong className="tp-kpi__value">{missed}</strong>
         </div>
@@ -172,7 +172,7 @@ export function OperationsPage() {
                   const left = Math.round((new Date(d.windowEndsAt).getTime() - Date.now()) / 1000);
                   const isOpen = d.status === ReplacementDemandStatus.OPEN;
                   return (
-                    <tr key={d.id} className={`is-clickable${isOpen && left < 0 ? ' is-danger' : isOpen && left < 10 * 60 ? ' is-warning' : ''}`} onClick={() => setPanel({ kind: 'demand', id: d.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'demand', id: d.id })}>
+                    <tr key={d.id} className={`is-clickable${isOpen && left < 0 ? ' is-pending' : isOpen && left < 10 * 60 ? ' is-warning' : ''}`} onClick={() => setPanel({ kind: 'demand', id: d.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'demand', id: d.id })}>
                       <td className="is-strong">{d.lineCode}</td>
                       <td>
                         {d.originVehicleCode ? <CarCode code={d.originVehicleCode} /> : <span className="tp-muted">—</span>}
@@ -194,7 +194,7 @@ export function OperationsPage() {
                       </td>
                       <td>
                         {d.titularReturn ? (
-                          <span className={d.titularReturn.isOverdue ? 'tp-error' : undefined}>
+                          <span className={d.titularReturn.isOverdue ? 'tp-pending-text' : undefined}>
                             {formatDateTime(d.titularReturn.estimatedCompletionAt)}
                             <span className="tp-muted"> · {WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}</span>
                           </span>
@@ -236,13 +236,13 @@ export function OperationsPage() {
               <tbody>
                 <FilterEmpty filters={returnFilters} colSpan={6}>Nenhum retorno com esses filtros.</FilterEmpty>
                 {returnsPager.slice(sortedReturns).map((r) => (
-                  <tr key={r.workOrderId} className={r.isOverdue ? 'is-danger' : undefined}>
+                  <tr key={r.workOrderId} className={r.isOverdue ? 'is-pending' : undefined}>
                     <td className="is-strong"><CarCode code={r.vehicleCode} /> <span className="tp-muted">{r.vehiclePlate}</span></td>
                     <td><Link to={`/os/${r.workOrderId}`}>{r.workOrderCode}</Link></td>
                     {/* Mesma cor de estado da lista de OS: "Aberta" não pode ler como "Em execução". */}
                     <td><span className={`tp-badge tp-badge--status ${workOrderStatusTone(r.status)}`}>{WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus]}</span></td>
-                    <td className={r.isOverdue ? 'tp-error' : undefined}>{formatDateTime(r.estimatedCompletionAt)}</td>
-                    <td className={`is-num ${r.isOverdue ? 'tp-error' : ''}`}>{r.minutesToReturn < 0 ? `−${formatMinutes(-r.minutesToReturn)}` : formatMinutes(r.minutesToReturn)}</td>
+                    <td className={r.isOverdue ? 'tp-pending-text' : undefined}>{formatDateTime(r.estimatedCompletionAt)}</td>
+                    <td className={`is-num ${r.isOverdue ? 'tp-pending-text' : ''}`}>{r.minutesToReturn < 0 ? `−${formatMinutes(-r.minutesToReturn)}` : formatMinutes(r.minutesToReturn)}</td>
                     <td>
                       {r.coveredByDemandId ? (
                         <span className="tp-badge tp-badge--status tp-badge--success">{COVERED}</span>
@@ -295,14 +295,15 @@ function demandBadge(s: ReplacementDemandStatus): string {
       return 'tp-badge--info';
     case ReplacementDemandStatus.MET:
       return 'tp-badge--success';
+    // Janela estourada pede ação (cobrir a linha), não é crítico: roxo.
     case ReplacementDemandStatus.MISSED:
-      return 'tp-badge--danger';
+      return 'tp-badge--pending';
     default:
       return '';
   }
 }
 
-/** Janela em contagem: mm:ss, vermelho quando estourou. */
+/** Janela em contagem: mm:ss, roxo quando estourou. */
 function Countdown({ seconds }: { seconds: number }) {
   const abs = Math.abs(seconds);
   const mm = String(Math.floor(abs / 60)).padStart(2, '0');
@@ -465,7 +466,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
             {d.titularReturn && (
               <div className="is-full">
                 <dt>Retorno do titular (ao vivo da OS)</dt>
-                <dd className={d.titularReturn.isOverdue ? 'tp-error' : undefined}>
+                <dd className={d.titularReturn.isOverdue ? 'tp-pending-text' : undefined}>
                   {formatDateTime(d.titularReturn.estimatedCompletionAt)} · <Link to={`/os/${d.titularReturn.workOrderId}`}>{d.titularReturn.workOrderCode}</Link> · {WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}
                   {d.titularReturn.isOverdue && ' · previsão estourada'}
                 </dd>

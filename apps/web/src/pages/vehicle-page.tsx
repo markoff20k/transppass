@@ -151,7 +151,7 @@ export function VehiclePage() {
         </div>
         <dl className="wo-band__facts">
           <div className="wo-band__due"><dt>Km atual</dt><dd>{formatNumber(v.currentKm)} km</dd></div>
-          <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-error' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} dia(s)`}</dd></div>
+          <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-pending-text' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} dia(s)`}</dd></div>
           <div><dt>Motorista de hoje</dt><dd>{o.driverToday ? `${o.driverToday.name} · ${o.driverToday.registration}` : '—'}</dd></div>
           <div><dt>Checklist diário</dt><dd>{o.lastDailyCheck ? <>{formatDate(o.lastDailyCheck.at)} · <span className={o.lastDailyCheck.result === 'NOK' ? 'tp-error' : undefined}>{o.lastDailyCheck.result === 'OK' ? 'aprovado' : 'reprovado'}</span></> : 'não registrado'}</dd></div>
           <div><dt>Garagem</dt><dd>{o.garageName ?? '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
@@ -218,7 +218,7 @@ export function VehiclePage() {
           <div className="vpage__gauge">
             <div className="vpage__gauge-head">
               <span>Preventiva {pkg ? pkg.name : ''}</span>
-              {pkg ? <b className={pkg.kmToWindow < 0 ? 'tp-error' : undefined}>{pkg.kmToWindow < 0 ? `estourou ${formatNumber(-pkg.kmToWindow)} km` : `vence em ${formatNumber(pkg.kmToWindow)} km`}</b> : <b className="tp-muted">sem plano</b>}
+              {pkg ? <b className={pkg.kmToWindow < 0 ? 'tp-pending-text' : undefined}>{pkg.kmToWindow < 0 ? `estourou ${formatNumber(-pkg.kmToWindow)} km` : `vence em ${formatNumber(pkg.kmToWindow)} km`}</b> : <b className="tp-muted">sem plano</b>}
             </div>
             <span className={`vpage__bar${pkg && pkg.kmToWindow < 0 ? ' is-over' : pkg && pkg.progress >= 0.85 ? ' is-near' : ''}`}><i style={{ width: `${Math.round(Math.min(1, pkg?.progress ?? 0) * 100)}%` }} /></span>
             {pkg && <span className="vpage__gauge-note">janela em {formatNumber(pkg.windowKm)} km{pkg.daysToWindow !== null && pkg.kmToWindow >= 0 ? ` · ~${pkg.daysToWindow} dias` : ''} · <Link to="/preventiva">programar</Link></span>}
@@ -227,7 +227,7 @@ export function VehiclePage() {
             <div key={c.id} className="vpage__gauge">
               <div className="vpage__gauge-head">
                 <span>{c.label}</span>
-                <b className={c.status === 'OVER' ? 'tp-error' : undefined}>{c.remainingKm < 0 ? `passou ${formatNumber(-c.remainingKm)} km` : `vence em ${formatNumber(c.remainingKm)} km`}</b>
+                <b className={c.status === 'OVER' ? 'tp-pending-text' : undefined}>{c.remainingKm < 0 ? `passou ${formatNumber(-c.remainingKm)} km` : `vence em ${formatNumber(c.remainingKm)} km`}</b>
               </div>
               <span className={`vpage__bar${c.status === 'OVER' ? ' is-over' : c.status === 'NEAR' ? ' is-near' : ''}`}><i style={{ width: `${Math.min(100, c.lifePct)}%` }} /></span>
             </div>

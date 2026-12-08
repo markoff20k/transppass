@@ -15,6 +15,20 @@ const SPEED = 64;
 /** Frase de cada aviso é cortada aqui para o giro não ficar longo demais. */
 const TEXT_MAX = 140;
 
+/** Avisos que seguem vermelhos mesmo no crítico: carro quebrado na rua e falha de segurança. */
+const RED_KINDS: ReadonlySet<DashboardNotice['kind']> = new Set(['rescue', 'safety']);
+
+type NoticeTone = NoticeSeverity | 'pending';
+
+/**
+ * Cor do aviso na tela: o crítico que é só atraso (OS ou peça estourada, triagem
+ * parada, preventiva vencida) vira roxo, "precisa de ação"; o vermelho fica para
+ * o que é perigo de fato.
+ */
+function noticeTone(n: DashboardNotice): NoticeTone {
+  return n.severity === 'critical' && !RED_KINDS.has(n.kind) ? 'pending' : n.severity;
+}
+
 const clip = (text: string) => (text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1).trimEnd()}…` : text);
 
 // O letreiro é o retrato do agora (PAM a caminho, no local, triagem esperando): busca de 15 em 15 s
@@ -92,8 +106,10 @@ export function NoticeBoard() {
   if (!query.data) return null;
 
   const items = query.data.items;
-  const tone: NoticeSeverity | 'clear' = items.some((i) => i.severity === 'critical')
+  const tone: NoticeTone | 'clear' = items.some((i) => noticeTone(i) === 'critical')
     ? 'critical'
+    : items.some((i) => noticeTone(i) === 'pending')
+      ? 'pending'
     : items.some((i) => i.severity === 'warning')
       ? 'warning'
       : items.length
@@ -128,8 +144,9 @@ export function NoticeBoard() {
   );
 }
 
-const GROUPS: { severity: NoticeSeverity; title: string }[] = [
+const GROUPS: { severity: NoticeTone; title: string }[] = [
   { severity: 'critical', title: 'Críticos' },
+  { severity: 'pending', title: 'Para agir' },
   { severity: 'warning', title: 'Em atenção' },
   { severity: 'info', title: 'Informação' },
   { severity: 'good', title: 'Boas notícias' },
@@ -166,7 +183,7 @@ function AllNotices({ open, items, meta, onClose }: { open: boolean; items: Dash
       )}
       <div className="notices-all__groups">
         {GROUPS.map((g) => {
-          const list = shown.filter((i) => i.severity === g.severity);
+          const list = shown.filter((i) => noticeTone(i) === g.severity);
           if (list.length === 0) return null;
           return (
             <section key={g.severity} className={`notices-all__group is-${g.severity}`}>
@@ -229,7 +246,7 @@ function Reel({ items }: { items: DashboardNotice[] }) {
   const list = (hidden: boolean) => (
     <ul ref={hidden ? undefined : listRef} className="ticker__list" aria-hidden={hidden || undefined} style={{ minWidth: viewWidth || undefined }}>
       {items.map((n) => (
-        <li key={n.id} className={`ticker__item ticker__item--${n.severity}`}>
+        <li key={n.id} className={`ticker__item ticker__item--${noticeTone(n)}`}>
           <Link to={n.to ?? '/indicadores'} className="ticker__link" tabIndex={hidden ? -1 : 0} title={n.text}>
             <i className="ticker__dot" aria-hidden />
             <b className="ticker__area">[{n.area}]</b>

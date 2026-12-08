@@ -45,7 +45,7 @@ type SortKey = (typeof SORTS)[number];
 
 /** Ordem da coluna de status: o que pede ação primeiro. */
 const STATUS_ORDER: Record<PreventiveBurndownStatus, number> = { overdue: 0, late: 1, pending: 2, done: 3 };
-const REPORT_TONE: Record<PreventiveBurndownStatus, ReportTone> = { done: 'success', late: 'warning', overdue: 'danger', pending: 'neutral' };
+const REPORT_TONE: Record<PreventiveBurndownStatus, ReportTone> = { done: 'success', late: 'warning', overdue: 'pending', pending: 'neutral' };
 
 /** Colunas da tabela: o colSpan das linhas vazias sai daqui. */
 const COLUMNS = 8;

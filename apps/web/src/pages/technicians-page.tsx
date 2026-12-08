@@ -534,7 +534,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
       </span>
       <ul className="task-tools">
         {(list.data ?? []).map((t) => (
-          <li key={t.id} className={t.isExpired ? 'tp-error' : undefined}>
+          <li key={t.id} className={t.isExpired ? 'tp-pending-text' : undefined}>
             <span>{t.title}</span>
             <code className="tp-mono">
               {TRAINING_KINDS[t.kind]} · {formatDate(t.completedAt)}

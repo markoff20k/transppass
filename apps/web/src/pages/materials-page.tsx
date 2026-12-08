@@ -245,7 +245,7 @@ export function MaterialsPage() {
                       )}
                     </td>
                     <td className="tp-muted tp-mono">{m.location ?? '—'}</td>
-                    <td className={`is-num${m.stockQty <= 0 ? ' tp-error' : ''}`}>
+                    <td className={`is-num${m.stockQty <= 0 ? ' tp-pending-text' : ''}`}>
                       {formatNumber(m.stockQty)} <small className="tp-muted">{m.unit}</small>
                       {m.reorderPoint !== null && m.stockQty <= m.reorderPoint && (
                         <span className="mat-sub">

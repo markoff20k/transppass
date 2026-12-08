@@ -44,7 +44,7 @@ type Show = 'all' | 'seize' | 'week';
 type Place = 'eventos' | 'preventiva';
 
 const NONE: PreventiveRangeItem[] = [];
-const REPORT_TONE: Record<PreventiveRangeBand, ReportTone> = { opportunity: 'neutral', due: 'neutral', limit: 'warning', overdue: 'danger' };
+const REPORT_TONE: Record<PreventiveRangeBand, ReportTone> = { opportunity: 'neutral', due: 'neutral', limit: 'warning', overdue: 'pending' };
 const TITLE = 'Preventivas na tolerância';
 const STOPPED = 'Carro parado';
 const STOPPED_HINT = 'Na tolerância e já parado, ou com OS ou evento aberto, sem preventiva em andamento';
@@ -374,7 +374,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
               {formatNumber(counts?.due ?? 0)} no ponto · {formatNumber(counts?.limit ?? 0)} no limite
             </span>
           </div>
-          <div className={`tp-kpi ${counts && counts.overdue > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
+          <div className={`tp-kpi ${counts && counts.overdue > 0 ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
             <span className="tp-kpi__label">Vencidas</span>
             <strong className="tp-kpi__value">{formatNumber(counts?.overdue ?? 0)}</strong>
             <span className="tp-kpi__note">passaram do limite da tolerância</span>

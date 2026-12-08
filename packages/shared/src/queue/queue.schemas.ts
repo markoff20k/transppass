@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { VehicleStatus, VehicleTechnology } from '../fleet/vehicle.schemas.js';
+import type { WorkOrderType } from '../work-orders/work-order.schemas.js';
 
 /**
  * E2 — Priorização e fila (RF-07 a RF-09).
@@ -55,7 +56,8 @@ export function criticalityLabel(value: number): string {
   if (value >= CRITICALITY.FAST_TRACK) return 'Fast-track';
   if (value >= CRITICALITY.PREVENTIVE) return 'Preventiva';
   if (value >= CRITICALITY.FIELD_SERVICE) return 'Socorro/PAM';
-  if (value >= CRITICALITY.STANDARD) return 'Corretiva';
+  // Corretiva sem prioridade especial. O tipo da OS (Corretiva, Preventiva) vai em cima, no mesmo selo.
+  if (value >= CRITICALITY.STANDARD) return 'Normal';
   if (value >= CRITICALITY.MANUAL) return 'OS manual';
   return 'Adiada';
 }
@@ -100,6 +102,8 @@ export interface QueueEntryRow {
   isSafety: boolean;
   workOrderId: string | null;
   workOrderCode: string | null;
+  /** Tipo da OS (Corretiva, Preventiva): aparece ao lado do selo de criticidade, que diz só a prioridade. */
+  workOrderType: WorkOrderType | null;
   enteredAt: string;
   startedAt: string | null;
   /** Previsão recalculada a cada mudança de fila (RF-09). */

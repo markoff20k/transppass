@@ -121,6 +121,8 @@ export function AlertsCenter() {
   const fresh = pending.filter((p) => !p.seen);
   const total = fresh.length + Math.max(0, unread - twice);
   const hot = fresh.some((p) => p.overdue || p.severity === 'critical') || news.some((n) => !n.read && n.severity === 'critical');
+  // Vermelho só para o crítico (segurança, socorro, retrabalho); o resto que acende fica roxo: pede ação.
+  const hotCritical = fresh.some((p) => pendingTone(p) === 'critical') || news.some((n) => !n.read && newsTone(n) === 'critical');
   const overdue = pending.filter((p) => p.overdue).length;
 
   const openNews = (n: NotificationItem) => {
@@ -136,7 +138,7 @@ export function AlertsCenter() {
     <div ref={ref} className="alerts-anchor">
       <button
         type="button"
-        className={`header__btn alerts__trigger${hot ? ' is-hot' : ''}`}
+        className={`header__btn alerts__trigger${hot ? ' is-hot' : ''}${hot && !hotCritical ? ' is-pending' : ''}`}
         aria-label={total ? `Avisos: ${total} novos (${fresh.length} de ${pending.length} esperas sem abrir, ${unread} avisos não lidos)` : 'Avisos'}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -189,7 +191,7 @@ export function AlertsCenter() {
                   <div className="alerts__summary">
                     {overdue > 0 ? (
                       <span className="alerts__summary-late">
-                        <i className="alerts__dot is-critical" /> {overdue === 1 ? '1 passou do prazo' : `${overdue} passaram do prazo`}
+                        <i className="alerts__dot is-pending" /> {overdue === 1 ? '1 passou do prazo' : `${overdue} passaram do prazo`}
                       </span>
                     ) : (
                       <span />
@@ -267,10 +269,31 @@ export function AlertsCenter() {
   );
 }
 
+/** Tipos que ficam vermelhos: segurança, carro parado na rua (socorro) e serviço reprovado. */
+const RED_KINDS: ReadonlySet<string> = new Set(['safety', 'rescue', 'rework']);
+
+/**
+ * Tom da pendência: segurança, socorro e retrabalho ficam sempre vermelhos; o que
+ * passou do prazo ou chega como crítico fica roxo (precisa de alguém agir); as
+ * demais seguem a severidade.
+ */
+function pendingTone(item: PendingItem): 'critical' | 'pending' | PendingItem['severity'] {
+  if (RED_KINDS.has(item.kind)) return 'critical';
+  if (item.overdue || item.severity === 'critical') return 'pending';
+  return item.severity;
+}
+
+/** Tom do aviso: vermelho só para segurança, socorro e retrabalho; o resto do crítico fica roxo. */
+function newsTone(n: NotificationItem): 'critical' | 'pending' | NotificationItem['severity'] {
+  if (n.severity !== 'critical') return n.severity;
+  if (n.kind == null) return 'critical';
+  return RED_KINDS.has(n.kind) ? 'critical' : 'pending';
+}
+
 function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: number; showTeam: boolean; onOpen: () => void }) {
   const waited = Math.max(0, Math.round((now - new Date(item.since).getTime()) / 60_000));
   const toDue = Math.round((new Date(item.dueAt).getTime() - now) / 60_000);
-  const tone = item.overdue ? 'critical' : item.severity;
+  const tone = pendingTone(item);
   const due = item.overdue ? `atrasado ${waitLabel(-toDue)}` : toDue <= 24 * 60 ? `prazo em ${waitLabel(toDue)}` : null;
   const prefixes = useCcoPrefixes();
   const body = (
@@ -288,8 +311,8 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
         {item.detail && <span className="alerts__detail">{withCarPrefix(item.detail, prefixes)}</span>}
       </span>
       <span className="alerts__time">
-        <b className={item.overdue ? 'is-critical' : undefined}>há {waitLabel(waited)}</b>
-        {due && <span className={item.overdue ? 'is-critical' : undefined}>{due}</span>}
+        <b className={item.overdue ? 'is-pending' : undefined}>há {waitLabel(waited)}</b>
+        {due && <span className={item.overdue ? 'is-pending' : undefined}>{due}</span>}
       </span>
     </>
   );
@@ -310,7 +333,7 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
 
 function NewsRow({ item, now, onOpen, onRead }: { item: NotificationItem; now: number; onOpen: () => void; onRead: () => void }) {
   const ago = Math.max(0, Math.round((now - new Date(item.createdAt).getTime()) / 60_000));
-  const tone = item.severity === 'good' ? 'good' : item.severity;
+  const tone = newsTone(item);
   const prefixes = useCcoPrefixes();
   const body = (
     <>

@@ -231,6 +231,9 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   color: var(--color-danger-text);
 }
 
+/* Texto de "pendente de ação" (atrasada, estourada, vencida): roxo. O vermelho de .tp-error é só para o crítico. */
+.tp-pending-text { color: var(--color-pending-text); }
+
 /* Caixa e rádio com alvo grande o bastante para dedo com luva. */
 .tp-check {
   display: flex;
@@ -340,6 +343,10 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-card--danger {
   border-left: var(--tp-border-thick) solid var(--color-danger);
 }
+/* Roxo: precisa de ação (atrasado, vencido). O vermelho fica só para o crítico. */
+.tp-card--pending {
+  border-left: var(--tp-border-thick) solid var(--color-pending);
+}
 
 /* =========================================================================
    KPI
@@ -373,6 +380,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-kpi--good { --kpi-color: var(--color-success); }
 .tp-kpi--warn { --kpi-color: var(--color-warning); }
 .tp-kpi--danger { --kpi-color: var(--color-danger); }
+.tp-kpi--pending { --kpi-color: var(--color-pending); }
 .tp-kpi--brand { --kpi-color: var(--color-brand); }
 .tp-kpi--info { --kpi-color: var(--color-info); }
 
@@ -460,9 +468,17 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   text-overflow: ellipsis;
 }
 
+/* Selo em duas linhas: o tipo em cima (pequeno, maiúsculas) e a situação embaixo, na cor da situação.
+   Ex.: OS na fila: "CORRETIVA / Segurança", "CORRETIVA / Normal". Mesma largura e cantos do selo. */
+.tp-badge--stacked { flex-direction: column; gap: 0; min-height: 40px; padding: 3px var(--tp-space-2); line-height: 1.15; }
+.tp-badge--stacked > small { font-size: 10px; font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
+.tp-badge--stacked > span { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); }
+
 .tp-badge--success { background: var(--color-success-solid); color: var(--color-on-solid); }
 .tp-badge--warning { background: var(--color-warning-solid); color: var(--color-on-solid); }
+/* Vermelho: só o crítico (segurança, erro, reprovação). Roxo: pendente de ação (atrasada, estourada, vencida). */
 .tp-badge--danger { background: var(--color-danger-solid); color: var(--color-on-solid); }
+.tp-badge--pending { background: var(--color-pending-solid); color: var(--color-on-pending); }
 .tp-badge--info { background: var(--color-info-solid); color: var(--color-on-solid); }
 .tp-badge--brand { background: var(--color-brand-solid, var(--color-primary)); color: var(--color-on-solid); }
 /* Tolerância da preventiva: escala roxa própria (Oportunidade → No ponto → No limite → Vencida), para
@@ -594,6 +610,9 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-table tr.is-danger td {
   background: var(--color-danger-soft);
 }
+.tp-table tr.is-pending td {
+  background: var(--color-pending-soft);
+}
 .tp-table tr.is-selected td {
   background: var(--color-brand-soft);
 }
@@ -638,6 +657,10 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-alert--danger {
   background: var(--color-danger-soft);
   border-left-color: var(--color-danger);
+}
+.tp-alert--pending {
+  background: var(--color-pending-soft);
+  border-left-color: var(--color-pending);
 }
 
 .tp-alert ul {
@@ -1276,6 +1299,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-toast.is-leaving { animation: tp-toast-out 180ms var(--tp-ease) forwards; }
 .tp-toast--success { --toast-color: var(--color-success); }
 .tp-toast--error { --toast-color: var(--color-danger); }
+.tp-toast--pending { --toast-color: var(--color-pending); }
 .tp-toast--warning { --toast-color: var(--color-warning); }
 .tp-toast--info { --toast-color: var(--color-info, var(--color-brand)); }
 

@@ -196,6 +196,7 @@ Regras:
     const line = (r: (typeof rows)[number]) => ({
       car: car(r),
       workOrder: r.workOrderCode,
+      type: r.workOrderType === 'PREVENTIVE' ? 'Preventiva' : r.workOrderType === 'CORRECTIVE' ? 'Corretiva' : null,
       criticality: criticalityLabel(r.criticality),
       safety: r.isSafety,
       failure: r.failureDescription,

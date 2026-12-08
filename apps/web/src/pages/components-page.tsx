@@ -124,7 +124,7 @@ export function ComponentsPage() {
           <strong className="tp-kpi__value">{s?.tracked ?? '—'}</strong>
           <span className="tp-kpi__note">{s ? `${s.byKind.length} tipos na frota ativa` : ''}</span>
         </div>
-        <div className={`tp-kpi ${s && s.over ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
+        <div className={`tp-kpi ${s && s.over ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
           <span className="tp-kpi__label">Acima da vida esperada</span>
           <strong className="tp-kpi__value">{s?.over ?? '—'}</strong>
           <span className="tp-kpi__note">candidatos a troca preventiva antes da falha</span>
@@ -161,7 +161,7 @@ export function ComponentsPage() {
                   </div>
                   <div className="cmp-kind__row">
                     <span>
-                      {k.over ? <b className="tp-error">{k.over} acima</b> : <b>0 acima</b>} ·{' '}
+                      {k.over ? <b className="tp-pending-text">{k.over} acima</b> : <b>0 acima</b>} ·{' '}
                       {k.near} perto
                     </span>
                     <span>
@@ -262,7 +262,7 @@ export function ComponentsPage() {
               </thead>
               <tbody>
                 {pager.slice(sorted).map((c) => (
-                  <tr key={c.id} className={c.status === 'OVER' ? 'is-danger' : undefined}>
+                  <tr key={c.id} className={c.status === 'OVER' ? 'is-pending' : undefined}>
                     <td className="is-strong tp-mono"><CarCode code={c.vehicleCode} /></td>
                     <td>
                       <span className="mat-desc">{c.kindLabel}</span>
@@ -276,12 +276,12 @@ export function ComponentsPage() {
                         <i style={{ width: `${Math.min(100, c.lifePct)}%` }} />
                       </span>
                       <span className="mat-sub">
-                        <b className={c.status === 'OVER' ? 'tp-error' : undefined}>{c.lifePct}%</b>{' '}
+                        <b className={c.status === 'OVER' ? 'tp-pending-text' : undefined}>{c.lifePct}%</b>{' '}
                         · {formatNumber(c.usedKm)} de {formatNumber(c.expectedLifeKm)} km ·{' '}
                         {STATUS_LABEL[c.status]}
                       </span>
                     </td>
-                    <td className={`is-num${c.remainingKm < 0 ? ' tp-error' : ''}`}>
+                    <td className={`is-num${c.remainingKm < 0 ? ' tp-pending-text' : ''}`}>
                       {formatNumber(c.remainingKm)} km
                       {c.daysToLife !== null && c.remainingKm > 0 && (
                         <span className="mat-sub">~{c.daysToLife} dias</span>
