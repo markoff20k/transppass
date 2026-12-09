@@ -212,7 +212,11 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
   const o = query.data;
   // A OS que segura o carro. A que só aguarda entrada vem à parte: o carro segue rodando.
   const wo = o.openWorkOrder;
-  const woFam = wo ? WO_FAMILY[wo.status] ?? 'working' : 'running';
+  // Serviço parado por material é Bacalhau: carro parado, como no fluxo do Dashboard e na Garagem
+  // (basta um serviço parado, mesmo com outro andando).
+  const woFam = wo ? (wo.bacalhau || wo.stage?.key === 'BACALHAU' ? 'stopped' : WO_FAMILY[wo.status] ?? 'working') : 'running';
+  // O texto que a etapa mostra abaixo do nome (o mesmo do StageLine): inteiro na dica quando é cortado.
+  const stageText = wo?.stage ? [wo.stage.label, wo.stage.detail ?? (wo.stage.owner && wo.stage.action ? `${wo.stage.owner}: ${wo.stage.action}` : null)].filter(Boolean).join(' · ') : undefined;
   // Verso guardado em cache antes de o campo existir chega sem ele.
   const awaiting = o.awaitingEntryWorkOrders ?? [];
   const alerts = o.components.filter((c) => c.status !== 'OK').slice(0, 2);
@@ -225,15 +229,22 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
       <section className={`fleet-back__now fleet-back__now--${woFam}`} aria-label="Situação agora">
         {wo ? (
           <>
-            <span className="fleet-back__label">OS aberta {since(wo.openedAt)}</span>
-            <div className="fleet-back__row">
-              <Link to={`/os/${wo.id}`} className="fleet-back__os">
+            <div className="fleet-back__row fleet-back__row--os">
+              <Link to={`/os/${wo.id}`} className="fleet-back__os" title={`OS aberta ${since(wo.openedAt)}`}>
                 {wo.code} <ArrowUpRight size={13} aria-hidden />
               </Link>
-              <span className={`fleet-chip fleet-chip--${woFam}`}>{WORK_ORDER_STATUS_LABELS[wo.status as WorkOrderStatus]}</span>
+              {/* No Dashboard a frente já diz há quanto tempo o carro está assim: o verso não repete. */}
+              {!compact && <span className="fleet-back__muted">aberta {since(wo.openedAt)}</span>}
             </div>
-            {/* Verso guardado em cache antes de o campo existir chega sem a etapa. */}
-            {wo.stage && <StageLine stage={wo.stage} />}
+            {/* Uma leitura só da situação: a etapa diz mais que o status da OS ("Bacalhau" em vez de
+                "Em execução"). Verso guardado em cache antes de o campo existir chega sem a etapa. */}
+            {wo.stage ? (
+              <span className="fleet-back__stage" title={stageText}>
+                <StageLine stage={wo.stage} />
+              </span>
+            ) : (
+              <span className={`fleet-chip fleet-chip--${woFam}`}>{WORK_ORDER_STATUS_LABELS[wo.status as WorkOrderStatus]}</span>
+            )}
             {!compact && <span className="fleet-back__muted">desde {formatDateTime(wo.openedAt)}{o.garageName ? ` · ${o.garageName}` : ''}</span>}
           </>
         ) : (
@@ -247,7 +258,13 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
             </span>
           </>
         )}
-        {awaiting.map((a) => (
+        {/* No Dashboard a altura é fixa: as OS que aguardam atuação viram uma linha, com os códigos na dica. */}
+        {compact && awaiting.length > 0 && (
+          <span className="fleet-back__muted fleet-back__awaiting" title={awaiting.map((a) => `${a.code}${a.reason ? ` · ${a.reason}` : ''}`).join('\n')}>
+            {awaiting.length === 1 ? `${awaiting[0]!.code} aguarda atuação` : `${awaiting.length} OS aguardam atuação`}
+          </span>
+        )}
+        {!compact && awaiting.map((a) => (
           <div key={a.id} className="fleet-back__row">
             <Link to={`/os/${a.id}`} className="fleet-back__os" title={a.reason ?? undefined}>
               {a.code} <ArrowUpRight size={13} aria-hidden />

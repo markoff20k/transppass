@@ -1,40 +1,32 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, Database, Minus, RefreshCw, Repeat2, Search, Undo2 } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Database, Minus, RefreshCw, Repeat2, Undo2 } from 'lucide-react';
 import {
   EVENT_STATUS_LABELS,
-  VEHICLE_STATUS_HINTS,
   VEHICLE_STATUS_LABELS,
   type VehicleStatus,
   type DashboardData,
-  type DashboardVehicle,
   type DashboardRecentEvents,
-  VEHICLE_TECHNOLOGY_LABELS,
-  VEHICLE_CLASS_LABELS,
 } from '@app/shared';
 import { VEHICLE_STATE_FAMILY } from '@app/design-kit';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
-import { BusRender } from '@/components/bus/bus-render';
 import { InfoTip } from '@/components/ui/info-tip';
-import { FleetLegend } from '@/components/fleet/fleet-legend';
-import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
-import { BackFoot, BackHead, FlipButton, MaintenanceBack } from '@/components/fleet/fleet-card';
-import { useFlip } from '@/components/fleet/use-flip';
+import { type Family } from '@/components/fleet/fleet-legend.utils';
 import { NoticeBoard, TickerSwitch } from '@/components/dashboard/notice-board';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { SortableCards } from '@/components/ui/sortable-cards';
 import { IndicatorsSection } from '@/components/dashboard/indicators';
 import { DayReading } from '@/components/dashboard/day-reading';
+import { FleetNow } from '@/components/dashboard/fleet-now';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { DashboardSkeleton } from '@/components/dashboard/dashboard-skeleton';
 import { LiveBadge } from '@/components/ui/live-badge';
 import { KpiAi } from '@/components/ui/flip-kpi';
 import { monthName, rangeLabel, todayIso } from '@/lib/period';
-import { useUiState } from '@/features/auth/use-ui-pref';
 import { RingGauge, Sparkline } from '@/components/charts/charts';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
@@ -867,196 +859,6 @@ function StatusSummary({
         ))}
       </ul>
     </div>
-  );
-}
-
-/**
- * A frota carro a carro, com a legenda das quatro famílias de estado no
- * cabeçalho. A legenda é também o filtro: passar o mouse realça a família,
- * clicar deixa só ela na grade (clicar de novo, ou em "Todos", volta).
- */
-function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; grip?: ReactNode }) {
-  const { t } = useI18n();
-  const [selected, setSelected] = useUiState<Family | null>('dashboard.fleetStatus', null);
-  const [search, setSearch] = useUiState<string>('dashboard.fleetSearch', '');
-  const [hovered, setHovered] = useState<Family | null>(null);
-  const carLabel = useCarLabel();
-
-  // Busca pelo número do carro, prefixo ou placa: acha o carro onde ele estiver, rodando inclusive.
-  const q = search.trim().toLowerCase();
-  const matches = (v: DashboardVehicle) =>
-    !q || v.code.toLowerCase().includes(q) || carLabel(v.code).includes(q) || v.plate.toLowerCase().includes(q);
-  const visible = (selected ? vehicles.filter((v) => familyOf(v.status) === selected) : vehicles).filter(matches);
-  const focus = hovered ?? selected;
-
-  // Numa frota de centenas de carros, 400 ônibus iguais rodando não dizem nada:
-  // eles viram um cartão com a soma, e a grade mostra quem está na garagem.
-  const big = vehicles.length > 60;
-  const collapseRunning = big && selected !== 'running' && !q;
-  const running = vehicles.filter((v) => familyOf(v.status) === 'running');
-  const shown = collapseRunning ? visible.filter((v) => familyOf(v.status) !== 'running') : visible;
-  const inLine = running.filter((v) => v.status === 'IN_LINE').length;
-
-  return (
-    <CollapsibleCard
-      id="dash.fleet"
-      grip={grip}
-      className="tp-card dash-glass dash-fleet"
-      headClassName="tp-card__head dash-fleet__head"
-      label={t.dash.fleetNow}
-      head={
-        <>
-          <div>
-            <h3>
-              {t.dash.fleetNow} <LiveBadge />
-            </h3>
-            <span className="chart__hint">
-              {big ? t.dash.fleetNowHintBig : t.dash.fleetNowHint}
-            </span>
-          </div>
-          <FleetLegend
-            statuses={vehicles.map((v) => v.status)}
-            selected={selected}
-            onSelect={setSelected}
-            onHover={setHovered}
-          />
-          <label className="tp-search dash-fleet__search">
-            <Search size={15} aria-hidden />
-            <input
-              type="search"
-              className="tp-input"
-              placeholder={t.dash.searchCar}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label={t.dash.searchCar}
-            />
-          </label>
-          <Link to="/frota" className="tp-btn tp-btn--ghost tp-btn--sm">
-            {t.dash.seeAll}
-          </Link>
-        </>
-      }
-    >
-      <div className="bus-grid" data-focus={focus ?? undefined}>
-        {collapseRunning && running.length > 0 && (
-          <Link to="/frota?status=IN_LINE" className="bus-card bus-card--running bus-card--summary">
-            <BusRender
-              vehicleClass="PADRON_13M"
-              status="IN_LINE"
-              width={260}
-              title="Carros rodando"
-            />
-            <div className="bus-card__text">
-              <div className="bus-card__row">
-                <b className="bus-card__big">{running.length}</b>
-                <span className={`tp-state tp-state--running`}>{t.dash.runningSummary}</span>
-              </div>
-              <span className="tp-muted">
-                {inLine} {t.dash.inLineShort} · {running.length - inLine} {t.dash.inYardShort}
-              </span>
-            </div>
-          </Link>
-        )}
-        {shown.map((v) => (
-          <BusCard key={v.id} vehicle={v} />
-        ))}
-      </div>
-      {shown.length === 0 && !collapseRunning && (
-        <p className="tp-muted dash-fleet__empty">
-          {q ? t.dash.searchEmpty.replace('{q}', search.trim()) : t.dash.legendEmpty}
-        </p>
-      )}
-    </CollapsibleCard>
-  );
-}
-
-/**
- * O motivo é a falha que trouxe o carro. Depois do serviço, a fase muda e o
- * texto precisa dizer isso: na inspeção o reparo está sendo conferido; na
- * limpeza o reparo já foi aprovado e o carro só espera o último portão.
- */
-function reasonPhase(status: DashboardVehicle['status']): string {
-  if (status === 'IN_INSPECTION') return 'Reparo em conferência · ';
-  if (status === 'IN_CLEANING') return 'Reparo aprovado · ';
-  return '';
-}
-
-/**
- * Card de um carro na garagem. A frente é o estado de relance; a chave vira o
- * card e mostra a manutenção (OS aberta e os números de 30 dias) sem sair do
- * Dashboard. Clicar no card continua abrindo o carro.
- */
-function BusCard({ vehicle }: { vehicle: DashboardVehicle }) {
-  const family = VEHICLE_STATE_FAMILY[vehicle.status] ?? 'waiting';
-  const f = useFlip(vehicle.id);
-  const carLabel = useCarLabel();
-  return (
-    <article className={`bus-stage ${f.stageClass}`} onKeyDown={f.onKeyDown}>
-      <div className="flip__inner" onTransitionEnd={f.onTransitionEnd}>
-        <div
-          className={`bus-card bus-card--${family} flip__face`}
-          aria-hidden={f.flipped}
-          inert={f.flipped}
-        >
-          <Link
-            to={`/frota/${vehicle.id}`}
-            className="flip__link"
-            aria-label={`Abrir o carro ${carLabel(vehicle.code)}`}
-          />
-          <FlipButton code={vehicle.code} flip={f} corner />
-          {/* Item 3: a ilustração encolhe para a identificação caber na frente do cartão. */}
-          <div className="bus-card__id">
-            <span className="bus-card__pic">
-              <BusRender
-                vehicleClass={vehicle.vehicleClass}
-                technology={vehicle.technology}
-                status={vehicle.status}
-                code={vehicle.code}
-                width={120}
-              />
-            </span>
-            <span className="bus-card__ident">
-              <span className="bus-card__row">
-                <b><CarCode code={vehicle.code} /></b>
-                <span className="tp-muted">{vehicle.plate}</span>
-              </span>
-            </span>
-          </div>
-          <div className="bus-card__text">
-            <span className="bus-card__model" title={vehicle.model ?? undefined}>
-              {vehicle.model ?? 'modelo não informado'}
-              {vehicle.modelYear ? ` · ${vehicle.modelYear}` : ''}
-            </span>
-            <span className="bus-card__tech">
-              {VEHICLE_TECHNOLOGY_LABELS[vehicle.technology]}
-              {vehicle.vehicleClass ? ` · ${VEHICLE_CLASS_LABELS[vehicle.vehicleClass]}` : ''}
-              {vehicle.lot ? ` · lote ${vehicle.lot}` : ''}
-            </span>
-            <span className="bus-card__line">{vehicle.line ? `Linha ${vehicle.line}` : 'sem linha recente'}</span>
-            <span className={`tp-state tp-state--${family}`} title={VEHICLE_STATUS_HINTS[vehicle.status]}>
-              {VEHICLE_STATUS_LABELS[vehicle.status]}
-            </span>
-            <span className="bus-card__reason" title={vehicle.reason ?? undefined}>
-              {vehicle.reason ? `${reasonPhase(vehicle.status)}${vehicle.reason}` : ' '}
-            </span>
-            <span className="bus-card__since tp-muted">
-              {vehicle.hoursInState !== null
-                ? `há ${vehicle.hoursInState.toLocaleString('pt-BR')}h`
-                : ' '}
-            </span>
-          </div>
-        </div>
-        <div
-          className={`bus-card bus-card--${family} bus-card--back flip__face flip__face--back`}
-          aria-hidden={!f.flipped}
-          inert={!f.flipped}
-        >
-          <BackHead code={vehicle.code} flip={f} />
-          <MaintenanceBack id={vehicle.id} enabled={f.flipped} compact />
-          <BackFoot id={vehicle.id} />
-        </div>
-      </div>
-    </article>
   );
 }
 

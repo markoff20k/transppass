@@ -5887,6 +5887,14 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
   color: var(--color-text); text-decoration: none; white-space: nowrap;
 }
 .fleet-back__os:hover { color: var(--color-brand); }
+/* A OS e há quanto tempo está aberta, numa linha: o tempo encosta à direita. */
+.fleet-back__row--os { flex-wrap: nowrap; justify-content: space-between; }
+.fleet-back__row--os > .fleet-back__muted { white-space: nowrap; }
+.fleet-back__now > .fleet-chip { justify-self: start; }
+/* A etapa: o nome com o ponto numa linha, o que falta na de baixo. */
+.fleet-back__stage { display: block; min-width: 0; }
+.fleet-back__stage .os-stage { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5em; }
+.fleet-back__stage .os-stage > small { grid-column: 1 / -1; }
 .fleet-back__now {
   display: grid; gap: 4px;
   padding: 10px 12px;
@@ -6095,7 +6103,8 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .bus-stage .flip__face--back { position: absolute; inset: 0; }
 .bus-card--back { display: flex; flex-direction: column; gap: 6px; padding-bottom: 0; }
 .bus-card--back .fleet-back__head { align-items: center; }
-.bus-card--back .fleet-card__title { gap: 0; }
+/* Prefixo e "Manutenção" numa linha só: a altura do cartão é fixa e vai para a situação da OS. */
+.bus-card--back .fleet-card__title { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 8px; }
 .bus-card--back .fleet-card__code { font-size: var(--tp-text-md); }
 .bus-card--back .flip__btn { width: 26px; height: 26px; margin: 0; }
 .bus-card--back .fleet-back__now { padding: 6px 10px; gap: 3px; }
@@ -6103,6 +6112,10 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .bus-card--back .fleet-back__row { flex-wrap: wrap; gap: 4px 6px; }
 .bus-card--back .fleet-back__os { font-size: var(--tp-text-xs); }
 .bus-card--back .fleet-back__row .fleet-chip { padding: 2px 8px; max-width: 100%; }
+/* No cartão do Dashboard a altura é fixa: o que falta fica numa linha, inteiro na dica (title). */
+.bus-card--back .fleet-back__stage .os-stage > b,
+.bus-card--back .fleet-back__stage .os-stage > small,
+.bus-card--back .fleet-back__awaiting { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bus-card--back .fleet-back__foot { margin: auto calc(-1 * var(--tp-space-3)) 0; padding: 7px var(--tp-space-3); }
 .fleet-back__stats--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--tp-space-2); }
 .fleet-back__stats--compact > div { gap: 0; }
@@ -6115,10 +6128,14 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 /* Página do carro: o gráfico de km ocupa toda a altura do cartão ao lado da ficha. */
 .vpage__kmcard .vpage__kmbars { flex: 1; height: auto; min-height: 160px; }
 
-/* Celular: a frota em duas colunas (o cartão de 164px cabe lado a lado), o resumo ocupa a linha inteira. */
+/* Celular: a frota em duas colunas, o resumo ocupa a linha inteira. No celular estreito, uma coluna:
+   em meia largura o verso da manutenção (OS, etapa e números de 30 dias) não cabe no cartão. */
 @media (max-width: 640px) {
   .bus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tp-space-2); }
   .bus-grid .bus-card--summary { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .bus-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Indicadores: cinco KPIs em duas colunas, para o cartão ficar na altura do vizinho. */
@@ -7700,3 +7717,159 @@ button.ev-codelink:hover { background: none; color: var(--color-brand-active); }
   .pvr__show { display: flex; width: 100%; }
   .pvr__show .tp-segmented__item { flex: 1 1 auto; min-width: 0; }
 }
+
+/* ── Dashboard: "A frota agora" (cartão-resumo + mini cartões com frente e verso) ── */
+.fx-root { --fx-h: 226px; --fx-pad: 13px; --fx-id-w: 122px; container: fx / inline-size; }
+
+/* ── Cabeçalho do cartão ───────────────────────────────────────────── */
+.fx-headbar { align-items: center; row-gap: var(--tp-space-3); }
+.fx-title h3 { display: flex; align-items: center; }
+.fx-tools { display: flex; align-items: center; gap: var(--tp-space-2); justify-content: flex-end; min-width: 0; }
+.fx-filters { display: flex; align-items: center; gap: var(--tp-space-2); flex: none; }
+.fx-legend { flex-wrap: nowrap; }
+.fx-legend .tp-segmented__item { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 9px; font-size: var(--tp-text-xs); white-space: nowrap; }
+.fx-legend .tp-segmented__item b { font-variant-numeric: tabular-nums; font-weight: var(--tp-weight-bold); }
+.fx-legend .tp-segmented__item.is-zero:not(.is-active) { opacity: 0.5; }
+.fx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--sit-bg); flex: none; }
+.fx-dot--late { background: var(--color-pending); }
+.fx-search { flex: 0 1 172px; width: 172px; min-width: 120px; }
+.fx-search input.tp-input[type='search'] { height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: var(--tp-text-xs); padding-left: 28px; }
+.fx-search svg { left: 9px; width: 13px; height: 13px; }
+.fx-all { min-height: 30px; height: 30px; padding: 0 12px; font-size: var(--tp-text-xs); white-space: nowrap; }
+
+/* ── Grade ─────────────────────────────────────────────────────────── */
+.fx-grid-cards { display: grid; width: 100%; max-width: 100%; box-sizing: border-box; grid-template-columns: repeat(auto-fill, minmax(276px, 1fr)); gap: 14px; margin-top: var(--tp-space-4); }
+.fx-card { height: var(--fx-h); min-width: 0; }
+.fx-card > .flip__inner { height: 100%; }
+.fx-card[hidden] { display: none; }
+.fx-card--sum { grid-column: span 2; }
+.fx-face {
+  box-sizing: border-box; display: flex; flex-direction: column; height: 100%;
+  padding: 14px var(--fx-pad) 12px; overflow: hidden;
+  background: var(--color-surface); border: 1px solid var(--color-card-border); border-radius: 10px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 18px -10px rgb(0 0 0 / 0.22);
+}
+:root[data-theme='dark'] .fx-face { background: var(--color-surface-raised); box-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 20px -12px rgb(0 0 0 / 0.7); }
+
+/* Chave e voltar: o mesmo botão discreto, no mesmo canto, na frente e no verso. */
+.fx-card .fx-face > .fx-flip { position: absolute; z-index: 2; top: 10px; right: 10px; width: 28px; height: 28px; min-height: 28px; padding: 0; }
+.fx-flip svg { max-width: none; flex: none;  width: 14px; height: 14px; }
+.fx-flip.tp-btn--ghost, :root[data-theme='dark'] .fx-flip.tp-btn--ghost { background: transparent; color: var(--color-text-muted); border: 1px solid var(--color-border); box-shadow: none; }
+.fx-flip.tp-btn--ghost:hover { color: var(--color-text); border-color: var(--color-border-strong); }
+
+/* ── Frente: o carro ───────────────────────────────────────────────── */
+.fx-head { display: grid; grid-template-columns: minmax(0, 1fr) var(--fx-id-w); align-items: end; column-gap: 10px; height: 64px; flex: none; }
+.fx-bus { display: block; width: 100%; max-width: 160px; height: 64px; align-self: end; }
+.fx-bus svg { display: block; width: 100%; height: 100%; overflow: hidden; }
+.fx-bus svg, .fx-bus svg * { animation: none !important; }
+.fx-bus .busr__shadow, .fx-bus .busr__worklight, .fx-bus .busr__beacon, .fx-bus .busr__bubbles, .fx-bus .busr__ready, .fx-bus .busr__road { display: none; }
+.fx-id { display: grid; gap: 5px; min-width: 0; padding-bottom: 2px; }
+.fx-car { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--tp-font-display); font-size: 22px; line-height: 1; color: var(--color-text); white-space: nowrap; }
+.fx-car .car-code { letter-spacing: 0.01em; }
+.car-code.fx-car { display: inline-flex; gap: 0; align-items: baseline; }
+.fx-model { font-size: var(--tp-text-xs); line-height: 1.25; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Situação + há quanto tempo: a linha que se lê primeiro. */
+.fx-state { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; margin-top: 14px; flex: none; }
+.fx-badge { width: 7.75rem; flex: none; background: var(--sit-bg); color: var(--sit-fg); }
+.fx-since { white-space: nowrap; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.fx-since b { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text); font-variant-numeric: tabular-nums; }
+
+/* Problema: até duas linhas; com aviso, uma linha + a linha de apoio. */
+.fx-reason { height: 40px; margin-top: 12px; flex: none; display: flex; flex-direction: column; }
+.fx-sym { margin: 0; font-size: var(--tp-text-sm); line-height: 20px; color: var(--color-text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.fx-sys { color: var(--color-text-muted); }
+.fx-reason.has-flags .fx-sym { -webkit-line-clamp: 1; white-space: nowrap; display: block; text-overflow: ellipsis; }
+.fx-flags { display: flex; align-items: center; gap: 12px; height: 20px; overflow: hidden; flex-wrap: wrap; }
+.fx-flag { display: inline-flex; align-items: center; gap: 4px; height: 20px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); white-space: nowrap; }
+.fx-flag svg { width: 14px; height: 14px; flex: none; }
+.fx-flag--danger { color: var(--color-danger-text); }
+.fx-flag--warn { color: var(--color-warning-text); }
+
+/* Rodapé fixo: a previsão de volta. Atrasada: só o rótulo em roxo, o valor em texto normal. */
+.fx-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; height: 20px; border-top: 1px solid var(--color-border-subtle); font-size: var(--tp-text-sm); white-space: nowrap; min-width: 0; }
+.fx-foot__lab { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.fx-foot__val { color: var(--color-text); font-variant-numeric: tabular-nums; }
+.fx-late { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tp-text-xs); color: var(--color-pending-text); font-weight: var(--tp-weight-semibold); white-space: nowrap; }
+.fx-pending { color: var(--color-pending-text); }
+.fx-muted { color: var(--color-text-muted); }
+.fx-foot .fx-muted { font-size: var(--tp-text-xs); }
+.fx-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* ── Verso: a ficha da manutenção ──────────────────────────────────── */
+.fx-head--back { display: flex; align-items: center; height: 28px; }
+.fx-head--back .fx-id { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; padding: 0 36px 0 0; }
+.fx-os { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--tp-font-mono); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.fx-os--none { font-family: var(--tp-font-sans); font-weight: var(--tp-weight-normal, 400); color: var(--color-text-muted); }
+.fx-stage { display: flex; align-items: center; gap: 10px; height: 28px; margin-top: 12px; flex: none; }
+.fx-stage__det { min-width: 0; font-size: var(--tp-text-xs); line-height: 15px; color: var(--color-text-secondary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fx-todo { display: grid; grid-auto-rows: 20px; row-gap: 2px; margin: 10px 0 0; flex: none; }
+.fx-todo > div { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; min-width: 0; }
+.fx-todo dt { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.fx-todo dd { margin: 0; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.fx-todo dd.fx-todo__next { color: var(--color-text); font-weight: var(--tp-weight-semibold); }
+.fx-stats { display: grid; grid-template-columns: 1.4fr 1fr 0.7fr 1fr; column-gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-subtle); flex: none; }
+.fx-stats > div { display: grid; gap: 1px; min-width: 0; }
+.fx-stats span { font-size: var(--tp-text-xs); line-height: 15px; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-stats b { font-size: var(--tp-text-base); line-height: 20px; font-weight: var(--tp-weight-semibold); color: var(--color-text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-stats small { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal, 400); color: var(--color-text-muted); }
+.fx-backfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; font-size: var(--tp-text-xs); line-height: 16px; white-space: nowrap; }
+.fx-link { display: inline-flex; align-items: center; gap: 4px; font-size: var(--tp-text-xs); line-height: 16px; font-weight: var(--tp-weight-semibold); color: var(--color-brand-text); text-decoration: none; white-space: nowrap; }
+.fx-link svg { width: 13px; height: 13px; }
+.fx-link:hover { text-decoration: underline; }
+
+/* ── Cartão-resumo da frota em operação ────────────────────────────── */
+.fx-head--sum { grid-template-columns: 92px minmax(0, 1fr); height: 44px; align-items: center; }
+.fx-bus--sum { width: 92px; height: 36px; align-self: center; }
+.fx-car--sum { align-items: baseline; gap: 8px; }
+.fx-car--sum b { font-size: 28px; font-weight: 700; }
+.fx-car--sum span { font-family: var(--tp-font-sans); font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.fx-car--sum .fx-of { font-weight: var(--tp-weight-normal, 400); color: var(--color-text-muted); }
+.fx-split { margin-top: 16px; flex: none; }
+.fx-split__legend { display: flex; justify-content: space-between; gap: 12px; font-size: var(--tp-text-sm); line-height: 18px; color: var(--color-text-secondary); white-space: nowrap; }
+.fx-split__legend b { font-weight: var(--tp-weight-semibold); color: var(--color-text); font-variant-numeric: tabular-nums; }
+.fx-split__bar { display: flex; height: 6px; margin-top: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--color-success) 28%, transparent); }
+.fx-split__bar > i { display: block; height: 100%; background: var(--color-success); }
+.fx-sgrid { display: grid; row-gap: 10px; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--color-border-subtle); flex: none; }
+.fx-sgrid > div { display: grid; grid-template-columns: 172px minmax(0, 1fr) max-content; column-gap: 12px; align-items: center; height: 20px; }
+.fx-sgrid dt { font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: nowrap; }
+.fx-sgrid dd { margin: 0; font-size: var(--tp-text-sm); color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.fx-sgrid dd b { font-weight: var(--tp-weight-semibold); }
+.fx-sgrid__end { text-align: right; }
+.fx-snext__car { font-family: var(--tp-font-display); font-size: 15px; }
+
+/* ── Paginação ─────────────────────────────────────────────────────── */
+.fx-pager:not(:empty) { margin-top: var(--tp-space-3); }
+.fx-none { grid-column: 1 / -1; margin: 0; padding: var(--tp-space-4); text-align: center; color: var(--color-text-muted); font-size: var(--tp-text-sm); }
+
+/* Cabeçalho em duas linhas quando a largura não cabe tudo. */
+@container fx (max-width: 1340px) {
+  .fx-tools { order: 5; flex: 1 0 100%; justify-content: space-between; padding-top: var(--tp-space-2); }
+  .fx-search { margin-left: auto; flex: 0 1 200px; width: auto; }
+}
+@container fx (max-width: 900px) {
+  .fx-tools { flex-wrap: wrap; }
+  .fx-filters { flex: 1 0 100%; flex-wrap: wrap; }
+  .fx-legend { flex-wrap: wrap; }
+  .fx-search { flex: 1 1 auto; width: auto; margin-left: 0; }
+}
+
+@media (max-width: 640px) {
+  .fx-grid-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .fx-card--sum { grid-column: auto; height: auto; }
+  .fx-sgrid > div { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: auto auto; height: auto; row-gap: 2px; }
+  .fx-sgrid dt { grid-column: 1 / -1; }
+  .fx-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .fx-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .fx-legend--late { grid-template-columns: minmax(0, 1fr); }
+  .fx-legend .tp-segmented__item { justify-content: flex-start; }
+  .fx-legend .tp-segmented__item b { margin-left: auto; }
+}
+
+/* Celular: o complemento de cada linha do resumo desce para a linha de baixo. */
+@media (max-width: 640px) {
+  .fx-sgrid > div { grid-template-columns: minmax(0, 1fr); }
+  .fx-sgrid__end { text-align: left; }
+  .fx-sgrid__end:empty { display: none; }
+}
+:root[data-theme='dark'] .fx-flip.tp-btn--ghost { border-color: var(--color-border-strong); color: var(--color-text-secondary); }

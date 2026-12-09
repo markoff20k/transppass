@@ -267,7 +267,16 @@ export class VehiclesService {
       driverToday: lastCheck && lastCheck.checkedAt >= startToday && lastCheck.operator ? { name: lastCheck.operator.name, registration: lastCheck.operator.registration } : null,
       lastDailyCheck: lastCheck ? { at: lastCheck.checkedAt.toISOString(), result: lastCheck.result === 'NOK' ? 'NOK' : 'OK' } : null,
       nextPackage: next ? { ...next, daysToWindow: avg && avg > 0 ? Math.round(next.kmToWindow / avg) : null } : null,
-      openWorkOrder: openWo ? { id: openWo.id, code: openWo.code, status: openWo.status, openedAt: openWo.openedAt.toISOString(), stage: stageOf(openWo) } : null,
+      openWorkOrder: openWo
+        ? {
+            id: openWo.id,
+            code: openWo.code,
+            status: openWo.status,
+            openedAt: openWo.openedAt.toISOString(),
+            stage: stageOf(openWo),
+            bacalhau: openWo.status === WorkOrderStatus.WAITING_PART || openWo.tasks.some((t) => t.status === 'BLOCKED_BY_MATERIAL'),
+          }
+        : null,
       awaitingEntryWorkOrders: awaitingWos.map((w) => ({ id: w.id, code: w.code, openedAt: w.openedAt.toISOString(), reason: reasonOf(w) })),
       last30: {
         kmTraveled,

@@ -243,7 +243,15 @@ export interface VehicleOverview {
   lastDailyCheck: { at: string; result: 'OK' | 'NOK' } | null;
   nextPackage: { name: string; windowKm: number; kmToWindow: number; progress: number; daysToWindow: number | null } | null;
   /** A OS que segura o carro agora. A que só aguarda entrada não entra aqui: o carro segue rodando. */
-  openWorkOrder: { id: string; code: string; status: string; openedAt: string; stage: import('../work-orders/work-order-stage.js').WorkOrderStage } | null;
+  openWorkOrder: {
+    id: string;
+    code: string;
+    status: string;
+    openedAt: string;
+    stage: import('../work-orders/work-order-stage.js').WorkOrderStage;
+    /** Bacalhau como na Garagem e no Dashboard: a OS aguarda peça ou tem algum serviço parado por material. */
+    bacalhau?: boolean;
+  } | null;
   /** OS abertas à mão que ainda aguardam a entrada do carro na garagem, da mais antiga para a mais nova. */
   awaitingEntryWorkOrders: { id: string; code: string; openedAt: string; reason: string | null }[];
   last30: { kmTraveled: number; returns: number; workOrders: number; mkbf: number | null; downtimeHours: number; availability: number | null };
