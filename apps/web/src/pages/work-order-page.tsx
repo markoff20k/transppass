@@ -33,7 +33,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { SearchSelect } from '@/components/ui/search-select';
-import { materialRequestTone, workOrderStatusTone } from '@/lib/tones';
+import { materialRequestTone, taskStatusTone, workOrderStatusTone } from '@/lib/tones';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
@@ -675,24 +675,6 @@ export function WorkOrderPage() {
 
 // ---------------------------------------------------------------------------
 
-function taskBadge(status: TaskStatus): string {
-  switch (status) {
-    case TaskStatus.APPROVED:
-    case TaskStatus.DONE:
-      return 'tp-badge--success';
-    case TaskStatus.IN_PROGRESS:
-    case TaskStatus.IN_INSPECTION:
-      return 'tp-badge--info';
-    // Bacalhau no roxo de "pede ação" (como o cartão wo-task--pending); o vermelho fica para a reprovação.
-    case TaskStatus.BLOCKED_BY_MATERIAL:
-      return 'tp-badge--pending';
-    case TaskStatus.REJECTED:
-      return 'tp-badge--danger';
-    default:
-      return '';
-  }
-}
-
 /**
  * Um serviço da OS. O item do evento (S01) e toda sub-OS acrescentada seguem o
  * mesmo modelo: de onde veio, técnico, material, início e conclusão, cada um
@@ -770,7 +752,7 @@ function TaskCard({
         <span className="wo-task__kind">{task.isEventItem ? 'serviço do evento' : 'sub-OS'}</span>
         <span className="tp-badge">{task.specialtyName}</span>
         {task.reopenedCount > 0 && <span className="tp-badge tp-badge--danger">reaberta {task.reopenedCount}×</span>}
-        <span className={`tp-badge tp-badge--status ${taskBadge(task.status)}`} style={{ marginLeft: 'auto' }}>{TASK_STATUS_LABELS[task.status]}</span>
+        <span className={`tp-badge tp-badge--status ${taskStatusTone(task.status)}`} style={{ marginLeft: 'auto' }}>{TASK_STATUS_LABELS[task.status]}</span>
       </div>
 
       <p className="wo-task__title">{task.description}</p>

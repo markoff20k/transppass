@@ -11,6 +11,7 @@ export * from './catalog/failure-codes.js';
 export * from './events/event.schemas.js';
 export * from './queue/queue.schemas.js';
 export * from './work-orders/work-order.schemas.js';
+export * from './work-orders/work-order-stage.js';
 export * from './materials/material.schemas.js';
 export * from './metrics/metrics.schemas.js';
 export * from './metrics/consumption.schemas.js';

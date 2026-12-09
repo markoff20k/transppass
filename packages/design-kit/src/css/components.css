@@ -89,17 +89,17 @@ tbody tr:hover td .tp-btn--ghost:not(:hover) {
 /* Oportunidade que pede ação agora (ex.: "Encaixar preventiva"): amarelo da paleta com o texto
    no grafite da Transppass (~6,6:1). Destaca sem competir com o laranja do botão principal. */
 .tp-btn--attention {
-  background: var(--tp-amber-400);
-  color: var(--tp-graphite-800);
+  background: var(--color-attention);
+  color: var(--color-on-attention);
   border-color: transparent;
 }
 
 .tp-btn--attention:hover:not(:disabled) {
-  background: var(--tp-amber-500);
-  color: var(--tp-graphite-800);
+  background: var(--color-attention-hover);
+  color: var(--color-on-attention);
 }
 
-a.tp-btn--attention:hover { color: var(--tp-graphite-800); }
+a.tp-btn--attention:hover { color: var(--color-on-attention); }
 
 /* Ação destrutiva ou irreversível: liberar carro, cancelar OS. */
 .tp-btn--danger {
@@ -491,6 +491,40 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 /* Selo de estado: mesmo selo; a classe fica para quem já a usa. */
 .tp-badge--status { min-width: 7.75rem; }
 .tp-badge--status.tp-badge--brand { background: var(--color-brand-solid); border-color: transparent; color: var(--color-on-solid); }
+
+/*
+ * Placa de situação: a situação do carro em cor cheia, com ícone e nome curto, sempre do
+ * mesmo tamanho e na mesma coluna, para ler a oficina inteira correndo o olho de cima a
+ * baixo. A cor vem da família (`data-sit`), que também pinta o contador do mesmo grupo:
+ * azul anda, cinza espera a vez de alguém, amarelo travou, vermelho é retrabalho, verde
+ * está pronto. O roxo (`late`) é só do prazo estourado. Não é botão: sem hover, sem sombra.
+ */
+[data-sit='run'] { --sit-bg: var(--color-info); --sit-fg: var(--color-on-info); --sit-soft: var(--color-info-soft); --sit-text: var(--color-info-text); }
+[data-sit='wait'] { --sit-bg: var(--color-waiting); --sit-fg: var(--color-on-waiting); --sit-soft: var(--color-neutral-soft); --sit-text: var(--color-neutral-text); }
+[data-sit='stuck'] { --sit-bg: var(--color-attention); --sit-fg: var(--color-on-attention); --sit-soft: var(--color-warning-soft); --sit-text: var(--color-warning-text); }
+[data-sit='rework'] { --sit-bg: var(--color-danger); --sit-fg: var(--color-on-danger); --sit-soft: var(--color-danger-soft); --sit-text: var(--color-danger-text); }
+[data-sit='ready'] { --sit-bg: var(--color-success); --sit-fg: var(--color-on-success); --sit-soft: var(--color-success-soft); --sit-text: var(--color-success-text); }
+[data-sit='late'] { --sit-bg: var(--color-pending); --sit-fg: var(--color-on-pending); --sit-soft: var(--color-pending-soft); --sit-text: var(--color-pending-text); }
+
+.tp-plate {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0 0.8em;
+  font-size: var(--tp-text-base);
+  font-weight: var(--tp-weight-bold);
+  line-height: 1.2;
+  white-space: nowrap;
+  border-radius: 6px;
+  background: var(--sit-bg, var(--color-waiting));
+  color: var(--sit-fg, var(--color-on-waiting));
+}
+
+.tp-plate > svg { flex: none; width: 1.3em; height: 1.3em; }
+.tp-plate > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Ponto de estado — reforça a cor com forma, para quem não distingue matiz. */
 .tp-badge__dot {

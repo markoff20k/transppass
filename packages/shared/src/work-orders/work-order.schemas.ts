@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { VehicleClass, VehicleTechnology } from '../fleet/vehicle.schemas.js';
 import type { MaterialRequestStatus } from '../materials/material.schemas.js';
+import type { WorkOrderStage } from './work-order-stage.js';
 import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefinement } from '../catalog/failure-codes.js';
 
 /**
@@ -551,6 +552,8 @@ export interface WorkOrderSummary {
   supplierName: string | null;
   taskCount: number;
   tasksDone: number;
+  /** Em que pé está a OS e o que falta (a mesma etapa da Fila, da TV e da página da OS). */
+  stage: WorkOrderStage;
 }
 
 // --- Histórico de manutenção: as fichas e OS do ERP-JB ---------------------

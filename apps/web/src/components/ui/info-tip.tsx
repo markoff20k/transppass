@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { cloneElement, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 
 interface Props {
@@ -89,6 +89,28 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
       </button>
       <span role="tooltip" id={id} className={`tp-tip__panel${wide ? ' tp-tip__panel--wide' : ''}`}>
         {children}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Dica de um botão de ação: o mesmo painel do InfoTip, que abre no hover e no foco do
+ * próprio botão (sem "i" ao lado) e diz o que o clique faz antes de a pessoa clicar.
+ * O botão continua sendo o botão: o clique segue para ele, e o painel fica ligado a ele
+ * por aria-describedby.
+ */
+export function ActionTip({ align = 'end', children, tip }: {
+  align?: 'start' | 'center' | 'end';
+  children: ReactElement<{ 'aria-describedby'?: string }>;
+  tip: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <span className={`tp-tip tp-tip--${align} tp-action-tip`}>
+      {cloneElement(children, { 'aria-describedby': id })}
+      <span role="tooltip" id={id} className="tp-tip__panel">
+        {tip}
       </span>
     </span>
   );

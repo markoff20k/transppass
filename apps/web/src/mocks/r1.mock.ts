@@ -44,9 +44,9 @@ const specialties = [
 ];
 
 const queue: QueueEntryRow[] = [
-  { id: 'q-1', position: 1, criticality: 100, isFastTrack: true, status: QueueStatus.IN_SERVICE, vehicleId: vehicles[1]!.id, vehicleCode: '10002', vehiclePlate: 'ABC1D24', vehicleModel: null, vehicleTechnology: 'DIESEL', vehicleClass: null, vehicleStatus: 'IN_MAINTENANCE', eventId: 'ev-EV-2026-000141', eventCode: 'EV-2026-000141', failureDescription: 'Válvula APU com vazamento', isSafety: true, workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderType: 'CORRECTIVE', enteredAt: ago(4.2), startedAt: ago(3.8), estimatedCompletionAt: new Date(Date.now() + 1.5 * H).toISOString(), estimatedRepairMinutes: 120, waitingHours: 4.2 },
-  { id: 'q-2', position: 1, criticality: 100, isFastTrack: true, status: QueueStatus.WAITING, vehicleId: vehicles[2]!.id, vehicleCode: '10003', vehiclePlate: 'ABC1D25', vehicleModel: null, vehicleTechnology: 'DIESEL', vehicleClass: null, vehicleStatus: 'IN_MAINTENANCE', eventId: 'ev-EV-2026-000142', eventCode: 'EV-2026-000142', failureDescription: 'Cuíca de freio inoperante', isSafety: true, workOrderId: 'wo-2', workOrderCode: 'OS-2026-000040', workOrderType: 'CORRECTIVE', enteredAt: ago(31.5), startedAt: null, estimatedCompletionAt: new Date(Date.now() + 4 * H).toISOString(), estimatedRepairMinutes: 150, waitingHours: 31.5 },
-  { id: 'q-3', position: 2, criticality: 30, isFastTrack: false, status: QueueStatus.WAITING, vehicleId: 'v-207', vehicleCode: '20004', vehiclePlate: 'EBS1A04', vehicleModel: null, vehicleTechnology: 'EBUS', vehicleClass: null, vehicleStatus: 'IN_MAINTENANCE', eventId: 'ev-x', eventCode: 'EV-2026-000137', failureDescription: 'Porta não fecha completamente', isSafety: true, workOrderId: 'wo-3', workOrderCode: 'OS-2026-000039', workOrderType: 'CORRECTIVE', enteredAt: ago(3.1), startedAt: null, estimatedCompletionAt: new Date(Date.now() + 5.5 * H).toISOString(), estimatedRepairMinutes: 90, waitingHours: 3.1 },
+  { id: 'q-1', position: 1, criticality: 100, isFastTrack: true, status: QueueStatus.IN_SERVICE, vehicleId: vehicles[1]!.id, vehicleCode: '10002', vehiclePlate: 'ABC1D24', vehicleModel: null, vehicleTechnology: 'DIESEL', vehicleClass: null, vehicleStatus: 'IN_MAINTENANCE', eventId: 'ev-EV-2026-000141', eventCode: 'EV-2026-000141', failureDescription: 'Válvula APU com vazamento', isSafety: true, workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderType: 'CORRECTIVE', enteredAt: ago(4.2), startedAt: ago(3.8), estimatedCompletionAt: new Date(Date.now() + 1.5 * H).toISOString(), estimatedRepairMinutes: 120, waitingHours: 4.2, isManual: false, stage: { key: 'IN_PROGRESS', label: 'Em execução', detail: '0 de 1 serviço pronto', tone: 'info', owner: 'Mecânico', action: 'concluir o serviço' }, tasks: [{ id: 't-1', description: 'Trocar a válvula da APU', specialtyName: 'Mecânica', status: 'IN_PROGRESS', isRework: false, technicianName: 'Dario', startedAt: ago(1.2) }], recentCorrectives: 2, repeatsSameSystem: true },
+  { id: 'q-2', position: 1, criticality: 100, isFastTrack: true, status: QueueStatus.WAITING, vehicleId: vehicles[2]!.id, vehicleCode: '10003', vehiclePlate: 'ABC1D25', vehicleModel: null, vehicleTechnology: 'DIESEL', vehicleClass: null, vehicleStatus: 'IN_MAINTENANCE', eventId: 'ev-EV-2026-000142', eventCode: 'EV-2026-000142', failureDescription: 'Cuíca de freio inoperante', isSafety: true, workOrderId: 'wo-2', workOrderCode: 'OS-2026-000040', workOrderType: 'CORRECTIVE', enteredAt: ago(31.5), startedAt: null, estimatedCompletionAt: new Date(Date.now() + 4 * H).toISOString(), estimatedRepairMinutes: 150, waitingHours: 31.5, isManual: false, stage: null, tasks: [], recentCorrectives: 1, repeatsSameSystem: false },
+  { id: 'q-3', position: 2, criticality: 30, isFastTrack: false, status: QueueStatus.WAITING, vehicleId: 'v-207', vehicleCode: '20004', vehiclePlate: 'EBS1A04', vehicleModel: null, vehicleTechnology: 'EBUS', vehicleClass: null, vehicleStatus: 'IN_MAINTENANCE', eventId: 'ev-x', eventCode: 'EV-2026-000137', failureDescription: 'Porta não fecha completamente', isSafety: true, workOrderId: 'wo-3', workOrderCode: 'OS-2026-000039', workOrderType: 'CORRECTIVE', enteredAt: ago(3.1), startedAt: null, estimatedCompletionAt: new Date(Date.now() + 5.5 * H).toISOString(), estimatedRepairMinutes: 90, waitingHours: 3.1, isManual: false, stage: null, tasks: [], recentCorrectives: 1, repeatsSameSystem: false },
 ];
 
 const queueHistory: QueueChangeRow[] = [
@@ -183,6 +183,7 @@ const workOrderList: WorkOrderSummary[] = ['wo-1', 'wo-2'].map((id) => {
     id: w.id, code: w.code, type: w.type, status: w.status, vehicleCode: w.vehicleCode, vehiclePlate: w.vehiclePlate, vehicleClass: w.vehicleClass, technology: w.technology, reason: w.reason,
     openedAt: w.openedAt, estimatedCompletionAt: w.estimatedCompletionAt, downtimeMinutes: w.downtimeMinutes, isManual: w.isManual,
     isOverdue: w.isOverdue, execution: w.execution, supplierName: w.supplierName, taskCount: w.tasks.length, tasksDone: w.tasks.filter((t) => t.status === TaskStatus.APPROVED).length,
+    stage: { key: 'IN_PROGRESS', label: 'Em execução', detail: null, tone: 'info', owner: 'Mecânico', action: 'concluir o serviço' },
   };
 });
 
@@ -408,6 +409,7 @@ export const r1Handlers = [
   http.post('*/api/events/:id/field/outcome', () => HttpResponse.json(recentEvents()[2], { status: 201 })),
 
   http.get('*/api/queue', () => HttpResponse.json(queue)),
+  http.get('*/api/queue/board', () => HttpResponse.json({ generatedAt: new Date().toISOString(), bacalhau: [], awaitingEntry: [], releasedToday: [], oldestOpen: null })),
   http.get('*/api/queue/:id/history', () => HttpResponse.json(queueHistory)),
   http.post('*/api/queue/reorder', () => HttpResponse.json(queue, { status: 201 })),
 

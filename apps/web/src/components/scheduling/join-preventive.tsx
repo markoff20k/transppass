@@ -6,6 +6,7 @@ import { formatNumber } from '@/lib/format';
 import { joinTimeText } from '@/lib/preventive-range';
 import { useCarLabel } from '@/components/ui/car-code';
 import { Modal } from '@/components/ui/modal';
+import { ActionTip } from '@/components/ui/info-tip';
 
 /** Listas que mudam quando a preventiva entra numa OS: a da tolerância, a fila, a preventiva, as OS e o painel da frota. */
 const TOUCHED = [['dashboard'], ['queue'], ['scheduling'], ['work-orders'], ['fleet-panel']];
@@ -59,4 +60,30 @@ export function useJoinPreventive() {
     ) : null;
 
   return { ask: setJoining, modal };
+}
+
+/**
+ * O botão "Encaixar preventiva", com a dica no hover: o que entra, em qual OS, quanto a
+ * previsão cresce e que o clique só abre a confirmação. O mesmo na Garagem / Fila e na Preventiva.
+ */
+export function JoinPreventiveButton({ r, onClick }: { r: PreventiveRangeItem; onClick: () => void }) {
+  const target = r.seizeInto;
+  if (!target) return null;
+  return (
+    <ActionTip
+      tip={
+        <>
+          <b>Encaixar preventiva</b>
+          <span>
+            {`${r.scope.tasks} ${r.scope.tasks === 1 ? 'passo' : 'passos'} da ${r.packageName} ${r.scope.tasks === 1 ? 'entra' : 'entram'} como sub-OS da ${target.code}, que já está com o carro. O carro não para outra vez, e a previsão da OS ganha ${joinTimeText(r.scope.minutes)}.`}
+          </span>
+          <span className="tp-muted">O clique abre a confirmação; nada muda antes dela.</span>
+        </>
+      }
+    >
+      <button type="button" className="tp-btn tp-btn--attention tp-btn--sm" onClick={onClick}>
+        Encaixar preventiva
+      </button>
+    </ActionTip>
+  );
 }

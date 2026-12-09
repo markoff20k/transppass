@@ -25,6 +25,7 @@ import { AuditService } from '../common/audit.service';
 import { AvailabilityService } from '../metrics/availability.service';
 import { reasonOf } from '../common/work-order-reason';
 import { HOLDING_FIRST } from '../common/manual-work-order';
+import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 
 const DAY_MS = 86_400_000;
 
@@ -202,7 +203,7 @@ export class VehiclesService {
       this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
       this.prisma.workOrder.findMany({ where: { vehicleId: id }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
       // A OS que segura o carro e as que só aguardam a entrada dele, lidas à parte: a lista acima é cortada em 40.
-      this.prisma.workOrder.findFirst({ where: { vehicleId: id, status: { notIn: NOT_HOLDING } }, orderBy: HOLDING_FIRST, select: { id: true, code: true, status: true, openedAt: true } }),
+      this.prisma.workOrder.findFirst({ where: { vehicleId: id, status: { notIn: NOT_HOLDING } }, orderBy: HOLDING_FIRST, select: { id: true, code: true, openedAt: true, ...STAGE_SELECT } }),
       this.prisma.workOrder.findMany({
         where: { vehicleId: id, status: WorkOrderStatus.AWAITING_ENTRY },
         orderBy: { openedAt: 'asc' },
@@ -266,7 +267,7 @@ export class VehiclesService {
       driverToday: lastCheck && lastCheck.checkedAt >= startToday && lastCheck.operator ? { name: lastCheck.operator.name, registration: lastCheck.operator.registration } : null,
       lastDailyCheck: lastCheck ? { at: lastCheck.checkedAt.toISOString(), result: lastCheck.result === 'NOK' ? 'NOK' : 'OK' } : null,
       nextPackage: next ? { ...next, daysToWindow: avg && avg > 0 ? Math.round(next.kmToWindow / avg) : null } : null,
-      openWorkOrder: openWo ? { id: openWo.id, code: openWo.code, status: openWo.status, openedAt: openWo.openedAt.toISOString() } : null,
+      openWorkOrder: openWo ? { id: openWo.id, code: openWo.code, status: openWo.status, openedAt: openWo.openedAt.toISOString(), stage: stageOf(openWo) } : null,
       awaitingEntryWorkOrders: awaitingWos.map((w) => ({ id: w.id, code: w.code, openedAt: w.openedAt.toISOString(), reason: reasonOf(w) })),
       last30: {
         kmTraveled,

@@ -12,7 +12,6 @@ import {
   UserRole,
   VehicleStatus,
   WorkOrderStatus,
-  WorkOrderType,
 } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import {
@@ -54,6 +53,7 @@ import { QueueService } from '../queue/queue.service';
 import { MaterialsService } from '../materials/materials.service';
 import { planMatches } from '../scheduling/scheduling.service';
 import { nextSequentialCode } from '../common/sequence';
+import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 import { reasonOf } from '../common/work-order-reason';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { HOLDING_FIRST, isManualWorkOrder } from '../common/manual-work-order';
@@ -754,7 +754,9 @@ export class WorkOrdersService {
         where: { id: taskId },
         data: {
           status: TaskStatus.IN_PROGRESS,
-          startedAt: task.startedAt ?? new Date(),
+          // Pendente já com início é o serviço reprovado na inspeção: o retrabalho é uma execução nova
+          // (o fim também foi apagado na reprovação), e o "em execução há" da garagem conta dela.
+          startedAt: task.status === TaskStatus.PENDING && task.startedAt ? new Date() : (task.startedAt ?? new Date()),
           assignedToId: task.assignedToId ?? actorId,
         },
       });
@@ -1733,7 +1735,8 @@ export class WorkOrdersService {
         take: query.perPage,
         include: {
           vehicle: { select: { code: true, plate: true, technology: true, vehicleClass: true } },
-          tasks: { select: { status: true, code: true, description: true } },
+          tasks: { select: { status: true, code: true, description: true, reopenedCount: true } },
+          cleaning: STAGE_SELECT.cleaning,
           scheduledMaintenance: { select: { package: { select: { name: true } } } },
           event: { select: { reportedDescription: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } } },
         },
@@ -1764,6 +1767,7 @@ export class WorkOrdersService {
         supplierName: r.supplierName,
         taskCount: r.tasks.length,
         tasksDone: r.tasks.filter((t) => TASK_STATUSES_SETTLED.includes(t.status)).length,
+        stage: stageOf(r),
       })),
     );
 

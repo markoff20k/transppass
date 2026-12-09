@@ -34,7 +34,7 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { useJoinPreventive } from '@/components/scheduling/join-preventive';
+import { JoinPreventiveButton, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 
@@ -189,9 +189,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     if (r.schedule?.status === ScheduleStatus.IN_EXECUTION) return null;
     if (r.seizeInto) {
       return (
-        <button type="button" className="tp-btn tp-btn--attention tp-btn--sm" title={`Incluir a preventiva na ${r.seizeInto.code}, sem abrir outra parada`} onClick={() => ask(r)}>
-          Encaixar preventiva
-        </button>
+        <JoinPreventiveButton r={r} onClick={() => ask(r)} />
       );
     }
     // A parada já programada aparece em "Em aberto"; o carro não aceita outra.

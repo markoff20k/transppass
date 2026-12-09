@@ -1,11 +1,10 @@
-import { cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { Tv } from 'lucide-react';
 import {
   ReasonCodeList,
   UserRole,
-  VEHICLE_TECHNOLOGY_LABELS,
-  WORK_ORDER_TYPE_LABELS,
   criticalityLabel,
   type QueueChangeRow,
   type VehicleClass,
@@ -15,87 +14,24 @@ import {
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
+import { toast } from '@/lib/toast';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { BrandLoader } from '@/components/brand/brand-loader';
-import { Pager } from '@/components/ui/pager';
-import { usePager } from '@/lib/pager';
-import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
-import { useTableFilters } from '@/lib/table-filters';
 import { SortableList } from '@/components/ui/sortable-cards';
 import { useAuth } from '@/features/auth/use-auth';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { FailureFlags } from '@/components/ui/failure-flags';
 import { BusRender } from '@/components/bus/bus-render';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
+import { ServiceBoard } from '@/components/queue/service-board';
+import { SituationPlate, situationOf } from '@/components/queue/situation';
 import { PageReading } from '@/features/ia/page-reading';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { InfoTip } from '@/components/ui/info-tip';
+import { Forecast, GarageKpis, KindBadge, OldestOpen, RecurrenceBadge, TaskLines, carInfo, kindOf, queueAge, recurrenceText, shortFailure, stageOwner, useGarageBoard } from '@/components/queue/garage-board';
+import { useNow } from '@/features/alerts/alert-time';
 
-const CRITICALITY_LABELS = ['Segurança', 'Fast-track', 'Preventiva', 'Socorro/PAM', 'Normal', 'OS manual', 'Adiada'] as const;
-
-/** O tipo da OS: vai em cima, no selo da criticidade (que diz a prioridade na fila). */
-const kindOf = (r: QueueEntryRow) => (r.workOrderType ? WORK_ORDER_TYPE_LABELS[r.workOrderType] : 'Sem OS');
-
-/** Um selo só, em duas linhas: "CORRETIVA" em cima e a prioridade embaixo, na cor da prioridade. */
-function KindBadge({ row }: { row: QueueEntryRow }) {
-  const label = criticalityLabel(row.criticality);
-  return (
-    <span className={`tp-badge tp-badge--stacked ${criticalityTone(label)}`} title={`${kindOf(row)} · prioridade ${label}`}>
-      <small>{kindOf(row)}</small>
-      <span>{label}</span>
-    </span>
-  );
-}
 const GRIP_LABEL = 'Arrastar para mudar a posição';
-
-/**
- * Modelo do chassi e tecnologia: com o prefixo, é como a garagem reconhece o carro (a placa não).
- * O lote fica de fora porque o prefixo já o mostra (80 = AR9, 81 = E8).
- */
-const carInfo = (r: QueueEntryRow) => [r.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[r.vehicleTechnology]].filter(Boolean).join(' · ');
-
-/**
- * O número do cartão do topo abre, no hover (ou no toque), a lista do que ele conta:
- * cada carro com a OS e o dado ao lado. Vazio, diz que não há nenhum.
- */
-function KpiList({ value, title, rows, side, empty }: {
-  value: string;
-  title: string;
-  rows: QueueEntryRow[];
-  side: (r: QueueEntryRow) => string;
-  empty: string;
-}) {
-  const carLabel = useCarLabel();
-  return (
-    <InfoTip label={`Ver a lista: ${title}`} align="start" wide trigger={value} className="kpi-list">
-      <b>{title}</b>
-      {rows.length === 0 ? (
-        <span>{empty}</span>
-      ) : (
-        <ol className="steps-tip__list">
-          {rows.map((r) => (
-            <li key={r.id}>
-              <span>
-                {carLabel(r.vehicleCode)} · {r.workOrderCode ?? '—'}
-                <small>{r.failureDescription ?? 'sem falha registrada'}</small>
-              </span>
-              <span>{side(r)}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </InfoTip>
-  );
-}
-
-/** Cor do selo de criticidade: só as faixas que furam a fila ganham cor forte. */
-function criticalityTone(label: string): string {
-  if (label === 'Segurança') return 'tp-badge--danger';
-  if (label === 'Fast-track') return 'tp-badge--brand';
-  if (label === 'Preventiva') return 'tp-badge--info';
-  if (label === 'Socorro/PAM') return 'tp-badge--warning';
-  return '';
-}
 
 /** Ordem com um carro levado para `pos` (1-based): é a prévia enquanto o motivo não é confirmado. */
 function moveTo(ids: string[], id: string, pos: number): string[] {
@@ -136,7 +72,16 @@ export function QueuePage() {
     eyebrow: 'Operação',
     title: 'Fila de manutenção',
     description: 'Ordem automática por criticidade. Arraste o cartão para mudar a posição; toda mudança fica no histórico.',
+    actions: (
+      // A tela da TV da oficina: tela cheia, letra grande e tudo numa página só.
+      <Link to="/fila/tv" className="tp-btn tp-btn--secondary tp-btn--sm">
+        <Tv size={14} /> Modo TV
+      </Link>
+    ),
   });
+  // O relógio da tela: a previsão e o tempo de cada serviço andam sem buscar de novo.
+  const now = useNow(30_000);
+  const board = useGarageBoard();
 
   const queue = useQuery({
     queryKey: ['queue'],
@@ -147,21 +92,21 @@ export function QueuePage() {
   const rows = queue.data ?? [];
   const waiting = rows.filter((r) => r.status === 'WAITING').sort((a, b) => a.position - b.position);
   const inService = rows.filter((r) => r.status === 'IN_SERVICE');
+  // O painel acompanha a fila: com ele aberto, a situação e os serviços seguem ao vivo.
+  const selectedRow = selected ? rows.find((r) => r.id === selected.id) ?? null : null;
+  // O carro saiu da fila com o painel aberto (liberado ou cancelado em outro aparelho): o painel
+  // fecha e avisa, em vez de seguir mostrando o retrato da hora do clique.
+  const selectedGone = selected !== null && queue.data !== undefined && selectedRow === null;
+  const goneLabel = selected ? carLabel(selected.vehicleCode) : '';
+  useEffect(() => {
+    if (!selectedGone) return;
+    setSelected(null);
+    toast.info(`O carro ${goneLabel} saiu da fila`);
+  }, [selectedGone, goneLabel]);
 
   const serverOrder = waiting.map((r) => r.id);
   const order = preview && serverOrder.includes(preview.id) ? moveTo(serverOrder, preview.id, preview.pos) : serverOrder;
   const byId = new Map(waiting.map((r) => [r.id, r]));
-
-  // Filtros por coluna, salvos na conta: valem para a tabela de quem já está na valeta.
-  const filters = useTableFilters('fila', inService, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${carInfo(r)}`, placeholder: 'Prefixo, modelo' },
-    { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.failureDescription ?? ''}${r.isSafety ? ' segurança' : ''}${r.isFastTrack ? ' fast-track' : ''}` },
-    { key: 'criticality', kind: 'select', label: 'criticidade', get: (r) => criticalityLabel(r.criticality), options: CRITICALITY_LABELS },
-    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => (r.workOrderId ? r.workOrderCode : ''), placeholder: 'Código' },
-    { key: 'waiting', kind: 'number', label: 'espera em horas', get: (r) => r.waitingHours, placeholder: 'horas' },
-    { key: 'eta', kind: 'text', label: 'previsão', get: (r) => (r.estimatedCompletionAt ? formatDateTime(r.estimatedCompletionAt) : ''), placeholder: 'dd/mm' },
-  ], { car: (r) => r.vehicleCode });
-  const pager = usePager('fila', filters.rows.length, filters.resetKey);
 
   // Enquanto o arrasto salva, a prévia segura a nova ordem: abrir ou fechar o painel não a desfaz.
   const open = (row: QueueEntryRow) => {
@@ -220,12 +165,13 @@ export function QueuePage() {
           </div>
         </div>
         <p className="queue-card__failure">
-          {row.failureDescription ?? '—'}
+          {shortFailure(row.failureDescription)}
         </p>
-        {((row.isSafety && label !== 'Segurança') || (row.isFastTrack && label !== 'Fast-track')) && (
+        {((row.isSafety && label !== 'Segurança') || (row.isFastTrack && label !== 'Fast-track') || row.recentCorrectives > 1) && (
           <div className="queue-card__flags">
             {row.isSafety && label !== 'Segurança' && <span className="tp-badge tp-badge--danger">segurança</span>}
             {row.isFastTrack && label !== 'Fast-track' && <span className="tp-badge tp-badge--brand">fast-track</span>}
+            <RecurrenceBadge row={row} />
           </div>
         )}
         <dl className="queue-card__facts">
@@ -235,11 +181,11 @@ export function QueuePage() {
           </div>
           <div>
             <dt>Espera</dt>
-            <dd>{row.waitingHours}h</dd>
+            <dd>{queueAge(row, now)}</dd>
           </div>
           <div>
-            <dt>Previsão</dt>
-            <dd>{row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}</dd>
+            <dt>Previsão de saída</dt>
+            <dd><Forecast iso={row.estimatedCompletionAt} now={now} /></dd>
           </div>
         </dl>
         <footer className="queue-card__actions">
@@ -253,61 +199,9 @@ export function QueuePage() {
 
   return (
     <>
-      {/* Números fixos da fila; o "i" de cada um diz exatamente o que entra na conta. */}
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">
-            Aguardando valeta
-            <InfoTip label="O que é Aguardando valeta" align="start" className="fleet-tip">
-              <b>Aguardando valeta</b>
-              <span>Carros na fila que ainda não entraram em atendimento. Estão nos cartões logo abaixo, na ordem em que vão para a valeta: pela criticidade da falha ou como o ADMIN e o PCM arrastaram.</span>
-            </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">
-            <KpiList value={String(waiting.length)} title="Aguardando valeta, na ordem da fila" rows={order.flatMap((id) => byId.get(id) ?? [])} side={(r) => `${r.waitingHours}h`} empty="Nenhum carro aguardando valeta." />
-          </strong>
-        </div>
-        <div className="tp-kpi tp-kpi--brand">
-          <span className="tp-kpi__label">
-            Em atendimento
-            <InfoTip label="O que é Em atendimento" align="start" className="fleet-tip">
-              <b>Em atendimento</b>
-              <span>Carros que já saíram da espera e estão com a OS em atuação na oficina. A lista é a da seção Em atendimento, mais abaixo.</span>
-            </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">
-            <KpiList value={String(inService.length)} title="Em atendimento" rows={inService} side={(r) => `${r.waitingHours}h`} empty="Nenhum carro em atendimento." />
-          </strong>
-        </div>
-        <div className={`tp-kpi ${waiting.some((r) => r.isSafety) ? 'tp-kpi--danger' : ''}`}>
-          <span className="tp-kpi__label">
-            Falhas de segurança
-            <InfoTip label="O que é Falhas de segurança" align="start" className="fleet-tip">
-              <b>Falhas de segurança</b>
-              <span>Quantos carros aguardando valeta têm falha de segurança, marcada no evento ou no catálogo de falhas. Eles entram na fila à frente dos carros de criticidade menor. Os que já estão em atendimento não entram nesta conta. O cartão fica vermelho quando há pelo menos um.</span>
-            </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">
-            <KpiList value={String(waiting.filter((r) => r.isSafety).length)} title="Falhas de segurança aguardando valeta" rows={waiting.filter((r) => r.isSafety)} side={(r) => `${r.position}º na fila`} empty="Nenhum carro com falha de segurança aguardando valeta." />
-          </strong>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">
-            Espera mais longa
-            <InfoTip label="O que é Espera mais longa" align="start" className="fleet-tip">
-              <b>Espera mais longa</b>
-              <span>Há quantas horas o carro que espera há mais tempo entrou na fila. Só conta quem ainda aguarda valeta; sem carro aguardando, aparece um traço.</span>
-            </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">
-            {waiting.length ? (
-              <KpiList value={`${Math.max(...waiting.map((r) => r.waitingHours))}h`} title="Esperas mais longas na fila" rows={[...waiting].sort((a, b) => b.waitingHours - a.waitingHours).slice(0, 5)} side={(r) => `${r.waitingHours}h`} empty="" />
-            ) : (
-              '—'
-            )}
-          </strong>
-        </div>
-      </div>
+      {/* O placar da garagem; o "i" de cada número diz o que entra na conta, e o número abre a lista. */}
+      <GarageKpis waiting={order.flatMap((id) => byId.get(id) ?? [])} inService={inService} board={board.data} now={now} />
+      <OldestOpen board={board.data} now={now} />
 
       <PageReading page="queue" subject="a garagem" />
 
@@ -350,89 +244,13 @@ export function QueuePage() {
         )}
       </CollapsibleCard>
 
-      <CollapsibleCard
-        id="fila.atendimento"
-        className="tp-card"
-        headClassName="tp-card__head"
-        label="Em atendimento"
-        head={
-          <>
-            <div>
-              <h3>Em atendimento</h3>
-              <span className="chart__hint">clique num carro para ver o histórico</span>
-            </div>
-            <FilterTools filters={filters} />
-          </>
-        }
-      >
-
-        {queue.isPending ? (
-          <BrandLoader size={44} label="Carregando" />
-        ) : inService.length === 0 ? (
-          <div className="tp-table__empty">Nenhum carro em atendimento.</div>
-        ) : (
-          <div className="tp-table-wrap">
-            <table className="tp-table tp-table--filters">
-              <thead>
-                <tr>
-                  <th>Carro</th>
-                  <th>Falha</th>
-                  <th>Tipo e criticidade</th>
-                  <th>OS</th>
-                  <th className="is-num">Espera</th>
-                  <th>Previsão</th>
-                </tr>
-                <FilterRow filters={filters} />
-              </thead>
-              <tbody>
-                <FilterEmpty filters={filters} colSpan={6}>Nenhum carro com esses filtros.</FilterEmpty>
-                {pager.slice([...filters.rows]).map((row) => (
-                  <tr
-                    key={row.id}
-                    className={`is-clickable${row.isSafety ? ' is-danger' : ''}${selected?.id === row.id ? ' is-selected' : ''}`}
-                    onClick={() => open(row)}
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && open(row)}
-                  >
-                    <td className="is-strong">
-                      <CarCode code={row.vehicleCode} />
-                      <span className="pvr__sub">{carInfo(row)}</span>
-                    </td>
-                    <td>
-                      {row.failureDescription ?? '—'}
-                      {/* Como no cartão: a marca só aparece quando a criticidade ao lado não diz a mesma coisa. */}
-                      {row.isSafety && criticalityLabel(row.criticality) !== 'Segurança' && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
-                      {row.isFastTrack && criticalityLabel(row.criticality) !== 'Fast-track' && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
-                    </td>
-                    <td>
-                      <KindBadge row={row} />
-                    </td>
-                    <td className="tp-muted">
-                      {row.workOrderId ? (
-                        <Link to={`/os/${row.workOrderId}`} onClick={(e) => e.stopPropagation()}>
-                          {row.workOrderCode}
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="is-num">{row.waitingHours}h</td>
-                    <td className="tp-muted">
-                      {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager pager={pager} label="carros" />
-          </div>
-        )}
-      </CollapsibleCard>
+      <ServiceBoard rows={inService} waitingCount={waiting.length} now={now} loading={queue.isPending} selectedId={selected?.id ?? null} onOpen={open} />
 
       <QueueDrawer
         // Chave nova a cada abertura: motivo e observação voltam vazios.
         key={selected ? selected.id : 'none'}
-        entry={selected}
+        entry={selectedRow}
+        now={now}
         canReorder={canReorder}
         maxPosition={waiting.length}
         onPreview={(pos) => setPreview(selected && pos !== null ? { id: selected.id, pos } : null)}
@@ -449,6 +267,7 @@ export function QueuePage() {
 
 function QueueDrawer({
   entry,
+  now,
   canReorder,
   maxPosition,
   onPreview,
@@ -456,6 +275,8 @@ function QueueDrawer({
   onChanged,
 }: {
   entry: QueueEntryRow | null;
+  /** O relógio da tela: a previsão do painel anda junto com a da linha. */
+  now: number;
   canReorder: boolean;
   maxPosition: number;
   onPreview: (pos: number | null) => void;
@@ -512,6 +333,13 @@ function QueueDrawer({
     setMoving(false);
     onPreview(null);
   };
+  // O carro saiu da espera em outro aparelho (o atendimento começou): mover na fila não vale mais.
+  const leftWaiting = moving && !!entry && entry.status !== 'WAITING';
+  useEffect(() => {
+    if (!leftWaiting) return;
+    setMoving(false);
+    onPreview(null);
+  }, [leftWaiting, onPreview]);
   const carLabel = useCarLabel();
 
   if (!entry) return null;
@@ -523,7 +351,7 @@ function QueueDrawer({
     <Drawer
       open
       onClose={close}
-      eyebrow={`Posição ${entry.position} · ${entry.status === 'IN_SERVICE' ? 'em atendimento' : 'aguardando'}`}
+      eyebrow={entry.status === 'IN_SERVICE' ? 'Em atendimento' : `Posição ${entry.position} · aguardando`}
       title={`Carro ${carLabel(entry.vehicleCode)}`}
       description={entry.failureDescription ?? undefined}
       footer={
@@ -571,7 +399,7 @@ function QueueDrawer({
         )
       }
     >
-      <dl className="tp-facts">
+      <dl className="tp-facts yard-facts">
         <div>
           <dt>Carro</dt>
           <dd>{carInfo(entry)}</dd>
@@ -580,8 +408,10 @@ function QueueDrawer({
           <dt>Tipo e criticidade</dt>
           <dd>
             {kindOf(entry)} · {criticalityLabel(entry.criticality)}
-            {entry.isSafety && criticalityLabel(entry.criticality) !== 'Segurança' && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
-            {entry.isFastTrack && criticalityLabel(entry.criticality) !== 'Fast-track' && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
+            <FailureFlags
+              safety={entry.isSafety && criticalityLabel(entry.criticality) !== 'Segurança'}
+              fastTrack={entry.isFastTrack && criticalityLabel(entry.criticality) !== 'Fast-track'}
+            />
           </dd>
         </div>
         <div>
@@ -597,10 +427,42 @@ function QueueDrawer({
           <dd>{formatDateTime(entry.enteredAt)}</dd>
         </div>
         <div>
-          <dt>Previsão</dt>
-          <dd>{entry.estimatedCompletionAt ? formatDateTime(entry.estimatedCompletionAt) : '—'}</dd>
+          <dt>Previsão de saída</dt>
+          <dd><Forecast iso={entry.estimatedCompletionAt} now={now} /></dd>
         </div>
+        {entry.stage && (
+          <div>
+            <dt>Situação</dt>
+            {/* A mesma placa da lista; ao lado, o nome inteiro da etapa e o que falta. */}
+            <dd className="yard-fact">
+              <SituationPlate stage={entry.stage} />
+              <small>
+                {[entry.stage.label === situationOf(entry.stage).label ? null : entry.stage.label, entry.stage.detail].filter(Boolean).join(' · ')}
+              </small>
+            </dd>
+          </div>
+        )}
+        {entry.stage?.owner && (
+          <div>
+            <dt>Com quem está</dt>
+            <dd>{[stageOwner(entry, now).who, stageOwner(entry, now).what].filter(Boolean).join(' · ')}</dd>
+          </div>
+        )}
+        {recurrenceText(entry) && (
+          <div>
+            <dt>Reincidência</dt>
+            <dd>{recurrenceText(entry)}</dd>
+          </div>
+        )}
       </dl>
+
+      {/* Os serviços abertos, um a um: o que a linha da tabela resume em "Situação" e "Com quem está". */}
+      {!moving && entry.tasks.length > 0 && (
+        <div className="tp-stack">
+          <h3>Serviços abertos</h3>
+          <TaskLines tasks={entry.tasks} now={now} failure={entry.failureDescription} />
+        </div>
+      )}
 
       {moving && (
         <div className="tp-stack">

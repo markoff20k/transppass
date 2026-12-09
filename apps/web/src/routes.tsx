@@ -12,6 +12,7 @@ import { CatalogPage } from '@/pages/catalog-page';
 import { EventsPage } from '@/pages/events-page';
 import { TriagePage } from '@/pages/triage-page';
 import { QueuePage } from '@/pages/queue-page';
+import { GarageTvPage } from '@/pages/garage-tv-page';
 import { FieldServicePage } from '@/pages/field-service-page';
 import { WorkOrdersPage } from '@/pages/work-orders-page';
 import { WorkOrderPage } from '@/pages/work-order-page';
@@ -56,6 +57,8 @@ export const router = createBrowserRouter([
     children: [
       // Senha provisória: fora do shell, antes de qualquer tela
       { path: '/primeiro-acesso', element: <FirstAccessPage /> },
+      // Garagem / Fila na TV da oficina: tela cheia, fora do menu
+      { path: '/fila/tv', element: <GarageTvPage /> },
       {
         element: <AppShell />,
         children: [

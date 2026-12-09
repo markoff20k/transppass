@@ -27,6 +27,8 @@ import { SortTh, useSortState } from '@/components/ui/sort-th';
 import type { WorkOrderSort } from '@app/shared';
 import { MaintenanceHistorySection } from './work-orders-history';
 import { PageReading } from '@/features/ia/page-reading';
+import { StageLine } from '@/components/work-orders/stage-line';
+import { shortFailure } from '@/components/queue/garage-board';
 
 /** Filtro virtual: os três portões antes de liberar o carro (RN-04). */
 const RELEASING = 'RELEASING';
@@ -446,7 +448,7 @@ export function WorkOrdersPage() {
               <tbody>
                 {rows.map((row) => {
                   const pct = row.taskCount ? Math.round((row.tasksDone / row.taskCount) * 100) : 0;
-                  // Aguardando entrada: sem relógio nem previsão, então a linha nunca aparece como estourada.
+                                  // Aguardando entrada: sem relógio nem previsão, então a linha nunca aparece como estourada.
                   const awaitingEntry = row.status === WorkOrderStatus.AWAITING_ENTRY;
                   const late = row.isOverdue && !awaitingEntry;
                   // OS aberta à mão não conta o carro como parado: a coluna mostra só a abertura.
@@ -466,7 +468,7 @@ export function WorkOrdersPage() {
                         </span>
                       </td>
                       <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 260 }}>
-                        {row.reason ?? '—'}
+                        {shortFailure(row.reason)}
                       </td>
                       <td className="tp-muted">{WORK_ORDER_TYPE_LABELS[row.type]}</td>
                       <td>
@@ -482,6 +484,12 @@ export function WorkOrdersPage() {
                             title={row.supplierName ?? undefined}
                           >
                             terceiro
+                          </span>
+                        )}
+                        {/* O selo diz a situação; embaixo, a etapa e o que falta (a mesma das outras telas). */}
+                        {row.status !== WorkOrderStatus.AWAITING_ENTRY && (
+                          <span className="wo-table__stage">
+                            <StageLine stage={row.stage} />
                           </span>
                         )}
                       </td>
@@ -542,7 +550,6 @@ export function WorkOrdersPage() {
  * então saem o estado, o andamento, o relógio e a previsão, e fica só quando a OS foi sinalizada.
  */
 function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?: boolean }) {
-  const pct = row.taskCount ? Math.round((row.tasksDone / row.taskCount) * 100) : 0;
   // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como estourada.
   const late = row.isOverdue && !awaiting;
   const tone = late
@@ -581,24 +588,11 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
           </span>
         </div>
       </div>
-      <p className="wob-card__reason">
-        {row.status === WorkOrderStatus.IN_CLEANING
-          ? 'Reparo aprovado · '
-          : row.status === WorkOrderStatus.IN_INSPECTION
-            ? 'Reparo em conferência · '
-            : row.status === WorkOrderStatus.TECH_CLOSED
-              ? 'Serviço concluído · '
-              : ''}
-        {row.reason ?? 'Sem motivo registrado'}
-      </p>
+      <p className="wob-card__reason">{row.reason ? shortFailure(row.reason) : 'Sem motivo registrado'}</p>
+      {/* Em que pé está a OS e o que falta: a mesma etapa da Fila, da TV e da página da OS. */}
       {!awaiting && (
-        <div className="wob-card__progress">
-          <span className="fleet-card__bar">
-            <i style={{ width: `${pct}%` }} />
-          </span>
-          <span className="wob-card__progress-text">
-            {row.tasksDone}/{row.taskCount} sub-OS
-          </span>
+        <div className="wob-card__stage">
+          <StageLine stage={row.stage} />
         </div>
       )}
       <footer className="wob-card__foot">

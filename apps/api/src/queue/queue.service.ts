@@ -1,11 +1,15 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
-import { QueueStatus, ReasonCodeList, WorkOrderType } from '@prisma/client';
+import { QueueStatus, ReasonCodeList, TaskStatus, VehicleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import {
   CRITICALITY,
   DEFAULT_REPAIR_MINUTES,
   FAST_TRACK_ENABLED,
+  RECURRENCE_DAYS,
   describeFailureCode,
+  isReworkTask,
+  type GarageBoard,
+  type GarageCarRow,
   type QueueChangeRow,
   type QueueEntryRow,
   type QueueQuery,
@@ -15,8 +19,44 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NotificationsService } from '../common/notifications.service';
 import { reasonOf } from '../common/work-order-reason';
+import { HOLDING_FIRST, isManualWorkOrder } from '../common/manual-work-order';
+import { stageOf } from '../common/work-order-stage';
 
 type Tx = Prisma.TransactionClient;
+
+/** Serviços que ainda contam na tela da garagem: os concluídos, aprovados e cancelados saem da lista. */
+const OPEN_TASK_STATUSES: TaskStatus[] = [TaskStatus.PENDING, TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED_BY_MATERIAL, TaskStatus.REJECTED, TaskStatus.IN_INSPECTION];
+/** Ordem dos serviços na tela da garagem: o que está andando e o que travou vêm antes do que espera. */
+const TASK_ORDER: Partial<Record<TaskStatus, number>> = {
+  [TaskStatus.IN_PROGRESS]: 0,
+  [TaskStatus.BLOCKED_BY_MATERIAL]: 1,
+  [TaskStatus.REJECTED]: 2,
+  [TaskStatus.IN_INSPECTION]: 3,
+  [TaskStatus.PENDING]: 4,
+};
+/** O reprovado na inspeção volta como pendente: na lista ele fica na altura do retrabalho, não no fim. */
+const taskRank = (t: { status: TaskStatus; reopenedCount: number }) => (isReworkTask(t) ? TASK_ORDER[TaskStatus.REJECTED]! : TASK_ORDER[t.status] ?? 9);
+/** Desde quando o serviço está em execução: o início, ou a entrega da peça que o destravou depois dele. */
+const resumedAt = (t: { startedAt: Date | null; materialRequests?: { deliveredAt: Date | null }[] }) => {
+  const delivered = t.materialRequests?.[0]?.deliveredAt;
+  return t.startedAt && delivered && delivered > t.startedAt ? delivered : t.startedAt;
+};
+/** OS que ainda estão com a oficina. */
+const CLOSED_WORK_ORDER = [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED];
+const DAY_MS = 86_400_000;
+/** O sistema da falha: as três primeiras posições do código do subsistema (como nas métricas). */
+const systemOf = (subsystemCode: string | null | undefined) => (subsystemCode ? subsystemCode.slice(0, 3) : null);
+/** Como a garagem chama o mecânico: o primeiro nome. */
+const nicknameOf = (name: string | null | undefined) => (name ? name.trim().split(/\s+/)[0] ?? null : null);
+
+/** Campos da OS que o motivo em uma linha (reasonOf) usa. */
+const REASON_SELECT = {
+  type: true,
+  cancelReason: true,
+  event: { select: { reportedDescription: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } } },
+  scheduledMaintenance: { select: { package: { select: { name: true } } } },
+  tasks: { select: { code: true, description: true } },
+} satisfies Prisma.WorkOrderSelect;
 
 /** Motivo usado quando o próprio sistema move a fila (fast-track, RF-06). */
 const SYSTEM_REASON_CODE = 'SISTEMA';
@@ -289,7 +329,33 @@ export class QueueService implements OnApplicationBootstrap {
           select: {
             code: true,
             type: true,
-            tasks: { select: { code: true, description: true } },
+            status: true,
+            techClosedAt: true,
+            releasedAt: true,
+            signalledAt: true,
+            estimatedCompletionAt: true,
+            eventId: true,
+            cleaning: { select: { status: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
+            tasks: {
+              select: {
+                id: true,
+                code: true,
+                description: true,
+                status: true,
+                reopenedCount: true,
+                startedAt: true,
+                // A peça que destravou o serviço: a execução recomeça na entrega.
+                materialRequests: {
+                  where: { blocksTask: true, deliveredAt: { not: null } },
+                  select: { deliveredAt: true },
+                  orderBy: { deliveredAt: 'desc' },
+                  take: 1,
+                },
+                specialty: { select: { name: true } },
+                technician: { select: { name: true } },
+              },
+              orderBy: { code: 'asc' },
+            },
             scheduledMaintenance: { select: { package: { select: { name: true } } } },
           },
         },
@@ -297,6 +363,35 @@ export class QueueService implements OnApplicationBootstrap {
     });
 
     const now = Date.now();
+
+    // Reincidência: as OS corretivas de cada carro nos últimos dias (a atual conta).
+    const since = new Date(now - RECURRENCE_DAYS * DAY_MS);
+    const recent = rows.length
+      ? await client.workOrder.findMany({
+          where: {
+            vehicleId: { in: [...new Set(rows.map((r) => r.vehicleId))] },
+            type: WorkOrderType.CORRECTIVE,
+            status: { not: WorkOrderStatus.CANCELLED },
+            OR: [{ openedAt: { gte: since } }, { signalledAt: { gte: since } }],
+          },
+          select: { id: true, vehicleId: true, event: { select: { subsystemCode: true, catalogItemId: true } } },
+        })
+      : [];
+    const recurrence = (r: (typeof rows)[number]) => {
+      const mine = recent.filter((w) => w.vehicleId === r.vehicleId);
+      const current = r.workOrderId ? mine.some((w) => w.id === r.workOrderId) : false;
+      const system = systemOf(r.event?.subsystemCode);
+      const others = mine.filter((w) => w.id !== r.workOrderId);
+      return {
+        // Sem OS corretiva ainda (fila de evento), o próprio evento conta como a vez atual.
+        recentCorrectives: mine.length + (current || r.workOrder?.type === WorkOrderType.PREVENTIVE ? 0 : 1),
+        repeatsSameSystem: others.some(
+          (w) =>
+            (system != null && systemOf(w.event?.subsystemCode) === system) ||
+            (r.event?.catalogItemId != null && w.event?.catalogItemId === r.event.catalogItemId),
+        ),
+      };
+    };
 
     return rows.map((r) => ({
       id: r.id,
@@ -320,11 +415,97 @@ export class QueueService implements OnApplicationBootstrap {
       workOrderType: r.workOrder?.type ?? null,
       enteredAt: r.enteredAt.toISOString(),
       startedAt: r.startedAt?.toISOString() ?? null,
-      estimatedCompletionAt: r.estimatedCompletionAt?.toISOString() ?? null,
+      // Em atendimento vale a previsão que a oficina deu na OS (RN-03); a da fila é a conta
+      // em cadeia de quem ainda espera a vez (RF-09) e fica de reserva.
+      estimatedCompletionAt: ((r.status === QueueStatus.IN_SERVICE ? r.workOrder?.estimatedCompletionAt : null) ?? r.estimatedCompletionAt)?.toISOString() ?? null,
       estimatedRepairMinutes:
         r.event?.catalogItem?.estimatedRepairMinutes ?? DEFAULT_REPAIR_MINUTES,
       waitingHours: Math.round(((now - r.enteredAt.getTime()) / 3_600_000) * 10) / 10,
+      isManual: r.workOrder ? isManualWorkOrder(r.workOrder) : false,
+      stage: r.workOrder ? stageOf(r.workOrder) : null,
+      tasks: (r.workOrder?.tasks ?? [])
+        .filter((t) => OPEN_TASK_STATUSES.includes(t.status))
+        .sort((a, b) => taskRank(a) - taskRank(b) || a.code.localeCompare(b.code))
+        .map((t) => ({
+          id: t.id,
+          description: t.description,
+          specialtyName: t.specialty?.name ?? null,
+          status: t.status,
+          isRework: isReworkTask(t),
+          technicianName: nicknameOf(t.technician?.name),
+          startedAt: resumedAt(t)?.toISOString() ?? null,
+        })),
+      ...(r.workOrder?.type === WorkOrderType.PREVENTIVE ? { recentCorrectives: 0, repeatsSameSystem: false } : recurrence(r)),
     }));
+  }
+
+  /**
+   * O placar da garagem, além da fila: carros em Bacalhau, OS que aguardam a
+   * atuação (o carro segue rodando), liberados desde a meia-noite e a OS aberta
+   * mais antiga. É o que a TV da oficina mostra em cima da fila.
+   *
+   * Bacalhau é o carro parado à espera de peça: no estado Aguardando peça, com a
+   * OS aguardando peça ou com algum serviço parado por material. A OS aberta à
+   * mão fica de fora, porque nunca conta o carro como parado.
+   */
+  async board(): Promise<GarageBoard> {
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const car = (wo: { id: string; code: string; vehicle: { code: string } } & Parameters<typeof reasonOf>[0], at: Date): GarageCarRow => ({
+      vehicleCode: wo.vehicle.code,
+      workOrderId: wo.id,
+      workOrderCode: wo.code,
+      reason: reasonOf(wo),
+      at: at.toISOString(),
+    });
+    const select = {
+      id: true,
+      code: true,
+      status: true,
+      eventId: true,
+      openedAt: true,
+      signalledAt: true,
+      releasedAt: true,
+      vehicleId: true,
+      vehicle: { select: { code: true, status: true } },
+      _count: { select: { tasks: { where: { status: TaskStatus.BLOCKED_BY_MATERIAL } } } },
+      ...REASON_SELECT,
+    } satisfies Prisma.WorkOrderSelect;
+
+    const [awaitingEntry, released, open] = await Promise.all([
+      this.prisma.workOrder.findMany({ where: { status: WorkOrderStatus.AWAITING_ENTRY }, orderBy: { openedAt: 'asc' }, select }),
+      this.prisma.workOrder.findMany({ where: { releasedAt: { gte: todayStart, lte: now } }, orderBy: { releasedAt: 'desc' }, select }),
+      // Na ordem de quem segura o carro: a OS de evento ou da preventiva antes da aberta à mão.
+      this.prisma.workOrder.findMany({ where: { status: { notIn: CLOSED_WORK_ORDER } }, orderBy: HOLDING_FIRST, select }),
+    ]);
+
+    // Um carro por linha: a primeira OS dele que o segura parado à espera de peça.
+    const bacalhauCars = new Map<string, (typeof open)[number]>();
+    for (const wo of open) {
+      if (bacalhauCars.has(wo.vehicleId) || isManualWorkOrder(wo) || wo.status === WorkOrderStatus.AWAITING_ENTRY) continue;
+      if (wo.vehicle.status === VehicleStatus.AWAITING_PART || wo.status === WorkOrderStatus.WAITING_PART || wo._count.tasks > 0) {
+        bacalhauCars.set(wo.vehicleId, wo);
+      }
+    }
+
+    // Desde quando a OS está aberta: a sinalização (OS à mão) ou a abertura, o que veio antes.
+    const openSince = (wo: { openedAt: Date; signalledAt: Date | null }) =>
+      wo.signalledAt && wo.signalledAt < wo.openedAt ? wo.signalledAt : wo.openedAt;
+    // A pendência mais antiga conta toda OS aberta, inclusive a que aguarda atuação (o carro segue
+    // rodando, mas o serviço está pendente): é o que a tela da oficina sempre mostrou. Ela não diz
+    // que o carro está parado; o Bacalhau e a fila é que dizem.
+    const oldest = open.reduce<(typeof open)[number] | null>((a, w) => (!a || openSince(w) < openSince(a) ? w : a), null);
+
+    return {
+      generatedAt: now.toISOString(),
+      bacalhau: [...bacalhauCars.values()]
+        .sort((a, b) => openSince(a).getTime() - openSince(b).getTime())
+        .map((wo) => car(wo, openSince(wo))),
+      awaitingEntry: awaitingEntry.map((wo) => car(wo, openSince(wo))),
+      releasedToday: released.map((wo) => car(wo, wo.releasedAt ?? now)),
+      oldestOpen: oldest ? car(oldest, openSince(oldest)) : null,
+    };
   }
 
   /** Histórico imutável de uma posição na fila, para auditoria e aprendizado. */

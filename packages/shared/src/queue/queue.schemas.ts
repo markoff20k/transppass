@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { VehicleStatus, VehicleTechnology } from '../fleet/vehicle.schemas.js';
-import type { WorkOrderType } from '../work-orders/work-order.schemas.js';
+import type { TaskStatus, WorkOrderType } from '../work-orders/work-order.schemas.js';
+import type { WorkOrderStage } from '../work-orders/work-order-stage.js';
 
 /**
  * E2 — Priorização e fila (RF-07 a RF-09).
@@ -81,6 +82,22 @@ export const queueQuerySchema = z.object({
 export type ReorderQueueInput = z.infer<typeof reorderQueueSchema>;
 export type QueueQuery = z.infer<typeof queueQuerySchema>;
 
+/** Janela da reincidência: OS corretivas do mesmo carro nestes dias contam como repetição. */
+export const RECURRENCE_DAYS = 15;
+
+/** Um serviço da OS na tela da garagem: o que é, em que pé está e quem pegou. */
+export interface QueueTaskRow {
+  id: string;
+  description: string;
+  specialtyName: string | null;
+  status: TaskStatus;
+  /** Reprovado na inspeção e de volta para o mecânico (mesma regra da etapa "Retrabalho"). */
+  isRework: boolean;
+  /** Como a garagem chama o mecânico: o primeiro nome do técnico. */
+  technicianName: string | null;
+  startedAt: string | null;
+}
+
 export interface QueueEntryRow {
   id: string;
   position: number;
@@ -111,6 +128,42 @@ export interface QueueEntryRow {
   estimatedRepairMinutes: number;
   /** Horas que o carro já está parado nesta fila. */
   waitingHours: number;
+  /** OS aberta à mão: o carro segue rodando, então a linha não conta tempo parado. */
+  isManual: boolean;
+  /** Em que pé está a OS e o que falta: a etapa real do processo, a mesma da página da OS. */
+  stage: WorkOrderStage | null;
+  /** Os serviços abertos da OS, na ordem do código (os concluídos e cancelados ficam de fora). */
+  tasks: QueueTaskRow[];
+  /** OS corretivas do carro abertas nos últimos RECURRENCE_DAYS dias, contando a atual. */
+  recentCorrectives: number;
+  /** Alguma dessas outras OS foi no mesmo sistema da falha atual. */
+  repeatsSameSystem: boolean;
+}
+
+/** Um carro numa contagem da garagem: a OS, o motivo e a hora que importa para a conta. */
+export interface GarageCarRow {
+  vehicleCode: string;
+  workOrderId: string;
+  workOrderCode: string;
+  reason: string | null;
+  /** Desde quando (pendência, bacalhau, aguarda atuação) ou quando saiu (liberados hoje). */
+  at: string;
+}
+
+/** O placar da garagem: o que a tela da oficina mostra além da fila. */
+export interface GarageBoard {
+  generatedAt: string;
+  /** Carros parados à espera de peça (estado Bacalhau). */
+  bacalhau: GarageCarRow[];
+  /** OS abertas à mão que esperam a oficina atuar; o carro segue rodando. */
+  awaitingEntry: GarageCarRow[];
+  /** OS liberadas desde a meia-noite, da mais recente para a mais antiga (conta OS, não carros). */
+  releasedToday: GarageCarRow[];
+  /**
+   * A OS aberta mais antiga, contando desde quando foi sinalizada ou aberta. Inclui a OS que
+   * aguarda atuação: é pendência da oficina, mesmo com o carro rodando.
+   */
+  oldestOpen: GarageCarRow | null;
 }
 
 export interface QueueChangeRow {

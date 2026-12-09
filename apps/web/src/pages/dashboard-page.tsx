@@ -74,6 +74,20 @@ const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: st
 ];
 const RAIL_STAGES = STAGES.filter((s) => !s.branch).length;
 
+/**
+ * Os carros por etapa, com o Bacalhau da Garagem / Fila: o carro com serviço parado por material
+ * sai da etapa do status (em manutenção) e conta no Bacalhau, como na tela da oficina.
+ */
+function flowStatus(fleet: DashboardData['fleet']): Record<VehicleStatus, number> {
+  const out = { ...fleet.byStatus };
+  for (const [status, n] of Object.entries(fleet.bacalhauFrom ?? {}) as [VehicleStatus, number][]) {
+    const moved = Math.min(n, out[status] ?? 0);
+    out[status] = (out[status] ?? 0) - moved;
+    out.AWAITING_PART = (out.AWAITING_PART ?? 0) + moved;
+  }
+  return out;
+}
+
 /** "17/11" de um dia ISO. */
 const fmtDayIso = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -249,8 +263,8 @@ export function DashboardPage() {
                       </div>
                     </div>
                     <div className="dash-flow-wrap">
-                      <GarageFlow byStatus={data.fleet.byStatus} cleaning={data.fleet.cleaning ?? 0} />
-                      <StatusSummary byStatus={data.fleet.byStatus} total={data.fleet.total} />
+                      <GarageFlow byStatus={flowStatus(data.fleet)} cleaning={data.fleet.cleaning ?? 0} />
+                      <StatusSummary byStatus={flowStatus(data.fleet)} total={data.fleet.total} />
                     </div>
                   </div>
                 </CollapsibleCard>

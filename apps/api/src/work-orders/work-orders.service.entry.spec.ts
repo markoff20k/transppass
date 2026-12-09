@@ -451,6 +451,18 @@ describe('OS em execução com o carro ainda na fila', () => {
     expect(prisma.queueEntry.update.mock.calls[0][0]).toMatchObject({ where: { id: 'q1' }, data: { status: 'IN_SERVICE' } });
   });
 
+  it('o retrabalho (serviço reprovado, pendente com início) ganha um início novo; o serviço já em execução mantém o seu', async () => {
+    const serving = { workOrder: { status: 'IN_PROGRESS' }, queueEntry: { id: 'q1', status: 'IN_SERVICE' } };
+    const first = new Date('2026-12-06T11:00:00.000Z');
+    const rework = build({ ...serving, task: { id: 't1', workOrderId: WO_ID, status: 'PENDING', reopenedCount: 1, startedAt: first, assignedToId: ACTOR } });
+    await rework.svc.startTask('t1', ACTOR);
+    const restarted = rework.prisma.workOrderTask.update.mock.calls[0][0].data.startedAt as Date;
+    expect(restarted.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    const running = build({ ...serving, task: { id: 't1', workOrderId: WO_ID, status: 'IN_PROGRESS', reopenedCount: 0, startedAt: first, assignedToId: ACTOR } });
+    await running.svc.startTask('t1', ACTOR);
+    expect(running.prisma.workOrderTask.update.mock.calls[0][0].data.startedAt).toBe(first);
+  });
+
   it('com o carro já em atendimento, iniciar a OS de novo é recusado e o serviço não mexe na fila', async () => {
     const serving = { workOrder: { status: 'IN_PROGRESS' }, queueEntry: { id: 'q1', status: 'IN_SERVICE' } };
     const a = build(serving);

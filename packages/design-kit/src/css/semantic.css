@@ -134,6 +134,14 @@
   --color-neutral-soft: var(--tp-graphite-100);
   --color-neutral-border: var(--tp-graphite-200);
 
+  /* Atenção (amarelo cheio): o carro travado por um motivo e o botão que pede olhar. */
+  --color-attention: var(--tp-amber-400);
+  --color-attention-hover: var(--tp-amber-500);
+  --color-on-attention: var(--tp-graphite-800);
+  /* Espera (cinza cheio): a vez é de alguém; nada travado, nada andando. */
+  --color-waiting: var(--tp-graphite-500);
+  --color-on-waiting: #ffffff;
+
   /* Preenchimento sólido (badge de estado): tom 500 com texto branco, como
      a referência do cliente. Fica entre 3,5:1 e 4:1 em 12 px semibold. */
   --color-on-solid: #ffffff;
@@ -299,6 +307,12 @@
     --color-neutral-soft: var(--tp-graphite-800);
     --color-neutral-border: var(--tp-graphite-700);
 
+    --color-attention: var(--tp-amber-400);
+    --color-attention-hover: var(--tp-amber-500);
+    --color-on-attention: var(--tp-graphite-900);
+    --color-waiting: var(--tp-graphite-600);
+    --color-on-waiting: var(--tp-graphite-50);
+
     --color-on-solid: var(--tp-graphite-950);
     --color-success-solid: var(--tp-green-400);
     --color-warning-solid: var(--tp-amber-400);
@@ -432,6 +446,12 @@
   --color-neutral-text: var(--tp-graphite-300);
   --color-neutral-soft: var(--tp-graphite-800);
   --color-neutral-border: var(--tp-graphite-700);
+
+  --color-attention: var(--tp-amber-400);
+  --color-attention-hover: var(--tp-amber-500);
+  --color-on-attention: var(--tp-graphite-900);
+  --color-waiting: var(--tp-graphite-600);
+  --color-on-waiting: var(--tp-graphite-50);
 
   --color-on-solid: var(--tp-graphite-950);
   --color-success-solid: var(--tp-green-400);

@@ -1805,6 +1805,9 @@ small.muted {
   transform: none;
 }
 .tp-tip:has(.tp-tip__trigger--text) { display: inline-block; justify-items: start; }
+/* Dica de botão de ação (ActionTip): o botão segue com o tamanho dele; o painel é um pouco mais largo. */
+.tp-action-tip { display: inline-flex; }
+.tp-action-tip > .tp-tip__panel { width: 280px; }
 /* Painel largo, com lista que rola. Para dar tempo de levar o mouse do texto até ele (e rolar), a
    InfoTip o mantém aberto ~0,35 s depois que o mouse sai (classe is-open); fechado, ele não existe na
    página (display: none), para não alargá-la. Uma ponte invisível embaixo do texto cobre o vão até o
@@ -2281,6 +2284,445 @@ small.muted {
 .queue-card__facts dt { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .queue-card__facts dd { margin: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .queue-card__actions { display: flex; justify-content: flex-end; gap: var(--tp-space-2); margin-top: auto; flex-wrap: wrap; }
+
+/* ---- Placar da garagem, serviços e previsão (Garagem / Fila e modo TV) ---- */
+/* Seis números: três por linha no notebook, seis numa linha só na tela larga. */
+.garage-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1700px) { .garage-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .garage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* A previsão de saída: a hora em destaque (com o dia, quando não é hoje) e, embaixo, quanto falta; estourada em roxo. */
+.forecast { display: inline-flex; flex-direction: column; align-items: flex-start; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.forecast__time { font-weight: var(--tp-weight-semibold); }
+.forecast__rel { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.forecast.is-late .forecast__time,
+.forecast.is-late .forecast__rel { color: var(--color-pending-text); }
+/* Os serviços abertos da OS, no painel do carro: o serviço e, embaixo, o mecânico com a situação, só em texto. */
+.task-lines { display: grid; gap: var(--tp-space-3); margin: 0; padding: 0; list-style: none; font-size: var(--tp-text-sm); white-space: normal; }
+.task-lines li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
+.task-lines__desc { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.task-lines__meta { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.task-lines__meta b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.task-lines__meta b.is-empty { font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
+/* Etapa da OS: o ponto na cor da regra (roxo pede ação, azul anda, vermelho retrabalho, verde pronto), a etapa e o que falta. */
+.os-stage { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.15em 0.5em; min-width: 0; }
+.os-stage > i { align-self: center; width: 0.6em; height: 0.6em; border-radius: 999px; background: var(--color-text-muted); flex: none; }
+.os-stage > b { font-weight: var(--tp-weight-semibold); }
+.os-stage > small { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.os-stage.is-info > i { background: var(--color-info); }
+.os-stage.is-danger > i { background: var(--color-danger); }
+.os-stage.is-danger > b { color: var(--color-danger-text); }
+.os-stage.is-success > i { background: var(--color-success); }
+.wob-card__stage { font-size: var(--tp-text-sm); }
+.wo-table__stage { display: block; margin-top: var(--tp-space-2); font-size: var(--tp-text-xs); white-space: normal; }
+.wob-card__stage .os-stage > small { flex-basis: 100%; padding-left: calc(0.6em + 0.5em); }
+.fleet-back__now .os-stage { font-size: var(--tp-text-sm); }
+/*
+ * Em atendimento, em placar de pátio: uma linha por carro, sempre com a mesma forma, e a situação
+ * numa placa de cor cheia sempre na mesma coluna. Correndo o olho por ela dá para saber como está
+ * cada carro. Os contadores do topo são a legenda das cores e o filtro.
+ * Vermelho só na falha de segurança; roxo só na previsão de saída estourada.
+ * As larguras seguem o cartão (container), não a janela: o menu aberto ou fechado não quebra a linha.
+ */
+.yard { container: yard / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--tp-space-3); min-width: 0; }
+.yard-search { flex: 0 1 auto; width: 17rem; max-width: 100%; }
+.yard-search input.tp-input { width: 100%; }
+
+/* Contadores: a tampa na cor da situação, o número embaixo. Zerado fica suave; ligado ganha a borda laranja. */
+.yard-tally { display: flex; gap: 6px; min-width: 0; }
+button.yard-tile {
+  flex: 1 1 0; min-width: 0; max-width: 8.5rem;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; justify-content: stretch; gap: 0;
+  padding: 0; min-height: 0; overflow: hidden;
+  font: inherit; line-height: 1.2; text-align: center; white-space: nowrap;
+  color: var(--color-text); background: var(--color-surface);
+  border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md);
+  cursor: pointer;
+}
+button.yard-tile:hover { background: var(--color-surface-hover); }
+button.yard-tile:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.yard-tile:not([data-sit]) { --sit-bg: var(--color-surface-sunken); --sit-fg: var(--color-text-secondary); --sit-soft: var(--color-surface-sunken); --sit-text: var(--color-text-secondary); }
+.yard-tile[data-sit='late'] { margin-left: var(--tp-space-3); }
+.yard-tile__cap { display: block; padding: 6px; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-bold); overflow: hidden; text-overflow: ellipsis; background: var(--sit-bg); color: var(--sit-fg); }
+.yard-tile__n { display: block; padding: 5px 8px 6px; font-size: 20px; font-weight: var(--tp-weight-bold); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.yard-tile.is-zero .yard-tile__cap { background: var(--sit-soft); color: var(--sit-text); }
+.yard-tile.is-zero .yard-tile__n { font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
+button.yard-tile.is-active, button.yard-tile.is-active:hover { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); background: var(--color-brand-soft); }
+
+/* O quadro: cabeçalho e linhas na mesma grade, para a placa cair sempre na mesma coluna. */
+.yard-board {
+  --yard-cols: 7.25rem 11.25rem minmax(8.25rem, 0.5fr) minmax(0, 1.5fr) 4.5rem 9.5rem 1rem;
+  --yard-gap: 14px;
+  border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg);
+  overflow: hidden; background: var(--color-surface);
+}
+.yard-head, .yard-row { display: grid; grid-template-columns: var(--yard-cols); column-gap: var(--yard-gap); align-items: center; padding: 0 10px 0 14px; }
+.yard-head {
+  min-height: 34px; background: var(--color-table-head); border-bottom: var(--tp-border-thin) solid var(--color-border);
+  font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--color-text-muted); white-space: nowrap;
+}
+.yard-head > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.yard-head .is-num { text-align: right; }
+.yard-head__eta { padding-left: 10px; }
+.yard-row { min-height: 64px; border-bottom: var(--tp-border-thin) solid var(--color-border-subtle); cursor: pointer; }
+.yard-row:last-child { border-bottom: 0; }
+.yard-row:hover { background: var(--color-surface-hover); }
+.yard-row.is-selected, .yard-row.is-selected:hover { background: var(--color-brand-soft); }
+.yard-row:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.yard-row > * { min-width: 0; }
+.yard-wide { display: none; }
+
+.yard-car { display: grid; gap: 1px; line-height: 1.2; }
+.yard-car__code { display: flex; align-items: center; gap: 6px; font-size: var(--tp-text-lg); white-space: nowrap; }
+.yard-car__safety { display: inline-flex; color: var(--color-danger); }
+.yard-car__safety svg { flex: none; }
+.yard-car__info { font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A placa ocupa a altura da linha: as cores formam uma coluna contínua, fácil de varrer com o olho. */
+.yard-sit { align-self: stretch; display: flex; padding: 4px 0; }
+.yard-sit > .tp-plate { flex: 1; min-height: 0; }
+.yard-det { font-size: var(--tp-text-sm); color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.yard-who { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; line-height: 1.3; white-space: nowrap; }
+/* Nome comprido (dois mecânicos, "e mais 2") ganha a segunda linha, como o problema. */
+.yard-who > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: var(--tp-text-base); font-weight: var(--tp-weight-semibold); overflow: hidden; }
+.yard-who > span { font-size: var(--tp-text-xs); color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; }
+
+.yard-prob { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; line-height: 1.3; white-space: nowrap; }
+/* O problema ganha a segunda linha em vez de cortar: a linha do carro tem altura para isso. */
+.yard-prob__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: var(--tp-text-base); color: var(--color-text); overflow: hidden; }
+/* A linha de apoio nunca corta no meio: o trecho que não cabe sai inteiro (e fica no title). */
+.yard-prob__sub { display: flex; flex-wrap: wrap; height: 1.3em; overflow: hidden; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.yard-prob__sub > * { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yard-prob__sub > * + *::before { content: '·'; margin: 0 0.3em; color: var(--color-text-muted); font-weight: var(--tp-weight-normal); }
+.yard-flag { font-weight: var(--tp-weight-semibold); color: var(--color-warning-text); }
+.yard-flag svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.yard-flag--safety { color: var(--color-danger-text); }
+
+/* Avisos da falha (Eventos, Triagem, painel do carro): linha própria abaixo do texto, ícone e texto em cor. */
+.failure-flags { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
+.failure-flag { display: inline-flex; align-items: center; gap: 4px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); line-height: 1.3; color: var(--color-warning-text); white-space: nowrap; }
+.failure-flag--safety { color: var(--color-danger-text); }
+.failure-flag > svg { flex: none; width: 14px; height: 14px; }
+
+.yard-os { font-size: var(--tp-text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.yard-os a { color: var(--color-text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.yard-os a:hover { color: var(--color-text); }
+.yard-age { text-align: right; font-size: var(--tp-text-base); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* A previsão: só a estourada ganha o fundo roxo claro. */
+.yard-eta { align-self: stretch; display: flex; padding: 4px 0; }
+.yard-fc { flex: 1; min-width: 0; display: grid; align-content: center; gap: 1px; padding: 0 10px; border-radius: 6px; line-height: 1.25; white-space: nowrap; overflow: hidden; }
+.yard-fc > b { font-size: var(--tp-text-base); font-weight: var(--tp-weight-bold); font-variant-numeric: tabular-nums; }
+.yard-fc > small { font-size: var(--tp-text-xs); color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; }
+.yard-fc.is-late { background: var(--color-pending-soft); }
+.yard-fc.is-late > b, .yard-fc.is-late > small { color: var(--color-pending-text); }
+.yard-fc.is-none > b { font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
+.yard-row__go { flex: none; justify-self: end; color: var(--color-text-muted); }
+
+.yard-empty { padding: var(--tp-space-8) var(--tp-space-4); text-align: center; color: var(--color-text-muted); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); }
+.yard > .tp-pager { border-top: 0; padding-top: 0; }
+/* No painel do carro: a mesma placa da lista, com o nome inteiro da etapa ao lado. */
+.yard-facts div { align-content: start; }
+.yard-fact { display: grid; justify-items: start; gap: 4px; padding-top: 2px; }
+.yard-fact > .tp-plate { min-width: 10rem; min-height: 2.25rem; }
+.yard-fact > small { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.yard-fact > small:empty { display: none; }
+
+/* Monitor largo: a contagem dos serviços e a OS ganham coluna própria, sem apertar quem está com o carro. */
+@container yard (min-width: 1500px) {
+  .yard-board { --yard-cols: 7.25rem 12rem 14.5rem minmax(8.75rem, 0.6fr) minmax(0, 1.4fr) 7rem 4.75rem 10rem 1rem; --yard-gap: 16px; }
+  .yard-wide { display: block; }
+  .yard-narrow { display: none; }
+  /* Escondida a contagem no começo da linha, o tipo não leva o separador. */
+  .yard-prob__sub > .yard-narrow:first-child + *::before { content: none; }
+}
+
+/* Notebook: as mesmas colunas, mais justas, e a linha um pouco mais alta. */
+@container yard (max-width: 1060px) {
+  .yard-board { --yard-cols: 7.25rem 10.75rem 8.25rem minmax(0, 1fr) 4.5rem 8.75rem 1rem; --yard-gap: 12px; }
+  .yard-head, .yard-row { padding: 0 8px 0 12px; }
+  .yard-head { letter-spacing: 0.02em; }
+  .yard-row { min-height: 72px; }
+}
+
+/*
+ * Notebook estreito: a linha ganha um segundo andar. Em cima fica o que decide (carro, placa, com quem
+ * está, parado há e previsão); embaixo, o problema por inteiro.
+ */
+@container yard (max-width: 960px) {
+  .yard-board { --yard-cols: 7.25rem 11.25rem minmax(0, 1fr) 4.5rem 9.5rem 1rem; }
+  .yard-head__prob { display: none; }
+  .yard-row { grid-template-areas: 'car sit who age eta go' '. prob prob prob prob go'; row-gap: 6px; min-height: 0; padding-block: 8px; }
+  .yard-car { grid-area: car; }
+  .yard-sit { grid-area: sit; align-self: center; padding: 0; }
+  .yard-sit > .tp-plate { min-height: 2.75rem; }
+  .yard-who { grid-area: who; }
+  .yard-who > b, .yard-prob__text { display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .yard-prob { grid-area: prob; }
+  .yard-age { grid-area: age; }
+  .yard-eta { grid-area: eta; align-self: center; padding: 0; }
+  .yard-fc { padding-block: 5px; }
+  .yard-row__go { grid-area: go; }
+}
+
+/* Os contadores dividem a largura pelo tamanho do nome: "Em andamento" não corta. */
+@container yard (max-width: 800px) {
+  button.yard-tile { flex: 1 1 auto; max-width: none; }
+}
+
+/* Tablet: "Parado há" desce para baixo da previsão, com o nome ao lado; a placa e a previsão cedem largura para quem está com o carro. */
+@container yard (max-width: 760px) {
+  .yard-board { --yard-cols: 7.25rem 10.25rem minmax(0, 1fr) 8.75rem 1rem; }
+  .yard-head__age { display: none; }
+  .yard-row { grid-template-areas: 'car sit who eta go' '. prob prob age go'; }
+  .yard-age { align-self: start; padding-left: 10px; text-align: left; font-size: var(--tp-text-sm); line-height: 1.3; }
+  .yard-age::before { content: attr(data-label) ' '; color: var(--color-text-muted); }
+}
+
+/* Celular e tablet em pé estreito: a linha vira um bloco empilhado, sempre com a mesma anatomia. */
+@container yard (max-width: 650px) {
+  .yard-tally { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  button.yard-tile { grid-column: span 3; max-width: none; }
+  button.yard-tile:nth-child(-n + 3) { grid-column: span 4; }
+  .yard-tile[data-sit='late'] { margin-left: 0; }
+  .yard-tile__cap { font-size: var(--tp-text-xs); padding: 6px 2px; }
+  .yard-head { display: none; }
+  .yard-row {
+    grid-template-columns: minmax(0, 1fr) 10.25rem;
+    grid-template-areas: 'car sit' 'who who' 'prob prob' 'age eta';
+    column-gap: 8px; row-gap: 8px; padding: 12px 10px;
+  }
+  .yard-car__code { font-size: var(--tp-text-xl); }
+  .yard-car__info { white-space: normal; }
+  .yard-sit { align-self: start; }
+  .yard-who { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .yard-who > b, .yard-who > span { display: inline; }
+  .yard-who > span::before { content: '·'; margin: 0 0.45em; }
+  .yard-prob, .yard-prob__text { white-space: normal; }
+  .yard-prob__sub { display: block; height: auto; }
+  .yard-prob__sub > * { white-space: normal; }
+  .yard-age { display: grid; gap: 1px; padding: 5px 0 0; font-size: var(--tp-text-base); line-height: 1.25; font-weight: var(--tp-weight-semibold); }
+  .yard-age::before { content: attr(data-label); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); }
+  .yard-eta { align-self: start; }
+  .yard-fc { padding: 5px 10px; }
+  .yard-fc::before { content: attr(data-label); font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+  .yard-fc.is-late::before { color: var(--color-pending-text); }
+  .yard-row__go { display: none; }
+}
+/* Pendência mais antiga: uma linha logo abaixo do placar, com a OS a um clique. */
+.oldest-open {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--tp-space-2) var(--tp-space-3);
+  margin: 0; padding: var(--tp-space-3) var(--tp-space-4);
+  background: var(--color-surface); border: var(--tp-border-thin) solid var(--color-card-border);
+  border-radius: var(--tp-radius-lg); box-shadow: var(--shadow-card); font-size: var(--tp-text-sm);
+}
+.oldest-open__label { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
+.oldest-open__age { margin-left: auto; font-weight: var(--tp-weight-semibold); white-space: nowrap; }
+
+/* ---- Modo TV da garagem (/fila/tv) ------------------------------------------ */
+/* Tudo numa página só, sem menu: placar em cima, blocos embaixo. A letra acompanha a largura da TV. */
+.garage-tv {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column; gap: 0.75em;
+  padding: 1em max(1.5em, env(safe-area-inset-right, 0px)) 1em max(1.5em, env(safe-area-inset-left, 0px));
+  background: var(--color-bg); color: var(--color-text);
+  font-size: clamp(14px, 0.92vw, 20px);
+}
+/* Na TV (tela larga) a página tem a altura da tela: os blocos dividem o espaço e nada rola a página. */
+@media (min-width: 1151px) { .garage-tv { height: 100vh; height: 100dvh; overflow: hidden; } }
+/* Cada bloco parte da altura que a lista pede no menor tamanho que se lê (useFit); a sobra da coluna se reparte pela contagem. */
+@media (min-width: 1151px) {
+  .garage-tv .tv-panel { flex-basis: var(--tv-need, 0px); min-height: min(7.75em, var(--tv-need, 7.75em)); }
+  .garage-tv .tv-panel.is-empty { min-height: min(5.9em, var(--tv-need, 5.9em)); }
+}
+/* Bloco que rola: o lado com mais linhas some num degradê, para não parecer texto saindo do cartão. */
+.tv-panel__body[data-more] { --fade: 1.4em; }
+.tv-panel__body[data-more='top'] { mask-image: linear-gradient(transparent, #000 var(--fade)); }
+.tv-panel__body[data-more='bottom'] { mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent); }
+.tv-panel__body[data-more='both'] { mask-image: linear-gradient(transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent); }
+.garage-tv__offline {
+  display: flex; align-items: center; gap: var(--tp-space-3); margin: 0;
+  padding: 0.6em 1em; border-radius: var(--tp-radius-lg);
+  background: var(--color-danger-soft); color: var(--color-danger-text); font-weight: var(--tp-weight-semibold);
+}
+.garage-tv__head { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; }
+.garage-tv__title h1 { margin: 0; font-size: 1.9em; line-height: 1.1; }
+.garage-tv__title span { color: var(--color-text-muted); }
+.garage-tv__clock { display: grid; justify-items: end; margin-left: auto; }
+.garage-tv__clock strong { font-size: 2.6em; line-height: 1; font-variant-numeric: tabular-nums; }
+.garage-tv__clock span { font-size: 0.86em; color: var(--color-text-muted); }
+.garage-tv__tools { display: flex; gap: var(--tp-space-2); flex-wrap: wrap; }
+/* Placar: seis números numa linha. */
+.garage-tv__numbers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75em; }
+.garage-tv__number {
+  --n-color: var(--color-text);
+  display: grid; gap: 0.1em; padding: 0.55em 1em;
+  background: var(--color-surface); border: var(--tp-border-thin) solid var(--color-card-border);
+  border-radius: var(--tp-radius-lg); box-shadow: var(--shadow-card);
+}
+.garage-tv__number span { font-size: 0.86em; font-weight: var(--tp-weight-semibold); letter-spacing: 0.03em; text-transform: uppercase; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.garage-tv__number strong { font-size: 2.3em; line-height: 1.05; color: var(--n-color); font-variant-numeric: tabular-nums; }
+.garage-tv__number.is-brand { --n-color: var(--color-brand); }
+.garage-tv__number.is-good { --n-color: var(--color-success); }
+.garage-tv__number.is-danger { --n-color: var(--color-danger); }
+.garage-tv .oldest-open { font-size: 0.95em; padding: 0.55em 1em; }
+.garage-tv .oldest-open__label { font-size: 0.92em; }
+/* Na TV nada fica abaixo de 12 px: os selos seguem a letra da tela, não a do sistema. */
+.garage-tv .tp-badge { font-size: max(12px, 0.8em); }
+/* As duas linhas do selo empilhado seguem a letra do selo: presas em 12 px, o bloco não poderia reduzir para caber. */
+.garage-tv .tp-badge--stacked > small, .garage-tv .tp-badge--stacked > span { font-size: 1em; }
+/* Os blocos: Em atendimento à esquerda, a altura toda; os outros quatro empilhados à direita. */
+.garage-tv__grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 0.75em; }
+.garage-tv__col { display: flex; flex-direction: column; gap: 0.75em; min-height: 0; }
+.tv-panel {
+  flex: 1 1 0; min-height: 7.75em; display: flex; flex-direction: column; gap: 0.5em;
+  padding: 0.6em 1em; overflow: hidden;
+  background: var(--color-surface); border: var(--tp-border-thin) solid var(--color-card-border);
+  border-radius: var(--tp-radius-lg); box-shadow: var(--shadow-card);
+}
+/* Bloco vazio só precisa do título e do aviso: o espaço vai para os blocos com carro. */
+.tv-panel.is-empty { min-height: 5.9em; }
+.tv-panel__head { display: flex; align-items: baseline; gap: 0.5em; min-width: 0; }
+.tv-panel__head h2 { margin: 0; font-size: 1.2em; white-space: nowrap; }
+.tv-panel__count { font-size: 1.2em; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.tv-panel__hint { margin-left: auto; font-size: 0.86em; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tv-panel__body { flex: 1; min-height: 0; overflow: hidden; }
+.tv-panel__empty { margin: 0; padding: 0.4em 0; color: var(--color-text-muted); }
+/* Todas as linhas do bloco com a mesma altura, a da mais alta. */
+.tv-list { display: grid; grid-auto-rows: 1fr; gap: 0.45em; margin: 0; padding: 0; list-style: none; }
+/* Garagem cheia: Em atendimento em duas colunas; o problema e quem está com o carro descem para a linha de baixo. */
+.tv-panel__fit[data-cols='2'] .tv-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3em; }
+/* A coluna da previsão tem a largura do texto: se a linha não couber, o bloco fica numa coluna só (useFit). */
+.tv-panel__fit[data-cols='2'] .tv-row--service {
+  grid-template-columns: 5.75em 12em auto;
+  grid-template-areas: 'car plate eta' 'main main main';
+  grid-template-rows: auto 1fr;
+  gap: 0.25em 0.6em; padding: 0.35em 0.65em;
+}
+/* A placa tem a altura da previsão de duas linhas: com ou sem previsão, todas as placas iguais. */
+.tv-panel__fit[data-cols='2'] .tv-row--service > .tp-plate { min-height: 2.75em; }
+/* O problema começa sempre logo abaixo da placa, tenha a linha um aviso a mais ou não. */
+.tv-panel__fit[data-cols='2'] .tv-main { gap: 0.1em; align-self: start; }
+.tv-panel__fit[data-cols='2'] .tv-eta { gap: 0; padding-block: 0.1em; }
+.tv-panel__fit[data-cols='2'] .tv-eta .forecast__time { font-size: 1.2em; }
+.tv-panel__fit[data-cols='2'] .tv-eta .forecast__day { font-size: 0.84em; }
+/* A previsão encosta à direita, do tamanho do texto: o roxo da estourada não vira uma faixa. */
+.tv-panel__fit[data-cols='2'] .tv-row--service > .tv-eta { justify-self: end; }
+/* Na coluna estreita cada linha fica enxuta: a falha numa linha, e o modelo do carro fica de fora. */
+.tv-panel__fit[data-cols='2'] .tv-vehicle .tv-muted { display: none; }
+.tv-panel__fit[data-cols='2'] .tv-label { display: none; }
+.tv-row {
+  display: grid; align-items: center; gap: 0.9em; min-width: 0;
+  padding: 0.45em 0.85em; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken);
+}
+/* Em atendimento: carro, placa da situação (a mesma da Garagem / Fila), problema com quem está e previsão. */
+.tv-row--service { grid-template-columns: 9em 12em minmax(0, 1fr) 11.5em; grid-template-areas: 'car plate main eta'; line-height: 1.25; }
+.tv-row--service .tv-label { white-space: nowrap; }
+.tv-row--service .tv-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-row--service > .tv-vehicle { grid-area: car; }
+.tv-row--service > .tp-plate { grid-area: plate; align-self: stretch; font-size: 1em; min-height: 2.7em; }
+.tv-row--service > .tv-main { grid-area: main; }
+.tv-row--service > .tv-eta { grid-area: eta; }
+.tv-row--waiting { grid-template-columns: 2em 5.5em minmax(0, 1fr) auto; }
+.tv-row--board { grid-template-columns: 5.5em minmax(0, 1fr) auto; }
+.tv-vehicle, .tv-main { display: grid; gap: 0.2em; min-width: 0; }
+.tv-car { display: flex; align-items: center; gap: 0.25em; font-size: 1.45em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tv-pos { font-size: 1.2em; font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.tv-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-muted { font-size: 0.86em; color: var(--color-text-muted); }
+.tv-car__safety { display: inline-flex; color: var(--color-danger); }
+.tv-car__safety svg { flex: none; width: 0.75em; height: 0.75em; }
+/* Em atendimento: o problema numa linha só; a falha de segurança e a reincidência não encolhem. */
+.tv-failure { display: flex; align-items: baseline; gap: 0.7em; font-size: 1.05em; font-weight: var(--tp-weight-semibold); white-space: nowrap; }
+.tv-failure__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tv-row--service .tv-flag { flex: none; font-size: 0.96em; }
+/* Nas duas colunas sem folga, com reincidência, a falha de segurança fica só no escudo ao lado do carro (como em /fila): o texto comeria o problema. */
+.tv-panel__fit[data-cols='2']:not([data-wrap]) .tv-flag:not(.tv-flag--safety) + .tv-flag--safety { display: none; }
+/* Sobrando altura no bloco (useFit), a reincidência e a falha de segurança descem para a linha de baixo em vez de cortar o problema;
+   sobrando mais, quem está com o carro também ganha a segunda linha. */
+.tv-panel__fit[data-wrap] .tv-failure { flex-wrap: wrap; row-gap: 0.1em; }
+/* Com quem está e o que falta, numa linha. */
+.tv-who { color: var(--color-text-secondary); }
+.tv-who > b { color: var(--color-text); font-weight: var(--tp-weight-semibold); }
+.tv-who > * + *::before { content: '·'; margin: 0 0.45em; color: var(--color-text-muted); font-weight: var(--tp-weight-normal); }
+.tv-flag { font-weight: var(--tp-weight-semibold); color: var(--color-warning-text); }
+.tv-flag--safety { color: var(--color-danger-text); }
+.tv-eta { display: grid; justify-items: end; text-align: right; gap: 0.1em; padding: 0.2em 0.55em; border-radius: 6px; }
+.tv-eta.is-late { background: var(--color-pending-soft); }
+.tv-eta.is-late .tv-label { color: var(--color-pending-text); }
+.tv-label { font-size: 0.86em; font-weight: var(--tp-weight-semibold); letter-spacing: 0.03em; text-transform: uppercase; color: var(--color-text-muted); }
+.tv-eta .forecast { align-items: flex-end; }
+.tv-eta .forecast__time { font-size: 1.35em; line-height: 1.1; }
+/* O dia (previsão que não é para hoje) em letra menor, na mesma linha da hora. */
+.tv-eta .forecast__day { font-size: 0.75em; }
+.tv-eta .forecast__rel, .tv-eta .tp-muted { font-size: 1em; line-height: 1.2; }
+.tv-side { font-weight: var(--tp-weight-semibold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tv-row.is-good .tv-side { color: var(--color-success-text, var(--color-success)); }
+/* Numa coluna, quem está com o carro e o que falta podem ocupar duas linhas antes de cortar. Só no painel de
+   altura fixa: na janela estreita a página rola e a linha mostra tudo. */
+@media (min-width: 1151px) {
+  .tv-panel__fit:not([data-cols='2']) .tv-row--service .tv-who,
+  .tv-panel__fit[data-wrap='all'] .tv-row--service .tv-who { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+}
+/* TV ou monitor de 1366 e 1280: a coluna do meio fica estreita, então a linha usa o desenho enxuto das duas colunas
+   (o problema e quem está com o carro no andar de baixo, na largura toda) e o rótulo da previsão fica ao lado da hora. */
+@media (min-width: 1151px) and (max-width: 1520px) {
+  .garage-tv .tv-list { gap: 0.3em; }
+  .garage-tv .tv-row--service {
+    grid-template-columns: 5.75em 12em minmax(0, 1fr);
+    grid-template-areas: 'car plate eta' 'main main main';
+    grid-template-rows: auto 1fr;
+    row-gap: 0.25em; padding-block: 0.35em;
+  }
+  .garage-tv .tv-row--service > .tp-plate { min-height: 2.75em; }
+  .garage-tv .tv-row--service .tv-main { gap: 0.1em; align-self: start; }
+  .garage-tv .tv-row--service > .tv-eta { justify-self: end; gap: 0; padding-block: 0.1em; }
+  .garage-tv .tv-row--service .forecast__time { font-size: 1.2em; }
+  .garage-tv .tv-row--service .forecast__day { font-size: 0.84em; }
+  .garage-tv .tv-row--service .tv-vehicle .tv-muted { display: none; }
+  .tv-panel__fit:not([data-cols='2']) .tv-row--service > .tv-eta { display: flex; align-items: center; gap: 0.9em; }
+  /* O rótulo no tamanho do texto: é a menor letra da linha, e é ela que limita o quanto o bloco pode reduzir. */
+  .tv-panel__fit:not([data-cols='2']) .tv-row--service .tv-label { font-size: 1em; }
+}
+/* TV baixa (720 linhas): o cabeçalho e o placar apertam para sobrar altura para os carros. */
+@media (min-width: 1151px) and (max-height: 740px) {
+  .garage-tv { gap: 0.55em; padding-block: 0.65em; }
+  .garage-tv__title h1 { font-size: 1.6em; }
+  .garage-tv__clock strong { font-size: 2.2em; }
+  .garage-tv__number { padding-block: 0.35em; }
+  .garage-tv__number strong { font-size: 1.9em; }
+  .garage-tv .oldest-open { padding-block: 0.4em; }
+  .garage-tv__grid, .garage-tv__col { gap: 0.55em; }
+  .tv-panel { padding-block: 0.5em; gap: 0.4em; }
+}
+/* Janela baixa demais para dividir a altura: cada bloco fica do tamanho do que tem dentro e a página rola. */
+@media (min-width: 1151px) and (max-height: 659px) {
+  .garage-tv { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible; }
+  .tv-panel { flex: none; }
+  .tv-panel__body { overflow: visible; }
+}
+/* Celular, tablet ou janela estreita (até 1150): os blocos empilham e a página rola. Mais largo que isso, as listas
+   da direita ficariam sem espaço para o texto ao lado do bloco Em atendimento. */
+@media (max-width: 1150px) {
+  .garage-tv { font-size: 15px; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); }
+  .garage-tv__clock { margin-left: 0; justify-items: start; }
+  .garage-tv__numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .garage-tv__grid { grid-template-columns: minmax(0, 1fr); }
+  .tv-panel { flex: none; }
+  .tv-panel__body { overflow: visible; }
+  .tv-list { grid-auto-rows: auto; }
+  .tv-row--service, .tv-panel__fit[data-cols='2'] .tv-row--service { grid-template-columns: minmax(0, 1fr) 12em; grid-template-areas: 'car plate' 'main main' 'eta eta'; }
+  .tv-row--service > .tv-eta, .tv-panel__fit[data-cols='2'] .tv-row--service > .tv-eta { justify-self: start; }
+  .tv-row--service .tv-failure { flex-wrap: wrap; row-gap: 0.15em; white-space: normal; }
+  .tv-row--service .tv-failure__text { flex: 1 1 100%; }
+  .tv-row--service .tv-muted, .tv-row--service .tv-who { white-space: normal; }
+  .tv-row--service > .tp-plate { align-self: start; }
+  .tv-row--service .tv-eta { justify-items: start; text-align: left; }
+  .tv-row--service .tv-eta .forecast { align-items: flex-start; }
+  .tv-row--waiting { grid-template-columns: auto auto minmax(0, 1fr); }
+  .tv-row--waiting .tp-badge { grid-column: 1 / -1; justify-self: start; }
+}
 
 /* ---- Preventivas para encaixar (Garagem / Fila) -------------------------- */
 /* O carro: figura do ônibus, prefixo e modelo, e o selo da situação à direita. */

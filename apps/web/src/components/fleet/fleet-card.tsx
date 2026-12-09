@@ -20,6 +20,7 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
+import { StageLine } from '@/components/work-orders/stage-line';
 
 export function TechIcon({ technology }: { technology: VehicleTechnology }) {
   const label = VEHICLE_TECHNOLOGY_LABELS[technology];
@@ -231,6 +232,8 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
               </Link>
               <span className={`fleet-chip fleet-chip--${woFam}`}>{WORK_ORDER_STATUS_LABELS[wo.status as WorkOrderStatus]}</span>
             </div>
+            {/* Verso guardado em cache antes de o campo existir chega sem a etapa. */}
+            {wo.stage && <StageLine stage={wo.stage} />}
             {!compact && <span className="fleet-back__muted">desde {formatDateTime(wo.openedAt)}{o.garageName ? ` · ${o.garageName}` : ''}</span>}
           </>
         ) : (

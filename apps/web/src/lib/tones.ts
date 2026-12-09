@@ -3,7 +3,25 @@
  * solicitado, cancelada) fica no selo suave; os estados que pedem o olho (em
  * execução, parada por peça, nos portões, liberada) ganham preenchimento sólido.
  */
-import { isAwaitingWithdrawal, type MaterialRequestStatus, type PreventiveBurndownStatus, type PreventiveRangeBand, type WorkOrderStatus } from '@app/shared';
+import { isAwaitingWithdrawal, type MaterialRequestStatus, type PreventiveBurndownStatus, type PreventiveRangeBand, type TaskStatus, type WorkOrderStatus } from '@app/shared';
+
+/** Serviço da OS: em execução e em inspeção em azul, Bacalhau em roxo (pede ação), reprovado em vermelho. */
+export function taskStatusTone(status: TaskStatus | string): string {
+  switch (status) {
+    case 'APPROVED':
+    case 'DONE':
+      return 'tp-badge--success';
+    case 'IN_PROGRESS':
+    case 'IN_INSPECTION':
+      return 'tp-badge--info';
+    case 'BLOCKED_BY_MATERIAL':
+      return 'tp-badge--pending';
+    case 'REJECTED':
+      return 'tp-badge--danger';
+    default:
+      return '';
+  }
+}
 
 /** Preventiva do mês: no prazo em verde, com atraso em âmbar, vencida sem serviço em roxo (pede ação); a vencer fica neutra. */
 export function preventiveBurndownTone(status: PreventiveBurndownStatus): string {

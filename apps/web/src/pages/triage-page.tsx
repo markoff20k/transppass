@@ -29,6 +29,7 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { FailureFlags } from '@/components/ui/failure-flags';
 import { EventFormDrawer } from './events-page';
 
 /**
@@ -148,8 +149,7 @@ export function TriagePage() {
                     </td>
                     <td>
                       {event.catalog?.description ?? event.reportedDescription ?? '—'}
-                      {event.catalog?.isSafety && <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>segurança</span>}
-                      {event.catalog?.isFastTrack && <span className="tp-badge tp-badge--brand" style={{ marginLeft: 6 }}>fast-track</span>}
+                      <FailureFlags safety={event.catalog?.isSafety} fastTrack={event.catalog?.isFastTrack} />
                     </td>
                     <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
                     <td className="tp-muted">{formatDateTime(event.reportedAt)}</td>

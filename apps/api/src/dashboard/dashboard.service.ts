@@ -4,6 +4,7 @@ import {
   OdometerStatus,
   MaterialRequestStatus,
   QueueStatus,
+  TaskStatus,
   WorkOrderStatus,
 } from '@prisma/client';
 import {
@@ -146,6 +147,21 @@ export class DashboardService {
       number
     >;
     for (const v of vehicles) byStatus[v.status] += 1;
+    // Bacalhau como na Garagem / Fila: a OS que prende o carro aguarda peça ou tem um serviço
+    // parado por material. O carro segue "em manutenção", então o status sozinho dava zero.
+    const stuck = await this.prisma.workOrder.findMany({
+      where: {
+        status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
+        NOT: { signalledAt: { not: null }, eventId: null },
+        vehicle: { isActive: true, status: { not: VehicleStatus.AWAITING_PART } },
+        OR: [{ status: WorkOrderStatus.WAITING_PART }, { tasks: { some: { status: TaskStatus.BLOCKED_BY_MATERIAL } } }],
+      },
+      select: { vehicleId: true, vehicle: { select: { status: true } } },
+    });
+    const bacalhauFrom: Partial<Record<VehicleStatus, number>> = {};
+    for (const [, status] of new Map(stuck.map((w) => [w.vehicleId, w.vehicle.status]))) {
+      bacalhauFrom[status] = (bacalhauFrom[status] ?? 0) + 1;
+    }
     // Carro em limpeza é carro parado: a limpeza da OS aberta à mão não conta.
     const cleaning = await this.prisma.cleaning.count({
       where: { status: { not: 'DONE' }, workOrder: { status: { in: ['TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING'] }, ...STOPS_VEHICLE } },
@@ -163,6 +179,7 @@ export class DashboardService {
         availabilityRate: vehicles.length ? available / vehicles.length : 0,
         byStatus,
         cleaning,
+        bacalhauFrom,
         availabilityDelta,
       },
       mkbf: {

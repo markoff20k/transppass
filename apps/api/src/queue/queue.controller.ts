@@ -4,6 +4,7 @@ import {
   queueQuerySchema,
   reorderQueueSchema,
   UserRole,
+  type GarageBoard,
   type QueueChangeRow,
   type QueueEntryRow,
   type QueueQuery,
@@ -27,6 +28,12 @@ export class QueueController {
     @Query(new ZodValidationPipe(queueQuerySchema)) query: QueueQuery,
   ): Promise<QueueEntryRow[]> {
     return this.queue.list(query);
+  }
+
+  /** O placar da garagem: Bacalhau, aguardando atuação, liberados hoje e a OS aberta mais antiga. */
+  @Get('board')
+  board(): Promise<GarageBoard> {
+    return this.queue.board();
   }
 
   /** RF-08 — a fila so muda por aqui, e so com codigo de motivo. */

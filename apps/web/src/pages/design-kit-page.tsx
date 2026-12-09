@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BRAND } from '@app/design-kit';
-import { DOWNTIME_CAUSE_LABELS, DowntimeCause, VEHICLE_CLASS_LABELS, VEHICLE_STATUS_LABELS, VehicleClass, VehicleStatus } from '@app/shared';
+import { DOWNTIME_CAUSE_LABELS, DowntimeCause, VEHICLE_CLASS_LABELS, VEHICLE_STATUS_LABELS, VehicleClass, VehicleStatus, type WorkOrderStage, type WorkOrderStageKey } from '@app/shared';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode } from '@/components/ui/car-code';
@@ -8,8 +8,16 @@ import { TransppassLogo, TransppassMark } from '@/components/brand/transppass-lo
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Drawer } from '@/components/ui/drawer';
 import { Modal } from '@/components/ui/modal';
-import { InfoTip } from '@/components/ui/info-tip';
+import { ActionTip, InfoTip } from '@/components/ui/info-tip';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { SituationPlate } from '@/components/queue/situation';
+
+/** As placas de situação da oficina, na ordem das famílias: andando, aguardando, travado, retrabalho, pronto. */
+const PLATE_DEMO: WorkOrderStageKey[] = [
+  'IN_PROGRESS', 'IN_CLEANING', 'TO_START', 'AWAITING_TECH_CLOSE', 'AWAITING_INSPECTION', 'AWAITING_CLEANING',
+  'NO_TASKS', 'BACALHAU', 'CLEANING_DAMAGE', 'REWORK', 'READY_TO_RELEASE',
+];
+const plateStage = (key: WorkOrderStageKey): WorkOrderStage => ({ key, label: '', detail: null, tone: 'neutral', owner: null, action: null });
 
 /**
  * Referência viva do design kit.
@@ -176,11 +184,23 @@ export function DesignKitPage() {
           (ex.: "Encaixar preventiva"). O texto de todos os botões é o cinza chumbo da Transppass (#333433,
           o da barra do topo), nunca preto; no tema escuro, secundário e discreto seguem o texto claro.
           O discreto já tem fundo cinza em repouso; no hover o laranja clareia e o cinza escurece.
+          Botão cuja ação não é óbvia ganha a dica no hover (ActionTip): o que o clique faz, antes de clicar.
         </p>
         <div className="tp-btn-group">
           <button type="button" className="tp-btn">Ação padrão</button>
           <button type="button" className="tp-btn tp-btn--primary">Ação principal</button>
-          <button type="button" className="tp-btn tp-btn--attention">Encaixar preventiva</button>
+          <ActionTip
+            align="center"
+            tip={
+              <>
+                <b>Encaixar preventiva</b>
+                <span>4 passos da Revisão leve — 20.000 km entram como sub-OS da OS-2026-000009, que já está com o carro. O carro não para outra vez, e a previsão da OS ganha ~2h30.</span>
+                <span className="tp-muted">O clique abre a confirmação; nada muda antes dela.</span>
+              </>
+            }
+          >
+            <button type="button" className="tp-btn tp-btn--attention">Encaixar preventiva</button>
+          </ActionTip>
           <button type="button" className="tp-btn tp-btn--secondary">Secundária</button>
           <button type="button" className="tp-btn tp-btn--ghost">Discreta</button>
           <button type="button" className="tp-btn tp-btn--danger">Destrutiva</button>
@@ -297,6 +317,15 @@ export function DesignKitPage() {
           <span className="tp-badge tp-badge--stacked tp-badge--warning"><small>Corretiva</small><span>Socorro/PAM</span></span>
           <span className="tp-badge tp-badge--stacked"><small>Corretiva</small><span>Normal</span></span>
           <span className="tp-badge tp-badge--stacked tp-badge--info"><small>Preventiva</small><span>Preventiva</span></span>
+        </div>
+        <h3>Placa de situação</h3>
+        <p className="tp-muted">
+          A situação do carro na oficina, em cor cheia e sempre na mesma coluna (Garagem / Fila e TV da oficina).
+          Azul: tem gente trabalhando. Cinza: na vez de alguém. Amarelo: travado. Vermelho: retrabalho. Verde: pronto.
+          A placa não é botão: não tem sombra nem reage ao mouse.
+        </p>
+        <div className="tp-row">
+          {PLATE_DEMO.map((key) => <SituationPlate key={key} stage={plateStage(key)} />)}
         </div>
         <h3>Tolerância da preventiva</h3>
         <p className="tp-muted">

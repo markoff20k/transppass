@@ -44,6 +44,7 @@ import { EventViewModal } from '@/components/events/event-view-modal';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
 import { eventStatusTone } from '@/components/events/event-status-tone';
 import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { FailureFlags } from '@/components/ui/failure-flags';
 
 /**
  * RF-01/RF-02 — registro do evento pelo CCO.
@@ -433,11 +434,7 @@ export function EventsPage() {
                             event.catalog?.description ??
                             event.reportedDescription ??
                             '—'}
-                          {event.flags.isSafety && (
-                            <span className="tp-badge tp-badge--danger" style={{ marginLeft: 6 }}>
-                              segurança
-                            </span>
-                          )}
+                          <FailureFlags safety={event.flags.isSafety} />
                         </td>
                         <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
                         <td>

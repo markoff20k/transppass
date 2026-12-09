@@ -95,6 +95,12 @@ export interface DashboardData {
      * do fluxo sai daqui, e a Liberação fica com o resto.
      */
     cleaning: number;
+    /**
+     * Carros em Bacalhau (a mesma regra da Garagem / Fila) que o status ainda mostra em outra etapa:
+     * a OS aguarda peça ou tem serviço parado por material, e o carro segue "em manutenção".
+     * Por status do carro; o fluxo e o resumo os contam no Bacalhau, não na etapa do status.
+     */
+    bacalhauFrom?: Partial<Record<VehicleStatus, number>>;
     /** Delta da disponibilidade em pontos percentuais versus 7 dias atrás. */
     availabilityDelta: number | null;
   };

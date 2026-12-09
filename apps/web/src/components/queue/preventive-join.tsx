@@ -19,7 +19,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BusRender } from '@/components/bus/bus-render';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { useJoinPreventive } from '@/components/scheduling/join-preventive';
+import { JoinPreventiveButton, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 
 const TITLE = 'Preventivas para encaixar';
@@ -139,9 +139,7 @@ export function PreventiveJoinSection({ place }: { place: 'fila' | 'preventiva' 
 
                 {canAct && (
                   <footer className="queue-card__actions">
-                    <button type="button" className="tp-btn tp-btn--attention tp-btn--sm" onClick={() => ask(r)}>
-                      Encaixar preventiva
-                    </button>
+                    <JoinPreventiveButton r={r} onClick={() => ask(r)} />
                   </footer>
                 )}
               </article>
