@@ -25,7 +25,7 @@ import {
   type R1Metrics,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { isManualWorkOrder, STOPS_VEHICLE } from '../common/manual-work-order';
+import { isManualWorkOrder, NOT_CLEANING, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 import { AvailabilityService } from './availability.service';
 
@@ -133,19 +133,20 @@ export class MetricsService {
       }),
       // OS aberta conta a partir da entrada na garagem: a que aguarda entrada só sinaliza, sem prazo a estourar.
       this.prisma.workOrder.count({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING },
       }),
       this.prisma.workOrder.count({
         where: {
           status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
           estimatedCompletionAt: { lt: now },
+          ...NOT_CLEANING,
         },
       }),
       this.prisma.workOrder.count({
-        where: { openedAt: { gte: startYesterday, lt: startToday }, status: { notIn: [WorkOrderStatus.AWAITING_ENTRY, WorkOrderStatus.CANCELLED] } },
+        where: { openedAt: { gte: startYesterday, lt: startToday }, status: { notIn: [WorkOrderStatus.AWAITING_ENTRY, WorkOrderStatus.CANCELLED] }, ...NOT_CLEANING },
       }),
       this.prisma.workOrder.count({
-        where: { releasedAt: { gte: startYesterday, lt: startToday } },
+        where: { releasedAt: { gte: startYesterday, lt: startToday }, ...NOT_CLEANING },
       }),
       this.prisma.workOrder.count({ where: { status: WorkOrderStatus.WAITING_PART } }),
       this.prisma.workOrder.count({ where: { status: WorkOrderStatus.OPEN } }),
@@ -400,7 +401,7 @@ export class MetricsService {
         select: { id: true, plannedDate: true, status: true, workOrder: { select: { openedAt: true, type: true } } },
       }),
       this.prisma.workOrder.findMany({
-        where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to } },
+        where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING },
         select: {
           cleaning: { select: { status: true } },
           tasks: { where: { status: { not: TaskStatus.CANCELLED } }, select: { status: true } },
@@ -723,6 +724,7 @@ export class MetricsService {
       where: {
         status: WorkOrderStatus.RELEASED,
         releasedAt: { gte: from, lte: to },
+        ...NOT_CLEANING,
         ...(vehicleId ? { vehicleId } : {}),
       },
       select: { downtimeMinutes: true, signalledAt: true, eventId: true },

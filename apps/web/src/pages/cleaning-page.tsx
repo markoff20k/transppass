@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Droplets } from 'lucide-react';
-import type { CleaningQueue, CleaningQueueRow } from '@app/shared';
+import { USER_ROLE_LABELS, type CleaningQueue, type CleaningQueueRow, type UserRole } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatMinutes } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
@@ -13,8 +13,11 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
+import { RequestCleaningDrawer } from '@/components/cleaning/request-cleaning-drawer';
+import { CAN_REQUEST_CLEANING } from '@/components/cleaning/can-request-cleaning';
 
 const QUERY_KEY = ['work-orders', 'cleanings'] as const;
+const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
 
 /**
@@ -22,18 +25,27 @@ const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new D
  * oficina já encerrou, com o checklist do contrato em itens grandes; marcar o primeiro
  * item já começa a limpeza, e o botão do fim do cartão conclui — e, para quem pode
  * liberar (Manutenção, RN-04), já devolve o carro à operação no mesmo lugar.
+ * Também entram aqui as OS de limpeza ("Pedir limpeza", CCO, PCM e Manutenção): o
+ * carro que só precisa de limpeza, sem passar pela oficina.
  */
 export function CleaningPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [damageFor, setDamageFor] = useState<CleaningQueueRow | null>(null);
+  const [requesting, setRequesting] = useState(false);
   const canRelease = user?.role === 'MANUTENCAO' || user?.role === 'ADMIN';
+  const canRequest = CAN_REQUEST_CLEANING.includes(user?.role ?? '');
   const showOs = user?.role !== 'LIMPEZA';
 
   usePageHeader({
     eyebrow: 'Execução',
     title: 'Limpeza',
-    description: 'Carros que a oficina terminou e esperam a limpeza do contrato antes de voltar à operação.',
+    description: 'Carros que esperam a limpeza do contrato: os que a oficina terminou e os pedidos de limpeza.',
+    actions: canRequest ? (
+      <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setRequesting(true)}>
+        <Droplets size={14} aria-hidden /> Pedir limpeza
+      </button>
+    ) : undefined,
   });
 
   const query = useQuery({
@@ -61,7 +73,7 @@ export function CleaningPage() {
         <div className={`tp-kpi ${waiting > 0 ? 'tp-kpi--warn' : ''}`}>
           <span className="tp-kpi__label">Esperando limpeza</span>
           <strong className="tp-kpi__value">{waiting}</strong>
-          <span className="tp-kpi__note">carros prontos da oficina</span>
+          <span className="tp-kpi__note">da oficina e pedidos</span>
         </div>
         {/* As mesmas cores do cartão: esperando âmbar, em limpeza azul, limpo verde. */}
         <div className={`tp-kpi ${cleaning > 0 ? 'tp-kpi--info' : ''}`}>
@@ -85,7 +97,7 @@ export function CleaningPage() {
         <section className="tp-card clean-empty">
           <Droplets size={28} aria-hidden />
           <b>Nenhum carro esperando limpeza.</b>
-          <span className="tp-muted">Quando a oficina encerrar uma OS, o carro aparece aqui.</span>
+          <span className="tp-muted">Quando a oficina encerrar uma OS ou alguém pedir limpeza, o carro aparece aqui.</span>
         </section>
       ) : (
         <div className="clean-grid">
@@ -103,6 +115,7 @@ export function CleaningPage() {
           refresh();
         }}
       />
+      <RequestCleaningDrawer open={requesting} onClose={() => setRequesting(false)} />
     </>
   );
 }
@@ -210,6 +223,19 @@ function CleaningCard({
           {isDone ? 'Limpo' : row.status === 'IN_PROGRESS' ? 'Em limpeza' : 'Esperando'}
         </span>
       </header>
+
+      {row.request && (
+        <p className="clean-card__ask">
+          <Droplets size={16} aria-hidden />
+          <span className="clean-card__ask-text">
+            <b>Pedido de limpeza</b>
+            {row.request.reason ? ` · ${row.request.reason}` : ''}
+          </span>
+          <span className="clean-card__ask-who">
+            {USER_ROLE_LABELS[row.request.byRole as UserRole] ?? row.request.byRole} · {formatTime(row.request.at)}
+          </span>
+        </p>
+      )}
 
       <div className="clean-card__progress" aria-hidden>
         <i style={{ width: `${total ? Math.round((checked / total) * 100) : 0}%` }} />

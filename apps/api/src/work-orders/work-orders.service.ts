@@ -35,6 +35,7 @@ import {
   type FinishTaskInput,
   type InspectionInput,
   type OpenWorkOrderInput,
+  type RequestCleaningInput,
   type Paginated,
   type UpdateEstimateInput,
   type UpdateTaskInput,
@@ -503,9 +504,12 @@ export class WorkOrdersService {
       const target = await tx.workOrder.findFirst({
         where: { vehicleId: signalled.vehicleId, status: HOLDING_WORK_ORDER },
         orderBy: HOLDING_FIRST,
-        select: { id: true, code: true, status: true },
+        select: { id: true, code: true, status: true, type: true },
       });
       if (!target) throw new BadRequestException('O carro não tem OS em atuação: inicie a atuação nesta OS');
+      if (target.type === 'CLEANING' && target.status === WorkOrderStatus.IN_CLEANING) {
+        throw new BadRequestException(`O carro está na limpeza ${target.code}: depois da liberação, inicie a atuação nesta OS`);
+      }
       if (!RECEIVES_SERVICES.includes(target.status)) {
         throw new BadRequestException(`A ${target.code} já foi encerrada tecnicamente e não recebe mais serviço`);
       }
@@ -1114,7 +1118,8 @@ export class WorkOrdersService {
       if (!wo.techClosedAt && allSettled && wo.status !== WorkOrderStatus.OPEN) {
         items.push({ ...base, id: `close:${wo.id}`, kind: 'close', severity: 'warning', title: 'Serviço concluído: encerrar tecnicamente', detail: 'Todos os serviços terminaram. O encerramento manda o carro para a inspeção e a limpeza.', since: (tasks.map((t) => t.finishedAt).filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? wo.openedAt).toISOString() });
       }
-      const inspected = tasks.length > 0 && tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED);
+      const cleaningOnly = wo.type === 'CLEANING' && tasks.length === 0;
+      const inspected = cleaningOnly || (tasks.length > 0 && tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED));
       if (wo.techClosedAt && inspected && wo.cleaning?.status === CleaningStatus.DONE && pendingDamages.length === 0) {
         // A OS aberta à mão não devolve carro à linha: a pendência é concluir a OS.
         items.push({
@@ -1123,7 +1128,11 @@ export class WorkOrdersService {
           kind: 'release',
           severity: 'warning',
           title: manual ? 'OS pronta para concluir' : 'Pronto para liberar',
-          detail: manual ? 'Serviços aprovados e limpeza concluída. Falta só concluir a OS.' : 'Serviços aprovados e limpeza concluída. Falta só a liberação.',
+          detail: manual
+            ? 'Serviços aprovados e limpeza concluída. Falta só concluir a OS.'
+            : cleaningOnly
+              ? 'Limpeza concluída. Falta só a liberação.'
+              : 'Serviços aprovados e limpeza concluída. Falta só a liberação.',
           since: (wo.cleaning.finishedAt ?? wo.techClosedAt).toISOString(),
         });
       }
@@ -1165,6 +1174,8 @@ export class WorkOrdersService {
             select: {
               id: true,
               code: true,
+              type: true,
+              createdById: true,
               techClosedAt: true,
               openedAt: true,
               signalledAt: true,
@@ -1180,10 +1191,16 @@ export class WorkOrdersService {
       }),
       this.prisma.cleaning.count({ where: { finishedAt: { gte: startOfToday } } }),
     ]);
+    // Quem pediu a OS de limpeza aparece pelo perfil (CCO, PCM, Manutenção).
+    const requesterIds = [...new Set(rows.filter((c) => c.workOrder.type === 'CLEANING').map((c) => c.workOrder.createdById))];
+    const requesters = requesterIds.length
+      ? new Map((await this.prisma.user.findMany({ where: { id: { in: requesterIds } }, select: { id: true, role: true } })).map((u) => [u.id, u.role]))
+      : new Map<string, UserRole>();
     const order: Record<CleaningStatus, number> = { IN_PROGRESS: 0, PENDING: 0, DONE: 1 };
     const items: CleaningQueueRow[] = rows
       .map((c) => {
         const wo = c.workOrder;
+        const cleaningOnly = wo.type === 'CLEANING' && wo.tasks.length === 0;
         return {
           workOrderId: wo.id,
           workOrderCode: wo.code,
@@ -1199,12 +1216,85 @@ export class WorkOrdersService {
           checklist: c.checklistItems.map((i) => ({ id: i.id, description: i.description, isChecked: i.isChecked })),
           damageCount: c.damageReports.length,
           pendingDamages: c.damageReports.filter((d) => !d.backlogItem).length,
-          inspectionDone: wo.tasks.length > 0 && wo.tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED),
+          inspectionDone: cleaningOnly || (wo.tasks.length > 0 && wo.tasks.every((t) => t.inspections[0]?.result === InspectionResult.APPROVED)),
           isManual: isManualWorkOrder(wo),
+          request:
+            wo.type === 'CLEANING'
+              ? { reason: c.reason, byRole: requesters.get(wo.createdById) ?? UserRole.ADMIN, at: wo.openedAt.toISOString() }
+              : null,
         };
       })
       .sort((a, b) => order[a.status] - order[b.status] || a.waitingSince.localeCompare(b.waitingSince));
     return { items, doneToday };
+  }
+
+  /**
+   * "Pedir limpeza": a OS de limpeza, para o carro que só precisa de limpeza. Sem evento,
+   * serviço nem inspeção: nasce encerrada para a oficina e já na limpeza, segura o carro
+   * (relógio com causa limpeza) e só a Manutenção libera (RN-04). Fica fora do MKBF e
+   * dos números da oficina. O carro precisa estar livre: com OS, quebra ou fila em
+   * andamento, a limpeza já vem no fim desse processo.
+   */
+  async requestCleaning(input: RequestCleaningInput, actorId: string): Promise<WorkOrderDetail> {
+    const vehicle = await this.prisma.vehicle.findUnique({
+      where: { id: input.vehicleId },
+      select: { id: true, code: true, isActive: true, status: true },
+    });
+    if (!vehicle) throw new NotFoundException('Carro não encontrado');
+    if (!vehicle.isActive) throw new BadRequestException('Carro inativo não aceita OS');
+    if (vehicle.status === VehicleStatus.OUT_OF_SERVICE) {
+      throw new BadRequestException(`O carro ${vehicle.code} está fora de operação`);
+    }
+    const holding = await this.prisma.workOrder.findFirst({
+      where: { vehicleId: vehicle.id, status: OPEN_WORK_ORDER, signalledAt: null },
+      select: { code: true, type: true },
+    });
+    if (holding) {
+      throw new BadRequestException(
+        holding.type === 'CLEANING'
+          ? `O carro ${vehicle.code} já tem a limpeza ${holding.code} pedida`
+          : `O carro ${vehicle.code} está na ${holding.code}: a limpeza já entra no fim dela`,
+      );
+    }
+    if (vehicle.status !== VehicleStatus.AVAILABLE && vehicle.status !== VehicleStatus.IN_LINE) {
+      throw new BadRequestException(`O carro ${vehicle.code} está em atendimento na garagem: a limpeza entra no fim do processo`);
+    }
+
+    const workOrder = await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const created = await tx.workOrder.create({
+        data: {
+          code: await nextSequentialCode(tx, 'workOrder', 'OS'),
+          vehicleId: vehicle.id,
+          type: 'CLEANING',
+          status: WorkOrderStatus.IN_CLEANING,
+          openedAt: now,
+          // Sem serviço para a oficina: a OS nasce encerrada tecnicamente, pronta para a limpeza.
+          techClosedAt: now,
+          createdById: actorId,
+          cleaning: {
+            create: {
+              reason: input.reason ?? null,
+              checklistItems: { create: CLEANING_CHECKLIST.map((description, index) => ({ sequence: index + 1, description })) },
+            },
+          },
+        },
+      });
+      await this.downtime.start(tx, created.id, DowntimeCause.CLEANING, now);
+      await syncVehicleWithWorkOrder(tx, created.id);
+      // A equipe da limpeza fica sabendo pela pendência "Carro esperando limpeza".
+      return created;
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'cleaning.request',
+      entity: 'WorkOrder',
+      entityId: workOrder.id,
+      after: { code: workOrder.code, vehicleId: vehicle.id, reason: input.reason ?? null },
+    });
+
+    return this.findOne(workOrder.id);
   }
 
   async finishCleaning(workOrderId: string, actorId: string): Promise<WorkOrderDetail> {
@@ -1222,10 +1312,14 @@ export class WorkOrdersService {
         where: { id: cleaning.id },
         data: { status: CleaningStatus.DONE, finishedAt: new Date() },
       });
-      await tx.workOrder.update({
-        where: { id: workOrderId },
-        data: { status: WorkOrderStatus.TECH_CLOSED },
-      });
+      // A OS de limpeza não passou pela oficina: o carro segue "em limpeza" até a liberação,
+      // nunca "em inspeção".
+      if (cleaning.workOrder.type !== 'CLEANING') {
+        await tx.workOrder.update({
+          where: { id: workOrderId },
+          data: { status: WorkOrderStatus.TECH_CLOSED },
+        });
+      }
       await this.downtime.switchCause(tx, workOrderId, DowntimeCause.RELEASE_WAIT);
       await syncVehicleWithWorkOrder(tx, workOrderId);
     });
@@ -1451,9 +1545,12 @@ export class WorkOrdersService {
 
     const active = workOrder.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
     const unsettled = active.filter((t) => !TASK_STATUSES_SETTLED.includes(t.status));
-    const allTasksSettled = active.length > 0 && unsettled.length === 0;
+    // OS de limpeza: sem serviço não há o que concluir nem inspecionar. Se a avaria virou
+    // conserto ("Consertar agora"), o serviço segue as regras de qualquer OS.
+    const cleaningOnly = workOrder.type === 'CLEANING' && active.length === 0;
+    const allTasksSettled = cleaningOnly || (active.length > 0 && unsettled.length === 0);
 
-    if (active.length === 0) {
+    if (active.length === 0 && !cleaningOnly) {
       blockingReasons.push('A OS não tem nenhum serviço registrado');
     } else if (unsettled.length > 0) {
       blockingReasons.push(
@@ -1463,7 +1560,7 @@ export class WorkOrdersService {
 
     const rejected = active.filter((t) => t.inspections[0]?.result === InspectionResult.REJECTED);
     const notInspected = active.filter((t) => t.inspections.length === 0);
-    const allInspectionsApproved = active.length > 0 && rejected.length === 0 && notInspected.length === 0;
+    const allInspectionsApproved = cleaningOnly || (active.length > 0 && rejected.length === 0 && notInspected.length === 0);
 
     const cleaningDone = workOrder.cleaning?.status === CleaningStatus.DONE;
 
@@ -1818,7 +1915,7 @@ export class WorkOrdersService {
   }
 
   private async requireCleaning(workOrderId: string) {
-    const cleaning = await this.prisma.cleaning.findUnique({ where: { workOrderId }, include: { workOrder: { select: { status: true } } } });
+    const cleaning = await this.prisma.cleaning.findUnique({ where: { workOrderId }, include: { workOrder: { select: { status: true, type: true } } } });
     if (!cleaning) {
       throw new BadRequestException(
         'A limpeza só é criada no encerramento técnico da OS (portão 1)',

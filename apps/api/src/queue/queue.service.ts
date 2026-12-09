@@ -19,7 +19,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NotificationsService } from '../common/notifications.service';
 import { reasonOf } from '../common/work-order-reason';
-import { HOLDING_FIRST, isManualWorkOrder } from '../common/manual-work-order';
+import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING } from '../common/manual-work-order';
 import { stageOf } from '../common/work-order-stage';
 
 type Tx = Prisma.TransactionClient;
@@ -335,7 +335,7 @@ export class QueueService implements OnApplicationBootstrap {
             signalledAt: true,
             estimatedCompletionAt: true,
             eventId: true,
-            cleaning: { select: { status: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
+            cleaning: { select: { status: true, reason: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
             tasks: {
               select: {
                 id: true,
@@ -475,9 +475,9 @@ export class QueueService implements OnApplicationBootstrap {
 
     const [awaitingEntry, released, open] = await Promise.all([
       this.prisma.workOrder.findMany({ where: { status: WorkOrderStatus.AWAITING_ENTRY }, orderBy: { openedAt: 'asc' }, select }),
-      this.prisma.workOrder.findMany({ where: { releasedAt: { gte: todayStart, lte: now } }, orderBy: { releasedAt: 'desc' }, select }),
+      this.prisma.workOrder.findMany({ where: { releasedAt: { gte: todayStart, lte: now }, ...NOT_CLEANING }, orderBy: { releasedAt: 'desc' }, select }),
       // Na ordem de quem segura o carro: a OS de evento ou da preventiva antes da aberta à mão.
-      this.prisma.workOrder.findMany({ where: { status: { notIn: CLOSED_WORK_ORDER } }, orderBy: HOLDING_FIRST, select }),
+      this.prisma.workOrder.findMany({ where: { status: { notIn: CLOSED_WORK_ORDER }, ...NOT_CLEANING }, orderBy: HOLDING_FIRST, select }),
     ]);
 
     // Um carro por linha: a primeira OS dele que o segura parado à espera de peça.

@@ -37,7 +37,7 @@ import {
 } from '@app/shared';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
 import { reasonOf } from '../common/work-order-reason';
-import { isManualWorkOrder, QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
+import { isManualWorkOrder, NOT_CLEANING, QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
@@ -130,7 +130,7 @@ export class DashboardService {
       this.mkbfSeries(now, months),
       this.metrics.mkbf(from, periodEnd),
       this.metrics.mkbf(last30From, now),
-      this.prisma.workOrder.count({ where: { releasedAt: { gte: todayStart, lte: now } } }),
+      this.prisma.workOrder.count({ where: { releasedAt: { gte: todayStart, lte: now }, ...NOT_CLEANING } }),
       this.availabilityDelta(now),
       this.queue(now),
       this.workOrders(now, from, periodEnd),
@@ -320,7 +320,7 @@ export class DashboardService {
         where: {
           isActive: true,
           status: { in: IN_SHOP_STATUSES },
-          workOrders: { some: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, openedAt: { gte: today }, ...STOPS_VEHICLE } },
+          workOrders: { some: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, openedAt: { gte: today }, ...STOPS_VEHICLE, ...NOT_CLEANING } },
         },
       }),
     ]);
@@ -344,7 +344,7 @@ export class DashboardService {
   /** OS: quantas em cada etapa e a mais atrasada. */
   private async workOrdersBack(now: Date): Promise<DashboardBacks['workOrders']> {
     // Aguardando entrada não é etapa da garagem nem tem prazo: fica fora das etapas e da mais atrasada.
-    const openWhere = { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } };
+    const openWhere = { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING };
     const [stages, overdue] = await Promise.all([
       this.prisma.workOrder.groupBy({ by: ['status'], where: openWhere, _count: { _all: true } }),
       this.prisma.workOrder.findFirst({
@@ -983,7 +983,8 @@ export class DashboardService {
   private async queue(now: Date) {
     const [waiting, inService] = await Promise.all([
       this.waitingVehicles(now),
-      this.prisma.vehicle.count({ where: { isActive: true, status: { in: IN_SHOP_STATUSES } } }),
+      // O carro parado só pela OS de limpeza não está em atendimento na oficina.
+      this.prisma.vehicle.count({ where: { isActive: true, status: { in: IN_SHOP_STATUSES }, NOT: { workOrders: { some: { type: 'CLEANING', status: WorkOrderStatus.IN_CLEANING } } } } }),
     ]);
     return {
       waiting: waiting.length,
@@ -998,18 +999,20 @@ export class DashboardService {
     // parado médio não, porque o carro dela não parou.
     const [open, overdue, released] = await Promise.all([
       this.prisma.workOrder.count({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] } },
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING },
       }),
       this.prisma.workOrder.count({
         where: {
           status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
           estimatedCompletionAt: { lt: now },
+          ...NOT_CLEANING,
         },
       }),
       this.prisma.workOrder.findMany({
         where: {
           status: WorkOrderStatus.RELEASED,
           releasedAt: { gte: from, lte: to },
+          ...NOT_CLEANING,
         },
         select: { downtimeMinutes: true, signalledAt: true, eventId: true },
       }),

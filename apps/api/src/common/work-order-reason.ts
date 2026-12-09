@@ -12,7 +12,9 @@ export function reasonOf(wo: {
   scheduledMaintenance?: { package: { name: string } } | null;
   tasks?: { code: string; description: string }[];
   cancelReason?: string | null;
+  cleaning?: { reason?: string | null } | null;
 }): string | null {
+  if (wo.type === 'CLEANING') return wo.cleaning?.reason ? `Limpeza: ${wo.cleaning.reason}` : 'Limpeza';
   const e = wo.event;
   if (wo.scheduledMaintenance?.package?.name && !e) return `Preventiva ${wo.scheduledMaintenance.package.name}`;
   if (e) return e.catalogItem?.description ?? describeFailureCode(e.failureModeCode, e.subsystemCode) ?? e.reportedDescription ?? null;

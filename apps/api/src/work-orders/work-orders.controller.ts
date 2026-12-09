@@ -12,6 +12,7 @@ import {
   inspectionSchema,
   maintenanceHistoryQuerySchema,
   openWorkOrderSchema,
+  requestCleaningSchema,
   updateEstimateSchema,
   updateTaskSchema,
   UserRole,
@@ -31,6 +32,7 @@ import {
   type MaintenanceHistoryRow,
   type MaintenanceHistorySummary,
   type OpenWorkOrderInput,
+  type RequestCleaningInput,
   type Paginated,
   type UpdateEstimateInput,
   type UpdateTaskInput,
@@ -94,9 +96,19 @@ export class WorkOrdersController {
   }
 
   @Get('cleanings')
-  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO, UserRole.PCM, UserRole.INSPETOR)
+  @Roles(UserRole.ADMIN, UserRole.LIMPEZA, UserRole.MANUTENCAO, UserRole.PCM, UserRole.INSPETOR, UserRole.CCO)
   listCleanings(): Promise<CleaningQueue> {
     return this.workOrders.listCleanings();
+  }
+
+  /** "Pedir limpeza": a OS de limpeza. CCO, PCM e Manutenção pedem; a liberação segue da Manutenção. */
+  @Post('cleaning-request')
+  @Roles(UserRole.ADMIN, UserRole.CCO, UserRole.PCM, UserRole.MANUTENCAO)
+  requestCleaning(
+    @Body(new ZodValidationPipe(requestCleaningSchema)) body: RequestCleaningInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<WorkOrderDetail> {
+    return this.workOrders.requestCleaning(body, actorId);
   }
 
   /** "Nova OS": o que impede abrir uma OS para o carro, antes de enviar o formulário. */

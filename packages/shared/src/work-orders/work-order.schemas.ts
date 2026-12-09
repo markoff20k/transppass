@@ -15,13 +15,19 @@ import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefin
 export const WorkOrderType = {
   CORRECTIVE: 'CORRECTIVE',
   PREVENTIVE: 'PREVENTIVE',
+  /** OS de limpeza ("Pedir limpeza"): sem evento, serviço nem inspeção; fora do MKBF e dos números da oficina. */
+  CLEANING: 'CLEANING',
 } as const;
 export type WorkOrderType = (typeof WorkOrderType)[keyof typeof WorkOrderType];
 
 export const WORK_ORDER_TYPE_LABELS: Record<WorkOrderType, string> = {
   CORRECTIVE: 'Corretiva',
   PREVENTIVE: 'Preventiva',
+  CLEANING: 'Limpeza',
 };
+
+/** Os tipos que a "Nova OS" abre; a de limpeza nasce em "Pedir limpeza". */
+export const MANUAL_WORK_ORDER_TYPES = [WorkOrderType.CORRECTIVE, WorkOrderType.PREVENTIVE] as const;
 
 export const WorkOrderStatus = {
   /**
@@ -143,7 +149,7 @@ export const WORK_ORDER_EXECUTION_LABELS: Record<WorkOrderExecution, string> = {
 export const openWorkOrderSchema = z
   .object({
     vehicleId: z.string().uuid('Selecione o carro'),
-    type: z.nativeEnum(WorkOrderType).default(WorkOrderType.CORRECTIVE),
+    type: z.enum(MANUAL_WORK_ORDER_TYPES).default(WorkOrderType.CORRECTIVE),
     jbWorkOrderNumber: z.string().trim().max(32).optional(),
     /**
      * O serviço a executar vira o primeiro item da OS (S01). Sai do cadastro
@@ -278,6 +284,18 @@ export const cleaningDamageSchema = z.object({
   photoUrl: z.string().trim().max(500).optional(),
 });
 
+/** "Pedir limpeza": abre a OS de limpeza; o carro fica parado até a Manutenção liberar. */
+export const requestCleaningSchema = z.object({
+  vehicleId: z.string().uuid('Selecione o carro'),
+  /** Opcional, texto livre. */
+  reason: z
+    .string()
+    .trim()
+    .max(300, 'Até 300 caracteres')
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+});
+
 /**
  * A decisão da Manutenção sobre uma avaria vista na limpeza: consertar antes de o carro
  * rodar (volta à oficina como serviço da OS) ou deixar para a próxima preventiva.
@@ -330,6 +348,7 @@ export type UpdateEstimateInput = z.infer<typeof updateEstimateSchema>;
 export type InspectionInput = z.infer<typeof inspectionSchema>;
 export type CleaningChecklistInput = z.infer<typeof cleaningChecklistSchema>;
 export type CleaningDamageInput = z.infer<typeof cleaningDamageSchema>;
+export type RequestCleaningInput = z.infer<typeof requestCleaningSchema>;
 export type WorkOrderQuery = z.infer<typeof workOrderQuerySchema>;
 
 export interface ChecklistItemRow {
@@ -425,6 +444,8 @@ export interface CleaningQueueRow {
   inspectionDone: boolean;
   /** OS aberta à mão: o carro não parou por ela, então o fim é "concluir a OS", não liberar o carro. */
   isManual: boolean;
+  /** OS de limpeza ("Pedir limpeza"): o motivo (opcional), o perfil de quem pediu e quando. */
+  request: { reason: string | null; byRole: string; at: string } | null;
 }
 
 export interface CleaningQueue {

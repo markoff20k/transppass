@@ -94,7 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: 'execution',
     items: [
       { to: '/os', key: 'workOrders', icon: Wrench, roles: [ADMIN, MANUTENCAO, MECANICO, INSPETOR, PCM] },
-      { to: '/limpeza', key: 'cleaning', icon: Droplets, roles: [ADMIN, LIMPEZA, MANUTENCAO, PCM, INSPETOR] },
+      { to: '/limpeza', key: 'cleaning', icon: Droplets, roles: [ADMIN, LIMPEZA, MANUTENCAO, PCM, INSPETOR, CCO] },
       { to: '/estoque', key: 'stock', icon: Package, roles: [ADMIN, ESTOQUE, MANUTENCAO, PCM] },
       { to: '/qualidade-pecas', key: 'partsLab', icon: FlaskConical, roles: [ADMIN, ESTOQUE, MANUTENCAO, PCM, INSPETOR], paused: 'Ajuste 11 do cliente' },
       { to: '/componentes', key: 'components', icon: Cog, roles: [ADMIN, PCM, MANUTENCAO, GESTAO], paused: 'Pedido do cliente em 02/12/2026' },

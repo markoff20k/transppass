@@ -5559,6 +5559,11 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .clean-card__progress { height: 6px; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
 .clean-card__progress i { display: block; height: 100%; border-radius: 999px; background: var(--color-info); transition: width 240ms ease; }
 .clean-card.is-done .clean-card__progress i { background: var(--color-success); }
+/* OS de limpeza ("Pedir limpeza"): o pedido numa linha própria, abaixo do carro. */
+.clean-card__ask { display: flex; align-items: center; gap: var(--tp-space-2); margin: 0; padding: 10px var(--tp-space-4); border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); font-size: var(--tp-text-sm); color: var(--color-text); }
+.clean-card__ask > svg { flex: none; color: var(--color-info); }
+.clean-card__ask-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.clean-card__ask-who { flex: none; font-size: var(--tp-text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .clean-card__count { margin-top: -6px; font-size: var(--tp-text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .clean-list { display: grid; gap: var(--tp-space-2); margin: 0; padding: 0; list-style: none; }
 .clean-item { position: relative; display: flex; align-items: center; gap: var(--tp-space-3); min-height: 56px; padding: 10px var(--tp-space-4); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); font-size: var(--tp-text-md); color: var(--color-text); cursor: pointer; transition: border-color 160ms ease, background 160ms ease; }

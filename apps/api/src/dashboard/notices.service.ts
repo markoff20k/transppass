@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventStatus, InspectionResult, OdometerStatus, QueueStatus, ReplacementDemandStatus, ScheduleStatus, WorkOrderStatus } from '@prisma/client';
 import type { DashboardNotice, DashboardNotices, NoticeSeverity } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
+import { NOT_CLEANING, QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 
 const MIN_MS = 60_000;
@@ -234,7 +234,7 @@ export class NoticesService {
   private async workOrders(now: Date): Promise<DashboardNotice[]> {
     const rows = await this.prisma.workOrder.findMany({
       // A previsão nasce na entrada na garagem: OS aguardando entrada não tem prazo a estourar.
-      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, estimatedCompletionAt: { lt: now } },
+      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, estimatedCompletionAt: { lt: now }, ...NOT_CLEANING },
       orderBy: { estimatedCompletionAt: 'asc' },
       take: 12,
       select: { id: true, code: true, status: true, estimatedCompletionAt: true, openedAt: true, vehicle: { select: { code: true } } },
@@ -394,7 +394,7 @@ export class NoticesService {
     const from = new Date(now.getTime() - RELEASE_WINDOW_H * HOUR_MS);
     const rows = await this.prisma.workOrder.findMany({
       // "Liberado para a linha" é a volta do carro parado: a OS aberta à mão não tirou o carro da linha.
-      where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from }, ...STOPS_VEHICLE },
+      where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from }, ...STOPS_VEHICLE, ...NOT_CLEANING },
       orderBy: { releasedAt: 'desc' },
       take: RELEASE_MAX,
       select: { id: true, code: true, releasedAt: true, downtimeMinutes: true, vehicle: { select: { code: true } } },

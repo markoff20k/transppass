@@ -9,10 +9,11 @@ import { workOrderStage, type WorkOrderStage } from '@app/shared';
  */
 export const STAGE_SELECT = {
   status: true,
+  type: true,
   techClosedAt: true,
   releasedAt: true,
   tasks: { select: { status: true, reopenedCount: true } },
-  cleaning: { select: { status: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
+  cleaning: { select: { status: true, reason: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
 } satisfies Prisma.WorkOrderSelect;
 
 type StageFields = Prisma.WorkOrderGetPayload<{ select: typeof STAGE_SELECT }>;
@@ -25,5 +26,6 @@ export function stageOf(wo: StageFields): WorkOrderStage {
     tasks: wo.tasks,
     cleaningStatus: wo.cleaning?.status ?? null,
     pendingDamage: wo.cleaning?._count.damageReports ?? 0,
+    type: wo.type,
   });
 }

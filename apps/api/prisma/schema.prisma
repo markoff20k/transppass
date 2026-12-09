@@ -1276,6 +1276,9 @@ model QueueChangeLog {
 enum WorkOrderType {
   CORRECTIVE
   PREVENTIVE
+  /// OS de limpeza: pedida pelo CCO, PCM ou Manutenção para o carro que só precisa
+  /// de limpeza. Sem evento, sem serviço e sem inspeção; segura o carro até a liberação.
+  CLEANING
 }
 
 enum WorkOrderStatus {
@@ -1451,6 +1454,8 @@ model Cleaning {
   startedAt     DateTime?
   finishedAt    DateTime?
   performedById String?        @db.Uuid
+  /// OS de limpeza: o motivo que quem pediu escreveu (opcional, texto livre).
+  reason        String?        @db.VarChar(300)
 
   workOrder      WorkOrder               @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   checklistItems CleaningChecklistItem[]

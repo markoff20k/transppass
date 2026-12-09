@@ -196,7 +196,7 @@ Regras:
     const line = (r: (typeof rows)[number]) => ({
       car: car(r),
       workOrder: r.workOrderCode,
-      type: r.workOrderType === 'PREVENTIVE' ? 'Preventiva' : r.workOrderType === 'CORRECTIVE' ? 'Corretiva' : null,
+      type: r.workOrderType === 'PREVENTIVE' ? 'Preventiva' : r.workOrderType === 'CORRECTIVE' ? 'Corretiva' : r.workOrderType === 'CLEANING' ? 'Limpeza' : null,
       criticality: criticalityLabel(r.criticality),
       safety: r.isSafety,
       failure: r.failureDescription,
@@ -286,7 +286,7 @@ Regras:
   private async workOrdersSnapshot() {
     const now = new Date();
     const rows = await this.prisma.workOrder.findMany({
-      where: { status: { notIn: ['RELEASED', 'CANCELLED'] } },
+      where: { status: { notIn: ['RELEASED', 'CANCELLED'] }, type: { not: 'CLEANING' } },
       select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } },
       orderBy: { openedAt: 'asc' },
     });

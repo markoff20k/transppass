@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, Droplets, Plus } from 'lucide-react';
 import {
   EVENT_STATUS_LABELS,
   KM_SOURCE_LABELS,
@@ -19,6 +19,8 @@ import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
 import { useAuth } from '@/features/auth/use-auth';
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
+import { RequestCleaningDrawer } from '@/components/cleaning/request-cleaning-drawer';
+import { CAN_REQUEST_CLEANING } from '@/components/cleaning/can-request-cleaning';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode } from '@/components/ui/car-code';
@@ -54,6 +56,9 @@ export function VehiclePage() {
   // Página guardada em cache antes de o campo existir chega sem ele.
   const awaitingEntry = o?.awaitingEntryWorkOrders ?? [];
   const [creating, setCreating] = useState(false);
+  // "Pedir limpeza" já com este carro: CCO, PCM e Manutenção.
+  const canRequestCleaning = CAN_REQUEST_CLEANING.includes(role ?? '') && Boolean(v?.isActive);
+  const [requestingCleaning, setRequestingCleaning] = useState(false);
   usePageHeader({
     eyebrow: 'Frota',
     title: v ? `Carro ${v.ccoPrefix ?? v.code}` : 'Carro',
@@ -61,6 +66,11 @@ export function VehiclePage() {
     actions: (
       <>
         <Link to="/frota" className="tp-btn tp-btn--secondary tp-btn--sm"><ArrowLeft size={14} /> Painel da frota</Link>
+        {canRequestCleaning && (
+          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setRequestingCleaning(true)}>
+            <Droplets size={14} /> Pedir limpeza
+          </button>
+        )}
         {canOpenOs && (
           <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setCreating(true)}>
             <Plus size={14} /> Nova OS
@@ -353,6 +363,11 @@ export function VehiclePage() {
         open={creating}
         vehicle={{ id: v.id, code: v.code, plate: v.plate, model: v.model }}
         onClose={() => setCreating(false)}
+      />
+      <RequestCleaningDrawer
+        open={requestingCleaning}
+        vehicle={{ id: v.id, code: v.code, plate: v.plate, model: v.model }}
+        onClose={() => setRequestingCleaning(false)}
       />
     </div>
   );

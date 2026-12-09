@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { WorkOrderType, type Prisma } from '@prisma/client';
 
 /**
  * OS aberta à mão ("Nova OS"): sinaliza um serviço que a oficina executa quando
@@ -29,3 +29,10 @@ export const HOLDING_FIRST = [
 export const QUEUE_STOPS_VEHICLE = {
   OR: [{ workOrderId: null }, { workOrder: { is: STOPS_VEHICLE } }],
 } satisfies Prisma.QueueEntryWhereInput;
+
+/**
+ * Fora a OS de limpeza ("Pedir limpeza"): ela segura o carro e conta na disponibilidade,
+ * mas não é serviço da oficina, então fica fora das contagens de OS, do tempo de reparo e
+ * das pendências da oficina.
+ */
+export const NOT_CLEANING = { type: { not: WorkOrderType.CLEANING } } satisfies Prisma.WorkOrderWhereInput;

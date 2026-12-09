@@ -53,6 +53,8 @@ export interface WorkOrderStageInput {
   cleaningStatus: 'PENDING' | 'IN_PROGRESS' | 'DONE' | null;
   /** Avarias vistas na limpeza que ainda esperam a decisão da Manutenção. */
   pendingDamage: number;
+  /** Tipo da OS: a de limpeza ("Pedir limpeza") não tem serviço, vai direto à limpeza. */
+  type?: string;
 }
 
 const SETTLED: readonly TaskStatus[] = ['DONE', 'IN_INSPECTION', 'APPROVED'];
@@ -83,6 +85,13 @@ export function workOrderStage(wo: WorkOrderStageInput): WorkOrderStage {
   const total = tasks.length;
   const settled = tasks.filter((t) => SETTLED.includes(t.status)).length;
   const ready = `${settled} de ${plural(total, 'serviço pronto', 'serviços prontos')}`;
+  // OS de limpeza: sem serviço, o caminho é só limpeza e liberação.
+  if (total === 0 && wo.type === 'CLEANING') {
+    if (wo.pendingDamage) return stage('CLEANING_DAMAGE', 'Avaria vista na limpeza', 'neutral', plural(wo.pendingDamage, 'avaria sem decisão', 'avarias sem decisão'), ['Manutenção', 'decidir a avaria']);
+    if (wo.cleaningStatus === 'IN_PROGRESS') return stage('IN_CLEANING', 'Em limpeza', 'info', 'limpeza pedida', ['Limpeza', 'terminar a limpeza']);
+    if (wo.cleaningStatus !== 'DONE') return stage('AWAITING_CLEANING', 'Aguardando limpeza', 'neutral', 'limpeza pedida', ['Limpeza', 'limpar o carro']);
+    return stage('READY_TO_RELEASE', 'Pronto para liberar', 'success', 'carro limpo', ['Manutenção', 'liberar o carro']);
+  }
   if (total === 0) return stage('NO_TASKS', 'Sem serviço lançado', 'neutral', null, ['Manutenção', 'lançar o serviço']);
 
   // Retrabalho primeiro: serviço reprovado na inspeção volta para o mecânico.
