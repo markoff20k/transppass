@@ -11,6 +11,8 @@ import { DashboardService } from './dashboard.service';
 import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
 
 const DAY_MS = 86_400_000;
+/** Começo do detalhe do tempo parado estimado (o cartão troca a rosca por etapa pela série quando vê isto). */
+export const ESTIMATED_DOWNTIME = 'estimado';
 const fmtInt = (n: number) => Math.round(n).toLocaleString('pt-BR');
 const fmtPct = (n: number) =>
   `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -94,6 +96,19 @@ export class WidgetsService {
 
   /** Viradas de patamar nas quebras (forma de lançar), recalculadas a cada 6 h: muda só com carga nova. */
   private breaksCache: { at: number; value: RecordingBreak[] } | null = null;
+
+  /** Tempo parado estimado pela operação e pelas fichas: horas paradas na janela ÷ quebras A/S/T do período. */
+  private async estimatedDowntime(fromIso: string, toIso: string, from: Date, to: Date, v?: string): Promise<Computed> {
+    const [s, breaks] = await Promise.all([
+      this.fleetAvailability.summary(fromIso, toIso, v),
+      this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...(v ? { vehicleId: v } : {}) } }),
+    ]);
+    if (s.days === 0 || breaks === 0) return { value: null, detail: null };
+    return {
+      value: Math.round(s.downMinutes / breaks),
+      detail: `${ESTIMATED_DOWNTIME} pela operação e pelas fichas: ${fmtInt(s.downMinutes / 60)} h paradas ÷ ${fmtInt(breaks)} quebras`,
+    };
+  }
 
   async recordingBreaks(): Promise<RecordingBreak[]> {
     if (this.breaksCache && Date.now() - this.breaksCache.at < 6 * 3_600_000) return this.breaksCache.value;
@@ -252,7 +267,11 @@ export class WidgetsService {
       case 'downtime':
       case 'woReleased': {
         const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...NOT_CLEANING, ...(v ? { vehicleId: v } : {}), ...(kind === 'downtime' ? STOPS_VEHICLE : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
-        return r?.releasedAt ? isoDay(r.releasedAt) : null;
+        const system = r?.releasedAt ? isoDay(r.releasedAt) : null;
+        if (kind === 'woReleased') return system;
+        // Tempo parado também é estimado pela operação e pelas fichas: vale o dia mais recente das duas fontes.
+        const estimated = await this.fleetAvailability.lastDay(before, v);
+        return [system, estimated].filter((x): x is string => !!x).sort().pop() ?? null;
       }
       case 'woOpened': {
         const [w, m] = await Promise.all([
@@ -358,7 +377,10 @@ export class WidgetsService {
       case 'downtime': {
         // Tempo parado só das OS que pararam o carro: a aberta à mão não conta.
         const r = await this.metrics.releasedWorkOrders(from, to, v);
-        return { value: r.averageMinutes, detail: `${fmtInt(r.stopped)} OS liberadas com o carro parado` };
+        if (r.stopped > 0) return { value: r.averageMinutes, detail: `${fmtInt(r.stopped)} OS liberadas com o carro parado` };
+        // Sem OS liberada pelo sistema no período: estimado pela operação e pelas fichas (a mesma base da
+        // disponibilidade), horas paradas ÷ quebras A/S/T. O histórico não traz a hora de liberação.
+        return this.estimatedDowntime(fromIso, toIso, from, to, v);
       }
       case 'woReleased': {
         const r = await this.metrics.releasedWorkOrders(from, to, v);
@@ -637,6 +659,25 @@ export class WidgetsService {
           const k = keyOf(r.releasedAt as Date);
           const cur = acc.get(k) ?? { n: 0, minutes: 0 };
           acc.set(k, { n: cur.n + 1, minutes: cur.minutes + (r.downtimeMinutes ?? 0) });
+        }
+        if (kind === 'downtime' && rows.length === 0) {
+          // Estimado, como o número do cartão: horas paradas ÷ quebras de cada ponto. Por hora não há estimativa.
+          if (bucket === 'hour') return null;
+          const [days, breaks] = await Promise.all([
+            this.fleetAvailability.days(fromIso, toIso, v),
+            this.prisma.failureEvent.findMany({ where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...byVehicle }, select: { reportedAt: true } }),
+          ]);
+          const down = new Map<string, number>();
+          for (const d of days) down.set(bucketKeyIso(bucket, d.date), (down.get(bucketKeyIso(bucket, d.date)) ?? 0) + d.downMinutes);
+          const nBreaks = new Map<string, number>();
+          for (const e of breaks) nBreaks.set(keyOf(e.reportedAt), (nBreaks.get(keyOf(e.reportedAt)) ?? 0) + 1);
+          return pack(
+            buckets.map((b) => {
+              const m = down.get(b.key);
+              const n = nBreaks.get(b.key) ?? 0;
+              return m !== undefined && n > 0 ? { key: b.key, value: Math.round(m / n), aux: { quebras: n } } : { key: b.key, value: null };
+            }),
+          );
         }
         return pack(
           buckets.map((b) => {

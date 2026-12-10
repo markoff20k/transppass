@@ -536,7 +536,8 @@ function Body({ pref, w, from, to, vehicleId }: { pref: WidgetPref; w: Dashboard
     case 'topFailures':
       return <TopFailuresBody from={from} to={to} />;
     case 'downtime':
-      if (!vehicleId) return <DowntimeBody from={from} to={to} />;
+      // Tempo parado estimado (sem OS liberada pelo sistema no período): não há divisão por etapa, vai a série do período.
+      if (!vehicleId && !w?.detail?.startsWith('estimado')) return <DowntimeBody from={from} to={to} />;
       break;
     case 'breakdowns':
       // Quebras: as barras com a média móvel, como o gráfico que o cliente já conhecia (por hora, dia); por mês, a série genérica.
