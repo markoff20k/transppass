@@ -1229,7 +1229,7 @@ export class WorkOrdersService {
   }
 
   /**
-   * "Pedir limpeza": a OS de limpeza, para o carro que só precisa de limpeza. Sem evento,
+   * "Solicitar limpeza": a OS de limpeza, para o carro que só precisa de limpeza. Sem evento,
    * serviço nem inspeção: nasce encerrada para a oficina e já na limpeza, segura o carro
    * (relógio com causa limpeza) e só a Manutenção libera (RN-04). Fica fora do MKBF e
    * dos números da oficina. O carro precisa estar livre: com OS, quebra ou fila em

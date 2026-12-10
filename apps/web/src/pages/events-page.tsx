@@ -223,12 +223,12 @@ export function EventsPage() {
       ) : (
         <>
           <div className="tp-kpi-row">
-            <div className="tp-kpi tp-kpi--brand">
+            <div className="tp-kpi">
               <span className="tp-kpi__label">Registrados hoje</span>
               <strong className="tp-kpi__value">{registeredToday}</strong>
               <span className="tp-kpi__note">pelo CCO, socorro e oficina</span>
             </div>
-            <div className={`tp-kpi ${awaitingTriage > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
+            <div className={`tp-kpi ${awaitingTriage > 0 ? '' : 'tp-kpi--good'}`}>
               <span className="tp-kpi__label">Aguardando triagem</span>
               <strong className="tp-kpi__value">{awaitingTriage}</strong>
               <span className="tp-kpi__note">o SLA de decisão corre sobre estes</span>

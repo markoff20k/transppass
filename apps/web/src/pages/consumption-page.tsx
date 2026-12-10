@@ -498,11 +498,10 @@ export function ConsumptionPage() {
           <section className="tp-card">
             <div className="tp-table__empty cons-empty">
               <CalendarOff size={28} aria-hidden />
-              <b>Sem registro de consumo {phrase}</b>
+              <b>Sem dados de consumo {phrase}</b>
               <span>
-                A planilha de abastecimento e recarga não cobre este período. Escolha outro período
-                acima ou, quando a carga for feita, o rendimento, a tendência e a comparação carro a
-                carro aparecem aqui.
+                Não há abastecimento nem recarga neste período. Escolha outro período acima para ver
+                o rendimento, a tendência e a comparação carro a carro.
               </span>
             </div>
           </section>

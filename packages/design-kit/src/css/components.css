@@ -495,16 +495,17 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 /*
  * Placa de situação: a situação do carro em cor cheia, com ícone e nome curto, sempre do
  * mesmo tamanho e na mesma coluna, para ler a oficina inteira correndo o olho de cima a
- * baixo. A cor vem da família (`data-sit`), que também pinta o contador do mesmo grupo:
- * azul anda, cinza espera a vez de alguém, amarelo travou, vermelho é retrabalho, verde
- * está pronto. O roxo (`late`) é só do prazo estourado. Não é botão: sem hover, sem sombra.
+ * baixo. A cor vem da família (`data-sit`), que também pinta o contador do mesmo grupo,
+ * e é a MESMA do selo padrão (.tp-badge, tokens --color-*-solid) para o mesmo estado em
+ * qualquer tela: azul anda, cinza espera a vez de alguém, âmbar travou (como "Aguardando
+ * peça" da OS), vermelho é retrabalho, verde está pronto. O atraso (`late`) é o roxo de "estourada". Não é botão: sem hover, sem sombra.
  */
-[data-sit='run'] { --sit-bg: var(--color-info); --sit-fg: var(--color-on-info); --sit-soft: var(--color-info-soft); --sit-text: var(--color-info-text); }
-[data-sit='wait'] { --sit-bg: var(--color-waiting); --sit-fg: var(--color-on-waiting); --sit-soft: var(--color-neutral-soft); --sit-text: var(--color-neutral-text); }
-[data-sit='stuck'] { --sit-bg: var(--color-attention); --sit-fg: var(--color-on-attention); --sit-soft: var(--color-warning-soft); --sit-text: var(--color-warning-text); }
-[data-sit='rework'] { --sit-bg: var(--color-danger); --sit-fg: var(--color-on-danger); --sit-soft: var(--color-danger-soft); --sit-text: var(--color-danger-text); }
-[data-sit='ready'] { --sit-bg: var(--color-success); --sit-fg: var(--color-on-success); --sit-soft: var(--color-success-soft); --sit-text: var(--color-success-text); }
-[data-sit='late'] { --sit-bg: var(--color-pending); --sit-fg: var(--color-on-pending); --sit-soft: var(--color-pending-soft); --sit-text: var(--color-pending-text); }
+[data-sit='run'] { --sit-bg: var(--color-info-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-info-soft); --sit-text: var(--color-info-text); }
+[data-sit='wait'] { --sit-bg: var(--color-neutral-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-neutral-soft); --sit-text: var(--color-neutral-text); }
+[data-sit='stuck'] { --sit-bg: var(--color-warning-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-warning-soft); --sit-text: var(--color-warning-text); }
+[data-sit='rework'] { --sit-bg: var(--color-danger-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-danger-soft); --sit-text: var(--color-danger-text); }
+[data-sit='ready'] { --sit-bg: var(--color-success-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-success-soft); --sit-text: var(--color-success-text); }
+[data-sit='late'] { --sit-bg: var(--color-pending-solid); --sit-fg: var(--color-on-pending); --sit-soft: var(--color-pending-soft); --sit-text: var(--color-pending-text); }
 
 .tp-plate {
   display: flex;

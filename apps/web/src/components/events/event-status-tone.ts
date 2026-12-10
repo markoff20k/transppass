@@ -9,9 +9,7 @@ export function eventStatusTone(status: EventStatus): string {
     case EventStatus.FIELD_SERVICE:
     case EventStatus.RECALLED:
       return 'tp-badge--info';
-    case EventStatus.REGISTERED:
-    case EventStatus.IN_TRIAGE:
-      return 'tp-badge--warning';
+    // Esperando alguém agir (triagem): neutro, como toda espera (10/12/2026).
     default:
       return '';
   }

@@ -30,6 +30,8 @@ import { PageReading } from '@/features/ia/page-reading';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Forecast, GarageKpis, KindBadge, OldestOpen, RecurrenceBadge, TaskLines, carInfo, kindOf, queueAge, recurrenceText, shortFailure, stageOwner, useGarageBoard } from '@/components/queue/garage-board';
 import { useNow } from '@/features/alerts/alert-time';
+import { useUiState } from '@/features/auth/use-ui-pref';
+import { GarageSheet, type SheetMode } from '@/components/queue/garage-sheet';
 
 const GRIP_LABEL = 'Arrastar para mudar a posição';
 
@@ -67,16 +69,38 @@ export function QueuePage() {
   const canReorder = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
   const [selected, setSelected] = useState<QueueEntryRow | null>(null);
   const [preview, setPreview] = useState<{ id: string; pos: number } | null>(null);
+  // Em teste: as duas visões novas da Garagem (planilha e por etapa), só para o Administrador
+  // comparar com a oficina. Os outros perfis seguem na tela atual até a escolha.
+  const canTryViews = user?.role === UserRole.ADMIN;
+  const [savedView, setView] = useUiState<'atual' | SheetMode>('garagem.visao', 'atual');
+  const view = canTryViews ? savedView : 'atual';
 
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Fila de manutenção',
     description: 'Ordem automática por criticidade. Arraste o cartão para mudar a posição; toda mudança fica no histórico.',
     actions: (
-      // A tela da TV da oficina: tela cheia, letra grande e tudo numa página só.
-      <Link to="/fila/tv" className="tp-btn tp-btn--secondary tp-btn--sm">
-        <Tv size={14} /> Modo TV
-      </Link>
+      <>
+        {canTryViews && (
+          <div className="tp-segmented" role="radiogroup" aria-label="Visão da garagem">
+            {(
+              [
+                ['atual', 'Atual'],
+                ['planilha', 'Planilha'],
+                ['etapas', 'Por etapa'],
+              ] as const
+            ).map(([key, label]) => (
+              <button key={key} type="button" role="radio" aria-checked={view === key} className={`tp-segmented__item${view === key ? ' is-active' : ''}`} onClick={() => setView(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {/* A tela da TV da oficina: tela cheia, letra grande e tudo numa página só. */}
+        <Link to="/fila/tv" className="tp-btn tp-btn--secondary tp-btn--sm">
+          <Tv size={14} /> Modo TV
+        </Link>
+      </>
     ),
   });
   // O relógio da tela: a previsão e o tempo de cada serviço andam sem buscar de novo.
@@ -196,6 +220,8 @@ export function QueuePage() {
       </article>
     );
   };
+
+  if (view !== 'atual') return <div className="gx-body"><GarageSheet mode={view} /></div>;
 
   return (
     <>
@@ -432,7 +458,7 @@ function QueueDrawer({
         </div>
         {entry.stage && (
           <div>
-            <dt>Situação</dt>
+            <dt>Status</dt>
             {/* A mesma placa da lista; ao lado, o nome inteiro da etapa e o que falta. */}
             <dd className="yard-fact">
               <SituationPlate stage={entry.stage} />
@@ -456,7 +482,7 @@ function QueueDrawer({
         )}
       </dl>
 
-      {/* Os serviços abertos, um a um: o que a linha da tabela resume em "Situação" e "Com quem está". */}
+      {/* Os serviços abertos, um a um: o que a linha da tabela resume em "Status" e "Com quem está". */}
       {!moving && entry.tasks.length > 0 && (
         <div className="tp-stack">
           <h3>Serviços abertos</h3>

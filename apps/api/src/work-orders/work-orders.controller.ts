@@ -101,7 +101,7 @@ export class WorkOrdersController {
     return this.workOrders.listCleanings();
   }
 
-  /** "Pedir limpeza": a OS de limpeza. CCO, PCM e Manutenção pedem; a liberação segue da Manutenção. */
+  /** "Solicitar limpeza": a OS de limpeza. CCO, PCM e Manutenção pedem; a liberação segue da Manutenção. */
   @Post('cleaning-request')
   @Roles(UserRole.ADMIN, UserRole.CCO, UserRole.PCM, UserRole.MANUTENCAO)
   requestCleaning(

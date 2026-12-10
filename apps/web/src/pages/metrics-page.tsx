@@ -406,7 +406,7 @@ function ConsumptionKpi({
       ) : (
         <>
           <strong className="tp-kpi__value">—</strong>
-          <span className="tp-kpi__note tp-muted">sem registro de consumo no mês</span>
+          <span className="tp-kpi__note tp-muted">sem dados de consumo no mês</span>
         </>
       )}
     </FlipKpi>
@@ -939,8 +939,8 @@ export function MetricsPage() {
             </p>
             {data.codeAlignment.compared === 0 ? (
               <p className="tp-table__empty">
-                Nenhum evento de {monthLabel} tem constatação da oficina — a comparação começa
-                quando a primeira OS confirmar o código.
+                Sem dados para comparar em {monthLabel}: nenhum evento do mês tem constatação da
+                oficina.
               </p>
             ) : (
               <div className="tp-kpi-row">

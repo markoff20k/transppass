@@ -14,6 +14,7 @@ import {
   type QueueEntryRow,
   type QueueQuery,
   type ReorderQueueInput,
+  isBacalhau,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -444,9 +445,10 @@ export class QueueService implements OnApplicationBootstrap {
    * atuação (o carro segue rodando), liberados desde a meia-noite e a OS aberta
    * mais antiga. É o que a TV da oficina mostra em cima da fila.
    *
-   * Bacalhau é o carro parado à espera de peça: no estado Aguardando peça, com a
-   * OS aguardando peça ou com algum serviço parado por material. A OS aberta à
-   * mão fica de fora, porque nunca conta o carro como parado.
+   * Bacalhau é o carro BLOQUEADO à espera de peça: no estado Aguardando peça, com a
+   * OS aguardando peça, ou com serviço parado por material e nenhum outro andando
+   * (isBacalhau). Com serviço em andamento não é Bacalhau. A OS aberta à mão fica de
+   * fora, porque nunca conta o carro como parado.
    */
   async board(): Promise<GarageBoard> {
     const now = new Date();
@@ -469,8 +471,8 @@ export class QueueService implements OnApplicationBootstrap {
       releasedAt: true,
       vehicleId: true,
       vehicle: { select: { code: true, status: true } },
-      _count: { select: { tasks: { where: { status: TaskStatus.BLOCKED_BY_MATERIAL } } } },
       ...REASON_SELECT,
+      tasks: { select: { code: true, description: true, status: true } },
     } satisfies Prisma.WorkOrderSelect;
 
     const [awaitingEntry, released, open] = await Promise.all([
@@ -484,7 +486,7 @@ export class QueueService implements OnApplicationBootstrap {
     const bacalhauCars = new Map<string, (typeof open)[number]>();
     for (const wo of open) {
       if (bacalhauCars.has(wo.vehicleId) || isManualWorkOrder(wo) || wo.status === WorkOrderStatus.AWAITING_ENTRY) continue;
-      if (wo.vehicle.status === VehicleStatus.AWAITING_PART || wo.status === WorkOrderStatus.WAITING_PART || wo._count.tasks > 0) {
+      if (wo.vehicle.status === VehicleStatus.AWAITING_PART || isBacalhau(wo)) {
         bacalhauCars.set(wo.vehicleId, wo);
       }
     }

@@ -261,7 +261,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
       key: 'service',
       label: 'Em atendimento',
       tip: 'Carros com a OS em atuação na oficina. Ao lado de cada um, a previsão de saída.',
-      tone: 'tp-kpi--brand',
+      tone: 'tp-kpi--info',
       value: inService.length,
       title: 'Em atendimento',
       empty: 'Nenhum carro em atendimento.',
@@ -270,6 +270,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
     {
       key: 'bacalhau',
       label: 'Bacalhau',
+      tone: board?.bacalhau.length ? 'tp-kpi--warn' : '',
       tip: 'Carros parados à espera de peça: no estado Aguardando peça ou com algum serviço parado por material. A OS aberta à mão não entra, porque o carro segue rodando. Ao lado de cada um, há quanto tempo a OS está aberta.',
       value: board?.bacalhau.length ?? 0,
       title: 'Bacalhau: parados à espera de peça',

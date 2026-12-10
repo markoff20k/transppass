@@ -167,7 +167,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
         : {
             statusCode: res.status,
             code: 'UNKNOWN',
-            message: 'Falha na comunicacao com o servidor',
+            message: 'O servidor respondeu de um jeito inesperado. Tente de novo em instantes.',
             timestamp: new Date().toISOString(),
             path,
           },
@@ -225,7 +225,7 @@ export async function apiEventStream<E>(
     throw new ApiError(
       isApiErrorBody(payload)
         ? payload
-        : { statusCode: res.status, code: 'UNKNOWN', message: 'Falha na comunicacao com o servidor', timestamp: new Date().toISOString(), path },
+        : { statusCode: res.status, code: 'UNKNOWN', message: 'O servidor respondeu de um jeito inesperado. Tente de novo em instantes.', timestamp: new Date().toISOString(), path },
     );
   }
   const reader = res.body.getReader();

@@ -34,6 +34,7 @@ import {
   type DashboardVehicle,
   type DayCount,
   type MkbfPoint,
+  isBacalhau,
 } from '@app/shared';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
 import { reasonOf } from '../common/work-order-reason';
@@ -147,17 +148,19 @@ export class DashboardService {
       number
     >;
     for (const v of vehicles) byStatus[v.status] += 1;
-    // Bacalhau como na Garagem / Fila: a OS que prende o carro aguarda peça ou tem um serviço
-    // parado por material. O carro segue "em manutenção", então o status sozinho dava zero.
-    const stuck = await this.prisma.workOrder.findMany({
+    // Bacalhau como na Garagem / Fila: a OS que prende o carro aguarda peça, ou tem serviço
+    // parado por material sem nenhum outro andando (isBacalhau). O carro segue "em manutenção",
+    // então o status sozinho dava zero.
+    const candidates = await this.prisma.workOrder.findMany({
       where: {
         status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
         NOT: { signalledAt: { not: null }, eventId: null },
         vehicle: { isActive: true, status: { not: VehicleStatus.AWAITING_PART } },
         OR: [{ status: WorkOrderStatus.WAITING_PART }, { tasks: { some: { status: TaskStatus.BLOCKED_BY_MATERIAL } } }],
       },
-      select: { vehicleId: true, vehicle: { select: { status: true } } },
+      select: { vehicleId: true, status: true, tasks: { select: { status: true } }, vehicle: { select: { status: true } } },
     });
+    const stuck = candidates.filter(isBacalhau);
     const bacalhauFrom: Partial<Record<VehicleStatus, number>> = {};
     for (const [, status] of new Map(stuck.map((w) => [w.vehicleId, w.vehicle.status]))) {
       bacalhauFrom[status] = (bacalhauFrom[status] ?? 0) + 1;

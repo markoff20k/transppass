@@ -190,7 +190,7 @@ export function ConsumptionAmountChart({ data, energy, granularity = 'day' }: { 
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
-              return <Tip title={p.title} rows={[{ label: u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1), value: p.amount > 0 ? fmtAmount(p.amount) : 'sem registro', color }, { label: 'Km', value: formatNumber(p.km) }, { label: u.ratio, value: fmtRatio(p.ratio) }]} />;
+              return <Tip title={p.title} rows={[{ label: u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1), value: p.amount > 0 ? fmtAmount(p.amount) : 'sem dado', color }, { label: 'Km', value: formatNumber(p.km) }, { label: u.ratio, value: fmtRatio(p.ratio) }]} />;
             }}
           />
           <Bar dataKey="amount" radius={[4, 4, 0, 0]} isAnimationActive={false} maxBarSize={24}>

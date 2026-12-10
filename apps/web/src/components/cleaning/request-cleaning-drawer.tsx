@@ -12,7 +12,7 @@ import { useCarLabel } from '@/components/ui/car-code';
 const REASON_MAX = 300;
 
 /**
- * "Pedir limpeza": abre a OS de limpeza. O carro fica parado (causa limpeza) até a
+ * "Solicitar limpeza": abre a OS de limpeza. O carro fica parado (causa limpeza) até a
  * equipe terminar o checklist e a Manutenção liberar. Só o carro é obrigatório; o
  * motivo é texto livre. Com `vehicle`, o carro vem escolhido e travado (ficha do carro).
  */
@@ -64,14 +64,14 @@ export function RequestCleaningDrawer({ open, vehicle, onClose }: { open: boolea
       open={open}
       onClose={onClose}
       eyebrow="Limpeza"
-      title="Pedir limpeza"
+      title="Solicitar limpeza"
       description="Abre uma OS de limpeza. O carro fica parado até a limpeza terminar e a Manutenção liberar."
       footer={
         <>
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || tooLong || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Pedindo…' : 'Pedir limpeza'}
+            {mutation.isPending ? 'Solicitando…' : 'Solicitar limpeza'}
           </button>
         </>
       }

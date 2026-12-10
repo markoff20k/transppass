@@ -196,10 +196,27 @@ Regras:
       this.log.warn(`frase do dia ${key} falhou: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`);
       throw new ServiceUnavailableException(`Não foi possível redigir a leitura do dia: ${describeProviderError(err)}.`);
     }
-    const parsed = parseDayReading(out.text);
+    let parsed = parseDayReading(out.text);
+    // Fora do formato (texto longo demais, aspas quebrando o JSON, texto em volta): pede de novo uma vez,
+    // dizendo o que veio errado, como as outras leituras; só então desiste. O aviso diz o porquê.
     if (!parsed) {
-      this.log.warn(`frase do dia ${key}: resposta fora do formato`);
-      throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura do dia no formato esperado.');
+      const why = dayReadingProblem(out.text);
+      this.log.warn(`frase do dia ${key}: resposta fora do formato (${why}); pedindo de novo · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
+      try {
+        out = await provider.complete({
+          system,
+          prompt: `${prompt}\n\nSua resposta anterior não veio no formato pedido (${why}). Responda de novo SOMENTE com {"summary": "..."}: 1 ou 2 frases, até 240 caracteres, sem aspas duplas dentro do texto.`,
+          maxTokens: 600,
+        });
+      } catch (err) {
+        this.log.warn(`frase do dia ${key} falhou na 2ª tentativa: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`);
+        throw new ServiceUnavailableException(`Não foi possível redigir a leitura do dia: ${describeProviderError(err)}.`);
+      }
+      parsed = parseDayReading(out.text);
+      if (!parsed) {
+        this.log.warn(`frase do dia ${key}: 2ª resposta fora do formato (${dayReadingProblem(out.text)}) · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
+        throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura do dia no formato esperado.');
+      }
     }
     const row = await this.prisma.aiReading.upsert({
       where: { kind_key: { kind: 'day', key } },
@@ -255,6 +272,24 @@ export function parseReading(text: string): z.infer<typeof readingSchema> | null
 
 export function parseDayReading(text: string): z.infer<typeof dayReadingSchema> | null {
   return parseJson(text, dayReadingSchema);
+}
+
+/** Por que a frase do dia não passou: JSON quebrado, sem "summary", curta ou longa demais. */
+export function dayReadingProblem(text: string): string {
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) return 'sem JSON na resposta';
+  let obj: unknown;
+  try {
+    obj = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    return 'JSON inválido (aspas ou texto cortado)';
+  }
+  const s = (obj as { summary?: unknown }).summary;
+  if (typeof s !== 'string') return 'sem o campo "summary"';
+  const n = s.trim().length;
+  return n < 10 ? `texto curto demais (${n} caracteres)` : n > 360 ? `texto longo demais (${n} caracteres; o limite é 360)` : 'formato inesperado';
 }
 
 /** O JSON da resposta, mesmo vindo em cerca de código ou com texto em volta. */

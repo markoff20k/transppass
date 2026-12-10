@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Info, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import {
   INDICATOR_KINDS,
   INDICATOR_LARGE_KINDS,
@@ -494,6 +494,13 @@ function IndicatorCard({
         {w?.fellBack && <b className="widget__fallback">{t.dash.widgets.dataOf.replace('{d}', fmtDay(w.used.to))} · </b>}
         {w?.neverHadData ? t.dash.widgets.notStarted : w && w.value === null ? t.dash.widgets.noData : (w?.detail ?? meta.hint)}
       </span>
+      {/* Aviso do sistema sobre o dado do período (ex.: mudou a forma de lançar as quebras). */}
+      {w?.notes?.map((n) => (
+        <span key={n} className="ind-card__data-note" title={n}>
+          <Info size={14} aria-hidden />
+          <span>{n}</span>
+        </span>
+      ))}
 
       <div className="ind-card__chart">
         {impactOpen && impactKind && <ImpactModal kind={impactKind} label={meta.label} period={pref.period} onClose={() => setImpactOpen(false)} />}

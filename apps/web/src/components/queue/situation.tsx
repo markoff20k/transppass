@@ -21,25 +21,25 @@ import type { QueueEntryRow, WorkOrderStage, WorkOrderStageKey } from '@app/shar
  *
  *  - `run` (azul): tem gente trabalhando no carro;
  *  - `wait` (cinza): está na vez de alguém dar o próximo passo;
- *  - `stuck` (amarelo): parou por um motivo, alguém precisa destravar;
+ *  - `stuck` (âmbar): parou por um motivo (peça, avaria), alguém precisa destravar;
  *  - `rework` (vermelho): serviço reprovado na inspeção;
- *  - `ready` (verde): é só liberar.
+ *  - `ready` (verde): OS encerrada, é só liberar.
  *
- * O roxo não é família: é só da previsão de saída estourada (`late`), que cruza todas.
+ * O atraso não é família: é a previsão de saída estourada (`late`), no roxo de "estourada", que cruza todas.
  */
 export type SituationFamily = 'run' | 'wait' | 'stuck' | 'rework' | 'ready';
 /** O que o contador filtra: tudo, uma família ou os atrasados. */
 export type SituationFilter = 'all' | SituationFamily | 'late';
 
 export const SITUATION_FAMILIES: readonly { key: SituationFamily; label: string; tip: string }[] = [
-  { key: 'run', label: 'Em andamento', tip: 'Tem gente trabalhando no carro: em execução ou em limpeza' },
-  { key: 'wait', label: 'Aguardando', tip: 'Esperando o próximo passo: iniciar, encerrar, inspecionar ou limpar' },
-  { key: 'stuck', label: 'Travados', tip: 'Parado por um motivo: sem serviço lançado, Bacalhau ou avaria sem decisão' },
+  { key: 'run', label: 'Em andamento', tip: 'O serviço está andando: em execução, encerrar, inspecionar, limpar ou em limpeza' },
+  { key: 'wait', label: 'Aguardando', tip: 'Esperando o próximo passo: lançar o serviço ou iniciar' },
+  { key: 'stuck', label: 'Travados', tip: 'Parado por um motivo: Bacalhau (peça) ou avaria sem decisão' },
   { key: 'rework', label: 'Retrabalho', tip: 'Serviço reprovado na inspeção' },
-  { key: 'ready', label: 'Prontos', tip: 'Serviços aprovados e carro limpo: é só liberar' },
+  { key: 'ready', label: 'Encerradas', tip: 'OS encerrada, serviços aprovados e carro limpo: é só liberar' },
 ];
 
-interface Situation {
+export interface Situation {
   family: SituationFamily;
   /** Nome curto, do tamanho da placa. O nome inteiro da etapa fica na dica e no painel do carro. */
   label: string;
@@ -48,17 +48,18 @@ interface Situation {
 
 const SITUATIONS: Record<WorkOrderStageKey, Situation> = {
   AWAITING_ENTRY: { family: 'wait', label: 'Aguarda atuação', icon: Hourglass },
-  NO_TASKS: { family: 'stuck', label: 'Sem serviço', icon: Clipboard },
-  TO_START: { family: 'wait', label: 'A iniciar', icon: Hourglass },
+  NO_TASKS: { family: 'wait', label: 'Sem serviço', icon: Clipboard },
+  TO_START: { family: 'wait', label: 'Iniciar', icon: Hourglass },
   IN_PROGRESS: { family: 'run', label: 'Em execução', icon: Wrench },
   BACALHAU: { family: 'stuck', label: 'Bacalhau', icon: Package },
   REWORK: { family: 'rework', label: 'Retrabalho', icon: RotateCcw },
-  AWAITING_TECH_CLOSE: { family: 'wait', label: 'A encerrar', icon: ClipboardCheck },
-  AWAITING_INSPECTION: { family: 'wait', label: 'A inspecionar', icon: SearchCheck },
+  // Encerrar, inspecionar e limpar são etapas do serviço ("SERVIÇO · etapa" na Planilha): azul (10/12/2026).
+  AWAITING_TECH_CLOSE: { family: 'run', label: 'Encerrar', icon: ClipboardCheck },
+  AWAITING_INSPECTION: { family: 'run', label: 'Inspecionar', icon: SearchCheck },
   CLEANING_DAMAGE: { family: 'stuck', label: 'Avaria na limpeza', icon: TriangleAlert },
-  AWAITING_CLEANING: { family: 'wait', label: 'A limpar', icon: Droplets },
+  AWAITING_CLEANING: { family: 'run', label: 'Limpar', icon: Droplets },
   IN_CLEANING: { family: 'run', label: 'Em limpeza', icon: SprayCan },
-  READY_TO_RELEASE: { family: 'ready', label: 'Pronto', icon: CircleCheck },
+  READY_TO_RELEASE: { family: 'ready', label: 'Encerrada', icon: CircleCheck },
   RELEASED: { family: 'ready', label: 'Liberada', icon: CircleCheck },
   CANCELLED: { family: 'wait', label: 'Cancelada', icon: Clipboard },
 };
@@ -66,6 +67,8 @@ const SITUATIONS: Record<WorkOrderStageKey, Situation> = {
 const NO_STAGE: Situation = { family: 'wait', label: 'Sem OS', icon: Clipboard };
 
 export const situationOf = (stage: WorkOrderStage | null | undefined): Situation => (stage ? SITUATIONS[stage.key] : NO_STAGE);
+/** A mesma situação a partir só da chave da etapa. */
+export const situationOfKey = (key: WorkOrderStageKey | null | undefined): Situation => (key ? SITUATIONS[key] ?? NO_STAGE : NO_STAGE);
 
 /**
  * A placa de situação (`.tp-plate` do design kit): cor cheia da família, ícone e nome curto.

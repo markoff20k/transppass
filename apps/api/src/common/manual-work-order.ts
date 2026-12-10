@@ -31,7 +31,7 @@ export const QUEUE_STOPS_VEHICLE = {
 } satisfies Prisma.QueueEntryWhereInput;
 
 /**
- * Fora a OS de limpeza ("Pedir limpeza"): ela segura o carro e conta na disponibilidade,
+ * Fora a OS de limpeza ("Solicitar limpeza"): ela segura o carro e conta na disponibilidade,
  * mas não é serviço da oficina, então fica fora das contagens de OS, do tempo de reparo e
  * das pendências da oficina.
  */

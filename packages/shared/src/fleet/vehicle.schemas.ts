@@ -164,6 +164,13 @@ export const updateVehicleSchema = createVehicleSchema.partial().extend({
   isActive: z.boolean().optional(),
 });
 
+/** Fichas de manutenção de um carro num período (dias civis AAAA-MM-DD, inclusive). */
+export const vehicleRecordsQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+export type VehicleRecordsQuery = z.infer<typeof vehicleRecordsQuerySchema>;
+
 export const vehicleQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   perPage: z.coerce.number().int().min(1).max(500).default(20),

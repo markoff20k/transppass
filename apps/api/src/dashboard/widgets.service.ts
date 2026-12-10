@@ -8,6 +8,7 @@ import { BoardService } from '../metrics/board.service';
 import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from '../metrics/availability.service';
 import { ConsumptionService } from '../consumption/consumption.service';
 import { DashboardService } from './dashboard.service';
+import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
 
 const DAY_MS = 86_400_000;
 const fmtInt = (n: number) => Math.round(n).toLocaleString('pt-BR');
@@ -91,6 +92,24 @@ export class WidgetsService {
     private readonly fleetAvailability: AvailabilityService,
   ) {}
 
+  /** Viradas de patamar nas quebras (forma de lançar), recalculadas a cada 6 h: muda só com carga nova. */
+  private breaksCache: { at: number; value: RecordingBreak[] } | null = null;
+
+  async recordingBreaks(): Promise<RecordingBreak[]> {
+    if (this.breaksCache && Date.now() - this.breaksCache.at < 6 * 3_600_000) return this.breaksCache.value;
+    // Mês civil de São Paulo (o banco guarda UTC sem fuso). O mês corrente fica de fora: está pela metade.
+    const current = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);
+    const [counts, kms] = await Promise.all([
+      this.prisma.$queryRaw<{ m: string; n: number }[]>`SELECT to_char("reportedAt" - interval '3 hours', 'YYYY-MM') AS m, count(*)::int AS n FROM failure_events WHERE "isUnscheduledReturn" GROUP BY 1`,
+      this.prisma.$queryRaw<{ m: string; km: number }[]>`SELECT to_char(r."readAt" - interval '3 hours', 'YYYY-MM') AS m, coalesce(sum(r."deltaKm"), 0)::float AS km FROM odometer_readings r JOIN vehicles v ON v.id = r."vehicleId" WHERE v.application = 'FROTA' GROUP BY 1`,
+    ]);
+    const byMonth = new Map(counts.map((c) => [c.m, c.n]));
+    const series = kms.filter((k) => k.m < current).map((k) => ({ month: k.m, km: Number(k.km), count: byMonth.get(k.m) ?? 0 }));
+    const value = detectRecordingBreaks(series);
+    this.breaksCache = { at: Date.now(), value };
+    return value;
+  }
+
   async build(q: WidgetQuery): Promise<DashboardWidget> {
     const v = q.vehicleId;
     const spanDays = (a: string, b: string) => Math.round((startOfDay(b).getTime() - startOfDay(a).getTime()) / DAY_MS) + 1;
@@ -131,10 +150,17 @@ export class WidgetsService {
         fellBack = true;
       }
     }
-    const [vehicle, series] = await Promise.all([
+    // "Nunca teve registro" só quando o indicador não tem dado em dia nenhum, nem depois do
+    // período. Período anterior ao começo dos dados (ex.: set/2025 com remessa a partir de 2026)
+    // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
+    const everHad = last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null);
+    const [vehicle, series, breaks] = await Promise.all([
       v ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
       this.series(q.kind, used.from, used.to, v).catch(() => null),
+      // MKBF e quebras contam as fichas A/S/T: quando o período toca a virada na forma de lançar, o cartão avisa.
+      q.kind === 'mkbf' || q.kind === 'breakdowns' ? this.recordingBreaks().catch(() => []) : [],
     ]);
+    const notes = breakNotes(breaks, 'quebras (fichas A/S/T)', used, addDaysIso(used.from, -spanDays(used.from, used.to)));
     return {
       kind: q.kind,
       from: q.from,
@@ -147,7 +173,8 @@ export class WidgetsService {
       vehicleCode: vehicle?.code ?? null,
       used,
       fellBack,
-      neverHadData: current.value === null && !last,
+      neverHadData: current.value === null && !everHad,
+      ...(notes.length ? { notes } : {}),
       series,
     };
   }

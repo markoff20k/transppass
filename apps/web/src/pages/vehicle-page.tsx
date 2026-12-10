@@ -12,11 +12,17 @@ import {
   WORK_ORDER_STATUS_LABELS,
   type EventStatus,
   type VehicleOverview,
+  type MaintenanceRecordRow,
+  type WidgetPeriod,
   type WorkOrderStatus,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
+import { PageReading } from '@/features/ia/page-reading';
+import { useUiPref } from '@/features/auth/use-ui-pref';
+import { WidgetPeriodPicker, resolveWidgetPeriod } from '@/components/dashboard/widgets';
+import { eventStatusTone } from '@/components/events/event-status-tone';
 import { useAuth } from '@/features/auth/use-auth';
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { RequestCleaningDrawer } from '@/components/cleaning/request-cleaning-drawer';
@@ -26,7 +32,6 @@ import { BusRender } from '@/components/bus/bus-render';
 import { CarCode } from '@/components/ui/car-code';
 import { familyOf } from '@/components/fleet/fleet-legend.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
-import { InfoTip } from '@/components/ui/info-tip';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -50,13 +55,38 @@ export function VehiclePage() {
   const q = useQuery({ queryKey: ['vehicle', 'overview', id], queryFn: () => api.get<VehicleOverview>(`/vehicles/${id}/overview`), enabled: Boolean(id), refetchInterval: 30_000 });
   const o = q.data;
   const v = o?.vehicle;
+  // Fichas de manutenção por período (salvo na conta): a lista inteira do intervalo, não só as mais recentes.
+  const [recPeriod, setRecPeriod] = useUiPref<WidgetPeriod>('carro.fichas.period', { preset: 'last30' });
+  const recRange = resolveWidgetPeriod(recPeriod);
+  const recQ = useQuery({
+    queryKey: ['vehicle', id, 'records', recRange.from, recRange.to],
+    queryFn: () => api.get<MaintenanceRecordRow[]>(`/vehicles/${id}/records?from=${recRange.from}&to=${recRange.to}`),
+    enabled: Boolean(id),
+  });
+  const periodRecords = recQ.data ?? [];
+  // Km e ocorrências também por período (salvos na conta); o padrão segue os 30 dias dos cartões do topo.
+  const [kmPeriod, setKmPeriod] = useUiPref<WidgetPeriod>('carro.km.period', { preset: 'last30' });
+  const kmRange = resolveWidgetPeriod(kmPeriod);
+  const kmQ = useQuery({
+    queryKey: ['vehicle', id, 'km', kmRange.from, kmRange.to],
+    queryFn: () => api.get<{ bucket: 'day' | 'month'; points: { date: string; km: number }[]; total: number }>(`/vehicles/${id}/km?from=${kmRange.from}&to=${kmRange.to}`),
+    enabled: Boolean(id),
+  });
+  const [evPeriod, setEvPeriod] = useUiPref<WidgetPeriod>('carro.eventos.period', { preset: 'last30' });
+  const evRange = resolveWidgetPeriod(evPeriod);
+  const evQ = useQuery({
+    queryKey: ['vehicle', id, 'events', evRange.from, evRange.to],
+    queryFn: () => api.get<VehicleOverview['recentEvents']>(`/vehicles/${id}/events?from=${evRange.from}&to=${evRange.to}`),
+    enabled: Boolean(id),
+  });
+  const periodEvents = evQ.data ?? [];
   // "Nova OS" já com este carro. Vale também com OS em aberto: a OS nova só sinaliza, o carro segue como está.
   const role = useAuth().user?.role;
   const canOpenOs = (role === 'ADMIN' || role === 'PCM' || role === 'MANUTENCAO') && Boolean(v?.isActive);
   // Página guardada em cache antes de o campo existir chega sem ele.
   const awaitingEntry = o?.awaitingEntryWorkOrders ?? [];
   const [creating, setCreating] = useState(false);
-  // "Pedir limpeza" já com este carro: CCO, PCM e Manutenção.
+  // "Solicitar limpeza" já com este carro: CCO, PCM e Manutenção.
   const canRequestCleaning = CAN_REQUEST_CLEANING.includes(role ?? '') && Boolean(v?.isActive);
   const [requestingCleaning, setRequestingCleaning] = useState(false);
   usePageHeader({
@@ -68,7 +98,7 @@ export function VehiclePage() {
         <Link to="/frota" className="tp-btn tp-btn--secondary tp-btn--sm"><ArrowLeft size={14} /> Painel da frota</Link>
         {canRequestCleaning && (
           <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setRequestingCleaning(true)}>
-            <Droplets size={14} /> Pedir limpeza
+            <Droplets size={14} /> Solicitar limpeza
           </button>
         )}
         {canOpenOs && (
@@ -86,7 +116,7 @@ export function VehiclePage() {
   const [eventSort, toggleEventSort] = useSortState<EventSortKey>('carro.eventos.sort', { key: 'reportedAt', dir: 'desc' }, { reportedAt: 'desc' });
   const [woSort, toggleWoSort] = useSortState<WoSortKey>('carro.os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', releasedAt: 'desc' });
   // Filtros por coluna, salvos na conta: filtra a lista inteira antes de ordenar e paginar.
-  const recordFilters = useTableFilters('carro-fichas', o?.records ?? [], [
+  const recordFilters = useTableFilters('carro-fichas', periodRecords, [
     { key: 'openedAt', kind: 'text', label: 'data', get: (r) => formatDateTime(r.openedAt), placeholder: 'dd/mm' },
     { key: 'externalOs', kind: 'text', label: 'ordem de serviço', get: (r) => r.externalOs, placeholder: 'Nº' },
     { key: 'kind', kind: 'select', label: 'tipo', get: (r) => r.kindLabel ?? r.kind },
@@ -103,7 +133,7 @@ export function VehiclePage() {
     { key: 'kmIdle', kind: 'number', label: 'km ocioso', get: (l) => l.kmIdle },
     { key: 'trips', kind: 'number', label: 'viagens', get: (l) => l.trips },
   ]);
-  const eventFilters = useTableFilters('carro-eventos', o?.recentEvents ?? [], [
+  const eventFilters = useTableFilters('carro-eventos', periodEvents, [
     { key: 'reportedAt', kind: 'text', label: 'data', get: (e) => formatDateTime(e.reportedAt), placeholder: 'dd/mm' },
     { key: 'description', kind: 'text', label: 'ocorrência', get: (e) => `${e.description}${e.isUnscheduledReturn ? ' retorno não programado' : ''}` },
     { key: 'failureCode', kind: 'text', label: 'código', get: (e) => e.failureCode, placeholder: 'Código' },
@@ -208,19 +238,22 @@ export function VehiclePage() {
           <span className="tp-kpi__note">{o.recordsLast30 > 0 ? `${o.recordsLast30} ficha(s) de manutenção · peças R$ ${formatNumber(Math.round(o.partsCostLast30))}` : `${s.workOrders} ordem(ns) de serviço no período`}</span>
         </div>
         <div className="tp-kpi">
-          <span className="tp-kpi__label">
-            MKBF do carro
-            <InfoTip label="MKBF do carro" align="end" className="fleet-tip"><b>MKBF deste carro</b><span>Km rodados nos últimos 30 dias divididos pelos retornos não programados do mesmo período. Sem retorno, não há divisão: o carro está acima do indicador.</span></InfoTip>
-          </span>
+          <span className="tp-kpi__label">MKBF · 30 dias</span>
           <strong className="tp-kpi__value">{s.mkbf === null ? '—' : <>{formatNumber(s.mkbf)} <small className="tp-kpi__of">km</small></>}</strong>
-          <span className="tp-kpi__note">{s.mkbf === null ? 'sem retorno em 30 dias' : 'km por retorno não programado'}</span>
+          <span className="tp-kpi__note">{s.mkbf === null ? 'sem retorno não programado no período' : 'km rodados ÷ retornos não programados'}</span>
         </div>
       </div>
 
+      {v && <PageReading page="vehicle" vehicleId={v.id} subject={`o carro ${v.ccoPrefix ?? v.code}`} />}
+
       <div className="vpage__main">
         <section className="tp-card vpage__kmcard">
-          <div className="tp-card__head"><div><h3>Km por dia · 30 dias</h3><span className="chart__hint">leituras de odômetro ou telemetria; dias sem leitura ficam vazios</span></div><span className="tp-muted">{formatNumber(s.kmTraveled)} km</span></div>
-          <KmBars data={o.kmByDay} />
+          <div className="tp-card__head">
+            <div><h3>{kmQ.data?.bucket === 'month' ? 'Km por mês' : 'Km por dia'}</h3><span className="chart__hint">leituras de odômetro ou telemetria; {kmQ.data?.bucket === 'month' ? 'períodos longos somam por mês' : 'dias sem leitura ficam vazios'}</span></div>
+            <WidgetPeriodPicker value={kmPeriod} onChange={setKmPeriod} />
+            <span className="tp-muted">{kmQ.isFetching ? 'carregando…' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
+          </div>
+          {kmQ.data && kmQ.data.total > 0 ? <KmBars data={kmQ.data.points} bucket={kmQ.data.bucket} /> : !kmQ.isFetching && <div className="tp-table__empty">Sem dados de km neste período.</div>}
         </section>
 
         <section className="tp-card vpage__maint">
@@ -269,11 +302,12 @@ export function VehiclePage() {
 
       {o.records.length > 0 && (
         <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Fichas de manutenção</h3><span className="chart__hint">as OS do sistema da Transppass: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF</span></div><FilterTools filters={recordFilters}>{o.recordsLast30} em 30 dias</FilterTools></div>
+          <div className="tp-card__head"><div><h3>Fichas de manutenção</h3><span className="chart__hint">as OS do sistema da Transppass: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF</span></div><FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando…' : `${periodRecords.length} no período`}</span></FilterTools></div>
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead><tr><SortTh col="openedAt" sort={recordSort} onSort={toggleRecordSort}>Quando</SortTh><SortTh col="externalOs" sort={recordSort} onSort={toggleRecordSort}>OS</SortTh><SortTh col="kind" sort={recordSort} onSort={toggleRecordSort}>Tipo</SortTh><th>Alegado</th><th>Constatado</th><th>Providência</th><SortTh col="partsCost" sort={recordSort} onSort={toggleRecordSort}>Peças</SortTh><SortTh col="mechanicReg" sort={recordSort} onSort={toggleRecordSort}>Mecânico</SortTh></tr><FilterRow filters={recordFilters} /></thead>
               <tbody>
+                {!recQ.isFetching && periodRecords.length === 0 && <tr><td colSpan={8} className="tp-muted">Sem fichas neste período.</td></tr>}
                 <FilterEmpty filters={recordFilters} colSpan={8}>Nenhuma ficha com esses filtros.</FilterEmpty>
                 {recordsPager.slice(records).map((r) => (
                   <tr key={r.id}>
@@ -314,8 +348,8 @@ export function VehiclePage() {
 
       <div className="vpage__row vpage__row--even">
         <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Últimas ocorrências</h3><span className="chart__hint">o que tirou o carro de linha ou foi reportado</span></div><FilterTools filters={eventFilters} /><Link to="/eventos" className="tp-muted">todas</Link></div>
-          {o.recentEvents.length === 0 ? <div className="tp-table__empty">Nenhuma ocorrência registrada.</div> : (
+          <div className="tp-card__head"><div><h3>Ocorrências</h3><span className="chart__hint">o que tirou o carro de linha ou foi reportado</span></div><FilterTools filters={eventFilters}><WidgetPeriodPicker value={evPeriod} onChange={setEvPeriod} /><span className="tp-muted">{evQ.isFetching ? 'carregando…' : `${periodEvents.length} no período`}</span></FilterTools></div>
+          {periodEvents.length === 0 ? <div className="tp-table__empty">{evQ.isFetching ? 'carregando…' : 'Sem ocorrências neste período.'}</div> : (
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--compact tp-table--filters">
                 <thead><tr><SortTh col="reportedAt" sort={eventSort} onSort={toggleEventSort}>Quando</SortTh><th>Ocorrência</th><SortTh col="failureCode" sort={eventSort} onSort={toggleEventSort}>Código</SortTh><SortTh col="status" sort={eventSort} onSort={toggleEventSort}>Situação</SortTh></tr><FilterRow filters={eventFilters} /></thead>
@@ -326,7 +360,7 @@ export function VehiclePage() {
                       <td className="tp-muted">{formatDateTime(e.reportedAt)}</td>
                       <td style={{ whiteSpace: 'normal', minWidth: 200 }}><span className="mat-desc">{e.description}</span>{e.isUnscheduledReturn && <span className="mat-sub">retorno não programado</span>}</td>
                       <td className="tp-mono tp-muted">{e.failureCode ?? '—'}</td>
-                      <td><span className="tp-badge tp-badge--status">{EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status}</span></td>
+                      <td><span className={`tp-badge tp-badge--status ${eventStatusTone(e.status as EventStatus)}`}>{EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status}</span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -374,16 +408,19 @@ export function VehiclePage() {
 }
 
 /** Barras de km por dia, com os dias sem leitura em vazio. */
-function KmBars({ data }: { data: { date: string; km: number }[] }) {
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+function KmBars({ data, bucket = 'day' }: { data: { date: string; km: number }[]; bucket?: 'day' | 'month' }) {
   const max = Math.max(1, ...data.map((d) => d.km));
   return (
-    <div className="vpage__kmbars" role="img" aria-label="Km por dia nos últimos 30 dias">
+    <div className="vpage__kmbars" role="img" aria-label={bucket === 'month' ? 'Km por mês no período' : 'Km por dia no período'}>
       {data.map((d) => {
         const day = new Date(`${d.date}T12:00:00`);
+        const label = bucket === 'month' ? `${MONTHS[day.getMonth()]}/${String(day.getFullYear()).slice(2)}` : day.toLocaleDateString('pt-BR');
         return (
-          <div key={d.date} className={`vpage__kmbar${d.km === 0 ? ' is-empty' : ''}`} title={`${day.toLocaleDateString('pt-BR')}: ${formatNumber(d.km)} km`}>
+          <div key={d.date} className={`vpage__kmbar${d.km === 0 ? ' is-empty' : ''}`} title={`${label}: ${formatNumber(d.km)} km`}>
             <i style={{ height: `${Math.max(d.km > 0 ? 4 : 0, Math.round((d.km / max) * 100))}%` }} />
-            <span>{day.getDate()}</span>
+            <span>{bucket === 'month' ? MONTHS[day.getMonth()] : day.getDate()}</span>
           </div>
         );
       })}

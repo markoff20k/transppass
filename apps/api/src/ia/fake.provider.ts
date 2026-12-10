@@ -1,5 +1,11 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import type { IaCompleteRequest, IaCompleteResult, IaProvider, IaTurnRequest, IaTurnResult } from './ia-provider';
+import type {
+  IaCompleteRequest,
+  IaCompleteResult,
+  IaProvider,
+  IaTurnRequest,
+  IaTurnResult,
+} from './ia-provider';
 
 /**
  * Provedor simulado (IA_PROVIDER=fake): sem chave e sem custo, segue o mesmo
@@ -20,19 +26,35 @@ export class FakeProvider implements IaProvider {
       const pick = pickTool(question, req.tools);
       if (pick) {
         this.seq += 1;
-        const block: Anthropic.ToolUseBlock = { type: 'tool_use', id: `toolu_fake_${Date.now()}_${this.seq}`, name: pick.name, input: pick.input, caller: { type: 'direct' } };
-        return { content: [block], stopReason: 'tool_use', usage: { input: 1200, output: 40, cacheRead: 900, cacheWrite: 0 } };
+        const block: Anthropic.ToolUseBlock = {
+          type: 'tool_use',
+          id: `toolu_fake_${Date.now()}_${this.seq}`,
+          name: pick.name,
+          input: pick.input,
+          caller: { type: 'direct' },
+        };
+        return {
+          content: [block],
+          stopReason: 'tool_use',
+          usage: { input: 1200, output: 40, cacheRead: 900, cacheWrite: 0 },
+        };
       }
       const text = `Resposta de teste. Entendi a pergunta "${clip(question, 80)}", mas nenhuma das ferramentas do agente se aplica a ela. Pergunte sobre MKBF, quebras, fila, OS, consumo, frota, preventivas ou o quadro do mês.`;
       await stream(text, req.onText, req.signal);
-      return { content: [{ type: 'text', text, citations: null }], stopReason: 'end_turn', usage: { input: 1200, output: 60, cacheRead: 900, cacheWrite: 0 } };
+      return {
+        content: [{ type: 'text', text, citations: null }],
+        stopReason: 'end_turn',
+        usage: { input: 1200, output: 60, cacheRead: 900, cacheWrite: 0 },
+      };
     }
-    const summary = results
-      .map((r) => `• ${r.name}: ${describe(r.content)}`)
-      .join('\n');
+    const summary = results.map((r) => `• ${r.name}: ${describe(r.content)}`).join('\n');
     const text = `Resposta de teste, montada a partir do que as consultas devolveram:\n\n${summary}`;
     await stream(text, req.onText, req.signal);
-    return { content: [{ type: 'text', text, citations: null }], stopReason: 'end_turn', usage: { input: 2600, output: 180, cacheRead: 900, cacheWrite: 0 } };
+    return {
+      content: [{ type: 'text', text, citations: null }],
+      stopReason: 'end_turn',
+      usage: { input: 2600, output: 180, cacheRead: 900, cacheWrite: 0 },
+    };
   }
 
   async complete(req: IaCompleteRequest): Promise<IaCompleteResult> {
@@ -45,17 +67,63 @@ export class FakeProvider implements IaProvider {
       const burndown = all.find(isBurndown);
       const cards = all.filter((c): c is FakeCard => !isBurndown(c));
       const withData = cards.filter((c) => !c.neverHadData && c.value !== null);
-      const items: { kind: string; tone: string; title: string; text: string }[] = withData.slice(0, burndown ? 4 : 5).map((c) => ({ kind: c.kind, tone: fakeTone(c), title: `${shortName(c.indicator)}: ${fmt(c.value)}`, text: fakeLine(c) }));
-      if (burndown) items.push({ kind: burndown.kind, tone: burndownTone(burndown), title: burndownTitle(burndown), text: `Leitura de teste: ${burndownLine(burndown)}` });
+      const items: { kind: string; tone: string; title: string; text: string }[] = withData
+        .slice(0, burndown ? 4 : 5)
+        .map((c) => ({
+          kind: c.kind,
+          tone: fakeTone(c),
+          title: `${shortName(c.indicator)}: ${fmt(c.value)}`,
+          text: fakeLine(c),
+        }));
+      // Mudança na forma de lançar: o fato vem pronto do sistema e vai primeiro, como na leitura real.
+      for (const c of cards.filter((x) => x.mudancaNaFormaDeLancar?.length).reverse())
+        items.unshift({
+          kind: c.kind,
+          tone: 'warn',
+          title: `${shortName(c.indicator)}: mudou a forma de lançar`,
+          text: `Leitura de teste: ${c.mudancaNaFormaDeLancar![0]}`,
+        });
+      if (burndown)
+        items.push({
+          kind: burndown.kind,
+          tone: burndownTone(burndown),
+          title: burndownTitle(burndown),
+          text: `Leitura de teste: ${burndownLine(burndown)}`,
+        });
       const never = cards.filter((c) => c.neverHadData);
-      if (never.length) items.push({ kind: never[0]!.kind, tone: 'info', title: `${never.length} indicador(es) ainda sem registro`, text: 'Começam a contar quando o sistema for usado no dia a dia (OS liberada, triagem, inspeção).' });
-      return { text: JSON.stringify({ summary: `Leitura de teste: ${withData.length + (burndown ? 1 : 0)} cartões com dado; os números abaixo vêm dos próprios cartões.`, items }), usage };
+      if (never.length)
+        items.push({
+          kind: never[0]!.kind,
+          tone: 'info',
+          title: `${never.length} indicador(es) ainda sem registro`,
+          text: 'Começam a contar quando o sistema for usado no dia a dia (OS liberada, triagem, inspeção).',
+        });
+      return {
+        text: JSON.stringify({
+          summary: `Leitura de teste: ${withData.length + (burndown ? 1 : 0)} cartões com dado; os números abaixo vêm dos próprios cartões.`,
+          items,
+        }),
+        usage,
+      };
     }
     const pageData = req.prompt.match(/<pagina>([\s\S]*?)<\/pagina>/);
     if (pageData) {
       const d = JSON.parse(pageData[1] as string) as { dataThrough: string | null };
-      const items = [{ tone: 'info', title: 'Leitura de teste', text: `Os números desta página vão até ${d.dataThrough ?? 'hoje'}; fora do modo de teste, estes pontos são redigidos a partir deles.` }];
-      return { text: JSON.stringify({ summary: 'Leitura de teste da página: a ia.Transppass resume aqui os mesmos dados que a tela mostra.', items }), usage };
+      const items = [
+        {
+          tone: 'info',
+          title: 'Leitura de teste',
+          text: `Os números desta página vão até ${d.dataThrough ?? 'hoje'}; fora do modo de teste, estes pontos são redigidos a partir deles.`,
+        },
+      ];
+      return {
+        text: JSON.stringify({
+          summary:
+            'Leitura de teste da página: a ia.Transppass resume aqui os mesmos dados que a tela mostra.',
+          items,
+        }),
+        usage,
+      };
     }
     // Análise de impacto: os três pontos saem dos fatos que o prompt já traz escritos.
     const impact = req.prompt.match(/<impacto>([\s\S]*?)<\/impacto>/);
@@ -64,26 +132,65 @@ export class FakeProvider implements IaProvider {
       const top = d.maioresPesos;
       const first = d.grupos[0];
       const items = [
-        { tone: 'warn', title: `${top.carros} carros concentram ${top.parteDaPerda ?? top.parteDasQuebras}`, text: `Leitura de teste: os carros ${d.carros.slice(0, 5).map((c) => c.carro).join(', ')} são os de maior peso no período.` },
-        ...(first ? [{ tone: 'info', title: `${first.carros} carros: ${first.grupo}`.slice(0, 100), text: `Leitura de teste: este grupo responde por ${first.parteDaPerda ?? first.parteDasQuebras} do total.` }] : []),
-        ...(d.simulacao ? [{ tone: 'good', title: 'Ganho possível', text: `Leitura de teste: ${d.simulacao}.` }] : []),
+        {
+          tone: 'warn',
+          title: `${top.carros} carros concentram ${top.parteDaPerda ?? top.parteDasQuebras}`,
+          text: `Leitura de teste: os carros ${d.carros
+            .slice(0, 5)
+            .map((c) => c.carro)
+            .join(', ')} são os de maior peso no período.`,
+        },
+        ...(first
+          ? [
+              {
+                tone: 'info',
+                title: `${first.carros} carros: ${first.grupo}`.slice(0, 100),
+                text: `Leitura de teste: este grupo responde por ${first.parteDaPerda ?? first.parteDasQuebras} do total.`,
+              },
+            ]
+          : []),
+        ...(d.simulacao
+          ? [{ tone: 'good', title: 'Ganho possível', text: `Leitura de teste: ${d.simulacao}.` }]
+          : []),
       ];
-      return { text: JSON.stringify({ summary: `Leitura de teste: resultado de ${d.resultado} em ${d.periodo}; fora do modo de teste, este texto é redigido a partir dos mesmos números.`, items }), usage };
+      return {
+        text: JSON.stringify({
+          summary: `Leitura de teste: resultado de ${d.resultado} em ${d.periodo}; fora do modo de teste, este texto é redigido a partir dos mesmos números.`,
+          items,
+        }),
+        usage,
+      };
     }
     const card = req.prompt.match(/<cartao>([\s\S]*?)<\/cartao>/);
     if (card) {
       const c = JSON.parse(card[1] as string) as FakeCard;
-      const text = c.neverHadData ? `Leitura de teste: ${c.indicator} ainda não tem registro no sistema; começa a contar com o uso do fluxo.` : `Leitura de teste: ${fakeLine(c)}`;
-      return { text: JSON.stringify({ text, tone: c.neverHadData ? 'info' : fakeTone(c) }), usage };
+      // "Sem registro" só para o indicador sem dado em data nenhuma; período vazio é "sem dados para este período".
+      const text = c.mudancaNaFormaDeLancar?.length
+        ? `Leitura de teste: ${c.mudancaNaFormaDeLancar[0]}`
+        : c.neverHadData
+          ? `Leitura de teste: ${c.indicator} ainda não tem registro no sistema; começa a contar com o uso do fluxo.`
+          : c.value === null
+            ? `Leitura de teste: ${c.indicator} sem dados para este período.`
+            : `Leitura de teste: ${fakeLine(c)}`;
+      return {
+        text: JSON.stringify({
+          text,
+          tone: c.mudancaNaFormaDeLancar?.length ? 'warn' : c.neverHadData ? 'info' : fakeTone(c),
+        }),
+        usage,
+      };
     }
     // A leitura do mês: devolve as leituras de regra embutidas no prompt, reescritas com a marca de simulação.
     const m = req.prompt.match(/<dados>([\s\S]*?)<\/dados>/);
     let insights: unknown[] = [];
     let month = '';
     try {
-      const data = m ? (JSON.parse(m[1] as string) as { month?: string; insights?: unknown[] } & FakeDay) : {};
+      const data = m
+        ? (JSON.parse(m[1] as string) as { month?: string; insights?: unknown[] } & FakeDay)
+        : {};
       // A frase do dia usa a mesma marca <dados>, sem mês: sai da foto da garagem e, quando vêm, das preventivas.
-      if (data.month === undefined && data.weekday !== undefined) return { text: JSON.stringify({ summary: dayLine(data) }), usage };
+      if (data.month === undefined && data.weekday !== undefined)
+        return { text: JSON.stringify({ summary: dayLine(data) }), usage };
       insights = Array.isArray(data.insights) ? data.insights : [];
       month = data.month ?? '';
     } catch {
@@ -93,7 +200,10 @@ export class FakeProvider implements IaProvider {
       summary: `Leitura de teste de ${month || 'mês'}: a ia.Transppass repete aqui o que as regras do sistema apuraram; fora do modo de teste, este parágrafo e os itens abaixo são redigidos a partir dos mesmos números.`,
       insights: insights.slice(0, 8),
     };
-    return { text: JSON.stringify(out), usage: { input: 3000, output: 400, cacheRead: 0, cacheWrite: 0 } };
+    return {
+      text: JSON.stringify(out),
+      usage: { input: 3000, output: 400, cacheRead: 0, cacheWrite: 0 },
+    };
   }
 }
 
@@ -112,7 +222,10 @@ function toolResultsOf(m: Anthropic.MessageParam | undefined): { name: string; c
   if (!m || m.role !== 'user' || typeof m.content === 'string') return [];
   return m.content.flatMap((b) => {
     if (b.type !== 'tool_result') return [];
-    const content = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const content =
+      typeof b.content === 'string'
+        ? b.content
+        : (b.content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('');
     // O nome da ferramenta viaja no próprio resultado (a API devolve JSON com "tool").
     let name = 'consulta';
     try {
@@ -139,31 +252,58 @@ const monthKey = () => today().slice(0, 7);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 /** Escolha de ferramenta por palavras-chave, na ordem do mais específico para o mais geral. */
-function pickTool(q: string, tools: Anthropic.Tool[]): { name: string; input: Record<string, unknown> } | null {
+function pickTool(
+  q: string,
+  tools: Anthropic.Tool[],
+): { name: string; input: Record<string, unknown> } | null {
   const has = (name: string) => tools.some((t) => t.name === name);
   const s = q.toLowerCase();
-  const car = s.match(/\b(?:carro|prefixo|ônibus|onibus|veículo|veiculo)\s*(\d{3,5})\b/) ?? s.match(/\b(\d{3,5})\b/);
+  const car =
+    s.match(/\b(?:carro|prefixo|ônibus|onibus|veículo|veiculo)\s*(\d{3,5})\b/) ??
+    s.match(/\b(\d{3,5})\b/);
   if (/consumo|diesel|km\/l|litros|kwh|rendimento/.test(s) && has('consumo_frota')) {
-    return { name: 'consumo_frota', input: { energy: /el[ée]tric|kwh|energia/.test(s) ? 'EBUS' : 'DIESEL', from: `${monthKey()}-01`, to: today() } };
+    return {
+      name: 'consumo_frota',
+      input: {
+        energy: /el[ée]tric|kwh|energia/.test(s) ? 'EBUS' : 'DIESEL',
+        from: `${monthKey()}-01`,
+        to: today(),
+      },
+    };
   }
-  if (car && has('carro') && /carro|prefixo|ônibus|onibus|veículo|veiculo/.test(s)) return { name: 'carro', input: { code: car[1] } };
-  if (/tempo de resposta|pend[êe]ncia|escalad|prazo estourado/.test(s) && has('tempo_de_resposta')) return { name: 'tempo_de_resposta', input: { from: `${monthKey()}-01`, to: today() } };
+  if (car && has('carro') && /carro|prefixo|ônibus|onibus|veículo|veiculo/.test(s))
+    return { name: 'carro', input: { code: car[1] } };
+  if (/tempo de resposta|pend[êe]ncia|escalad|prazo estourado/.test(s) && has('tempo_de_resposta'))
+    return { name: 'tempo_de_resposta', input: { from: `${monthKey()}-01`, to: today() } };
   if (/\bfila\b|valeta|esperando/.test(s) && has('fila')) return { name: 'fila', input: {} };
-  if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista')) return { name: 'os_lista', input: { onlyOpen: true } };
+  if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista'))
+    return { name: 'os_lista', input: { onlyOpen: true } };
   // Antes da regra geral de preventivas: aderência, burndown e planejadas x executadas são do plano do mês.
-  if (/burndown|planejad\w*\s+(?:x|vs\.?|versus|e|contra)\s+executad|ader[êe]ncia\b.*preventiv|preventiv.*\bader[êe]ncia/.test(s) && has('aderencia_preventivas')) {
+  if (
+    /burndown|planejad\w*\s+(?:x|vs\.?|versus|e|contra)\s+executad|ader[êe]ncia\b.*preventiv|preventiv.*\bader[êe]ncia/.test(
+      s,
+    ) &&
+    has('aderencia_preventivas')
+  ) {
     // O lote vem pelo nome (E8, AR9) ou pelo começo do prefixo do carro (81, 80).
     const lot = s.match(/\blote\s*(80|81|e8|ar9)\b/i)?.[1]?.toLowerCase();
     const code = lot === 'e8' ? '81' : lot === 'ar9' ? '80' : lot;
     return { name: 'aderencia_preventivas', input: code ? { lote: code } : {} };
   }
-  if (/preventiv|revis[ãa]o|plano de manuten/.test(s) && has('preventivas')) return { name: 'preventivas', input: {} };
-  if (/oficina|retrabalho|triagem|sla|indisponibilidade|tempo parado/.test(s) && has('indicadores_oficina')) {
+  if (/preventiv|revis[ãa]o|plano de manuten/.test(s) && has('preventivas'))
+    return { name: 'preventivas', input: {} };
+  if (
+    /oficina|retrabalho|triagem|sla|indisponibilidade|tempo parado/.test(s) &&
+    has('indicadores_oficina')
+  ) {
     return { name: 'indicadores_oficina', input: { from: `${monthKey()}-01`, to: today() } };
   }
-  if (/quebra|evento|socorro|falha|defeito/.test(s) && has('eventos')) return { name: 'eventos', input: { from: daysAgo(7), to: today() } };
-  if (/mkbf|quadro|m[êe]s|indicador/.test(s) && has('quadro_mes')) return { name: 'quadro_mes', input: { month: monthKey() } };
-  if (/frota|garagem|dispon[íi]vel|rodando|agora/.test(s) && has('frota_resumo')) return { name: 'frota_resumo', input: {} };
+  if (/quebra|evento|socorro|falha|defeito/.test(s) && has('eventos'))
+    return { name: 'eventos', input: { from: daysAgo(7), to: today() } };
+  if (/mkbf|quadro|m[êe]s|indicador/.test(s) && has('quadro_mes'))
+    return { name: 'quadro_mes', input: { month: monthKey() } };
+  if (/frota|garagem|dispon[íi]vel|rodando|agora/.test(s) && has('frota_resumo'))
+    return { name: 'frota_resumo', input: {} };
   if (has('frota_resumo')) return { name: 'frota_resumo', input: {} };
   return null;
 }
@@ -175,7 +315,10 @@ function describe(json: string): string {
     const parts = keys.slice(0, 6).map((k) => {
       const x = v[k];
       if (Array.isArray(x)) return `${k} (${x.length} itens)`;
-      if (x && typeof x === 'object') return `${k} {${Object.keys(x as object).slice(0, 5).join(', ')}}`;
+      if (x && typeof x === 'object')
+        return `${k} {${Object.keys(x as object)
+          .slice(0, 5)
+          .join(', ')}}`;
       return `${k} = ${String(x)}`;
     });
     return parts.join('; ');
@@ -186,7 +329,11 @@ function describe(json: string): string {
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-async function stream(text: string, onText: (d: string) => void, signal?: AbortSignal): Promise<void> {
+async function stream(
+  text: string,
+  onText: (d: string) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   for (let i = 0; i < text.length; i += 14) {
     if (signal?.aborted) return;
     onText(text.slice(i, i + 14));
@@ -194,8 +341,19 @@ async function stream(text: string, onText: (d: string) => void, signal?: AbortS
   }
 }
 
-interface FakeCard { kind: string; indicator: string; value: number | null; previous: number | null; higherIsBetter: boolean; neverHadData: boolean; fellBack: boolean; used: { from: string; to: string } }
-const fmt = (v: number | null) => (v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }));
+interface FakeCard {
+  kind: string;
+  indicator: string;
+  value: number | null;
+  previous: number | null;
+  higherIsBetter: boolean;
+  neverHadData: boolean;
+  fellBack: boolean;
+  used: { from: string; to: string };
+  mudancaNaFormaDeLancar?: string[];
+}
+const fmt = (v: number | null) =>
+  v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 /** O nome do indicador sem a explicação entre parênteses: o título da leitura tem limite de tamanho. */
 const shortName = (indicator: string) => indicator.replace(/\s*\(.*$/, '');
 function fakeTone(c: FakeCard): 'good' | 'bad' | 'info' {
@@ -219,14 +377,25 @@ interface FakeBurndown {
 }
 const isBurndown = (c: { kind: string }): c is FakeBurndown => c.kind === 'preventiveBurndown';
 const burndownRate = (b: FakeBurndown) => (b.fechado ? b.aderencia : b.aderenciaAteHoje) ?? null;
-const metaTone = (situacao: string | null | undefined): 'good' | 'warn' | 'bad' | 'info' => (situacao === 'na meta' ? 'good' : situacao === 'perto da meta' ? 'warn' : situacao === 'abaixo da meta' ? 'bad' : 'info');
+const metaTone = (situacao: string | null | undefined): 'good' | 'warn' | 'bad' | 'info' =>
+  situacao === 'na meta'
+    ? 'good'
+    : situacao === 'perto da meta'
+      ? 'warn'
+      : situacao === 'abaixo da meta'
+        ? 'bad'
+        : 'info';
 const burndownTone = (b: FakeBurndown) => metaTone(b.situacaoDaMeta);
 function burndownTitle(b: FakeBurndown): string {
   const rate = burndownRate(b);
   // Com recorte na tela, o título diz de que lote ou pacote é o número.
-  const cut = [b.recorte?.lote ? `lote ${b.recorte.lote}` : null, b.recorte?.pacote ?? null].filter(Boolean).join(', ');
+  const cut = [b.recorte?.lote ? `lote ${b.recorte.lote}` : null, b.recorte?.pacote ?? null]
+    .filter(Boolean)
+    .join(', ');
   const name = cut ? `Preventivas (${cut})` : 'Preventivas';
-  return rate === null ? `${name}: nenhuma janela venceu ainda` : `${name}: aderência ${fmt(rate)}%${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
+  return rate === null
+    ? `${name}: nenhuma janela venceu ainda`
+    : `${name}: aderência ${fmt(rate)}%${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
 }
 function burndownLine(b: FakeBurndown): string {
   return `${b.executadas} de ${b.planejadas} preventivas do mês executadas, ${b.vencidas} vencidas e ${b.herdadas.emAberto} herdadas em aberto${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
@@ -236,18 +405,33 @@ function burndownLine(b: FakeBurndown): string {
 interface FakeDay {
   weekday?: string;
   fleet?: { total: number; ready: number };
-  preventivas?: { aderenciaAteHoje: number | null; meta: number; situacaoDaMeta: string | null; vencidas: number; herdadasEmAberto: number };
+  preventivas?: {
+    aderenciaAteHoje: number | null;
+    meta: number;
+    situacaoDaMeta: string | null;
+    vencidas: number;
+    herdadasEmAberto: number;
+  };
 }
 function dayLine(d: FakeDay): string {
-  const fleet = d.fleet ? `${d.fleet.ready} de ${d.fleet.total} carros prontos` : 'a foto da garagem como o Dashboard mostra';
+  const fleet = d.fleet
+    ? `${d.fleet.ready} de ${d.fleet.total} carros prontos`
+    : 'a foto da garagem como o Dashboard mostra';
   const p = d.preventivas;
   // As preventivas só entram quando pesam: abaixo da meta ou com janela vencida.
-  const heavy = p && p.aderenciaAteHoje !== null && (p.situacaoDaMeta === 'abaixo da meta' || p.vencidas > 0);
-  const prev = p && heavy ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${p.vencidas} vencidas.` : '';
+  const heavy =
+    p && p.aderenciaAteHoje !== null && (p.situacaoDaMeta === 'abaixo da meta' || p.vencidas > 0);
+  const prev =
+    p && heavy
+      ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${p.vencidas} vencidas.`
+      : '';
   return `Leitura de teste: ${fleet}.${prev}`;
 }
 
 function fakeLine(c: FakeCard): string {
-  const vs = c.previous === null || c.previous === 0 || c.value === null ? 'sem período anterior para comparar' : `${(((c.value - c.previous) / Math.abs(c.previous)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% contra o período anterior (${fmt(c.previous)})`;
+  const vs =
+    c.previous === null || c.previous === 0 || c.value === null
+      ? 'sem período anterior para comparar'
+      : `${(((c.value - c.previous) / Math.abs(c.previous)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% contra o período anterior (${fmt(c.previous)})`;
   return `${shortName(c.indicator)} em ${fmt(c.value)}, ${vs}${c.fellBack ? `; dados até ${c.used.to.slice(8, 10)}/${c.used.to.slice(5, 7)}` : ''}.`;
 }

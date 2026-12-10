@@ -5,7 +5,7 @@
  */
 import { isAwaitingWithdrawal, type MaterialRequestStatus, type PreventiveBurndownStatus, type PreventiveRangeBand, type TaskStatus, type WorkOrderStatus } from '@app/shared';
 
-/** Serviço da OS: em execução e em inspeção em azul, Bacalhau em roxo (pede ação), reprovado em vermelho. */
+/** Serviço da OS: em execução e em inspeção em azul, Bacalhau em âmbar (o mesmo de "Aguardando peça"), reprovado em vermelho. */
 export function taskStatusTone(status: TaskStatus | string): string {
   switch (status) {
     case 'APPROVED':
@@ -15,7 +15,7 @@ export function taskStatusTone(status: TaskStatus | string): string {
     case 'IN_INSPECTION':
       return 'tp-badge--info';
     case 'BLOCKED_BY_MATERIAL':
-      return 'tp-badge--pending';
+      return 'tp-badge--warning';
     case 'REJECTED':
       return 'tp-badge--danger';
     default:
@@ -48,10 +48,12 @@ export function workOrderStatusTone(status: WorkOrderStatus | string): string {
       return 'tp-badge--info';
     case 'WAITING_PART':
       return 'tp-badge--warning';
+    // Etapas finais: ainda tem gente no carro, então o mesmo azul de "Em execução".
+    // Laranja fica só para botão (10/12/2026).
     case 'TECH_CLOSED':
     case 'IN_INSPECTION':
     case 'IN_CLEANING':
-      return 'tp-badge--brand';
+      return 'tp-badge--info';
     case 'RELEASED':
       return 'tp-badge--success';
     // Aguardando entrada: o carro segue rodando, nada parou e nada pede o olho.

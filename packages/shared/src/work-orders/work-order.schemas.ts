@@ -15,7 +15,7 @@ import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefin
 export const WorkOrderType = {
   CORRECTIVE: 'CORRECTIVE',
   PREVENTIVE: 'PREVENTIVE',
-  /** OS de limpeza ("Pedir limpeza"): sem evento, serviço nem inspeção; fora do MKBF e dos números da oficina. */
+  /** OS de limpeza ("Solicitar limpeza"): sem evento, serviço nem inspeção; fora do MKBF e dos números da oficina. */
   CLEANING: 'CLEANING',
 } as const;
 export type WorkOrderType = (typeof WorkOrderType)[keyof typeof WorkOrderType];
@@ -26,7 +26,7 @@ export const WORK_ORDER_TYPE_LABELS: Record<WorkOrderType, string> = {
   CLEANING: 'Limpeza',
 };
 
-/** Os tipos que a "Nova OS" abre; a de limpeza nasce em "Pedir limpeza". */
+/** Os tipos que a "Nova OS" abre; a de limpeza nasce em "Solicitar limpeza". */
 export const MANUAL_WORK_ORDER_TYPES = [WorkOrderType.CORRECTIVE, WorkOrderType.PREVENTIVE] as const;
 
 export const WorkOrderStatus = {
@@ -284,7 +284,7 @@ export const cleaningDamageSchema = z.object({
   photoUrl: z.string().trim().max(500).optional(),
 });
 
-/** "Pedir limpeza": abre a OS de limpeza; o carro fica parado até a Manutenção liberar. */
+/** "Solicitar limpeza": abre a OS de limpeza; o carro fica parado até a Manutenção liberar. */
 export const requestCleaningSchema = z.object({
   vehicleId: z.string().uuid('Selecione o carro'),
   /** Opcional, texto livre. */
@@ -444,7 +444,7 @@ export interface CleaningQueueRow {
   inspectionDone: boolean;
   /** OS aberta à mão: o carro não parou por ela, então o fim é "concluir a OS", não liberar o carro. */
   isManual: boolean;
-  /** OS de limpeza ("Pedir limpeza"): o motivo (opcional), o perfil de quem pediu e quando. */
+  /** OS de limpeza ("Solicitar limpeza"): o motivo (opcional), o perfil de quem pediu e quando. */
   request: { reason: string | null; byRole: string; at: string } | null;
 }
 

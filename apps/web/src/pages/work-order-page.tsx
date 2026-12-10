@@ -354,10 +354,10 @@ export function WorkOrderPage() {
             {awaiting || cancelled ? (
               <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
             ) : (
-              <span className={`fleet-chip fleet-chip--${data.releasedAt ? 'running' : data.status === WorkOrderStatus.WAITING_PART ? 'stopped' : data.status === WorkOrderStatus.OPEN ? 'waiting' : 'working'}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
+              <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
             )}
-            {data.isOverdue && <span className="fleet-chip fleet-chip--pending">previsão estourada</span>}
-            {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="fleet-chip">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
+            {data.isOverdue && <span className="tp-badge tp-badge--status tp-badge--pending">previsão estourada</span>}
+            {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="tp-badge tp-badge--warning">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
           </div>
           <p className="wo-band__reason">
             <span>Motivo</span> {data.reason ?? '—'}
@@ -1041,7 +1041,7 @@ function MaterialDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClo
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={() => { reset(); onClose(); }}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Pedindo…' : 'Pedir ao Almoxarifado'}
+            {mutation.isPending ? 'Solicitando…' : 'Pedir ao Almoxarifado'}
           </button>
         </>
       }

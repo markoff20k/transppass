@@ -5,6 +5,9 @@ import {
   updateVehicleSchema,
   UserRole,
   vehicleQuerySchema,
+  vehicleRecordsQuerySchema,
+  type MaintenanceRecordRow,
+  type VehicleRecordsQuery,
   type CreateVehicleInput,
   type FleetPanelRow,
   type FleetPanelSummary,
@@ -46,6 +49,24 @@ export class VehiclesController {
   @Get('chassis-models')
   chassisModels(): Promise<ChassisModelRow[]> {
     return this.vehicles.listChassisModels();
+  }
+
+  /** As fichas de manutenção do carro num período (o cartão "Fichas de manutenção" da página do carro). */
+  @Get(':id/records')
+  records(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodValidationPipe(vehicleRecordsQuerySchema)) query: VehicleRecordsQuery): Promise<MaintenanceRecordRow[]> {
+    return this.vehicles.records(id, query);
+  }
+
+  /** Km do carro no período (o cartão de km da página do carro): por dia até ~3 meses, por mês acima. */
+  @Get(':id/km')
+  km(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodValidationPipe(vehicleRecordsQuerySchema)) query: VehicleRecordsQuery) {
+    return this.vehicles.kmByPeriod(id, query);
+  }
+
+  /** As ocorrências do carro no período (o cartão "Ocorrências" da página do carro). */
+  @Get(':id/events')
+  events(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodValidationPipe(vehicleRecordsQuerySchema)) query: VehicleRecordsQuery) {
+    return this.vehicles.eventsByPeriod(id, query);
   }
 
   @Get(':id/overview')

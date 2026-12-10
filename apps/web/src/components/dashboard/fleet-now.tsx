@@ -59,7 +59,7 @@ const STATUS_SIT: Partial<Record<VehicleStatus, [string, SituationFamily, string
   AWAITING_MAINTENANCE: ['Na fila', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'],
   IN_MAINTENANCE: ['Em execução', 'run', 'Em manutenção', 'Mecânico', 'concluir o serviço'],
   AWAITING_PART: ['Bacalhau', 'stuck', 'Esperando peça', 'Almoxarifado', 'entregar a peça'],
-  IN_INSPECTION: ['A inspecionar', 'wait', 'Aguardando inspeção', 'Inspetor', 'inspecionar o serviço'],
+  IN_INSPECTION: ['Inspecionar', 'run', 'Aguardando inspeção', 'Inspetor', 'inspecionar o serviço'],
   IN_CLEANING: ['Em limpeza', 'run', 'Em limpeza', 'Limpeza', 'terminar a limpeza'],
   OUT_OF_SERVICE: ['Parado', 'wait', 'Fora de serviço', 'Manutenção', 'definir o destino'],
 };

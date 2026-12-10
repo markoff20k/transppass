@@ -40,7 +40,7 @@ export class AuthService {
 
     // Mensagem generica de proposito: nao revela se o e-mail existe.
     if (!user || !user.isActive || !(await argon2.verify(user.passwordHash, input.password))) {
-      throw new UnauthorizedException('E-mail ou senha invalidos');
+      throw new UnauthorizedException('E-mail ou senha incorretos. Confira e tente de novo.');
     }
 
     const tokens = await this.issueTokens(user, meta);
@@ -195,7 +195,7 @@ ${url}`,
 
   async me(userId: string): Promise<PublicUser> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new UnauthorizedException('Sessao invalida');
+    if (!user) throw new UnauthorizedException('Sua sessão expirou. Entre de novo.');
     return toPublicUser(user);
   }
 

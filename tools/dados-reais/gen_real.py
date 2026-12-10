@@ -1,8 +1,10 @@
 """Gera frota.json, km-real.json e cco.json a partir das planilhas da Transppass."""
 import sys, json, re, collections, datetime
-sys.path.insert(0, 'C:/Users/jefer/AppData/Local/Temp/claude/c--Users-jefer-transppass-pcm/447116dd-98b7-4131-b571-e2bd32975d88/scratchpad')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xlsx_dump import read_sheets
-C = 'C:/Users/jefer/AppData/Local/Temp/claude/c--Users-jefer-transppass-pcm/447116dd-98b7-4131-b571-e2bd32975d88/scratchpad/cliente/'
+# Pasta com as cópias renomeadas das planilhas (vbm0208.xlsx, km.xlsx, cco.xlsx...): CLIENTE_DIR ou a pasta da remessa de 19/11.
+C = os.environ.get('CLIENTE_DIR', 'C:/Users/jefer/AppData/Local/Temp/claude/c--Users-jefer-transppass-pcm/447116dd-98b7-4131-b571-e2bd32975d88/scratchpad/cliente/').rstrip('/\\') + '/'
 OUT = 'C:/Users/jefer/transppass-pcm/apps/api/prisma/data/'
 EPOCH = datetime.date(1899, 12, 30)
 def xl_date(v):

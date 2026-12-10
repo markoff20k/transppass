@@ -75,7 +75,8 @@ const COLUMNS: {
     title: 'Liberação',
     hint: 'encerramento, inspeção e limpeza',
     statuses: RELEASING_STATUSES,
-    tone: 'running',
+    // Encerramento, inspeção e limpeza: ainda tem gente no carro, então azul (10/12/2026).
+    tone: 'working',
   },
 ];
 
@@ -243,12 +244,12 @@ export function WorkOrdersPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">OS abertas</span>
           <strong className="tp-kpi__value">{openTotal}</strong>
           <span className="tp-kpi__note">carros presos na garagem</span>
         </div>
-        <div className="tp-kpi">
+        <div className={`tp-kpi ${inProgress > 0 ? 'tp-kpi--info' : ''}`}>
           <span className="tp-kpi__label">Em execução</span>
           <strong className="tp-kpi__value">{inProgress}</strong>
           <span className="tp-kpi__note">mecânico na valeta agora</span>
@@ -457,7 +458,7 @@ export function WorkOrdersPage() {
                   const neverEntered = awaitingEntry || !row.estimatedCompletionAt;
                   const cancelled = row.status === WorkOrderStatus.CANCELLED;
                   return (
-                    <tr key={row.id} className={late ? 'is-warning' : undefined}>
+                    <tr key={row.id} className={late ? 'is-pending' : undefined}>
                       <td className="is-strong">
                         <Link to={`/os/${row.id}`}>{row.code}</Link>
                       </td>
@@ -552,9 +553,6 @@ export function WorkOrdersPage() {
 function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?: boolean }) {
   // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como estourada.
   const late = row.isOverdue && !awaiting;
-  const tone = late
-    ? 'pending'
-    : (COLUMNS.find((c) => c.statuses.includes(row.status))?.tone ?? 'waiting');
   const carLabel = useCarLabel();
   return (
     <Link
@@ -564,7 +562,7 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
       <header className="wob-card__head">
         <span className="wob-card__code">{row.code}</span>
         {!awaiting && (
-          <span className={`fleet-chip fleet-chip--${tone}`}>
+          <span className={`tp-badge tp-badge--status ${late ? 'tp-badge--pending' : workOrderStatusTone(row.status)}`}>
             {late ? 'estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
           </span>
         )}

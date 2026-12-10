@@ -18,7 +18,6 @@ function wo(over: Record<string, unknown> = {}) {
     cancelReason: null,
     vehicleId: 'v-1',
     vehicle: { code: '759', status: 'IN_MAINTENANCE' },
-    _count: { tasks: 0 },
     event: { reportedDescription: 'Porta não fecha', failureModeCode: null, subsystemCode: null, catalogItem: null },
     scheduledMaintenance: null,
     tasks: [],
@@ -37,27 +36,39 @@ function boardWith(open: unknown[], extra: { awaiting?: unknown[]; released?: un
 }
 
 describe('QueueService.board — o placar da garagem', () => {
-  it('Bacalhau: carro em Aguardando peça, OS aguardando peça ou serviço parado por material', async () => {
+  it('Bacalhau: carro em Aguardando peça, OS aguardando peça ou serviço parado por material sem outro andando', async () => {
     const service = boardWith([
       wo({ id: 'a', vehicleId: 'v-a', vehicle: { code: '101', status: 'AWAITING_PART' } }),
       wo({ id: 'b', vehicleId: 'v-b', vehicle: { code: '102', status: 'IN_MAINTENANCE' }, status: 'WAITING_PART' }),
-      wo({ id: 'c', vehicleId: 'v-c', vehicle: { code: '103', status: 'IN_MAINTENANCE' }, _count: { tasks: 1 } }),
+      wo({ id: 'c', vehicleId: 'v-c', vehicle: { code: '103', status: 'IN_MAINTENANCE' }, tasks: [{ code: 'S1', description: 'Trocar o compressor', status: 'BLOCKED_BY_MATERIAL' }] }),
       wo({ id: 'd', vehicleId: 'v-d', vehicle: { code: '104', status: 'IN_MAINTENANCE' } }),
     ]);
     const board = await service.board();
     expect(board.bacalhau.map((r) => r.vehicleCode).sort()).toEqual(['101', '102', '103']);
   });
 
+  it('com serviço em andamento o carro não é Bacalhau, mesmo com outro serviço esperando peça', async () => {
+    const service = boardWith([
+      wo({
+        tasks: [
+          { code: 'S1', description: 'Trocar o compressor', status: 'BLOCKED_BY_MATERIAL' },
+          { code: 'S2', description: 'Revisar a correia', status: 'IN_PROGRESS' },
+        ],
+      }),
+    ]);
+    expect((await service.board()).bacalhau).toEqual([]);
+  });
+
   it('a OS aberta à mão nunca entra no Bacalhau: o carro segue rodando', async () => {
     const service = boardWith([
-      wo({ id: 'm', eventId: null, signalledAt: ago(DAY), _count: { tasks: 2 }, status: 'IN_PROGRESS' }),
+      wo({ id: 'm', eventId: null, signalledAt: ago(DAY), tasks: [{ code: 'S1', description: 'Trocar o compressor', status: 'BLOCKED_BY_MATERIAL' }], status: 'IN_PROGRESS' }),
       wo({ id: 'w', eventId: null, signalledAt: ago(DAY), status: 'AWAITING_ENTRY', vehicleId: 'v-2', vehicle: { code: '200', status: 'AWAITING_PART' } }),
     ]);
     expect((await service.board()).bacalhau).toEqual([]);
   });
 
   it('um carro por linha no Bacalhau, mesmo com duas OS paradas por material', async () => {
-    const service = boardWith([wo({ id: 'x', _count: { tasks: 1 } }), wo({ id: 'y', _count: { tasks: 1 } })]);
+    const service = boardWith([wo({ id: 'x', tasks: [{ code: 'S1', description: 'Trocar o compressor', status: 'BLOCKED_BY_MATERIAL' }] }), wo({ id: 'y', tasks: [{ code: 'S1', description: 'Trocar o compressor', status: 'BLOCKED_BY_MATERIAL' }] })]);
     const board = await service.board();
     expect(board.bacalhau).toHaveLength(1);
     expect(board.bacalhau[0]!.workOrderId).toBe('x');

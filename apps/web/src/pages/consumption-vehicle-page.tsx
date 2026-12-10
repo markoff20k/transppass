@@ -229,7 +229,7 @@ export function ConsumptionVehiclePage() {
             </strong>
             <span className="tp-kpi__note">
               {empty ? (
-                `sem registro de consumo ${phrase}`
+                `sem dados de consumo ${phrase}`
               ) : (
                 <>
                   mediana do grupo {fmtRatio(data.reference)} ·{' '}
@@ -269,7 +269,7 @@ export function ConsumptionVehiclePage() {
             <span className="tp-kpi__note">
               {data.previous.days > 0
                 ? `${cmp.range}: ${fmtRatio(data.previous.ratio)} ${u.ratio} em ${data.previous.days} ${data.previous.days === 1 ? 'dia' : 'dias'}`
-                : `sem registro em ${cmp.range}`}
+                : `sem dados em ${cmp.range}`}
             </span>
           </div>
           <div className="tp-kpi tp-kpi--brand">
@@ -330,7 +330,7 @@ export function ConsumptionVehiclePage() {
               </div>
             </div>
             {empty ? (
-              <div className="tp-table__empty">Sem registro de consumo {phrase}.</div>
+              <div className="tp-table__empty">Sem dados de consumo {phrase}.</div>
             ) : (
               <ConsumptionTrendChart
                 data={trend}
@@ -380,7 +380,7 @@ export function ConsumptionVehiclePage() {
             </div>
           </div>
           {empty ? (
-            <div className="tp-table__empty">Sem registro de consumo {phrase}.</div>
+            <div className="tp-table__empty">Sem dados de consumo {phrase}.</div>
           ) : (
             <ConsumptionAmountChart
               data={trend}

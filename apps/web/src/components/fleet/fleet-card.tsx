@@ -21,6 +21,7 @@ import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
 import { StageLine } from '@/components/work-orders/stage-line';
+import { workOrderStatusTone } from '@/lib/tones';
 
 export function TechIcon({ technology }: { technology: VehicleTechnology }) {
   const label = VEHICLE_TECHNOLOGY_LABELS[technology];
@@ -243,7 +244,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
                 <StageLine stage={wo.stage} />
               </span>
             ) : (
-              <span className={`fleet-chip fleet-chip--${woFam}`}>{WORK_ORDER_STATUS_LABELS[wo.status as WorkOrderStatus]}</span>
+              <span className={`tp-badge tp-badge--status ${workOrderStatusTone(wo.status)}`}>{WORK_ORDER_STATUS_LABELS[wo.status as WorkOrderStatus]}</span>
             )}
             {!compact && <span className="fleet-back__muted">desde {formatDateTime(wo.openedAt)}{o.garageName ? ` · ${o.garageName}` : ''}</span>}
           </>
@@ -269,7 +270,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
             <Link to={`/os/${a.id}`} className="fleet-back__os" title={a.reason ?? undefined}>
               {a.code} <ArrowUpRight size={13} aria-hidden />
             </Link>
-            <span className="fleet-chip">{WORK_ORDER_STATUS_LABELS[WorkOrderStatus.AWAITING_ENTRY]}</span>
+            <span className="tp-badge tp-badge--status">{WORK_ORDER_STATUS_LABELS[WorkOrderStatus.AWAITING_ENTRY]}</span>
           </div>
         ))}
       </section>

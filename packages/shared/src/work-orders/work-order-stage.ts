@@ -53,7 +53,7 @@ export interface WorkOrderStageInput {
   cleaningStatus: 'PENDING' | 'IN_PROGRESS' | 'DONE' | null;
   /** Avarias vistas na limpeza que ainda esperam a decisão da Manutenção. */
   pendingDamage: number;
-  /** Tipo da OS: a de limpeza ("Pedir limpeza") não tem serviço, vai direto à limpeza. */
+  /** Tipo da OS: a de limpeza ("Solicitar limpeza") não tem serviço, vai direto à limpeza. */
   type?: string;
 }
 
@@ -66,6 +66,18 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function isReworkTask(task: { status: string; reopenedCount: number }): boolean {
   return task.status === 'REJECTED' || (task.status === 'PENDING' && task.reopenedCount > 0);
+}
+
+/**
+ * Bacalhau = o carro BLOQUEADO por falta de peça: a OS aguarda peça, ou há serviço parado por
+ * material e nenhum outro andando nem por iniciar. Com um serviço em andamento o carro não está
+ * em Bacalhau, mesmo com outro serviço esperando peça (regra do usuário, 10/12/2026). É a mesma
+ * conta da etapa BACALHAU.
+ */
+export function isBacalhau(wo: { status: string; tasks: readonly { status: string }[] }): boolean {
+  if (wo.status === 'WAITING_PART') return true;
+  const has = (s: string) => wo.tasks.some((t) => t.status === s);
+  return has('BLOCKED_BY_MATERIAL') && !has('IN_PROGRESS') && !has('PENDING');
 }
 
 export function workOrderStage(wo: WorkOrderStageInput): WorkOrderStage {

@@ -148,7 +148,8 @@
   --color-success-solid: var(--tp-green-500);
   --color-warning-solid: var(--tp-amber-600);
   --color-danger-solid: var(--tp-red-500);
-  --color-info-solid: var(--tp-blue-500);
+  /* "Em execução": o azul 600, o mesmo da placa da Garagem e do texto de "em serviço" (10/12/2026). */
+  --color-info-solid: var(--tp-blue-600);
   --color-neutral-solid: var(--tp-graphite-400);
   --color-brand-solid: var(--tp-orange-600);
 
@@ -157,21 +158,22 @@
      famílias de significado operacional, e não em dez cores diferentes —
      ninguém decora dez cores, mas todo mundo entende quatro. */
   --color-state-running: var(--tp-green-600); /* disponível, em linha */
-  --color-state-waiting: var(--tp-amber-600); /* triagem, fila, socorro */
+  /* 10/12/2026: esperar alguém agir é cinza; parado por peça é âmbar (o mesmo de "Aguardando peça"). */
+  --color-state-waiting: var(--tp-graphite-500); /* triagem, fila, socorro */
   --color-state-working: var(--tp-blue-600); /* manutenção, inspeção, limpeza */
-  --color-state-stopped: var(--tp-red-600); /* aguardando peça, fora de operação */
+  --color-state-stopped: var(--tp-amber-600); /* aguardando peça, fora de operação */
 
   /* ---- Causas de indisponibilidade (RF-39) -------------------------------
      Paleta categórica: seis matizes que precisam se distinguir lado a lado
      numa barra empilhada, inclusive para quem tem deficiência de cor. Por
      isso a barra sempre vem acompanhada de legenda com texto — a cor é
      reforço, nunca o único portador da informação. */
-  --color-cause-queue: var(--tp-amber-600); /* esperando */
-  --color-cause-material: var(--tp-red-600); /* parado pelo estoque */
+  --color-cause-queue: var(--tp-graphite-500); /* esperando: cinza, como toda espera */
+  --color-cause-material: var(--tp-amber-600); /* parado pelo estoque: âmbar de peça */
   --color-cause-execution: var(--tp-blue-600); /* em serviço */
   --color-cause-inspection: var(--tp-green-600);
-  --color-cause-cleaning: var(--tp-cyan-600);
-  --color-cause-release-wait: var(--tp-graphite-400);
+  --color-cause-cleaning: var(--tp-blue-800); /* limpeza: azul de trabalho, mais escuro que a execução para o gráfico separar; nunca ciano */
+  --color-cause-release-wait: var(--tp-graphite-300);
 
 
   /* ---- Sidebar -----------------------------------------------------------
@@ -322,15 +324,15 @@
     --color-brand-solid: var(--tp-orange-400);
 
     --color-state-running: var(--tp-green-400);
-    --color-state-waiting: var(--tp-amber-400);
+    --color-state-waiting: var(--tp-graphite-400);
     --color-state-working: var(--tp-blue-400);
-    --color-state-stopped: var(--tp-red-400);
+    --color-state-stopped: var(--tp-amber-400);
 
-    --color-cause-queue: var(--tp-amber-400);
-    --color-cause-material: var(--tp-red-400);
+    --color-cause-queue: var(--tp-graphite-400);
+    --color-cause-material: var(--tp-amber-400);
     --color-cause-execution: var(--tp-blue-400);
     --color-cause-inspection: var(--tp-green-400);
-    --color-cause-cleaning: var(--tp-cyan-400);
+    --color-cause-cleaning: var(--tp-blue-200);
     --color-cause-release-wait: var(--tp-graphite-500);
 
 
@@ -462,15 +464,15 @@
   --color-brand-solid: var(--tp-orange-400);
 
   --color-state-running: var(--tp-green-400);
-  --color-state-waiting: var(--tp-amber-400);
+  --color-state-waiting: var(--tp-graphite-400);
   --color-state-working: var(--tp-blue-400);
-  --color-state-stopped: var(--tp-red-400);
+  --color-state-stopped: var(--tp-amber-400);
 
-  --color-cause-queue: var(--tp-amber-400);
-  --color-cause-material: var(--tp-red-400);
+  --color-cause-queue: var(--tp-graphite-400);
+  --color-cause-material: var(--tp-amber-400);
   --color-cause-execution: var(--tp-blue-400);
   --color-cause-inspection: var(--tp-green-400);
-  --color-cause-cleaning: var(--tp-cyan-400);
+  --color-cause-cleaning: var(--tp-blue-200);
   --color-cause-release-wait: var(--tp-graphite-500);
 
   --color-sidebar-bg: var(--tp-graphite-950);

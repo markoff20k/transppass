@@ -163,7 +163,7 @@ export function ServiceBoard({ rows, waitingCount, now, loading, selectedId, onO
             <div className="yard-board" role="table" aria-label="Carros em atendimento">
               <div className="yard-head" role="row">
                 <span role="columnheader">Carro</span>
-                <span role="columnheader">Situação</span>
+                <span role="columnheader">Status</span>
                 <span role="columnheader" className="yard-wide">Serviços</span>
                 <span role="columnheader">Com quem está</span>
                 <span role="columnheader" className="yard-head__prob">Problema</span>

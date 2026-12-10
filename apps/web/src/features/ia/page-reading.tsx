@@ -17,23 +17,24 @@ const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  * o bloco não aparece. Recolhe pelo botão do canto, e a escolha fica salva na
  * conta: recolhida, a leitura nem é pedida.
  */
-export function PageReading({ page, subject }: { page: IaPageReadingName; subject: string }) {
+export function PageReading({ page, subject, vehicleId }: { page: IaPageReadingName; subject: string; vehicleId?: string }) {
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
   const enabled = status?.enabled ?? false;
   // Começa recolhida (padrão do sistema para a ia.Transppass): a leitura só é pedida quando a pessoa abre.
   const [collapsed, setCollapsed] = useUiPref<boolean>(`collapsed.ia.page.${page}`, true);
-  const queryKey = ['ia', 'page', page];
+  const queryKey = ['ia', 'page', page, vehicleId ?? null];
+  const body = vehicleId ? { vehicleId } : {};
   const query = useQuery({
     queryKey,
-    queryFn: () => api.post<IaPageReading>(`/ia/pages/${page}/reading`, {}),
+    queryFn: () => api.post<IaPageReading>(`/ia/pages/${page}/reading`, body),
     enabled: enabled && !collapsed,
     staleTime: 60 * 60_000,
     retry: false,
   });
   const redo = useMutation({
-    mutationFn: () => api.post<IaPageReading>(`/ia/pages/${page}/reading`, { force: true }),
+    mutationFn: () => api.post<IaPageReading>(`/ia/pages/${page}/reading`, { ...body, force: true }),
     onSuccess: (data) => queryClient.setQueryData(queryKey, data),
   });
   if (!enabled) return null;

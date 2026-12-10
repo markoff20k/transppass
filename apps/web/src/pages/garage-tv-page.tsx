@@ -323,8 +323,8 @@ export function GarageTvPage() {
 
   const numbers: { label: string; value: number | undefined; tone?: string }[] = [
     { label: 'Aguardando valeta', value: queue.data && waiting.length },
-    { label: 'Em atendimento', value: queue.data && inService.length, tone: 'is-brand' },
-    { label: 'Bacalhau', value: b?.bacalhau.length },
+    { label: 'Em atendimento', value: queue.data && inService.length, tone: 'is-info' },
+    { label: 'Bacalhau', value: b?.bacalhau.length, tone: b?.bacalhau.length ? 'is-warn' : '' },
     { label: 'Aguarda atuação', value: b?.awaitingEntry.length },
     { label: 'Liberadas hoje', value: b?.releasedToday.length, tone: 'is-good' },
     { label: 'Falhas de segurança', value: queue.data && safety, tone: safety ? 'is-danger' : '' },

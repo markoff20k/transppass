@@ -7,12 +7,16 @@
   linhas-dia.json          km por carro, linha e dia (7-VBR0306)
 Ajuste os caminhos no topo."""
 import sys, json, re, collections, datetime
-sys.path.insert(0, 'C:/Users/jefer/AppData/Local/Temp/claude/c--Users-jefer-transppass-pcm/447116dd-98b7-4131-b571-e2bd32975d88/scratchpad')
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xlsx_dump import read_sheets
-C = 'C:/Users/jefer/AppData/Local/Temp/claude/c--Users-jefer-transppass-pcm/447116dd-98b7-4131-b571-e2bd32975d88/scratchpad/cliente/'
+# Pasta com as cópias renomeadas das planilhas (vbm0208.xlsx, km.xlsx, cco.xlsx...): CLIENTE_DIR ou a pasta da remessa de 19/11.
+C = os.environ.get('CLIENTE_DIR', 'C:/Users/jefer/AppData/Local/Temp/claude/c--Users-jefer-transppass-pcm/447116dd-98b7-4131-b571-e2bd32975d88/scratchpad/cliente/').rstrip('/\\') + '/'
 OUT = 'C:/Users/jefer/transppass-pcm/apps/api/prisma/data/'
 EPOCH = datetime.datetime(1899, 12, 30)
-WINDOW = tuple(f'2026-{m:02d}' for m in range(1, 12))  # remessa de 19/11/2026: janeiro a novembro (novembro até o dia 19)
+# Remessa de 10/12/2026: janeiro/2024 a dezembro/2026 (km até 08/12, fichas até 10/12). WINDOW_FROM/WINDOW_TO mudam a abrangência.
+_wf, _wt = os.environ.get('WINDOW_FROM', '2024-01'), os.environ.get('WINDOW_TO', '2026-12')
+WINDOW = tuple(f'{y}-{m:02d}' for y in range(int(_wf[:4]), int(_wt[:4]) + 1) for m in range(1, 13) if _wf <= f'{y}-{m:02d}' <= _wt)
 def num(v, default=None):
     try: return float(str(v).replace(',', '.'))
     except (TypeError, ValueError): return default
@@ -175,7 +179,7 @@ for e in cco:
     if e['id'] in used or e['at'][:7] not in WINDOW: continue
     events.append({**e, 'id': 'CCO-' + e['id'], 'source': 'CCO', 'fichaKind': None, 'externalOs': None, 'unscheduledReturn': False})
 events.sort(key=lambda e: e['at'])
-print('eventos:', len(events), '· fichas A/S/T fora de ago/set ignoradas', skipped_window, '· quebras (fichas A/S/T)', len(fichas_ast), 'das quais com registro no CCO', matched, '· CCO sem ficha', sum(1 for e in events if e['source'] == 'CCO'), '(SOS/RAM/TRO sem ficha:', sum(1 for e in events if e['source'] == 'CCO' and e['group'] in ('SOS', 'RAM', 'TRO')), ')')
+print('eventos:', len(events), '· fichas A/S/T fora da abrangência ignoradas', skipped_window, '· quebras (fichas A/S/T)', len(fichas_ast), 'das quais com registro no CCO', matched, '· CCO sem ficha', sum(1 for e in events if e['source'] == 'CCO'), '(SOS/RAM/TRO sem ficha:', sum(1 for e in events if e['source'] == 'CCO' and e['group'] in ('SOS', 'RAM', 'TRO')), ')')
 km = json.load(open(OUT + 'km-real.json', encoding='utf-8'))
 for m in WINDOW:
     k = sum(v for c in km for d, v in km[c].items() if d.startswith(m) and c in operacao)
@@ -200,16 +204,21 @@ print('viagens: linhas', len(trips), '· por mês (programadas p/ operar, monito
 dump('viagens.json', trips)
 
 # ---- Km por carro, linha e dia (7-VBR0306) ----
-rows = read_sheets(C + 'vbr0306.xlsx')['Sheet1']; h = [x.strip() for x in rows[0]]
-col = lambda r, n: (r[h.index(n)].strip() if h.index(n) < len(r) else '')
+# Remessa de 10/12/2026: aba "Consolidado", sem a coluna VTOT (viagens ficam 0; as viagens por linha vêm do 7-Viagens)
+# e REGISTRO com 5 dígitos sem ponto ("07998") ou vazio. Normaliza para o formato da base ("07.998"); "00.000" ou vazio = substituição.
+_vb = read_sheets(C + 'vbr0306.xlsx'); rows = _vb.get('Sheet1') or _vb.get('Consolidado') or next(iter(_vb.values())); h = [x.strip() for x in rows[0]]
+col = lambda r, n: ((r[h.index(n)].strip() if h.index(n) < len(r) else '') if n in h else '')
+def norm_reg(s):
+    d = re.sub(r'\D', '', s or '')
+    return f'{d.zfill(5)[:-3]}.{d.zfill(5)[-3:]}' if d else ''
 lines = []; skip = collections.Counter()
 for r in rows[1:]:
     d = xl_dt(col(r, 'DATA')) or br_date(col(r, 'DATA')); car = pad3(col(r, 'P_Base'))
     if not d: skip['sem data'] += 1; continue
     if car not in frota: skip['carro fora da frota'] += 1; continue
-    reg = col(r, 'REGISTRO')
+    reg = norm_reg(col(r, 'REGISTRO'))
     lines.append({'code': car, 'date': d.date().isoformat(), 'line': col(r, 'LINHA') or None, 'table': (col(r, 'TABELA') if col(r, 'TABELA') not in ('. .', '') else None),
-                  'driverReg': reg or None, 'isSubstitution': reg == '00.000',
+                  'driverReg': (reg if reg and reg != '00.000' else None), 'isSubstitution': (not reg) or reg == '00.000',
                   'kmInLine': round(num(col(r, 'KLIM'), 0) or 0, 1), 'kmIdle': round(num(col(r, 'KOCI'), 0) or 0, 1), 'trips': int(num(col(r, 'VTOT'), 0) or 0)})
 print('km por linha: linhas', len(lines), 'descartadas', dict(skip), '· substituições', sum(x['isSubstitution'] for x in lines), '· km em linha total', round(sum(x['kmInLine'] for x in lines)), '· ocioso', round(sum(x['kmIdle'] for x in lines)), '· viagens', sum(x['trips'] for x in lines))
 dump('linhas-dia.json', lines)

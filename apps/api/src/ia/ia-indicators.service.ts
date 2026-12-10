@@ -29,6 +29,7 @@ import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { QueueService } from '../queue/queue.service';
+import { VehiclesService } from '../vehicles/vehicles.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
 import { burndownFacts } from './preventive-facts';
 
@@ -68,7 +69,7 @@ const LABELS: Record<WidgetKind, string> = {
   topFailures: 'Maiores falhas',
 };
 
-const SYSTEM = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador ainda não tem registro no sistema: não trate como zero nem como problema de desempenho.
+const SYSTEM = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema.
 Formato: responda só com o JSON pedido, válido. Dentro dos textos nunca use aspas duplas; para destacar um termo use aspas simples ('assim').`;
 
 /**
@@ -96,6 +97,7 @@ export class IaIndicatorsService {
     private readonly burndown: PreventiveBurndownService,
     private readonly scheduling: SchedulingService,
     private readonly queue: QueueService,
+    private readonly vehicles: VehiclesService,
   ) {}
 
   /**
@@ -133,10 +135,13 @@ Regras:
    * resumo dos mesmos dados que a página mostra e escreve um parágrafo e até
    * seis pontos. Vale uma hora; "force" redige de novo.
    */
-  page(name: IaPageReadingName, force: boolean): Promise<IaPageReading> {
-    return this.cached(`page:${name}`, force, async (provider) => {
+  page(name: IaPageReadingName, force: boolean, vehicleId?: string): Promise<IaPageReading> {
+    if (name === 'vehicle' && !vehicleId) throw new ServiceUnavailableException('Informe o carro para a leitura.');
+    return this.cached(`page:${name}${name === 'vehicle' ? `:${vehicleId}` : ''}`, force, async (provider) => {
       const data =
-        name === 'stock'
+        name === 'vehicle'
+          ? await this.vehicleSnapshot(vehicleId!)
+          : name === 'stock'
           ? await this.stockSnapshot()
           : name === 'preventive'
             ? await this.preventiveSnapshot()
@@ -144,7 +149,9 @@ Regras:
               ? await this.queueSnapshot()
               : await this.workOrdersSnapshot();
       const subject =
-        name === 'stock'
+        name === 'vehicle'
+          ? `o carro ${(data as { carro: { prefixo: string } }).carro.prefixo} (os últimos 30 dias contra a frota, as fichas de manutenção dos últimos 90 dias, a próxima preventiva e a OS que está com ele)`
+          : name === 'stock'
           ? 'o almoxarifado (estoque, reposição, solicitações das valetas, ferramentas, pool rotativo e consumo de peças)'
           : name === 'preventive'
             ? 'a preventiva (carros na tolerância do plano, vencidas, carros parados que dá para fazer a preventiva junto, paradas programadas, kits e a aderência do mês)'
@@ -161,6 +168,7 @@ Regras:
 - Seções vazias (sem OS aberta, sem solicitação pendente) valem no máximo um item, tom info.
 - "awaitingEntry", quando vier, são as OS aguardando atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "OS aguardando atuação: N".
 - Em "openInSystem", "manual" conta as OS abertas à mão já em atuação: são carga da oficina, mas nunca contam o carro como parado. Não as chame de carro parado nem some o tempo delas como indisponibilidade.
+- Na leitura de um carro: compare com a frota ("frota30") e diga se ele puxa o indicador para baixo; defeito que se repete nas fichas ("defeitosRepetidos") é o principal sinal de onde agir. Cite o carro só pelo prefixo; nunca pela placa.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <pagina>${JSON.stringify(data)}</pagina>`;
@@ -168,6 +176,50 @@ Regras:
       if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString(), dataThrough: (data as { dataThrough: string | null }).dataThrough } satisfies IaPageReading;
     }) as Promise<IaPageReading>;
+  }
+
+  /**
+   * Um carro: os mesmos números da página dele (últimos 30 dias), a frota no mesmo período para
+   * comparar, os defeitos que se repetem nas fichas dos últimos 90 dias, a próxima preventiva e a
+   * OS que está com ele. O carro vai pelo prefixo do CCO, nunca pela placa.
+   */
+  private async vehicleSnapshot(id: string) {
+    const o = await this.vehicles.overview(id);
+    const v = o.vehicle;
+    const to = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const from = new Date(Date.now() - 3 * 3_600_000 - 29 * 86_400_000).toISOString().slice(0, 10);
+    const since90 = new Date(Date.now() - 90 * 86_400_000);
+    const [mkbfFleet, availFleet, recs] = await Promise.all([
+      this.widgets.build({ kind: 'mkbf', from, to }).catch(() => null),
+      this.widgets.build({ kind: 'availability', from, to }).catch(() => null),
+      this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id, openedAt: { gte: since90 } }, select: { kind: true, foundText: true, allegedText: true, openedAt: true } }),
+    ]);
+    const byDefect = new Map<string, { n: number; quebras: number; ultima: string }>();
+    for (const r of recs) {
+      const k = (r.foundText || r.allegedText || '').trim();
+      if (!k) continue;
+      const cur = byDefect.get(k) ?? { n: 0, quebras: 0, ultima: '' };
+      cur.n += 1;
+      if (['A', 'S', 'T'].includes(r.kind)) cur.quebras += 1;
+      const d = r.openedAt.toISOString().slice(0, 10);
+      if (d > cur.ultima) cur.ultima = d;
+      byDefect.set(k, cur);
+    }
+    const kinds = recs.reduce<Record<string, number>>((a, r) => ({ ...a, [r.kind]: (a[r.kind] ?? 0) + 1 }), {});
+    const lastKm = o.kmByDay.filter((d) => d.km > 0).map((d) => d.date).sort().pop() ?? null;
+    return {
+      dataThrough: lastKm,
+      carro: { prefixo: v.ccoPrefix ?? v.code, modelo: [v.manufacturer, v.model].filter(Boolean).join(' ') || null, tecnologia: v.technology, kmAtual: v.currentKm, mediaKmDia: o.avgDailyKm, situacao: v.status },
+      ultimos30: { ...o.last30, fichas: o.recordsLast30, custoPecas: Math.round(o.partsCostLast30) },
+      frota30: { mkbf: mkbfFleet?.value ?? null, disponibilidade: availFleet?.value ?? null },
+      fichas90: { total: recs.length, porTipo: kinds, quebrasAST: (kinds.A ?? 0) + (kinds.S ?? 0) + (kinds.T ?? 0) },
+      defeitosRepetidos: [...byDefect.entries()].filter(([, x]) => x.n >= 2).sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([defeito, x]) => ({ defeito, fichas: x.n, quebras: x.quebras, ultima: x.ultima })),
+      ultimasOcorrencias: o.recentEvents.slice(0, 6).map((e) => ({ quando: e.reportedAt.slice(0, 10), descricao: e.description.slice(0, 120), retornoNaoProgramado: e.isUnscheduledReturn })),
+      proximaPreventiva: o.nextPackage ? { pacote: o.nextPackage.name, faltamKm: o.nextPackage.kmToWindow, faltamDias: o.nextPackage.daysToWindow } : null,
+      osComOCarro: o.openWorkOrder ? { codigo: o.openWorkOrder.code, etapa: o.openWorkOrder.stage.label, desde: o.openWorkOrder.openedAt.slice(0, 10), bacalhau: o.openWorkOrder.bacalhau ?? false } : null,
+      osAguardandoAtuacao: o.awaitingEntryWorkOrders.length,
+      linhas30: o.lines30.slice(0, 5).map((l) => ({ linha: l.line, dias: l.days })),
+    };
   }
 
   /**
@@ -435,8 +487,10 @@ Regras:
 Regras:
 - ${count} Um item por cartão relevante; pule cartões sem nada a dizer.
 - Use a variação contra o período anterior ("previous") e a série para apontar picos, quedas e o dia atípico.
-- Cartões com "neverHadData": no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
-- "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".${pbRule}
+- Cartões com "neverHadData" (sem dado em data nenhuma): no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
+- Cartão sem "neverHadData" e com "value" nulo: no período escolhido não há dados; diga só isso (sem dados para este período), nunca que o indicador não tem registro no sistema.
+- "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".
+- Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.${pbRule}
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
@@ -459,6 +513,8 @@ Regras:
       const data = await this.snapshot(ref);
       const prompt = `Leia o cartão de indicador abaixo (JSON) e escreva o que esse número está dizendo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "2 ou 3 frases, até 320 caracteres: o número, a comparação com o período anterior, o que a série mostra (pico, queda, dia atípico) e, se houver, onde olhar", "tone": "good|bad|warn|info"}
 
+Se o cartão trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a forma de lançar as quebras mudou e o número não é comparável com o outro trecho; use os números e o mês do texto; nunca trate como melhora ou piora da frota.
+
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
       if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
@@ -478,6 +534,8 @@ Regras:
       used: w.used,
       fellBack: w.fellBack,
       neverHadData: w.neverHadData ?? false,
+      // Fato pronto do sistema (detecção na API): o período toca uma mudança na forma de lançar.
+      ...(w.notes?.length ? { mudancaNaFormaDeLancar: w.notes } : {}),
       scope: w.vehicleCode ? `carro ${w.vehicleCode}` : 'frota',
       value: w.value,
       previous: w.previous,

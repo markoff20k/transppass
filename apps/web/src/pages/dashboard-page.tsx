@@ -403,7 +403,7 @@ function RecentNow({ grip }: { grip?: ReactNode }) {
         <>
           <div>
             <h3>
-              {t.dash.recentEvents} <LiveBadge />
+              {t.dash.recentEvents}
             </h3>
             <span className="chart__hint">
               {d?.fellBack ? t.dash.recentFellBack.replace('{d}', rangeLabel(d.used.from, d.used.to)) : t.dash.recentHint}

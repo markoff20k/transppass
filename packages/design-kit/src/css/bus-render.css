@@ -75,8 +75,8 @@
 @keyframes busr-blink { 0% { opacity: 1; } 50% { opacity: 0.15; } 100% { opacity: 1; } }
 
 /* Socorro em campo: giroflex à frente do carro */
-.busr__beacon-core { fill: var(--color-state-waiting); }
-.busr__beacon-halo { fill: var(--color-state-waiting); opacity: 0.35; transform-box: fill-box; transform-origin: center; animation: busr-halo 1.2s ease-out infinite; }
+.busr__beacon-core { fill: var(--color-attention); }
+.busr__beacon-halo { fill: var(--color-attention); opacity: 0.35; transform-box: fill-box; transform-origin: center; animation: busr-halo 1.2s ease-out infinite; }
 .busr--field .busr__lamp-amber { animation: busr-blink 0.7s steps(2, start) infinite; }
 @keyframes busr-halo { 0% { transform: scale(0.4); opacity: 0.6; } 100% { transform: scale(1.4); opacity: 0; } }
 

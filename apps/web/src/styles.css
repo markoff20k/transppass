@@ -122,7 +122,7 @@
 .wo-task--progress { --task-color: var(--color-info); }
 .wo-task--done { --task-color: var(--color-success); }
 .wo-task--danger { --task-color: var(--color-danger); }
-.wo-task--pending { --task-color: var(--color-pending); }
+.wo-task--pending { --task-color: var(--color-warning); } /* Bacalhau: âmbar de peça (10/12/2026) */
 
 .wo-task__head {
   display: flex;
@@ -1649,7 +1649,7 @@ small.muted {
 }
 .dash-flow__stage--branch.is-active .dash-flow__branch { border-left-color: var(--flow-color); }
 /*
- * O Bacalhau fica vermelho mesmo vazio: é o estado que a oficina não quer ver.
+ * O Bacalhau fica marcado (âmbar de peça) mesmo vazio: é o estado que a oficina não quer ver.
  * Sombra leve e o cometa do login, discreto (fino, lento, sem brilho), correndo
  * o anel; com carro, ainda pulsa.
  */
@@ -2344,7 +2344,7 @@ button.yard-tile:focus-visible { outline: 2px solid var(--color-brand); outline-
 .yard-tile[data-sit='late'] { margin-left: var(--tp-space-3); }
 .yard-tile__cap { display: block; padding: 6px; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-bold); overflow: hidden; text-overflow: ellipsis; background: var(--sit-bg); color: var(--sit-fg); }
 .yard-tile__n { display: block; padding: 5px 8px 6px; font-size: 20px; font-weight: var(--tp-weight-bold); line-height: 1.1; font-variant-numeric: tabular-nums; }
-.yard-tile.is-zero .yard-tile__cap { background: var(--sit-soft); color: var(--sit-text); }
+.yard-tile.is-zero .yard-tile__cap { background: var(--color-surface-sunken); color: var(--color-text-muted); }
 .yard-tile.is-zero .yard-tile__n { font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
 button.yard-tile.is-active, button.yard-tile.is-active:hover { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); background: var(--color-brand-soft); }
 
@@ -2563,7 +2563,8 @@ button.yard-tile.is-active, button.yard-tile.is-active:hover { border-color: var
 }
 .garage-tv__number span { font-size: 0.86em; font-weight: var(--tp-weight-semibold); letter-spacing: 0.03em; text-transform: uppercase; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .garage-tv__number strong { font-size: 2.3em; line-height: 1.05; color: var(--n-color); font-variant-numeric: tabular-nums; }
-.garage-tv__number.is-brand { --n-color: var(--color-brand); }
+.garage-tv__number.is-info { --n-color: var(--color-info); }
+.garage-tv__number.is-warn { --n-color: var(--color-warning); }
 .garage-tv__number.is-good { --n-color: var(--color-success); }
 .garage-tv__number.is-danger { --n-color: var(--color-danger); }
 .garage-tv .oldest-open { font-size: 0.95em; padding: 0.55em 1em; }
@@ -5559,7 +5560,7 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .clean-card__progress { height: 6px; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
 .clean-card__progress i { display: block; height: 100%; border-radius: 999px; background: var(--color-info); transition: width 240ms ease; }
 .clean-card.is-done .clean-card__progress i { background: var(--color-success); }
-/* OS de limpeza ("Pedir limpeza"): o pedido numa linha própria, abaixo do carro. */
+/* OS de limpeza ("Solicitar limpeza"): o pedido numa linha própria, abaixo do carro. */
 .clean-card__ask { display: flex; align-items: center; gap: var(--tp-space-2); margin: 0; padding: 10px var(--tp-space-4); border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); font-size: var(--tp-text-sm); color: var(--color-text); }
 .clean-card__ask > svg { flex: none; color: var(--color-info); }
 .clean-card__ask-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -5957,18 +5958,19 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .fleet-card__reading .fleet-card__cta { position: relative; z-index: 2; }
 
 /* Chip de estado preenchido, no tom da família */
+/* Status do carro no cartão e na página do carro: o MESMO selo sólido do sistema (.tp-badge),
+   com o tom da família: rodando verde, esperando cinza, em serviço azul, parado (peça) âmbar. */
 .fleet-chip {
-  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
-  min-height: 28px; padding: 4px var(--tp-space-3); border-radius: var(--tp-radius-md);
-  font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); line-height: 1.5; letter-spacing: 0.01em; white-space: nowrap;
-  background: var(--color-surface-sunken); color: var(--color-text-secondary);
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  min-height: 28px; min-width: 7.75rem; padding: 0 var(--tp-space-3); box-sizing: border-box; border-radius: var(--tp-radius-md);
+  font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); line-height: 1.2; white-space: nowrap;
+  background: var(--color-neutral-solid); color: var(--color-on-solid);
 }
-.fleet-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.fleet-chip--running { background: var(--color-success-soft); color: var(--color-success-text); }
-.fleet-chip--waiting { background: var(--color-warning-soft); color: var(--color-warning-text); }
-.fleet-chip--working { background: var(--color-info-soft); color: var(--color-state-working); }
-.fleet-chip--stopped { background: var(--color-danger-soft); color: var(--color-danger); }
-.fleet-chip--pending { background: var(--color-pending-soft); color: var(--color-pending-text); }
+.fleet-chip--running { background: var(--color-success-solid); }
+.fleet-chip--waiting { background: var(--color-neutral-solid); }
+.fleet-chip--working { background: var(--color-info-solid); }
+.fleet-chip--stopped { background: var(--color-warning-solid); }
+.fleet-chip--pending { background: var(--color-pending-solid); color: var(--color-on-pending); }
 
 /* Dashboard: cards com o render */
 .bus-card .busr { width: 100%; height: auto; }
@@ -7736,7 +7738,7 @@ button.ev-codelink:hover { background: none; color: var(--color-brand-active); }
 .fx-legend .tp-segmented__item b { font-variant-numeric: tabular-nums; font-weight: var(--tp-weight-bold); }
 .fx-legend .tp-segmented__item.is-zero:not(.is-active) { opacity: 0.5; }
 .fx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--sit-bg); flex: none; }
-.fx-dot--late { background: var(--color-pending); }
+.fx-dot--late { background: var(--color-pending-solid); }
 .fx-search { flex: 0 1 172px; width: 172px; min-width: 120px; }
 .fx-search input.tp-input[type='search'] { height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: var(--tp-text-xs); padding-left: 28px; }
 .fx-search svg { left: 9px; width: 13px; height: 13px; }
@@ -7878,3 +7880,168 @@ button.ev-codelink:hover { background: none; color: var(--color-brand-active); }
   .fx-sgrid__end:empty { display: none; }
 }
 :root[data-theme='dark'] .fx-flip.tp-btn--ghost { border-color: var(--color-border-strong); color: var(--color-text-secondary); }
+
+/* ---------------------------------------------------------------------------
+   Garagem em teste (planilha e por etapa) e ficha impressa do mecânico.
+   --------------------------------------------------------------------------- */
+.gx-body { display: grid; gap: var(--tp-space-4); }
+.gx-card { display: grid; gap: var(--tp-space-4); }
+
+.gx-tools { display: flex; align-items: center; gap: var(--tp-space-4); flex-wrap: wrap; }
+.gx-search { flex: 0 1 320px; }
+.gx-search input.tp-input { width: 100%; }
+.gx-legend { font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.gx-legend b { color: var(--color-text); }
+
+.gx-scroll { overflow-x: auto; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); }
+.gx-table { width: 100%; margin: 0; }
+.gx-table th, .gx-table td { padding: 8px 10px; vertical-align: middle; font-size: var(--tp-text-sm); white-space: nowrap; }
+.gx-table tbody tr:nth-child(even) td { background: var(--color-surface-sunken); }
+.gx-table tbody tr:hover td { background: var(--color-surface-hover); }
+.gx-car { font-family: var(--tp-font-display); font-size: 1.125rem; }
+.gx-num { font-variant-numeric: tabular-nums; }
+.gx-fail { white-space: normal !important; min-width: 220px; max-width: 360px; }
+.gx-mech { white-space: normal !important; max-width: 160px; }
+.gx-muted { color: var(--color-text-muted); }
+
+.gx-print { width: 1%; text-align: center; }
+.gx-icon.tp-btn { width: 34px; height: 34px; padding: 0; justify-content: center; }
+.gx-icon svg { max-width: none; flex: none; }
+
+/* Conceito B: blocos por etapa. */
+.gx-block__head { display: grid; gap: 2px; }
+.gx-block__head h2 { margin: 0; font-size: var(--tp-text-md); text-transform: uppercase; letter-spacing: .04em; }
+.gx-block__head h2 span { margin-left: 6px; color: var(--color-text-muted); }
+.gx-block__head p { margin: 0; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.gx-table--b td { padding: 10px 12px; }
+.gx-table--b .gx-car { width: 110px; }
+.gx-sub { display: block; margin-top: 2px; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.gx-k { display: block; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.gx-act { text-align: right; width: 1%; }
+.gx-act > * + * { margin-left: 8px; }
+.gx-act .tp-btn svg { max-width: none; flex: none; }
+.gx-seg.tp-segmented { display: inline-flex; vertical-align: middle; }
+
+
+/* Ficha impressa (A4 em retrato, preto e branco). */
+.osf-stage { display: grid; justify-items: center; gap: 12px; min-height: 100vh; padding: 24px; background: #d9d9d9; }
+.osf-page { width: 794px; min-height: 1123px; padding: 40px 44px; background: #fff; color: #111; font-family: var(--tp-font-body, sans-serif); font-size: 13px; box-shadow: 0 2px 12px rgba(0,0,0,.2); display: flex; flex-direction: column; gap: 14px; }
+.osf-car .car-code { font-family: var(--tp-font-display); font-size: 34px; line-height: 1; color: #111; }
+.osf-car .car-code__lot { color: #111; }
+.osf-os { color: #111; font-weight: 700; }
+.osf-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 12px; }
+.osf-brand { font-weight: 700; letter-spacing: .06em; font-size: 12px; }
+.osf-os { font-family: var(--tp-font-display); font-size: 28px; margin-top: 4px; }
+.osf-car { display: grid; justify-items: end; }
+.osf-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.osf-grid div, .osf-fail { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid #999; border-radius: 4px; }
+.osf-grid span, .osf-fail span { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #555; }
+.osf-grid b { font-size: 15px; }
+.osf-fail b { font-size: 15px; }
+.osf-fail em { font-style: normal; font-weight: 800; letter-spacing: .06em; }
+.osf-page h3 { margin: 6px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.osf-table { width: 100%; border-collapse: collapse; }
+.osf-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; text-align: left; color: #555; padding: 4px 6px; border-bottom: 1px solid #111; }
+.osf-table td { padding: 10px 6px; border-bottom: 1px solid #999; font-size: 13px; height: 22px; }
+.osf-n { width: 34px; font-weight: 700; }
+.osf-sq { width: 46px; }
+.osf-sq::before { content: ''; display: inline-block; width: 18px; height: 18px; border: 1.5px solid #111; border-radius: 3px; }
+.osf-line { width: 90px; }
+.osf-table--parts .osf-line:first-child { width: auto; }
+.osf-notes { flex: 1; min-height: 140px; border: 1px solid #999; border-radius: 4px; background: repeating-linear-gradient(#fff 0 27px, #ccc 27px 28px); }
+.osf-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding-top: 36px; }
+.osf-sign div { border-top: 1px solid #111; padding-top: 4px; font-size: 11px; color: #444; }
+
+.gx-next.tp-btn { min-width: 132px; justify-content: center; }
+.gx-with { display: inline-block; min-width: 132px; text-align: center; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+
+/* A caixinha que é link (B: pedir a peça na OS) e a que só mostra o estado. */
+a.gx-box, button.gx-box { padding: 0; text-decoration: none; }
+.gx-tools .tp-filter-tools { margin-left: auto; }
+.gx-empty { padding: var(--tp-space-5); text-align: center; color: var(--color-text-muted); }
+.gx-act__in { display: inline-flex; align-items: center; gap: 8px; }
+.gx-next.tp-btn { min-width: 132px; justify-content: center; }
+.gx-with { display: inline-block; min-width: 132px; text-align: center; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.gx-car .car-code { font-family: var(--tp-font-display); font-size: 1.125rem; }
+.osf-toolbar { width: 794px; display: flex; justify-content: flex-end; }
+.osf-error { padding: 24px; }
+@page { size: A4; margin: 0; }
+@media print {
+  .osf-stage { display: block; min-height: 0; padding: 0; background: #fff; }
+  .osf-toolbar { display: none; }
+  .osf-page { box-shadow: none; width: auto; min-height: 0; height: 297mm; padding: 14mm 14mm; }
+}
+
+/* ---------- Garagem no padrão da tela da oficina ----------
+   Os nomes da oficina (PENDENTE, SERVIÇO, AGUARDANDO, OPERAÇÃO, BACALHAU, ENCERRADA) no selo
+   padrão do sistema (.tp-badge sólido), com o mesmo tom que o estado tem em qualquer tela:
+   SERVIÇO = "Em execução" (azul), BACALHAU = "Aguardando peça" (âmbar), ENCERRADA = "Liberada"
+   (verde); PENDENTE, AGUARDANDO e OPERAÇÃO esperam alguém agir, então ficam no neutro. */
+:root {
+  --ofc-pend: var(--color-neutral-solid);  --ofc-pend-on: var(--color-on-solid);  --ofc-pend-ink: var(--color-text);
+  --ofc-serv: var(--color-info-solid);     --ofc-serv-on: var(--color-on-solid);  --ofc-serv-ink: var(--color-info-text);
+  --ofc-agu: var(--color-neutral-solid);   --ofc-agu-on: var(--color-on-solid);   --ofc-agu-ink: var(--color-text);
+  --ofc-op: var(--color-neutral-solid);    --ofc-op-on: var(--color-on-solid);    --ofc-op-ink: var(--color-text);
+  --ofc-bac: var(--color-warning-solid);   --ofc-bac-on: var(--color-on-solid);   --ofc-bac-ink: var(--color-warning-text);
+  --ofc-enc: var(--color-success-solid);   --ofc-enc-on: var(--color-on-solid);   --ofc-enc-ink: var(--color-success-text);
+  --ofc-fichas: var(--color-surface-sunken); --ofc-fichas-on: var(--color-text);  --ofc-fichas-ink: var(--color-text);
+  --ofc-total: var(--color-surface-sunken);  --ofc-total-on: var(--color-text);   --ofc-total-ink: var(--color-text);
+}
+.ofc-tally { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+.ofc-tally__gap { width: var(--tp-space-3); }
+.ofc-tile {
+  --c: var(--ofc-fichas); --on: var(--ofc-fichas-on); --ink: var(--ofc-fichas-ink);
+  display: grid; grid-template-rows: auto 1fr; justify-items: stretch; align-content: stretch; min-width: 118px; min-height: 0; padding: 0; overflow: hidden;
+  font: inherit; text-align: center; white-space: nowrap; color: var(--color-text);
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--tp-radius-md);
+}
+.ofc-tile.is-button { cursor: pointer; }
+.ofc-tile.is-button:hover { background: var(--color-surface-hover); }
+.ofc-tile.is-button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.ofc-tile.is-active { border-color: var(--color-text); box-shadow: 0 0 0 1px var(--color-text); }
+.ofc-tile__cap { display: block; width: 100%; box-sizing: border-box; padding: 5px 10px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-bold); text-transform: uppercase; letter-spacing: .03em; background: var(--c); color: var(--on); }
+.ofc-tile__n { display: block; padding: 4px 10px 6px; font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--ink); }
+[data-ofc='total'] { --c: var(--ofc-total); --on: var(--ofc-total-on); --ink: var(--ofc-total-ink); }
+[data-ofc='fichas'] { --c: var(--ofc-fichas); --on: var(--ofc-fichas-on); --ink: var(--ofc-fichas-ink); }
+[data-ofc='PENDENTE'] { --c: var(--ofc-pend); --on: var(--ofc-pend-on); --ink: var(--ofc-pend-ink); }
+[data-ofc='SERVICO'] { --c: var(--ofc-serv); --on: var(--ofc-serv-on); --ink: var(--ofc-serv-ink); }
+[data-ofc='AGUARDANDO'] { --c: var(--ofc-agu); --on: var(--ofc-agu-on); --ink: var(--ofc-agu-ink); }
+[data-ofc='OPERACAO'] { --c: var(--ofc-op); --on: var(--ofc-op-on); --ink: var(--ofc-op-ink); }
+[data-ofc='BACALHAU'] { --c: var(--ofc-bac); --on: var(--ofc-bac-on); --ink: var(--ofc-bac-ink); }
+[data-ofc='ENCERRADA'] { --c: var(--ofc-enc); --on: var(--ofc-enc-on); --ink: var(--ofc-enc-ink); }
+.ofc-tile.is-zero { --c: var(--color-surface-sunken); --on: var(--color-text-muted); --ink: var(--color-text-muted); }
+
+/* O status no selo padrão do sistema (mesmas medidas do .tp-badge), mesma largura em todas as linhas. */
+.ofc-status {
+  display: flex; align-items: center; justify-content: center; min-width: 150px; min-height: 28px; padding: 4px var(--tp-space-2); box-sizing: border-box; border-radius: var(--tp-radius-md);
+  font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); text-transform: uppercase; letter-spacing: .03em; line-height: 1.5;
+  background: var(--c); color: var(--on); white-space: nowrap;
+}
+.ofc-status small { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); text-transform: none; letter-spacing: 0; }
+.ofc-table .ofc-os { color: var(--color-text); text-decoration: underline; text-decoration-color: var(--color-border-strong); }
+.ofc-table .ofc-os:hover { text-decoration-color: currentColor; }
+.ofc-t { text-align: center; font-weight: var(--tp-weight-bold); }
+.ofc-psaida { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ofc-psaida.is-late { color: var(--color-pending-text); font-weight: var(--tp-weight-bold); }
+.ofc-psaida.is-ok { color: var(--color-text); }
+.ofc-psaida svg { max-width: none; flex: none; }
+.ofc-safe { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-danger-text); }
+
+/* Caixinhas O A B L neutras (opção B): borda cinza; marcada, cheia em grafite; L marcada em verde. */
+.ofc-cb { width: 38px; text-align: center !important; }
+.ofc-box {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; box-sizing: border-box; vertical-align: middle;
+  border: 2px solid var(--color-border-strong); border-radius: 5px; background: var(--color-surface); color: var(--color-surface);
+}
+span.ofc-box:not(.is-on) { border-color: var(--color-border); background: var(--color-surface-sunken); }
+button.ofc-box { cursor: pointer; }
+button.ofc-box:hover { border-color: var(--color-text-secondary); }
+button.ofc-box:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.ofc-box.is-on { border-color: var(--color-text); background: var(--color-text); }
+.ofc-cb[data-col='l'] .ofc-box.is-on { border-color: var(--color-success); background: var(--color-success); }
+.ofc-box svg { max-width: none; flex: none; }
+
+/* Aviso do sistema sobre o dado do período no cartão de indicador (mudança na forma de lançar). */
+.ind-card__data-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; font-size: var(--tp-text-xs); line-height: 1.4; color: var(--color-text-secondary); }
+.ind-card__data-note > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ind-card__data-note svg { flex: none; max-width: none; margin-top: 1px; color: var(--color-text-muted); }

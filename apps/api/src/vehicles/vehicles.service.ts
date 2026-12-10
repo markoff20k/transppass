@@ -15,10 +15,13 @@ import {
   type ChassisModelRow,
   type VehicleClass,
   type VehicleOverview,
+  type MaintenanceRecordRow,
+  type VehicleRecordsQuery,
   type VehicleQuery,
   COMPONENT_KINDS,
   COMPONENT_NEAR_LIFE_PCT,
   describeFailureCode,
+  isBacalhau,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -191,11 +194,60 @@ export class VehiclesService {
   }
 
   /** A página do carro: estado, próxima preventiva, vida dos componentes, km e histórico dos últimos 30 dias. */
+  /** Todas as fichas de manutenção do carro no período (dias civis, inclusive), da mais recente para a mais antiga. */
+  async records(id: string, q: VehicleRecordsQuery): Promise<MaintenanceRecordRow[]> {
+    const rows = await this.prisma.maintenanceRecord.findMany({
+      where: { vehicleId: id, openedAt: { gte: new Date(`${q.from}T00:00:00`), lte: new Date(`${q.to}T23:59:59.999`) } },
+      orderBy: { openedAt: 'desc' },
+      include: { items: true, materials: true },
+    });
+    return rows.map(toRecordRow);
+  }
+
+  /**
+   * Km do carro no período (dias civis, inclusive): uma barra por dia até ~3 meses; acima disso, por
+   * mês (centenas de barras diárias viram borrão). Dia sem leitura fica 0 (barra vazia), nunca some.
+   */
+  async kmByPeriod(id: string, q: VehicleRecordsQuery): Promise<{ bucket: 'day' | 'month'; points: { date: string; km: number }[]; total: number }> {
+    const readings = await this.prisma.odometerReading.findMany({
+      where: { vehicleId: id, readAt: { gte: new Date(`${q.from}T00:00:00`), lte: new Date(`${q.to}T23:59:59.999`) }, status: { not: OdometerStatus.REJECTED } },
+      select: { readAt: true, deltaKm: true },
+    });
+    const first = new Date(`${q.from}T12:00:00`);
+    const last = new Date(`${q.to}T12:00:00`);
+    const days = Math.round((last.getTime() - first.getTime()) / DAY_MS) + 1;
+    const bucket: 'day' | 'month' = days > 92 ? 'month' : 'day';
+    const keyOf = (iso: string) => (bucket === 'day' ? iso : `${iso.slice(0, 7)}-01`);
+    const points = new Map<string, number>();
+    for (let i = 0; i < days; i += 1) points.set(keyOf(localDate(new Date(first.getTime() + i * DAY_MS))), 0);
+    let total = 0;
+    for (const r of readings) {
+      if (!r.deltaKm || r.deltaKm <= 0) continue;
+      const key = keyOf(localDate(r.readAt));
+      if (!points.has(key)) continue;
+      points.set(key, (points.get(key) ?? 0) + r.deltaKm);
+      total += r.deltaKm;
+    }
+    return { bucket, points: [...points.entries()].map(([date, km]) => ({ date, km })), total };
+  }
+
+  /** Todas as ocorrências do carro no período (dias civis, inclusive), da mais recente para a mais antiga. */
+  async eventsByPeriod(id: string, q: VehicleRecordsQuery): Promise<VehicleOverview['recentEvents']> {
+    const rows = await this.prisma.failureEvent.findMany({
+      where: { vehicleId: id, reportedAt: { gte: new Date(`${q.from}T00:00:00`), lte: new Date(`${q.to}T23:59:59.999`) } },
+      orderBy: { reportedAt: 'desc' },
+      include: { catalogItem: { select: { description: true } } },
+    });
+    return rows.map(toEventRow);
+  }
+
   async overview(id: string, now: Date = new Date()): Promise<VehicleOverview> {
     const v = await this.prisma.vehicle.findUnique({ where: { id }, include: { kmProjection: true, garage: { select: { name: true } } } });
     if (!v) throw new NotFoundException('Carro não encontrado');
-    const d30 = new Date(now.getTime() - 30 * DAY_MS);
     const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // "30 dias" = hoje e os 29 dias civis antes, como o seletor "Últimos 30 dias" dos cartões da página
+    // (agora menos 30×24 h pegava um pedaço do 31º dia e o total não batia com o gráfico).
+    const d30 = new Date(startToday.getTime() - 29 * DAY_MS);
     const [packages, readings, events30, recentEvents, workOrders, openWo, awaitingWos, components, lastCheck, openSchedule, records, records30, lineDays] = await Promise.all([
       this.activePackages(now),
       this.prisma.odometerReading.findMany({ where: { vehicleId: id, readAt: { gte: d30 }, status: { not: OdometerStatus.REJECTED } }, select: { readAt: true, deltaKm: true } }),
@@ -274,7 +326,7 @@ export class VehiclesService {
             status: openWo.status,
             openedAt: openWo.openedAt.toISOString(),
             stage: stageOf(openWo),
-            bacalhau: openWo.status === WorkOrderStatus.WAITING_PART || openWo.tasks.some((t) => t.status === 'BLOCKED_BY_MATERIAL'),
+            bacalhau: isBacalhau(openWo),
           }
         : null,
       awaitingEntryWorkOrders: awaitingWos.map((w) => ({ id: w.id, code: w.code, openedAt: w.openedAt.toISOString(), reason: reasonOf(w) })),
@@ -297,24 +349,9 @@ export class VehiclesService {
         })
         .sort((a, b) => b.lifePct - a.lifePct)
         .slice(0, 5),
-      recentEvents: recentEvents.map((e) => ({
-        id: e.id,
-        code: e.code,
-        reportedAt: e.reportedAt.toISOString(),
-        description: e.catalogItem?.description ?? (e.isImported && e.reportedDescription ? realEventLabel(e.reportedDescription) : null) ?? describeFailureCode(e.failureModeCode, e.subsystemCode) ?? e.reportedDescription ?? 'Ocorrência',
-        failureCode: e.failureCode,
-        status: e.status,
-        isUnscheduledReturn: e.isUnscheduledReturn,
-      })),
+      recentEvents: recentEvents.map(toEventRow),
       recentWorkOrders: workOrders.slice(0, 6).map((w) => ({ id: w.id, code: w.code, type: w.type, status: w.status, openedAt: w.openedAt.toISOString(), releasedAt: w.releasedAt?.toISOString() ?? null })),
-      records: records.map((r) => ({
-        id: r.id, externalOs: r.externalOs, openedAt: r.openedAt.toISOString(), kind: r.kind, kindLabel: r.kindLabel, isPreventive: r.isPreventive,
-        allegedCode: r.allegedCode, allegedText: r.allegedText, allegedDetail: r.allegedDetail, foundCode: r.foundCode, foundText: r.foundText,
-        actions: r.actions, fieldActions: r.fieldActions, mechanicReg: r.mechanicReg, line: r.line, cost: r.cost === null ? null : Number(r.cost),
-        partsCost: r.materials.reduce((s, m) => s + Number(m.totalCost), 0),
-        items: r.items.map((i) => ({ componentCode: i.componentCode, componentLabel: i.componentLabel, kmAtService: i.kmAtService, kmLimit: i.kmLimit })),
-        materials: r.materials.map((m) => ({ materialCode: m.materialCode, description: m.description, quantity: Number(m.quantity), totalCost: Number(m.totalCost) })),
-      })),
+      records: records.map(toRecordRow),
       recordsLast30: records30.length,
       partsCostLast30: Math.round(records30.reduce((s, r) => s + r.materials.reduce((x, m) => x + Number(m.totalCost), 0), 0) * 100) / 100,
       lines30: [...linesMap.values()].map((l) => ({ line: l.line, days: l.days.size, kmInLine: Math.round(l.kmInLine), kmIdle: Math.round(l.kmIdle), trips: l.trips })).sort((a, b) => b.kmInLine - a.kmInLine).slice(0, 8),
@@ -427,5 +464,30 @@ function toVehicle(v: {
     seats: v.seats ?? null,
     acquiredAt: v.acquiredAt?.toISOString() ?? null,
     isImported: v.isImported ?? false,
+  };
+}
+
+/** A ficha de manutenção como a página do carro mostra (resumo e lista por período). */
+function toRecordRow(r: Prisma.MaintenanceRecordGetPayload<{ include: { items: true; materials: true } }>): MaintenanceRecordRow {
+  return {
+    id: r.id, externalOs: r.externalOs, openedAt: r.openedAt.toISOString(), kind: r.kind, kindLabel: r.kindLabel, isPreventive: r.isPreventive,
+    allegedCode: r.allegedCode, allegedText: r.allegedText, allegedDetail: r.allegedDetail, foundCode: r.foundCode, foundText: r.foundText,
+    actions: r.actions, fieldActions: r.fieldActions, mechanicReg: r.mechanicReg, line: r.line, cost: r.cost === null ? null : Number(r.cost),
+    partsCost: r.materials.reduce((s, m) => s + Number(m.totalCost), 0),
+    items: r.items.map((i) => ({ componentCode: i.componentCode, componentLabel: i.componentLabel, kmAtService: i.kmAtService, kmLimit: i.kmLimit })),
+    materials: r.materials.map((m) => ({ materialCode: m.materialCode, description: m.description, quantity: Number(m.quantity), totalCost: Number(m.totalCost) })),
+  };
+}
+
+/** A ocorrência como a página do carro mostra (resumo e lista por período). */
+function toEventRow(e: Prisma.FailureEventGetPayload<{ include: { catalogItem: { select: { description: true } } } }>): VehicleOverview['recentEvents'][number] {
+  return {
+    id: e.id,
+    code: e.code,
+    reportedAt: e.reportedAt.toISOString(),
+    description: e.catalogItem?.description ?? (e.isImported && e.reportedDescription ? realEventLabel(e.reportedDescription) : null) ?? describeFailureCode(e.failureModeCode, e.subsystemCode) ?? e.reportedDescription ?? 'Ocorrência',
+    failureCode: e.failureCode,
+    status: e.status,
+    isUnscheduledReturn: e.isUnscheduledReturn,
   };
 }

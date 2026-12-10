@@ -336,6 +336,11 @@ export interface DashboardWidget {
   fellBack: boolean;
   /** O indicador nunca teve dado (ex.: depende de OS liberada pelo sistema e nenhuma foi liberada ainda). */
   neverHadData?: boolean;
+  /**
+   * Avisos sobre o dado do período: hoje, a mudança na forma de lançar (as quebras mudaram de
+   * patamar com o km estável). Mostrados no cartão e lidos pela ia.Transppass, que só redige.
+   */
+  notes?: string[];
   /** O gráfico do período (nulo no ranking de falhas, que tem corpo próprio). */
   series: WidgetSeries | null;
 }
@@ -639,10 +644,11 @@ export interface IaWidgetReading {
 export const IA_INDICATORS_TTL_MINUTES = 60;
 
 /** Páginas que têm a leitura da ia.Transppass no topo. */
-export const IA_PAGE_READINGS = ['work-orders', 'stock', 'preventive', 'queue'] as const;
+export const IA_PAGE_READINGS = ['work-orders', 'stock', 'preventive', 'queue', 'vehicle'] as const;
 export type IaPageReadingName = (typeof IA_PAGE_READINGS)[number];
 export const iaPageReadingParamsSchema = z.object({ page: z.enum(IA_PAGE_READINGS) });
-export const iaPageReadingInputSchema = z.object({ force: z.boolean().default(false) });
+/** `vehicleId` só na leitura de um carro (página do carro). */
+export const iaPageReadingInputSchema = z.object({ force: z.boolean().default(false), vehicleId: z.string().uuid().optional() });
 export type IaPageReadingInput = z.infer<typeof iaPageReadingInputSchema>;
 
 /** A leitura de uma página: um parágrafo curto e os pontos que importam. */

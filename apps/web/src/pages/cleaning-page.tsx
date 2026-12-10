@@ -25,7 +25,7 @@ const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new D
  * oficina já encerrou, com o checklist do contrato em itens grandes; marcar o primeiro
  * item já começa a limpeza, e o botão do fim do cartão conclui — e, para quem pode
  * liberar (Manutenção, RN-04), já devolve o carro à operação no mesmo lugar.
- * Também entram aqui as OS de limpeza ("Pedir limpeza", CCO, PCM e Manutenção): o
+ * Também entram aqui as OS de limpeza ("Solicitar limpeza", CCO, PCM e Manutenção): o
  * carro que só precisa de limpeza, sem passar pela oficina.
  */
 export function CleaningPage() {
@@ -43,7 +43,7 @@ export function CleaningPage() {
     description: 'Carros que esperam a limpeza do contrato: os que a oficina terminou e os pedidos de limpeza.',
     actions: canRequest ? (
       <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setRequesting(true)}>
-        <Droplets size={14} aria-hidden /> Pedir limpeza
+        <Droplets size={14} aria-hidden /> Solicitar limpeza
       </button>
     ) : undefined,
   });
@@ -70,7 +70,7 @@ export function CleaningPage() {
   return (
     <>
       <div className="tp-kpi-row clean-kpis">
-        <div className={`tp-kpi ${waiting > 0 ? 'tp-kpi--warn' : ''}`}>
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Esperando limpeza</span>
           <strong className="tp-kpi__value">{waiting}</strong>
           <span className="tp-kpi__note">da oficina e pedidos</span>
@@ -97,7 +97,7 @@ export function CleaningPage() {
         <section className="tp-card clean-empty">
           <Droplets size={28} aria-hidden />
           <b>Nenhum carro esperando limpeza.</b>
-          <span className="tp-muted">Quando a oficina encerrar uma OS ou alguém pedir limpeza, o carro aparece aqui.</span>
+          <span className="tp-muted">Quando a oficina encerrar uma OS ou alguém solicitar limpeza, o carro aparece aqui.</span>
         </section>
       ) : (
         <div className="clean-grid">
@@ -219,7 +219,7 @@ function CleaningCard({
                   : `esperando há ${formatMinutes(waitingMin)}`}
           </span>
         </div>
-        <span className={`tp-badge tp-badge--status ${isDone ? 'tp-badge--success' : row.status === 'IN_PROGRESS' ? 'tp-badge--info' : 'tp-badge--warning'}`}>
+        <span className={`tp-badge tp-badge--status ${isDone ? 'tp-badge--success' : row.status === 'IN_PROGRESS' ? 'tp-badge--info' : ''}`}>
           {isDone ? 'Limpo' : row.status === 'IN_PROGRESS' ? 'Em limpeza' : 'Esperando'}
         </span>
       </header>

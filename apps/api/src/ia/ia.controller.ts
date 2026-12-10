@@ -144,7 +144,7 @@ export class IaController {
     @Param(new ZodValidationPipe(iaPageReadingParamsSchema)) p: { page: IaPageReadingName },
     @Body(new ZodValidationPipe(iaPageReadingInputSchema)) body: IaPageReadingInput,
   ): Promise<IaPageReading> {
-    return this.indicators.page(p.page, body.force);
+    return this.indicators.page(p.page, body.force, body.vehicleId);
   }
 
   // --- Fase 2: leituras do mês e a frase do dia ------------------------------------

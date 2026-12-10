@@ -96,7 +96,7 @@ def load_fleet(out_dir):
     return fleet, by_prefix, by_code
 
 
-def from_xlsx(path, out_dir):
+def from_xlsx(path, out_dir, amount_col=None):
     fleet, by_prefix, by_code = load_fleet(out_dir)
     sheets = read_sheets(path)
     rows_out = {}
@@ -114,7 +114,8 @@ def from_xlsx(path, out_dir):
             return None
         c_date = find('data', 'date', 'dt')
         c_pref = find('prefno', 'prefixo', 'pref', 'prefix', 'carro')
-        c_amt = find('litroskwh', 'litros', 'kwh', 'quantidade', 'qtde', 'consumo')
+        # --amount-col: planilha em lista da remessa de 10/12 (5-VBM0406_lt_total), em que a quantidade vem na coluna "KM Dia".
+        c_amt = find(*([norm(amount_col)] if amount_col else ['litroskwh', 'litros', 'kwh', 'quantidade', 'qtde', 'consumo']))
         c_tech = find('tecnologia', 'tech', 'tipo', 'tipoveiculo')
         if None in (c_date, c_pref, c_amt):
             print(f'aba "{sheet}": sem as colunas esperadas (achei {rows[0]}), pulando')
@@ -136,7 +137,8 @@ def from_xlsx(path, out_dir):
                 unknown_prefix[raw_pref] += 1
                 continue
             tech = get(c_tech)
-            energy = 'EBUS' if is_electric(tech) else 'DIESEL'
+            # Sem coluna de tecnologia (remessa de 10/12): a unidade sai da frota (EBUS = kWh, DIESEL = litros).
+            energy = ('EBUS' if is_electric(tech) else 'DIESEL') if tech else v['technology']
             if tech and energy != v['technology']:
                 mismatch[(v['code'], tech, v['technology'])] += 1
             key = (v['code'], d.isoformat())
@@ -198,11 +200,12 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--xlsx', help='planilha de consumo do cliente')
     ap.add_argument('--synthetic', action='store_true', help='gera dados plausíveis enquanto a planilha não chega')
+    ap.add_argument('--amount-col', help='nome da coluna da quantidade, quando não for Litros/kwh (ex.: "KM Dia" no 5-VBM0406_lt_total)')
     ap.add_argument('--out', default=os.path.normpath(os.path.join(HERE, '..', '..', 'apps', 'api', 'prisma', 'data')))
     a = ap.parse_args()
     if not a.xlsx and not a.synthetic:
         ap.error('informe --xlsx <arquivo> ou --synthetic')
-    data = from_xlsx(a.xlsx, a.out) if a.xlsx else synthetic(a.out)
+    data = from_xlsx(a.xlsx, a.out, a.amount_col) if a.xlsx else synthetic(a.out)
     target = os.path.join(a.out, 'consumo.json')
     json.dump(data, open(target, 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, indent=0)
     print('gravado', target, '· fonte:', data['source'])
