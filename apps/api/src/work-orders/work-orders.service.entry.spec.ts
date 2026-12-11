@@ -306,6 +306,16 @@ describe('Cancelar a OS que aguarda atuação', () => {
     expect(prisma.workOrderTask.updateMany).not.toHaveBeenCalled();
   });
 
+  it('ficha de evento que saiu para rodar pela Garagem (caixinha O) não se cancela, não se junta e não entra por aqui', async () => {
+    const street = { workOrder: { signalledAt: null, eventId: 'ev1' } };
+    const out = /saiu para rodar pela Garagem/;
+    const cancelled = build(street);
+    await expect(cancelled.svc.cancel(WO_ID, reason(), ACTOR)).rejects.toThrow(out);
+    expect(cancelled.prisma.workOrder.update).not.toHaveBeenCalled();
+    await expect(build({ ...street, holding: {} }).svc.merge(WO_ID, ACTOR)).rejects.toThrow(out);
+    await expect(build(street).svc.enter(WO_ID, forecast(), ACTOR)).rejects.toThrow(out);
+  });
+
   it('não cancela duas vezes', async () => {
     const { svc, audit } = build();
     await svc.cancel(WO_ID, reason(), ACTOR);

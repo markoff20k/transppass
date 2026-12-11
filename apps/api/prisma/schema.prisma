@@ -232,6 +232,24 @@ model MaintenanceRecordMaterial {
   @@map("maintenance_record_materials")
 }
 
+/// Chuva por dia na garagem do Jaguaré (Open-Meteo), em mm. O dia é o dia civil de São Paulo.
+/// Pico = 6h–10h e 16h–20h. `final` = veio do arquivo de reanálise e não muda mais; dia recente é revisto.
+model RainDay {
+  date          DateTime @id @db.Date
+  totalMm       Float
+  /// Soma das duas janelas de pico.
+  peakMm        Float
+  morningPeakMm Float
+  eveningPeakMm Float
+  /// As 24 horas do dia (0h a 23h), em mm; hora sem leitura entra como 0.
+  hourlyMm      Float[]
+  final         Boolean  @default(false)
+  source        String   @default("open-meteo") @db.VarChar(24)
+  fetchedAt     DateTime @default(now())
+
+  @@map("rain_days")
+}
+
 /// Viagens por linha, dia e sentido (arquivo "7-Viagens"): programadas × monitoradas; perdidas = programadas − monitoradas (ASSUMIDO).
 model LineTripDay {
   id             String   @id @default(uuid()) @db.Uuid

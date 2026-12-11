@@ -250,8 +250,11 @@ export function VehiclePage() {
         <section className="tp-card vpage__kmcard">
           <div className="tp-card__head">
             <div><h3>{kmQ.data?.bucket === 'month' ? 'Km por mês' : 'Km por dia'}</h3><span className="chart__hint">leituras de odômetro ou telemetria; {kmQ.data?.bucket === 'month' ? 'períodos longos somam por mês' : 'dias sem leitura ficam vazios'}</span></div>
-            <WidgetPeriodPicker value={kmPeriod} onChange={setKmPeriod} />
-            <span className="tp-muted">{kmQ.isFetching ? 'carregando…' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
+            {/* Período e total juntos no canto direito, como nas Fichas e nas Ocorrências. */}
+            <div className="tp-filter-tools">
+              <WidgetPeriodPicker value={kmPeriod} onChange={setKmPeriod} />
+              <span className="tp-muted">{kmQ.isFetching ? 'carregando…' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
+            </div>
           </div>
           {kmQ.data && kmQ.data.total > 0 ? <KmBars data={kmQ.data.points} bucket={kmQ.data.bucket} /> : !kmQ.isFetching && <div className="tp-table__empty">Sem dados de km neste período.</div>}
         </section>

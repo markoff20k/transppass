@@ -69,33 +69,37 @@ export function QueuePage() {
   const canReorder = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
   const [selected, setSelected] = useState<QueueEntryRow | null>(null);
   const [preview, setPreview] = useState<{ id: string; pos: number } | null>(null);
-  // Em teste: as duas visões novas da Garagem (planilha e por etapa), só para o Administrador
-  // comparar com a oficina. Os outros perfis seguem na tela atual até a escolha.
-  const canTryViews = user?.role === UserRole.ADMIN;
-  const [savedView, setView] = useUiState<'atual' | SheetMode>('garagem.visao', 'atual');
-  const view = canTryViews ? savedView : 'atual';
+  // A Planilha (a tela da oficina, com as caixinhas O A B L) é a visão padrão de quem lidera a
+  // garagem: Manutenção e Administrador. Os outros perfis abrem na fila e podem trocar. A chave
+  // é nova de propósito: a escolha salva na fase de teste ('garagem.visao') não vale mais.
+  const leads = user?.role === UserRole.MANUTENCAO || user?.role === UserRole.ADMIN;
+  const [view, setView] = useUiState<'atual' | SheetMode>('garagem.vista', leads ? 'planilha' : 'atual');
 
   usePageHeader({
     eyebrow: 'Operação',
-    title: 'Fila de manutenção',
-    description: 'Ordem automática por criticidade. Arraste o cartão para mudar a posição; toda mudança fica no histórico.',
+    title: 'Garagem',
+    description:
+      view === 'planilha'
+        ? 'As fichas abertas na oficina. Marque a caixinha para mudar o status do carro; toda ação é confirmada com a senha do Líder.'
+        : 'Ordem automática por criticidade. Arraste o cartão para mudar a posição; toda mudança fica no histórico.',
     actions: (
       <>
-        {canTryViews && (
-          <div className="tp-segmented" role="radiogroup" aria-label="Visão da garagem">
-            {(
-              [
-                ['atual', 'Atual'],
-                ['planilha', 'Planilha'],
-                ['etapas', 'Por etapa'],
-              ] as const
-            ).map(([key, label]) => (
+        <div className="tp-segmented" role="radiogroup" aria-label="Visão da garagem">
+          {(
+            [
+              ['atual', 'Atual'],
+              ['planilha', 'Planilha'],
+              ['etapas', 'Por etapa'],
+            ] as const
+          )
+            // "Por etapa" segue em teste, só para o Administrador.
+            .filter(([key]) => key !== 'etapas' || user?.role === UserRole.ADMIN)
+            .map(([key, label]) => (
               <button key={key} type="button" role="radio" aria-checked={view === key} className={`tp-segmented__item${view === key ? ' is-active' : ''}`} onClick={() => setView(key)}>
                 {label}
               </button>
             ))}
-          </div>
-        )}
+        </div>
         {/* A tela da TV da oficina: tela cheia, letra grande e tudo numa página só. */}
         <Link to="/fila/tv" className="tp-btn tp-btn--secondary tp-btn--sm">
           <Tv size={14} /> Modo TV

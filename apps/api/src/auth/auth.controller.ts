@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UsePipes } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, UsePipes } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -7,6 +7,10 @@ import {
   loginSchema,
   refreshSchema,
   resetPasswordSchema,
+  confirmLeaderSchema,
+  UserRole,
+  type ConfirmLeaderInput,
+  type ConfirmLeaderResponse,
   type AuthResponse,
   type AuthTokens,
   type ForgotPasswordInput,
@@ -17,14 +21,20 @@ import {
 } from '@app/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AuthService } from './auth.service';
+import { LeaderConfirmService } from './leader-confirm.service';
 import { Public } from './decorators/public.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { AllowPendingPassword } from './decorators/allow-pending-password.decorator';
+import { Roles } from './decorators/roles.decorator';
+import { RolesGuard } from './guards/roles.guard';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly leaderConfirm: LeaderConfirmService,
+  ) {}
 
   @Public()
   @Post('login')
@@ -67,6 +77,25 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(resetPasswordSchema))
   resetPassword(@Body() body: ResetPasswordInput): Promise<void> {
     return this.auth.resetPassword(body.token, body.newPassword);
+  }
+
+  /**
+   * Confirmação de uma ação da Garagem com a senha do Líder. Devolve um token curto, que vai
+   * no corpo da ação; quem está com a sessão aberta no aparelho pode ser outra pessoa.
+   * Só os perfis que abrem a Garagem pedem a confirmação.
+   */
+  @ApiBearerAuth()
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO, UserRole.PLANTAO)
+  @Post('confirm')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  confirm(
+    @Body(new ZodValidationPipe(confirmLeaderSchema)) body: ConfirmLeaderInput,
+    @CurrentUser('sub') sessionUserId: string,
+    @Req() req: Request,
+  ): Promise<ConfirmLeaderResponse> {
+    return this.leaderConfirm.confirm(body, sessionUserId, sessionMeta(req));
   }
 
   @ApiBearerAuth()

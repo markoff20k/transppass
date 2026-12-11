@@ -1,0 +1,1042 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  CleaningStatus,
+  InspectionResult,
+  MaterialRequestStatus,
+  Prisma,
+  QueueStatus,
+  ReasonCodeList,
+  TaskStatus,
+  VehicleStatus,
+  WorkOrderStatus,
+  WorkOrderType,
+} from '@prisma/client';
+import {
+  GARAGE_RETURN_DEFAULT_HOURS,
+  TASK_STATUSES_SETTLED,
+  failureModeByCode,
+  failureModesFor,
+  isPositionAllowed,
+  isReworkTask,
+  officeStageOf,
+  officeStatusOf,
+  subsystemByCode,
+  systemByCode,
+  type GarageActionResult,
+  type GarageBoxState,
+  type GarageCauseOption,
+  type GarageOperationInput,
+  type GaragePartInput,
+  type GaragePartResult,
+  type GaragePartSuggestion,
+  type GarageReleaseBlocker,
+  type GarageReleaseCheck,
+  type GarageReleaseInput,
+  type GarageReleaseResult,
+  type GarageReleaseTask,
+  type GarageSheet,
+  type GarageSheetCounters,
+  type GarageSheetRow,
+  type GarageStartServiceInput,
+  type OfficeStatus,
+  type OfficeStatusInput,
+  type WorkOrderDetail,
+} from '@app/shared';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../common/audit.service';
+import { DowntimeService } from '../common/downtime.service';
+import { isManualWorkOrder, STOPS_VEHICLE } from '../common/manual-work-order';
+import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
+import { LeaderConfirmService, type ConfirmedLeader } from '../auth/leader-confirm.service';
+import { QueueService } from '../queue/queue.service';
+import { MaterialsService } from '../materials/materials.service';
+import { WorkOrdersService } from '../work-orders/work-orders.service';
+
+const HOUR_MS = 3_600_000;
+const CLOSED: WorkOrderStatus[] = [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED];
+/** Até o encerramento técnico a ficha recebe serviço e peça, e o carro pode sair para rodar. */
+const RECEIVES_SERVICES: WorkOrderStatus[] = [WorkOrderStatus.OPEN, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART];
+/** Pedido de peça que ainda não saiu do almoxarifado. */
+const PART_REQUESTED: MaterialRequestStatus[] = [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED];
+const PART_OPEN: MaterialRequestStatus[] = [...PART_REQUESTED, MaterialRequestStatus.WAITING_PART];
+const TYPE_LETTER: Record<WorkOrderType, 'C' | 'P' | 'L'> = { CORRECTIVE: 'C', PREVENTIVE: 'P', CLEANING: 'L' };
+/** Motivo de espera de peça usado quando a tela não escolhe um: "sem estoque". */
+const DEFAULT_PART_REASON = 'SEMEST';
+/** Prazo assumido para a peça quando a tela não informa: o Estoque corrige ao tratar o pedido. */
+const DEFAULT_PART_WAIT_HOURS = 24;
+const MAX_CAUSES = 6;
+const MAX_SUGGESTIONS = 6;
+const SUGGESTION_TTL_MS = 5 * 60_000;
+
+/** A 0h de hoje em São Paulo (UTC-3, sem horário de verão), seja qual for o fuso do processo. */
+const SAO_PAULO_OFFSET_MS = 3 * HOUR_MS;
+export function saoPauloDayStart(now: Date): Date {
+  const local = new Date(now.getTime() - SAO_PAULO_OFFSET_MS);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + SAO_PAULO_OFFSET_MS);
+}
+
+/** Como a garagem chama o mecânico: o primeiro nome. */
+const nicknameOf = (name: string | null | undefined) => (name ? (name.trim().split(/\s+/)[0] ?? null) : null);
+
+/** Uma consulta só traz tudo o que a linha da planilha mostra. */
+const SHEET_SELECT = {
+  id: true,
+  code: true,
+  type: true,
+  status: true,
+  vehicleId: true,
+  eventId: true,
+  openedAt: true,
+  signalledAt: true,
+  estimatedCompletionAt: true,
+  techClosedAt: true,
+  releasedAt: true,
+  vehicle: { select: { code: true } },
+  event: {
+    select: {
+      reportedDescription: true,
+      ccoDefect: true,
+      failureModeCode: true,
+      subsystemCode: true,
+      position: true,
+      isSafety: true,
+      catalogItem: { select: { description: true, isSafety: true } },
+    },
+  },
+  scheduledMaintenance: { select: { package: { select: { name: true } } } },
+  queueEntry: { select: { enteredAt: true, estimatedCompletionAt: true } },
+  cleaning: { select: { status: true, reason: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
+  tasks: {
+    orderBy: { code: 'asc' },
+    select: {
+      id: true,
+      code: true,
+      description: true,
+      status: true,
+      reopenedCount: true,
+      startedAt: true,
+      technicianId: true,
+      confirmedSubsystemCode: true,
+      technician: { select: { name: true } },
+    },
+  },
+  materialRequests: { where: { status: { in: PART_OPEN } }, select: { status: true } },
+} satisfies Prisma.WorkOrderSelect;
+
+type SheetWorkOrder = Prisma.WorkOrderGetPayload<{ select: typeof SHEET_SELECT }>;
+
+/**
+ * A Garagem como a oficina trabalha: a planilha das fichas e as caixinhas O A B L.
+ *
+ * Nenhuma regra de negócio mora aqui. Cada ação valida o token de confirmação e chama os
+ * serviços que já existem (OS, materiais, fila) com o Líder confirmado como autor: é o nome
+ * dele que fica na OS, no pedido de peça, na inspeção e na auditoria, e é o papel dele que
+ * vale onde o serviço confere papel (liberação, RN-04). A única transição nova é a caixinha O
+ * (o carro sai para rodar com a ficha aberta), descrita em `operation`.
+ */
+@Injectable()
+export class GarageService {
+  private readonly suggestionCache = new Map<string, { at: number; rows: { id: string; timesUsed: number }[] }>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly downtime: DowntimeService,
+    private readonly confirm: LeaderConfirmService,
+    private readonly queue: QueueService,
+    private readonly materials: MaterialsService,
+    private readonly workOrders: WorkOrdersService,
+  ) {}
+
+  // --- Planilha ------------------------------------------------------------------
+
+  /** Uma linha por ficha aberta, mais as liberadas hoje, já com o status e as caixinhas. */
+  async sheet(): Promise<GarageSheet> {
+    const now = new Date();
+    const todayStart = saoPauloDayStart(now);
+
+    const [workOrders, totalVehicles] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        where: { OR: [{ status: { notIn: CLOSED } }, { status: WorkOrderStatus.RELEASED, releasedAt: { gte: todayStart } }] },
+        select: SHEET_SELECT,
+      }),
+      this.prisma.vehicle.count({ where: { isActive: true } }),
+    ]);
+
+    // Mecânico do último serviço de cada carro que ainda não começou: uma consulta para todos.
+    const toStart = workOrders.filter((wo) => ['PENDENTE', 'AGUARDANDO'].includes(officeStatusOf(statusInput(wo))));
+    const lastTechnician = await this.lastTechnicianByVehicle([...new Set(toStart.map((wo) => wo.vehicleId))]);
+
+    const rows = workOrders
+      .map((wo) => toRow(wo, now, lastTechnician.get(wo.vehicleId) ?? null))
+      // Mais antiga primeiro; as encerradas no fim, da mais recente para a mais antiga.
+      .sort((a, b) => {
+        const closed = Number(a.status === 'ENCERRADA') - Number(b.status === 'ENCERRADA');
+        if (closed) return closed;
+        if (a.status === 'ENCERRADA') return (b.releasedAt ?? '').localeCompare(a.releasedAt ?? '');
+        return a.enteredAt.localeCompare(b.enteredAt);
+      });
+
+    return { generatedAt: now.toISOString(), rows, counters: countersOf(rows, totalVehicles) };
+  }
+
+  private async lastTechnicianByVehicle(vehicleIds: string[]): Promise<Map<string, { id: string; name: string }>> {
+    const out = new Map<string, { id: string; name: string }>();
+    if (!vehicleIds.length) return out;
+    const tasks = await this.prisma.workOrderTask.findMany({
+      where: {
+        technicianId: { not: null },
+        startedAt: { not: null },
+        technician: { isActive: true },
+        workOrder: { vehicleId: { in: vehicleIds } },
+      },
+      orderBy: { startedAt: 'desc' },
+      take: 500,
+      select: { technicianId: true, technician: { select: { name: true } }, workOrder: { select: { vehicleId: true } } },
+    });
+    for (const t of tasks) {
+      if (!t.technicianId || !t.technician || out.has(t.workOrder.vehicleId)) continue;
+      out.set(t.workOrder.vehicleId, { id: t.technicianId, name: t.technician.name });
+    }
+    return out;
+  }
+
+  // --- Iniciar serviço -----------------------------------------------------------
+
+  /**
+   * "Iniciar serviço": o Líder diz quem pegou a ficha. O mecânico é designado aos serviços
+   * pendentes e eles começam; a OS sai da fila e passa a execução pelo início do serviço.
+   */
+  async startService(workOrderId: string, input: GarageStartServiceInput, sessionUserId: string): Promise<GarageActionResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    const workOrder = await this.requireOpen(workOrderId);
+    if (workOrder.status === WorkOrderStatus.AWAITING_ENTRY) {
+      throw new BadRequestException('O carro está na rua. Desmarque a caixinha O quando ele voltar.');
+    }
+
+    const technician = await this.prisma.technician.findUnique({ where: { id: input.technicianId }, select: { name: true, isActive: true } });
+    if (!technician?.isActive) throw new BadRequestException('Técnico inválido ou inativo');
+
+    let tasks = workOrder.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
+    if (!tasks.length) {
+      // Ficha de evento que ainda não tem o serviço da falha: ele nasce aqui, como no início da OS.
+      if (!workOrder.eventId) throw new BadRequestException('Esta ficha não tem serviço lançado. Lance o serviço na OS antes de iniciar.');
+      await this.workOrders.addEventTask(workOrderId, leader.id);
+      tasks = (await this.requireOpen(workOrderId)).tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
+    }
+
+    const pending = tasks.filter((t) => t.status === TaskStatus.PENDING);
+    if (!pending.length) {
+      if (tasks.some((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL)) {
+        throw new BadRequestException('O serviço está parado esperando peça. Ele segue quando a peça chegar.');
+      }
+      if (tasks.some((t) => t.status === TaskStatus.IN_PROGRESS)) throw new BadRequestException('O serviço desta ficha já está em andamento.');
+      throw new BadRequestException('Não há serviço a iniciar nesta ficha.');
+    }
+
+    for (const task of pending) {
+      if (task.technicianId !== input.technicianId) {
+        await this.workOrders.updateTask(task.id, { technicianId: input.technicianId }, leader.id);
+      }
+      await this.workOrders.startTask(task.id, leader.id);
+    }
+
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.startService',
+      entity: 'WorkOrder',
+      entityId: workOrderId,
+      after: { technicianId: input.technicianId, tasks: pending.map((t) => t.code), sessionUserId },
+    });
+
+    return { workOrderId, message: `Serviço iniciado com ${nicknameOf(technician.name)}.` };
+  }
+
+  // --- Caixinha O: carro na rua com a ficha aberta -------------------------------
+
+  /**
+   * Marcar O: o carro sai para rodar com a ficha aberta e volta depois para o serviço. A OS
+   * volta a "aguardando atuação", que é o estado em que a OS aberta à mão já sinaliza um
+   * serviço com o carro rodando: sai da fila, o relógio de indisponibilidade para e o carro
+   * volta a disponível. Desmarcar O devolve a ficha à garagem (`returnHeldToGarage`); na OS
+   * aberta à mão é a entrada de sempre (`enter`).
+   *
+   * Sem mudança de banco, o que não existe: um estado próprio de "em operação" (a ficha fica
+   * igual à OS que aguarda a primeira atuação) e uma causa de relógio para o tempo na rua (o
+   * relógio fica sem segmento aberto, e a volta abre outro). A saída e a volta ficam na
+   * auditoria (garage.operation.on / garage.operation.off).
+   */
+  async operation(workOrderId: string, input: GarageOperationInput, sessionUserId: string): Promise<GarageActionResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    return input.on
+      ? this.sendToOperation(workOrderId, leader, sessionUserId)
+      : this.returnFromOperation(workOrderId, input.estimatedCompletionAt, leader, sessionUserId);
+  }
+
+  private async sendToOperation(workOrderId: string, leader: ConfirmedLeader, sessionUserId: string): Promise<GarageActionResult> {
+    const now = new Date();
+    const before = await this.prisma.$transaction(async (tx) => {
+      const found = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { vehicleId: true } });
+      if (!found) throw new NotFoundException('OS não encontrada');
+      // A mesma trava da entrada na garagem: saída e volta do mesmo carro se enfileiram.
+      await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${found.vehicleId}::uuid FOR UPDATE`;
+
+      const wo = await tx.workOrder.findUnique({
+        where: { id: workOrderId },
+        select: {
+          status: true,
+          type: true,
+          vehicleId: true,
+          signalledAt: true,
+          eventId: true,
+          techClosedAt: true,
+          estimatedCompletionAt: true,
+          tasks: { select: { code: true, status: true } },
+        },
+      });
+      if (!wo) throw new NotFoundException('OS não encontrada');
+      if (wo.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
+      if (wo.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+      if (wo.status === WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException('O carro já está na rua com a ficha aberta.');
+      if (wo.type === WorkOrderType.CLEANING) throw new BadRequestException('A ficha de limpeza não sai para a operação: o carro segue para a limpeza.');
+      if (wo.techClosedAt || !RECEIVES_SERVICES.includes(wo.status)) {
+        throw new BadRequestException('A ficha já foi encerrada tecnicamente: o carro sai pela liberação.');
+      }
+      const running = wo.tasks.filter((t) => t.status === TaskStatus.IN_PROGRESS);
+      if (running.length) {
+        throw new BadRequestException(`Há serviço em andamento (${running.map((t) => t.code).join(', ')}): o carro só sai para rodar com o serviço parado.`);
+      }
+
+      await tx.workOrder.update({
+        where: { id: workOrderId },
+        data: { status: WorkOrderStatus.AWAITING_ENTRY, estimatedCompletionAt: null },
+      });
+
+      // Sai da fila (posições e previsões dos outros se ajustam). A entrada antiga fica no
+      // histórico, cancelada e solta da OS: a volta cria uma entrada nova.
+      await this.queue.finish(tx, workOrderId);
+      await tx.queueEntry.updateMany({ where: { workOrderId }, data: { status: QueueStatus.CANCELLED, workOrderId: null } });
+
+      // A OS aberta à mão nunca contou o carro como parado: não há relógio nem status a desfazer.
+      if (!isManualWorkOrder(wo)) {
+        await this.downtime.pause(tx, workOrderId, now);
+        const other = await tx.workOrder.findFirst({
+          where: { vehicleId: wo.vehicleId, id: { not: workOrderId }, status: { notIn: [...CLOSED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE },
+          orderBy: { openedAt: 'desc' },
+          select: { id: true },
+        });
+        // Outra OS ainda segura o carro na garagem: vale o estado dela.
+        if (other) await syncVehicleWithWorkOrder(tx, other.id);
+        else await tx.vehicle.update({ where: { id: wo.vehicleId }, data: { status: VehicleStatus.AVAILABLE } });
+      }
+
+      return { status: wo.status, estimatedCompletionAt: wo.estimatedCompletionAt };
+    });
+
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.operation.on',
+      entity: 'WorkOrder',
+      entityId: workOrderId,
+      before,
+      after: { status: WorkOrderStatus.AWAITING_ENTRY, leftAt: now, sessionUserId },
+    });
+
+    return { workOrderId, message: 'Carro na rua com a ficha aberta. Desmarque a caixinha O quando ele voltar.' };
+  }
+
+  private async returnFromOperation(
+    workOrderId: string,
+    estimatedCompletionAt: Date | undefined,
+    leader: ConfirmedLeader,
+    sessionUserId: string,
+  ): Promise<GarageActionResult> {
+    const wo = await this.prisma.workOrder.findUnique({
+      where: { id: workOrderId },
+      select: { status: true, openedAt: true, signalledAt: true, eventId: true },
+    });
+    if (!wo) throw new NotFoundException('OS não encontrada');
+    if (wo.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
+    if (wo.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+    if (wo.status !== WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException('O carro não está na rua: a ficha já está na garagem.');
+
+    const eta = estimatedCompletionAt ?? new Date(Date.now() + GARAGE_RETURN_DEFAULT_HOURS * HOUR_MS);
+    // A OS aberta à mão nunca segurou o carro: a volta dela é a entrada de sempre.
+    if (isManualWorkOrder(wo)) await this.workOrders.enter(workOrderId, { estimatedCompletionAt: eta }, leader.id);
+    else await this.returnHeldToGarage(workOrderId, eta);
+
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.operation.off',
+      entity: 'WorkOrder',
+      entityId: workOrderId,
+      before: { status: WorkOrderStatus.AWAITING_ENTRY },
+      after: { returnedAt: new Date(), estimatedCompletionAt: eta, sessionUserId },
+    });
+
+    return { workOrderId, message: 'Carro de volta na garagem. A ficha entrou na fila.' };
+  }
+
+  /**
+   * A volta da ficha de evento ou de preventiva, numa transação só: ela volta a segurar o carro.
+   * A abertura original (quando o carro parou) fica como está, a fila a recebe com a prioridade
+   * que ela tinha (segurança, fast-track, socorro, preventiva) e ligada ao evento, o relógio
+   * reabre na causa do estado e o carro acompanha.
+   */
+  private async returnHeldToGarage(workOrderId: string, eta: Date): Promise<void> {
+    // RN-03: a previsão é compromisso de entrega; no passado, a ficha já voltaria atrasada.
+    if (eta.getTime() <= Date.now()) throw new BadRequestException('A previsão de conclusão precisa ser depois de agora');
+
+    await this.prisma.$transaction(async (tx) => {
+      const found = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { vehicleId: true } });
+      if (!found) throw new NotFoundException('OS não encontrada');
+      await tx.$queryRaw`SELECT id FROM vehicles WHERE id = ${found.vehicleId}::uuid FOR UPDATE`;
+
+      const wo = await tx.workOrder.findUnique({
+        where: { id: workOrderId },
+        select: {
+          status: true,
+          type: true,
+          vehicleId: true,
+          eventId: true,
+          event: { select: { isSafety: true, isFastTrack: true, fieldService: { select: { id: true } } } },
+        },
+      });
+      if (!wo) throw new NotFoundException('OS não encontrada');
+      if (wo.status !== WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException('O carro não está na rua: a ficha já está na garagem.');
+
+      const holding = await tx.workOrder.findFirst({
+        where: { vehicleId: wo.vehicleId, id: { not: workOrderId }, status: { notIn: [...CLOSED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE },
+        select: { code: true },
+      });
+      if (holding) {
+        throw new BadRequestException(`O carro já está em manutenção pela ${holding.code}. Esta ficha volta para a garagem depois da liberação dela.`);
+      }
+
+      // Peça já dada como em falta: a ficha volta esperando por ela (Bacalhau).
+      const missingParts = await tx.materialRequest.count({ where: { workOrderId, status: MaterialRequestStatus.WAITING_PART } });
+      const status = missingParts > 0 ? WorkOrderStatus.WAITING_PART : WorkOrderStatus.OPEN;
+      const now = new Date();
+      await tx.workOrder.update({ where: { id: workOrderId }, data: { status, estimatedCompletionAt: eta } });
+
+      // A entrada antiga (cancelada na saída) guarda a prioridade e ainda aponta para o evento:
+      // solta o evento, que só pode ter uma entrada, e passa a prioridade para a nova.
+      const old = wo.eventId
+        ? await tx.queueEntry.findUnique({ where: { eventId: wo.eventId }, select: { id: true, criticality: true, isFastTrack: true } })
+        : null;
+      if (old) await tx.queueEntry.update({ where: { id: old.id }, data: { eventId: null } });
+      await this.queue.enqueue(tx, {
+        vehicleId: wo.vehicleId,
+        ...(wo.eventId ? { eventId: wo.eventId } : {}),
+        workOrderId,
+        criticality:
+          old?.criticality ??
+          this.queue.criticalityFor({
+            type: wo.type,
+            isSafety: wo.event?.isSafety,
+            isFastTrack: wo.event?.isFastTrack,
+            fieldService: !!wo.event?.fieldService,
+          }),
+        isFastTrack: old?.isFastTrack ?? wo.event?.isFastTrack ?? false,
+      });
+
+      await this.downtime.switchCause(tx, workOrderId, this.downtime.causeForStatus(status), now);
+      await syncVehicleWithWorkOrder(tx, workOrderId);
+    });
+  }
+
+  // --- Caixinhas A e B: peça -----------------------------------------------------
+
+  /**
+   * Pede a peça pela regra de sempre: com saldo livre o serviço segue e a peça fica "a
+   * retirar"; sem saldo o serviço trava. Na caixinha B (`stopCar`) o pedido trava o serviço
+   * e o carro é marcado como parado por peça, que é o "aguardando peça" do Estoque.
+   */
+  async part(workOrderId: string, input: GaragePartInput, sessionUserId: string): Promise<GaragePartResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    const workOrder = await this.requireOpen(workOrderId);
+    if (workOrder.techClosedAt || (!RECEIVES_SERVICES.includes(workOrder.status) && workOrder.status !== WorkOrderStatus.AWAITING_ENTRY)) {
+      throw new BadRequestException('A ficha já foi encerrada tecnicamente e não recebe mais peça.');
+    }
+
+    let requestId: string | null = null;
+    let blocksTask = false;
+
+    if (input.materialId) {
+      const taskId = await this.partTaskId(workOrder, input.taskId, leader.id);
+      const created = await this.materials.request(
+        { workOrderTaskId: taskId, materialId: input.materialId, quantity: input.quantity!, ...(input.stopCar ? { blocksTask: true } : {}) },
+        leader.id,
+      );
+      requestId = created.id;
+      blocksTask = created.blocksTask;
+    }
+
+    if (!input.stopCar) {
+      return {
+        workOrderId,
+        requestId,
+        blocksTask,
+        stopped: false,
+        message: blocksTask
+          ? 'Peça pedida. Sem saldo: o serviço fica aguardando a peça.'
+          : 'Peça pedida. Há saldo: o serviço segue e a peça fica a retirar.',
+      };
+    }
+
+    // Carro parado: a peça pedida que está em falta passa a "aguardando peça". A que tem saldo
+    // ("a retirar") fica como está; só vale como a peça da parada se for a única pedida.
+    const open = await this.prisma.materialRequest.findMany({
+      where: { workOrderId, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.WAITING_PART] } },
+      select: { id: true, status: true, blocksTask: true },
+    });
+    const requested = open.filter((r) => r.status === MaterialRequestStatus.REQUESTED);
+    const missing = requested.filter((r) => r.blocksTask);
+    const alreadyStopped = open.some((r) => r.status === MaterialRequestStatus.WAITING_PART);
+    const toStop = missing.length || alreadyStopped ? missing : requested;
+    if (!open.length) throw new BadRequestException('Não há peça pedida nesta ficha. Escolha a peça que falta.');
+    if (!toStop.length) return { workOrderId, requestId, blocksTask: true, stopped: true, message: 'O carro já está parado esperando peça.' };
+
+    const reason = await this.partWaitingReason(input.reasonCodeId);
+    if (!reason) {
+      return {
+        workOrderId,
+        requestId,
+        blocksTask: true,
+        stopped: false,
+        message: 'Peça pedida. Para marcar o carro como parado, o Estoque precisa informar o motivo da espera.',
+      };
+    }
+    const expectedAt = input.expectedAt ?? new Date(Date.now() + DEFAULT_PART_WAIT_HOURS * HOUR_MS);
+    for (const request of toStop) {
+      await this.materials.waitForPart(request.id, { reasonCodeId: reason.id, expectedAt }, leader.id);
+    }
+
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.part.stopCar',
+      entity: 'WorkOrder',
+      entityId: workOrderId,
+      after: { requests: toStop.map((r) => r.id), reasonCode: reason.code, expectedAt, sessionUserId },
+    });
+
+    return { workOrderId, requestId, blocksTask: true, stopped: true, message: 'Carro parado por falta de peça.' };
+  }
+
+  /** O serviço que recebe a peça: o escolhido, ou o primeiro aberto (criando o do evento se não houver). */
+  private async partTaskId(workOrder: { id: string; eventId: string | null; tasks: { id: string; status: TaskStatus }[] }, taskId: string | undefined, leaderId: string): Promise<string> {
+    const isOpen = (t: { status: TaskStatus }) => t.status !== TaskStatus.CANCELLED && !TASK_STATUSES_SETTLED.includes(t.status);
+    if (taskId) {
+      const task = workOrder.tasks.find((t) => t.id === taskId);
+      if (!task) throw new BadRequestException('Este serviço não é desta ficha.');
+      if (!isOpen(task)) throw new BadRequestException('O serviço já foi concluído');
+      return task.id;
+    }
+    const first = workOrder.tasks.find(isOpen);
+    if (first) return first.id;
+    if (workOrder.tasks.some((t) => t.status !== TaskStatus.CANCELLED) || !workOrder.eventId) {
+      throw new BadRequestException('Esta ficha não tem serviço aberto para receber a peça.');
+    }
+    await this.workOrders.addEventTask(workOrder.id, leaderId);
+    const created = (await this.requireOpen(workOrder.id)).tasks.find(isOpen);
+    if (!created) throw new BadRequestException('Esta ficha não tem serviço aberto para receber a peça.');
+    return created.id;
+  }
+
+  private async partWaitingReason(reasonCodeId: string | undefined): Promise<{ id: string; code: string } | null> {
+    if (reasonCodeId) return { id: reasonCodeId, code: reasonCodeId };
+    const reasons = await this.prisma.reasonCode.findMany({
+      where: { list: ReasonCodeList.PART_WAITING, isActive: true },
+      orderBy: { code: 'asc' },
+      select: { id: true, code: true },
+    });
+    return reasons.find((r) => r.code === DEFAULT_PART_REASON) ?? reasons[0] ?? null;
+  }
+
+  /**
+   * Peças mais aplicadas nas fichas com o mesmo defeito (e, sem histórico dele, com o mesmo
+   * subsistema e depois o mesmo sistema), com o saldo livre de agora. Lubrificantes e consumo ficam de fora.
+   */
+  async partSuggestions(workOrderId: string): Promise<GaragePartSuggestion[]> {
+    const workOrder = await this.prisma.workOrder.findUnique({
+      where: { id: workOrderId },
+      select: { event: { select: { ccoDefect: true, subsystemCode: true } } },
+    });
+    if (!workOrder) throw new NotFoundException('OS não encontrada');
+    const event = workOrder.event;
+    if (!event) return [];
+
+    let used = event.ccoDefect ? await this.mostApplied('ccoDefect', event.ccoDefect) : [];
+    if (!used.length && event.subsystemCode) used = await this.mostApplied('subsystemCode', event.subsystemCode);
+    // Subsistema sem ficha no histórico: vale o sistema inteiro (as três primeiras posições do código).
+    if (!used.length && event.subsystemCode) used = await this.mostApplied('system', event.subsystemCode.slice(0, 3));
+    if (!used.length) return [];
+
+    const ids = used.map((u) => u.id);
+    const [materials, held] = await Promise.all([
+      this.prisma.material.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true, code: true, description: true, unit: true, stockQty: true } }),
+      this.prisma.materialRequest.groupBy({
+        by: ['materialId'],
+        where: { materialId: { in: ids }, status: { in: PART_REQUESTED } },
+        _sum: { quantity: true },
+      }),
+    ]);
+    const byId = new Map(materials.map((m) => [m.id, m]));
+    const heldBy = new Map(held.map((h) => [h.materialId, Number(h._sum.quantity ?? 0)]));
+
+    return used.flatMap((u) => {
+      const m = byId.get(u.id);
+      if (!m) return [];
+      const stockQty = Number(m.stockQty);
+      return [{ materialId: m.id, code: m.code, description: m.description, unit: m.unit, stockQty, availableQty: Math.max(0, stockQty - (heldBy.get(m.id) ?? 0)), timesUsed: u.timesUsed }];
+    });
+  }
+
+  /** O histórico não muda no dia: a contagem por defeito fica em memória por alguns minutos. */
+  private async mostApplied(field: 'ccoDefect' | 'subsystemCode' | 'system', value: string): Promise<{ id: string; timesUsed: number }[]> {
+    const key = `${field}:${value}`;
+    const cached = this.suggestionCache.get(key);
+    if (cached && Date.now() - cached.at < SUGGESTION_TTL_MS) return cached.rows;
+
+    const filter =
+      field === 'ccoDefect'
+        ? Prisma.sql`e."ccoDefect" = ${value}`
+        : field === 'subsystemCode'
+          ? Prisma.sql`e."subsystemCode" = ${value}`
+          : Prisma.sql`e."subsystemCode" LIKE ${value + '-%'}`;
+    const found = await this.prisma.$queryRaw<{ id: string; fichas: number }[]>`
+      SELECT m.id, COUNT(DISTINCT r.id)::int AS fichas
+      FROM failure_events e
+      JOIN maintenance_records r ON r."externalOs" = e."externalOs"
+      JOIN maintenance_record_materials rm ON rm."recordId" = r.id
+      JOIN materials m ON m.id = rm."materialId" AND m."isActive"
+      WHERE ${filter}
+        AND (m."classCode" IS NULL OR (m."classCode" NOT LIKE '0302%' AND m."classCode" NOT LIKE '10%'))
+      GROUP BY m.id
+      ORDER BY fichas DESC, SUM(rm.quantity) DESC
+      LIMIT ${MAX_SUGGESTIONS}`;
+    const rows = found.map((f) => ({ id: f.id, timesUsed: Number(f.fichas) }));
+    this.suggestionCache.set(key, { at: Date.now(), rows });
+    return rows;
+  }
+
+  // --- Caixinha L: liberar -------------------------------------------------------
+
+  /** O que o painel da liberação precisa: o que falta, quem resolve e as causas em um toque. */
+  async releaseCheck(workOrderId: string): Promise<GarageReleaseCheck> {
+    const state = await this.releaseState(workOrderId);
+    const { detail, extra } = state;
+
+    const systems = [...new Set(state.tasks.map((t) => subsystemByCode(t.subsystemCode)?.systemCode).filter((s): s is string => !!s))];
+    const [frequency, reasons] = await Promise.all([
+      this.modeFrequency(systems),
+      this.prisma.reasonCode.findMany({
+        where: { list: ReasonCodeList.INSPECTION_REJECTION, isActive: true },
+        orderBy: { description: 'asc' },
+        select: { id: true, code: true, description: true },
+      }),
+    ]);
+
+    const tasks: GarageReleaseTask[] = state.tasks
+      .filter((t) => t.status !== TaskStatus.APPROVED)
+      .map((t) => {
+        const subsystem = subsystemByCode(t.subsystemCode);
+        const all = subsystem ? failureModesFor(subsystem.systemCode).map((m) => ({ code: m.code, name: m.name })) : [];
+        return {
+          id: t.id,
+          code: t.code,
+          description: t.description,
+          status: t.status,
+          needsCause: t.unsettled && !!subsystem,
+          subsystemCode: subsystem?.code ?? null,
+          subsystemName: subsystem?.name ?? null,
+          causes: t.unsettled && subsystem ? commonCauses(all, frequency.get(subsystem.systemCode), extra.event?.failureModeCode ?? null) : [],
+          allCauses: t.unsettled ? all : [],
+        };
+      });
+
+    return {
+      workOrderId,
+      workOrderCode: detail.code,
+      vehicleCode: detail.vehicleCode,
+      status: state.officeStatus,
+      ready: detail.gates.canRelease,
+      blockers: detail.gates.canRelease ? [] : blockersOf(detail),
+      subsystemCode: extra.event?.subsystemCode ?? null,
+      tasks,
+      rejectionReasons: reasons,
+      cleaningPending: detail.type === 'CLEANING' ? false : detail.cleaning?.status !== CleaningStatus.DONE,
+    };
+  }
+
+  /**
+   * "Liberar o carro" de uma vez: conclui cada serviço com a causa, encerra tecnicamente,
+   * registra a inspeção com o Líder como inspetor e libera, se os portões estiverem cumpridos.
+   * A limpeza continua sendo da equipe de limpeza: se faltar, a ficha segue para ela. Tudo é
+   * validado antes do primeiro passo, para a ficha não ficar pela metade por um dado que faltou.
+   */
+  async release(workOrderId: string, input: GarageReleaseInput, sessionUserId: string): Promise<GarageReleaseResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    const state = await this.releaseState(workOrderId);
+    const { detail } = state;
+
+    if (detail.gates.canRelease) return this.finishRelease(workOrderId, leader, sessionUserId, []);
+
+    const blockers = blockersOf(detail);
+    if (blockers.length) throw new BadRequestException(blockers.map((b) => b.what).join('; '));
+
+    const unsettled = state.tasks.filter((t) => t.unsettled);
+    const toInspect = state.tasks.filter((t) => t.status !== TaskStatus.APPROVED);
+
+    const finishing = unsettled.map((task) => {
+      const cause = input.causes.find((c) => c.taskId === task.id);
+      const subsystemCode = cause?.subsystemCode ?? task.subsystemCode;
+      // Serviço sem subsistema conhecido (preventiva, OS aberta à mão): conclui sem causa.
+      if (!cause && !subsystemCode) return { task, input: {} };
+      if (!cause) throw new BadRequestException(`Informe a causa do serviço ${task.code}`);
+      if (!subsystemCode) throw new BadRequestException(`Informe o subsistema da causa do serviço ${task.code}`);
+      if (!isPositionAllowed(subsystemCode, cause.position)) throw new BadRequestException('Posição não se aplica a este subsistema');
+      return {
+        task,
+        input: { confirmedFailureModeCode: cause.failureModeCode, confirmedSubsystemCode: subsystemCode, ...(cause.position ? { confirmedPosition: cause.position } : {}) },
+      };
+    });
+
+    const inspection = input.inspection;
+    if (toInspect.length && !inspection) throw new BadRequestException('Informe o resultado da inspeção');
+    const rejected = inspection?.result === InspectionResult.REJECTED;
+    if (rejected) {
+      const reason = inspection.reasonCodeId ? await this.prisma.reasonCode.findUnique({ where: { id: inspection.reasonCodeId } }) : null;
+      if (!reason || reason.list !== ReasonCodeList.INSPECTION_REJECTION) {
+        throw new BadRequestException('Código de motivo inválido para reprovação de inspeção');
+      }
+    }
+
+    for (const f of finishing) await this.workOrders.finishTask(f.task.id, f.input, leader.id);
+    // Reprovado volta para o mecânico: encerrar tecnicamente só para reabrir em seguida não faz sentido.
+    if (!rejected && !detail.techClosedAt) await this.workOrders.techClose(workOrderId, leader.id);
+    if (inspection) {
+      for (const task of toInspect) {
+        await this.workOrders.inspect(task.id, { result: inspection.result, reasonCodeId: inspection.reasonCodeId, measurements: [] }, leader.id);
+      }
+    }
+    const done = [...new Set([...unsettled, ...toInspect].map((t) => t.code))];
+
+    if (rejected) {
+      await this.auditRelease(workOrderId, leader, sessionUserId, { released: false, next: 'REWORK', tasks: done });
+      return { workOrderId, released: false, next: 'REWORK', message: 'Inspeção reprovada. A ficha volta para retrabalho.' };
+    }
+
+    const after = await this.workOrders.findOne(workOrderId);
+    if (after.gates.canRelease) return this.finishRelease(workOrderId, leader, sessionUserId, done);
+
+    const onlyCleaning = after.gates.allInspectionsApproved && !!after.techClosedAt && !after.gates.cleaningDone && !pendingDamages(after);
+    await this.auditRelease(workOrderId, leader, sessionUserId, { released: false, next: onlyCleaning ? 'CLEANING' : 'BLOCKED', tasks: done });
+    return onlyCleaning
+      ? { workOrderId, released: false, next: 'CLEANING', message: 'Encerrada e inspecionada. Segue para a limpeza.' }
+      : { workOrderId, released: false, next: 'BLOCKED', message: after.gates.blockingReasons.join('; ') };
+  }
+
+  private async finishRelease(workOrderId: string, leader: ConfirmedLeader, sessionUserId: string, tasks: string[]): Promise<GarageReleaseResult> {
+    // O papel que vale na liberação (RN-04) é o do Líder confirmado, não o da sessão.
+    await this.workOrders.release(workOrderId, leader.id, leader.role);
+    await this.auditRelease(workOrderId, leader, sessionUserId, { released: true, next: null, tasks });
+    return { workOrderId, released: true, next: null, message: 'Carro liberado.' };
+  }
+
+  private auditRelease(workOrderId: string, leader: ConfirmedLeader, sessionUserId: string, after: Record<string, unknown>): Promise<void> {
+    return this.audit.write({ actorId: leader.id, action: 'garage.release', entity: 'WorkOrder', entityId: workOrderId, after: { ...after, sessionUserId } });
+  }
+
+  /** A ficha como a liberação a vê: os portões da OS e o subsistema sugerido de cada serviço. */
+  private async releaseState(workOrderId: string) {
+    const [detail, extra] = await Promise.all([
+      this.workOrders.findOne(workOrderId),
+      this.prisma.workOrder.findUnique({
+        where: { id: workOrderId },
+        select: {
+          event: { select: { subsystemCode: true, failureModeCode: true } },
+          tasks: { select: { id: true, confirmedSubsystemCode: true } },
+          materialRequests: { where: { status: { in: PART_REQUESTED } }, select: { id: true } },
+        },
+      }),
+    ]);
+    if (!extra) throw new NotFoundException('OS não encontrada');
+    if (detail.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
+    if (detail.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+
+    const confirmed = new Map(extra.tasks.map((t) => [t.id, t.confirmedSubsystemCode]));
+    const tasks = detail.tasks
+      .filter((t) => t.status !== TaskStatus.CANCELLED)
+      .map((t) => ({
+        id: t.id,
+        code: t.code,
+        description: t.description,
+        status: t.status,
+        unsettled: !TASK_STATUSES_SETTLED.includes(t.status),
+        subsystemCode: confirmed.get(t.id) ?? extra.event?.subsystemCode ?? null,
+      }));
+
+    const officeStatus = officeStatusOf({
+      status: detail.status,
+      techClosedAt: detail.techClosedAt,
+      releasedAt: detail.releasedAt,
+      tasks: detail.tasks.map((t) => ({ status: t.status, reopenedCount: t.reopenedCount })),
+      cleaningStatus: detail.cleaning?.status ?? null,
+      pendingDamage: pendingDamages(detail),
+      type: detail.type,
+      openPartRequests: extra.materialRequests.length,
+    });
+
+    return { detail, extra, tasks, officeStatus };
+  }
+
+  /** Quantas vezes cada modo de falha apareceu nos eventos de cada sistema: o mais comum vem primeiro. */
+  private async modeFrequency(systems: string[]): Promise<Map<string, Map<string, number>>> {
+    const out = new Map<string, Map<string, number>>();
+    if (!systems.length) return out;
+    const counts = await this.prisma.failureEvent.groupBy({
+      by: ['subsystemCode', 'failureModeCode'],
+      where: { failureModeCode: { not: null }, OR: systems.map((s) => ({ subsystemCode: { startsWith: s } })) },
+      _count: { _all: true },
+    });
+    for (const c of counts) {
+      const system = c.subsystemCode?.slice(0, 3);
+      if (!system || !c.failureModeCode) continue;
+      const byMode = out.get(system) ?? new Map<string, number>();
+      byMode.set(c.failureModeCode, (byMode.get(c.failureModeCode) ?? 0) + c._count._all);
+      out.set(system, byMode);
+    }
+    return out;
+  }
+
+  // --- Comum -----------------------------------------------------------------------
+
+  private async requireOpen(id: string) {
+    const workOrder = await this.prisma.workOrder.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        eventId: true,
+        techClosedAt: true,
+        tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true } },
+      },
+    });
+    if (!workOrder) throw new NotFoundException('OS não encontrada');
+    if (workOrder.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
+    if (workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+    return workOrder;
+  }
+}
+
+// --- Linha da planilha (funções puras) ---------------------------------------------
+
+function statusInput(wo: SheetWorkOrder): OfficeStatusInput {
+  return {
+    status: wo.status,
+    techClosedAt: wo.techClosedAt,
+    releasedAt: wo.releasedAt,
+    tasks: wo.tasks,
+    cleaningStatus: wo.cleaning?.status ?? null,
+    pendingDamage: wo.cleaning?._count.damageReports ?? 0,
+    type: wo.type,
+    openPartRequests: wo.materialRequests.filter((r) => PART_REQUESTED.includes(r.status)).length,
+  };
+}
+
+/** O defeito em duas partes: o que é (peso 600 na tela) e o detalhe em cinza. */
+export function failureOf(wo: Pick<SheetWorkOrder, 'type' | 'event' | 'scheduledMaintenance' | 'cleaning' | 'tasks'>): { title: string; detail: string | null } {
+  const firstTask = wo.tasks.find((t) => t.status !== TaskStatus.CANCELLED)?.description ?? null;
+  if (wo.type === WorkOrderType.CLEANING) return { title: 'Limpeza', detail: wo.cleaning?.reason ?? null };
+
+  const e = wo.event;
+  if (e) {
+    const mode = failureModeByCode(e.failureModeCode);
+    const subsystem = subsystemByCode(e.subsystemCode);
+    const title = mode?.name ?? e.catalogItem?.description ?? e.ccoDefect ?? e.reportedDescription ?? 'Falha sem descrição';
+    // Subsistema genérico ("não identificado") não diz nada: fica o nome do sistema.
+    const where = subsystem ? (subsystem.isGeneric ? (systemByCode(subsystem.systemCode)?.name ?? subsystem.name) : subsystem.name) : null;
+    const detail = where ?? (e.reportedDescription && e.reportedDescription !== title ? e.reportedDescription : null);
+    return { title, detail };
+  }
+  if (wo.type === WorkOrderType.PREVENTIVE) return { title: 'Preventiva', detail: wo.scheduledMaintenance?.package.name ?? firstTask };
+  return { title: firstTask ?? 'Serviço sem descrição', detail: null };
+}
+
+export function toRow(wo: SheetWorkOrder, now: Date, lastTechnician: { id: string; name: string } | null): GarageSheetRow {
+  const input = statusInput(wo);
+  const status = officeStatusOf(input);
+  const stage = officeStageOf(input);
+  const tasks = wo.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
+  const released = status === 'ENCERRADA';
+
+  // Na rua, a ficha conta desde que foi sinalizada; na garagem, desde a entrada na fila.
+  const signalled = wo.signalledAt && wo.signalledAt < wo.openedAt ? wo.signalledAt : wo.openedAt;
+  // A ficha que saiu para rodar e voltou ganha entrada nova na fila: vale a parada original.
+  const queued = wo.queueEntry?.enteredAt ?? wo.openedAt;
+  const enteredAt = status === 'OPERACAO' ? signalled : queued < wo.openedAt ? queued : wo.openedAt;
+  const starts = tasks.map((t) => t.startedAt).filter((d): d is Date => !!d);
+  const startedAt = starts.length ? new Date(Math.min(...starts.map((d) => d.getTime()))) : null;
+  const eta = wo.estimatedCompletionAt ?? wo.queueEntry?.estimatedCompletionAt ?? null;
+  const lateMinutes = !released && eta && eta < now ? Math.max(1, Math.round((now.getTime() - eta.getTime()) / 60_000)) : null;
+
+  const receives = RECEIVES_SERVICES.includes(wo.status) && !wo.techClosedAt;
+  const running = tasks.some((t) => t.status === TaskStatus.IN_PROGRESS);
+  const workshop = wo.type !== WorkOrderType.CLEANING;
+  const box = (checked: boolean, enabled: boolean): GarageBoxState => ({ checked, enabled: !released && enabled });
+  // A parte da manutenção está concluída: serviço encerrado e inspeção aprovada; falta a limpeza ou só a liberação.
+  const leaderDone = workshop && ['AWAITING_CLEANING', 'IN_CLEANING', 'READY_TO_RELEASE'].includes(stage.key);
+
+  // Iniciar: a ficha que ninguém começou, o retrabalho que voltou da inspeção e a que só espera peça com saldo. Liberar: o resto do serviço.
+  // Peça pedida com saldo não trava a ficha: se ninguém começou o serviço, ele também se inicia daqui.
+  const toStart = !running && tasks.some((t) => t.status === TaskStatus.PENDING);
+  const rework = stage.key === 'REWORK' && toStart;
+  const waitingToStart = status === 'AGUARDANDO' && toStart;
+  const nextStep = status === 'PENDENTE' || rework || waitingToStart ? 'START' : status === 'SERVICO' ? 'RELEASE' : null;
+
+  // Quem pegou a ficha por último: o técnico já designado nela, ou o do último serviço do carro.
+  const assigned = [...tasks].reverse().find((t) => t.technicianId && t.technician);
+  const suggestedTechnician =
+    nextStep !== 'START' ? null : assigned ? { id: assigned.technicianId!, name: assigned.technician!.name } : lastTechnician;
+
+  return {
+    workOrderId: wo.id,
+    workOrderCode: wo.code,
+    workOrderStatus: wo.status,
+    vehicleId: wo.vehicleId,
+    vehicleCode: wo.vehicle.code,
+    typeLetter: TYPE_LETTER[wo.type],
+    failure: failureOf(wo),
+    isSafety: wo.event?.isSafety ?? wo.event?.catalogItem?.isSafety ?? false,
+    enteredAt: enteredAt.toISOString(),
+    startedAt: startedAt?.toISOString() ?? null,
+    eta: eta?.toISOString() ?? null,
+    lateMinutes,
+    mechanics: [...new Set(tasks.map((t) => nicknameOf(t.technician?.name)).filter((n): n is string => !!n))],
+    status,
+    stage: stage.label,
+    stageKey: stage.key,
+    boxes: {
+      // O marcada sempre abre a volta; desmarcada, só com o serviço parado e antes do encerramento.
+      O: box(status === 'OPERACAO', status === 'OPERACAO' || (workshop && receives && !running)),
+      // A e B marcadas abrem o painel das peças pedidas; desmarcadas, pedem a peça.
+      A: box(status === 'AGUARDANDO', workshop && receives),
+      B: box(status === 'BACALHAU', workshop && receives),
+      // L: liberar. Fica marcada desde que o Líder encerrou e aprovou o serviço (a ficha segue para a limpeza),
+      // para ele ver que a parte dele está feita; continua clicável para a liberação final. Com o carro na rua não há o que liberar.
+      L: box(released || leaderDone, status !== 'OPERACAO'),
+    },
+    nextStep,
+    releasedAt: wo.releasedAt?.toISOString() ?? null,
+    tasks: tasks.map((t) => ({
+      id: t.id,
+      code: t.code,
+      description: t.description,
+      status: t.status,
+      isRework: isReworkTask(t),
+      technicianId: t.technicianId,
+      technicianName: nicknameOf(t.technician?.name),
+      subsystemCode: t.confirmedSubsystemCode ?? wo.event?.subsystemCode ?? null,
+    })),
+    openPartRequests: wo.materialRequests.length,
+    suggestedTechnician,
+  };
+}
+
+export function countersOf(rows: GarageSheetRow[], totalVehicles: number): GarageSheetCounters {
+  const count = (s: OfficeStatus) => rows.filter((r) => r.status === s).length;
+  const late = (s: OfficeStatus) => rows.filter((r) => r.status === s && r.lateMinutes !== null).length;
+  const encerrada = count('ENCERRADA');
+  return {
+    totalVehicles,
+    open: rows.length - encerrada,
+    pendente: count('PENDENTE'),
+    servico: count('SERVICO'),
+    operacao: count('OPERACAO'),
+    aguardando: count('AGUARDANDO'),
+    bacalhau: count('BACALHAU'),
+    encerrada,
+    late: {
+      total: rows.filter((r) => r.lateMinutes !== null).length,
+      pendente: late('PENDENTE'),
+      servico: late('SERVICO'),
+      operacao: late('OPERACAO'),
+      aguardando: late('AGUARDANDO'),
+      bacalhau: late('BACALHAU'),
+    },
+  };
+}
+
+// --- Liberação (funções puras) -----------------------------------------------------
+
+function pendingDamages(detail: WorkOrderDetail): number {
+  return detail.cleaning?.damageReports.filter((d) => d.decision === 'PENDING').length ?? 0;
+}
+
+const START_WHO = 'Líder: usar "Iniciar serviço" na planilha, ou iniciar o serviço na OS';
+
+/** O que impede a liberação por esta tela e quem resolve. Vazio: o Líder resolve tudo no painel. */
+export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
+  if (detail.status === WorkOrderStatus.AWAITING_ENTRY) {
+    return [{ what: 'O carro está na rua com a ficha aberta', who: 'Líder: desmarcar a caixinha O quando o carro voltar' }];
+  }
+  const out: GarageReleaseBlocker[] = [];
+  const active = detail.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
+  const cleaningOnly = detail.type === 'CLEANING' && active.length === 0;
+
+  if (!active.length && !cleaningOnly) out.push({ what: 'A ficha não tem serviço lançado', who: 'Manutenção: lançar o serviço na OS' });
+
+  // Serviço que ninguém iniciou (ou retrabalho que não recomeçou) não se conclui pela liberação.
+  const notStarted = active.filter((t) => t.status === TaskStatus.PENDING);
+  if (notStarted.length === 1) {
+    const t = notStarted[0]!;
+    out.push({
+      what: isReworkTask(t) ? `O retrabalho do serviço ${t.code} ainda não foi iniciado` : `O serviço ${t.code} ainda não foi iniciado`,
+      who: START_WHO,
+    });
+  } else if (notStarted.length > 1) {
+    const codes = notStarted.slice(0, 3).map((t) => t.code).join(', ');
+    const more = notStarted.length - 3;
+    out.push({
+      what: `${notStarted.length} serviços ainda não foram iniciados: ${codes}${more > 0 ? ` e mais ${more}` : ''}`,
+      who: START_WHO,
+    });
+  }
+
+  for (const t of active.filter((t) => !TASK_STATUSES_SETTLED.includes(t.status))) {
+    if (t.openMaterialRequests > 0) {
+      const parts = t.materials.filter((m) => m.blocksTask && PART_OPEN.includes(m.status)).map((m) => m.materialDescription);
+      out.push({ what: `Peça em aberto no serviço ${t.code}${parts.length ? `: ${parts.join(', ')}` : ''}`, who: 'Almoxarifado: entregar a peça' });
+    }
+    const missing = t.checklist.filter((c) => !c.isChecked).length;
+    if (missing > 0) {
+      out.push({ what: `Checklist do serviço ${t.code}: ${missing === 1 ? 'falta 1 item' : `faltam ${missing} itens`}`, who: 'Mecânico: completar o checklist na OS' });
+    }
+  }
+
+  const damages = pendingDamages(detail);
+  if (damages > 0) {
+    out.push({ what: damages === 1 ? '1 avaria vista na limpeza sem decisão' : `${damages} avarias vistas na limpeza sem decisão`, who: 'Manutenção: decidir a avaria na OS' });
+  }
+
+  // Serviço concluído, encerrado e aprovado: só a limpeza separa a ficha da liberação.
+  const nothingLeft = cleaningOnly || (active.length > 0 && active.every((t) => t.status === TaskStatus.APPROVED) && !!detail.techClosedAt);
+  if (nothingLeft && detail.cleaning?.status !== CleaningStatus.DONE) {
+    out.push({
+      what: detail.cleaning?.status === CleaningStatus.IN_PROGRESS ? 'Limpeza em andamento' : 'Limpeza pendente',
+      who: 'Equipe de limpeza',
+    });
+  }
+  return out;
+}
+
+/** Até seis causas: o modo que o evento alegou primeiro, depois os mais vistos no sistema. */
+export function commonCauses(all: GarageCauseOption[], frequency: Map<string, number> | undefined, allegedMode: string | null): GarageCauseOption[] {
+  const rank = (code: string) => (code === allegedMode ? Number.MAX_SAFE_INTEGER : (frequency?.get(code) ?? 0));
+  return all
+    .map((cause, index) => ({ cause, index }))
+    .sort((a, b) => rank(b.cause.code) - rank(a.cause.code) || a.index - b.index)
+    .slice(0, MAX_CAUSES)
+    .map((x) => x.cause);
+}

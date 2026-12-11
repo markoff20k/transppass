@@ -9,6 +9,8 @@ import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from
 import { ConsumptionService } from '../consumption/consumption.service';
 import { DashboardService } from './dashboard.service';
 import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
+import { rainNotes, rainyLostDays } from './rain-notes';
+import { RainService } from './rain.service';
 
 const DAY_MS = 86_400_000;
 /** Começo do detalhe do tempo parado estimado (o cartão troca a rosca por etapa pela série quando vê isto). */
@@ -92,6 +94,7 @@ export class WidgetsService {
     private readonly consumption: ConsumptionService,
     private readonly dashboard: DashboardService,
     private readonly fleetAvailability: AvailabilityService,
+    private readonly rain: RainService,
   ) {}
 
   /** Viradas de patamar nas quebras (forma de lançar), recalculadas a cada 6 h: muda só com carga nova. */
@@ -108,6 +111,18 @@ export class WidgetsService {
       value: Math.round(s.downMinutes / breaks),
       detail: `${ESTIMATED_DOWNTIME} pela operação e pelas fichas: ${fmtInt(s.downMinutes / 60)} h paradas ÷ ${fmtInt(breaks)} quebras`,
     };
+  }
+
+  /** Os dias de chuva forte no pico em que as perdidas da frota passaram do normal do mês. */
+  private async rainOnLostTrips(fromIso: string, toIso: string): Promise<string[]> {
+    const monthFrom = `${fromIso.slice(0, 7)}-01`;
+    const monthTo = addDaysIso(`${shiftMonth(toIso.slice(0, 7), 1)}-01`, -1);
+    const [rows, peak] = await Promise.all([
+      this.prisma.$queryRaw<{ d: string; planned: number; lost: number }[]>`SELECT to_char(date, 'YYYY-MM-DD') AS d, sum(planned)::int AS planned, sum(lost)::int AS lost FROM line_trip_days WHERE date BETWEEN ${monthFrom}::date AND ${monthTo}::date GROUP BY 1`,
+      this.rain.peakByDay(fromIso, toIso),
+    ]);
+    if (!peak.size) return [];
+    return rainNotes(rainyLostDays(rows.map((r) => ({ date: r.d, planned: r.planned, lost: r.lost })), peak, fromIso, toIso));
   }
 
   async recordingBreaks(): Promise<RecordingBreak[]> {
@@ -169,11 +184,13 @@ export class WidgetsService {
     // período. Período anterior ao começo dos dados (ex.: set/2025 com remessa a partir de 2026)
     // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
     const everHad = last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null);
-    const [vehicle, series, breaks] = await Promise.all([
+    const [vehicle, series, breaks, weatherNotes] = await Promise.all([
       v ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
       this.series(q.kind, used.from, used.to, v).catch(() => null),
       // MKBF e quebras contam as fichas A/S/T: quando o período toca a virada na forma de lançar, o cartão avisa.
       q.kind === 'mkbf' || q.kind === 'breakdowns' ? this.recordingBreaks().catch(() => []) : [],
+      // Viagens perdidas da frota: dia útil com chuva forte no pico e perdidas bem acima do normal = causa externa provável.
+      q.kind === 'lostTrips' && !v && current.value !== null ? this.rainOnLostTrips(used.from, used.to).catch(() => []) : [],
     ]);
     const notes = breakNotes(breaks, 'quebras (fichas A/S/T)', used, addDaysIso(used.from, -spanDays(used.from, used.to)));
     return {
@@ -190,6 +207,7 @@ export class WidgetsService {
       fellBack,
       neverHadData: current.value === null && !everHad,
       ...(notes.length ? { notes } : {}),
+      ...(weatherNotes.length ? { weatherNotes } : {}),
       series,
     };
   }

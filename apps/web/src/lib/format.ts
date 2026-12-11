@@ -2,11 +2,19 @@
 
 const TZ = 'America/Sao_Paulo';
 
+const yearOf = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: TZ, year: 'numeric' });
+
+/**
+ * Dia, mês e hora; o ano aparece sempre que não é o ano corrente. O histórico vai de 2024 em
+ * diante: "31/12, 01:22" sem o ano não diz de quando é o registro.
+ */
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('pt-BR', {
+  const d = new Date(iso);
+  return d.toLocaleString('pt-BR', {
     timeZone: TZ,
     day: '2-digit',
     month: '2-digit',
+    ...(yearOf(d) === yearOf(new Date()) ? {} : { year: 'numeric' as const }),
     hour: '2-digit',
     minute: '2-digit',
   });

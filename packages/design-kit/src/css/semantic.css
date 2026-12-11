@@ -141,6 +141,13 @@
   /* Espera (cinza cheio): a vez é de alguém; nada travado, nada andando. */
   --color-waiting: var(--tp-graphite-500);
   --color-on-waiting: #ffffff;
+  /* Garagem (11/12/2026). Operação (grafite cheio): ficha aberta com o carro na rua.
+     Aguardando (âmbar claro, texto grafite): peça pedida, ficha não travada; o Bacalhau
+     (carro parado por peça) segue no âmbar escuro de --color-warning-solid. */
+  --color-state-operation: var(--tp-graphite-800);
+  --color-on-state-operation: #ffffff;
+  --color-state-awaiting: var(--tp-amber-400);
+  --color-on-state-awaiting: var(--tp-graphite-800);
 
   /* Preenchimento sólido (badge de estado): tom 500 com texto branco, como
      a referência do cliente. Fica entre 3,5:1 e 4:1 em 12 px semibold. */
@@ -314,6 +321,10 @@
     --color-on-attention: var(--tp-graphite-900);
     --color-waiting: var(--tp-graphite-600);
     --color-on-waiting: var(--tp-graphite-50);
+    --color-state-operation: var(--tp-graphite-200);
+    --color-on-state-operation: var(--tp-graphite-950);
+    --color-state-awaiting: var(--tp-amber-200);
+    --color-on-state-awaiting: var(--tp-graphite-900);
 
     --color-on-solid: var(--tp-graphite-950);
     --color-success-solid: var(--tp-green-400);
@@ -454,6 +465,10 @@
   --color-on-attention: var(--tp-graphite-900);
   --color-waiting: var(--tp-graphite-600);
   --color-on-waiting: var(--tp-graphite-50);
+  --color-state-operation: var(--tp-graphite-200);
+  --color-on-state-operation: var(--tp-graphite-950);
+  --color-state-awaiting: var(--tp-amber-200);
+  --color-on-state-awaiting: var(--tp-graphite-900);
 
   --color-on-solid: var(--tp-graphite-950);
   --color-success-solid: var(--tp-green-400);

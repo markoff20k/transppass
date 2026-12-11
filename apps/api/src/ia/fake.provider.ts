@@ -83,6 +83,14 @@ export class FakeProvider implements IaProvider {
           title: `${shortName(c.indicator)}: mudou a forma de lançar`,
           text: `Leitura de teste: ${c.mudancaNaFormaDeLancar![0]}`,
         });
+      // Chuva forte no pico: parte das perdidas tem causa externa provável (fato pronto do sistema).
+      for (const c of cards.filter((x) => x.chuvaForteNoPico?.length))
+        items.push({
+          kind: c.kind,
+          tone: 'info',
+          title: `${shortName(c.indicator)}: chuva forte no horário de pico`,
+          text: `Leitura de teste: ${c.chuvaForteNoPico![0]}`,
+        });
       if (burndown)
         items.push({
           kind: burndown.kind,
@@ -171,7 +179,9 @@ export class FakeProvider implements IaProvider {
           ? `Leitura de teste: ${c.indicator} ainda não tem registro no sistema; começa a contar com o uso do fluxo.`
           : c.value === null
             ? `Leitura de teste: ${c.indicator} sem dados para este período.`
-            : `Leitura de teste: ${fakeLine(c)}`;
+            : c.chuvaForteNoPico?.length
+              ? `Leitura de teste: ${fakeLine(c)} ${c.chuvaForteNoPico[0]}`
+              : `Leitura de teste: ${fakeLine(c)}`;
       return {
         text: JSON.stringify({
           text,
@@ -351,6 +361,7 @@ interface FakeCard {
   fellBack: boolean;
   used: { from: string; to: string };
   mudancaNaFormaDeLancar?: string[];
+  chuvaForteNoPico?: string[];
 }
 const fmt = (v: number | null) =>
   v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });

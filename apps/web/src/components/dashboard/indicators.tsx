@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, Info, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, CloudRain, Info, Minus, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import {
   INDICATOR_KINDS,
   INDICATOR_LARGE_KINDS,
@@ -498,6 +498,13 @@ function IndicatorCard({
       {w?.notes?.map((n) => (
         <span key={n} className="ind-card__data-note" title={n}>
           <Info size={14} aria-hidden />
+          <span>{n}</span>
+        </span>
+      ))}
+      {/* Causa externa provável (chuva forte no horário de pico), calculada no servidor. */}
+      {w?.weatherNotes?.map((n) => (
+        <span key={n} className="ind-card__data-note" title={n}>
+          <CloudRain size={14} aria-hidden />
           <span>{n}</span>
         </span>
       ))}

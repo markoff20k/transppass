@@ -19,7 +19,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   /** Revalida no banco para que usuários desativados percam acesso na hora. */
-  async validate(payload: JwtAccessPayload): Promise<JwtAccessPayload> {
+  async validate(payload: JwtAccessPayload & { purpose?: string }): Promise<JwtAccessPayload> {
+    // O token de confirmação da Garagem usa o mesmo segredo, mas não abre sessão.
+    if (payload.purpose) throw new UnauthorizedException('Sessão inválida');
+
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       select: { id: true, email: true, role: true, isActive: true, mustChangePassword: true },

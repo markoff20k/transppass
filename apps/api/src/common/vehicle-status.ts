@@ -91,7 +91,14 @@ const VEHICLE_HOLDERS = {
     take: 1,
     select: { status: true, signalledAt: true, eventId: true },
   },
-  failureEvents: { where: { status: OPEN_EVENT }, orderBy: { reportedAt: 'desc' }, take: 1, select: { status: true } },
+  failureEvents: {
+    // O evento cuja ficha está na rua (caixinha O da Garagem: OS aguardando a volta) não segura
+    // o carro: ele roda com a ficha aberta, e o evento só fecha na liberação.
+    where: { status: OPEN_EVENT, NOT: { workOrder: { is: { status: WorkOrderStatus.AWAITING_ENTRY } } } },
+    orderBy: { reportedAt: 'desc' },
+    take: 1,
+    select: { status: true },
+  },
   queueEntries: {
     where: {
       status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] },

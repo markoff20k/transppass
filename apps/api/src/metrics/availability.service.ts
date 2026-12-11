@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { WorkOrderStatus } from '@prisma/client';
+import { Prisma, WorkOrderStatus } from '@prisma/client';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -121,6 +121,31 @@ interface Span {
   vehicleId: string;
   from: number;
   to: number | null;
+}
+
+/** Pausa do relógio da OS: o carro rodando com a ficha aberta. `to` nulo: ainda na rua. */
+export interface Pause {
+  from: number;
+  to: number | null;
+}
+
+/**
+ * Os trechos em que a OS de fato segurou o carro: da abertura à liberação, menos as pausas
+ * (em ordem). `to` nulo no último trecho: ainda parado.
+ */
+export function stoppedSpans(from: number, to: number | null, pauses: Pause[]): [number, number | null][] {
+  const out: [number, number | null][] = [];
+  const end = to ?? Infinity;
+  let cursor = from;
+  for (const p of pauses) {
+    const left = Math.max(p.from, cursor);
+    if (left >= end) break;
+    if (left > cursor) out.push([cursor, left]);
+    if (p.to === null) return out;
+    cursor = Math.max(cursor, p.to);
+  }
+  if (cursor < end) out.push([cursor, to]);
+  return out;
 }
 
 interface CarDown {
@@ -305,30 +330,67 @@ export class AvailabilityService {
     if (last < first) return [];
     const rows = await this.prisma.workOrder.findMany({
       where: {
-        // Aguardando entrada: o carro ainda roda, a OS não prende hora nenhuma até a entrada na garagem.
-        status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
+        // A OS aberta à mão que aguarda entrada fica fora pelo STOPS_VEHICLE: o carro roda, ela não
+        // prende hora nenhuma. A de evento ou preventiva nesse estado é o carro que saiu para rodar
+        // pela Garagem (caixinha O): conta só as horas em que ficou parado antes de sair.
+        status: { not: WorkOrderStatus.CANCELLED },
         ...STOPS_VEHICLE,
         openedAt: { lt: new Date(localMidnight(last) + WINDOW_END_MIN * MIN_MS) },
         OR: [{ releasedAt: null }, { releasedAt: { gt: new Date(localMidnight(first) + WINDOW_START_MIN * MIN_MS) } }],
       },
-      select: { vehicleId: true, openedAt: true, releasedAt: true },
+      select: { id: true, status: true, vehicleId: true, openedAt: true, releasedAt: true },
     });
+    const pauses = await this.pausesOf(rows.map((w) => w.id));
     // Cada OS vai para os dias que ela pode tocar; a janela de um dia entra 1 h no dia seguinte.
     const byDay = new Map<number, Span[]>();
     for (const w of rows) {
-      const span: Span = { vehicleId: w.vehicleId, from: w.openedAt.getTime(), to: w.releasedAt?.getTime() ?? null };
-      const a = Math.max(localDay(w.openedAt) - 1, first);
-      const b = Math.min(localDay(new Date(span.to ?? now)), last);
-      for (let day = a; day <= b; day += 1) {
-        const list = byDay.get(day);
-        if (list) list.push(span);
-        else byDay.set(day, [span]);
+      const out = pauses.get(w.id) ?? [];
+      // Na rua sem relógio pausado não há o que contar (não deveria existir).
+      if (w.status === WorkOrderStatus.AWAITING_ENTRY && !out.some((p) => p.to === null)) continue;
+      for (const [from, to] of stoppedSpans(w.openedAt.getTime(), w.releasedAt?.getTime() ?? null, out)) {
+        const span: Span = { vehicleId: w.vehicleId, from, to };
+        const a = Math.max(localDay(new Date(from)) - 1, first);
+        const b = Math.min(localDay(new Date(to ?? now)), last);
+        for (let day = a; day <= b; day += 1) {
+          const list = byDay.get(day);
+          if (list) list.push(span);
+          else byDay.set(day, [span]);
+        }
       }
     }
     const out: DayCalc[] = [];
     for (let day = first; day <= last; day += 1) {
       const calc = calcDay(day, model, activeFleet, byDay.get(day) ?? [], now, vehicleId);
       if (calc) out.push(calc);
+    }
+    return out;
+  }
+
+  /**
+   * As pausas do relógio de cada OS: o tempo em que o carro rodou com a ficha aberta (caixinha O
+   * da Garagem). É o buraco entre um segmento fechado e o seguinte; `to` nulo é o carro ainda
+   * na rua. A OS que nunca saiu não tem buraco: o último segmento fecha na liberação.
+   */
+  private async pausesOf(workOrderIds: string[]): Promise<Map<string, Pause[]>> {
+    const out = new Map<string, Pause[]>();
+    if (!workOrderIds.length) return out;
+    const found = await this.prisma.$queryRaw<{ id: string; from: Date; to: Date | null }[]>`
+      SELECT s."workOrderId" AS id, s."endedAt" AS "from", n.next AS "to"
+      FROM downtime_segments s
+      JOIN work_orders w ON w.id = s."workOrderId"
+      LEFT JOIN LATERAL (
+        SELECT MIN(x."startedAt") AS next FROM downtime_segments x
+        WHERE x."workOrderId" = s."workOrderId" AND x.id <> s.id AND x."startedAt" >= s."endedAt"
+      ) n ON true
+      WHERE s."workOrderId" IN (${Prisma.join(workOrderIds.map((id) => Prisma.sql`${id}::uuid`))})
+        AND s."endedAt" IS NOT NULL
+        AND ((n.next IS NULL AND w."releasedAt" IS NULL) OR n.next > s."endedAt")
+      ORDER BY s."endedAt"`;
+    for (const p of found) {
+      const pause: Pause = { from: p.from.getTime(), to: p.to?.getTime() ?? null };
+      const list = out.get(p.id);
+      if (list) list.push(pause);
+      else out.set(p.id, [pause]);
     }
     return out;
   }

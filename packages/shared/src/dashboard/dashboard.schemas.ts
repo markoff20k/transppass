@@ -341,6 +341,11 @@ export interface DashboardWidget {
    * patamar com o km estável). Mostrados no cartão e lidos pela ia.Transppass, que só redige.
    */
   notes?: string[];
+  /**
+   * Causa externa provável no período: hoje, dias úteis com chuva forte no horário de pico em que
+   * as viagens perdidas passaram bem do normal do mês. Mostrado no cartão e lido pela ia.Transppass.
+   */
+  weatherNotes?: string[];
   /** O gráfico do período (nulo no ranking de falhas, que tem corpo próprio). */
   series: WidgetSeries | null;
 }

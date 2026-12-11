@@ -13,6 +13,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { EventsModule } from './events/events.module';
 import { QueueModule } from './queue/queue.module';
 import { WorkOrdersModule } from './work-orders/work-orders.module';
+import { GarageModule } from './garage/garage.module';
 import { MaterialsModule } from './materials/materials.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { DashboardModule } from './dashboard/dashboard.module';
@@ -61,6 +62,8 @@ import { envSchema } from './config/env.validation';
     EventsModule,
     QueueModule,
     WorkOrdersModule,
+    // Garagem: a planilha da oficina e as caixinhas O A B L, confirmadas com a senha do Líder
+    GarageModule,
     MaterialsModule,
     MetricsModule,
     DashboardModule,

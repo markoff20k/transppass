@@ -6,6 +6,7 @@ import {
   TaskStatus,
   TriageDestination,
   VehicleStatus,
+  WorkOrderStatus,
   WorkOrderType,
   FieldServiceKind,
 } from '@prisma/client';
@@ -542,24 +543,23 @@ export class EventsService {
             where: { id: eventId },
             data: { status: EventStatus.DEFERRED, isUnscheduledReturn: false, closedAt: now },
           });
-          // O deferimento não some: vira backlog e volta como escopo da próxima
-          // parada preventiva (RF-11).
-          await tx.vehicleBacklogItem.create({
+          // O carro segue na rua e o serviço fica para a manutenção noturna: a falha vira uma
+          // ficha em OPERAÇÃO (caixinha O marcada na Garagem), que a oficina vê desde já e
+          // puxa quando o carro voltar. A ficha só sinaliza: não conta o carro como parado.
+          const signalled = await tx.workOrder.create({
             data: {
+              code: await nextSequentialCode(tx, 'workOrder', 'OS'),
               vehicleId: event.vehicleId,
-              description:
-                describeFailureCode(
-                  fields.failureModeCode,
-                  fields.subsystemCode,
-                  fields.position,
-                ) ??
-                catalogItem?.description ??
-                event.reportedDescription ??
-                'Falha deferida na triagem',
-              source: 'DEFERRED_EVENT',
-              catalogItemId: catalogItem?.id,
+              type: WorkOrderType.CORRECTIVE,
+              status: WorkOrderStatus.AWAITING_ENTRY,
+              eventId,
+              openedAt: now,
+              signalledAt: now,
+              createdById: actorId,
             },
           });
+          // A ficha chega à oficina com o serviço da falha já registrado (S01).
+          await createEventTask(tx, signalled.id);
           await tx.vehicle.update({
             where: { id: event.vehicleId },
             data: { status: VehicleStatus.IN_LINE },

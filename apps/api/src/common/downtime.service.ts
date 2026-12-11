@@ -54,6 +54,24 @@ export class DowntimeService {
   }
 
   /**
+   * Pausa o relógio: fecha o segmento aberto sem abrir outro. É o carro que saiu para rodar
+   * com a ficha aberta (caixinha O da Garagem): o tempo na rua não conta como indisponível,
+   * nem no relógio da OS nem na Disponibilidade, que lê o buraco entre os segmentos
+   * (availability.service, `pausesOf`). O próximo `switchCause` reabre o relógio, na volta.
+   */
+  async pause(tx: Tx, workOrderId: string, at = new Date()): Promise<void> {
+    const open = await tx.downtimeSegment.findFirst({
+      where: { workOrderId, endedAt: null },
+      orderBy: { startedAt: 'desc' },
+    });
+    if (!open) return;
+    await tx.downtimeSegment.update({
+      where: { id: open.id },
+      data: { endedAt: at, minutes: minutesBetween(open.startedAt, at) },
+    });
+  }
+
+  /**
    * Fecha o último segmento e devolve o total acumulado da OS. A OS aberta à
    * mão devolve 0: um segmento antigo dela (de antes da regra) só é fechado.
    */

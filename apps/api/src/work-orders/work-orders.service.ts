@@ -388,6 +388,12 @@ export class WorkOrdersService {
     if (!workOrder) throw new NotFoundException('OS não encontrada');
     if (workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
     if (workOrder.status !== WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException(alreadyEntered);
+    // Ficha de evento ou de preventiva que aguarda entrada é o carro que saiu para rodar pela
+    // Garagem (caixinha O): já tem serviço, peça e horas paradas. Não se cancela, não se junta
+    // e não entra por aqui; a volta é pela própria Garagem, que mantém o relógio e a fila.
+    if (workOrder.signalledAt == null) {
+      throw new BadRequestException('O carro desta ficha saiu para rodar pela Garagem. Quando ele voltar, desmarque a caixinha O na Garagem.');
+    }
     return workOrder;
   }
 

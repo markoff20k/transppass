@@ -490,7 +490,8 @@ Regras:
 - Cartões com "neverHadData" (sem dado em data nenhuma): no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
 - Cartão sem "neverHadData" e com "value" nulo: no período escolhido não há dados; diga só isso (sem dados para este período), nunca que o indicador não tem registro no sistema.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".
-- Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.${pbRule}
+- Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.
+- Cartão com "chuvaForteNoPico": o sistema cruzou as viagens perdidas com a chuva no horário de pico e achou dias com perdidas bem acima do normal do mês. Diga que essa parte tem causa externa provável (a rua, não a manutenção), com os dias e os números do texto, em tom info. Não invente outro dia nem outra causa.${pbRule}
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
@@ -514,6 +515,7 @@ Regras:
       const prompt = `Leia o cartão de indicador abaixo (JSON) e escreva o que esse número está dizendo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "2 ou 3 frases, até 320 caracteres: o número, a comparação com o período anterior, o que a série mostra (pico, queda, dia atípico) e, se houver, onde olhar", "tone": "good|bad|warn|info"}
 
 Se o cartão trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a forma de lançar as quebras mudou e o número não é comparável com o outro trecho; use os números e o mês do texto; nunca trate como melhora ou piora da frota.
+Se trouxer "chuvaForteNoPico", diga que parte das perdidas tem causa externa provável (chuva forte no horário de pico, a rua e não a manutenção), com os dias e números do texto.
 
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
@@ -536,6 +538,8 @@ Se o cartão trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a for
       neverHadData: w.neverHadData ?? false,
       // Fato pronto do sistema (detecção na API): o período toca uma mudança na forma de lançar.
       ...(w.notes?.length ? { mudancaNaFormaDeLancar: w.notes } : {}),
+      // Fato pronto do sistema: dias de chuva forte no pico com perdidas bem acima do normal do mês.
+      ...(w.weatherNotes?.length ? { chuvaForteNoPico: w.weatherNotes } : {}),
       scope: w.vehicleCode ? `carro ${w.vehicleCode}` : 'frota',
       value: w.value,
       previous: w.previous,
