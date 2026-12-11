@@ -9,7 +9,10 @@ import { Loading, PanelShell, Seg, SummaryRow } from './panel-kit';
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 /** "Iniciar serviço": o mecânico do último serviço do carro já vem escolhido; o Líder confirma. */
-export function StartPanel({ row, onClose }: { row: GarageSheetRow; onClose: () => void }) {
+export function StartPanel({ row, taskId, onClose }: { row: GarageSheetRow; taskId?: string; onClose: () => void }) {
+  // Um serviço da lista, ou todos os pendentes da ficha.
+  const one = taskId ? row.tasks.find((t) => t.id === taskId) : undefined;
+  const pendingCount = row.tasks.filter((t) => t.status === 'PENDING').length;
   const technicians = useQuery({
     queryKey: ['technicians', 'active'],
     queryFn: () => api.get<TechnicianRow[]>('/technicians?onlyActive=true'),
@@ -35,7 +38,7 @@ export function StartPanel({ row, onClose }: { row: GarageSheetRow; onClose: () 
 
   const c = useLeaderConfirm<GarageActionResult>({
     fields: [{ id: 'gp-tech', label: 'Mecânico', ok: !!technicianId }],
-    run: (confirmToken) => garagePost(`/garage/${row.workOrderId}/start-service`, { technicianId, confirmToken }),
+    run: (confirmToken) => garagePost(`/garage/${row.workOrderId}/start-service`, { technicianId, ...(taskId ? { taskIds: [taskId] } : {}), confirmToken }),
     success: (r) => r.message,
     onDone: onClose,
   });
@@ -44,6 +47,13 @@ export function StartPanel({ row, onClose }: { row: GarageSheetRow; onClose: () 
 
   return (
     <PanelShell row={row} title="Iniciar serviço" onClose={onClose} footer={<ConfirmFooter c={c} label="Iniciar serviço" onCancel={onClose} />}>
+      {one ? (
+        <p className="gp-hint">
+          <b>{one.code}</b> · {one.description}
+        </p>
+      ) : (
+        pendingCount > 1 && <p className="gp-hint">Inicia os {pendingCount} serviços pendentes desta ficha com o mesmo mecânico.</p>
+      )}
       {open ? (
         <div className="gp-block" {...c.mark('gp-tech')}>
           <p className="gp-label">Mecânico</p>

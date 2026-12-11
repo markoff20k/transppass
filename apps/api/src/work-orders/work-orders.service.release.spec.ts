@@ -12,7 +12,7 @@ const ACTOR = '88888888-8888-4888-8888-888888888888';
 type Row = Record<string, unknown>;
 
 /** A OS pronta para liberar, com os portões já vencidos; cada teste diz de onde ela veio. */
-function build(workOrder: Row = {}) {
+function build(workOrder: Row = {}, stop: { scope?: Row[]; done?: Row[] } = {}) {
   const prisma = {
     workOrder: {
       findUnique: jest.fn().mockResolvedValue({
@@ -30,6 +30,9 @@ function build(workOrder: Row = {}) {
     vehicle: { update: jest.fn().mockResolvedValue({}) },
     failureEvent: { update: jest.fn().mockResolvedValue({}) },
     scheduledMaintenance: { update: jest.fn().mockResolvedValue({}) },
+    // O escopo da parada e os serviços concluídos da ficha: a liberação compara os dois.
+    scheduleScopeItem: { findMany: jest.fn().mockResolvedValue(stop.scope ?? []), deleteMany: jest.fn().mockResolvedValue({}) },
+    workOrderTask: { findMany: jest.fn().mockResolvedValue(stop.done ?? []) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
@@ -54,6 +57,27 @@ describe('Liberação da OS: a parada preventiva', () => {
     expect(prisma.workOrder.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: WO_ID }, data: expect.objectContaining({ status: WorkOrderStatus.RELEASED, downtimeMinutes: 95 }) }),
     );
+  });
+
+  it('preventiva liberada pela metade: a parada volta a ficar em aberto só com o que falta', async () => {
+    const step = (id: string, description: string) => ({ id, maintenanceTask: { description }, backlogItem: null });
+    const { svc, prisma } = build(
+      { scheduledMaintenanceId: STOP },
+      { scope: [step('s1', 'Trocar o óleo'), step('s2', 'Verificar freios'), step('s3', 'Calibrar pneus')], done: [{ description: 'Trocar o óleo' }] },
+    );
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    // O passo feito sai do escopo; a parada reabre e se solta da OS liberada.
+    expect(prisma.scheduleScopeItem.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['s1'] } } });
+    expect(prisma.scheduledMaintenance.update).toHaveBeenCalledWith({ where: { id: STOP }, data: { status: ScheduleStatus.PLANNED } });
+    expect(prisma.workOrder.update).toHaveBeenCalledWith({ where: { id: WO_ID }, data: { scheduledMaintenanceId: null } });
+  });
+
+  it('preventiva com todos os passos feitos: a parada se encerra', async () => {
+    const step = (id: string, description: string) => ({ id, maintenanceTask: { description }, backlogItem: null });
+    const { svc, prisma } = build({ scheduledMaintenanceId: STOP }, { scope: [step('s1', 'Trocar o óleo')], done: [{ description: 'Trocar o óleo' }] });
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    expect(prisma.scheduledMaintenance.update).toHaveBeenCalledWith({ where: { id: STOP }, data: { status: ScheduleStatus.DONE } });
+    expect(prisma.scheduleScopeItem.deleteMany).not.toHaveBeenCalled();
   });
 
   it('OS sem parada (corretiva ou avulsa): nenhuma parada é tocada', async () => {

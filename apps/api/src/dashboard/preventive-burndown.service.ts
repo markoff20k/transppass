@@ -143,6 +143,52 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
    * (lista do CCO na tela de Eventos). `seize` marca quem está parado ou com
    * falha em aberto: a hora de fazer a preventiva junto.
    */
+  /**
+   * A preventiva encaixada e ainda não concluída segue na lista com o andamento: os passos dela
+   * são os serviços da ficha que vieram do escopo da parada (mesma descrição).
+   */
+  private async progress(
+    items: PreventiveRangeItem[],
+    orders: { id: string; code: string; scheduledMaintenanceId: string | null; status: WorkOrderStatus }[],
+  ): Promise<void> {
+    const running = items.filter((it) => it.schedule?.status === ScheduleStatus.IN_EXECUTION);
+    if (!running.length) return;
+    const orderOf = new Map(orders.filter((o) => o.scheduledMaintenanceId).map((o) => [o.scheduledMaintenanceId!, o]));
+    const scheduleIds = running.map((it) => it.schedule!.id);
+    const orderIds = scheduleIds.map((id) => orderOf.get(id)?.id).filter((id): id is string => !!id);
+    if (!orderIds.length) return;
+    const [scope, tasks] = await Promise.all([
+      this.prisma.scheduleScopeItem.findMany({
+        where: { scheduledMaintenanceId: { in: scheduleIds } },
+        select: { scheduledMaintenanceId: true, maintenanceTask: { select: { description: true } }, backlogItem: { select: { description: true } } },
+      }),
+      this.prisma.workOrderTask.findMany({
+        where: { workOrderId: { in: orderIds } },
+        select: { workOrderId: true, code: true, description: true, status: true },
+        orderBy: { code: 'asc' },
+      }),
+    ]);
+    for (const it of running) {
+      const order = orderOf.get(it.schedule!.id);
+      if (!order) continue;
+      const steps = new Set(
+        scope.filter((s) => s.scheduledMaintenanceId === it.schedule!.id).map((s) => s.maintenanceTask?.description ?? s.backlogItem?.description ?? 'Item do escopo'),
+      );
+      const own = tasks.filter((t) => t.workOrderId === order.id && steps.has(t.description));
+      if (!own.length) continue;
+      const isDone = (s: string) => s === 'DONE' || s === 'APPROVED' || s === 'IN_INSPECTION';
+      it.progress = {
+        workOrderId: order.id,
+        workOrderCode: order.code,
+        total: own.length,
+        done: own.filter((t) => isDone(t.status)).length,
+        running: own.filter((t) => t.status === 'IN_PROGRESS').length,
+        // Passo tirado da ficha na liberação (não iniciado) também conta como faltando.
+        pending: own.filter((t) => !isDone(t.status) && t.status !== 'IN_PROGRESS').map((t) => ({ code: t.code, description: t.description })),
+      };
+    }
+  }
+
   async range(now = new Date()): Promise<PreventiveRange> {
     const today = brtDay(now);
     const [loaded, schedules] = await Promise.all([this.loadCached(today.slice(0, 7), now, 0), this.openSchedules()]);
@@ -194,9 +240,11 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
         seize,
         seizeInto: seize && holding ? { id: holding.id, code: holding.code } : null,
         scope: { tasks: 0, minutes: 0 },
+        progress: null,
       };
     });
     await this.scopes(items);
+    await this.progress(items, orders);
     // Quem dá para aproveitar agora vem primeiro; dentro de cada grupo, o mais perto (ou mais além) do limite.
     items.sort((a, b) => Number(b.seize) - Number(a.seize));
 

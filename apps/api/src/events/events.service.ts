@@ -553,8 +553,9 @@ export class EventsService {
               type: WorkOrderType.CORRECTIVE,
               status: WorkOrderStatus.AWAITING_ENTRY,
               eventId,
+              // Ficha de evento: sem signalledAt (ele marca só a OS aberta à mão). Na rua ela não
+              // conta o carro como parado; de volta à garagem, segura o carro como toda OS de evento.
               openedAt: now,
-              signalledAt: now,
               createdById: actorId,
             },
           });

@@ -172,3 +172,7 @@
   .gp-blocker dl > div { grid-template-columns: 1fr; gap: 0; }
   .gp-req .tp-badge { align-self: flex-start; }
 }
+
+/* Aviso do que fica para a próxima parada (serviços não iniciados na liberação). */
+.gp-note { margin: 0; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); color: var(--color-text-secondary); font-size: var(--tp-text-sm); line-height: 1.4; }
+.gp-note b { color: var(--color-text); font-weight: var(--tp-weight-semibold); }

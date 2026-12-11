@@ -10,6 +10,8 @@ export type GaragePanelKind = 'start' | 'operation-on' | 'operation-off' | 'part
 export interface GaragePanelAction {
   kind: GaragePanelKind;
   row: GarageSheetRow;
+  /** Só no 'start': inicia um serviço da lista em vez de todos os pendentes da ficha. */
+  taskId?: string;
 }
 
 interface Props {
@@ -24,13 +26,13 @@ interface Props {
  */
 export function GaragePanels({ action, onClose }: Props) {
   if (!action) return null;
-  const { kind, row } = action;
+  const { kind, row, taskId } = action;
   // A chave refaz o painel (e limpa o rascunho) quando a ação ou a ficha muda.
-  const key = `${kind}:${row.workOrderId}`;
+  const key = `${kind}:${row.workOrderId}:${taskId ?? ''}`;
 
   switch (kind) {
     case 'start':
-      return <StartPanel key={key} row={row} onClose={onClose} />;
+      return <StartPanel key={key} row={row} taskId={taskId} onClose={onClose} />;
     case 'operation-on':
       return <OperationOnPanel key={key} row={row} onClose={onClose} />;
     case 'operation-off':

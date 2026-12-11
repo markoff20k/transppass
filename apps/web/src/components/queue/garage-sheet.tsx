@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   OFFICE_STATUS_LABELS,
+  TASK_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
   type GarageBoard,
   type GarageSheet as GarageSheetData,
@@ -28,6 +29,7 @@ import {
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
+import { taskStatusTone } from '@/lib/tones';
 import { PAGE_SIZES, usePager, type PagerModel } from '@/lib/pager';
 import { useTableFilters, type FilterCol, type TableFilters } from '@/lib/table-filters';
 import { useUiState } from '@/features/auth/use-ui-pref';
@@ -63,6 +65,8 @@ export type SheetMode = 'planilha' | 'etapas';
 export type GarageAction = {
   kind: 'start' | 'operation-on' | 'operation-off' | 'part' | 'stop-car' | 'part-info' | 'release';
   row: GarageSheetRow;
+  /** Só no 'start': um serviço da lista, em vez de todos os pendentes. */
+  taskId?: string;
 };
 
 type Filter = 'all' | OfficeStatus;
@@ -538,6 +542,8 @@ function Planilha() {
   const [filter, setFilter] = useUiState<SheetFilter>('garagem.planilha.status', 'all');
   const [filtersOpen, setFiltersOpen] = useUiState<boolean>('garagem.planilha.filtrosAbertos', false);
   const [action, setAction] = useState<GarageAction | null>(null);
+  // A linha aberta mostra os serviços da ficha (uma por vez).
+  const [openRow, setOpenRow] = useState<string | null>(null);
 
   const sheet = useQuery({
     queryKey: ['garage', 'sheet'],
@@ -761,7 +767,13 @@ function Planilha() {
             </thead>
             <tbody>
               {page.map((r) => (
-                <SheetLine key={r.workOrderId} row={r} onAction={(kind) => setAction({ kind, row: r })} />
+                <SheetLine
+                  key={r.workOrderId}
+                  row={r}
+                  open={openRow === r.workOrderId}
+                  onToggle={() => setOpenRow(openRow === r.workOrderId ? null : r.workOrderId)}
+                  onAction={(kind, taskId) => setAction({ kind, row: r, taskId })}
+                />
               ))}
               <FilterEmpty filters={filters} colSpan={15}>
                 Nenhuma ficha com esses filtros.
@@ -786,7 +798,17 @@ function Planilha() {
 }
 
 /** Uma ficha: os dados, o selo, as quatro caixinhas e a impressão. */
-function SheetLine({ row: r, onAction }: { row: GarageSheetRow; onAction: (kind: GarageAction['kind']) => void }) {
+function SheetLine({
+  row: r,
+  open,
+  onToggle,
+  onAction,
+}: {
+  row: GarageSheetRow;
+  open: boolean;
+  onToggle: () => void;
+  onAction: (kind: GarageAction['kind'], taskId?: string) => void;
+}) {
   const closed = r.status === 'ENCERRADA';
   const detail = r.failure.detail;
   const failTitle = `${r.isSafety ? 'Falha de segurança: ' : ''}${r.failure.title}${detail ? ` · ${detail}` : ''}`;
@@ -794,8 +816,27 @@ function SheetLine({ row: r, onAction }: { row: GarageSheetRow; onAction: (kind:
   const start = r.nextStep === 'START';
   // No retrabalho o botão ocupa o lugar do nome: quem estava no serviço vai na dica do botão.
   const lastMechanic = r.suggestedTechnician?.name.trim().split(/\s+/)[0];
+  // Serviço pendente se inicia pela lista enquanto a ficha está na garagem e antes do encerramento.
+  const pendingTasks = r.tasks.filter((t) => t.status === 'PENDING');
+  const canStartTasks = !closed && r.status !== 'OPERACAO' && r.boxes.A.enabled;
   return (
-    <tr data-s={r.status}>
+    <>
+    <tr
+      data-s={r.status}
+      className={`gs-line${open ? ' is-open' : ''}`}
+      tabIndex={0}
+      aria-expanded={open}
+      title={open ? 'Fechar os serviços da ficha' : 'Ver os serviços da ficha'}
+      // O clique na linha abre os serviços; botões, caixinhas e links seguem com a própria ação.
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a, input, select')) return;
+        onToggle();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
+        onToggle();
+      }}
+    >
       <td className="gs-car">
         <CarCode code={r.vehicleCode} />
       </td>
@@ -891,6 +932,50 @@ function SheetLine({ row: r, onAction }: { row: GarageSheetRow; onAction: (kind:
         </a>
       </td>
     </tr>
+    {open && (
+      <tr className="gs-detail">
+        <td colSpan={15}>
+          <div className="gs-tasks">
+            <div className="gs-tasks__head">
+              <span className="gs-tasks__k">
+                Serviços da ficha <b>{r.tasks.length}</b>
+              </span>
+              {canStartTasks && pendingTasks.length > 1 && (
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onAction('start')}>
+                  <Play size={14} fill="currentColor" aria-hidden />
+                  Iniciar pendentes ({pendingTasks.length})
+                </button>
+              )}
+            </div>
+            {r.tasks.length === 0 ? (
+              <span className="gs-muted">Nenhum serviço registrado nesta ficha ainda.</span>
+            ) : (
+              <ul className="gs-tasks__list">
+                {r.tasks.map((t) => (
+                  <li key={t.id} className="gs-task">
+                    <span className="gs-task__code">{t.code}</span>
+                    <span className="gs-task__text" title={t.description}>
+                      {t.description}
+                    </span>
+                    <span className="gs-task__who">{t.technicianName ?? 'Sem mecânico'}</span>
+                    <span className={`tp-badge ${taskStatusTone(t.status)}`}>{t.isRework ? 'Retrabalho' : TASK_STATUS_LABELS[t.status]}</span>
+                    <span className="gs-task__act">
+                      {canStartTasks && t.status === 'PENDING' && (
+                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onAction('start', t.id)} title={`Iniciar o serviço ${t.code}`}>
+                          <Play size={14} fill="currentColor" aria-hidden />
+                          Iniciar
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </td>
+      </tr>
+    )}
+    </>
   );
 }
 

@@ -8183,3 +8183,37 @@ button.ev-codelink:hover { background: none; color: var(--color-brand-active); }
   .gs-scroll { min-height: 0; }
   .gs-tkey { display: none; }
 }
+
+/* Garagem · linha aberta: os serviços da ficha (corretiva e preventiva encaixada). */
+.gs-table tbody tr.gs-line { cursor: pointer; }
+.gs-table tbody tr.gs-line:focus-visible { outline: 2px solid var(--color-text); outline-offset: -2px; }
+.gs-table tbody tr.gs-line.is-open > td { background: var(--color-surface-sunken); border-bottom-color: transparent; }
+.gs-table tbody tr.gs-detail > td { padding: 4px 20px 16px; background: var(--color-surface-sunken); border-bottom: 1px solid var(--color-border); }
+.gs-tasks { display: grid; gap: 8px; min-width: 0; }
+.gs-tasks__k { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary); }
+.gs-tasks__k b { margin-left: 4px; color: var(--color-text); font-variant-numeric: tabular-nums; }
+.gs-tasks__list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); overflow: hidden; }
+.gs-tasks__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; }
+.gs-tasks__head .tp-btn, .gs-task__act .tp-btn { gap: 6px; height: 28px; min-height: 28px; padding: 0 11px 0 9px; white-space: nowrap; font-weight: var(--tp-weight-semibold); }
+.gs-tasks__head .tp-btn svg, .gs-task__act .tp-btn svg { flex: none; width: 14px; height: 14px; max-width: none; }
+.gs-task__act { display: flex; justify-content: flex-end; width: 92px; }
+.gs-task { display: grid; grid-template-columns: 44px minmax(0, 1fr) 160px 124px auto; align-items: center; gap: 16px; min-height: 40px; padding: 4px 14px; }
+.gs-task + .gs-task { border-top: 1px solid var(--color-border-subtle, var(--color-border)); }
+.gs-task__code { font-weight: var(--tp-weight-semibold); font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
+.gs-task__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); }
+.gs-task__who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
+@media (max-width: 900px) {
+  .gs-task { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
+  .gs-task__who { display: none; }
+}
+
+/* Preventivas para encaixar · preventiva já encaixada e ainda não concluída: andamento dos passos. */
+.pjoin__progress { display: grid; gap: 6px; min-width: 0; }
+.pjoin__pgline { margin: 0; font-size: var(--tp-text-sm); }
+.pjoin__pgbar { height: 6px; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
+.pjoin__pgbar > i { display: block; height: 100%; border-radius: 999px; background: var(--color-info-solid); }
+.pjoin__pending { font-size: var(--tp-text-sm); }
+.pjoin__pending > summary { cursor: pointer; color: var(--color-text); font-weight: var(--tp-weight-semibold); }
+.pjoin__pending > ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+.pjoin__pending li { color: var(--color-text-secondary); line-height: 1.35; }
+.pjoin__pending li b { margin-right: 6px; color: var(--color-text); font-variant-numeric: tabular-nums; }

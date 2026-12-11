@@ -34,7 +34,7 @@ const at = (km: number, r: PreventiveRangeItem) => Math.min(100, Math.max(0, ((k
  * da tolerância, o que entraria na OS e quanto soma à previsão. A lista completa
  * da tolerância fica na tela de Preventiva.
  */
-export function PreventiveJoinSection({ place }: { place: 'fila' | 'preventiva' }) {
+export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fila' | 'preventiva'; hideEmpty?: boolean }) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
   // A fila diz onde o carro está (valeta, posição); é a mesma consulta da Garagem, dividida no cache.
@@ -52,12 +52,17 @@ export function PreventiveJoinSection({ place }: { place: 'fila' | 'preventiva' 
   const byOrder = new Map(queue.filter((q) => q.workOrderId).map((q) => [q.workOrderId!, q]));
   // Onde o carro está pesa depois da situação: o que já está na valeta decide primeiro, depois a ordem de espera.
   const where = (r: PreventiveRangeItem) => {
-    const q = r.seizeInto ? byOrder.get(r.seizeInto.id) : undefined;
+    const id = r.seizeInto?.id ?? r.progress?.workOrderId;
+    const q = id ? byOrder.get(id) : undefined;
     return q ? (q.status === 'IN_SERVICE' ? 0 : q.position) : 999;
   };
   const items = (range.data?.items ?? [])
-    .filter((r) => r.seizeInto)
+    // Entra o que dá para encaixar agora e a preventiva já encaixada que ainda não terminou.
+    .filter((r) => r.seizeInto || r.progress)
     .sort((a, b) => BAND_RANK[a.band] - BAND_RANK[b.band] || where(a) - where(b) || a.kmToLimit - b.kmToLimit);
+
+  // Na Planilha da Garagem a seção só aparece quando há o que encaixar.
+  if (hideEmpty && items.length === 0) return null;
 
   return (
     <CollapsibleCard
@@ -81,9 +86,11 @@ export function PreventiveJoinSection({ place }: { place: 'fila' | 'preventiva' 
       ) : (
         <div className="queue-cards">
           {items.map((r) => {
-            const q = byOrder.get(r.seizeInto!.id);
+            const into = r.seizeInto ?? { id: r.progress!.workOrderId, code: r.progress!.workOrderCode };
+            const q = byOrder.get(into.id);
+            const pg = r.progress;
             const info = [r.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[r.technology]].filter(Boolean).join(' · ');
-            const order = <Link to={`/os/${r.seizeInto!.id}`}>{r.seizeInto!.code}</Link>;
+            const order = <Link to={`/os/${into.id}`}>{into.code}</Link>;
             const over = r.band === 'overdue';
             return (
               <article key={r.vehicleId} className="tp-card queue-card pjoin">
@@ -133,11 +140,42 @@ export function PreventiveJoinSection({ place }: { place: 'fila' | 'preventiva' 
                   <span>limite {formatNumber(r.upperKm)}</span>
                 </div>
 
-                <p className="pjoin__cost">
-                  <StepsTip packageId={r.packageId} scheduleId={r.schedule?.id} tasks={r.scope.tasks} minutes={r.scope.minutes} suffix=" a mais na previsão" />
-                </p>
+                {pg ? (
+                  // Preventiva já encaixada: o que foi feito e o que falta.
+                  <div className="pjoin__progress">
+                    <p className="pjoin__pgline">
+                      <b>
+                        {pg.done} de {pg.total} passos feitos
+                      </b>
+                      {pg.running > 0 && <span className="tp-muted"> · {pg.running} em execução</span>}
+                    </p>
+                    <div className="pjoin__pgbar" role="img" aria-label={`${pg.done} de ${pg.total} passos feitos`}>
+                      <i style={{ width: `${pg.total ? (pg.done / pg.total) * 100 : 0}%` }} />
+                    </div>
+                    {pg.pending.length > 0 ? (
+                      <details className="pjoin__pending">
+                        <summary>
+                          {pg.pending.length === 1 ? 'Falta 1 passo' : `Faltam ${pg.pending.length} passos`}
+                        </summary>
+                        <ul>
+                          {pg.pending.map((t) => (
+                            <li key={t.code}>
+                              <b>{t.code}</b> {t.description}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : (
+                      <span className="tp-muted">Todos os passos iniciados.</span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="pjoin__cost">
+                    <StepsTip packageId={r.packageId} scheduleId={r.schedule?.id} tasks={r.scope.tasks} minutes={r.scope.minutes} suffix=" a mais na previsão" />
+                  </p>
+                )}
 
-                {canAct && (
+                {canAct && !pg && (
                   <footer className="queue-card__actions">
                     <JoinPreventiveButton r={r} onClick={() => ask(r)} />
                   </footer>

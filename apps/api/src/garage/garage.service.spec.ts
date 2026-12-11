@@ -4,7 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { QueueStatus, TaskStatus, UserRole, WorkOrderStatus } from '@prisma/client';
 import { GARAGE_CONFIRM_PURPOSE, type WorkOrderDetail } from '@app/shared';
 import { LeaderConfirmService } from '../auth/leader-confirm.service';
-import { GarageService, blockersOf, commonCauses, countersOf, saoPauloDayStart, toRow } from './garage.service';
+import { GarageService, blockersOf, leftoverOf, commonCauses, countersOf, saoPauloDayStart, toRow } from './garage.service';
 
 const SECRET = 'segredo-de-teste';
 const WO = '44444444-4444-4444-8444-444444444444';
@@ -178,6 +178,20 @@ describe('Garagem: a confirmação do Líder vale para toda ação', () => {
 });
 
 describe('Garagem: iniciar serviço', () => {
+  it('com taskIds inicia só o serviço pedido, mesmo com outro em andamento', async () => {
+    const b = build({ workOrder: { tasks: [task({ status: TaskStatus.IN_PROGRESS }), task({ id: T2, code: 'S02' }), task({ id: 'x', code: 'S03' })] } });
+    const out = await b.svc.startService(WO, { technicianId: TECH, taskIds: [T2], confirmToken: await tokenOf() }, SESSION);
+
+    expect(b.workOrders.startTask.mock.calls).toEqual([[T2, LEADER]]);
+    expect(out).toEqual({ workOrderId: WO, message: 'Serviço iniciado com David.' });
+  });
+
+  it('com taskIds de serviço que já não está pendente, recusa', async () => {
+    const b = build({ workOrder: { tasks: [task({ status: TaskStatus.IN_PROGRESS }), task({ id: T2, code: 'S02' })] } });
+    await expect(b.svc.startService(WO, { technicianId: TECH, taskIds: [T1], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('não está mais pendente');
+    expect(b.workOrders.startTask).not.toHaveBeenCalled();
+  });
+
   it('designa o mecânico aos serviços pendentes e inicia cada um, em nome do Líder', async () => {
     const b = build({ workOrder: { tasks: [task(), task({ id: T2, code: 'S02' }), task({ id: 'x', code: 'S03', status: TaskStatus.DONE })] } });
     const out = await b.svc.startService(WO, { technicianId: TECH, confirmToken: await tokenOf() }, SESSION);
@@ -190,7 +204,7 @@ describe('Garagem: iniciar serviço', () => {
       [T1, LEADER],
       [T2, LEADER],
     ]);
-    expect(out).toEqual({ workOrderId: WO, message: 'Serviço iniciado com David.' });
+    expect(out).toEqual({ workOrderId: WO, message: '2 serviços iniciados com David.' });
     expect(b.audit.write).toHaveBeenCalledWith(
       expect.objectContaining({ actorId: LEADER, action: 'garage.startService', after: expect.objectContaining({ sessionUserId: SESSION, tasks: ['S01', 'S02'] }) }),
     );
@@ -590,10 +604,14 @@ describe('Garagem: caixinha L (liberar)', () => {
   it('serviço que ninguém iniciou: o L não conclui por ele, manda iniciar', async () => {
     const pending = detail({ status: WorkOrderStatus.OPEN }, [{ status: TaskStatus.PENDING }]);
     expect(blockersOf(pending)).toEqual([{ what: 'O serviço S01 ainda não foi iniciado', who: 'Líder: usar "Iniciar serviço" na planilha, ou iniciar o serviço na OS' }]);
-    // Vários pendentes cabem numa linha só do painel.
+    // Com um serviço já andando, os que ninguém iniciou (passos da preventiva encaixada) não seguram
+    // a liberação: ficam para a próxima parada.
     const many = detail({}, [{}, { status: TaskStatus.PENDING }]);
     many.tasks.push(...[3, 4, 5].map((n) => ({ ...many.tasks[1]!, id: `t${n}`, code: `S0${n}` })));
-    expect(blockersOf(many).map((b) => b.what)).toEqual(['4 serviços ainda não foram iniciados: S02, S03, S04 e mais 1']);
+    expect(blockersOf(many)).toEqual([]);
+    expect(leftoverOf(many).map((t) => t.code)).toEqual(['S02', 'S03', 'S04', 'S05']);
+    // Sem nada iniciado, nada fica para depois: a ficha não se libera.
+    expect(leftoverOf(pending)).toEqual([]);
     const rework = detail({}, [{ status: TaskStatus.PENDING, reopenedCount: 1 }]);
     expect(blockersOf(rework)[0]!.what).toBe('O retrabalho do serviço S01 ainda não foi iniciado');
 

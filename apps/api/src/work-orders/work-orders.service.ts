@@ -1489,10 +1489,32 @@ export class WorkOrdersService {
       // Preventiva programada: a parada se encerra com a OS. Em execução para
       // sempre, ela impediria a próxima programação do carro.
       if (workOrder.scheduledMaintenanceId) {
-        await tx.scheduledMaintenance.update({
-          where: { id: workOrder.scheduledMaintenanceId },
-          data: { status: ScheduleStatus.DONE },
-        });
+        // Preventiva liberada pela metade (passos não iniciados saíram da ficha): a parada volta a
+        // ficar em aberto só com o que falta, para continuar na lista de preventivas para encaixar.
+        const [scope, done] = await Promise.all([
+          tx.scheduleScopeItem.findMany({
+            where: { scheduledMaintenanceId: workOrder.scheduledMaintenanceId },
+            select: { id: true, maintenanceTask: { select: { description: true } }, backlogItem: { select: { description: true } } },
+          }),
+          tx.workOrderTask.findMany({
+            where: { workOrderId: id, status: { in: [TaskStatus.DONE, TaskStatus.APPROVED, TaskStatus.IN_INSPECTION] } },
+            select: { description: true },
+          }),
+        ]);
+        const finished = new Set(done.map((t) => t.description));
+        const stepOf = (s: (typeof scope)[number]) => s.maintenanceTask?.description ?? s.backlogItem?.description ?? 'Item do escopo';
+        const executed = scope.filter((s) => finished.has(stepOf(s)));
+        if (scope.length > 0 && executed.length < scope.length) {
+          await tx.scheduleScopeItem.deleteMany({ where: { id: { in: executed.map((s) => s.id) } } });
+          await tx.scheduledMaintenance.update({ where: { id: workOrder.scheduledMaintenanceId }, data: { status: ScheduleStatus.PLANNED } });
+          // A parada só se liga a uma OS: solta desta para a próxima poder recebê-la.
+          await tx.workOrder.update({ where: { id }, data: { scheduledMaintenanceId: null } });
+        } else {
+          await tx.scheduledMaintenance.update({
+            where: { id: workOrder.scheduledMaintenanceId },
+            data: { status: ScheduleStatus.DONE },
+          });
+        }
       }
 
       await this.queue.finish(tx, id);

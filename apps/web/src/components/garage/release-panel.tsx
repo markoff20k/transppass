@@ -167,6 +167,19 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
         </div>
       )}
 
+      {check.leftover.length > 0 && (
+        <p className="gp-note">
+          <b>
+            {check.leftover.length === 1 ? '1 serviço não iniciado fica' : `${check.leftover.length} serviços não iniciados ficam`} para a próxima parada do carro
+          </b>
+          {': '}
+          {check.leftover
+            .slice(0, 4)
+            .map((t) => t.code)
+            .join(', ')}
+          {check.leftover.length > 4 ? ` e mais ${check.leftover.length - 4}` : ''}. Saem desta ficha e voltam como pendência.
+        </p>
+      )}
       <LeaderConfirmBlock c={c} />
     </PanelShell>
   );

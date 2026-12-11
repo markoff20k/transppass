@@ -57,6 +57,8 @@ const confirmToken = z.string({ required_error: 'Confirme com a senha do Líder'
 
 export const garageStartServiceSchema = z.object({
   technicianId: z.string({ required_error: 'Escolha o mecânico' }).uuid({ message: 'Escolha o mecânico' }),
+  /** Só estes serviços (o "Iniciar" de uma linha da lista). Sem ele, todos os pendentes da ficha. */
+  taskIds: z.array(z.string().uuid()).min(1).optional(),
   confirmToken,
 });
 export type GarageStartServiceInput = z.infer<typeof garageStartServiceSchema>;
@@ -280,6 +282,11 @@ export interface GarageReleaseCheck {
   subsystemCode: string | null;
   /** Serviços que o painel mostra: os que faltam concluir e os que faltam inspecionar. */
   tasks: GarageReleaseTask[];
+  /**
+   * Serviços que ninguém iniciou (ex.: passos da preventiva encaixada). Não impedem a liberação:
+   * saem da ficha e voltam como pendência da próxima parada do carro.
+   */
+  leftover: { id: string; code: string; description: string }[];
   /** Motivos de reprovação da inspeção. */
   rejectionReasons: { id: string; code: string; description: string }[];
   /** A limpeza ainda não terminou: aprovar encerra e inspeciona, e a ficha segue para a limpeza. */

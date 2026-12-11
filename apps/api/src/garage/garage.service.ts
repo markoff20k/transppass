@@ -225,8 +225,11 @@ export class GarageService {
       tasks = (await this.requireOpen(workOrderId)).tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
     }
 
-    const pending = tasks.filter((t) => t.status === TaskStatus.PENDING);
+    const wanted = input.taskIds ? new Set(input.taskIds) : null;
+    const pending = tasks.filter((t) => t.status === TaskStatus.PENDING && (!wanted || wanted.has(t.id)));
     if (!pending.length) {
+      // O "Iniciar" de um serviço da lista: ele já não está pendente (outra tela andou na frente).
+      if (wanted) throw new BadRequestException('Este serviço não está mais pendente. Confira a lista da ficha.');
       if (tasks.some((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL)) {
         throw new BadRequestException('O serviço está parado esperando peça. Ele segue quando a peça chegar.');
       }
@@ -249,7 +252,8 @@ export class GarageService {
       after: { technicianId: input.technicianId, tasks: pending.map((t) => t.code), sessionUserId },
     });
 
-    return { workOrderId, message: `Serviço iniciado com ${nicknameOf(technician.name)}.` };
+    const what = pending.length === 1 ? 'Serviço iniciado' : `${pending.length} serviços iniciados`;
+    return { workOrderId, message: `${what} com ${nicknameOf(technician.name)}.` };
   }
 
   // --- Caixinha O: carro na rua com a ficha aberta -------------------------------
@@ -664,6 +668,7 @@ export class GarageService {
       blockers: detail.gates.canRelease ? [] : blockersOf(detail),
       subsystemCode: extra.event?.subsystemCode ?? null,
       tasks,
+      leftover: state.leftover.map((t) => ({ id: t.id, code: t.code, description: t.description })),
       rejectionReasons: reasons,
       cleaningPending: detail.type === 'CLEANING' ? false : detail.cleaning?.status !== CleaningStatus.DONE,
     };
@@ -712,6 +717,9 @@ export class GarageService {
       }
     }
 
+    // Liberar com serviço que ninguém iniciou: ele sai da ficha e volta como pendência da próxima parada.
+    if (!rejected && state.leftover.length) await this.setAside(workOrderId, detail.vehicleId, state.leftover, leader, sessionUserId);
+
     for (const f of finishing) await this.workOrders.finishTask(f.task.id, f.input, leader.id);
     // Reprovado volta para o mecânico: encerrar tecnicamente só para reabrir em seguida não faz sentido.
     if (!rejected && !detail.techClosedAt) await this.workOrders.techClose(workOrderId, leader.id);
@@ -735,6 +743,51 @@ export class GarageService {
     return onlyCleaning
       ? { workOrderId, released: false, next: 'CLEANING', message: 'Encerrada e inspecionada. Segue para a limpeza.' }
       : { workOrderId, released: false, next: 'BLOCKED', message: after.gates.blockingReasons.join('; ') };
+  }
+
+  /**
+   * Serviços não iniciados na hora da liberação (em geral, passos da preventiva encaixada que não
+   * deu tempo de fazer): são cancelados na ficha e viram pendência do carro, que entra no escopo
+   * da próxima parada. A liberação não espera por eles.
+   */
+  private async setAside(
+    workOrderId: string,
+    vehicleId: string,
+    tasks: { id: string; code: string; description: string }[],
+    leader: ConfirmedLeader,
+    sessionUserId: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.workOrderTask.updateMany({
+        where: { id: { in: tasks.map((t) => t.id) }, workOrderId, status: TaskStatus.PENDING, startedAt: null },
+        data: { status: TaskStatus.CANCELLED },
+      });
+      // Outra tela iniciou algum deles no meio do caminho: a liberação para e o Líder confere a lista.
+      if (changed.count !== tasks.length) throw new BadRequestException('Um serviço da ficha foi iniciado agora. Abra a liberação de novo.');
+      // Passo da preventiva encaixada continua no escopo da parada, que volta a ficar em aberto na
+      // liberação; só o que não é da parada vira pendência solta do carro.
+      const wo = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { scheduledMaintenanceId: true } });
+      const scope = wo?.scheduledMaintenanceId
+        ? await tx.scheduleScopeItem.findMany({
+            where: { scheduledMaintenanceId: wo.scheduledMaintenanceId },
+            select: { maintenanceTask: { select: { description: true } }, backlogItem: { select: { description: true } } },
+          })
+        : [];
+      const ofStop = new Set(scope.map((s) => s.maintenanceTask?.description ?? s.backlogItem?.description ?? 'Item do escopo'));
+      const loose = tasks.filter((t) => !ofStop.has(t.description));
+      if (loose.length) {
+        await tx.vehicleBacklogItem.createMany({
+          data: loose.map((t) => ({ vehicleId, description: t.description, source: 'MANUAL' as const })),
+        });
+      }
+    });
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.release.setAside',
+      entity: 'WorkOrder',
+      entityId: workOrderId,
+      after: { tasks: tasks.map((t) => t.code), reason: 'não iniciados na liberação: ficam para a próxima parada', sessionUserId },
+    });
   }
 
   private async finishRelease(workOrderId: string, leader: ConfirmedLeader, sessionUserId: string, tasks: string[]): Promise<GarageReleaseResult> {
@@ -774,8 +827,14 @@ export class GarageService {
         description: t.description,
         status: t.status,
         unsettled: !TASK_STATUSES_SETTLED.includes(t.status),
-        subsystemCode: confirmed.get(t.id) ?? extra.event?.subsystemCode ?? null,
+        // Só o serviço da falha (S01 da ficha de evento) herda o subsistema do evento. Os demais
+        // (passos da preventiva encaixada, avaria da limpeza) concluem sem causa de falha.
+        subsystemCode: confirmed.get(t.id) ?? (t.code === 'S01' ? (extra.event?.subsystemCode ?? null) : null),
       }));
+    // O que ninguém iniciou não segura o carro: fica para a próxima parada.
+    const leftoverIds = new Set(leftoverOf(detail).map((t) => t.id));
+    const leftover = tasks.filter((t) => leftoverIds.has(t.id));
+    const doing = tasks.filter((t) => !leftoverIds.has(t.id));
 
     const officeStatus = officeStatusOf({
       status: detail.status,
@@ -788,7 +847,7 @@ export class GarageService {
       openPartRequests: extra.materialRequests.length,
     });
 
-    return { detail, extra, tasks, officeStatus };
+    return { detail, extra, tasks: doing, leftover, officeStatus };
   }
 
   /** Quantas vezes cada modo de falha apareceu nos eventos de cada sistema: o mais comum vem primeiro. */
@@ -976,6 +1035,17 @@ function pendingDamages(detail: WorkOrderDetail): number {
 
 const START_WHO = 'Líder: usar "Iniciar serviço" na planilha, ou iniciar o serviço na OS';
 
+/**
+ * Serviços que ninguém iniciou e que não impedem a liberação: saem da ficha e voltam como
+ * pendência da próxima parada. Só vale quando alguma coisa da ficha foi feita ou está em
+ * andamento; retrabalho pendente não entra (foi reprovado e tem de ser refeito).
+ */
+export function leftoverOf(detail: WorkOrderDetail): WorkOrderDetail['tasks'] {
+  const active = detail.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
+  const untouched = active.filter((t) => t.status === TaskStatus.PENDING && !isReworkTask(t));
+  return untouched.length < active.length ? untouched : [];
+}
+
 /** O que impede a liberação por esta tela e quem resolve. Vazio: o Líder resolve tudo no painel. */
 export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
   if (detail.status === WorkOrderStatus.AWAITING_ENTRY) {
@@ -987,8 +1057,10 @@ export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
 
   if (!active.length && !cleaningOnly) out.push({ what: 'A ficha não tem serviço lançado', who: 'Manutenção: lançar o serviço na OS' });
 
-  // Serviço que ninguém iniciou (ou retrabalho que não recomeçou) não se conclui pela liberação.
-  const notStarted = active.filter((t) => t.status === TaskStatus.PENDING);
+  // Retrabalho que não recomeçou segura a liberação; e a ficha em que nada foi iniciado não se libera.
+  // O resto que ninguém iniciou (passos da preventiva encaixada) fica para a próxima parada.
+  const leftover = new Set(leftoverOf(detail).map((t) => t.id));
+  const notStarted = active.filter((t) => t.status === TaskStatus.PENDING && !leftover.has(t.id));
   if (notStarted.length === 1) {
     const t = notStarted[0]!;
     out.push({

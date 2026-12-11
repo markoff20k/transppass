@@ -41,8 +41,8 @@ async function main() {
           type: WorkOrderType.CORRECTIVE,
           status: WorkOrderStatus.AWAITING_ENTRY,
           eventId: ev.id,
+          // Ficha de evento: sem signalledAt, que marca só a OS aberta à mão.
           openedAt: decidedAt,
-          signalledAt: decidedAt,
           createdById: ev.triage!.decidedById,
         },
       });

@@ -225,7 +225,14 @@ export function QueuePage() {
     );
   };
 
-  if (view !== 'atual') return <div className="gx-body"><GarageSheet mode={view} /></div>;
+  if (view !== 'atual')
+    return (
+      <div className="gx-body">
+        {/* Carro na oficina com a preventiva na tolerância: a hora de encaixar é antes de o serviço acabar. */}
+        <PreventiveJoinSection place="fila" hideEmpty />
+        <GarageSheet mode={view} />
+      </div>
+    );
 
   return (
     <>

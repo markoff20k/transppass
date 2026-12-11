@@ -1055,6 +1055,19 @@ export interface PreventiveRangeItem {
    * passo sem estimativa). É também o que o "Encaixar preventiva" soma à OS.
    */
   scope: { tasks: number; minutes: number };
+  /**
+   * Preventiva já encaixada numa ficha e ainda não concluída: quantos passos foram feitos,
+   * quantos estão em andamento e quais faltam. Nulo quando a preventiva não está em execução.
+   */
+  progress: {
+    workOrderId: string;
+    workOrderCode: string;
+    total: number;
+    done: number;
+    running: number;
+    /** Os passos que ainda não foram iniciados. */
+    pending: { code: string; description: string }[];
+  } | null;
 }
 
 export interface PreventiveRange {
