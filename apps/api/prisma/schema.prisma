@@ -250,6 +250,29 @@ model RainDay {
   @@map("rain_days")
 }
 
+/// Lentidão do trânsito de São Paulo medida pela CET (base CET-Waze), em km,
+/// a cada 30 min e por região. Uma linha por leitura.
+model TrafficReading {
+  date           DateTime @db.Date
+  /// Fechamento da leitura, "HH:MM" (00:00 a 23:30).
+  slot           String   @db.VarChar(5)
+  centro         Int
+  leste          Int
+  norte          Int
+  oeste          Int
+  sul            Int
+  cidadeToda     Int
+  totalPrincipal Int
+  totalLocal     Int
+  /// idPeriodo da CET.
+  periodId       Int?
+  source         String   @default("cet") @db.VarChar(24)
+  fetchedAt      DateTime @default(now())
+
+  @@id([date, slot])
+  @@map("traffic_readings")
+}
+
 /// Viagens por linha, dia e sentido (arquivo "7-Viagens"): programadas × monitoradas; perdidas = programadas − monitoradas (ASSUMIDO).
 model LineTripDay {
   id             String   @id @default(uuid()) @db.Uuid

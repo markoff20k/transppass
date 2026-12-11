@@ -10,11 +10,12 @@ import { ImpactService } from './impact.service';
 import { PreventiveBurndownService } from './preventive-burndown.service';
 import { FoundDefectsService } from './found-defects.service';
 import { RainService } from './rain.service';
+import { TrafficService } from './traffic.service';
 
 @Module({
   imports: [MetricsModule, EventsModule, ConsumptionModule],
   controllers: [DashboardController],
-  providers: [DashboardService, NoticesService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService, RainService],
+  providers: [DashboardService, NoticesService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService, RainService, TrafficService],
   // A frase do dia da ia.Transppass lê a mesma foto da garagem que o Dashboard mostra.
   exports: [DashboardService, WidgetsService, ImpactService, PreventiveBurndownService],
 })
