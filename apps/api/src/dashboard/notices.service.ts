@@ -4,6 +4,9 @@ import type { DashboardNotice, DashboardNotices, NoticeSeverity } from '@app/sha
 import { PrismaService } from '../prisma/prisma.service';
 import { NOT_CLEANING, QUEUE_STOPS_VEHICLE, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
+import { RainService } from './rain.service';
+import { TrafficService } from './traffic.service';
+import { streetNotices } from './street-notices';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -67,11 +70,15 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  */
 @Injectable()
 export class NoticesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rain: RainService,
+    private readonly traffic: TrafficService,
+  ) {}
 
   async build(): Promise<DashboardNotices> {
     const now = new Date();
-    const [garage, rescue, triage, safety, workOrders, parts, queue, replacement, inspections, releases, preventive, freshness] = await Promise.all([
+    const [garage, rescue, triage, safety, workOrders, parts, queue, replacement, inspections, releases, preventive, freshness, street] = await Promise.all([
       this.garage(now),
       this.rescue(now),
       this.triage(now),
@@ -84,13 +91,18 @@ export class NoticesService {
       this.releases(now),
       this.preventive(now),
       this.freshness(),
+      // A rua agora (chuva e trânsito): se a fonte falhar, o letreiro segue sem essas linhas.
+      Promise.all([this.rain.now().catch(() => null), this.traffic.latest().catch(() => null)]).then(([r, t]) =>
+        streetNotices(r, t, new Date(now.getTime() - 3 * HOUR_MS).toISOString().slice(0, 10)),
+      ),
     ]);
     const items = [...garage, ...rescue, ...triage, ...safety, ...workOrders, ...parts, ...queue, ...replacement, ...inspections, ...releases, ...preventive, ...freshness.items].sort(
       (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || (a.at ?? '').localeCompare(b.at ?? ''),
     );
     const counts: Record<NoticeSeverity, number> = { critical: 0, warning: 0, info: 0, good: 0 };
     for (const i of items) counts[i.severity] += 1;
-    return { generatedAt: now.toISOString(), items, counts, dataThrough: freshness.dataThrough };
+    // A rua vai no fim da fita e fora da contagem: é contexto do dia, não aviso para alguém resolver.
+    return { generatedAt: now.toISOString(), items: [...items, ...street], counts, dataThrough: freshness.dataThrough };
   }
 
   // --- [Garagem] o movimento de agora, etapa por etapa ----------------------------------

@@ -362,6 +362,7 @@ interface FakeCard {
   used: { from: string; to: string };
   mudancaNaFormaDeLancar?: string[];
   chuvaForteNoPico?: string[];
+  transitoPesadoNoPico?: string[];
 }
 const fmt = (v: number | null) =>
   v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });

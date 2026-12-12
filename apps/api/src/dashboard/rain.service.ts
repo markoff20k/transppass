@@ -17,11 +17,38 @@ const DAY_MS = 86_400_000;
 const RECENT_TTL_MS = 3 * 3_600_000;
 const FAIL_BACKOFF_MS = 10 * 60_000;
 const TIMEOUT_MS = 20_000;
+const NOW_TTL_MS = 10 * 60_000;
 /** Começo da série: o primeiro dia da remessa de dados da frota. */
 export const RAIN_SINCE = '2024-01-01';
 
 interface HourlyResponse {
   hourly?: { time?: string[]; precipitation?: (number | null)[] };
+}
+
+/** A leitura de agora: chuva da última hora fechada e do dia até ela. */
+export interface RainNow {
+  /** Hora local da leitura, "HH:00". */
+  hour: string;
+  lastHourMm: number;
+  todayMm: number;
+}
+
+/** A hora fechada mais recente e o acumulado do dia até ela, da resposta horária de hoje. */
+export function rainNowOf(r: HourlyResponse, nowLocal: string): RainNow | null {
+  const time = r.hourly?.time ?? [];
+  const mm = r.hourly?.precipitation ?? [];
+  const today = nowLocal.slice(0, 10);
+  let last: { t: string; v: number } | null = null;
+  let total = 0;
+  time.forEach((t, i) => {
+    const v = mm[i];
+    if (t.slice(0, 10) !== today || t.slice(0, 13) > nowLocal.slice(0, 13) || v === null || v === undefined || !Number.isFinite(v)) return;
+    total += v;
+    if (!last || t > last.t) last = { t, v };
+  });
+  if (!last) return null;
+  const l = last as { t: string; v: number };
+  return { hour: `${l.t.slice(11, 13)}:00`, lastHourMm: round1(l.v), todayMm: round1(total) };
 }
 
 export interface RainDayRow {
@@ -78,6 +105,7 @@ export class RainService implements OnApplicationBootstrap {
   private readonly log = new Logger('Chuva');
   private failedAt = 0;
   private syncing: Promise<number> | null = null;
+  private nowCache: { at: number; value: RainNow | null } | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -103,6 +131,20 @@ export class RainService implements OnApplicationBootstrap {
       this.syncing = null;
     });
     return this.syncing;
+  }
+
+  /** Chuva da última hora e do dia, para o letreiro. Busca a cada 10 min no máximo; sem resposta, nada. */
+  async now(): Promise<RainNow | null> {
+    if (this.off) return null;
+    if (this.nowCache && Date.now() - this.nowCache.at < NOW_TTL_MS) return this.nowCache.value;
+    try {
+      const r = await this.get('https://api.open-meteo.com/v1/forecast', { past_days: '0', forecast_days: '1' });
+      const nowLocal = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 16);
+      this.nowCache = { at: Date.now(), value: rainNowOf(r, nowLocal) };
+    } catch {
+      this.nowCache = { at: Date.now(), value: this.nowCache?.value ?? null };
+    }
+    return this.nowCache.value;
   }
 
   /** Chuva no pico (6h–10h e 16h–20h) por dia, em mm, de `from` a `to` (AAAA-MM-DD). Dia sem leitura fica de fora. */

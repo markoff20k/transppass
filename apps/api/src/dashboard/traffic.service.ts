@@ -87,6 +87,45 @@ export class TrafficService implements OnApplicationBootstrap {
     await this.sync().catch(() => undefined);
   }
 
+  /**
+   * A leitura mais recente de hoje e o normal daquele horário: mediana do mesmo horário nos mesmos
+   * tipos de dia (útil, sábado, domingo) das últimas 8 semanas. Sem leitura hoje, nada.
+   */
+  async latest(): Promise<TrafficNow | null> {
+    if (this.off) return null;
+    const today = localToday();
+    const last = await this.prisma.trafficReading.findFirst({ where: { date: asDate(today) }, orderBy: { slot: 'desc' } });
+    if (!last) return null;
+    const kind = dayKind(today);
+    const past = await this.prisma.trafficReading.findMany({
+      where: { slot: last.slot, date: { gte: asDate(addDays(today, -56)), lt: asDate(today) } },
+      select: { date: true, oeste: true, cidadeToda: true },
+    });
+    const same = past.filter((p) => dayKind(p.date.toISOString().slice(0, 10)) === kind);
+    return {
+      slot: last.slot,
+      oeste: last.oeste,
+      cidadeToda: last.cidadeToda,
+      normalOeste: same.length >= 3 ? median(same.map((p) => p.oeste)) : null,
+      normalCidade: same.length >= 3 ? median(same.map((p) => p.cidadeToda)) : null,
+    };
+  }
+
+  /**
+   * Lentidão da Zona Oeste no pico por dia (km), de `from` a `to` (AAAA-MM-DD): média das leituras
+   * das 6h às 9h30 e das 16h às 19h30, como no estudo. Dia sem as duas janelas fica de fora.
+   */
+  async oestePeakByDay(from: string, to: string): Promise<Map<string, number>> {
+    const rows = await this.prisma.$queryRaw<{ d: string; km: number }[]>`
+      SELECT to_char(date, 'YYYY-MM-DD') AS d,
+             (avg(oeste) FILTER (WHERE slot BETWEEN '06:00' AND '09:30') + avg(oeste) FILTER (WHERE slot BETWEEN '16:00' AND '19:30'))::float / 2 AS km
+      FROM traffic_readings
+      WHERE date BETWEEN ${from}::date AND ${to}::date
+      GROUP BY date
+      HAVING count(*) FILTER (WHERE slot BETWEEN '06:00' AND '09:30') >= 4 AND count(*) FILTER (WHERE slot BETWEEN '16:00' AND '19:30') >= 4`;
+    return new Map(rows.map((r) => [r.d, Number(r.km)]));
+  }
+
   /** Busca os dias que faltam de `TRAFFIC_SINCE` até hoje. Devolve quantas leituras gravou. Uma rodada por vez. */
   sync(): Promise<number> {
     this.running ??= this.fill().finally(() => {
@@ -163,6 +202,24 @@ export class TrafficService implements OnApplicationBootstrap {
   }
 }
 
+export interface TrafficNow {
+  /** "HH:MM" da leitura. */
+  slot: string;
+  oeste: number;
+  cidadeToda: number;
+  normalOeste: number | null;
+  normalCidade: number | null;
+}
+
+const dayKind = (iso: string) => {
+  const w = new Date(`${iso}T12:00:00Z`).getUTCDay();
+  return w === 0 ? 'dom' : w === 6 ? 'sab' : 'util';
+};
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const localToday = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);

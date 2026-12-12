@@ -202,7 +202,9 @@ export type NoticeKind =
   | 'preventive'
   | 'inspection'
   | 'release'
-  | 'garage';
+  | 'garage'
+  /** Condições da rua (chuva, trânsito): informação, não entra na contagem de avisos. */
+  | 'street';
 
 /**
  * Uma linha do letreiro do Dashboard: um fato real em andamento no sistema
@@ -346,6 +348,8 @@ export interface DashboardWidget {
    * as viagens perdidas passaram bem do normal do mês. Mostrado no cartão e lido pela ia.Transppass.
    */
   weatherNotes?: string[];
+  /** Trânsito pesado no pico com o diesel rendendo menos (cartão de diesel da frota). */
+  trafficNotes?: string[];
   /** O gráfico do período (nulo no ranking de falhas, que tem corpo próprio). */
   series: WidgetSeries | null;
 }

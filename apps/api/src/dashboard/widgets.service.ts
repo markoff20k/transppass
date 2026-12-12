@@ -11,6 +11,8 @@ import { DashboardService } from './dashboard.service';
 import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
 import { rainNotes, rainyLostDays } from './rain-notes';
 import { RainService } from './rain.service';
+import { trafficDieselNotes } from './traffic-notes';
+import { TrafficService } from './traffic.service';
 
 const DAY_MS = 86_400_000;
 /** Começo do detalhe do tempo parado estimado (o cartão troca a rosca por etapa pela série quando vê isto). */
@@ -95,6 +97,7 @@ export class WidgetsService {
     private readonly dashboard: DashboardService,
     private readonly fleetAvailability: AvailabilityService,
     private readonly rain: RainService,
+    private readonly traffic: TrafficService,
   ) {}
 
   /** Viradas de patamar nas quebras (forma de lançar), recalculadas a cada 6 h: muda só com carga nova. */
@@ -111,6 +114,18 @@ export class WidgetsService {
       value: Math.round(s.downMinutes / breaks),
       detail: `${ESTIMATED_DOWNTIME} pela operação e pelas fichas: ${fmtInt(s.downMinutes / 60)} h paradas ÷ ${fmtInt(breaks)} quebras`,
     };
+  }
+
+  /** Diesel da frota: o rendimento nos dias úteis de trânsito pesado no pico contra os outros dias úteis do período. */
+  private async trafficOnDiesel(fromIso: string, toIso: string): Promise<string[]> {
+    const monthFrom = `${fromIso.slice(0, 7)}-01`;
+    const monthTo = addDaysIso(`${shiftMonth(toIso.slice(0, 7), 1)}-01`, -1);
+    const [slow, fleet] = await Promise.all([
+      this.traffic.oestePeakByDay(monthFrom, monthTo),
+      this.consumption.fleet({ energy: VehicleTechnology.DIESEL, from: fromIso, to: toIso, months: 12 }),
+    ]);
+    if (!slow.size) return [];
+    return trafficDieselNotes(fleet.daily.map((d) => ({ date: d.date, km: d.km, amount: d.amount })), slow, fromIso, toIso);
   }
 
   /** Os dias de chuva forte no pico em que as perdidas da frota passaram do normal do mês. */
@@ -184,13 +199,15 @@ export class WidgetsService {
     // período. Período anterior ao começo dos dados (ex.: set/2025 com remessa a partir de 2026)
     // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
     const everHad = last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null);
-    const [vehicle, series, breaks, weatherNotes] = await Promise.all([
+    const [vehicle, series, breaks, weatherNotes, trafficNotes] = await Promise.all([
       v ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
       this.series(q.kind, used.from, used.to, v).catch(() => null),
       // MKBF e quebras contam as fichas A/S/T: quando o período toca a virada na forma de lançar, o cartão avisa.
       q.kind === 'mkbf' || q.kind === 'breakdowns' ? this.recordingBreaks().catch(() => []) : [],
       // Viagens perdidas da frota: dia útil com chuva forte no pico e perdidas bem acima do normal = causa externa provável.
       q.kind === 'lostTrips' && !v && current.value !== null ? this.rainOnLostTrips(used.from, used.to).catch(() => []) : [],
+      // Diesel da frota: dia útil com a Zona Oeste bem mais travada que o normal do mês rende menos = causa externa provável.
+      q.kind === 'consumptionDiesel' && !v && current.value !== null ? this.trafficOnDiesel(used.from, used.to).catch(() => []) : [],
     ]);
     const notes = breakNotes(breaks, 'quebras (fichas A/S/T)', used, addDaysIso(used.from, -spanDays(used.from, used.to)));
     return {
@@ -208,6 +225,7 @@ export class WidgetsService {
       neverHadData: current.value === null && !everHad,
       ...(notes.length ? { notes } : {}),
       ...(weatherNotes.length ? { weatherNotes } : {}),
+      ...(trafficNotes.length ? { trafficNotes } : {}),
       series,
     };
   }

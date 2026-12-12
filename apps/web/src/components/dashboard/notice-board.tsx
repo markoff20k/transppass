@@ -29,6 +29,19 @@ function noticeTone(n: DashboardNotice): NoticeTone {
   return n.severity === 'critical' && !RED_KINDS.has(n.kind) ? 'pending' : n.severity;
 }
 
+/** Sem aviso, a fita abre com "Tudo em dia" antes das condições da rua. */
+const CLEAR_ITEM = (title: string, text: string): DashboardNotice => ({
+  id: 'clear',
+  severity: 'good',
+  kind: 'garage',
+  area: title,
+  title: text,
+  text,
+  to: null,
+  at: null,
+  vehicleCode: null,
+});
+
 const clip = (text: string) => (text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1).trimEnd()}…` : text);
 
 // O letreiro é o retrato do agora (PAM a caminho, no local, triagem esperando): busca de 15 em 15 s
@@ -105,7 +118,10 @@ export function NoticeBoard() {
   if (query.isPending && !query.data) return <TickerSkeleton />;
   if (!query.data) return null;
 
-  const items = query.data.items;
+  const all_ = query.data.items;
+  // Chuva e trânsito correm na fita, mas não contam como aviso nem mudam a cor da lanterna.
+  const items = all_.filter((i) => i.kind !== 'street');
+  const street = all_.filter((i) => i.kind === 'street');
   const tone: NoticeTone | 'clear' = items.some((i) => noticeTone(i) === 'critical')
     ? 'critical'
     : items.some((i) => noticeTone(i) === 'pending')
@@ -119,27 +135,27 @@ export function NoticeBoard() {
 
   return (
     <section className={`ticker ticker--${tone} dash-glass`} aria-label={t.dash.notices.title}>
-      <button type="button" className="ticker__cap ticker__cap--btn" onClick={() => setAll(true)} disabled={items.length === 0} title="Ver todos os avisos">
+      <button type="button" className="ticker__cap ticker__cap--btn" onClick={() => setAll(true)} disabled={all_.length === 0} title="Ver todos os avisos">
         <i className="ticker__beacon" aria-hidden />
         <span className="ticker__label">{t.dash.notices.title}</span>
         {items.length > 0 && <b className="ticker__count">{items.length}</b>}
       </button>
-      {items.length === 0 ? (
+      {items.length === 0 && street.length === 0 ? (
         <div className="ticker__view ticker__view--still">
           <span className="ticker__clear">
             <b>{t.dash.notices.clear}</b> {t.dash.notices.clearText}
           </span>
         </div>
       ) : (
-        <Reel items={items} />
+        <Reel items={items.length ? [...items, ...street] : [CLEAR_ITEM(t.dash.notices.clear, t.dash.notices.clearText), ...street]} />
       )}
-      {items.length > 0 && (
+      {all_.length > 0 && (
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ticker__all" onClick={() => setAll(true)}>
           <List size={14} aria-hidden /> Ver todos
         </button>
       )}
       <span className="ticker__meta">{meta}</span>
-      <AllNotices open={all} items={items} meta={meta} onClose={() => setAll(false)} />
+      <AllNotices open={all} items={all_} meta={meta} onClose={() => setAll(false)} />
     </section>
   );
 }
@@ -163,12 +179,14 @@ function AllNotices({ open, items, meta, onClose }: { open: boolean; items: Dash
   const areas = [...new Set(items.map((i) => i.area))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const area = areas.includes(savedArea) ? savedArea : '';
   const shown = area ? items.filter((i) => i.area === area) : items;
+  // A mesma contagem da lanterna: chuva e trânsito aparecem na lista, mas não são aviso.
+  const alerts = items.filter((i) => i.kind !== 'street').length;
   const go = (to: string) => {
     onClose();
     navigate(to);
   };
   return (
-    <Modal open={open} onClose={onClose} title="Avisos" description={`${items.length} ${items.length === 1 ? 'aviso' : 'avisos'} · ${meta}`} width={760} className="notices-all">
+    <Modal open={open} onClose={onClose} title="Avisos" description={`${alerts} ${alerts === 1 ? 'aviso' : 'avisos'} · ${meta}`} width={760} className="notices-all">
       {areas.length > 1 && (
         <div className="tp-segmented notices-all__filter" role="radiogroup" aria-label="Filtrar por área">
           <button type="button" role="radio" aria-checked={area === ''} className={`tp-segmented__item${area === '' ? ' is-active' : ''}`} onClick={() => setArea('')}>
