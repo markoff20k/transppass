@@ -930,7 +930,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
             )}
             <button
               type="button"
-              className={`tp-btn tp-btn--secondary tp-btn--sm gs-filterbtn${showFilters ? ' is-open' : ''}`}
+              className={`tp-btn tp-btn--ghost tp-btn--sm gs-filterbtn${showFilters ? ' is-open' : ''}`}
               aria-expanded={showFilters}
               onClick={() => setFiltersOpen(!showFilters)}
               title={showFilters ? 'Esconder a linha de filtros' : 'Filtrar por coluna'}
@@ -1967,7 +1967,7 @@ function Etapas({
         now={now}
       >
         {(r) => (
-          <Link to={`/os/${r.workOrderId}`} className="tp-btn tp-btn--secondary tp-btn--sm">
+          <Link to={`/os/${r.workOrderId}`} className="tp-btn tp-btn--ghost tp-btn--sm">
             Chamar para a garagem
           </Link>
         )}

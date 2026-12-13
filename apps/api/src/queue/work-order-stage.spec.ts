@@ -26,7 +26,7 @@ describe('workOrderStage — em que pé está a OS', () => {
 
   it('o roxo não é tom de etapa: fica para o prazo estourado', () => {
     const cases: WorkOrderStageInput[] = [os(), os({ tasks: [task('PENDING')] }), os({ tasks: [task('BLOCKED_BY_MATERIAL')] }), os({ tasks: [task('APPROVED')] })];
-    for (const c of cases) expect(['info', 'danger', 'success', 'neutral']).toContain(workOrderStage(c).tone);
+    for (const c of cases) expect(['info', 'warning', 'danger', 'success', 'neutral']).toContain(workOrderStage(c).tone);
   });
 
   it('sem serviço lançado; nunca "nenhum serviço aberto"', () => {
@@ -44,7 +44,7 @@ describe('workOrderStage — em que pé está a OS', () => {
   });
 
   it('só serviços parados por material: Bacalhau; com serviço a iniciar: espera o mecânico', () => {
-    expect(workOrderStage(os({ tasks: [task('BLOCKED_BY_MATERIAL'), task('DONE')] }))).toMatchObject({ key: 'BACALHAU', tone: 'neutral', owner: 'Almoxarifado', action: 'entregar a peça' });
+    expect(workOrderStage(os({ tasks: [task('BLOCKED_BY_MATERIAL'), task('DONE')] }))).toMatchObject({ key: 'BACALHAU', tone: 'warning', owner: 'Almoxarifado', action: 'entregar a peça' });
     expect(workOrderStage(os({ tasks: [task('BLOCKED_BY_MATERIAL'), task('PENDING')] }))).toMatchObject({ key: 'TO_START', detail: '0 de 2 serviços prontos · 1 em Bacalhau', owner: 'Mecânico', action: 'iniciar o serviço' });
   });
 

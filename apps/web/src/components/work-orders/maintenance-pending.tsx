@@ -157,7 +157,7 @@ function PendingRow({
           </button>
         ) : (
           to && (
-            <Link to={to} className="tp-btn tp-btn--secondary tp-btn--sm">
+            <Link to={to} className="tp-btn tp-btn--ghost tp-btn--sm">
               {item.kind === 'backlog' ? 'Ver preventiva' : 'Ver OS'} <ArrowRight size={14} aria-hidden />
             </Link>
           )

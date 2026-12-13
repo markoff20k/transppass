@@ -102,7 +102,7 @@ export function PartsLabPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">
             Peças inspecionadas · 90 dias
             <InfoTip label="O que é o laboratório" align="start" className="fleet-tip">

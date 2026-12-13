@@ -29,7 +29,8 @@ export type WorkOrderStageKey =
   | 'RELEASED'
   | 'CANCELLED';
 
-export type WorkOrderStageTone = 'info' | 'danger' | 'success' | 'neutral';
+/** Cores de estado do sistema: info = execução (azul), warning = peça/Bacalhau (âmbar), danger = retrabalho, success = pronto. */
+export type WorkOrderStageTone = 'info' | 'warning' | 'danger' | 'success' | 'neutral';
 
 export interface WorkOrderStage {
   key: WorkOrderStageKey;
@@ -117,7 +118,7 @@ export function workOrderStage(wo: WorkOrderStageInput): WorkOrderStage {
   const progress = blocked ? `${ready} · ${blocked} em Bacalhau` : ready;
   if (running) return stage('IN_PROGRESS', 'Em execução', 'info', progress, ['Mecânico', 'concluir o serviço']);
   if (toStart) return stage('TO_START', 'Serviço a iniciar', 'neutral', progress, ['Mecânico', 'iniciar o serviço']);
-  if (blocked) return stage('BACALHAU', 'Bacalhau', 'neutral', `${plural(blocked, 'serviço parado', 'serviços parados')} esperando peça`, ['Almoxarifado', 'entregar a peça']);
+  if (blocked) return stage('BACALHAU', 'Bacalhau', 'warning', `${plural(blocked, 'serviço parado', 'serviços parados')} esperando peça`, ['Almoxarifado', 'entregar a peça']);
 
   // Todo o serviço terminou: o resto é o caminho até liberar.
   if (!wo.techClosedAt) return stage('AWAITING_TECH_CLOSE', 'Aguardando encerramento técnico', 'neutral', ready, ['Manutenção', 'encerrar a OS']);

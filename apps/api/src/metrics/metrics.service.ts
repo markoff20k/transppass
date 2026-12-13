@@ -315,7 +315,7 @@ export class MetricsService {
               yesterday: missedY,
               last7: missed7,
               last30: missed30,
-              note: 'janelas de reposição estouradas (RF-29) — proxy até a Operação apurar viagens perdidas',
+              note: 'janelas de reposição estouradas, como estimativa até a Operação apurar as viagens perdidas',
             },
       workOrders: {
         open: woOpen,

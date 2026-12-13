@@ -249,7 +249,7 @@ export function NewWorkOrderDrawer({
               <ul className="tp-note__list">
                 {openWorkOrders.map((w) => (
                   <li key={w.id}>
-                    <Link to={`/os/${w.id}`} onClick={onClose}>{w.code}</Link>
+                    <Link to={`/os/${w.id}`} className="tp-ref" onClick={onClose}>{w.code}</Link>
                     {' · '}
                     {WORK_ORDER_STATUS_LABELS[w.status]}
                     {w.reason ? ` · ${w.reason}` : ''}

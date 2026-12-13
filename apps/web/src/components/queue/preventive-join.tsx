@@ -19,7 +19,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BusRender } from '@/components/bus/bus-render';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { JoinPreventiveButton, useJoinPreventive } from '@/components/scheduling/join-preventive';
+import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 
 const TITLE = 'Preventivas para encaixar';
@@ -69,6 +69,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
 
   // Na Planilha da Garagem a seção só aparece quando há o que encaixar.
   if (hideEmpty && items.length === 0) return null;
+  const urgentId = mostUrgentJoin(items);
 
   return (
     <CollapsibleCard
@@ -192,7 +193,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
 
                 {canAct && !pg && (
                   <footer className="queue-card__actions">
-                    <JoinPreventiveButton r={r} onClick={() => ask(r)} />
+                    <JoinPreventiveButton r={r} urgent={r.vehicleId === urgentId} onClick={() => ask(r)} />
                   </footer>
                 )}
               </article>

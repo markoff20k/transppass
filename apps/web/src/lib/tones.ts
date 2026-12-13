@@ -23,13 +23,12 @@ export function taskStatusTone(status: TaskStatus | string): string {
   }
 }
 
-/** Preventiva do mês: no prazo em verde, com atraso em âmbar, vencida sem serviço em roxo (pede ação); a vencer fica neutra. */
+/** Preventiva do mês: no prazo em verde; com atraso e vencida em roxo (atraso é roxo em toda tela, âmbar é peça); a vencer fica neutra. */
 export function preventiveBurndownTone(status: PreventiveBurndownStatus): string {
   switch (status) {
     case 'done':
       return 'tp-badge--success';
     case 'late':
-      return 'tp-badge--warning';
     case 'overdue':
       return 'tp-badge--pending';
     default:
@@ -48,9 +47,11 @@ export function workOrderStatusTone(status: WorkOrderStatus | string): string {
       return 'tp-badge--info';
     case 'WAITING_PART':
       return 'tp-badge--warning';
-    // Etapas finais: ainda tem gente no carro, então o mesmo azul de "Em execução".
-    // Laranja fica só para botão (10/12/2026).
+    // Concluída: o serviço está pronto, verde como a liberada (cliente, 13/12/2026).
     case 'TECH_CLOSED':
+      return 'tp-badge--success';
+    // Inspeção e limpeza: ainda tem gente no carro, o mesmo azul de "Em execução".
+    // Laranja fica só para botão (10/12/2026).
     case 'IN_INSPECTION':
     case 'IN_CLEANING':
       return 'tp-badge--info';

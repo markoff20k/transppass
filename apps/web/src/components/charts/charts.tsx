@@ -454,9 +454,9 @@ export function MkbfTrendChart({
             <ReferenceArea
               x1={rows[zoom.drag.a]!.label}
               x2={rows[zoom.drag.b]!.label}
-              fill="var(--color-brand)"
+              fill="var(--color-text-muted)"
               fillOpacity={0.12}
-              stroke="var(--color-brand)"
+              stroke="var(--color-text-muted)"
               strokeOpacity={0.5}
             />
           )}
@@ -614,7 +614,7 @@ export function AvailabilityByDayChart({
           <YAxis axisLine={false} tickLine={false} width={44} domain={[lo, 100]} ticks={ticks} tickFormatter={(v: number) => `${v}%`} />
           <ReferenceLine y={targetPct} />
           {zoom.drag && rows[zoom.drag.a] && rows[zoom.drag.b] && (
-            <ReferenceArea x1={rows[zoom.drag.a]!.label} x2={rows[zoom.drag.b]!.label} fill="var(--color-brand)" fillOpacity={0.12} stroke="var(--color-brand)" strokeOpacity={0.5} />
+            <ReferenceArea x1={rows[zoom.drag.a]!.label} x2={rows[zoom.drag.b]!.label} fill="var(--color-text-muted)" fillOpacity={0.12} stroke="var(--color-text-muted)" strokeOpacity={0.5} />
           )}
           <Tooltip
             cursor={{ stroke: 'var(--color-border-strong)' }}
@@ -765,9 +765,9 @@ export function AvailabilityByHourChart({
             <ReferenceArea
               x1={rows[zoom.drag.a]!.hour}
               x2={rows[zoom.drag.b]!.hour}
-              fill="var(--color-brand)"
+              fill="var(--color-text-muted)"
               fillOpacity={0.12}
-              stroke="var(--color-brand)"
+              stroke="var(--color-text-muted)"
               strokeOpacity={0.5}
             />
           )}

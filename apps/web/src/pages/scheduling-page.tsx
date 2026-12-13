@@ -144,14 +144,14 @@ export function SchedulingPage() {
           <span className="tp-kpi__label">Vencem em 1.000 km</span>
           <strong className="tp-kpi__value">{dueSoon}</strong>
         </div>
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Paradas programadas</span>
           <strong className="tp-kpi__value">{scheduled}</strong>
         </div>
         <div className={`tp-kpi ${kitsLate > 0 ? 'tp-kpi--warn' : ''}`}>
           <span className="tp-kpi__label">Kits para hoje</span>
           <strong className="tp-kpi__value">{kitsLate}</strong>
-          <span className="tp-kpi__note">separação em D-1 (RF-25)</span>
+          <span className="tp-kpi__note">separação em D-1</span>
         </div>
       </div>
 
@@ -171,7 +171,7 @@ export function SchedulingPage() {
         head={
           <>
             <div>
-              <h3>Linha do tempo por km projetado (RF-10)</h3>
+              <h3>Linha do tempo por km projetado</h3>
               <span className="chart__hint">clique num carro para programar a parada</span>
             </div>
             <FilterTools filters={filters} />
@@ -182,7 +182,7 @@ export function SchedulingPage() {
           <BrandLoader size={44} label="Carregando" />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--filters">
+            <table className="tp-table tp-table--filters tbl-timeline">
               <thead>
                 <tr>
                   <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
@@ -214,11 +214,11 @@ export function SchedulingPage() {
                     <td className="is-num">{formatNumber(r.currentKm)}</td>
                     <td className="is-num">
                       {r.projectedKm === null ? '—' : formatNumber(r.projectedKm)}
-                      {r.isKmDegraded && <span className="tp-badge tp-badge--warning" style={{ marginLeft: 6 }} title="Sem leitura de odômetro há mais de 2 dias — projeção desatualizada">odômetro atrasado</span>}
+                      {r.isKmDegraded && <span className="tp-badge tp-badge--pending td-badge-below" title="Sem leitura de odômetro há mais de 2 dias — projeção desatualizada">odômetro atrasado</span>}
                     </td>
                     <td>
                       {r.nextPackageName ?? '—'}
-                      {r.nextWindowKm !== null && <span className="tp-muted" style={{ marginLeft: 6 }}>{formatNumber(r.nextWindowKm)} km</span>}
+                      {r.nextWindowKm !== null && <span className="wo-table__sub">aos {formatNumber(r.nextWindowKm)} km</span>}
                     </td>
                     <td className={`is-num ${r.alert === 'overdue' ? 'tp-pending-text' : ''}`}>
                       {r.kmToWindow === null ? '—' : `${r.kmToWindow < 0 ? '−' : ''}${formatNumber(Math.abs(r.kmToWindow))} km`}
@@ -243,7 +243,7 @@ export function SchedulingPage() {
         )}
       </CollapsibleCard>
 
-      <div className="tp-split">
+      <div className="tp-split tp-split--tables">
         <CollapsibleCard
           id="preventiva.paradas"
           className="tp-card"
@@ -300,7 +300,7 @@ export function SchedulingPage() {
           label="Kits em D-1"
           head={
             <div>
-              <h3>Kits em D-1 (RF-25)</h3>
+              <h3>Kits em D-1</h3>
               <span className="chart__hint">o que o Estoque separa na véspera</span>
             </div>
           }
@@ -310,7 +310,7 @@ export function SchedulingPage() {
           ) : (
             <div className="tp-stack tp-stack--tight">
               {(kits.data ?? []).map((k) => (
-                <div key={k.id} className={`tp-card ${k.isLate ? 'tp-card--pending' : k.isDueToday ? 'tp-card--warning' : k.status !== 'PENDING' ? 'tp-card--success' : ''}`} style={{ padding: 'var(--tp-space-3)' }}>
+                <div key={k.id} className="tp-card" style={{ padding: 'var(--tp-space-3)' }}>
                   <div className="tp-card__head">
                     <div>
                       <CarCode code={k.vehicleCode} /> <span className="tp-muted">· {k.kitName}</span>
@@ -373,13 +373,14 @@ function arrivalLabel(days: number | null): string {
 function scheduleBadge(s: ScheduleStatus): string {
   switch (s) {
     case ScheduleStatus.CONFIRMED:
+    case ScheduleStatus.DONE:
       return 'tp-badge--success';
     case ScheduleStatus.IN_EXECUTION:
       return 'tp-badge--info';
+    // Planejado e reagendado esperam a data: cinza (âmbar é peça; laranja é só botão).
     case ScheduleStatus.PLANNED:
-      return 'tp-badge--warning';
     case ScheduleStatus.RESCHEDULED:
-      return 'tp-badge--brand';
+      return '';
     default:
       return '';
   }
@@ -456,7 +457,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
       wide
       eyebrow={d ? `${d.planName} · ${d.packageName}` : 'Parada preventiva'}
       title={d ? `Carro ${carLabel(d.vehicleCode)} · ${formatNumber(d.targetKm)} km` : 'Carregando…'}
-      description={d ? `${d.vehiclePlate} · ${VEHICLE_TECHNOLOGY_LABELS[d.technology]} · km atual ${formatNumber(d.currentKm)}` : undefined}
+      description={d ? `${VEHICLE_TECHNOLOGY_LABELS[d.technology]} · km atual ${formatNumber(d.currentKm)}` : undefined}
       footer={
         d && mode === 'view' ? (
           <>
@@ -521,17 +522,17 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           {mode === 'view' && (
             <>
               <div className="tp-stack tp-stack--tight">
-                <h3>Travas da saída da escala (RN-10)</h3>
+                <h3>Travas da saída da escala</h3>
                 <ul className="tp-gates">
                   <li className={`tp-gate${d.plannedDate ? ' tp-gate--open' : ''}`}>Data definida</li>
-                  <li className={`tp-gate${d.kitReady ? ' tp-gate--open' : ''}`}>Kit separado em D-1 pelo Estoque (RF-25)</li>
-                  <li className={`tp-gate${d.teamReserved ? ' tp-gate--open' : ''}`}>Equipe reservada pela Manutenção (RF-12)</li>
+                  <li className={`tp-gate${d.kitReady ? ' tp-gate--open' : ''}`}>Kit separado em D-1 pelo Estoque</li>
+                  <li className={`tp-gate${d.teamReserved ? ' tp-gate--open' : ''}`}>Equipe reservada pela Manutenção</li>
                 </ul>
               </div>
 
               <div className="tp-stack tp-stack--tight">
                 <div className="tp-card__head">
-                  <h3>Escopo — pacote + backlog (RF-11) · {d.scope.length} item(ns)</h3>
+                  <h3>Escopo — pacote + backlog · {d.scope.length} item(ns)</h3>
                   <FilterTools filters={scopeFilters} />
                 </div>
                 <div className="tp-table-wrap">
@@ -557,7 +558,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
               {d.reschedules.length > 0 && (
                 <div className="tp-stack tp-stack--tight">
-                  <h3>Reprogramações (RF-13)</h3>
+                  <h3>Reprogramações</h3>
                   <ol className="tp-timeline">
                     {d.reschedules.map((r) => (
                       <li key={r.id}>
@@ -575,7 +576,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
           {mode === 'reschedule' && (
             <div className="tp-stack">
-              <h3>Reprogramar (RF-13)</h3>
+              <h3>Reprogramar</h3>
               <div className="tp-alert tp-alert--warning">Kit e equipe voltam a pendente: D-1 é da nova data. Estoque, Manutenção e Plantão são notificados.</div>
               <div className="tp-field" {...rescheduleReq.mark('rs-date')}>
                 <label className="tp-label" htmlFor="rs-date">Nova data <span className="tp-label__required">obrigatório</span></label>
@@ -597,7 +598,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
           {mode === 'team' && (
             <div className="tp-stack">
-              <h3>Reservar equipe (RF-12)</h3>
+              <h3>Reservar equipe</h3>
               <div className="tp-facts">
                 <div className="tp-field" {...teamReq.mark('tm-spec')}>
                   <label className="tp-label" htmlFor="tm-spec">Especialidade <span className="tp-label__required">obrigatório</span></label>

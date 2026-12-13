@@ -29,6 +29,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
 import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState } from '@/components/ui/sort-th';
 import { PeriodControl } from '@/components/ui/period-control';
@@ -108,7 +109,6 @@ function QualityDetail({
             <Link to={href(c.vehicleId)} className="cons-quality__car">
               <CarCode code={c.code} />
             </Link>
-            <span className="tp-mono tp-muted">{c.plate}</span>
             <span className="cons-quality__days">
               {c.days} {c.days === 1 ? 'dia' : 'dias'}
             </span>
@@ -523,7 +523,6 @@ export function ConsumptionPage() {
             >
               <div className="tp-kpi-row">
                 <FlipKpi
-                  className="tp-kpi--brand"
                   label="Km rodados"
                   back={
                     <>
@@ -603,7 +602,7 @@ export function ConsumptionPage() {
                   </span>
                 </FlipKpi>
                 <FlipKpi
-                  className={high > 0 ? 'tp-kpi--danger' : watch > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}
+                  className={high > 0 ? 'tp-kpi--warn' : watch > 0 ? '' : 'tp-kpi--good'}
                   label="Fora do padrão"
                   onOpen={offTotal > 0 ? () => setFlag('OFF') : undefined}
                   backLabel="Ver os carros fora do padrão"
@@ -616,8 +615,8 @@ export function ConsumptionPage() {
                       </KpiAi>
                       <BackRows
                         rows={[
-                          { label: 'acima do grupo', value: String(high), tone: high > 0 ? 'danger' : undefined },
-                          { label: 'em atenção', value: String(watch), tone: watch > 0 ? 'warn' : undefined },
+                          { label: 'acima do grupo', value: String(high), tone: high > 0 ? 'warn' : undefined },
+                          { label: 'em atenção', value: String(watch) },
                           {
                             label: offTech ? `grupo com mais desvios: ${offTech.tech}` : 'grupo com mais desvios',
                             value: offTech ? String(offTech.high + offTech.watch) : '—',
@@ -848,9 +847,17 @@ export function ConsumptionPage() {
                     </button>
                   ))}
                 </div>
-                <span className="tp-toolbar__count tp-muted">
-                  {rows.length} {rows.length === 1 ? 'carro' : 'carros'}
-                </span>
+                <ActiveFilters
+                  on={Boolean(search.trim() || lot || flag !== 'ALL')}
+                  shown={rows.length}
+                  total={data?.vehicles.length ?? null}
+                  unit={rows.length === 1 ? 'carro' : 'carros'}
+                  onClear={() => {
+                    setSearch('');
+                    setLot('');
+                    setFlag('ALL');
+                  }}
+                />
               </div>
               {rows.length === 0 ? (
                 <div className="tp-table__empty">Nenhum carro com esse filtro.</div>
@@ -885,7 +892,7 @@ export function ConsumptionPage() {
                       {pager.slice(rows).map((r) => (
                         <tr
                           key={r.vehicleId}
-                          className={`is-clickable${r.flag === ConsumptionFlag.HIGH ? ' is-danger' : r.flag === ConsumptionFlag.WATCH ? ' is-warning' : ''}`}
+                          className="is-clickable"
                           onClick={() => navigate(carHref(r.vehicleId))}
                           tabIndex={0}
                           onKeyDown={(e) => {
@@ -894,7 +901,6 @@ export function ConsumptionPage() {
                         >
                           <td>
                             <CarCode code={r.code} className="is-strong" />
-                            <span className="mat-sub tp-mono">{r.plate}</span>
                           </td>
                           <td className="tp-muted">{r.model ?? '—'}</td>
                           <td>{r.tech}</td>
@@ -921,7 +927,7 @@ export function ConsumptionPage() {
                             </span>
                             {r.stall && (
                               <span
-                                className="tp-badge cons-flag cons-flag--stall"
+                                className="tp-chip cons-flag--stall"
                                 title={`Abasteceu ${fmtAmount(r.stall.amount)} ${u.amount} e marcou ${r.stall.km} km de ${formatDate(`${r.stall.from}T12:00:00`).slice(0, 5)} a ${formatDate(`${r.stall.to}T12:00:00`).slice(0, 5)}; esses dias ficam fora da conta`}
                               >
                                 odômetro parado

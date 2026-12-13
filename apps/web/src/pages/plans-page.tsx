@@ -62,7 +62,7 @@ export function PlansPage() {
   usePageHeader({
     eyebrow: 'Cadastros',
     title: 'Planos preventivos',
-    description: 'Janelas de km, tarefas por especialidade e o kit de cada pacote (RF-34).',
+    description: 'Janelas de km, tarefas por especialidade e o kit de cada pacote.',
     actions: (
       <button
         type="button"
@@ -356,12 +356,12 @@ function PlanPackage({
             </div>
             {!pkg.kitAuto && pkg.tasks.length > 0 && (
               <p className="tp-help plan-kit__hint">
-                Item 9: cadastre o material em cada tarefa; o kit passa a ser a soma automática.
+                Cadastre o material em cada tarefa: o kit passa a ser a soma automática.
               </p>
             )}
             {!pkg.kit || pkg.kit.items.length === 0 ? (
               <p className="tp-muted">
-                Sem kit — o Estoque não tem o que separar em D-1 (RF-25).
+                Sem kit — o Estoque não tem o que separar em D-1.
               </p>
             ) : (
               <div className="tp-table-wrap tp-table-wrap--flat">
@@ -930,7 +930,7 @@ function TaskDrawer({
             ))}
           </select>
           <span className="tp-help">
-            Define quem executa a sub-OS quando a parada vira OS (RF-18).
+            Define quem executa a sub-OS quando a parada vira OS.
           </span>
         </label>
         {task && <TaskMaterials taskId={task.id} initial={task.materials} />}
@@ -977,7 +977,7 @@ function TaskTools({ taskId, initial }: { taskId: string; initial: TaskToolRow[]
   return (
     <div className="tp-field">
       <span className="tp-label">
-        Ferramental necessário <span className="tp-label__hint">FR.168 · Kaizen 3</span>
+        Ferramental necessário <span className="tp-label__hint">FR.168</span>
       </span>
       {rows.length === 0 && <span className="tp-help">Nenhuma ferramenta vinculada.</span>}
       <ul className="task-tools">
@@ -1191,7 +1191,7 @@ function KitDrawer({
       description={
         kit
           ? 'Mudar os itens cria uma versão nova; paradas já programadas seguem com a anterior.'
-          : 'O que o Estoque separa em D-1 para esta janela (RF-25).'
+          : 'O que o Estoque separa em D-1 para esta janela.'
       }
       footer={
         <>

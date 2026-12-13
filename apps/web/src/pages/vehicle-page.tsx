@@ -135,8 +135,8 @@ export function VehiclePage() {
   ]);
   const eventFilters = useTableFilters('carro-eventos', periodEvents, [
     { key: 'reportedAt', kind: 'text', label: 'data', get: (e) => formatDateTime(e.reportedAt), placeholder: 'dd/mm' },
-    { key: 'description', kind: 'text', label: 'ocorrência', get: (e) => `${e.description}${e.isUnscheduledReturn ? ' retorno não programado' : ''}` },
-    { key: 'failureCode', kind: 'text', label: 'código', get: (e) => e.failureCode, placeholder: 'Código' },
+    // O código da falha fica embaixo da ocorrência (sem coluna própria): a busca acha pelos dois.
+    { key: 'description', kind: 'text', label: 'ocorrência', get: (e) => `${e.description}${e.isUnscheduledReturn ? ' retorno não programado' : ''} ${e.failureCode ?? ''}`, placeholder: 'Ocorrência ou código' },
     { key: 'status', kind: 'select', label: 'situação', get: (e) => EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status, all: 'Todas' },
   ]);
   const woFilters = useTableFilters('carro-os', o?.recentWorkOrders ?? [], [
@@ -201,14 +201,14 @@ export function VehiclePage() {
           <p className="wo-band__reason">
             <span>OS aberta</span>
             {o.openWorkOrder ? (
-              <><Link to={`/os/${o.openWorkOrder.id}`} className="is-strong">{o.openWorkOrder.code}</Link> · {WORK_ORDER_STATUS_LABELS[o.openWorkOrder.status as WorkOrderStatus] ?? o.openWorkOrder.status} · desde {formatDate(o.openWorkOrder.openedAt)}</>
+              <><Link to={`/os/${o.openWorkOrder.id}`} className="tp-ref">{o.openWorkOrder.code}</Link> · {WORK_ORDER_STATUS_LABELS[o.openWorkOrder.status as WorkOrderStatus] ?? o.openWorkOrder.status} · desde {formatDate(o.openWorkOrder.openedAt)}</>
             ) : <span className="tp-muted">nenhuma</span>}
           </p>
           {awaitingEntry.length > 0 && (
             <p className="wo-band__reason">
               <span>Aguardando atuação</span>
               {awaitingEntry.map((a, i) => (
-                <span key={a.id}>{i > 0 ? ' · ' : ''}<Link to={`/os/${a.id}`} className="is-strong" title={a.reason ?? undefined}>{a.code}</Link> sinalizada {formatDateTime(a.openedAt)}</span>
+                <span key={a.id}>{i > 0 ? ' · ' : ''}<Link to={`/os/${a.id}`} className="tp-ref" title={a.reason ?? undefined}>{a.code}</Link> sinalizada {formatDateTime(a.openedAt)}</span>
               ))}
             </p>
           )}
@@ -227,7 +227,7 @@ export function VehiclePage() {
                 : 'nenhuma hora indisponível na janela de operação'}
           </span>
         </div>
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Km rodados · 30 dias</span>
           <strong className="tp-kpi__value">{formatNumber(s.kmTraveled)}</strong>
           <span className="tp-kpi__note">{o.avgDailyKm === null ? 'sem média diária' : `média de ${formatNumber(Math.round(o.avgDailyKm))} km por dia`}</span>
@@ -314,12 +314,12 @@ export function VehiclePage() {
                 <FilterEmpty filters={recordFilters} colSpan={8}>Nenhuma ficha com esses filtros.</FilterEmpty>
                 {recordsPager.slice(records).map((r) => (
                   <tr key={r.id}>
-                    <td className="tp-muted">{formatDateTime(r.openedAt)}</td>
-                    <td className="tp-mono">{r.externalOs}</td>
+                    <td className="tp-muted is-nowrap">{formatDateTime(r.openedAt)}</td>
+                    <td><span className="tp-ref">{r.externalOs}</span></td>
                     <td><span className={`tp-badge tp-badge--status${r.isPreventive ? ' tp-badge--success' : ['A', 'S', 'T'].includes(r.kind) ? ' tp-badge--warning' : ''}`}>{r.kindLabel ?? r.kind}</span>{r.isPreventive && r.kind !== 'PV' && <span className="mat-sub">com item preventivo</span>}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 160 }}><span className="mat-desc">{r.allegedText ?? '—'}</span>{r.allegedDetail && <span className="mat-sub">{r.allegedDetail}</span>}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 160 }}><span className="mat-desc">{r.foundText ?? '—'}</span>{r.foundCode && <span className="mat-sub tp-mono">{r.foundCode}</span>}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 180 }} className="tp-muted">{r.actions ?? r.fieldActions ?? '—'}{r.items.length > 0 && <span className="mat-sub">{r.items.map((i) => i.componentLabel).join(' · ')}</span>}</td>
+                    <td className="is-wrap"><span className="mat-desc">{r.allegedText ?? '—'}</span>{r.allegedDetail && <span className="mat-sub">{r.allegedDetail}</span>}</td>
+                    <td className="is-wrap"><span className="mat-desc">{r.foundText ?? '—'}</span>{r.foundCode && <span className="mat-sub tp-mono">{r.foundCode}</span>}</td>
+                    <td className="is-wrap tp-muted">{r.actions ?? r.fieldActions ?? '—'}{r.items.length > 0 && <span className="mat-sub">{r.items.map((i) => i.componentLabel).join(' · ')}</span>}</td>
                     <td className="is-num">{r.materials.length ? <>{formatNumber(Math.round(r.partsCost))} <small className="tp-muted">R$</small><span className="mat-sub">{r.materials.length} item(ns)</span></> : '—'}</td>
                     <td className="tp-muted tp-mono">{r.mechanicReg ?? '—'}</td>
                   </tr>
@@ -355,14 +355,13 @@ export function VehiclePage() {
           {periodEvents.length === 0 ? <div className="tp-table__empty">{evQ.isFetching ? 'carregando…' : 'Sem ocorrências neste período.'}</div> : (
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--compact tp-table--filters">
-                <thead><tr><SortTh col="reportedAt" sort={eventSort} onSort={toggleEventSort}>Quando</SortTh><th>Ocorrência</th><SortTh col="failureCode" sort={eventSort} onSort={toggleEventSort}>Código</SortTh><SortTh col="status" sort={eventSort} onSort={toggleEventSort}>Situação</SortTh></tr><FilterRow filters={eventFilters} /></thead>
+                <thead><tr><SortTh col="reportedAt" sort={eventSort} onSort={toggleEventSort}>Quando</SortTh><th>Ocorrência</th><SortTh col="status" sort={eventSort} onSort={toggleEventSort}>Situação</SortTh></tr><FilterRow filters={eventFilters} /></thead>
                 <tbody>
-                  <FilterEmpty filters={eventFilters} colSpan={4}>Nenhuma ocorrência com esses filtros.</FilterEmpty>
+                  <FilterEmpty filters={eventFilters} colSpan={3}>Nenhuma ocorrência com esses filtros.</FilterEmpty>
                   {eventsPager.slice(events).map((e) => (
                     <tr key={e.id}>
                       <td className="tp-muted">{formatDateTime(e.reportedAt)}</td>
-                      <td style={{ whiteSpace: 'normal', minWidth: 200 }}><span className="mat-desc">{e.description}</span>{e.isUnscheduledReturn && <span className="mat-sub">retorno não programado</span>}</td>
-                      <td className="tp-mono tp-muted">{e.failureCode ?? '—'}</td>
+                      <td className="is-wrap"><span className="mat-desc">{e.description}</span>{(e.failureCode || e.isUnscheduledReturn) && <span className="mat-sub">{[e.failureCode, e.isUnscheduledReturn ? 'retorno não programado' : null].filter(Boolean).join(' · ')}</span>}</td>
                       <td><span className={`tp-badge tp-badge--status ${eventStatusTone(e.status as EventStatus)}`}>{EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status}</span></td>
                     </tr>
                   ))}
@@ -382,7 +381,7 @@ export function VehiclePage() {
                   <FilterEmpty filters={woFilters} colSpan={5}>Nenhuma OS com esses filtros.</FilterEmpty>
                   {woPager.slice(workOrders).map((w) => (
                     <tr key={w.id}>
-                      <td><Link to={`/os/${w.id}`} className="is-strong">{w.code}</Link></td>
+                      <td><Link to={`/os/${w.id}`} className="tp-ref">{w.code}</Link></td>
                       <td className="tp-muted">{woTypeLabel(w.type)}</td>
                       <td className="tp-muted">{formatDateTime(w.openedAt)}</td>
                       <td className="tp-muted">{w.releasedAt ? formatDateTime(w.releasedAt) : '—'}</td>

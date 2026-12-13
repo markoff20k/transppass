@@ -29,6 +29,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
 import { CarCode, LotSegmented, type CcoLot } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -50,7 +51,7 @@ export function VehiclesPage() {
   usePageHeader({
     eyebrow: 'Cadastros',
     title: 'Frota',
-    description: 'Prefixo, placa, classe, lote, tecnologia e fonte de km por carro.',
+    description: 'Prefixo, classe, lote, tecnologia e fonte de km por carro.',
     actions: (
       <button
         type="button"
@@ -83,7 +84,8 @@ export function VehiclesPage() {
 
   const sorted = useSortedRows(rows, sort, {
     code: (v) => v.ccoPrefix ?? v.code,
-    plate: (v) => v.plate,
+    // A coluna da placa saiu da lista: ordem salva por placa passa a valer como a do prefixo.
+    plate: (v) => v.ccoPrefix ?? v.code,
     class: (v) => (v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : null),
     lot: (v) => v.lot,
     model: (v) => v.model,
@@ -98,7 +100,7 @@ export function VehiclesPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Carros ativos</span>
           <strong className="tp-kpi__value">{active.length}</strong>
           <span className="tp-kpi__note">
@@ -134,14 +136,21 @@ export function VehiclesPage() {
           <div>
             <h3>Frota cadastrada</h3>
             <span className="chart__hint">
-              prefixo, placa, classe, lote e a fonte de km — clique na linha para editar
+              prefixo, classe, lote e a fonte de km — clique na linha para editar o cadastro
             </span>
           </div>
-          <span className="tp-muted">
-            {rows.length === all.length
-              ? `${all.length} carro(s)`
-              : `${rows.length} de ${all.length} carro(s)`}
-          </span>
+          <ActiveFilters
+            on={Boolean(q || cls || lot || cco)}
+            shown={rows.length}
+            total={all.length}
+            unit={rows.length === 1 ? 'carro' : 'carros'}
+            onClear={() => {
+              setSearch('');
+              setCls('');
+              setLot('');
+              setCco('');
+            }}
+          />
         </div>
         <div className="tp-toolbar">
           <label className="tp-search">
@@ -191,7 +200,6 @@ export function VehiclesPage() {
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Prefixo</SortTh>
-                  <SortTh col="plate" sort={sort} onSort={toggleSort}>Placa</SortTh>
                   <SortTh col="class" sort={sort} onSort={toggleSort}>Classe</SortTh>
                   <SortTh col="lot" sort={sort} onSort={toggleSort}>Lote</SortTh>
                   <SortTh col="model" sort={sort} onSort={toggleSort}>Modelo</SortTh>
@@ -215,7 +223,6 @@ export function VehiclesPage() {
                       onKeyDown={(e) => e.key === 'Enter' && setMode({ kind: 'edit', vehicle: v })}
                     >
                       <td className="is-strong"><CarCode code={v.code} prefix={v.ccoPrefix} /></td>
-                      <td className="tp-mono">{v.plate}</td>
                       <td>
                         {v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : '—'}
                         {v.fleetRole === 'RESERVA' && (
@@ -239,7 +246,7 @@ export function VehiclesPage() {
                         </span>
                       </td>
                       <td className="is-action">
-                        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm">
+                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm">
                           <Pencil size={14} aria-hidden /> Editar
                         </button>
                       </td>
@@ -369,7 +376,7 @@ function VehicleDrawer({
       onClose={onClose}
       eyebrow={editing ? 'Editar carro' : 'Novo carro'}
       title={editing ? `${editing.ccoPrefix ?? editing.code} · ${editing.plate}` : 'Cadastrar carro'}
-      description="Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são do RF-35."
+      description="Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são definidos aqui."
       footer={
         <>
           <MissingHint req={req} />

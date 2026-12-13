@@ -128,7 +128,7 @@ export function OperationsPage() {
           <strong className="tp-kpi__value">{open.length}</strong>
           <span className="tp-kpi__note">demandas abertas com janela correndo</span>
         </div>
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Reservas na rua</span>
           <strong className="tp-kpi__value">{onStreet.length}</strong>
         </div>
@@ -145,7 +145,7 @@ export function OperationsPage() {
 
       <section className="tp-card">
         <div className="tp-card__head">
-          <h3>Demandas de reposição (RF-29)</h3>
+          <h3>Demandas de reposição</h3>
           <FilterTools filters={filters}>clique para designar reserva ou recolher</FilterTools>
         </div>
         {demands.isPending ? (
@@ -172,7 +172,7 @@ export function OperationsPage() {
                   const left = Math.round((new Date(d.windowEndsAt).getTime() - Date.now()) / 1000);
                   const isOpen = d.status === ReplacementDemandStatus.OPEN;
                   return (
-                    <tr key={d.id} className={`is-clickable${isOpen && left < 0 ? ' is-pending' : isOpen && left < 10 * 60 ? ' is-warning' : ''}`} onClick={() => setPanel({ kind: 'demand', id: d.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'demand', id: d.id })}>
+                    <tr key={d.id} className="is-clickable" onClick={() => setPanel({ kind: 'demand', id: d.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'demand', id: d.id })}>
                       <td className="is-strong">{d.lineCode}</td>
                       <td>
                         {d.originVehicleCode ? <CarCode code={d.originVehicleCode} /> : <span className="tp-muted">—</span>}
@@ -214,7 +214,7 @@ export function OperationsPage() {
 
       <section className="tp-card">
         <div className="tp-card__head">
-          <h3>Retornos previstos ao vivo (RF-31)</h3>
+          <h3>Retornos previstos ao vivo</h3>
           <FilterTools filters={returnFilters}>previsão da OS, atualizada a cada mudança de fila ou de estimativa</FilterTools>
         </div>
         {(returns.data ?? []).length === 0 ? (
@@ -237,8 +237,8 @@ export function OperationsPage() {
                 <FilterEmpty filters={returnFilters} colSpan={6}>Nenhum retorno com esses filtros.</FilterEmpty>
                 {returnsPager.slice(sortedReturns).map((r) => (
                   <tr key={r.workOrderId} className={r.isOverdue ? 'is-pending' : undefined}>
-                    <td className="is-strong"><CarCode code={r.vehicleCode} /> <span className="tp-muted">{r.vehiclePlate}</span></td>
-                    <td><Link to={`/os/${r.workOrderId}`}>{r.workOrderCode}</Link></td>
+                    <td className="is-strong"><CarCode code={r.vehicleCode} /></td>
+                    <td><Link to={`/os/${r.workOrderId}`} className="tp-ref">{r.workOrderCode}</Link></td>
                     {/* Mesma cor de estado da lista de OS: "Aberta" não pode ler como "Em execução". */}
                     <td><span className={`tp-badge tp-badge--status ${workOrderStatusTone(r.status)}`}>{WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus]}</span></td>
                     <td className={r.isOverdue ? 'tp-pending-text' : undefined}>{formatDateTime(r.estimatedCompletionAt)}</td>
@@ -247,7 +247,7 @@ export function OperationsPage() {
                       {r.coveredByDemandId ? (
                         <span className="tp-badge tp-badge--status tp-badge--success">{COVERED}</span>
                       ) : (
-                        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: 'create', originVehicleId: r.vehicleId })}>
+                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'create', originVehicleId: r.vehicleId })}>
                           Pedir reposição
                         </button>
                       )}
@@ -289,8 +289,9 @@ function windowLabel(d: DemandRow): string {
 
 function demandBadge(s: ReplacementDemandStatus): string {
   switch (s) {
+    // Aberta espera alguém cobrir a linha: cinza (âmbar é peça).
     case ReplacementDemandStatus.OPEN:
-      return 'tp-badge--warning';
+      return '';
     case ReplacementDemandStatus.ASSIGNED:
       return 'tp-badge--info';
     case ReplacementDemandStatus.MET:
@@ -348,7 +349,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
       onClose={onClose}
       eyebrow="Nova demanda"
       title="Pedir reposição"
-      description="A janela começa a contar agora (RF-29). Atendida ou estourada, fica registrada."
+      description="A janela começa a contar agora. Atendida ou estourada, fica registrada."
       footer={
         <>
           <MissingHint req={req} />
@@ -371,7 +372,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
         <div className="tp-field is-full">
           <label className="tp-label" htmlFor="dm-vehicle">Carro que saiu da linha</label>
           <VehiclePicker id="dm-vehicle" placeholder="Prefixo, placa ou modelo (opcional)" value={vehicleId} onChange={setVehicleId} vehicles={vehicles.data?.data ?? []} />
-          <span className="tp-help">Com o carro informado, a previsão de retorno do titular aparece ao vivo da OS (RF-31).</span>
+          <span className="tp-help">Com o carro informado, a previsão de retorno do titular aparece ao vivo da OS.</span>
         </div>
         <div className="tp-field is-full">
           <label className="tp-label" htmlFor="dm-note">Observação</label>
@@ -485,12 +486,12 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
 
           {isOpen && (
             <div className="tp-stack">
-              <h3>Designar reserva (RF-30)</h3>
+              <h3>Designar reserva</h3>
               <div className="tp-field" {...req.mark('as-vehicle')}>
                 <label className="tp-label" htmlFor="as-vehicle">Carro reserva disponível <span className="tp-label__required">obrigatório</span></label>
                 <select id="as-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setOperatorId(''); }}>
                   <option value="">Selecione…</option>
-                  {(reserves.data ?? []).map((r) => <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} — {r.vehiclePlate} · {VEHICLE_TECHNOLOGY_LABELS[r.technology]}</option>)}
+                  {(reserves.data ?? []).map((r) => <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} · {VEHICLE_TECHNOLOGY_LABELS[r.technology]}</option>)}
                 </select>
               </div>
               <div className="tp-field" {...req.mark('as-op')}>

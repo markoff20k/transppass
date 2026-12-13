@@ -49,15 +49,16 @@ export interface Situation {
 const SITUATIONS: Record<WorkOrderStageKey, Situation> = {
   AWAITING_ENTRY: { family: 'wait', label: 'Aguarda atuação', icon: Hourglass },
   NO_TASKS: { family: 'wait', label: 'Sem serviço', icon: Clipboard },
-  TO_START: { family: 'wait', label: 'Iniciar', icon: Hourglass },
+  TO_START: { family: 'wait', label: 'A iniciar', icon: Hourglass },
   IN_PROGRESS: { family: 'run', label: 'Em execução', icon: Wrench },
   BACALHAU: { family: 'stuck', label: 'Bacalhau', icon: Package },
   REWORK: { family: 'rework', label: 'Retrabalho', icon: RotateCcw },
   // Encerrar, inspecionar e limpar são etapas do serviço ("SERVIÇO · etapa" na Planilha): azul (10/12/2026).
-  AWAITING_TECH_CLOSE: { family: 'run', label: 'Encerrar', icon: ClipboardCheck },
-  AWAITING_INSPECTION: { family: 'run', label: 'Inspecionar', icon: SearchCheck },
+  // O selo diz a situação, nunca um verbo solto ("Limpar" parecia botão): "A limpar" (13/12/2026).
+  AWAITING_TECH_CLOSE: { family: 'run', label: 'A encerrar', icon: ClipboardCheck },
+  AWAITING_INSPECTION: { family: 'run', label: 'A inspecionar', icon: SearchCheck },
   CLEANING_DAMAGE: { family: 'stuck', label: 'Avaria na limpeza', icon: TriangleAlert },
-  AWAITING_CLEANING: { family: 'run', label: 'Limpar', icon: Droplets },
+  AWAITING_CLEANING: { family: 'run', label: 'A limpar', icon: Droplets },
   IN_CLEANING: { family: 'run', label: 'Em limpeza', icon: SprayCan },
   READY_TO_RELEASE: { family: 'ready', label: 'Encerrada', icon: CircleCheck },
   RELEASED: { family: 'ready', label: 'Liberada', icon: CircleCheck },

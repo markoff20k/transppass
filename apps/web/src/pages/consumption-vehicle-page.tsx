@@ -272,7 +272,7 @@ export function ConsumptionVehiclePage() {
                 : `sem dados em ${cmp.range}`}
             </span>
           </div>
-          <div className="tp-kpi tp-kpi--brand">
+          <div className="tp-kpi">
             <span className="tp-kpi__label">{u.amountLong}</span>
             <strong className="tp-kpi__value">
               {empty ? (

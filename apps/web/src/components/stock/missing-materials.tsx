@@ -8,6 +8,7 @@ import { useTableFilters } from '@/lib/table-filters';
 import { useAuth } from '@/features/auth/use-auth';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { BrandLoader } from '@/components/brand/brand-loader';
 import { Modal } from '@/components/ui/modal';
 import { Pager } from '@/components/ui/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
@@ -33,7 +34,7 @@ const situation = (r: MaterialRequestRow) => (r.status === 'WAITING_PART' ? WAIT
  * aguardar peça; Manutenção e PCM são avisados. A entrega na valeta, que solta
  * a sub-OS, segue no painel do pedido. Clicar na linha abre esse painel.
  */
-export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[]; onOpen: (row: MaterialRequestRow) => void }) {
+export function MissingMaterials({ rows, onOpen, loading = false }: { rows: MaterialRequestRow[]; onOpen: (row: MaterialRequestRow) => void; /** Pedidos ainda chegando: o cartão fica no lugar com o próprio loader. */ loading?: boolean }) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
   const qc = useQueryClient();
@@ -80,7 +81,9 @@ export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[];
         </>
       }
     >
-      {missing.length === 0 ? (
+      {loading ? (
+        <BrandLoader size={40} label="Carregando" />
+      ) : missing.length === 0 ? (
         <div className="tp-table__empty">Nenhum material em falta: tudo o que as OS pediram tem saldo.</div>
       ) : (
         <div className="tp-table-wrap">
@@ -110,16 +113,16 @@ export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[];
                 >
                   <td className="is-strong">{r.vehicleCode ? <CarCode code={r.vehicleCode} /> : '—'}</td>
                   <td>
-                    {r.taskNumber ?? r.workOrderCode ?? '—'}
+                    {r.taskNumber ?? r.workOrderCode ? <span className="tp-ref">{r.taskNumber ?? r.workOrderCode}</span> : '—'}
                     {r.workOrderType && <span className="mat-sub">{WORK_ORDER_TYPE_LABELS[r.workOrderType]}</span>}
                   </td>
                   <td>
                     {r.materialCode} — {r.materialDescription}
-                    <span className="mat-sub" style={{ color: 'var(--color-pending-text)' }}>saldo livre {formatNumber(r.availableQty)}</span>
+                    <span className={`mat-sub${r.availableQty <= 0 ? ' tp-warning-text' : ''}`}>saldo livre {formatNumber(r.availableQty)}</span>
                   </td>
                   <td className="is-num">{formatNumber(r.quantity)}</td>
                   <td>
-                    <span className={`tp-badge tp-badge--status ${r.status === 'WAITING_PART' ? 'tp-badge--warning' : 'tp-badge--pending'}`}>{situation(r)}</span>
+                    <span className="tp-badge tp-badge--status tp-badge--warning">{situation(r)}</span>
                   </td>
                   <td className="tp-muted">
                     {r.partWaiting ? (
@@ -134,7 +137,7 @@ export function MissingMaterials({ rows, onOpen }: { rows: MaterialRequestRow[];
                   <td className="tp-muted">{formatDateTime(r.requestedAt)}</td>
                   <td className="is-action" onClick={(e) => e.stopPropagation()}>
                     {canAct && (
-                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setArriving(r)}>
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setArriving(r)}>
                         Material chegou
                       </button>
                     )}

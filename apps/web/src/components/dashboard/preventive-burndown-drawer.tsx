@@ -447,8 +447,8 @@ export function PreventiveBurndownDrawer({
                   )}
                 </tbody>
               </table>
+              <Pager pager={pager} label={b.rows} />
             </div>
-            <Pager pager={pager} label={b.rows} />
           </div>
         </RefreshVeil>
       </Drawer>

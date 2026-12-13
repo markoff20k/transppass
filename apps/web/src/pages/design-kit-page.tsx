@@ -210,8 +210,8 @@ export function DesignKitPage() {
 
         <h3>Alvos de chão</h3>
         <p className="tp-muted">
-          Socorro, sub-OS, inspeção e limpeza. Mínimo de 48px de altura, texto de 16px — a seção 8 do
-          PRD exige operação com uma mão e com luva.
+          Socorro, sub-OS, inspeção e limpeza. Mínimo de 48px de altura, texto de 16px: a operação é com
+          uma mão e com luva.
         </p>
         <div className="tp-btn-group">
           <button type="button" className="tp-btn tp-btn--touch tp-btn--secondary">Cheguei</button>
@@ -237,7 +237,7 @@ export function DesignKitPage() {
                 <option>SEG — Risco de segurança</option>
                 <option>CONTR — Exigência contratual</option>
               </select>
-              <span className="tp-help">Sem motivo, a fila não muda (RF-08).</span>
+              <span className="tp-help">Sem motivo, a fila não muda.</span>
             </div>
             <div className="tp-field">
               <label className="tp-label" htmlFor="dk-3">Leitura do hodômetro</label>
@@ -422,12 +422,12 @@ export function DesignKitPage() {
       <section className="tp-card">
         <h2>Indicadores e decomposição</h2>
         <div className="tp-kpi-row">
-          <div className="tp-kpi tp-kpi--brand"><span className="tp-kpi__label">MKBF</span><strong className="tp-kpi__value">8.420 km</strong></div>
+          <div className="tp-kpi"><span className="tp-kpi__label">MKBF</span><strong className="tp-kpi__value">8.420 km</strong></div>
           <div className="tp-kpi tp-kpi--good"><span className="tp-kpi__label">Disponibilidade</span><strong className="tp-kpi__value">87,4%</strong></div>
           <div className="tp-kpi tp-kpi--warn"><span className="tp-kpi__label">Km degradado</span><strong className="tp-kpi__value">3</strong><span className="tp-kpi__note">Sem leitura há mais de 2 dias</span></div>
           <div className="tp-kpi tp-kpi--pending"><span className="tp-kpi__label">Prazos vencidos</span><strong className="tp-kpi__value">2</strong></div>
         </div>
-        <h3>Decomposição da indisponibilidade (RF-39)</h3>
+        <h3>Decomposição da indisponibilidade</h3>
         <div className="tp-bar">
           {BREAKDOWN.map((b) => (
             <div key={b.cause} className={`tp-bar__seg cause-${b.cause.toLowerCase()}`} style={{ width: `${b.share}%` }} title={`${DOWNTIME_CAUSE_LABELS[b.cause]}: ${b.share}%`} />
@@ -454,9 +454,9 @@ export function DesignKitPage() {
         </div>
         <h3>Portões</h3>
         <ul className="tp-gates">
-          <li className="tp-gate tp-gate--open">Todas as sub-OS concluídas (RF-19)</li>
-          <li className="tp-gate tp-gate--open">Todas as inspeções aprovadas (RF-20)</li>
-          <li className="tp-gate">Limpeza concluída (RF-21)</li>
+          <li className="tp-gate tp-gate--open">Todas as sub-OS concluídas</li>
+          <li className="tp-gate tp-gate--open">Todas as inspeções aprovadas</li>
+          <li className="tp-gate">Limpeza concluída</li>
         </ul>
       </section>
 

@@ -47,8 +47,9 @@ export function improvement(energy: VehicleTechnology, current: number | null, p
 export type Tone = 'good' | 'warn' | 'danger' | 'neutral';
 
 export function flagTone(flag: ConsumptionFlag): Tone {
-  if (flag === ConsumptionFlag.HIGH) return 'danger';
-  if (flag === ConsumptionFlag.WATCH) return 'warn';
+  // Acima do grupo não é crítico (vermelho é segurança/erro): âmbar; "atenção" fica cinza (13/12/2026).
+  if (flag === ConsumptionFlag.HIGH) return 'warn';
+  if (flag === ConsumptionFlag.WATCH) return 'neutral';
   if (flag === ConsumptionFlag.OK) return 'good';
   return 'neutral';
 }
@@ -63,8 +64,7 @@ export function kpiToneClass(tone: Tone): string {
  * menos que o grupo. Um +3% dentro do padrão fica neutro.
  */
 export function deviationClass(flag: ConsumptionFlag, deviation: number | null): string {
-  if (flag === ConsumptionFlag.HIGH) return 'cons-dev--bad';
-  if (flag === ConsumptionFlag.WATCH) return 'cons-dev--warn';
+  if (flag === ConsumptionFlag.HIGH) return 'cons-dev--warn';
   if (flag === ConsumptionFlag.OK && deviation !== null && deviation <= -0.07) return 'cons-dev--good';
   return '';
 }

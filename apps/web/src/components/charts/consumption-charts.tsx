@@ -365,8 +365,8 @@ export function TechList({ groups, energy }: { groups: ConsumptionTechGroup[]; e
           <span className="cons-tech__track"><i style={{ width: `${Math.max(2, ((g.ratio ?? 0) / max) * 100)}%`, background: color }} /></span>
           <div className="cons-tech__foot">
             <span>mediana {fmtRatio(g.reference)}</span>
-            {g.high > 0 && <span className="cons-tech__flag cons-tech__flag--danger">{g.high} acima</span>}
-            {g.watch > 0 && <span className="cons-tech__flag cons-tech__flag--warn">{g.watch} atenção</span>}
+            {g.high > 0 && <span className="cons-tech__flag cons-tech__flag--warn">{g.high} acima</span>}
+            {g.watch > 0 && <span className="cons-tech__flag">{g.watch} atenção</span>}
             {g.high === 0 && g.watch === 0 && <span className="cons-tech__flag cons-tech__flag--good">todos no padrão</span>}
           </div>
         </li>
@@ -433,8 +433,8 @@ function swarm(rows: ConsumptionVehicleRow[], scale: (v: number) => number): { p
 }
 
 function flagColor(flag: ConsumptionFlag, energyColor: string): string {
-  if (flag === ConsumptionFlag.HIGH) return 'var(--color-danger)';
-  if (flag === ConsumptionFlag.WATCH) return 'var(--color-warning)';
+  if (flag === ConsumptionFlag.HIGH) return 'var(--color-warning-solid)';
+  if (flag === ConsumptionFlag.WATCH) return 'var(--color-attention)';
   if (flag === ConsumptionFlag.OK) return energyColor;
   return 'var(--color-border-strong)';
 }
@@ -499,8 +499,8 @@ export function FleetSwarm({
     <div className="cons-swarm" ref={ref}>
       <div className="cons-swarm__legend chart__legend">
         <span className="chart__legend-item"><i className="chart__key chart__key--dot" style={{ '--key-color': color } as CSSProperties} />no padrão</span>
-        <span className="chart__legend-item"><i className="chart__key chart__key--dot" style={{ '--key-color': 'var(--color-warning)' } as CSSProperties} />atenção (+{Math.round(CONSUMPTION_WATCH_DEVIATION * 100)}% ou mais)</span>
-        <span className="chart__legend-item"><i className="chart__key chart__key--dot" style={{ '--key-color': 'var(--color-danger)' } as CSSProperties} />acima do grupo (+{Math.round(CONSUMPTION_HIGH_DEVIATION * 100)}% ou mais)</span>
+        <span className="chart__legend-item"><i className="chart__key chart__key--dot" style={{ '--key-color': 'var(--color-attention)' } as CSSProperties} />atenção (+{Math.round(CONSUMPTION_WATCH_DEVIATION * 100)}% ou mais)</span>
+        <span className="chart__legend-item"><i className="chart__key chart__key--dot" style={{ '--key-color': 'var(--color-warning-solid)' } as CSSProperties} />acima do grupo (+{Math.round(CONSUMPTION_HIGH_DEVIATION * 100)}% ou mais)</span>
         <span className="chart__legend-note">{total} carros comparados</span>
       </div>
       <div className="cons-swarm__scroll">

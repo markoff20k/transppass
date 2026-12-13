@@ -12,7 +12,8 @@ export function StageLine({ stage }: { stage: WorkOrderStage | null }) {
   const detail = stage.detail ?? (stage.owner && stage.action ? `${stage.owner}: ${stage.action}` : null);
   const facts = detail?.split(' · ') ?? [];
   return (
-    <span className={`os-stage is-${stage.tone}`}>
+    // Bacalhau é âmbar (peça) em toda tela; a guarda vale também para respostas da API antiga.
+    <span className={`os-stage is-${stage.key === 'BACALHAU' ? 'warning' : stage.tone}`}>
       <i aria-hidden />
       <b>{stage.label}</b>
       {/* Com mais de um fato, cada um vai num trecho: a linha quebra entre um e outro, nunca no meio. */}

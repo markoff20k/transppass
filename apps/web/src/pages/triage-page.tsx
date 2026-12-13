@@ -142,10 +142,9 @@ export function TriagePage() {
                     tabIndex={0}
                     onKeyDown={(e) => e.key === 'Enter' && setSelected(event)}
                   >
-                    <td className="is-strong">{event.code}</td>
+                    <td><span className="tp-ref">{event.code}</span></td>
                     <td>
                       <CarCode code={event.vehicleCode} />
-                      <span className="tp-muted" style={{ marginLeft: 6 }}>{event.vehiclePlate}</span>
                     </td>
                     <td>
                       {event.catalog?.description ?? event.reportedDescription ?? '—'}
@@ -287,7 +286,7 @@ function TriageDrawer({
     >
       {event.catalog ? (
         <div className="tp-stack">
-          <h3>O que o catálogo sabe (RF-02)</h3>
+          <h3>O que o catálogo sabe</h3>
           <dl className="tp-facts">
             <div className="is-full">
               <dt>Causa provável</dt>
@@ -306,7 +305,7 @@ function TriageDrawer({
               </dd>
             </div>
             <div className="is-full">
-              <dt>Flags</dt>
+              <dt>Regras</dt>
               <dd className="tp-row">
                 {event.catalog.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
                 {event.catalog.isFastTrack && <span className="tp-badge tp-badge--brand">Fast-track</span>}
@@ -316,7 +315,7 @@ function TriageDrawer({
           </dl>
           {event.catalog.isSafety && (
             <div className="tp-alert tp-alert--danger">
-              Falha de segurança: não pode ser deferida nem voltar à linha (RF-05).
+              Falha de segurança: não pode ser deferida nem voltar à linha.
             </div>
           )}
         </div>
@@ -361,7 +360,7 @@ function TriageDrawer({
           {event.failureCode && <FlagBadges flags={event.flags} />}
         </div>
         {event.failureCode ? (
-          <p className="fcode__summary"><code className="fcode__inline">{event.failureCode}</code> {event.failureLabel}</p>
+          <p className="fcode__summary"><code className="tp-code">{event.failureCode}</code> {event.failureLabel}</p>
         ) : (
           <p className="tp-muted">Registrado sem código composto.</p>
         )}

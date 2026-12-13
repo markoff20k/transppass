@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { PreventiveRangeItem, SeizeScheduleResult } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
-import { joinTimeText } from '@/lib/preventive-range';
+import { BAND_RANK, joinTimeText } from '@/lib/preventive-range';
 import { useCarLabel } from '@/components/ui/car-code';
 import { Modal } from '@/components/ui/modal';
 import { ActionTip } from '@/components/ui/info-tip';
@@ -66,7 +66,21 @@ export function useJoinPreventive() {
  * O botão "Encaixar preventiva", com a dica no hover: o que entra, em qual OS, quanto a
  * previsão cresce e que o clique só abre a confirmação. O mesmo na Garagem / Fila e na Preventiva.
  */
-export function JoinPreventiveButton({ r, onClick }: { r: PreventiveRangeItem; onClick: () => void }) {
+/**
+ * O carro mais urgente entre os que dá para encaixar agora (pior faixa da tolerância, depois o
+ * menor km até o limite). Só o botão dele fica amarelo: amarelo em toda linha deixa de chamar
+ * atenção (revisão de 13/12/2026); os outros são ghost, como toda ação de linha.
+ */
+export function mostUrgentJoin(items: readonly PreventiveRangeItem[]): string | null {
+  let best: PreventiveRangeItem | null = null;
+  for (const r of items) {
+    if (!r.seizeInto || r.progress) continue;
+    if (!best || BAND_RANK[r.band] - BAND_RANK[best.band] < 0 || (r.band === best.band && r.kmToLimit < best.kmToLimit)) best = r;
+  }
+  return best?.vehicleId ?? null;
+}
+
+export function JoinPreventiveButton({ r, onClick, urgent = false }: { r: PreventiveRangeItem; onClick: () => void; urgent?: boolean }) {
   const target = r.seizeInto;
   if (!target) return null;
   return (
@@ -81,7 +95,7 @@ export function JoinPreventiveButton({ r, onClick }: { r: PreventiveRangeItem; o
         </>
       }
     >
-      <button type="button" className="tp-btn tp-btn--attention tp-btn--sm" onClick={onClick}>
+      <button type="button" className={`tp-btn ${urgent ? 'tp-btn--attention' : 'tp-btn--ghost'} tp-btn--sm`} onClick={onClick}>
         Encaixar preventiva
       </button>
     </ActionTip>

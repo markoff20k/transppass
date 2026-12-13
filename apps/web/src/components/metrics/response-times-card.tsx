@@ -148,8 +148,8 @@ export function ResponseTimesCard({ month }: { month: ReferenceMonth }) {
                       ))}
                     </tbody>
                   </table>
+                  <Pager pager={pager} label={view === 'teams' ? 'equipes' : 'tipos'} />
                 </div>
-                <Pager pager={pager} label={view === 'teams' ? 'equipes' : 'tipos'} />
               </>
             )}
           </div>

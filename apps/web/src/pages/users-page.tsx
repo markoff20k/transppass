@@ -57,7 +57,7 @@ export function UsersPage() {
   usePageHeader({
     eyebrow: 'Cadastros',
     title: 'Usuários',
-    description: 'Contas individuais e o perfil de acesso de cada área (RF-36).',
+    description: 'Contas individuais e o perfil de acesso de cada área.',
     actions: (
       <button
         type="button"
@@ -152,7 +152,7 @@ export function UsersPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Contas ativas</span>
           <strong className="tp-kpi__value">{activeRows.length}</strong>
           <span className="tp-kpi__note">
@@ -244,7 +244,7 @@ export function UsersPage() {
                     </td>
                     <td className="tp-muted">{formatDate(u.createdAt)}</td>
                     <td className="is-action">
-                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm">
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm">
                         <Pencil size={14} aria-hidden /> Editar
                       </button>
                     </td>

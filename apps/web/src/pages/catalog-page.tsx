@@ -32,6 +32,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
 import { formatNumber } from '@/lib/format';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 
@@ -59,7 +60,7 @@ export function CatalogPage() {
   usePageHeader({
     eyebrow: 'Cadastros',
     title: 'Catálogo de falhas',
-    description: 'Flags que dirigem o processo e as cinco listas de códigos de motivo.',
+    description: 'Regras que dirigem o processo e as cinco listas de códigos de motivo.',
     actions: (
       <button
         type="button"
@@ -128,9 +129,18 @@ export function CatalogPage() {
             className="tp-input"
             style={{ maxWidth: 260 }}
             placeholder="Código ou descrição"
+            aria-label="Buscar falha"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {search.trim() && (
+            <ActiveFilters
+              on
+              shown={(items.data?.data ?? []).length}
+              unit={(items.data?.data ?? []).length === 1 ? 'falha' : 'falhas'}
+              onClear={() => setSearch('')}
+            />
+          )}
         </div>
 
         {items.isPending ? (
@@ -143,7 +153,7 @@ export function CatalogPage() {
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Código</SortTh>
                   <SortTh col="description" sort={sort} onSort={toggleSort}>Descrição</SortTh>
                   <SortTh col="composite" sort={sort} onSort={toggleSort}>Código composto</SortTh>
-                  <th>Flags</th>
+                  <th>Regras</th>
                   <SortTh col="repair" sort={sort} onSort={toggleSort} className="is-num">Reparo (min)</SortTh>
                   <SortTh col="fieldRate" sort={sort} onSort={toggleSort} className="is-num">Taxa de campo</SortTh>
                   <th>Kit corretivo</th>
@@ -156,7 +166,7 @@ export function CatalogPage() {
                     <td>{item.description}</td>
                     <td>
                       {item.failureModeCode && item.subsystemCode ? (
-                        <code className="fcode__inline">
+                        <code className="tp-code">
                           {item.failureModeCode}-{item.subsystemCode}
                         </code>
                       ) : (
@@ -171,7 +181,7 @@ export function CatalogPage() {
                         {item.isFastTrack && (
                           <span
                             className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`}
-                            title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado pelo ajuste 7: a marcação fica guardada e volta a valer quando o fast-track for religado'}
+                            title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}
                           >
                             {FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}
                           </span>
@@ -191,7 +201,7 @@ export function CatalogPage() {
                         return (
                           <button
                             type="button"
-                            className={`tp-btn tp-btn--sm ${kit ? 'tp-btn--ghost' : 'tp-btn--secondary'}`}
+                            className="tp-btn tp-btn--ghost tp-btn--sm"
                             onClick={() => setPanel({ kind: 'kit', item })}
                           >
                             <Package size={13} />{' '}
@@ -215,15 +225,14 @@ export function CatalogPage() {
 
       <section className="tp-card">
         <div className="tp-card__head">
-          <h3>Códigos de motivo (RF-33)</h3>
+          <h3>Códigos de motivo</h3>
           <span className="tp-muted">
             desativa, nunca exclui — registros antigos seguem legíveis
           </span>
         </div>
         <div className="tp-alert tp-alert--warning">
-          O conteúdo definitivo das cinco listas é dependência declarada do PRD (seção 9) e precisa
-          ser fechado por PCM, Estoque, Manutenção e Operação antes do R1. O que está aqui é carga
-          inicial.
+          O conteúdo definitivo das cinco listas precisa ser fechado por PCM, Estoque, Manutenção e
+          Operação. O que está aqui é a carga inicial.
         </div>
         <div className="reason-grid">
           {Object.values(ReasonCodeList).map((list) => (
@@ -327,7 +336,7 @@ function NewItemDrawer({
       onClose={onClose}
       eyebrow="Catálogo · versão rascunho"
       title="Nova falha"
-      description="Entra na versão rascunho. A versão publicada é imutável (RF-32)."
+      description="Entra na versão rascunho. A versão publicada não muda mais."
       footer={
         <>
           <MissingHint req={req} />
@@ -403,16 +412,16 @@ function NewItemDrawer({
         </div>
 
         <div className="tp-stack tp-stack--tight">
-          <h3>Flags que dirigem o processo</h3>
+          <h3>Regras que dirigem o processo</h3>
           <label className="tp-check">
             <input type="checkbox" {...register('isSafety')} /> Segurança — bloqueia retorno à linha
-            e deferimento (RF-05)
+            e deferimento
           </label>
           <label className="tp-check">
             <input type="checkbox" {...register('isFastTrack')} /> Fast-track — abre OS e prioriza
-            sozinho ao recolher (RF-06)
+            sozinho ao recolher
           </label>
-          {!FAST_TRACK_ENABLED && <span className="tp-help">Fast-track pausado pelo ajuste 7: a marcação fica guardada e volta a valer quando o fast-track for religado.</span>}
+          {!FAST_TRACK_ENABLED && <span className="tp-help">Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado.</span>}
           <label className="tp-check">
             <input type="checkbox" disabled={isSafety} {...register('isDeferrable')} /> Deferível —
             pode esperar a parada programada
@@ -486,7 +495,7 @@ function CorrectiveKitDrawer({
       onClose={onClose}
       eyebrow={item ? `${item.code} · ${item.description}` : undefined}
       title={kit ? `Kit corretivo · v${kit.version}` : 'Montar kit corretivo'}
-      description="O que o Estoque separa quando esta falha recolhe um carro. Na OS, a sub-OS pede o kit inteiro com um clique (Kaizen 2)."
+      description="O que o Estoque separa quando esta falha recolhe um carro. Na OS, a sub-OS pede o kit inteiro com um clique."
       footer={
         <>
           <MissingHint req={req} />
@@ -600,7 +609,7 @@ function NewReasonDrawer({
       onClose={onClose}
       eyebrow="Código de motivo"
       title={REASON_CODE_LIST_LABELS[list]}
-      description="Códigos são desativados, nunca excluídos (RF-33)."
+      description="Códigos são desativados, nunca excluídos."
       footer={
         <>
           <MissingHint req={req} />
@@ -792,7 +801,13 @@ function TransppassCodes() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <span className="tp-muted tp-toolbar__count">{rows.length} código(s)</span>
+        <ActiveFilters
+          on={Boolean(q.trim())}
+          shown={rows.length}
+          total={(codes.data ?? []).filter((c) => c.kind === kind).length}
+          unit={rows.length === 1 ? 'código' : 'códigos'}
+          onClear={() => setQ('')}
+        />
       </div>
       <div className="tp-table-wrap">
         <table className="tp-table tp-table--compact">

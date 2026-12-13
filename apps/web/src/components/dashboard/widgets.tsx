@@ -7,7 +7,7 @@ import { formatMinutes, formatNumber } from '@/lib/format';
 import { isoOf, makePeriod, periodLabel, rangeLabel, shiftDays, todayIso } from '@/lib/period';
 import { PeriodPanel, type PeriodPanelPreset } from '@/components/ui/period-panel';
 import { useI18n } from '@/i18n/i18n.context';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 
 export const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -265,6 +265,7 @@ export function WidgetScopePicker({
 }) {
   const { t } = useI18n();
   const carLabel = useCarLabel();
+  const carInfo = useCarInfo();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const root = useRef<HTMLSpanElement>(null);
@@ -319,7 +320,7 @@ export function WidgetScopePicker({
         aria-controls={open ? panelId : undefined}
         title={
           selected
-            ? `${t.dash.widgets.scope.vehicle} ${carLabel(selected.code)} · ${selected.plate}`
+            ? [`${t.dash.widgets.scope.vehicle} ${carLabel(selected.code)}`, carInfo(selected.code)].filter(Boolean).join(' · ')
             : t.dash.widgets.scope.fleetHint
         }
         onClick={() => setOpen((o) => !o)}
@@ -373,7 +374,7 @@ export function WidgetScopePicker({
                 onClick={() => choose(v.id)}
               >
                 <span><CarCode code={v.code} /></span>
-                <span className="period__preset-range">{v.plate}</span>
+                <span className="period__preset-range">{carInfo(v.code)}</span>
                 {value === v.id && <Check size={14} aria-hidden className="period__check" />}
               </button>
             ))}

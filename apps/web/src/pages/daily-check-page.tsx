@@ -79,7 +79,7 @@ export function DailyCheckPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">
             Checados hoje
             <InfoTip label="Por que o checklist" align="start" className="fleet-tip">
@@ -139,7 +139,7 @@ export function DailyCheckPage() {
                     <FilterEmpty filters={filters} colSpan={5}>Nenhum checklist com esses filtros.</FilterEmpty>
                     {pager.slice(sortedToday).map((c) => (
                       <tr key={c.id} className={c.result === 'NOK' ? 'is-danger' : undefined}>
-                        <td className="is-strong"><CarCode code={c.vehicleCode} /> <span className="tp-muted tp-mono">{c.vehiclePlate}</span></td>
+                        <td className="is-strong"><CarCode code={c.vehicleCode} /></td>
                         <td className="tp-muted">{formatDateTime(c.checkedAt).slice(-5)}</td>
                         <td>{c.result === 'OK' ? <span className="tp-badge tp-badge--status tp-badge--success">OK</span> : <span className="tp-badge tp-badge--status tp-badge--danger">Reprovado</span>}{c.eventCode && <> · <Link to="/triagem">{c.eventCode}</Link></>}</td>
                         <td className="tp-muted">{c.nokItems.map((i) => i.label).join(', ') || '—'}</td>

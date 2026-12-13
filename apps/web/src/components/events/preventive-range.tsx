@@ -34,7 +34,7 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { JoinPreventiveButton, useJoinPreventive } from '@/components/scheduling/join-preventive';
+import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 
@@ -185,17 +185,18 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
   });
 
   // O que a linha oferece a quem decide a parada: juntar à OS em atuação ou programar.
+  const urgentId = mostUrgentJoin(sorted);
   const action = (r: PreventiveRangeItem) => {
     if (r.schedule?.status === ScheduleStatus.IN_EXECUTION) return null;
     if (r.seizeInto) {
       return (
-        <JoinPreventiveButton r={r} onClick={() => ask(r)} />
+        <JoinPreventiveButton r={r} urgent={r.vehicleId === urgentId} onClick={() => ask(r)} />
       );
     }
     // A parada já programada aparece em "Em aberto"; o carro não aceita outra.
     if (r.schedule) return null;
     return (
-      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" title="Programar a parada preventiva deste carro" onClick={() => setScheduling(r)}>
+      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" title="Programar a parada preventiva deste carro" onClick={() => setScheduling(r)}>
         Programar
       </button>
     );
@@ -299,7 +300,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                 <td>
                   {r.workOrder && (
                     <span className="pvr__open">
-                      {canOpenOrders ? <Link to={`/os/${r.workOrder.id}`}>{r.workOrder.code}</Link> : <b>{r.workOrder.code}</b>}
+                      {canOpenOrders ? <Link to={`/os/${r.workOrder.id}`} className="tp-ref">{r.workOrder.code}</Link> : <span className="tp-ref">{r.workOrder.code}</span>}
                       <span className="pvr__sub">
                         {WORK_ORDER_TYPE_LABELS[r.workOrder.type]} · {WORK_ORDER_STATUS_LABELS[r.workOrder.status]}
                       </span>
@@ -308,11 +309,11 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                   {r.event && (
                     <span className="pvr__open">
                       {onViewEvent ? (
-                        <button type="button" className="ev-codelink" title="Ver evento" onClick={() => onViewEvent(r.event!.id)}>
+                        <button type="button" className="ev-codelink tp-ref" title="Ver evento" onClick={() => onViewEvent(r.event!.id)}>
                           {r.event.code}
                         </button>
                       ) : (
-                        <b>{r.event.code}</b>
+                        <span className="tp-ref">{r.event.code}</span>
                       )}
                       <span className="pvr__sub">{EVENT_STATUS_LABELS[r.event.status]}</span>
                     </span>
@@ -355,7 +356,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     <>
       {place === 'eventos' && (
         <div className="tp-kpi-row">
-          <div className={`tp-kpi ${counts && counts.seize > 0 ? 'tp-kpi--brand' : ''}`}>
+          <div className={`tp-kpi ${counts && counts.seize > 0 ? 'tp-kpi--warn' : ''}`}>
             <span className="tp-kpi__label">{STOPPED}</span>
             <strong className="tp-kpi__value">{formatNumber(counts?.seize ?? 0)}</strong>
             <span className="tp-kpi__note">na tolerância e já parados ou com OS/evento aberto</span>

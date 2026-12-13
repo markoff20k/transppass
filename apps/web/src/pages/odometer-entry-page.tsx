@@ -92,8 +92,8 @@ export function OdometerEntryPage() {
   // não apaga a leitura, e o envio leva todas. A coluna da leitura fica sem filtro para ninguém digitar o km no lugar errado.
   const entryById = useMemo(() => new Map(entries.map((e) => [e.vehicle.id, e])), [entries]);
   const filters = useTableFilters('km-lancamento', vehicles, [
-    { key: 'code', kind: 'text', label: 'prefixo', get: (v) => `${v.code} ${v.ccoPrefix ?? ''}`, placeholder: 'Prefixo' },
-    { key: 'plate', kind: 'text', label: 'placa', get: (v) => v.plate, placeholder: 'Placa' },
+    // A placa não aparece na lista (só na ficha do carro), mas continua valendo na busca.
+    { key: 'code', kind: 'text', label: 'prefixo', get: (v) => `${v.code} ${v.ccoPrefix ?? ''} ${v.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'currentKm', kind: 'number', label: 'km anterior', get: (v) => (v.currentKm > 0 ? v.currentKm : null) },
     { key: 'reading', kind: 'none' },
     { key: 'delta', kind: 'number', label: 'delta de km', get: (v) => entryById.get(v.id)?.deltaKm },
@@ -110,7 +110,7 @@ export function OdometerEntryPage() {
   return (
     <form onSubmit={submit} className="tp-stack">
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Carros a lançar</span>
           <strong className="tp-kpi__value">{vehicles.length}</strong>
           <span className="tp-kpi__note">frota com km manual — eBUS vem por telemetria</span>
@@ -168,7 +168,6 @@ export function OdometerEntryPage() {
               <thead onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}>
                 <tr>
                   <th>Prefixo</th>
-                  <th>Placa</th>
                   <th className="is-num">Km anterior</th>
                   <th className="is-num">Leitura do hodômetro</th>
                   <th className="is-num">Delta</th>
@@ -177,7 +176,7 @@ export function OdometerEntryPage() {
                 <FilterRow filters={filters} />
               </thead>
               <tbody>
-                {shown.length === 0 && <FilterEmpty filters={filters} colSpan={6}>Nenhum carro com esses filtros.</FilterEmpty>}
+                {shown.length === 0 && <FilterEmpty filters={filters} colSpan={5}>Nenhum carro com esses filtros.</FilterEmpty>}
                 {pager.slice(shown).map((vehicle) => {
                   const entry = entries.find((e) => e.vehicle.id === vehicle.id);
                   const tone =
@@ -194,7 +193,6 @@ export function OdometerEntryPage() {
                       className={tone === 'danger' ? 'is-danger' : tone === 'warning' ? 'is-warning' : undefined}
                     >
                       <td className="is-strong"><CarCode code={vehicle.code} prefix={vehicle.ccoPrefix} /></td>
-                      <td className="tp-muted">{vehicle.plate}</td>
                       <td className="is-num">
                         {vehicle.currentKm > 0 ? vehicle.currentKm.toLocaleString('pt-BR') : '—'}
                       </td>

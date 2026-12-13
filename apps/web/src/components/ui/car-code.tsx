@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Paginated, Vehicle } from '@app/shared';
+import { VEHICLE_TECHNOLOGY_LABELS, type Paginated, type Vehicle } from '@app/shared';
 import { api } from '@/lib/api-client';
 
 /**
@@ -19,6 +19,26 @@ export function useCcoPrefixes(): Map<string, string> {
     for (const v of vehicles.data?.data ?? []) if (v.ccoPrefix) map.set(v.code, v.ccoPrefix);
     return map;
   }, [vehicles.data]);
+}
+
+/**
+ * A segunda linha do carro, depois do prefixo: "modelo · tecnologia". É como a
+ * garagem reconhece o carro; a placa fica só na ficha e na busca.
+ */
+export function useCarInfo(): (code: string | null | undefined) => string {
+  const vehicles = useQuery({
+    queryKey: ['vehicles', 'select'],
+    queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'),
+    staleTime: 10 * 60_000,
+  });
+  const info = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of vehicles.data?.data ?? []) {
+      map.set(v.code, [v.model, VEHICLE_TECHNOLOGY_LABELS[v.technology]].filter(Boolean).join(' · '));
+    }
+    return map;
+  }, [vehicles.data]);
+  return useCallback((code) => (code ? info.get(code) ?? '' : ''), [info]);
 }
 
 /** O carro em texto corrido (toast, título, opção de lista, filtro): "81759"; sem prefixo, o próprio número. */

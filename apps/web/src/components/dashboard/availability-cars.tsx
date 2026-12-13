@@ -16,7 +16,7 @@ import { formatNumber } from '@/lib/format';
 import { shiftDays } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import { formatHours } from './downtime-cars';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 
 const STATE_LABELS: Record<AvailabilityCarState, string> = {
   RETAINED: 'Retido na saída',
@@ -26,7 +26,8 @@ const STATE_LABELS: Record<AvailabilityCarState, string> = {
 };
 
 const STATE_TONES: Record<AvailabilityCarState, string> = {
-  RETAINED: 'tp-badge--danger',
+  // Carro parado é âmbar (vermelho é só o crítico: segurança, retrabalho, reprovação).
+  RETAINED: 'tp-badge--warning',
   PARTIAL: 'tp-badge--warning',
   IDLE: '',
   IMMOBILIZED: '',
@@ -94,6 +95,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
   // A API já manda na ordem de quem mais pesa no número: retidos, parados no dia, reserva e imobilizados.
   const chipRows = (d?.cars ?? []).filter((c) => filter === 'ALL' || c.state === filter);
   const carLabel = useCarLabel();
+  const carInfo = useCarInfo();
   // Filtros por coluna em cima do que a situação escolhida deixou passar; depois a ordem e a página.
   const filters = useTableFilters('dash.availabilityCars', chipRows, [
     { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
@@ -208,7 +210,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                         <td>
                           <Link to={`/frota/${r.vehicleId}`} className="dtc__car">
                             <b><CarCode code={r.code} /></b>
-                            <span className="tp-muted">{r.plate}</span>
+                            <span className="tp-muted">{carInfo(r.code)}</span>
                           </Link>
                         </td>
                         <td>
@@ -242,8 +244,8 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                   )}
                 </tbody>
               </table>
+              <Pager pager={pager} label="carros" />
             </div>
-            <Pager pager={pager} label="carros" />
 
             <dl className="avc__rules">
               <div>

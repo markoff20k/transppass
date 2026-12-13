@@ -19,6 +19,7 @@ import { LiveBadge } from '@/components/ui/live-badge';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { overviewQuery } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import {
   SITUATION_FAMILIES,
   situationOf,
@@ -59,7 +60,7 @@ const STATUS_SIT: Partial<Record<VehicleStatus, [string, SituationFamily, string
   AWAITING_MAINTENANCE: ['Na fila', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'],
   IN_MAINTENANCE: ['Em execução', 'run', 'Em manutenção', 'Mecânico', 'concluir o serviço'],
   AWAITING_PART: ['Bacalhau', 'stuck', 'Esperando peça', 'Almoxarifado', 'entregar a peça'],
-  IN_INSPECTION: ['Inspecionar', 'run', 'Aguardando inspeção', 'Inspetor', 'inspecionar o serviço'],
+  IN_INSPECTION: ['A inspecionar', 'run', 'Aguardando inspeção', 'Inspetor', 'inspecionar o serviço'],
   IN_CLEANING: ['Em limpeza', 'run', 'Em limpeza', 'Limpeza', 'terminar a limpeza'],
   OUT_OF_SERVICE: ['Parado', 'wait', 'Fora de serviço', 'Manutenção', 'definir o destino'],
 };
@@ -304,6 +305,20 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
                 aria-label="Buscar pelo número do carro ou da OS"
               />
             </label>
+            {/* Busca e situação ficam salvas na conta: ligadas, o cartão diz quantos mostra e limpa num clique. */}
+            {(q || filter !== 'all') && (
+              <ActiveFilters
+                on
+                shown={visible.length}
+                total={rows.length}
+                unit={visible.length === 1 ? 'carro' : 'carros'}
+                onClear={() => {
+                  setSearch('');
+                  setFilter('all');
+                }}
+                className="tp-muted tp-filter-tools"
+              />
+            )}
             <Link to="/frota" className="tp-btn tp-btn--ghost fx-all">
               Ver todos
             </Link>

@@ -143,7 +143,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
     return grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1;
   }
 
-  const shown = selected ? `${selected.label} · ${selected.plate}${selected.model ? ` · ${selected.model}` : ''}` : '';
+  // Prefixo e modelo; a placa entra na busca, mas não se mostra (só a ficha do carro a mostra).
+  const shown = selected ? `${selected.label}${selected.model ? ` · ${selected.model}` : ''}` : '';
 
   return (
     <div ref={root} className={`vpick${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''}${className ? ` ${className}` : ''}`}>
@@ -220,13 +221,13 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
                       tabIndex={-1}
                       aria-selected={v.id === value}
                       data-index={i}
-                      title={[v.label, v.plate, v.model].filter(Boolean).join(' · ')}
+                      title={[v.label, v.model].filter(Boolean).join(' · ')}
                       className={`vpick__car${i === active ? ' is-active' : ''}${v.id === value ? ' is-selected' : ''}`}
                       onMouseEnter={() => setActive(i)}
                       onMouseDown={(e) => { e.preventDefault(); choose(v); }}
                     >
                       <PickerCode code={v.code} prefix={v.label} />
-                      <span>{v.plate}</span>
+                      {v.model && <span>{v.model}</span>}
                     </button>
                   ))}
                 </div>

@@ -233,6 +233,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 
 /* Texto de "pendente de ação" (atrasada, estourada, vencida): roxo. O vermelho de .tp-error é só para o crítico. */
 .tp-pending-text { color: var(--color-pending-text); }
+/* Texto de peça (sem saldo, abaixo do pedido): âmbar, o mesmo de "Aguardando peça". */
+.tp-warning-text { color: var(--color-warning-text); }
 
 /* Caixa e rádio com alvo grande o bastante para dedo com luva. */
 .tp-check {
@@ -330,23 +332,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   flex-wrap: wrap;
 }
 
-/* Faixa lateral que dá o estado do cartão sem depender só de cor de fundo. */
-.tp-card--accent {
-  border-left: var(--tp-border-thick) solid var(--color-brand);
-}
-.tp-card--success {
-  border-left: var(--tp-border-thick) solid var(--color-success);
-}
-.tp-card--warning {
-  border-left: var(--tp-border-thick) solid var(--color-warning);
-}
-.tp-card--danger {
-  border-left: var(--tp-border-thick) solid var(--color-danger);
-}
-/* Roxo: precisa de ação (atrasado, vencido). O vermelho fica só para o crítico. */
-.tp-card--pending {
-  border-left: var(--tp-border-thick) solid var(--color-pending);
-}
+/* Sem faixa colorida no cartão (13/12/2026): o estado vai só no selo. As classes
+   tp-card--accent/success/warning/danger/pending foram aposentadas. */
 
 /* =========================================================================
    KPI
@@ -381,7 +368,6 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-kpi--warn { --kpi-color: var(--color-warning); }
 .tp-kpi--danger { --kpi-color: var(--color-danger); }
 .tp-kpi--pending { --kpi-color: var(--color-pending); }
-.tp-kpi--brand { --kpi-color: var(--color-brand); }
 .tp-kpi--info { --kpi-color: var(--color-info); }
 
 .tp-kpi__label {
@@ -480,17 +466,19 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-badge--danger { background: var(--color-danger-solid); color: var(--color-on-solid); }
 .tp-badge--pending { background: var(--color-pending-solid); color: var(--color-on-pending); }
 .tp-badge--info { background: var(--color-info-solid); color: var(--color-on-solid); }
-.tp-badge--brand { background: var(--color-brand-solid, var(--color-primary)); color: var(--color-on-solid); }
+/* Laranja é só botão (13/12/2026): o selo "brand" que sobrou cai no neutro. */
+.tp-badge--brand { background: var(--color-neutral-solid); color: var(--color-on-solid); }
 /* Tolerância da preventiva: escala roxa própria (Oportunidade → No ponto → No limite → Vencida), para
    nunca repetir a cor de uma criticidade (Segurança, Socorro, Preventiva, Corretiva) na mesma tela. */
-.tp-badge--tol-opportunity { background: var(--tp-violet-200); color: var(--tp-graphite-800); }
-.tp-badge--tol-due { background: var(--tp-violet-400); color: var(--tp-graphite-800); }
-.tp-badge--tol-limit { background: var(--tp-violet-600); color: #ffffff; }
-.tp-badge--tol-overdue { background: var(--tp-violet-900); color: #ffffff; }
+.tp-badge--tol-opportunity { background: var(--color-tol-opportunity-bg); color: var(--color-tol-opportunity-fg); }
+.tp-badge--tol-due { background: var(--color-tol-due-bg); color: var(--color-tol-due-fg); }
+.tp-badge--tol-limit { background: var(--color-tol-limit-bg); color: var(--color-tol-limit-fg); }
+/* Vencida = o mesmo roxo de todo atraso (tp-badge--pending), nos dois temas. */
+.tp-badge--tol-overdue { background: var(--color-pending-solid); color: var(--color-on-pending); }
 
 /* Selo de estado: mesmo selo; a classe fica para quem já a usa. */
 .tp-badge--status { min-width: 7.75rem; }
-.tp-badge--status.tp-badge--brand { background: var(--color-brand-solid); border-color: transparent; color: var(--color-on-solid); }
+.tp-badge--status.tp-badge--brand { background: var(--color-neutral-solid); border-color: transparent; color: var(--color-on-solid); }
 
 /*
  * Placa de situação: a situação do carro em cor cheia, com ícone e nome curto, sempre do
@@ -519,13 +507,53 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   font-weight: var(--tp-weight-bold);
   line-height: 1.2;
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: var(--tp-radius-sm);
   background: var(--sit-bg, var(--color-waiting));
   color: var(--sit-fg, var(--color-on-waiting));
 }
 
 .tp-plate > svg { flex: none; width: 1.3em; height: 1.3em; }
 .tp-plate > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Chip: contador, RE, "ao vivo", aviso de dado. Não é selo (situação) nem botão: 22 px, cantos
+   de 6 px, fundo afundado, largura pelo texto. Selo suave ou selo com verbo não existem. */
+.tp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tp-space-1);
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 var(--tp-space-2);
+  border-radius: var(--tp-radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+  font-size: var(--tp-text-xs);
+  font-weight: var(--tp-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* Código (falha, regra): texto mono sobre o fundo afundado, com fio, largura pelo texto.
+   Não é selo: a situação fica no selo sólido ao lado. */
+.tp-code {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 1px var(--tp-space-2);
+  border: var(--tp-border-thin) solid var(--color-border);
+  border-radius: var(--tp-radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+  font-family: var(--tp-font-mono);
+  font-size: var(--tp-text-xs);
+  font-weight: var(--tp-weight-medium);
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: middle;
+}
 
 /* Ponto de estado — reforça a cor com forma, para quem não distingue matiz. */
 .tp-badge__dot {
@@ -582,14 +610,20 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 /* Tabela dentro de um cartão: só ganha a rolagem, sem moldura própria. */
 .tp-table-wrap--flat { border: 0; border-radius: 0; background: transparent; }
 
+/* Densidade única de tabela: célula 12/16 px e a variante compacta (tp-table--compact) com
+   8 px em cima e embaixo; o cabeçalho tem sempre 41 px. No notebook (até 1500 px) a folga
+   lateral cai para 12 px. Tabela nova não define padding próprio: usa a escala. */
 .tp-table {
+  --tp-cell-y: var(--tp-space-3);
+  --tp-cell-x: var(--tp-space-4);
   width: 100%;
   border-collapse: collapse;
 }
+.tp-table--compact { --tp-cell-y: var(--tp-space-2); }
 
 .tp-table th,
 .tp-table td {
-  padding: var(--tp-space-3) var(--tp-space-4);
+  padding: var(--tp-cell-y) var(--tp-cell-x);
   text-align: left;
   border-bottom: var(--tp-border-thin) solid var(--color-border-subtle);
   white-space: nowrap;
@@ -606,7 +640,9 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   position: sticky;
   top: 0;
   z-index: 1;
+  /* Cabeçalho com a mesma altura em toda tabela (41 px), compacta ou não. */
   padding-top: var(--tp-space-3);
+  padding-bottom: var(--tp-space-3);
   background: var(--color-table-head);
   color: var(--color-text-muted);
   font-size: var(--tp-text-2xs);
@@ -1129,7 +1165,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   display: inline-grid;
   place-items: center;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--tp-radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
@@ -1432,7 +1468,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-pager__btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .tp-pager__btn:disabled { opacity: 0.35; cursor: default; }
 /* Dentro do cartão rolável da tabela a barra acompanha a janela, não a largura da tabela. */
-.tp-table-wrap > .tp-pager { position: sticky; left: 0; }
+/* Lugar único: dentro da moldura da tabela, logo abaixo da última linha, alinhado às células. */
+.tp-table-wrap > .tp-pager { position: sticky; left: 0; padding: var(--tp-space-2) var(--tp-space-4); }
 
 /* ---- Controle segmentado: opções exclusivas numa pílula só ----------------- */
 
@@ -1454,7 +1491,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   min-height: 28px;
   padding: 0 var(--tp-space-3);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--tp-radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;

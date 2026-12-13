@@ -74,6 +74,9 @@
   --tp-amber-400: #f5b32a;
   --tp-amber-500: #e39510;
   --tp-amber-600: #c4710b;
+  /* Selo âmbar com texto branco (4,9:1): mais escuro que o 600 sem puxar para o
+     laranja, como o 700 puxa (o 700 fica a 1,1:1 do laranja 700 da marca). */
+  --tp-amber-650: #a16207;
   --tp-amber-700: #a2500d;
   --tp-amber-800: #853f12;
   --tp-amber-900: #713413;
@@ -159,7 +162,9 @@
   --tp-space-16: 4rem; /* 64 */
 
   /* ---- Raio, borda, elevação -------------------------------------------- */
-  --tp-radius-sm: 4px;
+  /* Escala de cantos do cliente: 6 (controle pequeno, chip, código) e 8 (botão, campo, selo);
+     12/14 para cartão e painel. 999 px só em ponto e barra, nunca em chip ou botão. */
+  --tp-radius-sm: 6px;
   --tp-radius-md: 8px;
   --tp-radius-lg: 12px;
   --tp-radius-xl: 14px;

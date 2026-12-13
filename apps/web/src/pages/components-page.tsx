@@ -25,6 +25,7 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -108,7 +109,7 @@ export function ComponentsPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">
             Componentes rastreados
             <InfoTip label="Como a vida é contada" align="start" className="fleet-tip">
@@ -199,7 +200,17 @@ export function ComponentsPage() {
               os instalados mais recentemente primeiro; clique no título da coluna para reordenar; clique em "Trocar" quando o componente sair
             </span>
           </div>
-          <span className="tp-muted">{rows.length}</span>
+          <ActiveFilters
+            on={Boolean(search.trim() || lot || kind)}
+            shown={rows.length}
+            unit={rows.length === 1 ? 'componente' : 'componentes'}
+            onClear={() => {
+              setSearch('');
+              setLot('');
+              setKind('');
+              setOnlyAttention(true);
+            }}
+          />
         </div>
         <div className="tp-toolbar">
           <label className="tp-search">

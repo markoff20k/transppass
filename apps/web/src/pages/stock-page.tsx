@@ -195,7 +195,7 @@ export function StockPage() {
       {notice && <div className="tp-alert tp-alert--info">{notice}</div>}
 
       {/* O que falta e segura carro vem primeiro; a chegada solta a OS. */}
-      {!requests.isPending && <MissingMaterials rows={rows} onOpen={setSelected} />}
+      <MissingMaterials rows={rows} onOpen={setSelected} loading={requests.isPending} />
 
       <PageReading page="stock" subject="o estoque" />
 
@@ -236,12 +236,12 @@ export function StockPage() {
                   >
                     <td className="is-strong">{row.vehicleCode ? <CarCode code={row.vehicleCode} /> : '—'}</td>
                     {/* A sub-OS que pediu, com o número da OS: "OS-2026-000006/01". */}
-                    <td className="tp-muted">{row.taskNumber ?? row.workOrderCode ?? '—'}</td>
+                    <td>{row.taskNumber ?? row.workOrderCode ? <span className="tp-ref">{row.taskNumber ?? row.workOrderCode}</span> : '—'}</td>
                     <td>
                       {row.materialCode} — {row.materialDescription}
                       {row.isSerialized && <span className="tp-badge" style={{ marginLeft: 6 }}>série</span>}
                       {/* Saldo de agora: o almoxarife confere antes de separar ou entregar. */}
-                      <span className="mat-sub" style={row.stockQty < row.quantity ? { color: 'var(--color-pending-text)' } : undefined}>saldo {formatNumber(row.stockQty)}</span>
+                      <span className={`mat-sub${row.stockQty < row.quantity ? ' tp-warning-text' : ''}`}>saldo {formatNumber(row.stockQty)}</span>
                     </td>
                     <td className="is-num">{row.quantity}</td>
                     <td>
@@ -274,7 +274,7 @@ export function StockPage() {
       <section className="tp-card stock-kanban">
         <div className="tp-card__head">
           <div><h3>Kanban — repor</h3><span className="chart__hint">materiais no ponto de pedido ou abaixo; o ponto e o lote ficam no cadastro do material</span></div>
-          <FilterTools filters={kanbanFilters}><span className={(kanban.data?.length ?? 0) > 0 ? 'tp-pending-text' : undefined}>{kanban.data?.length ?? 0} item(ns)</span></FilterTools>
+          <FilterTools filters={kanbanFilters}><span className={(kanban.data?.length ?? 0) > 0 ? 'tp-warning-text' : undefined}>{kanban.data?.length ?? 0} item(ns)</span></FilterTools>
         </div>
         {kanban.isPending ? (
           <BrandLoader size={40} label="Carregando" />
@@ -306,11 +306,11 @@ export function StockPage() {
                       <span className="mat-sub">{k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}{k.isPreventive ? ' · preventiva' : ''}</span>
                     </td>
                     <td className="tp-muted tp-mono">{k.location ?? '—'}</td>
-                    <td className={`is-num${k.stockQty <= 0 ? ' tp-pending-text' : ''}`}>{formatNumber(k.stockQty)} <small className="tp-muted">{k.unit}</small></td>
+                    <td className={`is-num${k.stockQty <= 0 ? ' tp-warning-text' : ''}`}>{formatNumber(k.stockQty)} <small className="tp-muted">{k.unit}</small></td>
                     <td className="is-num tp-muted">{formatNumber(k.reorderPoint)}</td>
                     <td className="is-num is-strong">{k.reorderQty === null ? '—' : formatNumber(k.reorderQty)}</td>
                     <td className="tp-muted">{k.supplierName ?? '—'}{k.supplierSlaDays ? <span className="mat-sub">SLA {k.supplierSlaDays} dias</span> : null}</td>
-                    <td className={`is-num${k.pendingRequests ? ' tp-pending-text' : ' tp-muted'}`}>{k.pendingRequests}</td>
+                    <td className={`is-num${k.pendingRequests ? ' tp-warning-text' : ' tp-muted'}`}>{k.pendingRequests}</td>
                   </tr>
                 ))}
               </tbody>
@@ -320,7 +320,7 @@ export function StockPage() {
         )}
       </section>
 
-      <div className="tp-split">
+      <div className="tp-split tp-split--tables">
         <section className="tp-card stock-pool">
           <div className="tp-card__head">
             <h3>Pool rotativo</h3>
@@ -330,6 +330,10 @@ export function StockPage() {
             Componentes controlados por número de série — alternadores, válvulas APU e cuícas, os
             campeões do ranking IIO.
           </p>
+          {/* Cada cartão carrega por conta própria: o resto da tela aparece enquanto este busca. */}
+          {pool.isPending ? (
+            <BrandLoader size={40} label="Carregando" />
+          ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
               <thead>
@@ -368,13 +372,17 @@ export function StockPage() {
             </table>
             <Pager pager={poolPager} label="componentes" />
           </div>
+          )}
         </section>
 
         <section className="tp-card stock-tools">
           <div className="tp-card__head">
-            <div><h3>Ferramentas</h3><span className="chart__hint">FR.168 — disponível × necessária; calibração vencida bloqueia o empréstimo (RF-28)</span></div>
+            <div><h3>Ferramentas</h3><span className="chart__hint">FR.168 — disponível × necessária; calibração vencida bloqueia o empréstimo</span></div>
             <FilterTools filters={toolFilters} />
           </div>
+          {tools.isPending ? (
+            <BrandLoader size={40} label="Carregando" />
+          ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
               <thead>
@@ -394,11 +402,11 @@ export function StockPage() {
                   <tr key={t.id} className={t.isCalibrationExpired ? 'is-pending' : undefined}>
                     <td className="is-strong">{t.code}</td>
                     <td>{t.description}</td>
-                    <td className={`is-num${t.availableQty < t.requiredQty ? ' tp-pending-text' : ''}`}>{t.availableQty} / {t.requiredQty}</td>
+                    <td className={`is-num${t.availableQty < t.requiredQty ? ' tp-warning-text' : ''}`}>{t.availableQty} / {t.requiredQty}</td>
                     <td className="tp-muted">
                       {t.calibrationDueAt ? formatDate(t.calibrationDueAt) : '—'}
                       {t.isCalibrationExpired && (
-                        <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencida</span>
+                        <span className="tp-badge tp-badge--pending td-badge-below">vencida</span>
                       )}
                     </td>
                     <td className="tp-muted">{t.loanedToName ?? 'disponível'}</td>
@@ -424,6 +432,7 @@ export function StockPage() {
             </table>
             <Pager pager={toolsPager} label="ferramentas" />
           </div>
+          )}
         </section>
       </div>
 
@@ -489,7 +498,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
         </div>
       </dl>
       {!returning && tool.isCalibrationExpired && (
-        <div className="tp-alert tp-alert--pending">Calibração vencida: a ferramenta não pode sair da ferramentaria até ser recalibrada (RF-28).</div>
+        <div className="tp-alert tp-alert--pending">Calibração vencida: a ferramenta não pode sair da ferramentaria até ser recalibrada.</div>
       )}
       {error && <p className="tp-error">{error}</p>}
     </Drawer>
@@ -730,7 +739,7 @@ function RequestDrawer({
         </div>
         <div>
           <dt>Saldo</dt>
-          <dd className={request.stockQty < request.quantity ? 'tp-pending-text' : undefined}>{formatNumber(request.stockQty)}</dd>
+          <dd className={request.stockQty < request.quantity ? 'tp-warning-text' : undefined}>{formatNumber(request.stockQty)}</dd>
         </div>
         <div>
           <dt>Solicitado</dt>
@@ -770,7 +779,7 @@ function RequestDrawer({
 
       {mode === 'deliver' && (
         <div className="tp-stack">
-          <h3>Entrega na valeta (RF-23)</h3>
+          <h3>Entrega na valeta</h3>
           <div className="tp-field" {...deliverReq.mark('dl-name')}>
             <label className="tp-label" htmlFor="dl-name">
               Quem recebeu <span className="tp-label__required">obrigatório</span>
@@ -803,7 +812,7 @@ function RequestDrawer({
 
       {mode === 'wait' && (
         <div className="tp-stack">
-          <h3>Aguardando peça (RF-24)</h3>
+          <h3>Aguardando peça</h3>
           <div className="tp-field" {...waitReq.mark('wt-reason')}>
             <label className="tp-label" htmlFor="wt-reason">
               Motivo <span className="tp-label__required">obrigatório</span>

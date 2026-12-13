@@ -314,13 +314,13 @@ function TopList({ rows }: { rows: TopRow[] }) {
   );
 }
 
-const carSub = (c: { plate: string | null; model: string | null }) => [c.plate, c.model].filter(Boolean).join(' · ');
+// Prefixo e modelo: a placa fica só na ficha do carro (e na busca).
+const carSub = (c: { model: string | null }) => c.model ?? '';
 
-function CarCell({ c }: { c: { vehicleId: string; code: string; plate: string | null } }) {
+function CarCell({ c }: { c: { vehicleId: string; code: string } }) {
   return (
     <Link to={`/frota/${c.vehicleId}`} className="dtc__car">
       <b><CarCode code={c.code} /></b>
-      {c.plate && <span className="tp-muted">{c.plate}</span>}
     </Link>
   );
 }
@@ -468,8 +468,8 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
                       ))}
                     </tbody>
                   </table>
+                  <Pager pager={pager} label="carros" />
                 </div>
-                <Pager pager={pager} label="carros" />
               </>
             )}
           </section>
@@ -622,8 +622,8 @@ function MkbfView({ d, reading, iaOn }: { d: MkbfImpact; reading: ReactNode; iaO
                   ))}
                 </tbody>
               </table>
+              <Pager pager={pager} label="carros" />
             </div>
-            <Pager pager={pager} label="carros" />
           </>
         )}
       </section>

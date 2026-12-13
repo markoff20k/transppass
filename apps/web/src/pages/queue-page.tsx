@@ -503,7 +503,7 @@ function QueueDrawer({
 
       {moving && (
         <div className="tp-stack">
-          <h3>Mover na fila (RF-08)</h3>
+          <h3>Mover na fila</h3>
           <p className="tp-muted">
             Todos os carros atrás terão a previsão recalculada e os interessados serão notificados.
           </p>

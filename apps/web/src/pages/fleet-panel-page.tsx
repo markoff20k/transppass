@@ -31,6 +31,7 @@ import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { InfoTip } from '@/components/ui/info-tip';
 import { CarCode, LotSegmented, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -57,7 +58,7 @@ function ProjectionTip({ align = 'end' }: { align?: 'start' | 'center' | 'end' }
       <b>Projeção de km</b>
       <span>
         A partir da média diária de cada carro, o sistema estima o km de hoje e em que dia ele chega
-        à próxima preventiva (RF-14). É o que alimenta a programação.
+        à próxima preventiva. É o que alimenta a programação.
       </span>
       <span>
         Sem leitura de odômetro há mais de {KM_DEGRADATION_DAYS} dias a estimativa fica
@@ -121,6 +122,16 @@ export function FleetPanelPage() {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
+    setParams(next, { replace: true });
+  };
+
+  // Filtros salvos na conta voltam na próxima visita: a barra mostra que estão ligados e limpa tudo de uma vez.
+  const filtersOn = Boolean(technology || status || search.trim() || vehicleClass || lot || application || onlyStale || family);
+  const clearFilters = () => {
+    for (const set of Object.values(savedSetters)) set('');
+    setFamily(null);
+    const next = new URLSearchParams(params);
+    for (const key of Object.keys(savedSetters)) next.delete(key);
     setParams(next, { replace: true });
   };
 
@@ -194,7 +205,8 @@ export function FleetPanelPage() {
   // A tabela ordena pelo cabeçalho; a grade segue na ordem do prefixo.
   const sortedVisible = useSortedRows(visible, sort, {
     code: (r) => carLabel(r.code),
-    plate: (r) => r.plate,
+    // A coluna da placa saiu da tabela: ordem salva por placa passa a valer como a do prefixo.
+    plate: (r) => carLabel(r.code),
     class: (r) => (r.vehicleClass ? VEHICLE_CLASS_LABELS[r.vehicleClass] : null),
     technology: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology],
     status: (r) => VEHICLE_STATUS_LABELS[r.status],
@@ -222,19 +234,15 @@ export function FleetPanelPage() {
 
   const focus = hovered ?? family;
   const stale = summary.degradedKmCount;
-  const staleTone =
-    stale === 0
-      ? 'tp-kpi--good'
-      : stale >= Math.max(3, rows.length * 0.25)
-        ? 'tp-kpi--pending'
-        : 'tp-kpi--warn';
+  // Odômetro atrasado é prazo estourado: roxo em toda tela (o cartão do carro e a Preventiva também).
+  const staleTone = stale === 0 ? 'tp-kpi--good' : 'tp-kpi--pending';
 
   const pager = pagerOf(tablePaging, visible.length);
   const gridPager = pagerOf(gridPaging, visible.length);
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Frota</span>
           <strong className="tp-kpi__value">{summary.total}</strong>
           <span className="tp-kpi__note">
@@ -380,11 +388,13 @@ export function FleetPanelPage() {
             />
             só odômetro atrasado
           </label>
-          <span className="tp-muted tp-toolbar__count">
-            {visible.length === rows.length
-              ? `${rows.length} carro(s)`
-              : `${visible.length} de ${rows.length} carro(s)`}
-          </span>
+          <ActiveFilters
+            on={filtersOn}
+            shown={visible.length}
+            total={visible.length === rows.length ? null : rows.length}
+            unit={visible.length === 1 ? 'carro' : 'carros'}
+            onClear={clearFilters}
+          />
         </div>
 
         <ul className="fleet-guide" aria-label="Como ler os cards">
@@ -427,7 +437,6 @@ export function FleetPanelPage() {
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Prefixo</SortTh>
-                  <SortTh col="plate" sort={sort} onSort={toggleSort}>Placa</SortTh>
                   <SortTh col="class" sort={sort} onSort={toggleSort}>Classe</SortTh>
                   <SortTh col="technology" sort={sort} onSort={toggleSort}>Tecnologia</SortTh>
                   <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
@@ -445,9 +454,8 @@ export function FleetPanelPage() {
                   const fam = familyOf(row.status);
                   const reading = readingOf(row);
                   return (
-                    <tr key={row.id} className={row.isKmDegraded ? 'is-warning' : undefined}>
+                    <tr key={row.id}>
                       <td className="is-strong"><CarCode code={row.code} /></td>
-                      <td className="tp-muted">{row.plate}</td>
                       <td className="tp-muted">
                         {row.vehicleClass ? VEHICLE_CLASS_LABELS[row.vehicleClass] : '—'}
                         {row.lot ? ` · ${row.lot}` : ''}

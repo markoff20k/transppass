@@ -64,7 +64,7 @@ export function SuppliersPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Fornecedores ativos</span>
           <strong className="tp-kpi__value">{active.length}</strong>
           <span className="tp-kpi__note">{active.reduce((sum, s) => sum + s.materials, 0)} materiais vinculados</span>
@@ -110,7 +110,7 @@ export function SuppliersPage() {
                     <td className="is-num">{s.materials}</td>
                     <td className={`is-num${s.rejections90d ? ' tp-error' : ''}`}>{s.rejections90d}</td>
                     <td className="is-num">{s.claimsOpen}</td>
-                    <td className="is-action"><button type="button" className="tp-btn tp-btn--secondary tp-btn--sm"><Pencil size={14} aria-hidden /> Editar</button></td>
+                    <td className="is-action"><button type="button" className="tp-btn tp-btn--ghost tp-btn--sm"><Pencil size={14} aria-hidden /> Editar</button></td>
                   </tr>
                 ))}
                 {rows.length === 0 && <tr><td colSpan={7} className="tp-table__empty">Nenhum fornecedor.</td></tr>}

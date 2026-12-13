@@ -836,8 +836,8 @@ export class SchedulingService implements OnApplicationBootstrap {
     // Em execução o carro já saiu da escala: kit, equipe e data não travam mais nada.
     if (s.status === ScheduleStatus.IN_EXECUTION) return { canLeaveSchedule: true, blockingReasons };
     if (!s.plannedDate) blockingReasons.push('Defina a data da parada');
-    if (!s.kitReady) blockingReasons.push('Kit ainda não separado pelo Estoque (RF-25)');
-    if (!s.teamReserved) blockingReasons.push('Equipe ainda não reservada pela Manutenção (RF-12)');
+    if (!s.kitReady) blockingReasons.push('Kit ainda não separado pelo Estoque');
+    if (!s.teamReserved) blockingReasons.push('Equipe ainda não reservada pela Manutenção');
     return { canLeaveSchedule: blockingReasons.length === 0, blockingReasons };
   }
 

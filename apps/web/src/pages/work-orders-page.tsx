@@ -109,8 +109,8 @@ function LegacyRow({ row }: { row: WorkOrderSummary }) {
   const done = [l.actions, ...l.items].filter(Boolean).join(' · ');
   return (
     <tr className="wo-table__legacy">
-      <td className="is-strong">
-        {row.code}
+      <td>
+        <span className="tp-ref">{row.code}</span>
         {l.ficha && <span className="tp-muted wo-table__sub">Ficha {l.ficha}</span>}
       </td>
       <td>
@@ -580,10 +580,10 @@ export function WorkOrdersPage() {
                   return (
                     <tr key={row.id} className={late ? 'is-pending' : undefined}>
                       <td className="is-strong">
-                        <Link to={`/os/${row.id}`}>{row.code}</Link>
+                        <Link to={`/os/${row.id}`} className="tp-ref">{row.code}</Link>
                         {row.origin && (
                           <span className="tp-muted wo-table__sub" title="OS ligada: sai junto com a OS de origem, que segura o carro e corre o relógio">
-                            ligada à {row.origin.code}
+                            ligada à <span className="tp-ref-sub">{row.origin.code}</span>
                           </span>
                         )}
                       </td>
@@ -602,8 +602,7 @@ export function WorkOrdersPage() {
                         </span>
                         {row.execution === WorkOrderExecution.THIRD_PARTY && (
                           <span
-                            className="tp-badge tp-badge--status tp-badge--warning"
-                            style={{ marginLeft: 6 }}
+                            className="tp-badge tp-badge--status tp-badge--warning td-badge-below"
                             title={row.supplierName ?? undefined}
                           >
                             terceiro
@@ -629,7 +628,7 @@ export function WorkOrdersPage() {
                       <td className="tp-muted">
                         {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
                         {late && (
-                          <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>
+                          <span className="tp-badge tp-badge--pending td-badge-below">
                             Estourada
                           </span>
                         )}

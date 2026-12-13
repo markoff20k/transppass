@@ -18,6 +18,7 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 
@@ -104,7 +105,7 @@ export function MaterialsPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Materiais ativos</span>
           <strong className="tp-kpi__value">{activeAll.length}</strong>
           <span className="tp-kpi__note">
@@ -140,11 +141,17 @@ export function MaterialsPage() {
               o que kits, solicitações da valeta e o socorro escolhem — clique na linha para editar
             </span>
           </div>
-          <span className="tp-muted">
-            {rows.length === all.length
-              ? `${all.length} itens`
-              : `${rows.length} de ${all.length} itens`}
-          </span>
+          <ActiveFilters
+            on={Boolean(q || group || onlyPreventive)}
+            shown={rows.length}
+            total={all.length}
+            unit={rows.length === 1 ? 'item' : 'itens'}
+            onClear={() => {
+              setSearch('');
+              setGroup('');
+              setOnlyPreventive(false);
+            }}
+          />
         </div>
         <div className="tp-toolbar">
           <label className="tp-search">
@@ -223,12 +230,12 @@ export function MaterialsPage() {
                       <span className="mat-sub">
                         {m.manufacturerRef ?? 'sem referência'}
                         {m.isPreventive && (
-                          <span className="tp-badge tp-badge--status tp-badge--success">
+                          <span className="tp-badge tp-badge--status">
                             Preventiva
                           </span>
                         )}
                         {m.isSerialized && (
-                          <span className="tp-badge tp-badge--status tp-badge--info">
+                          <span className="tp-badge tp-badge--status">
                             Por série
                           </span>
                         )}
@@ -245,7 +252,7 @@ export function MaterialsPage() {
                       )}
                     </td>
                     <td className="tp-muted tp-mono">{m.location ?? '—'}</td>
-                    <td className={`is-num${m.stockQty <= 0 ? ' tp-pending-text' : ''}`}>
+                    <td className={`is-num${m.stockQty <= 0 ? ' tp-warning-text' : ''}`}>
                       {formatNumber(m.stockQty)} <small className="tp-muted">{m.unit}</small>
                       {m.reorderPoint !== null && m.stockQty <= m.reorderPoint && (
                         <span className="mat-sub">
@@ -267,7 +274,7 @@ export function MaterialsPage() {
                       </span>
                     </td>
                     <td className="is-action">
-                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm">
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm">
                         <Pencil size={14} aria-hidden /> Editar
                       </button>
                     </td>
@@ -599,7 +606,7 @@ function MaterialDrawer({
             checked={form.isSerialized}
             onChange={(e) => setForm((f) => ({ ...f, isSerialized: e.target.checked }))}
           />
-          Controlado por número de série (pool rotativo, RF-26)
+          Controlado por número de série (pool rotativo)
         </label>
         {error && <p className="tp-error">{error}</p>}
       </div>

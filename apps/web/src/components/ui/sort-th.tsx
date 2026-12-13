@@ -14,11 +14,13 @@ export interface SortState<K extends string> {
  * (datas e números do maior para o menor; textos de A a Z); a coluna já ativa
  * inverte a direção.
  */
-export function useSortState<K extends string>(prefKey: string, initial: SortState<K>, defaultDir: Partial<Record<K, SortDir>> = {}): [SortState<K>, (key: K) => void] {
+export function useSortState<K extends string>(prefKey: string, initial: SortState<K>, defaultDir: Partial<Record<K, SortDir>> = {}): [SortState<K>, (key: K) => void, () => void] {
   const [sort, setSort] = useUiState<SortState<K>>(prefKey, initial);
   const toggle = (key: K) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: defaultDir[key] ?? 'asc' }));
-  return [sort, toggle];
+  // Volta à ordem padrão da tabela (a ordem salva na conta também volta na próxima visita).
+  const reset = () => setSort(initial);
+  return [sort, toggle, reset];
 }
 
 /**

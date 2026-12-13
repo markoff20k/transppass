@@ -1548,7 +1548,7 @@ export class WorkOrdersService {
   async release(requestedId: string, actorId: string, actorRole: UserRole): Promise<WorkOrderDetail> {
     if (actorRole !== UserRole.MANUTENCAO && actorRole !== UserRole.ADMIN) {
       throw new ForbiddenException(
-        'A liberação é exclusiva da Manutenção (RN-04): nenhuma outra área pode devolver o carro à operação',
+        'A liberação é exclusiva da Manutenção: nenhuma outra área pode devolver o carro à operação',
       );
     }
 

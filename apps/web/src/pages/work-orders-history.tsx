@@ -12,6 +12,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
 
@@ -271,7 +272,20 @@ export function MaintenanceHistorySection() {
           só preventivas
         </label>
         {!listQuery.isPending && !periodInvalid && (
-          <span className="tp-muted tp-toolbar__count">{formatNumber(pager.total)} fichas</span>
+          <ActiveFilters
+            on={Boolean(search.trim() || from || to || kind || onlyBreakdowns || onlyPreventive || lot)}
+            shown={pager.total}
+            unit={pager.total === 1 ? 'ficha' : 'fichas'}
+            onClear={() => {
+              setSearch('');
+              setFrom('');
+              setTo('');
+              setKind('');
+              setOnlyBreakdowns(false);
+              setOnlyPreventive(false);
+              setLot('');
+            }}
+          />
         )}
       </div>
 
@@ -366,11 +380,11 @@ function HistoryRow({
   return (
     <>
       <tr className={`woh-row${isOpen ? ' is-open' : ''}`} onClick={onRowClick}>
-        <td className="tp-muted">{formatDateTime(r.openedAt)}</td>
+        <td className="tp-muted is-nowrap">{formatDateTime(r.openedAt)}</td>
         <td>
           <button
             type="button"
-            className="tp-btn tp-btn--sm tp-btn--secondary woh-toggle"
+            className="tp-btn tp-btn--sm tp-btn--ghost woh-toggle"
             aria-expanded={isOpen}
             aria-controls={isOpen ? detailId : undefined}
             aria-label={`${isOpen ? 'Recolher' : 'Ver'} itens e peças da OS ${r.externalOs}`}
@@ -384,9 +398,9 @@ function HistoryRow({
             ) : (
               <ChevronRight size={14} aria-hidden />
             )}
-            <span className="tp-mono">{r.externalOs}</span>
+            <span className="tp-ref">{r.externalOs}</span>
           </button>
-          {r.ficha && <span className="mat-sub">ficha {r.ficha}</span>}
+          {r.ficha && <span className="mat-sub"><span className="tp-ref-sub">ficha {r.ficha}</span></span>}
         </td>
         <td>
           <Link to={`/frota/${r.vehicleId}`} onClick={(e) => e.stopPropagation()}>
@@ -399,15 +413,15 @@ function HistoryRow({
             <span className="mat-sub">com item preventivo</span>
           )}
         </td>
-        <td style={{ whiteSpace: 'normal', minWidth: 160 }}>
+        <td className="is-wrap">
           <span className="mat-desc">{r.allegedText ?? '—'}</span>
           {r.allegedDetail && <span className="mat-sub">{r.allegedDetail}</span>}
         </td>
-        <td style={{ whiteSpace: 'normal', minWidth: 160 }}>
+        <td className="is-wrap">
           <span className="mat-desc">{r.foundText ?? '—'}</span>
           {r.foundCode && <span className="mat-sub tp-mono">{r.foundCode}</span>}
         </td>
-        <td style={{ whiteSpace: 'normal', minWidth: 180 }} className="tp-muted">
+        <td className="is-wrap tp-muted">
           {action ?? '—'}
           {r.items.length > 0 && (
             <span className="mat-sub">{r.items.map((i) => i.componentLabel).join(' · ')}</span>

@@ -22,6 +22,7 @@ import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatDate } from '@/lib/format';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -90,7 +91,7 @@ export function TechniciansPage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className="tp-kpi tp-kpi--brand">
+        <div className="tp-kpi">
           <span className="tp-kpi__label">Técnicos ativos</span>
           <strong className="tp-kpi__value">{active.length}</strong>
           <span className="tp-kpi__note">
@@ -103,13 +104,13 @@ export function TechniciansPage() {
             N1 {byLevel(1)} · N2 {byLevel(2)} · N3 {byLevel(3)}
           </strong>
           <span className="tp-kpi__note">
-            critério de classificação é da Manutenção (Kaizen 17)
+            critério de classificação da Manutenção
           </span>
         </div>
         <div className={`tp-kpi ${inspectors > 0 ? 'tp-kpi--good' : 'tp-kpi--warn'}`}>
           <span className="tp-kpi__label">Inspetores</span>
           <strong className="tp-kpi__value">{inspectors}</strong>
-          <span className="tp-kpi__note">quem aprova a sub-OS (RF-20)</span>
+          <span className="tp-kpi__note">quem aprova a sub-OS</span>
         </div>
         <div
           className={`tp-kpi ${active.some((t) => t.missingHighVoltage) ? 'tp-kpi--danger' : ebus > 0 ? 'tp-kpi--good' : 'tp-kpi--warn'}`}
@@ -160,7 +161,13 @@ export function TechniciansPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <span className="tp-muted tp-toolbar__count">{rows.length} técnico(s)</span>
+          <ActiveFilters
+            on={Boolean(q)}
+            shown={rows.length}
+            total={all.length}
+            unit={rows.length === 1 ? 'técnico' : 'técnicos'}
+            onClear={() => setSearch('')}
+          />
         </div>
         {isPending ? (
           <BrandLoader size={44} label="Carregando" />
@@ -172,7 +179,6 @@ export function TechniciansPage() {
                   <SortTh col="registration" sort={sort} onSort={toggleSort}>Matrícula</SortTh>
                   <SortTh col="name" sort={sort} onSort={toggleSort}>Nome</SortTh>
                   <SortTh col="specialty" sort={sort} onSort={toggleSort}>Especialidade</SortTh>
-                  <th>Tecnologias</th>
                   <SortTh col="level" sort={sort} onSort={toggleSort}>Nível</SortTh>
                   <SortTh col="inspector" sort={sort} onSort={toggleSort}>Inspetor</SortTh>
                   <SortTh col="trainings" sort={sort} onSort={toggleSort}>Treinamentos</SortTh>
@@ -193,26 +199,28 @@ export function TechniciansPage() {
                     <td className="is-strong">
                       {t.name}
                       {!t.isActive && (
-                        <span className="tp-badge tp-badge--status" style={{ marginLeft: 6 }}>
+                        <span className="tp-badge tp-badge--status td-badge-below">
                           Desativado
                         </span>
                       )}
                     </td>
-                    <td>{t.specialtyName}</td>
-                    <td className="tp-muted">
-                      {t.technologies.map((x) => VEHICLE_TECHNOLOGY_LABELS[x]).join(' · ')}
+                    <td>
+                      {/* Especialidade e, embaixo, as tecnologias em que o técnico está habilitado. */}
+                      {t.specialtyName}
+                      {t.technologies.length > 0 && (
+                        <span className="mat-sub">
+                          {t.technologies.map((x) => VEHICLE_TECHNOLOGY_LABELS[x]).join(' · ')}
+                        </span>
+                      )}
                     </td>
                     <td>
-                      <span
-                        className={`tp-badge tp-badge--status tech-level tech-level--${t.level}`}
-                      >
-                        N{t.level}
-                      </span>
+                      {/* Nível é atributo, não situação: texto, sem selo (13/12/2026). */}
+                      <span className="tech-level">N{t.level}</span>
                     </td>
                     <td>
                       {t.isInspector ? (
-                        <span className="tp-badge tp-badge--status tp-badge--info">
-                          <ShieldCheck size={12} /> inspetor
+                        <span className="tech-insp">
+                          <ShieldCheck size={14} aria-hidden /> Inspetor
                         </span>
                       ) : (
                         <span className="tp-muted">—</span>
@@ -221,25 +229,19 @@ export function TechniciansPage() {
                     <td>
                       <span className={t.trainings ? '' : 'tp-muted'}>{t.trainings}</span>
                       {t.missingHighVoltage && (
-                        <span
-                          className="tp-badge tp-badge--status tp-badge--danger"
-                          style={{ marginLeft: 6 }}
-                        >
-                          sem alta tensão
+                        <span className="tp-badge tp-badge--status tp-badge--danger td-badge-below">
+                          Sem alta tensão
                         </span>
                       )}
                       {t.trainingsExpiring > 0 && (
-                        <span
-                          className="tp-badge tp-badge--status tp-badge--warning"
-                          style={{ marginLeft: 6 }}
-                        >
+                        <span className="tp-badge tp-badge--status tp-badge--warning td-badge-below">
                           {t.trainingsExpiring} vencendo
                         </span>
                       )}
                     </td>
                     <td className="is-num">{t.openTasks}</td>
                     <td className="is-action">
-                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm">
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm">
                         <Pencil size={14} aria-hidden /> Editar
                       </button>
                     </td>
@@ -247,8 +249,8 @@ export function TechniciansPage() {
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="tp-table__empty">
-                      Nenhum técnico. A base vem da Manutenção (Kaizen 16).
+                    <td colSpan={8} className="tp-table__empty">
+                      Nenhum técnico. A base vem da Manutenção.
                     </td>
                   </tr>
                 )}
@@ -354,7 +356,7 @@ function TechnicianDrawer({
       onClose={onClose}
       eyebrow={editing ? `Técnico · ${editing.registration}` : 'Novo técnico'}
       title={editing ? editing.name : 'Cadastrar técnico'}
-      description="Especialidade, tecnologias em que atua e nível de experiência (Kaizen 15–17)."
+      description="Especialidade, tecnologias em que atua e nível de experiência."
       footer={
         <>
           {editing && (
@@ -466,7 +468,7 @@ function TechnicianDrawer({
             checked={form.isInspector}
             onChange={(e) => setForm((f) => ({ ...f, isInspector: e.target.checked }))}
           />
-          Também é inspetor (aprova ou reprova sub-OS — RF-20)
+          Também é inspetor (aprova ou reprova sub-OS)
         </label>
         {editing && <Trainings technicianId={editing.id} />}
         {!editing && (
@@ -529,8 +531,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
   return (
     <div className="tp-field">
       <span className="tp-label">
-        <GraduationCap size={13} /> Matriz de treinamentos{' '}
-        <span className="tp-label__hint">Kaizen · capacitação</span>
+        <GraduationCap size={13} /> Matriz de treinamentos
       </span>
       <ul className="task-tools">
         {(list.data ?? []).map((t) => (

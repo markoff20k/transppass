@@ -110,14 +110,14 @@ export function FailureCodeRules() {
             </div>
             <FilterTools filters={filters} />
           </div>
-          <div className="tp-alert tp-alert--warning">Carga inicial é PROPOSTA — o padrão define a codificação, não a criticidade. Validar com Manutenção + PCM (questão aberta do PRD, seção 12).</div>
+          <div className="tp-alert tp-alert--warning">Carga inicial proposta: o padrão define a codificação, não a criticidade. A criticidade de cada código deve ser validada pela Manutenção e pelo PCM.</div>
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead>
                 <tr>
                   <SortTh col="appliesTo" sort={sort} onSort={toggleSort}>Aplica-se a</SortTh>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Código</SortTh>
-                  <th>Flags</th>
+                  <th>Regras</th>
                   <th>Observação</th>
                   <th />
                 </tr>
@@ -128,11 +128,11 @@ export function FailureCodeRules() {
                 {pager.slice(sortedRules).map((r) => (
                   <tr key={r.id} className={r.isActive ? undefined : 'is-inactive'}>
                     <td>{describe(r)}</td>
-                    <td><code className="fcode__inline">{ruleCode(r)}</code></td>
+                    <td><code className="tp-code">{ruleCode(r)}</code></td>
                     <td>
                       <span className="tp-row">
                         {r.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
-                        {r.isFastTrack && <span className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`} title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado pelo ajuste 7: a marcação fica guardada e volta a valer quando o fast-track for religado'}>{FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}</span>}
+                        {r.isFastTrack && <span className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`} title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}>{FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}</span>}
                         {r.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
                       </span>
                     </td>
@@ -259,9 +259,9 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
           </label>
         </div>
         <div className="tp-stack tp-stack--tight">
-          <label className="tp-check"><input type="checkbox" checked={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isSafety: e.target.checked, isDeferrable: e.target.checked ? false : f.isDeferrable }))} /> Falha de segurança — não volta à linha nem pode ser deferida (RF-05)</label>
-          <label className="tp-check"><input type="checkbox" checked={form.isFastTrack} onChange={(e) => setForm((f) => ({ ...f, isFastTrack: e.target.checked }))} /> Fast-track — ao recolher, OS e priorização nascem sozinhas (RF-06)</label>
-          {!FAST_TRACK_ENABLED && <span className="tp-help">Fast-track pausado pelo ajuste 7: a marcação fica guardada e volta a valer quando o fast-track for religado.</span>}
+          <label className="tp-check"><input type="checkbox" checked={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isSafety: e.target.checked, isDeferrable: e.target.checked ? false : f.isDeferrable }))} /> Falha de segurança — não volta à linha nem pode ser deferida</label>
+          <label className="tp-check"><input type="checkbox" checked={form.isFastTrack} onChange={(e) => setForm((f) => ({ ...f, isFastTrack: e.target.checked }))} /> Fast-track — ao recolher, OS e priorização nascem sozinhas</label>
+          {!FAST_TRACK_ENABLED && <span className="tp-help">Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado.</span>}
           <label className="tp-check"><input type="checkbox" checked={form.isDeferrable} disabled={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isDeferrable: e.target.checked }))} /> Deferível para a próxima parada preventiva</label>
         </div>
         <label className="tp-field"><span className="tp-label">Observação</span><input className="tp-input" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} maxLength={255} /></label>

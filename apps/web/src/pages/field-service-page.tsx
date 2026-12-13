@@ -27,7 +27,7 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import { toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 
 /**
  * RF-04 — tela do socorro.
@@ -73,7 +73,7 @@ export function FieldServicePage() {
   return (
     <>
       <div className="tp-kpi-row">
-        <div className={`tp-kpi ${rows.length > 0 ? 'tp-kpi--brand' : ''}`}>
+        <div className={`tp-kpi ${rows.length > 0 ? 'tp-kpi--info' : ''}`}>
           <span className="tp-kpi__label">Atendimentos em curso</span>
           <strong className="tp-kpi__value">{rows.length}</strong>
           <span className="tp-kpi__note">
@@ -176,6 +176,7 @@ function FieldCard({
   const [outcomeOpen, setOutcomeOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [estimateOpen, setEstimateOpen] = useState(false);
+  const carInfo = useCarInfo();
   const field = event.fieldService;
   const stage = stageOf(event);
   const next = NEXT_STEP[stage];
@@ -204,7 +205,7 @@ function FieldCard({
       <header className="field-card__head">
         <div className="field-card__id">
           <b><CarCode code={event.vehicleCode} /></b>
-          <span className="tp-muted">{event.vehiclePlate}</span>
+          {carInfo(event.vehicleCode) && <span className="tp-muted">{carInfo(event.vehicleCode)}</span>}
         </div>
         <div className="field-card__tags">
           <FieldKindBadge field={field} now={now} />
@@ -429,7 +430,7 @@ function OutcomeDrawer({
                   />
                   <span className="field-outcomes__text">
                     <b>{FIELD_OUTCOME_LABELS[o]}</b>
-                    <small>{blocked ? 'Falha de segurança não volta à linha (RF-05).' : OUTCOME_HINTS[o]}</small>
+                    <small>{blocked ? 'Falha de segurança não volta à linha.' : OUTCOME_HINTS[o]}</small>
                   </span>
                 </label>
               );
@@ -452,11 +453,11 @@ function OutcomeDrawer({
               </option>
             ))}
           </select>
-          <span className="tp-help">A constatação realimenta o catálogo (RF-32) e mede o alinhamento origem × diagnóstico.</span>
+          <span className="tp-help">A constatação realimenta o catálogo e mede o alinhamento origem × diagnóstico.</span>
         </div>
 
         <div className="tp-field field-materials">
-          <span className="tp-label">Material usado da viatura (RF-27)</span>
+          <span className="tp-label">Material usado da viatura</span>
           {materials.length === 0 && <span className="tp-help">Nada lançado. O que sair do apoio dá baixa por consumo.</span>}
           {materials.map((m, i) => {
             const opt = materialOptions.data?.find((o) => o.id === m.materialId);
@@ -668,7 +669,7 @@ function FieldKindBadge({ field, now }: { field: FailureEventSummary['fieldServi
   }
   return (
     <span
-      className="tp-badge tp-badge--danger"
+      className="tp-badge tp-badge--warning"
       title={field.reclassifiedAt ? `PAM passou de ${PAM_LIMIT_MINUTES} min e virou Socorro às ${formatDateTime(field.reclassifiedAt).slice(-5)}` : FIELD_SERVICE_KIND_HINTS.SOCORRO}
     >
       Socorro{field.reclassifiedAt ? ' · ex-PAM' : ''}

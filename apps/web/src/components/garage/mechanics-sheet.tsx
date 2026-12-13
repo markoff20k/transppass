@@ -191,7 +191,7 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
             )}
             <button
               type="button"
-              className={`tp-btn tp-btn--secondary tp-btn--sm gs-filterbtn${showFilters ? ' is-open' : ''}`}
+              className={`tp-btn tp-btn--ghost tp-btn--sm gs-filterbtn${showFilters ? ' is-open' : ''}`}
               aria-expanded={showFilters}
               onClick={() => setFiltersOpen(!showFilters)}
               title={showFilters ? 'Esconder a linha de filtros' : 'Filtrar por coluna'}
@@ -309,13 +309,13 @@ function MechanicLine({
             {!readOnly && <RowToggle open={open} onToggle={onToggle} what={`as tarefas de ${r.nickname}`} />}
             <span className="gm-name__t" title={`${r.name} · RE ${r.registration}`}>
               <b>{r.nickname}</b>
-              <small>RE {r.registration}</small>
+              <small className="tp-chip">RE {r.registration}</small>
             </span>
           </span>
         </td>
         <td className="gs-num">{r.specialtyName}</td>
         <td className="gs-st">
-          <span className="gs-status" data-s={busy ? 'SERVICO' : 'PENDENTE'}>
+          <span className="gs-status gm-status" data-s={busy ? 'SERVICO' : 'PENDENTE'}>
             {STATUS_LABEL[r.status]}
           </span>
         </td>
@@ -324,7 +324,7 @@ function MechanicLine({
           {cur ? (
             <span title={`${cur.code} · ${cur.description} · ${cur.workOrderCode}`}>
               <b>{cur.code}</b> · {cur.description}
-              {r.alsoRunning > 0 && <span className="gm-more"> +{r.alsoRunning}</span>}
+              {r.alsoRunning > 0 && <span className="tp-chip gm-more">+{r.alsoRunning}</span>}
             </span>
           ) : (
             <span className="gs-muted">Sem tarefa em execução</span>

@@ -78,10 +78,14 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
             <FlipButton code={row.code} flip={f} />
           </header>
           <span className="fleet-card__class">
-            <span className="fleet-card__plate">{row.plate}</span>
-            {row.vehicleClass ? ` · ${VEHICLE_CLASS_LABELS[row.vehicleClass]}` : ''}
-            {row.lot ? ` · ${row.lot}` : ''}
-            {row.fleetRole === 'RESERVA' ? ' · reserva' : row.fleetRole === 'APOIO' ? ' · apoio' : ''}
+            {/* A placa fica só na ficha do carro (e na busca): aqui, classe, lote e papel na frota. */}
+            {[
+              row.vehicleClass ? VEHICLE_CLASS_LABELS[row.vehicleClass] : null,
+              row.lot,
+              row.fleetRole === 'RESERVA' ? 'reserva' : row.fleetRole === 'APOIO' ? 'apoio' : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
             <TechIcon technology={row.technology} />
           </span>
           <div className="fleet-card__bus">

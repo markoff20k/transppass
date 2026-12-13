@@ -289,7 +289,7 @@ export function DashboardPage() {
                           ? '—'
                           : `${formatNumber(data.mkbf.month.mkbf)} km`
                       }
-                      tone="brand"
+                      tone="neutral"
                       spark={data.mkbf.series.map((p) => p.mkbf)}
                       sparkColor="var(--chart-1)"
                       delta={monthPct}
@@ -856,18 +856,17 @@ function StatusSummary({
   );
 }
 
+/** O mesmo tom do selo de evento das outras telas (eventStatusTone): espera é cinza, nunca âmbar. */
 function badgeFor(status: string): string {
   switch (status) {
     case 'CLOSED':
       return 'tp-badge--success';
     case 'IN_MAINTENANCE':
     case 'FIELD_SERVICE':
+    case 'RECALLED':
       return 'tp-badge--info';
-    case 'DEFERRED':
-    case 'CANCELLED':
-      return '';
     default:
-      return 'tp-badge--warning';
+      return '';
   }
 }
 

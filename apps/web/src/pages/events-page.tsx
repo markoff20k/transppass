@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Eye, Pencil, Plus, X } from 'lucide-react';
+import { ArrowDownWideNarrow, Eye, Pencil, Plus } from 'lucide-react';
 import {
   EVENT_BACKDATE_MAX_DAYS,
   eventDateFloor,
@@ -36,6 +36,17 @@ import {
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { useAuth } from '@/features/auth/use-auth';
 import { Pager } from '@/components/ui/pager';
+import { ActiveFilters } from '@/components/ui/active-filters';
+
+/** Nome da coluna na dica de ordem do cartão. */
+const EVENT_SORT_LABELS: Record<EventSort, string> = {
+  code: 'evento',
+  vehicleCode: 'carro',
+  failureCode: 'código',
+  origin: 'origem',
+  status: 'estado',
+  reportedAt: 'registro',
+};
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { SortTh, useSortState } from '@/components/ui/sort-th';
 import type { EventSort } from '@app/shared';
@@ -189,7 +200,14 @@ export function EventsPage() {
 
   // A tabela vem paginada da API (são milhares de eventos); os números do topo contam a base inteira.
   // Ordenação pelo cabeçalho, salva na conta; o servidor ordena antes de paginar.
-  const [sort, toggleSort] = useSortState<EventSort>('eventos.sort', { key: 'reportedAt', dir: 'desc' }, { reportedAt: 'desc' });
+  const [sort, toggleSort, resetSort] = useSortState<EventSort>('eventos.sort', { key: 'reportedAt', dir: 'desc' }, { reportedAt: 'desc' });
+  // A ordem também fica salva na conta: a dica do cartão diz a ordem de agora, nunca a padrão.
+  const defaultSort = sort.key === 'reportedAt' && sort.dir === 'desc';
+  const sortHint = defaultSort
+    ? 'o mais recente primeiro'
+    : sort.key === 'reportedAt'
+      ? 'o mais antigo primeiro'
+      : `ordenado por ${EVENT_SORT_LABELS[sort.key] ?? 'coluna'} (${sort.dir === 'asc' ? 'crescente' : 'decrescente'})`;
   const sortQs = `sort=${sort.key}&dir=${sort.dir}`;
   const paging = usePagerState('events', `${filterKey}|${sortQs}`);
   const events = useQuery({
@@ -250,22 +268,24 @@ export function EventsPage() {
               <div>
                 <h3>Eventos</h3>
                 <span className="chart__hint">
-                  o mais recente primeiro — 20 por página, mude o tamanho no rodapé
+                  {sortHint}
                 </span>
               </div>
               {/* tp-filter-tools: no celular o seletor 80/81, o "Limpar filtros" e a contagem quebram linha. */}
               <div className="tp-card__tools tp-filter-tools">
                 <LotSegmented value={lot} onChange={setLot} />
-                {anyFilter && (
-                  <button
-                    type="button"
-                    className="tp-btn tp-btn--ghost tp-btn--sm"
-                    onClick={clearFilters}
-                  >
-                    <X size={14} aria-hidden /> Limpar filtros
+                {!defaultSort && (
+                  <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={resetSort}>
+                    <ArrowDownWideNarrow size={14} aria-hidden /> Mais recentes primeiro
                   </button>
                 )}
-                <span className="tp-muted">{pager.total.toLocaleString('pt-BR')} evento(s)</span>
+                <ActiveFilters
+                  on={anyFilter}
+                  shown={pager.total}
+                  unit={pager.total === 1 ? 'evento' : 'eventos'}
+                  onClear={clearFilters}
+                  className="tp-muted tp-filter-tools"
+                />
               </div>
             </div>
 
@@ -406,25 +426,24 @@ export function EventsPage() {
                         <td className="is-strong">
                           <button
                             type="button"
-                            className="ev-codelink"
+                            className="ev-codelink tp-ref"
                             onClick={() => viewEvent(event.id)}
                             title="Ver evento"
                           >
                             {event.code}
                           </button>
                         </td>
-                        <td style={{ whiteSpace: 'normal', minWidth: 120, maxWidth: 170 }}>
-                          {/* Número, modelo do chassi, lote e tecnologia: como a garagem reconhece o carro. */}
+                        <td className="ev-car">
+                          {/* Prefixo do CCO numa linha (o lote já vem nele) e modelo · tecnologia na segunda, no máximo. */}
                           <CarCode code={event.vehicleCode} />
-                          <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}>
-                            {[event.vehicleModel, event.vehicleLot ? `lote ${event.vehicleLot}` : null, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
+                          {(() => {
+                            const sub = [event.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]].filter(Boolean).join(' · ');
+                            return <span className="ev-car__sub" title={sub}>{sub}</span>;
+                          })()}
                         </td>
                         <td>
                           {event.failureCode ? (
-                            <code className="fcode__inline">{event.failureCode}</code>
+                            <code className="tp-code">{event.failureCode}</code>
                           ) : (
                             <span className="tp-muted">—</span>
                           )}
@@ -448,7 +467,7 @@ export function EventsPage() {
                         </td>
                         <td>
                           {event.workOrderId ? (
-                            <Link to={`/os/${event.workOrderId}`}>{event.workOrderCode}</Link>
+                            <Link to={`/os/${event.workOrderId}`} className="tp-ref">{event.workOrderCode}</Link>
                           ) : (
                             '—'
                           )}
@@ -717,7 +736,7 @@ export function EventFormDrawer({
       description={
         event
           ? 'Corrija o que foi registrado. A fila e o serviço da OS acompanham a mudança do código.'
-          : 'Data e hora vêm preenchidas e podem ser ajustadas. A falha do catálogo dirige a triagem (RF-01).'
+          : 'Data e hora vêm preenchidas e podem ser ajustadas. A falha do catálogo dirige a triagem.'
       }
       footer={
         <>
@@ -841,7 +860,7 @@ export function EventFormDrawer({
 
       {selected && (
         <div className="tp-stack">
-          <h3>O que o catálogo sabe (RF-02)</h3>
+          <h3>O que o catálogo sabe</h3>
           <dl className="tp-facts">
             <div className="is-full">
               <dt>Causa provável</dt>
@@ -864,12 +883,12 @@ export function EventFormDrawer({
           </dl>
           {selected.isSafety && (
             <div className="tp-alert tp-alert--danger">
-              Falha de segurança: bloqueia retorno à linha e deferimento (RF-05).
+              Falha de segurança: bloqueia retorno à linha e deferimento.
             </div>
           )}
           {selected.isFastTrack && FAST_TRACK_ENABLED && (
             <div className="tp-alert tp-alert--info">
-              Fast-track: ao recolher, a OS e a priorização são geradas pelo sistema (RF-06).
+              Fast-track: ao recolher, a OS e a priorização são geradas pelo sistema.
             </div>
           )}
         </div>

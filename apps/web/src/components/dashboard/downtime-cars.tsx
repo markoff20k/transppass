@@ -7,7 +7,7 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { formatNumber } from '@/lib/format';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 
 /** Horas com uma casa abaixo de 10 h (a média por carro costuma ser pequena) e inteiras acima. */
 export function formatHours(minutes: number): string {
@@ -50,6 +50,7 @@ export function DowntimeCarsDrawer({
     .map((c) => ({ ...c, shown: cause ? (c.byCause[cause] ?? 0) : c.minutes }))
     .filter((c) => c.shown > 0);
   const carLabel = useCarLabel();
+  const carInfo = useCarInfo();
   // Filtros por coluna em cima dos carros da causa escolhida; o resumo acima da tabela segue contando todos eles.
   const filters = useTableFilters('dash.downtimeCars', causeRows, [
     { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
@@ -135,7 +136,7 @@ export function DowntimeCarsDrawer({
                     <td>
                       <Link to={`/frota/${r.vehicleId}`} className="dtc__car">
                         <b><CarCode code={r.code} /></b>
-                        <span className="tp-muted">{r.plate}</span>
+                        <span className="tp-muted">{carInfo(r.code)}</span>
                       </Link>
                     </td>
                     <td className="is-num">{r.workOrders}</td>
@@ -167,8 +168,8 @@ export function DowntimeCarsDrawer({
               )}
             </tbody>
           </table>
+          <Pager pager={pager} label="carros" />
         </div>
-        <Pager pager={pager} label="carros" />
       </div>
     </Drawer>
   );

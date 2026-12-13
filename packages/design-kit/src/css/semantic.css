@@ -97,7 +97,8 @@
   --color-success-soft: var(--tp-green-50);
   --color-success-border: var(--tp-green-200);
 
-  --color-warning: var(--tp-amber-600);
+  /* Âmbar de peça: o mesmo do selo (650), para o ponto e a barra não puxarem para o laranja do botão. */
+  --color-warning: var(--tp-amber-650);
   --color-warning-text: var(--tp-amber-700);
   /* Ambar e claro demais para branco: 4,89:1 com grafite contra 2,9:1 com branco. */
   --color-on-warning: var(--tp-graphite-950);
@@ -122,6 +123,13 @@
   --color-pending-soft: var(--tp-violet-50);
   --color-pending-border: var(--tp-violet-200);
   --color-pending-solid: var(--tp-violet-900);
+  /* Escala da tolerância da preventiva (selo): a Vencida usa --color-pending-solid. */
+  --color-tol-opportunity-bg: var(--tp-violet-200);
+  --color-tol-opportunity-fg: var(--tp-graphite-800);
+  --color-tol-due-bg: var(--tp-violet-400);
+  --color-tol-due-fg: var(--tp-graphite-800);
+  --color-tol-limit-bg: var(--tp-violet-600);
+  --color-tol-limit-fg: #ffffff;
 
   --color-info: var(--tp-blue-600);
   --color-info-text: var(--tp-blue-700);
@@ -149,15 +157,17 @@
   --color-state-awaiting: var(--tp-amber-400);
   --color-on-state-awaiting: var(--tp-graphite-800);
 
-  /* Preenchimento sólido (badge de estado): tom 500 com texto branco, como
-     a referência do cliente. Fica entre 3,5:1 e 4:1 em 12 px semibold. */
+  /* Preenchimento sólido (badge de estado) com texto branco. Todos passam de 4,5:1
+     em 12 px (13/12/2026: um degrau mais escuro; antes ficavam entre 3,3:1 e 4:1):
+     verde 600 5,1:1, âmbar 650 4,9:1, vermelho 600 5,3:1, azul 600 5,2:1, cinza 500 5,1:1. */
   --color-on-solid: #ffffff;
-  --color-success-solid: var(--tp-green-500);
-  --color-warning-solid: var(--tp-amber-600);
-  --color-danger-solid: var(--tp-red-500);
+  --color-success-solid: var(--tp-green-600);
+  --color-warning-solid: var(--tp-amber-650);
+  --color-danger-solid: var(--tp-red-600);
   /* "Em execução": o azul 600, o mesmo da placa da Garagem e do texto de "em serviço" (10/12/2026). */
   --color-info-solid: var(--tp-blue-600);
-  --color-neutral-solid: var(--tp-graphite-400);
+  --color-neutral-solid: var(--tp-graphite-500);
+  /* Laranja cheio: só controle (interruptor ligado, linha de soltar), nunca selo de estado. */
   --color-brand-solid: var(--tp-orange-600);
 
   /* ---- Estados do carro (RF-37) ------------------------------------------
@@ -168,7 +178,7 @@
   /* 10/12/2026: esperar alguém agir é cinza; parado por peça é âmbar (o mesmo de "Aguardando peça"). */
   --color-state-waiting: var(--tp-graphite-500); /* triagem, fila, socorro */
   --color-state-working: var(--tp-blue-600); /* manutenção, inspeção, limpeza */
-  --color-state-stopped: var(--tp-amber-600); /* aguardando peça, fora de operação */
+  --color-state-stopped: var(--tp-amber-650); /* aguardando peça, fora de operação: o mesmo âmbar do selo */
 
   /* ---- Causas de indisponibilidade (RF-39) -------------------------------
      Paleta categórica: seis matizes que precisam se distinguir lado a lado
@@ -176,7 +186,7 @@
      isso a barra sempre vem acompanhada de legenda com texto — a cor é
      reforço, nunca o único portador da informação. */
   --color-cause-queue: var(--tp-graphite-500); /* esperando: cinza, como toda espera */
-  --color-cause-material: var(--tp-amber-600); /* parado pelo estoque: âmbar de peça */
+  --color-cause-material: var(--tp-amber-650); /* parado pelo estoque: âmbar de peça */
   --color-cause-execution: var(--tp-blue-600); /* em serviço */
   --color-cause-inspection: var(--tp-green-600);
   --color-cause-cleaning: var(--tp-blue-800); /* limpeza: azul de trabalho, mais escuro que a execução para o gráfico separar; nunca ciano */
@@ -197,8 +207,9 @@
   --color-sidebar-logo: #ffffff;
 
   /* ---- Gráficos ---------------------------------------------------------- */
-  --chart-1: var(--tp-orange-500);
-  --chart-2: var(--tp-graphite-600);
+  /* Série principal em grafite: laranja é só botão (13/12/2026). A secundária, cinza claro. */
+  --chart-1: var(--tp-graphite-800);
+  --chart-2: var(--tp-graphite-400);
   --chart-3: var(--tp-blue-600);
   --chart-4: var(--tp-green-600);
   --chart-5: var(--tp-amber-500);
@@ -304,6 +315,13 @@
     --color-pending-soft: rgb(167 139 250 / 0.16);
     --color-pending-border: rgb(167 139 250 / 0.4);
     --color-pending-solid: var(--tp-violet-400);
+    /* No escuro a escala acende: do roxo fundo (oportunidade) ao 400 da Vencida, o mesmo de todo atraso. */
+    --color-tol-opportunity-bg: var(--tp-violet-900);
+    --color-tol-opportunity-fg: var(--tp-violet-200);
+    --color-tol-due-bg: var(--tp-violet-700);
+    --color-tol-due-fg: #ffffff;
+    --color-tol-limit-bg: var(--tp-violet-600);
+    --color-tol-limit-fg: #ffffff;
 
     --color-info: var(--tp-blue-400);
     --color-info-text: var(--tp-blue-300);
@@ -356,8 +374,8 @@
     --color-sidebar-active-bg: rgb(255 255 255 / 0.08);
     --color-sidebar-logo: #ffffff;
 
-    --chart-1: var(--tp-orange-400);
-    --chart-2: var(--tp-graphite-300);
+    --chart-1: var(--tp-graphite-100);
+    --chart-2: var(--tp-graphite-500);
     --chart-3: var(--tp-blue-400);
     --chart-4: var(--tp-green-400);
     --chart-5: var(--tp-amber-400);
@@ -448,6 +466,12 @@
   --color-pending-soft: rgb(167 139 250 / 0.16);
   --color-pending-border: rgb(167 139 250 / 0.4);
   --color-pending-solid: var(--tp-violet-400);
+  --color-tol-opportunity-bg: var(--tp-violet-900);
+  --color-tol-opportunity-fg: var(--tp-violet-200);
+  --color-tol-due-bg: var(--tp-violet-700);
+  --color-tol-due-fg: #ffffff;
+  --color-tol-limit-bg: var(--tp-violet-600);
+  --color-tol-limit-fg: #ffffff;
 
   --color-info: var(--tp-blue-400);
   --color-info-text: var(--tp-blue-300);
@@ -499,8 +523,8 @@
   --color-sidebar-active-bg: rgb(255 255 255 / 0.08);
   --color-sidebar-logo: #ffffff;
 
-  --chart-1: var(--tp-orange-400);
-  --chart-2: var(--tp-graphite-300);
+  --chart-1: var(--tp-graphite-100);
+  --chart-2: var(--tp-graphite-500);
   --chart-3: var(--tp-blue-400);
   --chart-4: var(--tp-green-400);
   --chart-5: var(--tp-amber-400);

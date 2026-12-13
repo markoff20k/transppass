@@ -3,21 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   Bell,
-  Calendar,
   Camera,
-  Clock,
-  KeyRound,
   LogIn,
   LogOut,
-  Mail,
   MessageSquare,
   Moon,
-  Settings2,
   Shield,
   SlidersHorizontal,
   Smartphone,
   Trash2,
-  User,
   UserRound,
   Volume2,
 } from 'lucide-react';
@@ -50,7 +44,10 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useTheme } from '@/features/theme/use-theme';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { MissingHint } from '@/components/ui/missing-hint';
+import { Pager } from '@/components/ui/pager';
+import { usePager } from '@/lib/pager';
 import { useRequired } from '@/lib/required';
 
 /**
@@ -58,6 +55,9 @@ import { useRequired } from '@/lib/required';
  * foto, resumo da atividade, preferências (tema, notificações, posição dos
  * avisos), senha e a trilha do que aconteceu na conta. E-mail, matrícula e
  * perfil de acesso são do administrador (RF-36) e aparecem só para leitura.
+ *
+ * Mesmo modelo das outras telas: KPIs no topo e uma seção recolhível por
+ * assunto (CollapsibleCard), com título e dica no cabeçalho do cartão.
  *
  * A foto é redimensionada no navegador (256 px, JPEG) antes de subir, para
  * caber num campo de texto sem trafegar megabytes.
@@ -70,14 +70,16 @@ export function ProfilePage() {
 
   if (!user) return null;
   return (
-    <div className="account">
+    <>
+      <SummaryKpis />
       <ProfileCard user={user} onSaved={updateUser} />
-      <SummaryCard />
-      <PreferencesCard user={user} onSaved={updateUser} />
+      <div className="tp-grid-2">
+        <PreferencesCard user={user} onSaved={updateUser} />
+        <PasswordCard />
+      </div>
       <AlertsCard user={user} onSaved={updateUser} />
-      <PasswordCard />
       <ActivityCard />
-    </div>
+    </>
   );
 }
 
@@ -113,17 +115,12 @@ async function resizeAvatar(file: File): Promise<string> {
   }
 }
 
-function CardHead({ icon, title, hint, right }: { icon: React.ReactNode; title: string; hint: string; right?: React.ReactNode }) {
+/** Cabeçalho de seção igual ao das outras telas: título curto e a dica em cinza embaixo. */
+function CardHead({ title, hint }: { title: string; hint: string }) {
   return (
-    <div className="account__head">
-      <div>
-        <h3 className="account__title">
-          <span className="account__title-icon">{icon}</span>
-          {title}
-        </h3>
-        <p className="account__hint">{hint}</p>
-      </div>
-      {right}
+    <div>
+      <h3>{title}</h3>
+      <span className="chart__hint">{hint}</span>
     </div>
   );
 }
@@ -181,107 +178,109 @@ function ProfileCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicU
   const dirty = name !== user.name || (phone || '') !== (user.phone ?? '') || avatarUrl !== user.avatarUrl;
 
   return (
-    <form className="tp-card account__card" onSubmit={submit}>
-      <CardHead icon={<UserRound size={18} />} title={t.profile.infoTitle} hint={t.profile.infoHint} />
-
-      <div className="account__photo">
-        <button
-          type="button"
-          className="account__avatar"
-          onClick={() => fileRef.current?.click()}
-          aria-label={t.profile.changePhoto}
-          title={t.profile.changePhoto}
-        >
-          {avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{initials(name || user.name)}</span>}
-          <span className="account__avatar-badge" aria-hidden><Camera size={13} /></span>
-        </button>
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onPickFile(e)} />
-        <div className="account__photo-text">
-          <b>{t.profile.clickToChange}</b>
-          <span>{t.profile.photoHint}</span>
-          {avatarUrl && (
-            <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm account__photo-remove" onClick={() => { setAvatarUrl(null); setSaved(false); }}>
-              <Trash2 size={14} /> {t.profile.removePhoto}
+    <CollapsibleCard
+      id="perfil.dados"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label={t.profile.infoTitle}
+      head={<CardHead title={t.profile.infoTitle} hint={t.profile.adminOnly} />}
+    >
+      <form className="account__form" onSubmit={submit}>
+        <div className="account__profile">
+          <div className="account__photo">
+            <button
+              type="button"
+              className="account__avatar"
+              onClick={() => fileRef.current?.click()}
+              aria-label={t.profile.changePhoto}
+              title={t.profile.changePhoto}
+            >
+              {avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{initials(name || user.name)}</span>}
+              <span className="account__avatar-badge" aria-hidden><Camera size={13} /></span>
             </button>
-          )}
-        </div>
-      </div>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onPickFile(e)} />
+            <span className="tp-help">{t.profile.photoHint}</span>
+            {avatarUrl && (
+              <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => { setAvatarUrl(null); setSaved(false); }}>
+                <Trash2 size={14} aria-hidden /> {t.profile.removePhoto}
+              </button>
+            )}
+          </div>
 
-      <div className="account__fields">
-        <label className="tp-field">
-          <span className="tp-label account__label"><User size={14} /> {t.profile.fullName}</span>
-          <input className="tp-input" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} maxLength={120} required />
-        </label>
-        <div className="tp-field">
-          <span className="tp-label account__label"><Mail size={14} /> {t.profile.email}</span>
-          <input className="tp-input" value={user.email} readOnly />
+          <div className="account__fields">
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="pf-name">{t.profile.fullName}</label>
+              <input id="pf-name" className="tp-input" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} maxLength={120} required />
+            </div>
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="pf-phone">{t.profile.phone}</label>
+              <input id="pf-phone" className="tp-input" value={phone} onChange={(e) => { setPhone(e.target.value); setSaved(false); }} placeholder="(11) 9 0000-0000" maxLength={32} />
+            </div>
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="pf-email">{t.profile.email}</label>
+              <input id="pf-email" className="tp-input" value={user.email} readOnly />
+            </div>
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="pf-registration">{t.profile.registration}</label>
+              <input id="pf-registration" className="tp-input" value={user.registration ?? '—'} readOnly />
+            </div>
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="pf-role">{t.profile.role}</label>
+              <input id="pf-role" className="tp-input" value={USER_ROLE_LABELS[user.role]} readOnly />
+            </div>
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="pf-status">{t.profile.status}</label>
+              <input
+                id="pf-status"
+                className="tp-input"
+                value={`${user.isActive ? t.profile.active : t.profile.inactive} · ${t.profile.memberSince.toLowerCase()} ${formatMonthYear(user.createdAt)}`}
+                readOnly
+              />
+            </div>
+          </div>
         </div>
-        <label className="tp-field">
-          <span className="tp-label account__label"><MessageSquare size={14} /> {t.profile.phone}</span>
-          <input className="tp-input" value={phone} onChange={(e) => { setPhone(e.target.value); setSaved(false); }} placeholder="(11) 9 0000-0000" maxLength={32} />
-        </label>
-        <div className="tp-field">
-          <span className="tp-label account__label"><KeyRound size={14} /> {t.profile.registration}</span>
-          <input className="tp-input" value={user.registration ?? '—'} readOnly />
-        </div>
-        <div className="tp-field">
-          <span className="tp-label account__label"><Shield size={14} /> {t.profile.role}</span>
-          <span><span className="tp-badge tp-badge--brand">{USER_ROLE_LABELS[user.role]}</span></span>
-        </div>
-        <div className="tp-field">
-          <span className="tp-label account__label"><Clock size={14} /> {t.profile.status}</span>
-          <span>
-            <span className={`tp-badge account__status${user.isActive ? ' is-active' : ''}`}>
-              <i aria-hidden />
-              {user.isActive ? t.profile.active : t.profile.inactive}
-            </span>
-          </span>
-        </div>
-        <div className="tp-field">
-          <span className="tp-label account__label"><Calendar size={14} /> {t.profile.memberSince}</span>
-          <span className="account__value">{formatMonthYear(user.createdAt)}</span>
-        </div>
-      </div>
 
-      <span className="tp-help">{t.profile.adminOnly}</span>
-      {error && <p className="tp-error">{error}</p>}
+        {error && <p className="tp-error">{error}</p>}
 
-      <div className="account__foot">
-        {saved && !dirty && <span className="account__saved">{t.profile.saved}</span>}
-        <button type="submit" className="tp-btn tp-btn--primary" disabled={!dirty || mutation.isPending}>
-          {mutation.isPending ? t.profile.saving : t.profile.save}
-        </button>
-      </div>
-    </form>
+        <div className="account__foot">
+          {saved && !dirty && <span className="account__saved">{t.profile.saved}</span>}
+          <button type="submit" className="tp-btn tp-btn--primary" disabled={!dirty || mutation.isPending}>
+            {mutation.isPending ? t.profile.saving : t.profile.save}
+          </button>
+        </div>
+      </form>
+    </CollapsibleCard>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-function SummaryCard() {
+/** O resumo da conta no topo, nos mesmos cartões de KPI das outras telas. */
+function SummaryKpis() {
   const { t } = useI18n();
   const { data } = useQuery({ queryKey: ['me-summary'], queryFn: () => api.get<AccountSummary>('/users/me/summary') });
 
   const tiles = [
-    { value: data ? String(data.actionsThisMonth) : '…', label: t.profile.actionsMonth, note: t.profile.thisMonth },
-    { value: data ? String(data.eventsThisMonth) : '…', label: t.profile.eventsMonth, note: t.profile.thisMonth },
-    { value: data ? (data.lastLoginAt ? formatDateTime(data.lastLoginAt) : t.profile.never) : '…', label: t.profile.lastLogin, small: true },
-    { value: data ? String(data.activeSessions) : '…', label: t.profile.sessions },
+    { value: data ? data.actionsThisMonth.toLocaleString('pt-BR') : '…', label: t.profile.actionsMonth, note: t.profile.thisMonth },
+    { value: data ? data.eventsThisMonth.toLocaleString('pt-BR') : '…', label: t.profile.eventsMonth, note: t.profile.thisMonth },
+    {
+      value: data ? (data.lastLoginAt ? formatRelative(data.lastLoginAt) : t.profile.never) : '…',
+      label: t.profile.lastLogin,
+      note: data?.lastLoginAt ? formatDateTime(data.lastLoginAt) : '',
+    },
+    { value: data ? data.activeSessions.toLocaleString('pt-BR') : '…', label: t.profile.sessions, note: 'aparelhos com a conta aberta' },
   ];
 
   return (
-    <section className="tp-card account__card">
-      <CardHead icon={<Clock size={18} />} title={t.profile.summaryTitle} hint={t.profile.summaryHint} />
-      <div className="account__tiles">
-        {tiles.map((tile) => (
-          <div key={tile.label} className="account__tile">
-            <b className={tile.small ? 'is-small' : undefined}>{tile.value}</b>
-            <span>{tile.label}</span>
-            {tile.note && <small>{tile.note}</small>}
-          </div>
-        ))}
-      </div>
-    </section>
+    <div className="tp-kpi-row">
+      {tiles.map((tile) => (
+        <div key={tile.label} className="tp-kpi">
+          <span className="tp-kpi__label">{tile.label}</span>
+          <strong className="tp-kpi__value">{tile.value}</strong>
+          <span className="tp-kpi__note">{tile.note || ' '}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -302,9 +301,13 @@ function PreferencesCard({ user, onSaved }: { user: PublicUser; onSaved: (u: Pub
   const prefs = user.preferences;
 
   return (
-    <section className="tp-card account__card">
-      <CardHead icon={<Settings2 size={18} />} title={t.profile.prefsTitle} hint={t.profile.prefsHint} />
-
+    <CollapsibleCard
+      id="perfil.preferencias"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label={t.profile.prefsTitle}
+      head={<CardHead title={t.profile.prefsTitle} hint="tema e posição dos avisos; salvo na hora" />}
+    >
       <div className="pref">
         <span className="pref__icon"><Moon size={16} /></span>
         <div className="pref__text">
@@ -339,7 +342,7 @@ function PreferencesCard({ user, onSaved }: { user: PublicUser; onSaved: (u: Pub
           ))}
         </div>
       </div>
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -367,7 +370,7 @@ const PUSH_HINT: Record<PushState, string> = {
 function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser) => void }) {
   const { t } = useI18n();
   const prefs = user.preferences;
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const [push, setPush] = useState<PushState | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const save = useMutation({
@@ -413,9 +416,14 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
   const off = !prefs.notifications;
 
   return (
-    <section ref={ref} id="avisos" className="tp-card account__card">
-      <CardHead icon={<Bell size={18} />} title="Avisos" hint="O que chega no sininho, no toast e no celular. O sininho sempre mostra o que está esperando o seu time." />
-
+    <div ref={ref} id="avisos" className="account__anchor">
+    <CollapsibleCard
+      id="perfil.avisos"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label="Avisos"
+      head={<CardHead title="Avisos" hint="o que chega no sininho, no toast e no celular; o sininho sempre mostra o que espera o seu time" />}
+    >
       <div>
         <div className="pref">
           <span className="pref__icon"><Bell size={16} /></span>
@@ -481,7 +489,8 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
           })}
         </ul>
       </div>
-    </section>
+    </CollapsibleCard>
+    </div>
   );
 }
 
@@ -494,6 +503,8 @@ function PasswordCard() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // Trocar a senha é opcional: o aviso de obrigatório só aparece depois que a pessoa começa a preencher.
+  const started = Boolean(current || next || confirm);
   const req = useRequired([
     { id: 'pw-current', label: t.profile.currentPassword, ok: current.trim().length > 0 },
     { id: 'pw-next', label: t.profile.newPassword, ok: next.trim().length > 0 },
@@ -528,32 +539,41 @@ function PasswordCard() {
     mutation.mutate(parsed.data);
   }
 
+  const mark = (id: string) => (started ? req.mark(id) : {});
+
   return (
-    <form className="tp-card account__card" onSubmit={submit}>
-      <CardHead icon={<KeyRound size={18} />} title={t.profile.passwordTitle} hint={t.profile.passwordHint} />
-      <div className="account__fields account__fields--3">
-        <label className="tp-field" htmlFor="pw-current" {...req.mark('pw-current')}>
-          <span className="tp-label">{t.profile.currentPassword}</span>
-          <input id="pw-current" className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        </label>
-        <label className="tp-field" htmlFor="pw-next" {...req.mark('pw-next')}>
-          <span className="tp-label">{t.profile.newPassword}</span>
-          <input id="pw-next" className="tp-input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
-        </label>
-        <label className="tp-field" htmlFor="pw-confirm" {...req.mark('pw-confirm')}>
-          <span className="tp-label">{t.profile.confirmPassword}</span>
-          <input id="pw-confirm" className="tp-input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
-        </label>
-      </div>
-      {error && <p className="tp-error">{error}</p>}
-      <div className="account__foot">
-        {done && <span className="account__saved">{t.profile.passwordChanged}</span>}
-        <MissingHint req={req} />
-        <button type="submit" className="tp-btn tp-btn--secondary" disabled={!req.complete || mutation.isPending}>
-          {mutation.isPending ? t.profile.saving : t.profile.changePassword}
-        </button>
-      </div>
-    </form>
+    <CollapsibleCard
+      id="perfil.senha"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label={t.profile.passwordTitle}
+      head={<CardHead title={t.profile.passwordTitle} hint={t.profile.passwordHint} />}
+    >
+      <form className="account__form" onSubmit={submit}>
+        <div className="account__fields account__fields--stack">
+          <div className="tp-field" {...mark('pw-current')}>
+            <label className="tp-label" htmlFor="pw-current">{t.profile.currentPassword}</label>
+            <input id="pw-current" className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          </div>
+          <div className="tp-field" {...mark('pw-next')}>
+            <label className="tp-label" htmlFor="pw-next">{t.profile.newPassword}</label>
+            <input id="pw-next" className="tp-input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
+          </div>
+          <div className="tp-field" {...mark('pw-confirm')}>
+            <label className="tp-label" htmlFor="pw-confirm">{t.profile.confirmPassword}</label>
+            <input id="pw-confirm" className="tp-input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
+          </div>
+        </div>
+        {error && <p className="tp-error">{error}</p>}
+        <div className="account__foot">
+          {done && <span className="account__saved">{t.profile.passwordChanged}</span>}
+          {started && <MissingHint req={req} />}
+          <button type="submit" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending}>
+            {mutation.isPending ? t.profile.saving : t.profile.changePassword}
+          </button>
+        </div>
+      </form>
+    </CollapsibleCard>
   );
 }
 
@@ -578,13 +598,20 @@ function ActivityCard() {
   });
 
   const rows = data ?? [];
-  const groups = groupByDay(rows, t.profile.today, t.profile.yesterday);
+  // Como toda lista do sistema: 20 por página, tamanho à escolha no rodapé.
+  const pager = usePager('perfil-atividades', rows.length, category);
+  const groups = groupByDay(pager.slice(rows), t.profile.today, t.profile.yesterday);
   void queryClient;
 
   return (
-    <section className="tp-card account__card">
-      <CardHead icon={<Activity size={18} />} title={t.profile.activityTitle} hint={t.profile.activityHint} />
-      <div className="tp-segmented tp-segmented--wide" role="radiogroup" aria-label={t.profile.activityTitle}>
+    <CollapsibleCard
+      id="perfil.atividades"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label={t.profile.activityTitle}
+      head={<CardHead title={t.profile.activityTitle} hint={t.profile.activityHint} />}
+    >
+      <div className="tp-segmented" role="radiogroup" aria-label={t.profile.activityTitle}>
         {(['all', ...ACCOUNT_ACTIVITY_CATEGORIES] as const).map((c) => (
           <button key={c} type="button" role="radio" aria-checked={category === c} className={`tp-segmented__item${category === c ? ' is-active' : ''}`} onClick={() => setCategory(c)}>
             {c === 'all' ? t.profile.activityAll : t.profile.categories[c]}
@@ -607,7 +634,7 @@ function ActivityCard() {
                     <span>{activityDetail(a, t.profile.entities)}</span>
                   </div>
                   <div className="activity__meta">
-                    <span className={`tp-badge activity__cat activity__cat--${a.category}`}>{t.profile.categories[a.category]}</span>
+                    <span className="tp-muted activity__cat-text">{t.profile.categories[a.category]}</span>
                     <span className="activity__time" title={formatDateTime(a.createdAt)}>{formatRelative(a.createdAt)}</span>
                   </div>
                 </li>
@@ -616,7 +643,8 @@ function ActivityCard() {
           </div>
         ))
       )}
-    </section>
+      {rows.length > 0 && <Pager pager={pager} label="atividades" />}
+    </CollapsibleCard>
   );
 }
 

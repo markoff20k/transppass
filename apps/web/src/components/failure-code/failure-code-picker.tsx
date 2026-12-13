@@ -139,12 +139,12 @@ export function FailureCodePicker({
 
       {complete && flags && (
         <div className="fcode__result">
-          <code className="fcode__code">{composeFailureCode(value.failureModeCode, value.subsystemCode, value.position || null)}</code>
+          <code className="tp-code">{composeFailureCode(value.failureModeCode, value.subsystemCode, value.position || null)}</code>
           <FlagBadges flags={flags} />
         </div>
       )}
       {flags?.isSafety && (
-        <div className="tp-alert tp-alert--danger">Falha de segurança: não volta à linha nem pode ser deferida (RF-05).</div>
+        <div className="tp-alert tp-alert--danger">Falha de segurança: não volta à linha nem pode ser deferida.</div>
       )}
     </div>
   );

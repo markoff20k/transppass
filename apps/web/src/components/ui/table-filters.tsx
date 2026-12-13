@@ -82,7 +82,9 @@ export function FilterTools<T>({ filters, children }: { filters: TableFilters<T>
       {filters.lot && <LotSegmented value={filters.lot.value} onChange={filters.lot.set} />}
       {filters.active ? (
         <>
-          <span className="tp-muted">{nf(filters.rows.length)} de {nf(filters.total)}</span>
+          <span className="tp-muted">
+            <b className="tp-filter-on">{nf(filters.rows.length)} de {nf(filters.total)}</b> · filtros ligados
+          </span>
           <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={filters.clear}>
             <X size={14} aria-hidden /> Limpar filtros
           </button>

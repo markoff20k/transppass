@@ -100,7 +100,7 @@ export function CreateScheduleDrawer({
       onClose={onClose}
       eyebrow="Nova parada preventiva"
       title="Programar parada"
-      description="Escopo = pacote vigente + backlog do carro (RF-11). O carro só sai da escala com kit e equipe confirmados."
+      description="Escopo = pacote vigente + backlog do carro.O carro só sai da escala com kit e equipe confirmados."
       footer={
         <>
           <MissingHint req={req} />
@@ -130,7 +130,7 @@ export function CreateScheduleDrawer({
         <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(r.projectedWindowDate ? r.projectedWindowDate.slice(0, 10) : ''); } }}>
           <option value="">Selecione…</option>
           {(timeline.data ?? []).filter((r) => !r.scheduleId).map((r) => (
-            <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} — {r.vehiclePlate} · {formatNumber(r.currentKm)} km</option>
+            <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} · {formatNumber(r.currentKm)} km</option>
           ))}
         </select>
       </div>

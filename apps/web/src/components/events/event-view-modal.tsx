@@ -22,7 +22,7 @@ import { formatDuration, formatMinutes } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
 import { Modal } from '@/components/ui/modal';
 import { BrandLoader } from '@/components/brand/brand-loader';
-import { CarCode } from '@/components/ui/car-code';
+import { CarCode, useCarInfo } from '@/components/ui/car-code';
 import { eventStatusTone } from './event-status-tone';
 
 // No diálogo a data leva o ano: um evento pode ser aberto meses depois, por link.
@@ -138,6 +138,7 @@ function EventBody({
   workOrder: WorkOrderDetail | null;
   workOrderLoading: boolean;
 }) {
+  const carInfo = useCarInfo();
   const subsystem = subsystemByCode(event.subsystemCode);
   const system = subsystem ? systemByCode(subsystem.systemCode) : null;
   const field = event.fieldService;
@@ -157,13 +158,13 @@ function EventBody({
           <Link to={`/frota/${event.vehicleId}`}>
             <CarCode code={event.vehicleCode} />
           </Link>
-          <span className="tp-muted evview__aside">{event.vehiclePlate}</span>
+          {carInfo(event.vehicleCode) && <span className="tp-muted evview__aside">{carInfo(event.vehicleCode)}</span>}
         </Fact>
         <Fact label="Origem">{EVENT_ORIGIN_LABELS[event.origin]}</Fact>
         <Fact label="Código" full>
           {event.failureCode ? (
             <span className="evview__code">
-              <code className="fcode__inline">{event.failureCode}</code>
+              <code className="tp-code">{event.failureCode}</code>
               <span>{event.failureLabel ?? '—'}</span>
             </span>
           ) : (
@@ -260,7 +261,7 @@ function EventBody({
               : `${formatMinutes(field.suggestedRepairMinutes)} (sugerido)`}
           </Fact>
           <Fact label="Código constatado">
-            {field.confirmedFailureCode ? <code className="fcode__inline">{field.confirmedFailureCode}</code> : '—'}
+            {field.confirmedFailureCode ? <code className="tp-code">{field.confirmedFailureCode}</code> : '—'}
           </Fact>
           {field.reclassifiedAt && (
             <Fact label="Virou Socorro" full>
@@ -274,7 +275,7 @@ function EventBody({
         {event.workOrderId ? (
           <>
             <Fact label="OS">
-              <Link to={`/os/${event.workOrderId}`}>{event.workOrderCode}</Link>
+              <Link to={`/os/${event.workOrderId}`} className="tp-ref">{event.workOrderCode}</Link>
             </Fact>
             <Fact label="Estado da OS">
               {workOrder ? (

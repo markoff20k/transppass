@@ -34,7 +34,7 @@ import { FailureCodePicker } from '@/components/failure-code/failure-code-picker
 import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 import { SearchSelect } from '@/components/ui/search-select';
 import { materialRequestTone, taskStatusTone, workOrderStatusTone } from '@/lib/tones';
 import { MissingHint } from '@/components/ui/missing-hint';
@@ -92,7 +92,7 @@ function nextStepFor(
   }
   if (d.status === WorkOrderStatus.CANCELLED) {
     // O motivo já vem escrito, inclusive o "Incorporada à OS-…" da que foi executada junto com outra.
-    return { tone: 'warning', title: 'OS cancelada', text: `Esta OS foi cancelada${d.cancelledAt ? ` em ${formatDateTime(d.cancelledAt)}` : ''}.${d.cancelReason ? ` Motivo: ${d.cancelReason}` : ''}` };
+    return { tone: 'brand', title: 'OS cancelada', text: `Esta OS foi cancelada${d.cancelledAt ? ` em ${formatDateTime(d.cancelledAt)}` : ''}.${d.cancelReason ? ` Motivo: ${d.cancelReason}` : ''}` };
   }
   if (d.status === WorkOrderStatus.AWAITING_ENTRY) {
     // A OS só sinaliza o serviço. Iniciar (juntando ou entrando na fila) e cancelar ficam no cabeçalho; aqui, o que a atuação vai encontrar.
@@ -103,7 +103,7 @@ function nextStepFor(
       const link = holding ? { label: `Abrir a ${holding.code}`, to: `/os/${holding.id}` } : undefined;
       return holding?.canReceiveServices
         ? { tone: 'brand', title: `Inicie a atuação junto com a ${holding.code}`, text: blocker, link }
-        : { tone: 'warning', title: 'A atuação ainda não pode começar', text: blocker, link };
+        : { tone: 'brand', title: 'A atuação ainda não pode começar', text: blocker, link };
     }
     return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e não conta como parado em nenhum momento. A previsão começa no início da atuação, quando a OS entra na fila da oficina.' };
   }
@@ -118,7 +118,7 @@ function nextStepFor(
   if (d.status === WorkOrderStatus.OPEN && !cleaningOnly) {
     const first = tasks.find((t) => t.status === TaskStatus.PENDING);
     if (!first && origin) {
-      return { tone: 'warning', title: 'Serviços da preventiva parados', text: `Nenhum serviço desta OS pode começar agora. Ela segue junto com a ${origin.code}, que segura o carro.`, link: toOrigin };
+      return { tone: 'brand', title: 'Serviços da preventiva parados', text: `Nenhum serviço desta OS pode começar agora. Ela segue junto com a ${origin.code}, que segura o carro.`, link: toOrigin };
     }
     return first
       ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. ${manual ? 'Iniciar tira a OS da fila da oficina.' : 'Iniciar tira o carro da fila e o relógio passa a contar como execução.'}`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
@@ -135,7 +135,7 @@ function nextStepFor(
   }
   const blocked = tasks.find((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL);
   if (blocked) {
-    return { tone: 'pending', title: `${blocked.number} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
+    return { tone: 'warning', title: `${blocked.number} está parada aguardando material`, text: 'O Almoxarifado precisa separar e entregar a peça. Quando o material chega, o serviço volta a ficar liberado para o mecânico.', link: { label: 'Ver no Almoxarifado', to: '/estoque' } };
   }
   const reopened = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount > 0);
   if (reopened) {
@@ -168,13 +168,13 @@ function nextStepFor(
   if (toInspect) {
     return ctx.isInspector
       ? { tone: 'brand', title: `Inspecione a ${toInspect.number}`, text: 'Aprove ou reprove o serviço feito. Reprovar reabre o serviço automaticamente para o mecânico corrigir.', action: { label: `Inspecionar ${toInspect.number}`, run: () => ctx.open({ kind: 'inspect', task: toInspect }) } }
-      : { tone: 'warning', title: `Aguardando a inspeção da ${toInspect.number}`, text: 'Um inspetor precisa aprovar o serviço antes de o carro seguir. Seu perfil acompanha, não inspeciona.' };
+      : { tone: 'brand', title: `Aguardando a inspeção da ${toInspect.number}`, text: 'Um inspetor precisa aprovar o serviço antes de o carro seguir. Seu perfil acompanha, não inspeciona.' };
   }
   const pendingDamage = d.cleaning?.damageReports.filter((r) => r.decision === 'PENDING') ?? [];
   if (pendingDamage.length > 0) {
     return ctx.canRelease
-      ? { tone: 'pending', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => scrollTo('limpeza') } }
-      : { tone: 'warning', title: 'Avaria da limpeza aguardando a Manutenção', text: 'A Manutenção decide se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.' };
+      ? { tone: 'brand', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => scrollTo('limpeza') } }
+      : { tone: 'brand', title: 'Avaria da limpeza aguardando a Manutenção', text: 'A Manutenção decide se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.' };
   }
   const cleaning = d.cleaning;
   if (cleaning && cleaning.status !== 'DONE') {
@@ -189,10 +189,10 @@ function nextStepFor(
     return ctx.canRelease
       ? { tone: 'success', title: manual ? 'Tudo pronto: conclua a OS' : 'Tudo pronto: libere o carro', text: manual ? 'Serviços aprovados e limpeza concluída. Concluir encerra a OS; o carro seguiu disponível o tempo todo.' : 'Serviços aprovados e limpeza concluída. Liberar devolve o carro à operação e trava o relógio de indisponibilidade.', action: { label: manual ? 'Concluir OS' : 'Liberar carro', run: () => ctx.post(`${d.id}/release`) } }
       : manual
-        ? { tone: 'warning', title: 'Aguardando a Manutenção concluir', text: 'Os três portões estão abertos. Só a Manutenção conclui a OS (RN-04).' }
-        : { tone: 'warning', title: 'Aguardando a Manutenção liberar', text: 'Os três portões estão abertos. Só a Manutenção libera o carro (RN-04).' };
+        ? { tone: 'brand', title: 'Aguardando a Manutenção concluir', text: 'Os três portões estão abertos. Só a Manutenção conclui a OS.' }
+        : { tone: 'brand', title: 'Aguardando a Manutenção liberar', text: 'Os três portões estão abertos. Só a Manutenção libera o carro.' };
   }
-  return { tone: 'warning', title: manual ? 'Ainda falta algo para concluir' : 'Ainda falta algo para liberar', text: d.gates.blockingReasons.join('; ') || 'Confira os portões ao lado.' };
+  return { tone: 'brand', title: manual ? 'Ainda falta algo para concluir' : 'Ainda falta algo para liberar', text: d.gates.blockingReasons.join('; ') || 'Confira os portões ao lado.' };
 }
 
 /**
@@ -210,6 +210,7 @@ export function WorkOrderPage() {
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
   const [error, setError] = useState<string | null>(null);
   const carLabel = useCarLabel();
+  const carInfo = useCarInfo();
 
   const { data, isPending } = useQuery({
     queryKey: ['work-order', id],
@@ -282,10 +283,13 @@ export function WorkOrderPage() {
     </button>
   ) : undefined;
 
+  const carLine = carInfo(data?.vehicleCode);
+  const carLead = carLine ? `${carLine} · ` : '';
   usePageHeader({
     eyebrow: 'Execução',
     title: data ? `${data.code} · carro ${carLabel(data.vehicleCode)}` : 'Ordem de serviço',
-    description: !data ? undefined : awaiting ? `${data.vehiclePlate} · aguardando atuação · ${data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível'}` : cancelled ? `${data.vehiclePlate} · OS cancelada` : `${data.vehiclePlate} · ${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''} · ` : ''}${data.isManual ? 'aberta à mão · o carro segue disponível' : 'relógio único de indisponibilidade (RN-02)'}`,
+    // Modelo e tecnologia na frente: a placa fica só na ficha do carro.
+    description: !data ? undefined : `${carLead}${awaiting ? `aguardando atuação · ${data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível'}` : cancelled ? 'OS cancelada' : `${data.execution === WorkOrderExecution.THIRD_PARTY ? `executada por terceiro${data.supplierName ? ` (${data.supplierName})` : ''} · ` : ''}${data.isManual ? 'aberta à mão · o carro segue disponível' : 'relógio único de indisponibilidade'}`}`,
     crumbs: [{ label: 'Ordens de serviço', to: '/os' }],
     // Voltar leva à lista como ela estava: visão, filtros e ordem ficam salvos na conta.
     actions: (
@@ -316,7 +320,7 @@ export function WorkOrderPage() {
     { label: 'Encerramento técnico', done: Boolean(data.techClosedAt), hint: data.techClosedAt ? formatDateTime(data.techClosedAt) : 'manda o carro para a inspeção' },
     { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} aprovada(s)` },
     { label: 'Limpeza', done: data.gates.cleaningDone, hint: data.cleaning ? (data.cleaning.status === 'DONE' ? 'checklist fechado' : data.cleaning.status === 'IN_PROGRESS' ? 'em andamento' : 'ainda não iniciada') : 'abre com o encerramento técnico' },
-    { label: manual ? 'Conclusão' : 'Liberação', done: Boolean(data.releasedAt), hint: data.releasedAt ? `${formatDateTime(data.releasedAt)} · ${data.releasedByName ?? '—'}` : manual ? (canRelease ? 'a Manutenção conclui' : 'só a Manutenção conclui (RN-04)') : canRelease ? 'a Manutenção libera' : 'só a Manutenção libera (RN-04)' },
+    { label: manual ? 'Conclusão' : 'Liberação', done: Boolean(data.releasedAt), hint: data.releasedAt ? `${formatDateTime(data.releasedAt)} · ${data.releasedByName ?? '—'}` : manual ? (canRelease ? 'a Manutenção conclui' : 'só a Manutenção conclui') : canRelease ? 'a Manutenção libera' : 'só a Manutenção libera' },
   ];
   const path = cleaningPath ? fullPath.filter((p) => p.label === 'Limpeza' || p.label === 'Liberação' || p.label === 'Conclusão') : fullPath;
   const currentIndex = path.findIndex((p) => !p.done);
@@ -349,7 +353,7 @@ export function WorkOrderPage() {
           <BusRender vehicleClass={data.vehicleClass} technology={data.technology} code={data.vehicleCode} width={150} title={`Carro ${carLabel(data.vehicleCode)}`} />
           <span className="wo-band__id">
             <b>Carro <CarCode code={data.vehicleCode} /></b>
-            <span className="tp-mono">{data.vehiclePlate}</span>
+            {carLine && <span>{carLine}</span>}
           </span>
         </Link>
         <dl className="wo-band__facts">
@@ -597,7 +601,7 @@ export function WorkOrderPage() {
                       <b className="tp-mono">{s.code}</b>
                       <span>{s.reason ?? 'sem motivo registrado'}</span>
                     </div>
-                    <Link to={`/os/${s.id}`} className="tp-btn tp-btn--secondary tp-btn--sm">Ver a OS</Link>
+                    <Link to={`/os/${s.id}`} className="tp-btn tp-btn--ghost tp-btn--sm">Ver a OS</Link>
                   </div>
                 ))}
               </div>
@@ -829,7 +833,7 @@ function TaskCard({
                     <span><span className="tp-mono">{m.materialCode}</span> {m.materialDescription} × {m.quantity.toLocaleString('pt-BR')} {m.unit}</span>
                     <span className={`tp-badge tp-badge--status ${materialRequestTone(m)}`}>{materialRequestLabel(m)}</span>
                     {canReceive && isAwaitingWithdrawal(m) && (
-                      <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => onReceive(m)}>
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onReceive(m)}>
                         <Check size={13} /> Confirmar recebimento
                       </button>
                     )}
@@ -844,7 +848,7 @@ function TaskCard({
             {editable && (
               <span className="wo-sheet__acts">
                 {kitPending && (
-                  <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={onRequestKit} title={eventKit?.items.map((i) => `${i.materialCode} ${i.materialDescription} × ${i.quantity} ${i.unit}`).join('\n')}>
+                  <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" disabled={busy} onClick={onRequestKit} title={eventKit?.items.map((i) => `${i.materialCode} ${i.materialDescription} × ${i.quantity} ${i.unit}`).join('\n')}>
                     <Package size={13} /> Pedir kit da falha
                   </button>
                 )}
@@ -870,7 +874,7 @@ function TaskCard({
           <dd className="wo-sheet__stack">
             {task.finishedAt ? <span>{formatDateTime(task.finishedAt)}</span> : <span className="tp-muted">{task.startedAt ? 'em execução' : '—'}</span>}
             {(task.confirmedFailureCode || task.confirmedCause) && (
-              <span>Causa constatada: {task.confirmedFailureCode && <code className="fcode__inline">{task.confirmedFailureCode}</code>} {task.confirmedFailureLabel ?? task.confirmedCause}</span>
+              <span>Causa constatada: {task.confirmedFailureCode && <code className="tp-code">{task.confirmedFailureCode}</code>} {task.confirmedFailureLabel ?? task.confirmedCause}</span>
             )}
           </dd>
         </div>
@@ -950,7 +954,7 @@ function TaskCard({
           </button>
         )}
         {(task.status === TaskStatus.DONE || task.status === TaskStatus.IN_INSPECTION) && !isInspector && (
-          <span className="tp-muted" style={{ fontSize: 'var(--tp-text-xs)' }}>aguardando inspetor (RF-20)</span>
+          <span className="tp-muted" style={{ fontSize: 'var(--tp-text-xs)' }}>aguardando inspetor</span>
         )}
       </div>
     </article>
@@ -1276,7 +1280,7 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
         </select>
       </div>
       <div className="tp-field">
-        <label className="tp-label" htmlFor="at-tech">Técnico responsável <span className="tp-label__hint">Kaizen 16</span></label>
+        <label className="tp-label" htmlFor="at-tech">Técnico responsável</label>
         <SearchSelect id="at-tech" value={technicianId} onChange={setTechnicianId} placeholder="Nome ou matrícula (opcional)"
           options={(technicians.data ?? []).filter((t) => !specialtyId || t.specialtyId === specialtyId).map((t) => ({ id: t.id, label: t.name, hint: `${t.registration} · ${t.specialtyName} · N${t.level}` }))} />
       </div>
@@ -1381,7 +1385,7 @@ function FinishTaskDrawer({
         <div className="tp-alert tp-alert--warning">Faltam {pending} item(ns) do checklist. Marque todos antes de concluir.</div>
       )}
       <div className="tp-stack">
-        <h3>Defeito constatado <span className="tp-label__hint">RN-13 — de lista</span></h3>
+        <h3>Defeito constatado <span className="tp-label__hint">da lista</span></h3>
         <FailureCodePicker value={code} onChange={(v) => { setCode(v); if (subsystemByCode(v.subsystemCode)?.systemCode !== systemCode) setFoundCode(''); }} idPrefix="ft" missing={req.isMissing('ft-search')} label="Sistema e falha" />
         {hasFound && (
           <label className="tp-field" {...req.mark('ft-found')}>
@@ -1459,7 +1463,7 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       open
       onClose={onClose}
       eyebrow={`Sub-OS ${task.number} · ${task.specialtyName}`}
-      title="Inspeção (RF-20)"
+      title="Inspeção"
       description={task.description}
       footer={
         <>
@@ -1494,7 +1498,7 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
           <input type="radio" name="insp" checked={result === InspectionResult.REJECTED} onChange={() => setResult(InspectionResult.REJECTED)} />
           <span>
             Reprovar
-            <span className="tp-help" style={{ display: 'block' }}>reabre a sub-OS sozinha e conta no retrabalho (RN-05)</span>
+            <span className="tp-help" style={{ display: 'block' }}>reabre a sub-OS sozinha e conta no retrabalho</span>
           </span>
         </label>
       </div>
@@ -1536,7 +1540,7 @@ function EstimateDrawer({ open, workOrder, onClose, onDone }: { open: boolean; w
       onClose={onClose}
       eyebrow={`${workOrder.code} · carro ${carLabel(workOrder.vehicleCode)}`}
       title="Ajustar previsão de conclusão"
-      description="O Plantão e o CCO recebem a nova previsão na hora (RF-09)."
+      description="O Plantão e o CCO recebem a nova previsão na hora."
       footer={
         <>
           <MissingHint req={req} />

@@ -9,7 +9,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
@@ -136,6 +136,8 @@ function CleaningCard({
   const queryClient = useQueryClient();
   const carLabel = useCarLabel();
   const car = carLabel(row.vehicleCode);
+  // Prefixo em cima, modelo e tecnologia embaixo: é como a limpeza reconhece o carro (a placa fica na ficha).
+  const info = useCarInfo()(row.vehicleCode);
   const total = row.checklist.length;
   const checked = row.checklist.filter((c) => c.isChecked).length;
   const allChecked = total > 0 && checked === total;
@@ -199,17 +201,17 @@ function CleaningCard({
         <div className="clean-card__id">
           <span className="clean-card__code"><CarCode code={row.vehicleCode} /></span>
           <span className="clean-card__sub">
-            <span className="tp-mono">{row.vehiclePlate}</span>
+            {/* Modelo e tecnologia numa linha, a OS na de baixo: sem separador solto quando a linha quebra. */}
+            {info && <span className="clean-card__model">{info}</span>}
             {showOs && (
               <>
-                {' · '}
                 {/* A OS de limpeza que nasceu no encerramento técnico; sem ela (limpeza antiga ou avulsa), a OS do carro. */}
                 {row.cleaningOrder ? (
-                  <Link to={`/os/${row.cleaningOrder.id}`} title={`OS de limpeza ligada à ${row.workOrderCode}`}>
+                  <Link to={`/os/${row.cleaningOrder.id}`} className="tp-ref" title={`OS de limpeza ligada à ${row.workOrderCode}`}>
                     {row.cleaningOrder.code}
                   </Link>
                 ) : (
-                  <Link to={`/os/${row.workOrderId}`}>{row.workOrderCode}</Link>
+                  <Link to={`/os/${row.workOrderId}`} className="tp-ref">{row.workOrderCode}</Link>
                 )}
               </>
             )}

@@ -82,7 +82,7 @@ export function TopFailuresBody({ from, to }: { from: string; to: string }) {
                     <span className="topf__main">
                       <span className="topf__name">
                         <b>{item.label}</b>
-                        {item.code && <code className="fcode__inline">{item.code}</code>}
+                        {item.code && <code className="tp-code">{item.code}</code>}
                       </span>
                       <span className="topf__bar" aria-hidden>
                         <i style={{ width: `${max ? (item.count / max) * 100 : 0}%` }} />

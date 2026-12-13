@@ -89,7 +89,7 @@ export function AuditsPage() {
             5S — média das áreas
             <InfoTip label="Como a nota é calculada" align="start" className="fleet-tip">
               <b>Auditoria 5S</b>
-              <span>Dez critérios (dois por senso), nota 0 a 4 cada. A nota da área é a soma sobre 40, em porcentagem. Mensal, por área, começando pelo Almoxarifado e áreas críticas (roadmap do Kaizen).</span>
+              <span>Dez critérios (dois por senso), nota 0 a 4 cada. A nota da área é a soma sobre 40, em porcentagem. Mensal, por área, começando pelo Almoxarifado e áreas críticas.</span>
             </InfoTip>
           </span>
           <strong className="tp-kpi__value">{s?.averageFiveS === null || s?.averageFiveS === undefined ? '—' : `${s.averageFiveS}%`}</strong>

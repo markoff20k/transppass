@@ -15,6 +15,10 @@
   --shell-sidebar-w-collapsed: 72px;
   --shell-header-h: 60px;
   --shell-subheader-h: 64px;
+  /* Altura do subheader colado (o estado de quase toda tela): fixa, com ou sem botão,
+     segmentado ou seletor; os controles têm 32 px e ficam centralizados (13/12/2026). */
+  --shell-subheader-stuck-h: 52px;
+  --shell-subheader-control-h: 32px;
   --shell-gutter: var(--tp-space-6);
   /* Respiro entre o chassi (sidebar + header) e o painel do miolo. */
   --shell-gap: var(--tp-space-3);
@@ -590,8 +594,10 @@
 
 .subheader.is-stuck {
   align-items: center;
+  box-sizing: border-box;
+  height: var(--shell-subheader-stuck-h);
   min-height: 0;
-  padding: var(--tp-space-2) var(--shell-gutter);
+  padding: 0 var(--shell-gutter);
   border-radius: 0;
   border-bottom: var(--tp-border-thin) solid var(--color-card-border);
   box-shadow: 0 8px 20px -14px rgb(16 24 40 / 0.35);
@@ -637,6 +643,25 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   flex: none;
+  min-height: var(--shell-subheader-control-h);
+}
+
+/* Todo controle do cabeçalho com a mesma altura: botão, segmentado e seletores. */
+.subheader__actions > .tp-btn {
+  box-sizing: border-box;
+  height: var(--shell-subheader-control-h);
+  min-height: var(--shell-subheader-control-h);
+}
+
+.subheader__actions .tp-segmented {
+  box-sizing: border-box;
+  height: var(--shell-subheader-control-h);
+  padding: 2px;
+  align-items: stretch;
+}
+
+.subheader__actions .tp-segmented__item {
+  min-height: 0;
 }
 
 /* ---- Conteúdo ----------------------------------------------------------- */
@@ -764,6 +789,12 @@
     flex-direction: column;
     align-items: stretch;
     padding-top: var(--tp-space-3);
+  }
+
+  /* No celular o título e os controles empilham: a altura acompanha. */
+  .subheader.is-stuck {
+    height: auto;
+    padding: var(--tp-space-2) var(--shell-gutter);
   }
 
   .subheader__title {

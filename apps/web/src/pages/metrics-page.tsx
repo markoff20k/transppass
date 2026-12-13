@@ -376,8 +376,8 @@ function ConsumptionKpi({
             <BackRows
               rows={[
                 { label: 'mês anterior', value: data.previousRatio === null ? '—' : `${fmtRatio(data.previousRatio)} ${unit}` },
-                { label: 'acima do grupo', value: String(data.high), tone: data.high > 0 ? 'danger' : undefined },
-                { label: 'em atenção', value: String(data.watch), tone: data.watch > 0 ? 'warn' : undefined },
+                { label: 'acima do grupo', value: String(data.high), tone: data.high > 0 ? 'warn' : undefined },
+                { label: 'em atenção', value: String(data.watch) },
               ]}
             />
           </>
@@ -774,7 +774,7 @@ export function MetricsPage() {
           <section className="metrics-office__block">
             <div className="tp-card__head">
               <div>
-                <h3>Indisponibilidade por causa (RF-39)</h3>
+                <h3>Indisponibilidade por causa</h3>
                 <span className="chart__hint">onde o relógio das OS de {monthLabel} ficou</span>
               </div>
               <FilterTools filters={causeFilters} />
@@ -826,7 +826,7 @@ export function MetricsPage() {
                   </table>
                 </div>
                 <p className="tp-muted">
-                  O PRD quer reduzir a fatia de fila e de material a cada trimestre. É esta tabela
+                  A meta é reduzir a fatia de fila e de material a cada trimestre. É esta tabela
                   que mede isso.
                 </p>
               </>
@@ -838,7 +838,7 @@ export function MetricsPage() {
               <h3>SLA de triagem</h3>
               <p className="tp-muted">
                 Do registro do evento até a decisão do PCM. Os valores-alvo ainda serão pactuados
-                com a Transppass (questão aberta do PRD) — por ora, só se mede.
+                com a Transppass; por ora, só se mede.
               </p>
               <div className="tp-kpi-row">
                 <div className="tp-kpi">
