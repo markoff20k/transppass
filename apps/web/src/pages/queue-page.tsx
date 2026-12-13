@@ -197,8 +197,8 @@ export function QueuePage() {
         </p>
         {((row.isSafety && label !== 'Segurança') || (row.isFastTrack && label !== 'Fast-track') || row.recentCorrectives > 1) && (
           <div className="queue-card__flags">
-            {row.isSafety && label !== 'Segurança' && <span className="tp-badge tp-badge--danger">segurança</span>}
-            {row.isFastTrack && label !== 'Fast-track' && <span className="tp-badge tp-badge--brand">fast-track</span>}
+            {row.isSafety && label !== 'Segurança' && <span className="tp-badge tp-badge--danger">Segurança</span>}
+            {row.isFastTrack && label !== 'Fast-track' && <span className="tp-badge tp-badge--brand">Fast-track</span>}
             <RecurrenceBadge row={row} />
           </div>
         )}

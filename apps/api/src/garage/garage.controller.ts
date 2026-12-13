@@ -1,13 +1,19 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   UserRole,
   garageOperationSchema,
   garagePartSchema,
+  garageFinishTaskSchema,
+  garageReceivePartSchema,
   garageReleaseSchema,
+  garageSheetQuerySchema,
   garageStartServiceSchema,
   type GarageActionResult,
+  type GarageFinishTaskInput,
+  type GarageReceivePartInput,
   type GarageLeader,
+  type GarageMechanics,
   type GarageOperationInput,
   type GaragePartInput,
   type GaragePartResult,
@@ -16,6 +22,7 @@ import {
   type GarageReleaseInput,
   type GarageReleaseResult,
   type GarageSheet,
+  type GarageSheetQuery,
   type GarageStartServiceInput,
 } from '@app/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -47,9 +54,16 @@ export class GarageController {
     return this.leaderConfirm.leaders();
   }
 
+  /** Alocação dos mecânicos: quem está em qual carro e tarefa, quem está livre e a carga do dia. */
+  @Get('mechanics')
+  mechanics(): Promise<GarageMechanics> {
+    return this.garage.mechanics();
+  }
+
+  /** Sem datas, a garagem de agora; com `from` e `to` (AAAA-MM-DD), as fichas daqueles dias. */
   @Get('sheet')
-  sheet(): Promise<GarageSheet> {
-    return this.garage.sheet();
+  sheet(@Query(new ZodValidationPipe(garageSheetQuerySchema)) query: GarageSheetQuery): Promise<GarageSheet> {
+    return this.garage.sheet(query.from && query.to ? { from: query.from, to: query.to } : undefined);
   }
 
   @Get(':workOrderId/part-suggestions')
@@ -70,6 +84,28 @@ export class GarageController {
     @CurrentUser('sub') sessionUserId: string,
   ): Promise<GarageActionResult> {
     return this.garage.startService(workOrderId, body, sessionUserId);
+  }
+
+  /** "Confirmar recebimento" da peça a retirar, com a senha do Líder. */
+  @Post(':workOrderId/receive-part')
+  @HttpCode(HttpStatus.OK)
+  receivePart(
+    @Param('workOrderId', ParseUUIDPipe) workOrderId: string,
+    @Body(new ZodValidationPipe(garageReceivePartSchema)) body: GarageReceivePartInput,
+    @CurrentUser('sub') sessionUserId: string,
+  ): Promise<GarageActionResult> {
+    return this.garage.receivePart(workOrderId, body, sessionUserId);
+  }
+
+  /** "Concluir" de uma tarefa da lista da ficha, com a senha do Líder. */
+  @Post(':workOrderId/finish-task')
+  @HttpCode(HttpStatus.OK)
+  finishTask(
+    @Param('workOrderId', ParseUUIDPipe) workOrderId: string,
+    @Body(new ZodValidationPipe(garageFinishTaskSchema)) body: GarageFinishTaskInput,
+    @CurrentUser('sub') sessionUserId: string,
+  ): Promise<GarageActionResult> {
+    return this.garage.finishTask(workOrderId, body, sessionUserId);
   }
 
   /** Caixinha O: o carro sai para rodar com a ficha aberta (on) ou voltou (off). */

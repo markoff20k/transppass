@@ -34,6 +34,12 @@ const at = (km: number, r: PreventiveRangeItem) => Math.min(100, Math.max(0, ((k
  * da tolerância, o que entraria na OS e quanto soma à previsão. A lista completa
  * da tolerância fica na tela de Preventiva.
  */
+/** A dica da barra, igual à da coluna Tarefas da Planilha: "0 concluídas · 1 em execução · 12 a fazer". */
+function progressTip(pg: { done: number; running: number; total: number }): string {
+  const todo = Math.max(0, pg.total - pg.done - pg.running);
+  return `${pg.done} ${pg.done === 1 ? 'concluída' : 'concluídas'} · ${pg.running} em execução · ${todo} a fazer`;
+}
+
 export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fila' | 'preventiva'; hideEmpty?: boolean }) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
@@ -80,7 +86,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
       {range.isPending ? (
         <BrandLoader size={44} label="Carregando" />
       ) : range.isError ? (
-        <div className="tp-table__empty">Não deu para carregar agora. A seção tenta de novo sozinha em instantes.</div>
+        <div className="tp-table__empty">Não foi possível carregar os dados. Nova tentativa automática em instantes.</div>
       ) : items.length === 0 ? (
         <div className="tp-table__empty">Nenhum carro na oficina com preventiva na tolerância.</div>
       ) : (
@@ -144,18 +150,27 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                   // Preventiva já encaixada: o que foi feito e o que falta.
                   <div className="pjoin__progress">
                     <p className="pjoin__pgline">
-                      <b>
-                        {pg.done} de {pg.total} passos feitos
-                      </b>
-                      {pg.running > 0 && <span className="tp-muted"> · {pg.running} em execução</span>}
+                      <span>
+                        <b>
+                          {pg.done} de {pg.total} tarefas concluídas
+                        </b>
+                        {pg.running > 0 && <span className="tp-muted"> · {pg.running} em execução</span>}
+                      </span>
+                      <span className="pjoin__pgpct">{pg.total ? Math.round((pg.done / pg.total) * 100) : 0}%</span>
                     </p>
-                    <div className="pjoin__pgbar" role="img" aria-label={`${pg.done} de ${pg.total} passos feitos`}>
+                    <div
+                      className="pjoin__pgbar"
+                      role="img"
+                      title={progressTip(pg)}
+                      aria-label={`Tarefas: ${progressTip(pg)}`}
+                    >
                       <i style={{ width: `${pg.total ? (pg.done / pg.total) * 100 : 0}%` }} />
+                      <i className="is-run" style={{ width: `${pg.total ? (pg.running / pg.total) * 100 : 0}%` }} />
                     </div>
                     {pg.pending.length > 0 ? (
                       <details className="pjoin__pending">
                         <summary>
-                          {pg.pending.length === 1 ? 'Falta 1 passo' : `Faltam ${pg.pending.length} passos`}
+                          {pg.pending.length === 1 ? 'Falta 1 tarefa' : `Faltam ${pg.pending.length} tarefas`}
                         </summary>
                         <ul>
                           {pg.pending.map((t) => (
@@ -166,7 +181,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                         </ul>
                       </details>
                     ) : (
-                      <span className="tp-muted">Todos os passos iniciados.</span>
+                      <span className="tp-muted">Todas as tarefas iniciadas.</span>
                     )}
                   </div>
                 ) : (

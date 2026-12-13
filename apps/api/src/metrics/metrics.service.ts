@@ -25,7 +25,7 @@ import {
   type R1Metrics,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { isManualWorkOrder, NOT_CLEANING, STOPS_VEHICLE } from '../common/manual-work-order';
+import { isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 import { AvailabilityService } from './availability.service';
 
@@ -133,23 +133,25 @@ export class MetricsService {
       }),
       // OS aberta conta a partir da entrada na garagem: a que aguarda entrada só sinaliza, sem prazo a estourar.
       this.prisma.workOrder.count({
-        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING },
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
       }),
       this.prisma.workOrder.count({
         where: {
           status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
           estimatedCompletionAt: { lt: now },
           ...NOT_CLEANING,
+          ...ROOT_WORK_ORDER,
         },
       }),
       this.prisma.workOrder.count({
-        where: { openedAt: { gte: startYesterday, lt: startToday }, status: { notIn: [WorkOrderStatus.AWAITING_ENTRY, WorkOrderStatus.CANCELLED] }, ...NOT_CLEANING },
+        where: { openedAt: { gte: startYesterday, lt: startToday }, status: { notIn: [WorkOrderStatus.AWAITING_ENTRY, WorkOrderStatus.CANCELLED] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
       }),
       this.prisma.workOrder.count({
-        where: { releasedAt: { gte: startYesterday, lt: startToday }, ...NOT_CLEANING },
+        where: { releasedAt: { gte: startYesterday, lt: startToday }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
       }),
-      this.prisma.workOrder.count({ where: { status: WorkOrderStatus.WAITING_PART } }),
-      this.prisma.workOrder.count({ where: { status: WorkOrderStatus.OPEN } }),
+      // OS ligada (limpeza/preventiva encaixada) segue a de origem: não entra na contagem.
+      this.prisma.workOrder.count({ where: { status: WorkOrderStatus.WAITING_PART, ...ROOT_WORK_ORDER } }),
+      this.prisma.workOrder.count({ where: { status: WorkOrderStatus.OPEN, ...ROOT_WORK_ORDER } }),
       this.prisma.failureEvent.count({
         where: { isUnscheduledReturn: true, reportedAt: { gte: startYesterday, lt: startToday } },
       }),
@@ -398,19 +400,31 @@ export class MetricsService {
     const [schedules, released] = await Promise.all([
       this.prisma.scheduledMaintenance.findMany({
         where: { plannedDate: { gte: from, lte: to }, status: { not: ScheduleStatus.CANCELLED } },
-        select: { id: true, plannedDate: true, status: true, workOrder: { select: { openedAt: true, type: true } } },
+        select: {
+          id: true,
+          plannedDate: true,
+          status: true,
+          workOrder: { select: { openedAt: true, type: true, originWorkOrderId: true } },
+        },
       }),
+      // A preventiva encaixada é OS ligada: suas tarefas contam junto com as da OS de origem.
       this.prisma.workOrder.findMany({
-        where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING },
+        where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
         select: {
           cleaning: { select: { status: true } },
           tasks: { where: { status: { not: TaskStatus.CANCELLED } }, select: { status: true } },
+          linked: {
+            where: { type: WorkOrderType.PREVENTIVE },
+            select: { tasks: { where: { status: { not: TaskStatus.CANCELLED } }, select: { status: true } } },
+          },
         },
       }),
     ]);
 
     // A preventiva incluída numa OS de evento ("Encaixar preventiva") começa quando entrou nela, não na abertura da OS.
-    const joinedIds = schedules.filter((s) => s.workOrder && s.workOrder.type !== WorkOrderType.PREVENTIVE).map((s) => s.id);
+    const joinedIds = schedules
+      .filter((s) => s.workOrder && (s.workOrder.type !== WorkOrderType.PREVENTIVE || s.workOrder.originWorkOrderId))
+      .map((s) => s.id);
     const joinedAt = new Map(
       joinedIds.length
         ? (
@@ -428,12 +442,14 @@ export class MetricsService {
       return started.getTime() <= s.plannedDate.getTime() + 24 * 60 * 60_000;
     }).length;
 
-    const complete = released.filter(
-      (wo) =>
-        wo.tasks.length > 0 &&
-        wo.tasks.every((t) => t.status === TaskStatus.APPROVED) &&
-        wo.cleaning?.status === CleaningStatus.DONE,
-    ).length;
+    const complete = released.filter((wo) => {
+      const tasks = [...wo.tasks, ...wo.linked.flatMap((l) => l.tasks)];
+      return (
+        tasks.length > 0 &&
+        tasks.every((t) => t.status === TaskStatus.APPROVED) &&
+        wo.cleaning?.status === CleaningStatus.DONE
+      );
+    }).length;
 
     return {
       preventive: {
@@ -725,6 +741,7 @@ export class MetricsService {
         status: WorkOrderStatus.RELEASED,
         releasedAt: { gte: from, lte: to },
         ...NOT_CLEANING,
+        ...ROOT_WORK_ORDER,
         ...(vehicleId ? { vehicleId } : {}),
       },
       select: { downtimeMinutes: true, signalledAt: true, eventId: true },

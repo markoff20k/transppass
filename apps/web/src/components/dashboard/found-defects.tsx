@@ -15,7 +15,7 @@ import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { CCO_LOTS, CarCode, LotSegmented, type CcoLot } from '@/components/ui/car-code';
-import { ChartLoading, NoSeries, useFallbackToast } from './chart-cards';
+import { ChartLoading, NoSeries } from './chart-cards';
 import { WidgetPeriodPicker, resolveWidgetPeriod } from './widgets';
 
 /** Colunas da tabela de famílias: ao mexer nelas, acertar os nth-child de .fdf__table em styles.css. */
@@ -82,7 +82,6 @@ export function FoundDefectsCard({
   });
   const d = query.data;
   const stale = query.isPlaceholderData;
-  useFallbackToast(d?.fellBack ? `fdf:${d.requested.to}>${d.used.to}` : null, d?.requested.to ?? null, d?.used.to ?? null);
 
   const families = d?.families ?? [];
   const deltaText = { new: b.deltaNew, flat: b.deltaFlat, up: b.deltaUp, down: b.deltaDown } as const;

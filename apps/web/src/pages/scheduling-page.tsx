@@ -209,7 +209,6 @@ export function SchedulingPage() {
                   >
                     <td className="is-strong">
                       <CarCode code={r.vehicleCode} />
-                      <span className="tp-muted" style={{ marginLeft: 6 }}>{r.vehiclePlate}</span>
                     </td>
                     <td className="tp-muted">{VEHICLE_TECHNOLOGY_LABELS[r.technology]}</td>
                     <td className="is-num">{formatNumber(r.currentKm)}</td>

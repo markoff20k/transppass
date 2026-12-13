@@ -166,7 +166,7 @@ export function CatalogPage() {
                     <td>
                       <span className="tp-row">
                         {item.isSafety && (
-                          <span className="tp-badge tp-badge--danger">segurança</span>
+                          <span className="tp-badge tp-badge--danger">Segurança</span>
                         )}
                         {item.isFastTrack && (
                           <span
@@ -176,7 +176,7 @@ export function CatalogPage() {
                             {FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}
                           </span>
                         )}
-                        {item.isDeferrable && <span className="tp-badge">deferível</span>}
+                        {item.isDeferrable && <span className="tp-badge">Deferível</span>}
                       </span>
                     </td>
                     <td className="is-num">{item.estimatedRepairMinutes ?? '—'}</td>

@@ -294,7 +294,7 @@ export function MaintenanceHistorySection() {
         </div>
       ) : (
         <div className="tp-table-wrap">
-          <table className="tp-table tp-table--compact">
+          <table className="tp-table tp-table--compact tbl-history">
             <thead>
               <tr>
                 <SortTh col="openedAt" sort={sort} onSort={toggleSort}>Quando</SortTh>
@@ -392,9 +392,6 @@ function HistoryRow({
           <Link to={`/frota/${r.vehicleId}`} onClick={(e) => e.stopPropagation()}>
             <CarCode code={r.vehicleCode} />
           </Link>
-          <span className="tp-muted" style={{ marginLeft: 6 }}>
-            {r.vehiclePlate}
-          </span>
         </td>
         <td>
           <span className={kindBadgeClass(r)}>{r.kindLabel ?? r.kind}</span>

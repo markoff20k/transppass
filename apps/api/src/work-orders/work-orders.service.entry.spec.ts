@@ -203,10 +203,12 @@ describe('Iniciar a atuação', () => {
     expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
     expect(prisma.queueEntry.create).not.toHaveBeenCalled();
     expect(prisma.vehicle.update).not.toHaveBeenCalled();
-    // Quem segura o carro é a OS que já deu entrada: a sinalizada não conta.
+    // Quem segura o carro é a OS que já deu entrada: a sinalizada não conta, nem a ligada a outra
+    // (limpeza, preventiva encaixada), que nunca é a que segura o carro.
     expect(prisma.workOrder.findFirst.mock.calls[0][0].where).toEqual({
       vehicleId: CAR,
       status: { notIn: ['RELEASED', 'CANCELLED', 'AWAITING_ENTRY'] },
+      originWorkOrderId: null,
     });
   });
 
@@ -480,6 +482,46 @@ describe('OS em execução com o carro ainda na fila', () => {
     const b = build({ ...serving, task });
     await b.svc.startTask('t1', ACTOR);
     expect(b.prisma.queueEntry.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('Serviço da preventiva encaixada (OS ligada à que segura o carro)', () => {
+  // A OS do serviço é a Preventiva ligada (WO_ID); a de origem (TARGET_ID) segura o carro, a fila e o relógio.
+  const linked = { status: 'OPEN', signalledAt: null, eventId: null, type: 'PREVENTIVE', originWorkOrderId: TARGET_ID };
+  const task = { id: 't1', workOrderId: WO_ID, status: 'PENDING', startedAt: null, assignedToId: null };
+
+  it('com a origem ainda aberta: a origem entra em execução (carro em serviço) e a ligada passa a em execução', async () => {
+    const { svc, prisma, signalled, holding, findOne } = build({ workOrder: linked, holding: { status: 'OPEN', signalledAt: null, eventId: 'ev1' }, task });
+    await svc.startTask('t1', ACTOR);
+    expect(prisma.workOrder.update).toHaveBeenCalledWith({ where: { id: WO_ID }, data: { status: 'IN_PROGRESS' } });
+    expect(prisma.workOrder.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TARGET_ID }, data: { status: 'IN_PROGRESS' } }));
+    expect(signalled!.status).toBe('IN_PROGRESS');
+    expect(holding!.status).toBe('IN_PROGRESS');
+    // O carro anda pela origem; o relógio da ligada não existe.
+    expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'IN_MAINTENANCE' } });
+    expect(prisma.downtimeSegment.create.mock.calls.every((c) => c[0].data.workOrderId !== WO_ID)).toBe(true);
+    expect(prisma.workOrderTask.update.mock.calls[0][0]).toMatchObject({ where: { id: 't1' }, data: { status: 'IN_PROGRESS', assignedToId: ACTOR } });
+    expect(findOne).toHaveBeenCalledWith(WO_ID);
+  });
+
+  it('com a origem já em execução: só a ligada muda, a origem e o carro ficam como estão', async () => {
+    const { svc, prisma, signalled } = build({
+      workOrder: linked,
+      holding: { status: 'IN_PROGRESS', signalledAt: null, eventId: 'ev1' },
+      task,
+      queueEntry: { id: 'q1', status: 'IN_SERVICE' },
+    });
+    await svc.startTask('t1', ACTOR);
+    expect(signalled!.status).toBe('IN_PROGRESS');
+    expect(prisma.workOrder.update).toHaveBeenCalledTimes(1);
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
+    expect(prisma.queueEntry.update).not.toHaveBeenCalled();
+  });
+
+  it('a ligada já em execução não é regravada', async () => {
+    const { svc, prisma } = build({ workOrder: { ...linked, status: 'IN_PROGRESS' }, holding: { status: 'IN_PROGRESS', signalledAt: null, eventId: 'ev1' }, task });
+    await svc.startTask('t1', ACTOR);
+    expect(prisma.workOrder.update).not.toHaveBeenCalled();
   });
 });
 

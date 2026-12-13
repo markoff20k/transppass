@@ -224,12 +224,12 @@ export function MaterialsPage() {
                         {m.manufacturerRef ?? 'sem referência'}
                         {m.isPreventive && (
                           <span className="tp-badge tp-badge--status tp-badge--success">
-                            preventiva
+                            Preventiva
                           </span>
                         )}
                         {m.isSerialized && (
                           <span className="tp-badge tp-badge--status tp-badge--info">
-                            por série
+                            Por série
                           </span>
                         )}
                       </span>

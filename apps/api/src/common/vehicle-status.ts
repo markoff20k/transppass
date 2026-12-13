@@ -40,9 +40,13 @@ const GARAGE_STATUSES: VehicleStatus[] = [
 export async function syncVehicleWithWorkOrder(tx: Prisma.TransactionClient, workOrderId: string): Promise<void> {
   const wo = await tx.workOrder.findUnique({
     where: { id: workOrderId },
-    select: { status: true, vehicleId: true, signalledAt: true, eventId: true },
+    select: { status: true, vehicleId: true, signalledAt: true, eventId: true, type: true, originWorkOrderId: true },
   });
   if (!wo || isManualWorkOrder(wo)) return;
+  // OS ligada: a de limpeza não mexe no carro (a origem acompanha a limpeza, como sempre); a
+  // preventiva encaixada move o carro como os passos dela moviam quando eram sub-OS da corretiva,
+  // menos na liberação, que é a da origem.
+  if (wo.originWorkOrderId && (wo.type === 'CLEANING' || wo.status === WorkOrderStatus.RELEASED || wo.status === WorkOrderStatus.CANCELLED)) return;
   const status = VEHICLE_STATUS_BY_WORK_ORDER[wo.status];
   if (!status) return;
   await tx.vehicle.update({ where: { id: wo.vehicleId }, data: { status } });

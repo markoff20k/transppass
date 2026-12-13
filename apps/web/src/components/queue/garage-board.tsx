@@ -144,7 +144,7 @@ export function RecurrenceBadge({ row }: { row: Pick<QueueEntryRow, 'recentCorre
       </span>
       {row.repeatsSameSystem && (
         <span className="tp-badge tp-badge--warning" title="Outra OS corretiva do carro nessa janela foi no mesmo sistema da falha atual">
-          mesmo sistema
+          Mesmo sistema
         </span>
       )}
     </>

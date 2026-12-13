@@ -1,16 +1,17 @@
 import type { GarageSheetRow } from '@app/shared';
 import { OperationOffPanel, OperationOnPanel } from './operation-panel';
-import { PartInfoPanel, PartPanel } from './part-panel';
+import { PartInfoPanel, PartPanel, ReceivePartPanel } from './part-panel';
 import { ReleasePanel } from './release-panel';
 import { StartPanel } from './start-panel';
+import { FinishTaskPanel } from './finish-task-panel';
 import './garage-panels.css';
 
-export type GaragePanelKind = 'start' | 'operation-on' | 'operation-off' | 'part' | 'stop-car' | 'part-info' | 'release';
+export type GaragePanelKind = 'start' | 'finish-task' | 'operation-on' | 'operation-off' | 'part' | 'stop-car' | 'part-info' | 'receive-part' | 'release';
 
 export interface GaragePanelAction {
   kind: GaragePanelKind;
   row: GarageSheetRow;
-  /** Só no 'start': inicia um serviço da lista em vez de todos os pendentes da ficha. */
+  /** No 'start', um serviço da lista em vez de todos os pendentes; no 'finish-task', a tarefa a concluir. */
   taskId?: string;
 }
 
@@ -18,13 +19,15 @@ interface Props {
   /** A ação escolhida na planilha (botão "Iniciar serviço" ou caixinha O, A, B, L); nula = nada aberto. */
   action: GaragePanelAction | null;
   onClose: () => void;
+  /** Troca o painel aberto por outro da mesma ficha (da caixinha A para o recebimento da peça). */
+  onSwitch?: (kind: GaragePanelKind) => void;
 }
 
 /**
  * Painéis da Garagem: um diálogo central por ação, sem sair da planilha. Cada um pede só o
  * que falta e a senha do Líder; depois de confirmar, a planilha e as telas ligadas se atualizam.
  */
-export function GaragePanels({ action, onClose }: Props) {
+export function GaragePanels({ action, onClose, onSwitch }: Props) {
   if (!action) return null;
   const { kind, row, taskId } = action;
   // A chave refaz o painel (e limpa o rascunho) quando a ação ou a ficha muda.
@@ -33,6 +36,8 @@ export function GaragePanels({ action, onClose }: Props) {
   switch (kind) {
     case 'start':
       return <StartPanel key={key} row={row} taskId={taskId} onClose={onClose} />;
+    case 'finish-task':
+      return taskId ? <FinishTaskPanel key={key} row={row} taskId={taskId} onClose={onClose} /> : null;
     case 'operation-on':
       return <OperationOnPanel key={key} row={row} onClose={onClose} />;
     case 'operation-off':
@@ -42,7 +47,9 @@ export function GaragePanels({ action, onClose }: Props) {
     case 'stop-car':
       return <PartPanel key={key} row={row} stopCar onClose={onClose} />;
     case 'part-info':
-      return <PartInfoPanel key={key} row={row} onClose={onClose} />;
+      return <PartInfoPanel key={key} row={row} onClose={onClose} onReceive={onSwitch ? () => onSwitch('receive-part') : undefined} />;
+    case 'receive-part':
+      return <ReceivePartPanel key={key} row={row} onClose={onClose} />;
     case 'release':
       return <ReleasePanel key={key} row={row} onClose={onClose} />;
     default:

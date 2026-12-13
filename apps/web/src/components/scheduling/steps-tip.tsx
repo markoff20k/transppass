@@ -32,15 +32,15 @@ export function StepsTip({
     enabled: open,
     staleTime: 5 * 60_000,
   });
-  const text = `${tasks} ${tasks === 1 ? 'passo' : 'passos'} · ${joinTimeText(minutes)}`;
+  const text = `${tasks} ${tasks === 1 ? 'tarefa' : 'tarefas'} · ${joinTimeText(minutes)}`;
   const list = steps.data ?? [];
   return (
-    <InfoTip label={`Ver os passos: ${text}`} align="start" wide trigger={`${text}${suffix}`} onOpen={() => setOpen(true)}>
+    <InfoTip label={`Ver as tarefas: ${text}`} align="start" wide trigger={`${text}${suffix}`} onOpen={() => setOpen(true)}>
       <b>{text}</b>
       {steps.isError ? (
-        <span>Não deu para carregar os passos agora.</span>
+        <span>Não foi possível carregar as tarefas.</span>
       ) : !steps.data ? (
-        <span>Carregando os passos…</span>
+        <span>Carregando as tarefas…</span>
       ) : (
         <>
           <ol className="steps-tip__list">

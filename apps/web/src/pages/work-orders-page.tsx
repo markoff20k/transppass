@@ -7,6 +7,7 @@ import {
   WORK_ORDER_TYPE_LABELS,
   WorkOrderExecution,
   WorkOrderStatus,
+  WorkOrderType,
   type Paginated,
   type WorkOrderSummary,
 } from '@app/shared';
@@ -24,7 +25,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { SortTh, useSortState } from '@/components/ui/sort-th';
-import type { WorkOrderSort } from '@app/shared';
+import type { WidgetPeriod, WidgetPeriodPreset, WorkOrderSort } from '@app/shared';
+import { WidgetPeriodPicker, resolveWidgetPeriod } from '@/components/dashboard/widgets';
 import { MaintenanceHistorySection } from './work-orders-history';
 import { PageReading } from '@/features/ia/page-reading';
 import { StageLine } from '@/components/work-orders/stage-line';
@@ -90,6 +92,55 @@ function statusToColumn(status: string): ColumnKey | null {
   return status ? columnOf(status) : null;
 }
 
+/** Tipo da OS na lista: a corretiva que recebeu uma preventiva diz as duas (os itens dela são sub-OS). */
+const typeLabel = (row: WorkOrderSummary) => (row.withPreventive ? 'Corretiva + preventiva' : WORK_ORDER_TYPE_LABELS[row.type]);
+
+/** Atalhos de período da tabela de OS (o mesmo botão do Dashboard). */
+const OS_PRESETS: WidgetPeriodPreset[] = ['today', 'yesterday', 'last7', 'last30', 'last90', 'thisMonth', 'lastMonth', 'thisQuarter', 'thisYear'];
+/** Três anos: cobre todo o histórico importado numa consulta. */
+const OS_PERIOD_MAX_DAYS = 1100;
+
+/**
+ * OS importada do sistema legado: só consulta, sem página própria. Selo "Sistema legado" no lugar do
+ * estado; o motivo traz o alegado e o constatado; relógio, previsão e sub-OS não existem nela.
+ */
+function LegacyRow({ row }: { row: WorkOrderSummary }) {
+  const l = row.legacy!;
+  const done = [l.actions, ...l.items].filter(Boolean).join(' · ');
+  return (
+    <tr className="wo-table__legacy">
+      <td className="is-strong">
+        {row.code}
+        {l.ficha && <span className="tp-muted wo-table__sub">Ficha {l.ficha}</span>}
+      </td>
+      <td>
+        <CarCode code={row.vehicleCode} />
+      </td>
+      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 260 }} title={done || undefined}>
+        {row.reason ?? '—'}
+        {l.found && <span className="wo-table__sub">Constatado: {l.found}</span>}
+      </td>
+      <td className="tp-muted">{WORK_ORDER_TYPE_LABELS[row.type]}</td>
+      <td>
+        <span className="tp-badge tp-badge--status tp-badge--legacy" title="OS importada do sistema legado: só consulta">
+          Sistema legado
+        </span>
+        {l.kindLabel && <span className="wo-table__stage tp-muted">{l.kindLabel}</span>}
+      </td>
+      <td className="is-num">
+        <span className="tp-muted" style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }} title="Abertura da OS">
+          {formatDateTime(row.openedAt)}
+        </span>
+        —
+      </td>
+      <td className="tp-muted">—</td>
+      <td>
+        <span className="tp-muted">—</span>
+      </td>
+    </tr>
+  );
+}
+
 /** Lista das OS-mãe: o quadro da garagem, da abertura à liberação. */
 export function WorkOrdersPage() {
   // O dashboard chega aqui com ?status=IN_PROGRESS (Oficina) ou ?status=RELEASING (Liberação).
@@ -107,6 +158,12 @@ export function WorkOrdersPage() {
   const [onlyOverdue, setOnlyOverdue] = useUiState<boolean>('os.onlyOverdue', false);
   const [search, setSearch] = useUiState<string>('os.search', '');
   const [lot, setLot] = useUiState<CcoLot | ''>('os.lot', '');
+  // Corretiva, preventiva ou limpeza: vale para o quadro, a faixa de aguardando e a tabela.
+  const [savedType, setType] = useUiState<string>('os.type', '');
+  const type = (Object.values(WorkOrderType) as string[]).includes(savedType) ? (savedType as WorkOrderType) : '';
+  // Período da tabela: as OS do sistema que estiveram abertas nele e as importadas abertas nele.
+  const [period, setPeriod] = useUiState<WidgetPeriod>('os.periodo', { preset: 'last30' });
+  const range = resolveWidgetPeriod(period);
   const [view, setView] = useUiState<View>('os.view', 'board');
   const changeView = (v: View) => setView(v);
   // "Nova OS": a OS aberta à mão, sem evento nem parada programada. Os mesmos perfis que a API aceita.
@@ -176,12 +233,12 @@ export function WorkOrdersPage() {
   }, [typed, prefixes]);
   // Ordenação pelo cabeçalho da tabela, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
-  const paging = usePagerState('work-orders', `${status}|${term}|${onlyOverdue}|${lot}|${sort.key}:${sort.dir}`);
+  const paging = usePagerState('work-orders', `${range.from}|${range.to}|${status}|${type}|${term}|${onlyOverdue}|${lot}|${sort.key}:${sort.dir}`);
   const listQuery = useQuery({
-    queryKey: ['work-orders', 'list', paging.page, paging.pageSize, status, term, onlyOverdue, lot, sort.key, sort.dir],
+    queryKey: ['work-orders', 'list', paging.page, paging.pageSize, range.from, range.to, status, type, term, onlyOverdue, lot, sort.key, sort.dir],
     queryFn: () =>
       api.get<Paginated<WorkOrderSummary>>(
-        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${lot ? `&lot=${lot}` : ''}`,
+        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}&from=${range.from}&to=${range.to}&legacy=true${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${type ? `&type=${type}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${lot ? `&lot=${lot}` : ''}`,
       ),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
@@ -190,15 +247,19 @@ export function WorkOrdersPage() {
   const isPending = view === 'board' ? openQuery.isPending : listQuery.isPending;
 
   const open = openQuery.data?.data ?? [];
-  const openTotal = openQuery.data?.meta.total ?? open.length;
-  const inProgress = open.filter((r) => r.status === WorkOrderStatus.IN_PROGRESS).length;
-  const waitingPart = open.filter((r) => r.status === WorkOrderStatus.WAITING_PART).length;
-  const overdue = open.filter((r) => r.isOverdue).length;
-  const clock = open.reduce((sum, r) => sum + r.downtimeMinutes, 0);
+  // Os cartões contam os carros presos: a OS ligada (limpeza do encerramento, preventiva encaixada)
+  // é do mesmo carro da OS de origem e fica fora, como quando era parte dela.
+  const holding = open.filter((r) => !r.origin);
+  const openTotal = (openQuery.data?.meta.total ?? open.length) - (open.length - holding.length);
+  const inProgress = holding.filter((r) => r.status === WorkOrderStatus.IN_PROGRESS).length;
+  const waitingPart = holding.filter((r) => r.status === WorkOrderStatus.WAITING_PART).length;
+  const overdue = holding.filter((r) => r.isOverdue).length;
+  const clock = holding.reduce((sum, r) => sum + r.downtimeMinutes, 0);
 
   const q = search.trim().toLowerCase();
   const matchesSearch = (r: WorkOrderSummary) =>
     matchesLot(prefixes, r.vehicleCode, lot) &&
+    (!type || r.type === type || (type === WorkOrderType.PREVENTIVE && !!r.withPreventive)) &&
     (!q ||
       r.code.toLowerCase().includes(q) ||
       r.vehicleCode.toLowerCase().includes(q) ||
@@ -222,18 +283,37 @@ export function WorkOrdersPage() {
       );
     return byColumn;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, q, onlyOverdue, lot, prefixes, carLabel]);
+  }, [open, q, onlyOverdue, lot, type, prefixes, carLabel]);
   const focus = statusToColumn(status);
   // Busca e filtros ficam salvos na conta: com eles ligados, o quadro diz o que escondeu, para não
   // parecer que os cartões de cima (que contam todas as OS abertas) estão errados.
   const shown = [...board.values()].reduce((s, l) => s + l.length, 0);
-  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status) || Boolean(lot);
+  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status) || Boolean(lot) || Boolean(type);
   const hiddenIn = (col: ColumnKey) => open.filter((r) => columnOf(r.status) === col && !matches(r)).length;
   const clearFilters = () => {
     setSearch('');
     setLot('');
+    setType('');
     setOnlyOverdue(false);
     setStatus('');
+  };
+  // O cartão "Prazo estourado" conta todas as OS abertas; com "só estouradas" e outro filtro ligado
+  // (tipo, lote, busca, estado, período), a lista pode mostrar menos. A tela avisa e oferece ver todas.
+  const overdueListed = onlyOverdue
+    ? view === 'board'
+      ? holding.filter((r) => r.isOverdue && matches(r)).length
+      : listQuery.data
+        ? pager.total
+        : overdue
+    : overdue;
+  const overdueHidden = onlyOverdue ? Math.max(0, overdue - overdueListed) : 0;
+  const showAllOverdue = () => {
+    setSearch('');
+    setLot('');
+    setType('');
+    setStatus('');
+    setPeriod({ preset: 'last30' });
+    setOnlyOverdue(true);
   };
   // A faixa das que aguardam entrada segue a busca, mas não o "só estouradas": sem relógio, nenhuma estoura.
   const awaiting = awaitingQuery.data?.data ?? [];
@@ -282,7 +362,7 @@ export function WorkOrdersPage() {
             <span className="chart__hint">
               {view === 'board'
                 ? 'cada OS anda da esquerda para a direita; as mais antigas e as estouradas ficam no topo'
-                : 'clique na OS para abrir as sub-OS, os portões e o relógio'}
+                : 'as OS do sistema e as importadas do sistema legado no período; clique na OS do sistema para abrir as sub-OS, os portões e o relógio'}
             </span>
           </div>
         </div>
@@ -298,7 +378,32 @@ export function WorkOrdersPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
+          {view === 'table' && (
+            <WidgetPeriodPicker
+              value={period}
+              onChange={setPeriod}
+              presetIds={OS_PRESETS}
+              maxDays={OS_PERIOD_MAX_DAYS}
+              tooLong="No máximo três anos por consulta."
+              noCompare
+              title="Ver as OS de outro período"
+            />
+          )}
           <LotSegmented value={lot} onChange={setLot} />
+          <span className="tp-segmented" role="radiogroup" aria-label="Tipo da OS">
+            {(['', WorkOrderType.CORRECTIVE, WorkOrderType.PREVENTIVE, WorkOrderType.CLEANING] as const).map((k) => (
+              <button
+                key={k || 'all'}
+                type="button"
+                role="radio"
+                aria-checked={type === k}
+                className={`tp-segmented__item${type === k ? ' is-active' : ''}`}
+                onClick={() => setType(k)}
+              >
+                {k ? WORK_ORDER_TYPE_LABELS[k] : 'Todos os tipos'}
+              </button>
+            ))}
+          </span>
           <select
             className="tp-select"
             style={{ maxWidth: 260 }}
@@ -335,6 +440,19 @@ export function WorkOrdersPage() {
             )}
           </span>
         </div>
+
+        {overdueHidden > 0 && (
+          <p className="tp-note tp-note--warning" role="status">
+            <Info size={14} aria-hidden />
+            <span>
+              {overdue === 1 ? 'Há 1 OS' : `Há ${overdue} OS`} com prazo estourado, mas os filtros desta lista
+              escondem {overdueHidden === 1 ? '1' : overdueHidden}.{' '}
+              <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={showAllOverdue}>
+                Mostrar todas as estouradas
+              </button>
+            </span>
+          </p>
+        )}
 
         {awaitingShown.length > 0 && (
           <section className="wob-await" aria-label="Aguardando atuação">
@@ -453,25 +571,29 @@ export function WorkOrdersPage() {
                   const awaitingEntry = row.status === WorkOrderStatus.AWAITING_ENTRY;
                   const late = row.isOverdue && !awaitingEntry;
                   // OS aberta à mão não conta o carro como parado: a coluna mostra só a abertura.
-                  const noClock = awaitingEntry || row.isManual;
+                  // A OS ligada não tem relógio: o tempo do carro corre na OS de origem.
+                  const noClock = awaitingEntry || row.isManual || Boolean(row.origin);
                   // Sem previsão, a OS nunca deu entrada na garagem: o relógio não chegou a correr.
                   const neverEntered = awaitingEntry || !row.estimatedCompletionAt;
                   const cancelled = row.status === WorkOrderStatus.CANCELLED;
+                  if (row.legacy) return <LegacyRow key={row.id} row={row} />;
                   return (
                     <tr key={row.id} className={late ? 'is-pending' : undefined}>
                       <td className="is-strong">
                         <Link to={`/os/${row.id}`}>{row.code}</Link>
+                        {row.origin && (
+                          <span className="tp-muted wo-table__sub" title="OS ligada: sai junto com a OS de origem, que segura o carro e corre o relógio">
+                            ligada à {row.origin.code}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <CarCode code={row.vehicleCode} />
-                        <span className="tp-muted" style={{ marginLeft: 6 }}>
-                          {row.vehiclePlate}
-                        </span>
                       </td>
                       <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 260 }}>
                         {shortFailure(row.reason)}
                       </td>
-                      <td className="tp-muted">{WORK_ORDER_TYPE_LABELS[row.type]}</td>
+                      <td className="tp-muted">{typeLabel(row)}</td>
                       <td>
                         <span
                           className={`tp-badge tp-badge--status ${workOrderStatusTone(row.status)}`}
@@ -508,7 +630,7 @@ export function WorkOrdersPage() {
                         {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
                         {late && (
                           <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>
-                            estourada
+                            Estourada
                           </span>
                         )}
                       </td>
@@ -560,10 +682,13 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
       className={`wob-card${awaiting ? ' wob-card--await' : ''}${late ? ' is-overdue' : ''}`}
     >
       <header className="wob-card__head">
-        <span className="wob-card__code">{row.code}</span>
+        <span className="wob-card__code">
+          {row.code}
+          {row.origin && <small className="wob-card__origin"> · ligada à {row.origin.code}</small>}
+        </span>
         {!awaiting && (
           <span className={`tp-badge tp-badge--status ${late ? 'tp-badge--pending' : workOrderStatusTone(row.status)}`}>
-            {late ? 'estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
+            {late ? 'Estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
           </span>
         )}
       </header>
@@ -579,9 +704,8 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
         </span>
         <div className="wob-card__vehicle">
           <b><CarCode code={row.vehicleCode} /></b>
-          <span className="tp-mono">{row.vehiclePlate}</span>
           <span className="wob-card__type">
-            {WORK_ORDER_TYPE_LABELS[row.type]}
+            {typeLabel(row)}
             {row.execution === WorkOrderExecution.THIRD_PARTY ? ' · terceiro' : ''}
           </span>
         </div>

@@ -63,6 +63,24 @@ export const garageStartServiceSchema = z.object({
 });
 export type GarageStartServiceInput = z.infer<typeof garageStartServiceSchema>;
 
+/** "Concluir" de uma tarefa da lista: o mecânico avisou o Líder, e o Líder conclui. */
+export const garageFinishTaskSchema = z.object({
+  taskId: z.string().uuid(),
+  /** Defeito constatado da tabela da Transppass (tarefa da falha, com subsistema). */
+  foundCode: z.string().trim().min(1).max(8).optional(),
+  confirmToken,
+});
+export type GarageFinishTaskInput = z.infer<typeof garageFinishTaskSchema>;
+
+/** Peça "a retirar" (tinha saldo): o Líder confirma pela Garagem que o mecânico recebeu. */
+export const garageReceivePartSchema = z.object({
+  requestId: z.string().uuid(),
+  /** Material controlado por número de série: o número da peça recebida. */
+  serialNumber: z.string().trim().min(1).max(64).optional(),
+  confirmToken,
+});
+export type GarageReceivePartInput = z.infer<typeof garageReceivePartSchema>;
+
 export const garageOperationSchema = z.object({
   /** true: o carro sai para rodar com a ficha aberta. false: o carro voltou. */
   on: z.boolean({ required_error: 'Informe se o carro saiu ou voltou' }),
@@ -100,12 +118,17 @@ export const garageReleaseSchema = z
     /** A causa de cada serviço ainda não concluído. Vazio quando a ficha só espera a liberação. */
     causes: z
       .array(
-        z.object({
-          taskId: z.string().uuid(),
-          failureModeCode: z.enum(FAILURE_MODE_CODES),
-          subsystemCode: z.enum(VMRS_SUBSYSTEM_CODES).optional(),
-          position: z.enum(POSITION_CODES).optional(),
-        }),
+        z
+          .object({
+            taskId: z.string().uuid(),
+            /** Defeito constatado da tabela da Transppass (o que o painel mostra). */
+            foundCode: z.string().trim().min(1).max(8).optional(),
+            /** Modo de falha; sem ele vale o modo alegado no evento. */
+            failureModeCode: z.enum(FAILURE_MODE_CODES).optional(),
+            subsystemCode: z.enum(VMRS_SUBSYSTEM_CODES).optional(),
+            position: z.enum(POSITION_CODES).optional(),
+          })
+          .refine((c) => !!c.foundCode || !!c.failureModeCode, { message: 'Informe o defeito constatado' }),
       )
       .default([]),
     inspection: z
@@ -118,6 +141,8 @@ export const garageReleaseSchema = z
         path: ['reasonCodeId'],
       })
       .optional(),
+    /** Serviços da corretiva que o Líder marcou como concluídos. Sem a marca, a ficha não se libera. */
+    correctiveDone: z.array(z.string().uuid()).default([]),
     confirmToken,
   });
 export type GarageReleaseInput = z.infer<typeof garageReleaseSchema>;
@@ -166,6 +191,10 @@ export interface GarageSheetTask {
   technicianName: string | null;
   /** Subsistema sugerido para a causa: o constatado, ou o do evento que abriu a ficha. */
   subsystemCode: string | null;
+  /** Aprovada: o Líder que aprovou na inspeção (nome). */
+  approvedBy: string | null;
+  /** Serviço da preventiva encaixada (OS ligada à ficha): o código dessa OS. */
+  workOrderCode?: string;
 }
 
 export interface GarageSheetRow {
@@ -179,8 +208,10 @@ export interface GarageSheetRow {
   failure: { title: string; detail: string | null };
   /** Falha de segurança (aviso em linha própria, abaixo da falha). */
   isSafety: boolean;
-  /** Quando a ficha entrou na garagem (ou foi aberta, com o carro na rua). */
+  /** Quando a ficha entrou na garagem (ou foi aberta, com o carro na rua): ordena a planilha. */
   enteredAt: string;
+  /** Abertura: o registro do evento pelo CCO; ficha sem evento, a abertura da ficha. Coluna Data / hora. */
+  openedAt: string;
   /** Início do primeiro serviço. */
   startedAt: string | null;
   /** Previsão de saída. */
@@ -200,8 +231,28 @@ export interface GarageSheetRow {
   tasks: GarageSheetTask[];
   /** Pedidos de peça em aberto (solicitado, separado ou em falta). */
   openPartRequests: number;
+  /** Peças com saldo que esperam a confirmação de recebimento ("A retirar"). */
+  toWithdraw?: number;
+  /** A preventiva encaixada (OS ligada) faz parte da ficha: os ids dessas OS, para os painéis de peça. */
+  linkedWorkOrderIds?: string[];
   /** Mecânico do último serviço deste carro, para o "Iniciar serviço" já vir preenchido. */
   suggestedTechnician: { id: string; name: string } | null;
+  /**
+   * Ficha do histórico importado (antes do sistema): só consulta, sem caixinhas nem ações. Traz a
+   * abertura, mas não a entrada na valeta, o início, a previsão nem a liberação.
+   */
+  historical?: GarageHistoricalInfo;
+}
+
+export interface GarageHistoricalInfo {
+  /** Tipo da ficha por extenso ("Socorro", "Recolhida anormal"…). */
+  kindLabel: string | null;
+  /** O que foi feito. */
+  actions: string | null;
+  /** Matrícula do mecânico. */
+  mechanicReg: string | null;
+  /** Serviços e componentes registrados na ficha. */
+  items: string[];
 }
 
 export interface GarageSheetCounters {
@@ -224,7 +275,51 @@ export interface GarageSheet {
   generatedAt: string;
   rows: GarageSheetRow[];
   counters: GarageSheetCounters;
+  /**
+   * Presente quando a planilha foi pedida para uma data ou período: as fichas que estiveram na
+   * garagem nesses dias (abertas até o fim do período e não liberadas antes do início). O status
+   * de cada linha é o de agora; o resumo conta o que aconteceu dentro do período.
+   */
+  period?: GarageSheetPeriod;
 }
+
+export interface GarageSheetPeriod {
+  /** AAAA-MM-DD, inclusivo, no horário de São Paulo. */
+  from: string;
+  to: string;
+  /** Fichas no período (todas as linhas). */
+  total: number;
+  /** Entraram na garagem dentro do período. */
+  entered: number;
+  /** Liberadas dentro do período. */
+  released: number;
+  /** Ainda abertas hoje. */
+  stillOpen: number;
+  /** Fichas do histórico importado abertas no período (fora das contas acima). */
+  historical: number;
+  /** As fichas do histórico vieram nas linhas (período de até GARAGE_HISTORY_LIST_MAX_DAYS dias). */
+  historicalListed: boolean;
+}
+
+/** Período mais longo em que as fichas do histórico vêm linha a linha (são ~250 por dia). */
+export const GARAGE_HISTORY_LIST_MAX_DAYS = 7;
+
+/** Período mais longo da planilha por data: um trimestre. */
+export const GARAGE_PERIOD_MAX_DAYS = 93;
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const garageSheetQuerySchema = z
+  .object({
+    from: z.string().regex(ISO_DAY, 'Data inicial inválida').optional(),
+    to: z.string().regex(ISO_DAY, 'Data final inválida').optional(),
+  })
+  .refine((q) => !q.from === !q.to, { message: 'Informe as duas datas' })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, { message: 'O início precisa vir antes do fim' })
+  .refine(
+    (q) => !q.from || !q.to || (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 + 1 <= GARAGE_PERIOD_MAX_DAYS,
+    { message: `No máximo ${GARAGE_PERIOD_MAX_DAYS} dias por consulta` },
+  );
+export type GarageSheetQuery = z.infer<typeof garageSheetQuerySchema>;
 
 // --- Painel da peça --------------------------------------------------------------------
 
@@ -252,6 +347,13 @@ export interface GarageReleaseTask {
   code: string;
   description: string;
   status: TaskStatus;
+  /**
+   * Serviço da corretiva (a correção da falha), não passo da preventiva encaixada. Ainda aberto,
+   * o Líder tem de marcá-lo como concluído para liberar; nunca fica para a próxima parada.
+   */
+  corrective: boolean;
+  /** Retrabalho: o serviço foi reprovado na inspeção e voltou. */
+  rework: boolean;
   /** Falta concluir com a causa. Falso no serviço já concluído (só a inspeção) e no que não tem subsistema. */
   needsCause: boolean;
   subsystemCode: string | null;
@@ -260,6 +362,13 @@ export interface GarageReleaseTask {
   causes: GarageCauseOption[];
   /** Todos os modos válidos para o subsistema (o que "Outro" abre). */
   allCauses: GarageCauseOption[];
+  /**
+   * Defeitos constatados da tabela da Transppass para o sistema do serviço, os mais vistos nas
+   * fichas primeiro (até 6), e a lista inteira do grupo (o que "Outro" abre). Vazio: o painel usa
+   * os modos de falha (causes).
+   */
+  found: GarageCauseOption[];
+  allFound: GarageCauseOption[];
 }
 
 export interface GarageReleaseBlocker {
@@ -293,3 +402,52 @@ export interface GarageReleaseCheck {
   cleaningPending: boolean;
 }
 
+// --- Alocação dos mecânicos ------------------------------------------------------------
+
+export type GarageMechanicStatus = 'EM_SERVICO' | 'LIVRE';
+
+/** Uma tarefa do mecânico: as abertas nas fichas da garagem e as que ele concluiu hoje. */
+export interface GarageMechanicTask {
+  taskId: string;
+  code: string;
+  description: string;
+  status: TaskStatus;
+  workOrderId: string;
+  workOrderCode: string;
+  vehicleCode: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface GarageMechanicRow {
+  technicianId: string;
+  name: string;
+  /** Como a garagem chama: o primeiro nome. */
+  nickname: string;
+  registration: string;
+  specialtyName: string;
+  status: GarageMechanicStatus;
+  /** A tarefa em execução há mais tempo; nula quando está livre. */
+  current: GarageMechanicTask | null;
+  /** Outras tarefas em execução além da atual. */
+  alsoRunning: number;
+  /** Em serviço: início da tarefa atual. Livre: fim da última tarefa de hoje (nulo se não fez nenhuma). */
+  since: string | null;
+  /** Tarefas do dia: concluídas hoje, em execução e a fazer (já designadas a ele). */
+  today: { done: number; running: number; todo: number };
+  tasks: GarageMechanicTask[];
+}
+
+export interface GarageMechanics {
+  generatedAt: string;
+  counters: {
+    total: number;
+    busy: number;
+    free: number;
+    /** Tarefas em execução na garagem. */
+    runningTasks: number;
+    /** Tarefas a fazer nas fichas da garagem ainda sem mecânico. */
+    unassigned: number;
+  };
+  rows: GarageMechanicRow[];
+}

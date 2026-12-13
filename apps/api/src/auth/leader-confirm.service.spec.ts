@@ -13,8 +13,14 @@ const jwt = new JwtService({});
 
 type Row = Record<string, unknown>;
 
+// O argon2 é lento de propósito (cada verificação leva centenas de ms): o hash sai uma vez só
+// e os testes com várias tentativas ganham folga de tempo.
+jest.setTimeout(30_000);
+let hashed: Promise<string> | null = null;
+
 async function build(user: Row | null = {}) {
-  const passwordHash = await argon2.hash('senha-do-lider', { type: argon2.argon2id });
+  hashed ??= argon2.hash('senha-do-lider', { type: argon2.argon2id });
+  const passwordHash = await hashed;
   const found = user === null ? null : { id: LEADER, name: 'Carlos Lima', role: UserRole.MANUTENCAO, isActive: true, mustChangePassword: false, passwordHash, ...user };
   const prisma = { user: { findUnique: jest.fn().mockResolvedValue(found), findMany: jest.fn().mockResolvedValue([{ id: LEADER, name: 'Carlos Lima' }]) } };
   const audit = { write: jest.fn().mockResolvedValue(undefined) };

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { OdometerStatus, Prisma, ScheduleStatus, VehicleStatus as PrismaVehicleStatus, WorkOrderStatus } from '@prisma/client';
+import { OdometerStatus, Prisma, ScheduleStatus, VehicleStatus as PrismaVehicleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
 import { nextTrigger, packagesFor } from '../scheduling/scheduling.service';
 import { realEventLabel } from '../events/events.service';
 import {
@@ -27,7 +27,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AvailabilityService } from '../metrics/availability.service';
 import { reasonOf } from '../common/work-order-reason';
-import { HOLDING_FIRST } from '../common/manual-work-order';
+import { HOLDING_FIRST, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 
 const DAY_MS = 86_400_000;
@@ -127,7 +127,8 @@ export class VehiclesService {
       this.prisma.dailyCheck.findMany({ where: { checkedAt: { gte: startToday } }, orderBy: { checkedAt: 'desc' }, select: { vehicleId: true, operator: { select: { name: true } } } }),
       // Só a OS que segura o carro: a que aguarda entrada não tira o motorista do cartão.
       // Com a aberta à mão junto da de evento ou preventiva, o cartão mostra a que para o carro.
-      this.prisma.workOrder.findMany({ where: { status: { notIn: NOT_HOLDING } }, orderBy: HOLDING_FIRST, select: { vehicleId: true, code: true } }),
+      // OS ligada (limpeza ou preventiva encaixada) fica fora: o cartão mostra a de origem.
+      this.prisma.workOrder.findMany({ where: { status: { notIn: NOT_HOLDING }, ...ROOT_WORK_ORDER }, orderBy: HOLDING_FIRST, select: { vehicleId: true, code: true } }),
     ]);
     const driverByVehicle = new Map<string, string>();
     for (const c of checksToday) if (!driverByVehicle.has(c.vehicleId) && c.operator) driverByVehicle.set(c.vehicleId, c.operator.name);
@@ -253,11 +254,23 @@ export class VehiclesService {
       this.prisma.odometerReading.findMany({ where: { vehicleId: id, readAt: { gte: d30 }, status: { not: OdometerStatus.REJECTED } }, select: { readAt: true, deltaKm: true } }),
       this.prisma.failureEvent.count({ where: { vehicleId: id, reportedAt: { gte: d30 }, isUnscheduledReturn: true } }),
       this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
-      this.prisma.workOrder.findMany({ where: { vehicleId: id }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
+      // Sem as OS ligadas (limpeza, preventiva encaixada): a lista e a conta de 30 dias ficam como antes.
+      this.prisma.workOrder.findMany({ where: { vehicleId: id, ...ROOT_WORK_ORDER }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
       // A OS que segura o carro e as que só aguardam a entrada dele, lidas à parte: a lista acima é cortada em 40.
-      this.prisma.workOrder.findFirst({ where: { vehicleId: id, status: { notIn: NOT_HOLDING } }, orderBy: HOLDING_FIRST, select: { id: true, code: true, openedAt: true, ...STAGE_SELECT } }),
+      this.prisma.workOrder.findFirst({
+        where: { vehicleId: id, status: { notIn: NOT_HOLDING }, ...ROOT_WORK_ORDER },
+        orderBy: HOLDING_FIRST,
+        select: {
+          id: true,
+          code: true,
+          openedAt: true,
+          ...STAGE_SELECT,
+          // Preventiva encaixada: as tarefas dela contam na etapa e no Bacalhau, como antes.
+          linked: { where: { type: WorkOrderType.PREVENTIVE, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, select: { tasks: STAGE_SELECT.tasks } },
+        },
+      }),
       this.prisma.workOrder.findMany({
-        where: { vehicleId: id, status: WorkOrderStatus.AWAITING_ENTRY },
+        where: { vehicleId: id, status: WorkOrderStatus.AWAITING_ENTRY, ...ROOT_WORK_ORDER },
         orderBy: { openedAt: 'asc' },
         select: {
           id: true, code: true, type: true, openedAt: true,
@@ -273,6 +286,8 @@ export class VehiclesService {
       this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id, openedAt: { gte: d30 } }, select: { id: true, materials: { select: { totalCost: true } } } }),
       this.prisma.vehicleLineDay.findMany({ where: { vehicleId: id, date: { gte: d30 } }, select: { line: true, date: true, kmInLine: true, kmIdle: true, trips: true } }),
     ]);
+    // OS do carro com as tarefas da preventiva encaixada somadas.
+    const holding = openWo ? { ...openWo, tasks: [...openWo.tasks, ...openWo.linked.flatMap((l) => l.tasks)] } : null;
     const linesMap = new Map<string, { line: string; days: Set<string>; kmInLine: number; kmIdle: number; trips: number }>();
     for (const l of lineDays) {
       const key = l.line ?? '—';
@@ -319,14 +334,14 @@ export class VehiclesService {
       driverToday: lastCheck && lastCheck.checkedAt >= startToday && lastCheck.operator ? { name: lastCheck.operator.name, registration: lastCheck.operator.registration } : null,
       lastDailyCheck: lastCheck ? { at: lastCheck.checkedAt.toISOString(), result: lastCheck.result === 'NOK' ? 'NOK' : 'OK' } : null,
       nextPackage: next ? { ...next, daysToWindow: avg && avg > 0 ? Math.round(next.kmToWindow / avg) : null } : null,
-      openWorkOrder: openWo
+      openWorkOrder: holding
         ? {
-            id: openWo.id,
-            code: openWo.code,
-            status: openWo.status,
-            openedAt: openWo.openedAt.toISOString(),
-            stage: stageOf(openWo),
-            bacalhau: isBacalhau(openWo),
+            id: holding.id,
+            code: holding.code,
+            status: holding.status,
+            openedAt: holding.openedAt.toISOString(),
+            stage: stageOf(holding),
+            bacalhau: isBacalhau(holding),
           }
         : null,
       awaitingEntryWorkOrders: awaitingWos.map((w) => ({ id: w.id, code: w.code, openedAt: w.openedAt.toISOString(), reason: reasonOf(w) })),

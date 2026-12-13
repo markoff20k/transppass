@@ -1,5 +1,7 @@
 # Relatório de QA — Transppass PCM (MVP: R0 + R1 + R2)
 
+> **Última rodada registrada: 12/12/2026** (Garagem, OS ligadas e roteiro de validação 2.0) — seção [4k](#4k-rodada-12122026--garagem-da-oficina-os-ligadas-e-roteiro-de-validação-20). As seções abaixo ficam como histórico das rodadas anteriores.
+
 **Rodada:** 20/10/2026 (madrugada da apresentação) · **Ambiente:** Microsoft Edge dirigido por puppeteer **contra a API real** no Postgres local — frota de 453 carros, bases da Transppass carregadas e simulador de demonstração ligado · **Resultado:** 87 verificações funcionais de UI, 87 aprovadas (`QA_API=1 node tools/qa-smoke.mjs`; rodada de 27/10 inclui Técnicos, Daily, Checklist diário, Qualidade de peças, Fornecedores, Auditorias, Vida de componentes e a página do carro); teste e2e da API 78/78 com a nova base; typecheck, lint e build de produção limpos. A rodada anterior (19/10, modo mock) continua válida e o roteiro ainda roda nos dois modos.
 
 Este relatório é o que um analista de QA entregaria ao fim da sprint: o que foi testado, como, o que passou, o que foi corrigido no caminho e — mais importante — **o que ainda não foi exercitado** e por quê.
@@ -123,7 +125,7 @@ Base: A3 "Kaizen Estruturante" (03/06/2026) e "Fluxos de Processo PCM" Rev. 00 (
 | Tarefas dos planos | Estrutura (pacotes, gatilhos, tolerâncias, kits) vem dos IT.MAN; a lista de tarefas é síntese das seções e precisa ser conferida item a item com a Manutenção. | Revisão conjunta com Manutenção antes de virar escopo de parada. |
 | Valores de SLA e fórmula de criticidade | Médio. Marcados como ARBITRADO no código; o PRD não os fixa. | Definição com PCM + Manutenção. |
 | Especificação MVP v1.1 (RN-01…16, P-01…10) | Médio. Não está no repositório; as regras RN foram implementadas pelo resumo do PRD. | Anexar o documento e revisar regra a regra. |
-| Integração com telemetria / API do JB (km) | Baixo no MVP. Só o lançamento manual está exercitado. | Fase seguinte. |
+| Integração com telemetria / API do sistema legado (km) | Baixo no MVP. O lançamento manual e a importação das remessas estão exercitados; a integração por API (`/api/integracao`) existe, sem tráfego real ainda. | Fase seguinte. |
 | Acessibilidade com leitor de tela | Baixo. Foco, Esc e contraste foram checados; navegação por leitor não. | Rodada dedicada com NVDA. |
 | Carga / concorrência | Não avaliado. | Fora do MVP. |
 
@@ -179,3 +181,16 @@ Apontamentos recebidos nas capturas do Dashboard e da Fila, e o que mudou:
 **Dashboard (mesma rodada, apontamento do cliente).** Os cards da garagem do Dashboard também viram: chave no canto superior esquerdo, verso compacto (OS aberta com código e estado, MKBF, retornos, OS e horas parado em 30 dias, atalho para a ficha). A frente do Dashboard tem altura fixa, então o verso é absoluto e cabe nela (222 px de conteúdo em 224 px): virar um card nunca estica a linha da grade. Mecânica compartilhada em `apps/web/src/components/fleet/use-flip.ts` e classes genéricas `.flip*` no CSS. Verificado em 1440 claro e escuro: 33 cards com botão, dois virados ao mesmo tempo sem mudar a grade, Esc volta com o foco no botão, sem erros de console.
 
 **Risco.** `color-mix()` no tingimento do verso exige navegador de 2023 em diante (Edge/Chrome 111+, Safari 16.2+); em navegador mais antigo o verso fica sem o tom da família, sem quebrar nada.
+
+## 4k. Rodada 12/12/2026 — Garagem da oficina, OS ligadas e roteiro de validação 2.0
+
+**O que mudou desde a rodada de 29/10** (resumo; detalhe no `git log` e no roteiro 2.0, seção "O que mudou nesta versão"): Dashboard em duas seções (Agora e Indicadores por cartão, com período próprio, gráficos animados, dicas fixadas com um clique e análise de impacto por carro); triagem com quatro saídas (PAM, Socorro, Oficina, Segue na linha) e PAM que vira Socorro aos 30 min; Garagem como planilha da oficina com as caixinhas O A B L e confirmação pela senha de um Líder, Modo TV e aba Mecânicos; peça com saldo "A retirar" com "Confirmar recebimento"; Limpeza com tela própria e "Solicitar limpeza"; OS aberta à mão que nunca conta o carro como parado; burndown das preventivas; defeitos constatados por família; usuários com redefinição de senha pelo administrador; chuva e trânsito da CET no letreiro e nos cartões; telas ao vivo entre aparelhos; sininho por equipe; base real de jan/2024 a dez/2026 (remessa de 10/12).
+
+**OS ligadas (mudança do schema, pede `db:push`).** A limpeza do encerramento técnico vira uma OS própria (tipo Limpeza) e "Encaixar preventiva" abre uma OS Preventiva ligada à corretiva (`work_orders.originWorkOrderId`). A OS ligada não tem relógio, não conta como carro parado, fica fora das contagens de OS e sai junto com a origem. Na Garagem, as tarefas da preventiva aparecem na linha do carro como P01, P02…; "Confirmar recebimento" e a caixinha B valem também para as peças delas.
+
+**Verificação automatizada desta rodada.** `npx jest src/work-orders src/garage src/scheduling src/common` (apps/api): **11 suítes, 195 testes, 195 aprovados**, inclusive `work-orders.service.linked.spec.ts` (OS ligadas: encerramento, liberação conjunta, relógio), `garage.service.spec.ts`, `scheduling.service.seize.spec.ts` (encaixar preventiva) e `manual-work-order.spec.ts`.
+
+**Roteiro de validação 2.0** (`docs/roteiro-validacao/roteiro.html` → `docs/Roteiro-de-Validacao-Modulo-PCM.pdf`, 47 páginas): blocos B17 (Garagem), B18 (OS ligadas), B19 (Limpeza) e B20 (avisos, ia.Transppass, chuva e trânsito); B1, B5, B6, B7 e B15 reescritos; B11 e B12 suspensos (telas pausadas), B13 e B14 opcionais; nova seção 5 "Validação dos indicadores" com 19 indicadores (fórmula como implementada, onde aparece, recálculo à mão e por SQL, tolerância, linha de OK/NOK) e o teste de não regressão das OS ligadas. PDF revisado em captura (sumário, B17, indicadores, não regressão, anexo A).
+
+**Não exercitado nesta rodada (risco).** O percurso de interface dos blocos B17 a B19 contra a API real (não houve servidor no ar nesta rodada) e as capturas de tela do roteiro, que continuam as da versão 1.0. Achados de código registrados no roteiro para o cliente conferir: o cartão "Consumo eBUS" calcula kWh por km, mas o sufixo e a cor da variação podem estar tratando o número como km/kWh (seção 5, I16); o "Tempo parado por causa" soma trechos iniciados no período mesmo de OS ainda abertas, enquanto a dica fala em "OS liberadas" (I6); a tela antiga de "Mover na fila" com motivo não está mais no menu (roteiro, seção 9).
+

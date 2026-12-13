@@ -308,6 +308,8 @@ export function rangeLabel(from: string, to: string): string {
 
 /** Nome do período: "Outubro 2026", "4º trimestre 2026", "2026", "Últimos 30 dias", "1 out – 17 nov 2026". */
 export function periodLabel(p: Period): string {
+  // Um dia só é a data ("12 dez 2026"), nunca "Últimos 1 dias".
+  if (p.from === p.to) return rangeLabel(p.from, p.to);
   const f = parts(p.from);
   switch (p.kind) {
     case 'month':
@@ -317,7 +319,9 @@ export function periodLabel(p: Period): string {
     case 'year':
       return String(f.y);
     case 'last':
-      return p.days >= 365 ? 'Últimos 12 meses' : `Últimos ${p.days} dias`;
+      // Só as janelas dos atalhos têm nome; outra contagem ("Últimos 6 dias") vira as datas.
+      if (p.days >= 365) return 'Últimos 12 meses';
+      return [7, 30, 90].includes(p.days) ? `Últimos ${p.days} dias` : rangeLabel(p.from, p.to);
     default:
       return rangeLabel(p.from, p.to);
   }

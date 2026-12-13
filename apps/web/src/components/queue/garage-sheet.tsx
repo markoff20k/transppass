@@ -1,14 +1,20 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CalendarDays,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  ChevronUp,
   Clock,
   Filter as FilterIcon,
   Play,
+  PackageCheck,
   Printer,
   ShieldAlert,
   X,
@@ -26,15 +32,23 @@ import {
   type Paginated,
   type QueueEntryRow,
   type Vehicle,
+  type WidgetPeriod,
+  type WidgetPeriodPreset,
+  GARAGE_HISTORY_LIST_MAX_DAYS,
+  GARAGE_PERIOD_MAX_DAYS,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
+import { WidgetPeriodPicker, resolveWidgetPeriod } from '@/components/dashboard/widgets';
+import { rangeLabel, shiftDays, todayIso } from '@/lib/period';
+import { consumptionSpanDays } from '@app/shared';
+import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { toast } from '@/lib/toast';
 import { taskStatusTone } from '@/lib/tones';
 import { PAGE_SIZES, usePager, type PagerModel } from '@/lib/pager';
 import { useTableFilters, type FilterCol, type TableFilters } from '@/lib/table-filters';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { Pager } from '@/components/ui/pager';
-import { CarCode, LotSegmented, useCarLabel } from '@/components/ui/car-code';
+import { CCO_LOT_NAMES, CarCode, LotSegmented, useCarLabel } from '@/components/ui/car-code';
 import { FilterEmpty } from '@/components/ui/table-filters';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { GaragePanels } from '@/components/garage/garage-panels';
@@ -63,9 +77,9 @@ export type SheetMode = 'planilha' | 'etapas';
 
 /** A ação que a planilha pede ao painel: o tipo e a linha da ficha. */
 export type GarageAction = {
-  kind: 'start' | 'operation-on' | 'operation-off' | 'part' | 'stop-car' | 'part-info' | 'release';
+  kind: 'start' | 'finish-task' | 'operation-on' | 'operation-off' | 'part' | 'stop-car' | 'part-info' | 'receive-part' | 'release';
   row: GarageSheetRow;
-  /** Só no 'start': um serviço da lista, em vez de todos os pendentes. */
+  /** No 'start', um serviço da lista em vez de todos os pendentes; no 'finish-task', a tarefa a concluir. */
   taskId?: string;
 };
 
@@ -225,6 +239,20 @@ function rowsOf(
 export function GarageSheet({ mode }: { mode: SheetMode }) {
   return mode === 'planilha' ? <Planilha /> : <EtapasView />;
 }
+
+/** Modo TV: a mesma Planilha, só leitura, sempre a garagem de agora, trocando de página sozinha. */
+export function GarageSheetTv() {
+  return <Planilha tv />;
+}
+
+/**
+ * TV: tudo numa página só (pedido do cliente, 08/12/2026). As linhas encolhem de TV_ROW_MAX até
+ * TV_ROW_MIN pixels para caber; só se nem assim couber a página troca sozinha, sem contador.
+ */
+const TV_ROW_MAX = 50;
+const TV_ROW_MIN = 34;
+const TV_HEAD = 36;
+const TV_PAGE_MS = 15_000;
 
 /** Por etapa: a visão em blocos, com os dados da fila e do placar. */
 function EtapasView() {
@@ -499,14 +527,36 @@ const TYPE_NAME: Record<GarageSheetRow['typeLetter'], string> = {
 };
 const STATUS_ORDER: OfficeStatus[] = ['PENDENTE', 'SERVICO', 'OPERACAO', 'AGUARDANDO', 'BACALHAU', 'ENCERRADA'];
 const LATE_LABEL = 'Atrasadas';
+/** Selo das fichas do histórico importado (nunca citar o sistema de origem). */
+const HISTORY_LABEL = 'Sistema legado';
+/** Atalhos de data da Planilha: um dia ou uma janela curta, até um trimestre. */
+const GARAGE_PRESETS: WidgetPeriodPreset[] = ['today', 'yesterday', 'd2', 'last7', 'last30', 'thisMonth', 'lastMonth'];
+const PRESET_NAME: Partial<Record<WidgetPeriodPreset, string>> = {
+  today: 'Hoje',
+  yesterday: 'Ontem',
+  d2: 'Anteontem',
+  last7: 'Últimos 7 dias',
+  last30: 'Últimos 30 dias',
+  thisMonth: 'Este mês',
+  lastMonth: 'Mês passado',
+};
 
-/** "09/12 22:15": a planilha mostra sempre o dia, como a ficha da oficina. */
+/** "09/12 22:15": a planilha mostra sempre o dia, como a ficha da oficina; de outro ano, "27/11/25 15:58". */
+/**
+ * Planilha compacta (notebook, ~13"): abaixo desta largura da tabela, Data/hora do evento e Início
+ * viram uma célula de duas linhas, a OS vai para baixo do carro e a Liberação para baixo do status.
+ * Assim a planilha cabe sem rolar de lado, com as caixinhas do mesmo tamanho.
+ */
+const COMPACT_BELOW = 1450;
+const CompactCtx = createContext(false);
+const useCompact = () => useContext(CompactCtx);
+
 const dayTime = (iso: string | null) => {
   if (!iso) return '';
   const d = new Date(iso);
-  return `${dayMonth(d)} ${hm(d)}`;
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : `/${String(d.getFullYear()).slice(2)}`;
+  return `${dayMonth(d)}${year} ${hm(d)}`;
 };
-const hourOf = (iso: string | null) => (iso ? hm(new Date(iso)) : '');
 /** Atraso da saída: "+45min", "+2h32" e, além de um dia, "+1d 4h". */
 const lateText = (min: number) => {
   if (min < 60) return `+${Math.max(1, Math.round(min))}min`;
@@ -537,24 +587,37 @@ function boxAction(box: OfficeBox, row: GarageSheetRow): GarageAction['kind'] | 
   return 'release';
 }
 
-function Planilha() {
+function Planilha({ tv = false }: { tv?: boolean }) {
   const carLabel = useCarLabel();
-  const [filter, setFilter] = useUiState<SheetFilter>('garagem.planilha.status', 'all');
-  const [filtersOpen, setFiltersOpen] = useUiState<boolean>('garagem.planilha.filtrosAbertos', false);
+  // A TV mostra o mesmo recorte da Planilha: período, filtros de coluna, status e E8/AR9 salvos na conta.
+  const key = 'garagem.planilha';
+  const [filter, setFilter] = useUiState<SheetFilter>(`${key}.status`, 'all');
+  const [filtersOpen, setFiltersOpen] = useUiState<boolean>(`${key}.filtrosAbertos`, false);
   const [action, setAction] = useState<GarageAction | null>(null);
   // A linha aberta mostra os serviços da ficha (uma por vez).
   const [openRow, setOpenRow] = useState<string | null>(null);
 
+  // Hoje é a garagem de agora (a mesma consulta da visão por etapa); outra data ou período
+  // traz as fichas que estiveram na garagem naqueles dias. Fica salvo na conta, e a TV segue o mesmo.
+  const [period, setPeriod] = useUiState<WidgetPeriod>('garagem.planilha.periodo', { preset: 'today' });
+  const range = resolveWidgetPeriod(period);
+  const live = range.from === range.to && range.to === todayIso();
   const sheet = useQuery({
-    queryKey: ['garage', 'sheet'],
-    queryFn: () => api.get<GarageSheetData>('/garage/sheet'),
-    refetchInterval: 20_000,
+    queryKey: live ? ['garage', 'sheet'] : ['garage', 'sheet', range.from, range.to],
+    queryFn: () =>
+      api.get<GarageSheetData>(live ? '/garage/sheet' : `/garage/sheet?from=${range.from}&to=${range.to}`),
+    refetchInterval: live ? 20_000 : 60_000,
+    placeholderData: (prev) => prev,
   });
 
   // Mais antiga primeiro; as encerradas no fim, a mais recente em cima.
   const all = useMemo(
     () =>
       [...(sheet.data?.rows ?? [])].sort((a, b) => {
+        // Histórico importado no fim, da abertura mais recente para a mais antiga.
+        const hist = Number(!!a.historical) - Number(!!b.historical);
+        if (hist) return hist;
+        if (a.historical) return b.enteredAt.localeCompare(a.enteredAt);
         const closed = Number(a.status === 'ENCERRADA') - Number(b.status === 'ENCERRADA');
         if (closed) return closed;
         if (a.status === 'ENCERRADA') return (b.releasedAt ?? '').localeCompare(a.releasedAt ?? '');
@@ -568,37 +631,98 @@ function Planilha() {
         ? all
         : filter === 'late'
           ? all.filter((r) => r.lateMinutes !== null)
-          : all.filter((r) => r.status === filter),
+          : all.filter((r) => r.status === filter && !r.historical),
     [all, filter],
   );
 
+  // Largura real da tabela: no notebook (ou com a tela estreita) a planilha fica compacta.
+  // Medida quando a tabela monta (ela só aparece depois de a planilha carregar).
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    if (tv || !scrollEl) return;
+    const measure = () => setCompact(scrollEl.clientWidth < COMPACT_BELOW);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(scrollEl);
+    return () => ro.disconnect();
+  }, [tv, scrollEl]);
   // Uma coluna por <th>, na ordem da tabela.
   const cols: FilterCol<GarageSheetRow>[] = [
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.vehicleCode)} ${r.vehicleCode}`, placeholder: 'Nº' },
-    { key: 'in', kind: 'text', label: 'data de entrada', get: (r) => dayTime(r.enteredAt), placeholder: 'dd/mm' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.vehicleCode)} ${r.vehicleCode}${compact ? ` ${r.workOrderCode}` : ''}`, placeholder: compact ? 'Nº ou OS' : 'Nº' },
+    { key: 'in', kind: 'date', label: 'abertura', get: (r) => r.openedAt },
     { key: 'os', kind: 'text', label: 'ficha', get: (r) => r.workOrderCode, placeholder: 'Nº da OS' },
     { key: 'type', kind: 'select', label: 'tipo', get: (r) => r.typeLetter, options: ['C', 'P', 'L'], all: 'T' },
-    { key: 'fail', kind: 'text', label: 'falha', get: (r) => `${r.failure.title} ${r.failure.detail ?? ''}`, placeholder: 'Buscar falha' },
+    { key: 'fail', kind: 'text', label: 'defeito alegado', get: (r) => `${r.failure.title} ${r.failure.detail ?? ''}`, placeholder: 'Buscar defeito' },
+    { key: 'start', kind: 'date', label: 'início do serviço', get: (r) => r.startedAt },
     { key: 'eta', kind: 'select', label: 'previsão de saída', get: (r) => (r.lateMinutes !== null ? LATE_LABEL : null), options: [LATE_LABEL], all: 'Todas' },
-    { key: 'start', kind: 'text', label: 'início', get: (r) => hourOf(r.startedAt), placeholder: 'hh' },
     { key: 'mech', kind: 'text', label: 'mecânico', get: (r) => r.mechanics.join(' '), placeholder: 'Apelido' },
+    { key: 'prog', kind: 'none' },
     {
       key: 'status',
       kind: 'select',
       label: 'status',
-      get: (r) => OFFICE_STATUS_LABELS[r.status],
-      options: STATUS_ORDER.map((s) => OFFICE_STATUS_LABELS[s]),
+      get: (r) => (r.historical ? HISTORY_LABEL : OFFICE_STATUS_LABELS[r.status]),
+      options: [...STATUS_ORDER.map((s) => OFFICE_STATUS_LABELS[s]), ...(live ? [] : [HISTORY_LABEL])],
+      multi: true,
     },
     { key: 'o', kind: 'none' },
     { key: 'a', kind: 'none' },
     { key: 'b', kind: 'none' },
     { key: 'l', kind: 'none' },
-    { key: 'lib', kind: 'text', label: 'liberação', get: (r) => dayTime(r.releasedAt), placeholder: 'dd/mm' },
+    { key: 'lib', kind: 'date', label: 'liberação', get: (r) => r.releasedAt },
     { key: 'print', kind: 'none' },
   ];
-  const filters = useTableFilters('garagem.planilha', byStatus, cols, { car: (r) => r.vehicleCode });
-  const pager = usePager('garagem.planilha', filters.rows.length, `${filter}|${filters.resetKey}`);
-  const page = pager.slice([...filters.rows]);
+  const filters = useTableFilters(key, byStatus, cols, { car: (r) => r.vehicleCode });
+  // Data escolhida no filtro da coluna (entrada ou liberação) fora do período da tela: a planilha
+  // passa a buscar aquele dia, senão o filtro só acharia as fichas de hoje. Vale também para o filtro salvo na conta.
+  // "De" sem "até" vai até hoje; "até" sem "de" é aquele dia. Mais de 93 dias: fica o trecho final.
+  const dateKeys = ['in', 'start', 'lib'].map((k) => [filters.values[`${k}.from`] ?? '', filters.values[`${k}.to`] ?? ''] as const);
+  const dateSig = dateKeys.map(([f, t]) => `${f}|${t}`).join(',');
+  useEffect(() => {
+    const spans = dateKeys
+      .filter(([f, t]) => f || t)
+      .map(([f, t]) => {
+        const hi = (t || todayIso()).slice(0, 10);
+        return [(f || hi).slice(0, 10), hi] as const;
+      });
+    if (!spans.length) return;
+    const lo = spans.map((s) => s[0]).sort()[0]!;
+    const hi = spans.map((s) => s[1]).sort().reverse()[0]!;
+    if (lo >= range.from && hi <= range.to) return;
+    const from = consumptionSpanDays(lo, hi) > GARAGE_PERIOD_MAX_DAYS ? shiftDays(hi, -(GARAGE_PERIOD_MAX_DAYS - 1)) : lo;
+    setPeriod(from === todayIso() && hi === todayIso() ? { preset: 'today' } : { preset: 'custom', from, to: hi });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateSig]);
+  const pager = usePager(key, filters.rows.length, `${filter}|${filters.resetKey}`);
+  // TV: a altura livre da tabela decide o tamanho da linha (e quantas cabem).
+  const tvBox = useRef<HTMLDivElement>(null);
+  const [tvHeight, setTvHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = tvBox.current;
+    if (!tv || !el) return;
+    const measure = () => setTvHeight(el.clientHeight);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tv, sheet.isPending]);
+  const tvSpace = Math.max(0, tvHeight - TV_HEAD);
+  const tvFit = Math.max(1, Math.floor(tvSpace / TV_ROW_MIN));
+  const tvRows = Math.max(1, Math.min(filters.rows.length, tvFit));
+  const tvRowH = tvHeight ? Math.max(TV_ROW_MIN, Math.min(TV_ROW_MAX, Math.floor(tvSpace / tvRows))) : TV_ROW_MAX;
+  const TV_PAGE_ROWS = filters.rows.length <= tvFit ? Math.max(1, filters.rows.length) : tvFit;
+  const tvPages = Math.max(1, Math.ceil(filters.rows.length / TV_PAGE_ROWS));
+  const [tvPage, setTvPage] = useState(0);
+  useEffect(() => {
+    if (!tv || tvPages < 2) return;
+    const id = window.setInterval(() => setTvPage((p) => (p + 1) % tvPages), TV_PAGE_MS);
+    return () => window.clearInterval(id);
+  }, [tv, tvPages]);
+  const shownTvPage = Math.min(tvPage, tvPages - 1);
+  const page = tv
+    ? filters.rows.slice(shownTvPage * TV_PAGE_ROWS, (shownTvPage + 1) * TV_PAGE_ROWS)
+    : pager.slice([...filters.rows]);
 
   if (sheet.isPending) return <BrandLoader size={44} label="Carregando a garagem" />;
   if (!sheet.data)
@@ -614,10 +738,30 @@ function Planilha() {
     );
 
   const counters = sheet.data.counters;
+  // TV: os filtros de coluna que vêm da Planilha, por extenso, para quem olha saber que a lista está recortada.
+  const tvFilterText = tv
+    ? cols
+        .flatMap((c) => {
+          if (c.kind === 'none') return [];
+          if (c.kind === 'date') {
+            const f = filters.values[`${c.key}.from`];
+            const t = filters.values[`${c.key}.to`];
+            return f || t ? [`${c.label} ${f ? stampLabel(f) : '…'} – ${t ? stampLabel(t) : '…'}`] : [];
+          }
+          const v = filters.values[c.key];
+          return v ? [`${c.label} ${v.split('|').join(', ')}`] : [];
+        })
+        .concat(filters.lot?.value ? [`garagem ${CCO_LOT_NAMES[filters.lot.value]}`] : [])
+        .join(' · ')
+    : '';
+  // Nome do período na barra: o do atalho ("Ontem", "Últimos 7 dias") ou as datas, nunca "Últimos 6 dias".
+  const periodName = PRESET_NAME[period.preset] ?? (range.from === range.to ? `Dia ${rangeLabel(range.from, range.to)}` : rangeLabel(range.from, range.to));
+  // Resumo só quando a resposta é do período pedido (na troca, a anterior fica sob o véu).
+  const summary = live || sheet.isPlaceholderData ? null : (sheet.data.period ?? null);
   const pick = (key: SheetFilter) => setFilter(filter === key || key === 'all' ? 'all' : key);
-  // Filtro de coluna ligado nunca fica escondido: a linha aparece mesmo com o botão fechado.
+  // Como nas outras tabelas: o botão abre e fecha a linha; filtro ligado aparece como "N de M · Limpar filtros".
   const columnFilters = Object.keys(filters.values).some((k) => k !== '_lote');
-  const showFilters = filtersOpen || columnFilters;
+  const showFilters = filtersOpen;
   const lateWord = (n: number) => `${n} ${n === 1 ? 'atrasada' : 'atrasadas'}`;
 
   const attentionAll: { key: SheetFilter; n: number; text: string }[] = [
@@ -631,7 +775,10 @@ function Planilha() {
 
   return (
     <>
-      <section className="tp-card gs-card">
+      <section
+        className={`tp-card gs-card${tv ? ' gs-card--tv' : ''}`}
+        style={tv ? ({ '--tv-row': `${tvRowH}px`, '--tv-text': `${Math.max(13, Math.round((17 * tvRowH) / TV_ROW_MAX))}px` } as CSSProperties) : undefined}
+      >
         <div className="gs-stats" role="group" aria-label="Filtrar pelo status">
           <div className="gs-stat" title="Frota ativa">
             <span className="gs-stat__cap">Total carros</span>
@@ -686,6 +833,51 @@ function Planilha() {
         </div>
 
         <div className="gs-bar">
+          {!live ? (
+            <div className="gs-attn" role="group" aria-label="Resumo do período">
+              <span className="gs-attn__k">
+                {periodName}
+              </span>
+              {!summary ? (
+                <span className="tp-muted">Carregando…</span>
+              ) : (
+              <>
+              {/* Período só com histórico: os zeros do sistema seriam ruído. */}
+              {(summary.total > 0 || summary.historical === 0) && (
+              <>
+              <span className="gs-sum">
+                <b>{summary.total}</b> {summary.total === 1 ? 'ficha' : 'fichas'} na garagem
+              </span>
+              <span className="gs-sum">
+                <b>{summary.entered}</b> {summary.entered === 1 ? 'entrou' : 'entraram'}
+              </span>
+              <span className="gs-sum">
+                <b>{summary.released}</b> {summary.released === 1 ? 'liberada' : 'liberadas'}
+              </span>
+              <span className="gs-sum" title="O status de cada ficha na tabela é o de agora">
+                <b>{summary.stillOpen}</b> {summary.stillOpen === 1 ? 'segue aberta' : 'seguem abertas'} hoje
+              </span>
+              </>
+              )}
+              {summary.historical > 0 && (
+                <span
+                  className="gs-sum"
+                  title={
+                    summary.historicalListed
+                      ? 'Fichas do sistema legado abertas no período: só consulta, no fim da tabela'
+                      : `São muitas para listar: escolha até ${GARAGE_HISTORY_LIST_MAX_DAYS} dias para ver ficha a ficha`
+                  }
+                >
+                  <b>{summary.historical.toLocaleString('pt-BR')}</b> {summary.historical === 1 ? 'ficha' : 'fichas'} do sistema legado
+                  {!summary.historicalListed && (
+                    <span className="gs-muted"> (lista até {GARAGE_HISTORY_LIST_MAX_DAYS} dias)</span>
+                  )}
+                </span>
+              )}
+              </>
+              )}
+            </div>
+          ) : (
           <div className="gs-attn" role="group" aria-label="Atenção agora">
             <span className="gs-attn__k">Atenção agora</span>
             {attention.length === 0 && <span className="tp-muted">Nada pedindo atenção.</span>}
@@ -708,91 +900,164 @@ function Planilha() {
               );
             })}
           </div>
+          )}
+          {!tv && (
           <div className="gs-tools">
+            <WidgetPeriodPicker
+              value={period}
+              label={periodName}
+              className="gs-period"
+              onChange={(p) => {
+                setOpenRow(null);
+                setPeriod(p);
+              }}
+              presetIds={GARAGE_PRESETS}
+              maxDays={GARAGE_PERIOD_MAX_DAYS}
+              tooLong={`No máximo ${GARAGE_PERIOD_MAX_DAYS} dias (um trimestre) por consulta.`}
+              noCompare
+              title="Ver a garagem em outra data ou período"
+            />
             {filters.lot && <LotSegmented value={filters.lot.value} onChange={filters.lot.set} />}
+            {columnFilters && (
+              <>
+                <span className="tp-muted">
+                  {filters.rows.length.toLocaleString('pt-BR')} de {filters.total.toLocaleString('pt-BR')}
+                </span>
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={filters.clear}>
+                  <X size={14} aria-hidden /> Limpar filtros
+                </button>
+              </>
+            )}
             <button
               type="button"
               className={`tp-btn tp-btn--secondary tp-btn--sm gs-filterbtn${showFilters ? ' is-open' : ''}`}
               aria-expanded={showFilters}
               onClick={() => setFiltersOpen(!showFilters)}
-              title={columnFilters ? 'Há filtro ligado: limpe para recolher' : 'Filtrar por coluna'}
+              title={showFilters ? 'Esconder a linha de filtros' : 'Filtrar por coluna'}
             >
               <FilterIcon size={15} aria-hidden />
               <span>Filtros</span>
             </button>
           </div>
+          )}
         </div>
 
-        <div className={`gs-scroll${page.length >= 17 ? ' is-full' : ''}`}>
-          <table className="tp-table gs-table">
+        <RefreshVeil active={sheet.isPlaceholderData} delay={0}>
+        <CompactCtx.Provider value={compact}>
+        <div
+          ref={(el) => {
+            tvBox.current = el;
+            if (el !== scrollEl) setScrollEl(el);
+          }}
+          className={`gs-scroll${page.length >= 17 ? ' is-full' : ''}`}
+        >
+          <table className={`tp-table gs-table${compact ? ' is-compact' : ''}`}>
+            {compact ? (
+              <colgroup>
+                <col style={{ width: 112 }} />
+                <col style={{ width: 100 }} />
+                <col style={{ width: 34 }} />
+                <col />
+                <col style={{ width: 92 }} />
+                <col style={{ width: 100 }} />
+                <col style={{ width: 146 }} />
+                <col style={{ width: 38 }} />
+                <col style={{ width: 38 }} />
+                <col style={{ width: 38 }} />
+                <col style={{ width: 38 }} />
+                <col style={{ width: 44 }} />
+              </colgroup>
+            ) : (
             <colgroup>
-              <col style={{ width: 96 }} />
-              <col style={{ width: 108 }} />
-              <col style={{ width: 136 }} />
+              {/* Compacta para caber sem rolagem a partir de ~1600 px; o Defeito alegado fica com o que sobra. */}
+              <col style={{ width: tv ? 96 : 104 }} />
+              <col style={{ width: tv ? 176 : 160 }} />
+              <col style={{ width: 128 }} />
               <col style={{ width: 40 }} />
               <col />
-              <col style={{ width: 172 }} />
-              <col style={{ width: 66 }} />
-              <col style={{ width: 150 }} />
-              <col style={{ width: 164 }} />
-              <col style={{ width: 48 }} />
-              <col style={{ width: 44 }} />
-              <col style={{ width: 44 }} />
-              <col style={{ width: 48 }} />
+              <col style={{ width: tv ? 112 : 108 }} />
+              <col style={{ width: tv ? 200 : 172 }} />
+              <col style={{ width: 120 }} />
               <col style={{ width: 112 }} />
-              <col style={{ width: 58 }} />
+              <col style={{ width: 152 }} />
+              <col style={{ width: 46 }} />
+              <col style={{ width: 42 }} />
+              <col style={{ width: 42 }} />
+              <col style={{ width: 46 }} />
+              <col style={{ width: tv ? 112 : 108 }} />
+              <col style={{ width: tv ? 8 : 60 }} />
             </colgroup>
+            )}
             <thead>
               <tr>
-                <th>Carro</th>
-                <th>Data / hora</th>
-                <th>Ficha / OS</th>
+                <th>{compact ? 'Carro / OS' : 'Carro'}</th>
+                <th title={compact ? 'Data / hora do evento e início do serviço' : undefined}>{compact ? 'Evento / início' : 'Data / hora do evento'}</th>
+                {!compact && <th>Ficha / OS</th>}
                 <th className="gs-t" title="Tipo: C corretiva, P preventiva, L limpeza">
                   T
                 </th>
-                <th>Falha</th>
+                <th>Defeito alegado</th>
+                {!compact && <th title="Início do serviço">Início</th>}
                 <th>Prev. saída</th>
-                <th>Início</th>
                 <th>Mecânico</th>
-                <th>Status</th>
+                {!compact && <th title="Tarefas da ficha: concluídas (verde), em execução (azul) e a fazer (cinza)">Tarefas</th>}
+                <th title={compact ? 'Status e, embaixo, as tarefas da ficha' : undefined}>{compact ? 'Status / tarefas' : 'Status'}</th>
                 {BOXES.map((b) => (
                   <th key={b.col} className="gs-cb" data-col={b.col} title={b.title}>
                     {b.box}
                   </th>
                 ))}
-                <th>Liberação</th>
-                <th className="gs-print">Ficha</th>
+                {!compact && <th>Liberação</th>}
+                <th className="gs-print">{tv ? '' : 'Ficha'}</th>
               </tr>
-              {showFilters && <SheetFilterRow filters={filters} />}
+              {showFilters && !tv && <SheetFilterRow filters={filters} />}
             </thead>
             <tbody>
               {page.map((r) => (
                 <SheetLine
                   key={r.workOrderId}
                   row={r}
-                  open={openRow === r.workOrderId}
+                  readOnly={tv}
+                  open={!tv && openRow === r.workOrderId}
                   onToggle={() => setOpenRow(openRow === r.workOrderId ? null : r.workOrderId)}
                   onAction={(kind, taskId) => setAction({ kind, row: r, taskId })}
                 />
               ))}
-              <FilterEmpty filters={filters} colSpan={15}>
+              <FilterEmpty filters={filters} colSpan={compact ? 12 : 16}>
                 Nenhuma ficha com esses filtros.
               </FilterEmpty>
               {byStatus.length === 0 && (
                 <tr>
-                  <td colSpan={15} className="gs-empty">
-                    {all.length === 0 ? 'Nenhuma ficha aberta na garagem.' : 'Nenhuma ficha nesta situação agora.'}
+                  <td colSpan={compact ? 12 : 16} className="gs-empty">
+                    {all.length === 0
+                      ? live
+                        ? 'Nenhuma ficha aberta na garagem.'
+                        : 'Sem dados para este período.'
+                      : live
+                        ? 'Nenhuma ficha nesta situação agora.'
+                        : 'Nenhuma ficha nesta situação no período.'}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        </CompactCtx.Provider>
+        </RefreshVeil>
 
-        <SheetFoot pager={pager} />
+        {tv ? (
+          <div className="gs-foot gs-foot--tv">
+            <span>
+              <b>{filters.rows.length}</b> {filters.rows.length === 1 ? 'ficha' : 'fichas'}
+              {tvFilterText && <span className="gs-foot__filters"> · filtrado na Planilha: {tvFilterText}</span>}
+            </span>
+          </div>
+        ) : (
+          <SheetFoot pager={pager} />
+        )}
       </section>
 
-      <GaragePanels action={action} onClose={() => setAction(null)} />
+      {!tv && <GaragePanels action={action} onClose={() => setAction(null)} onSwitch={(kind) => setAction((a) => (a ? { ...a, kind, taskId: undefined } : a))} />}
     </>
   );
 }
@@ -803,17 +1068,22 @@ function SheetLine({
   open,
   onToggle,
   onAction,
+  readOnly = false,
 }: {
   row: GarageSheetRow;
+  /** TV: só mostra. Caixinhas marcadas sem clique, sem "Iniciar serviço", sem abrir a linha. */
+  readOnly?: boolean;
   open: boolean;
   onToggle: () => void;
   onAction: (kind: GarageAction['kind'], taskId?: string) => void;
 }) {
+  const compact = useCompact();
+  if (r.historical) return <HistoryLine row={r} open={open} onToggle={onToggle} />;
   const closed = r.status === 'ENCERRADA';
   const detail = r.failure.detail;
   const failTitle = `${r.isSafety ? 'Falha de segurança: ' : ''}${r.failure.title}${detail ? ` · ${detail}` : ''}`;
   // A API diz quando a ficha se inicia daqui: pendente, retrabalho e peça pedida sem ninguém no serviço.
-  const start = r.nextStep === 'START';
+  const start = !readOnly && r.nextStep === 'START';
   // No retrabalho o botão ocupa o lugar do nome: quem estava no serviço vai na dica do botão.
   const lastMechanic = r.suggestedTechnician?.name.trim().split(/\s+/)[0];
   // Serviço pendente se inicia pela lista enquanto a ficha está na garagem e antes do encerramento.
@@ -829,7 +1099,7 @@ function SheetLine({
       title={open ? 'Fechar os serviços da ficha' : 'Ver os serviços da ficha'}
       // O clique na linha abre os serviços; botões, caixinhas e links seguem com a própria ação.
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button, a, input, select')) return;
+        if (readOnly || (e.target as HTMLElement).closest('button, a, input, select')) return;
         onToggle();
       }}
       onKeyDown={(e) => {
@@ -838,26 +1108,62 @@ function SheetLine({
       }}
     >
       <td className="gs-car">
-        <CarCode code={r.vehicleCode} />
+        <span className="gs-car__in">
+          {!readOnly && <RowToggle open={open} onToggle={onToggle} what="os serviços da ficha" />}
+          <span className="gs-car__id">
+            <CarCode code={r.vehicleCode} />
+            {/* Compacta: a OS embaixo do carro, no lugar da coluna própria. */}
+            {compact && (
+              <Link className="gs-os gs-car__os" to={`/os/${r.workOrderId}`}>
+                {r.workOrderCode}
+              </Link>
+            )}
+          </span>
+        </span>
       </td>
-      <td className="gs-num">{dayTime(r.enteredAt)}</td>
       <td className="gs-num">
-        <Link className="gs-os" to={`/os/${r.workOrderId}`}>
-          {r.workOrderCode}
-        </Link>
+        {compact ? (
+          <span className="gs-two" title={`Evento ${dayTime(r.openedAt)}${r.startedAt ? ` · início ${dayTime(r.startedAt)}` : ''}`}>
+            <span>{dayTime(r.openedAt)}</span>
+            <span className="gs-two__sub">{r.startedAt ? `início ${dayTime(r.startedAt)}` : 'sem início'}</span>
+          </span>
+        ) : (
+          dayTime(r.openedAt)
+        )}
       </td>
+      {!compact && (
+        <td className="gs-num">
+          <Link className="gs-os" to={`/os/${r.workOrderId}`}>
+            {r.workOrderCode}
+          </Link>
+        </td>
+      )}
       <td className="gs-t">
         <span className="gs-type" title={TYPE_NAME[r.typeLetter]}>
           {r.typeLetter}
         </span>
       </td>
       <td className="gs-fail">
+        {/* Peça com saldo esperando o recebimento: o Líder confirma daqui, sem ir à OS. */}
+        {!readOnly && !closed && (r.toWithdraw ?? 0) > 0 && (
+          <button
+            type="button"
+            className="gs-withdraw"
+            onClick={() => onAction('receive-part')}
+            title={`${r.toWithdraw === 1 ? '1 peça a retirar' : `${r.toWithdraw} peças a retirar`}: o mecânico retirou no Almoxarifado? Confirme o recebimento`}
+            aria-label={`${r.toWithdraw === 1 ? '1 peça a retirar' : `${r.toWithdraw} peças a retirar`}: confirmar o recebimento`}
+          >
+            <PackageCheck size={14} aria-hidden />
+            {r.toWithdraw}
+          </button>
+        )}
         <span title={failTitle}>
           {r.isSafety && <ShieldAlert className="gs-fail__safe" size={14} aria-label="Falha de segurança" />}
           <b>{r.failure.title}</b>
           {detail ? ` · ${detail}` : ''}
         </span>
       </td>
+      {!compact && <td className="gs-num">{dayTime(r.startedAt)}</td>}
       <td className="gs-num">
         {r.eta && (
           <span className={`gs-eta${r.lateMinutes !== null ? ' is-late' : ''}`}>
@@ -871,7 +1177,6 @@ function SheetLine({
           </span>
         )}
       </td>
-      <td className="gs-num">{hourOf(r.startedAt)}</td>
       <td className={`gs-mech${start ? ' gs-hasbtn' : ''}`}>
         {start ? (
           <button
@@ -881,18 +1186,30 @@ function SheetLine({
             onClick={() => onAction('start')}
           >
             <Play size={13} fill="currentColor" aria-hidden />
-            <span>Iniciar serviço</span>
+            <span>{compact ? 'Iniciar' : 'Iniciar serviço'}</span>
           </button>
         ) : r.status === 'OPERACAO' ? (
           <span className="gs-muted">Na rua</span>
         ) : (
-          r.mechanics.join(', ')
+          <span className="gs-mech__t" title={r.mechanics.join(', ')}>{r.mechanics.join(', ')}</span>
         )}
       </td>
+      {!compact && (
+        <td className="gs-prog">
+          <TaskProgress tasks={r.tasks} />
+        </td>
+      )}
       <td className="gs-st">
         <span className="gs-status" data-s={r.status} title={r.stage ? `Serviço · ${r.stage}` : undefined}>
           {statusLabel(r)}
         </span>
+        {/* Compacta: as tarefas e a liberação embaixo do status, no lugar das colunas próprias. */}
+        {compact && (
+          <span className="gs-st__prog">
+            <TaskProgress tasks={r.tasks} />
+          </span>
+        )}
+        {compact && r.releasedAt && <span className="gs-two__sub gs-st__lib">liberada {dayTime(r.releasedAt)}</span>}
       </td>
       {BOXES.map((b) => {
         const on = r.boxes[b.box].checked;
@@ -908,7 +1225,7 @@ function SheetLine({
               aria-pressed={on}
               aria-label={`${b.title}${on ? ' (marcada)' : ''}`}
               title={b.title}
-              disabled={closed}
+              disabled={closed || readOnly}
               aria-disabled={!kind}
               onClick={() => (kind ? onAction(kind) : toast.info(BOX_BLOCKED[b.box]))}
             >
@@ -918,8 +1235,9 @@ function SheetLine({
           </td>
         );
       })}
-      <td className="gs-num gs-lib">{dayTime(r.releasedAt)}</td>
+      {!compact && <td className="gs-num gs-lib">{dayTime(r.releasedAt)}</td>}
       <td className="gs-print">
+        {!readOnly && (
         <a
           className="gs-icon"
           href={`/os/${r.workOrderId}/ficha`}
@@ -930,11 +1248,12 @@ function SheetLine({
         >
           <Printer size={16} aria-hidden />
         </a>
+        )}
       </td>
     </tr>
     {open && (
       <tr className="gs-detail">
-        <td colSpan={15}>
+        <td colSpan={compact ? 12 : 16}>
           <div className="gs-tasks">
             <div className="gs-tasks__head">
               <span className="gs-tasks__k">
@@ -946,6 +1265,7 @@ function SheetLine({
                   Iniciar pendentes ({pendingTasks.length})
                 </button>
               )}
+              <CollapseButton onClick={onToggle} />
             </div>
             {r.tasks.length === 0 ? (
               <span className="gs-muted">Nenhum serviço registrado nesta ficha ainda.</span>
@@ -954,16 +1274,30 @@ function SheetLine({
                 {r.tasks.map((t) => (
                   <li key={t.id} className="gs-task">
                     <span className="gs-task__code">{t.code}</span>
-                    <span className="gs-task__text" title={t.description}>
-                      {t.description}
+                    <span className="gs-task__text" title={`${t.workOrderCode ? `Preventiva encaixada (${t.workOrderCode}) · ` : ''}${taskText(t.description, r)}`}>
+                      {t.workOrderCode && <b className="gs-task__pv">Preventiva · </b>}
+                      {taskText(t.description, r)}
                     </span>
-                    <span className="gs-task__who">{t.technicianName ?? 'Sem mecânico'}</span>
-                    <span className={`tp-badge ${taskStatusTone(t.status)}`}>{t.isRework ? 'Retrabalho' : TASK_STATUS_LABELS[t.status]}</span>
+                    <span className={`gs-task__who${t.technicianName ? ' is-set' : ''}`}>{t.technicianName ?? 'Sem mecânico'}</span>
+                    <span className="gs-task__state">
+                      <span className={`tp-badge ${taskStatusTone(t.status)}`}>{t.isRework ? 'Retrabalho' : TASK_STATUS_LABELS[t.status]}</span>
+                      {t.approvedBy && (
+                        <span className="gs-task__by" title={`Aprovada na inspeção por ${t.approvedBy}`}>
+                          por <b>{t.approvedBy}</b>
+                        </span>
+                      )}
+                    </span>
                     <span className="gs-task__act">
                       {canStartTasks && t.status === 'PENDING' && (
                         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onAction('start', t.id)} title={`Iniciar o serviço ${t.code}`}>
                           <Play size={14} fill="currentColor" aria-hidden />
                           Iniciar
+                        </button>
+                      )}
+                      {!closed && !readOnly && t.status === 'IN_PROGRESS' && (
+                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onAction('finish-task', t.id)} title={`Concluir a tarefa ${t.code} (o mecânico avisou que terminou)`}>
+                          <Check size={14} strokeWidth={2.6} aria-hidden />
+                          Concluir
                         </button>
                       )}
                     </span>
@@ -982,20 +1316,28 @@ function SheetLine({
 /** Linha de filtros da planilha: os mesmos filtros de toda tabela, com o campo na medida de cada coluna. */
 function SheetFilterRow({ filters }: { filters: TableFilters<GarageSheetRow> }) {
   const { cols, values, set } = filters;
+  const compact = useCompact();
+  // Compacta: sem as colunas da OS (o filtro do carro acha a OS), do início e da liberação.
+  const shown = compact ? cols.filter((c) => c.key !== 'os' && c.key !== 'start' && c.key !== 'lib' && c.key !== 'prog') : cols;
   return (
     <tr className="gs-frow">
-      {cols.map((col) => {
+      {shown.map((col) => {
         if (col.kind === 'none') {
-          if (col.key === 'print')
-            return (
-              <th key={col.key} className="gs-print">
-                <button type="button" className="gs-fclear" title="Limpar todos os filtros" onClick={filters.clear}>
-                  Limpar
-                </button>
-              </th>
-            );
+          // Limpar fica só no "Limpar filtros" da barra: aqui, embaixo de Ficha, parecia limpar a ficha.
+          if (col.key === 'print') return <th key={col.key} className="gs-print" aria-hidden />;
           return <th key={col.key} className="gs-cb" data-col={col.key} aria-hidden />;
         }
+        if (col.kind === 'select' && col.multi)
+          return (
+            <th key={col.key}>
+              <MultiCheckFilter
+                label={col.label}
+                options={[...(col.options ?? filters.optionsOf(col.key))].filter((o) => !o.includes('|'))}
+                value={values[col.key] ?? ''}
+                onChange={(v) => set(col.key, v)}
+              />
+            </th>
+          );
         if (col.kind === 'select') {
           const type = col.key === 'type';
           return (
@@ -1017,6 +1359,20 @@ function SheetFilterRow({ filters }: { filters: TableFilters<GarageSheetRow> }) 
             </th>
           );
         }
+        if (col.kind === 'date')
+          return (
+            <th key={col.key}>
+              <DateTimeRangeFilter
+                label={col.label}
+                from={values[`${col.key}.from`] ?? ''}
+                to={values[`${col.key}.to`] ?? ''}
+                onApply={(f, t) => {
+                  set(`${col.key}.from`, f);
+                  set(`${col.key}.to`, t);
+                }}
+              />
+            </th>
+          );
         if (col.kind !== 'text') return <th key={col.key} aria-hidden />;
         return (
           <th key={col.key} className={col.key === 'start' ? 'gs-tight' : undefined}>
@@ -1032,6 +1388,398 @@ function SheetFilterRow({ filters }: { filters: TableFilters<GarageSheetRow> }) 
         );
       })}
     </tr>
+  );
+}
+
+/**
+ * Texto do serviço da falha gravado no formato antigo ("Não refrigera / não gela · Ar-condicionado —
+ * subsistema não identificado"): mostra no formato de hoje, sistema primeiro, igual à linha.
+ */
+function taskText(description: string, row: GarageSheetRow): string {
+  const { title, detail } = row.failure;
+  if (!detail) return description;
+  const legacy = description.split(' — subsistema não identificado').join('');
+  return legacy === `${detail} · ${title}` || description === `${detail} · ${title}` ? `${title} · ${detail}` : description;
+}
+
+/**
+ * O andamento das tarefas da ficha numa linha: mini barra (concluídas em verde, em execução em
+ * azul, a fazer em cinza) e "6/14". Passando o mouse, a conta por extenso. Sem tarefa, um traço.
+ */
+function TaskProgress({ tasks }: { tasks: GarageSheetRow['tasks'] }) {
+  const done = tasks.filter((t) => t.status === 'DONE' || t.status === 'IN_INSPECTION' || t.status === 'APPROVED').length;
+  const running = tasks.filter((t) => t.status === 'IN_PROGRESS').length;
+  return <ProgressBar done={done} running={running} total={tasks.length} />;
+}
+
+/** A mini barra de tarefas (concluídas, em execução, a fazer) com "6/14": usada na Garagem e nos Mecânicos. */
+export function ProgressBar({ done, running, total }: { done: number; running: number; total: number }) {
+  if (!total) return <span className="gs-muted">—</span>;
+  const todo = Math.max(0, total - done - running);
+  const pct = (n: number) => `${(n / total) * 100}%`;
+  const tip = `${done} ${done === 1 ? 'concluída' : 'concluídas'} · ${running} em execução · ${todo} a fazer`;
+  return (
+    <span className="gs-prog__in" title={tip} aria-label={`Tarefas: ${tip}`}>
+      <span className="gs-prog__bar" aria-hidden>
+        <i className="is-done" style={{ width: pct(done) }} />
+        <i className="is-run" style={{ width: pct(running) }} />
+      </span>
+      <span className={`gs-prog__n${done === total ? ' is-full' : ''}`}>
+        {done}/{total}
+      </span>
+    </span>
+  );
+}
+
+/** A seta da linha: mostra que a linha abre e gira quando está aberta. */
+export function RowToggle({ open, onToggle, what }: { open: boolean; onToggle: () => void; what: string }) {
+  return (
+    <button
+      type="button"
+      className={`gs-rowtoggle${open ? ' is-open' : ''}`}
+      aria-expanded={open}
+      aria-label={open ? `Recolher ${what}` : `Ver ${what}`}
+      title={open ? `Recolher ${what}` : `Ver ${what}`}
+      onClick={onToggle}
+    >
+      <ChevronRight size={16} strokeWidth={2.4} aria-hidden />
+    </button>
+  );
+}
+
+/** "Recolher" no canto da lista aberta, como nas seções do sistema. */
+export function CollapseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm gs-collapse" onClick={onClick}>
+      <ChevronUp size={14} aria-hidden />
+      Recolher
+    </button>
+  );
+}
+
+/**
+ * Ficha do histórico importado: só consulta. Selo "Sistema legado", caixinhas vazias e sem impressão
+ * (não há OS no sistema); a linha abre o tipo, o que foi feito e os componentes da ficha.
+ */
+function HistoryLine({ row: r, open, onToggle }: { row: GarageSheetRow; open: boolean; onToggle: () => void }) {
+  const compact = useCompact();
+  const h = r.historical!;
+  const detail = r.failure.detail;
+  const kind = h.kindLabel ? ` · ${h.kindLabel}` : '';
+  return (
+    <>
+      <tr
+        data-s="HISTORICO"
+        className={`gs-line gs-line--hist${open ? ' is-open' : ''}`}
+        tabIndex={0}
+        aria-expanded={open}
+        title={open ? 'Fechar a ficha' : 'Ver o que foi feito nesta ficha'}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && e.target === e.currentTarget) onToggle();
+        }}
+      >
+        <td className="gs-car">
+          <span className="gs-car__in">
+            <RowToggle open={open} onToggle={onToggle} what="o que foi feito na ficha" />
+            <span className="gs-car__id">
+              <CarCode code={r.vehicleCode} />
+              {compact && <span className="gs-car__os gs-hist-os">{r.workOrderCode}</span>}
+            </span>
+          </span>
+        </td>
+        <td className="gs-num">{dayTime(r.openedAt)}</td>
+        {!compact && (
+          <td className="gs-num gs-hist-os" title={`Ficha ${r.workOrderCode}${kind}`}>
+            {r.workOrderCode}
+          </td>
+        )}
+        <td className="gs-t">
+          <span className="gs-type" title={TYPE_NAME[r.typeLetter]}>
+            {r.typeLetter}
+          </span>
+        </td>
+        <td className="gs-fail">
+          <span title={`${r.failure.title}${detail ? ` · ${detail}` : ''}`}>
+            <b>{r.failure.title}</b>
+            {detail ? ` · ${detail}` : ''}
+          </span>
+        </td>
+        {!compact && <td className="gs-num" />}
+        <td className="gs-num" />
+        <td className="gs-mech"><span className="gs-mech__t">{r.mechanics.join(', ')}</span></td>
+        {!compact && <td className="gs-prog" />}
+        <td className="gs-st">
+          <span className="gs-status" data-s="HISTORICO" title="Ficha do sistema legado: só consulta">
+            {HISTORY_LABEL}
+          </span>
+        </td>
+        {BOXES.map((b) => (
+          <td key={b.col} className="gs-cb" data-col={b.col} aria-hidden />
+        ))}
+        {!compact && <td className="gs-num gs-lib" />}
+        <td className="gs-print" />
+      </tr>
+      {open && (
+        <tr className="gs-detail">
+          <td colSpan={compact ? 12 : 16}>
+            <div className="gs-tasks gs-hist">
+              <div className="gs-tasks__head">
+                <span className="gs-tasks__k">
+                  Ficha {r.workOrderCode}
+                  {kind}
+                </span>
+                <CollapseButton onClick={onToggle} />
+              </div>
+              <dl className="gs-hist__list">
+                <dt>O que foi feito</dt>
+                <dd>{h.actions || '—'}</dd>
+                <dt>Componentes</dt>
+                <dd>{h.items.length ? h.items.join(' · ') : '—'}</dd>
+                <dt>Mecânico</dt>
+                <dd>
+                  {r.mechanics.join(', ') || '—'}
+                  {h.mechanicReg && !r.mechanics[0]?.startsWith('mat.') ? ` · matrícula ${h.mechanicReg}` : ''}
+                </dd>
+              </dl>
+              <span className="gs-muted">
+                Ficha do sistema legado: não há registro da entrada na valeta, do início do serviço nem da liberação.
+              </span>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/**
+ * Filtro de lista com caixas de marcar: vários valores ao mesmo tempo (ex.: Encerrada e Aguardando).
+ * Guarda "A|B" no filtro salvo; nenhum marcado = todos.
+ */
+function MultiCheckFilter({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const picked = new Set(value ? value.split('|') : []);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      const n = e.target as Node;
+      if (!pop.current?.contains(n) && !trigger.current?.contains(n)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onScroll = (e: Event) => !pop.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [open]);
+  const show = () => {
+    const r = trigger.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 6, left: Math.max(16, Math.min(r.left, window.innerWidth - 256)) });
+    setOpen(true);
+  };
+  const toggle = (o: string) => {
+    const next = new Set(picked);
+    if (next.has(o)) next.delete(o);
+    else next.add(o);
+    // Na ordem da lista, para o filtro salvo não mudar só pela ordem dos cliques.
+    onChange(options.filter((x) => next.has(x)).join('|'));
+  };
+  const summary = picked.size === 0 ? 'Todos' : picked.size === 1 ? [...picked][0]! : `${picked.size} selecionados`;
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={`gs-frange${picked.size ? ' is-set' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Filtrar ${label}`}
+        title={picked.size ? `${label}: ${[...picked].join(', ')}` : `Filtrar por ${label} (pode marcar vários)`}
+        onClick={() => (open ? setOpen(false) : show())}
+      >
+        <span>{summary}</span>
+        <ChevronDown size={14} aria-hidden />
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <div ref={pop} className="gs-frange__pop gs-multi__pop" role="dialog" aria-label={`Filtrar ${label}`} style={pos}>
+            <span className="gs-frange__title">{label}</span>
+            <div className="gs-multi__list">
+              {options.map((o) => (
+                <label key={o} className="gs-multi__opt">
+                  <input type="checkbox" checked={picked.has(o)} onChange={() => toggle(o)} />
+                  <span>{o}</span>
+                </label>
+              ))}
+            </div>
+            <div className="gs-frange__foot">
+              <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" disabled={!picked.size} onClick={() => onChange('')}>
+                Limpar
+              </button>
+              <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setOpen(false)}>
+                Pronto
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** "29/11/2026 08:00" a partir de "2026-11-29T08:00" (ou "29/11/2026" sem hora). */
+const stampLabel = (s: string) => {
+  const [d, t] = s.split('T');
+  const [y, m, dd] = (d ?? '').split('-');
+  return `${dd}/${m}/${y}${t ? ` ${t}` : ''}`;
+};
+
+/**
+ * Filtro de data e hora de uma coluna: "de" e "até", cada um com data (dia, mês e ano) e hora
+ * opcional. Sem hora vale o dia inteiro. O painel vai para o <body>: a tabela rola de lado e
+ * cortaria um painel preso à célula.
+ */
+function DateTimeRangeFilter({
+  label,
+  from,
+  to,
+  onApply,
+}: {
+  label: string;
+  from: string;
+  to: string;
+  onApply: (from: string, to: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const split = (s: string) => ({ d: s.slice(0, 10), t: s.length > 10 ? s.slice(11, 16) : '' });
+  const [fd, setFd] = useState(split(from));
+  const [td, setTd] = useState(split(to));
+  const today = todayIso();
+
+  const show = () => {
+    setFd(split(from));
+    setTd(split(to));
+    const r = trigger.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 6, left: Math.max(16, Math.min(r.left, window.innerWidth - 336)) });
+    setOpen(true);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      const n = e.target as Node;
+      if (!pop.current?.contains(n) && !trigger.current?.contains(n)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onScroll = (e: Event) => !pop.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [open]);
+
+  const join = (x: { d: string; t: string }) => (x.d ? (x.t ? `${x.d}T${x.t}` : x.d) : '');
+  const nf = join(fd);
+  const nt = join(td);
+  // Compara pelo minuto: "até" sem hora vale até o fim do dia.
+  const order = nf && nt && (nf.length > 10 ? nf : `${nf}T00:00`) > (nt.length > 10 ? nt : `${nt}T23:59`);
+  const error = order ? 'O início precisa vir antes do fim.' : null;
+  const summary = from || to ? `${from ? stampLabel(from) : '…'} – ${to ? stampLabel(to) : '…'}` : '';
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={`gs-frange${summary ? ' is-set' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Filtrar ${label}`}
+        title={summary ? `${label}: ${summary}` : `Filtrar pela ${label}: de / até, com data e hora`}
+        onClick={() => (open ? setOpen(false) : show())}
+      >
+        <span>{summary || 'de / até'}</span>
+        <CalendarDays size={13} aria-hidden />
+      </button>
+      {open &&
+        pos &&
+        createPortal(
+          <div ref={pop} className="gs-frange__pop" role="dialog" aria-label={`Período da ${label}`} style={pos}>
+            <span className="gs-frange__title">{label}</span>
+            {(
+              [
+                ['De', fd, setFd],
+                ['Até', td, setTd],
+              ] as const
+            ).map(([cap, v, setV]) => (
+              <div key={cap} className="gs-frange__row">
+                <span>{cap}</span>
+                <input
+                  type="date"
+                  className="tp-input"
+                  value={v.d}
+                  max={today}
+                  onChange={(e) => setV({ ...v, d: e.target.value })}
+                  aria-label={`${cap}: data`}
+                />
+                <input
+                  type="time"
+                  className="tp-input"
+                  value={v.t}
+                  disabled={!v.d}
+                  onChange={(e) => setV({ ...v, t: e.target.value })}
+                  aria-label={`${cap}: hora (opcional)`}
+                />
+              </div>
+            ))}
+            <span className="gs-frange__hint">Hora em branco vale o dia inteiro.</span>
+            {error && (
+              <span className="gs-frange__error" role="alert">
+                {error}
+              </span>
+            )}
+            <div className="gs-frange__foot">
+              <button
+                type="button"
+                className="tp-btn tp-btn--ghost tp-btn--sm"
+                onClick={() => {
+                  onApply('', '');
+                  setOpen(false);
+                }}
+              >
+                Limpar
+              </button>
+              <button
+                type="button"
+                className="tp-btn tp-btn--primary tp-btn--sm"
+                disabled={!!error || (!nf && !nt)}
+                onClick={() => {
+                  onApply(nf, nt);
+                  setOpen(false);
+                }}
+              >
+                Aplicar
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

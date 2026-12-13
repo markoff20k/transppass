@@ -568,9 +568,9 @@ const WIDGET_SAMPLE: Record<
   consumptionEbus: {
     value: 1.12,
     previous: 1.09,
-    unit: 'kmkwh',
+    unit: 'kwhkm',
     detail: '148 carros · 3 acima da faixa',
-    higherIsBetter: true,
+    higherIsBetter: false,
   },
 };
 

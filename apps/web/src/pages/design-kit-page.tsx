@@ -194,7 +194,7 @@ export function DesignKitPage() {
             tip={
               <>
                 <b>Encaixar preventiva</b>
-                <span>4 passos da Revisão leve — 20.000 km entram como sub-OS da OS-2026-000009, que já está com o carro. O carro não para outra vez, e a previsão da OS ganha ~2h30.</span>
+                <span>Abre uma OS de preventiva (Revisão leve — 20.000 km, 4 tarefas) ligada à OS-2026-000009, que já está com o carro. O carro não para outra vez, e a previsão ganha ~2h30.</span>
                 <span className="tp-muted">O clique abre a confirmação; nada muda antes dela.</span>
               </>
             }
@@ -346,7 +346,7 @@ export function DesignKitPage() {
         <p className="tp-muted">
           Todo painel de edição abre centralizado, como janela; o diálogo curto (confirmar) também. A dica (i)
           abre no hover, no foco e no toque, e se desloca para caber na tela; o texto sublinhado pontilhado é
-          dica em texto, para listas (os passos da preventiva).
+          dica em texto, para listas (as tarefas da preventiva).
         </p>
         <div className="tp-btn-group">
           <button type="button" className="tp-btn tp-btn--secondary" onClick={() => setPanel(true)}>Abrir painel</button>
@@ -358,8 +358,8 @@ export function DesignKitPage() {
               <span>Quantos carros aguardando valeta têm falha de segurança.</span>
             </InfoTip>
           </span>
-          <InfoTip label="Ver os passos" align="start" wide trigger="4 passos · ~2h30">
-            <b>4 passos · ~2h30</b>
+          <InfoTip label="Ver as tarefas" align="start" wide trigger="4 tarefas · ~2h30">
+            <b>4 tarefas · ~2h30</b>
             <ol className="steps-tip__list">
               <li><span>Trocar o óleo do motor<small>Mecânica</small></span><span>45min</span></li>
               <li><span>Trocar o filtro de combustível<small>Mecânica</small></span><span>30min</span></li>
@@ -469,7 +469,7 @@ export function DesignKitPage() {
             <tbody>
               <tr><td className="is-strong"><CarCode code="759" prefix="81759" /></td><td><span className="tp-state tp-state--running">Em linha</span></td><td className="is-num">184.320</td><td className="tp-muted">há 1 dia</td></tr>
               <tr className="is-warning"><td className="is-strong"><CarCode code="761" prefix="81761" /></td><td><span className="tp-state tp-state--stopped">Aguardando peça</span></td><td className="is-num">312.045</td><td className="tp-error">há 5 dias</td></tr>
-              <tr className="is-danger"><td className="is-strong"><CarCode code="105" prefix="80105" /></td><td><span className="tp-state tp-state--working">Em manutenção</span> <span className="tp-badge tp-badge--danger">segurança</span></td><td className="is-num">241.870</td><td className="tp-muted">há 1 dia</td></tr>
+              <tr className="is-danger"><td className="is-strong"><CarCode code="105" prefix="80105" /></td><td><span className="tp-state tp-state--working">Em manutenção</span> <span className="tp-badge tp-badge--danger">Segurança</span></td><td className="is-num">241.870</td><td className="tp-muted">há 1 dia</td></tr>
             </tbody>
           </table>
         </div>

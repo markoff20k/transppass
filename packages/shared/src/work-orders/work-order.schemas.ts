@@ -232,9 +232,11 @@ export const finishTaskSchema = z
     confirmedFailureModeCode: z.enum(FAILURE_MODE_CODES).optional(),
     confirmedSubsystemCode: z.enum(VMRS_SUBSYSTEM_CODES).optional(),
     confirmedPosition: z.enum(POSITION_CODES).optional(),
+    /** Código do defeito constatado na tabela da Transppass (ex.: 2503 correia do ar-condicionado). */
+    confirmedFoundCode: z.string().trim().min(1).max(8).optional(),
   })
-  .refine((v) => v.confirmedCatalogItemId || (v.confirmedFailureModeCode && v.confirmedSubsystemCode), {
-    message: 'Informe a causa constatada (modo de falha e subsistema)',
+  .refine((v) => v.confirmedCatalogItemId || (v.confirmedSubsystemCode && (v.confirmedFailureModeCode || v.confirmedFoundCode)), {
+    message: 'Informe o defeito constatado',
     path: ['confirmedSubsystemCode'],
   })
   .superRefine(positionRefinement('confirmedSubsystemCode', 'confirmedPosition'));
@@ -335,6 +337,17 @@ export const workOrderQuerySchema = z.object({
   search: z.string().trim().max(40).optional(),
   /** Carros 80 (lote AR9) ou 81 (lote E8), pelo prefixo do CCO. */
   lot: z.enum(['80', '81']).optional(),
+  /**
+   * Período (dias de São Paulo, AAAA-MM-DD, inclusive): a OS que esteve aberta em algum momento
+   * dele; a importada, pela data de abertura.
+   */
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /**
+   * Junta as OS importadas do sistema legado (todas encerradas) às do sistema, na mesma ordem e
+   * paginação. Ficam de fora quando o filtro pede estado, liberação, estouradas ou limpeza.
+   */
+  legacy: z.coerce.boolean().default(false),
 });
 
 export type OpenWorkOrderInput = z.infer<typeof openWorkOrderSchema>;
@@ -413,6 +426,8 @@ export interface TaskRow {
     inspectedAt: string;
     note: string | null;
     reasonDescription: string | null;
+    /** Quem inspecionou (o Líder que aprovou ou reprovou). */
+    inspectorName: string | null;
   } | null;
 }
 
@@ -426,6 +441,8 @@ export interface DowntimeBreakdown {
 export interface CleaningQueueRow {
   workOrderId: string;
   workOrderCode: string;
+  /** A OS de limpeza que nasceu no encerramento técnico da OS acima; nula na limpeza antiga e na OS de limpeza avulsa. */
+  cleaningOrder: { id: string; code: string } | null;
   vehicleId: string;
   vehicleCode: string;
   vehiclePlate: string;
@@ -495,6 +512,8 @@ export interface WorkOrderDetail {
   reason: string | null;
   eventId: string | null;
   eventCode: string | null;
+  /** Código alegado no evento (modo e subsistema): a conclusão do serviço já parte dele. */
+  eventFailure: { failureModeCode: string | null; subsystemCode: string | null } | null;
   /** Aguardando entrada: quando a necessidade foi sinalizada. Depois da entrada: quando o carro parou. */
   openedAt: string;
   /** Sem previsão enquanto a OS aguarda entrada: ela é pedida na entrada (RN-03). */
@@ -519,6 +538,13 @@ export interface WorkOrderDetail {
   } | null;
   /** Na OS que segura o carro: as OS do mesmo carro que aguardam entrada e podem ser feitas junto. */
   awaitingSiblings: { id: string; code: string; reason: string | null }[];
+  /**
+   * OS ligada (limpeza que nasceu no encerramento técnico, preventiva encaixada): a OS de origem,
+   * que segura o carro, corre o relógio e libera as duas juntas. Nula na OS que não é ligada.
+   */
+  origin: { id: string; code: string; type: WorkOrderType } | null;
+  /** As OS ligadas a esta: a limpeza e a preventiva encaixada, com a situação de cada uma. */
+  linked: { id: string; code: string; type: WorkOrderType; status: WorkOrderStatus }[];
   techClosedAt: string | null;
   releasedAt: string | null;
   releasedByName: string | null;
@@ -575,6 +601,28 @@ export interface WorkOrderSummary {
   tasksDone: number;
   /** Em que pé está a OS e o que falta (a mesma etapa da Fila, da TV e da página da OS). */
   stage: WorkOrderStage;
+  /**
+   * OS corretiva que recebeu uma preventiva ("Encaixar preventiva"): os itens da preventiva são
+   * sub-OS dela. Conta nos dois filtros de tipo, Corretiva e Preventiva.
+   */
+  withPreventive?: boolean;
+  /** OS ligada (limpeza do encerramento técnico, preventiva encaixada): a OS de origem, que segura o carro. */
+  origin?: { id: string; code: string };
+  /** OS importada do sistema legado: registro encerrado, sem relógio, previsão nem sub-OS. */
+  legacy?: WorkOrderLegacyInfo;
+}
+
+export interface WorkOrderLegacyInfo {
+  /** Número da ficha, quando a OS tem. */
+  ficha: string | null;
+  /** Tipo da ficha no sistema legado ("Recolhida anormal", "Socorro"…). */
+  kindLabel: string | null;
+  /** O que a oficina constatou, quando difere do alegado. */
+  found: string | null;
+  /** O que foi feito. */
+  actions: string | null;
+  /** Serviços e componentes lançados na ficha. */
+  items: string[];
 }
 
 // --- Histórico de manutenção: as fichas e OS do ERP-JB ---------------------

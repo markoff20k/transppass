@@ -238,7 +238,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     {query.isPending ? (
       <BrandLoader size={44} label="Carregando" />
     ) : query.isError ? (
-      <p className="tp-table__empty-row">Não deu para carregar a lista agora. Ela tenta de novo sozinha em instantes.</p>
+      <p className="tp-table__empty-row">Não foi possível carregar a lista. Nova tentativa automática em instantes.</p>
     ) : (
       <div className="tp-table-wrap">
         <table className="tp-table tp-table--filters pvr__table">

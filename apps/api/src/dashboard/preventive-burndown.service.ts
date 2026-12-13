@@ -197,7 +197,21 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     const [orders, events, cars] = await Promise.all([
       this.prisma.workOrder.findMany({
         where: { vehicleId: { in: ids }, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
-        select: { id: true, code: true, vehicleId: true, type: true, status: true, signalledAt: true, scheduledMaintenanceId: true },
+        select: {
+          id: true,
+          code: true,
+          vehicleId: true,
+          type: true,
+          status: true,
+          signalledAt: true,
+          scheduledMaintenanceId: true,
+          originWorkOrderId: true,
+          // Preventiva encaixada ainda aberta: a OS de origem já recebeu a preventiva.
+          linked: {
+            where: { type: WorkOrderType.PREVENTIVE, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
+            select: { id: true },
+          },
+        },
         // A que segura o carro vem primeiro (evento ou preventiva do plano, a mais recente), como no resto do sistema.
         orderBy: HOLDING_FIRST,
       }),
@@ -215,19 +229,27 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     for (const e of events) if (!eventBy.has(e.vehicleId)) eventBy.set(e.vehicleId, e);
 
     const items: PreventiveRangeItem[] = windows.map((w) => {
-      const own = ordersBy.get(w.vehicleId) ?? [];
+      const all = ordersBy.get(w.vehicleId) ?? [];
+      // OS ligada (limpeza/preventiva encaixada) não segura o carro: fica fora da escolha da OS.
+      const own = all.filter((o) => !o.originWorkOrderId);
       const corrective = own.find((o) => o.type === WorkOrderType.CORRECTIVE);
       const order = corrective ?? own[0] ?? null;
       const event = eventBy.get(w.vehicleId) ?? null;
       // A preventiva já em atendimento não é oportunidade: ela mesma fecha a janela.
       const running =
         w.schedule?.status === ScheduleStatus.IN_EXECUTION ||
-        own.some((o) => (o.type === WorkOrderType.PREVENTIVE || o.scheduledMaintenanceId) && o.status !== WorkOrderStatus.AWAITING_ENTRY);
+        all.some(
+          (o) =>
+            ((o.type === WorkOrderType.PREVENTIVE && !o.originWorkOrderId) || o.scheduledMaintenanceId) &&
+            o.status !== WorkOrderStatus.AWAITING_ENTRY,
+        );
       const stopped = w.vehicleStatus !== null && !RUNNING.includes(w.vehicleStatus as VehicleStatus);
       const seize = !running && (stopped || !!corrective || !!event);
       // A OS de evento que segura o carro e ainda recebe serviço: é nela que a preventiva entra junto.
       const holding = own.find(
-        (o) => o.signalledAt === null && RECEIVES_SERVICES.includes(o.status) && o.type !== WorkOrderType.PREVENTIVE && !o.scheduledMaintenanceId,
+        (o) => o.signalledAt === null && RECEIVES_SERVICES.includes(o.status) && o.type !== WorkOrderType.PREVENTIVE &&
+          !o.scheduledMaintenanceId &&
+          !o.linked.length,
       );
       const car = carBy.get(w.vehicleId);
       return {
@@ -363,11 +385,12 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       }),
       // A OS preventiva avulsa (sinalizada à mão) fica fora do plano: não fecha janela. A de
       // evento que recebeu a preventiva ("Encaixar preventiva") fecha, pela parada ligada a ela.
+      // A encaixada é OS ligada: só fecha com a parada; liberada em parte (parada solta), não conta.
       this.prisma.workOrder.findMany({
         where: {
           signalledAt: null,
           AND: [
-            { OR: [{ type: WorkOrderType.PREVENTIVE }, { scheduledMaintenanceId: { not: null } }] },
+            { OR: [{ type: WorkOrderType.PREVENTIVE, originWorkOrderId: null }, { scheduledMaintenanceId: { not: null } }] },
             {
               OR: [
                 { status: WorkOrderStatus.RELEASED, releasedAt: { gte: since, lt: until } },

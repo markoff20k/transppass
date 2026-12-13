@@ -44,15 +44,28 @@ export function StartPanel({ row, taskId, onClose }: { row: GarageSheetRow; task
   });
 
   const open = choosing || !technicianId;
+  // Vários de uma vez: o título e o botão dizem quantos, para o clique nunca ser por engano.
+  const bulk = !one && pendingCount > 1;
 
   return (
-    <PanelShell row={row} title="Iniciar serviço" onClose={onClose} footer={<ConfirmFooter c={c} label="Iniciar serviço" onCancel={onClose} />}>
+    <PanelShell row={row} title={bulk ? `Iniciar ${pendingCount} serviços` : 'Iniciar serviço'} onClose={onClose} footer={<ConfirmFooter c={c} label={bulk ? `Iniciar os ${pendingCount} serviços` : 'Iniciar serviço'} onCancel={onClose} />}>
       {one ? (
         <p className="gp-hint">
           <b>{one.code}</b> · {one.description}
         </p>
       ) : (
-        pendingCount > 1 && <p className="gp-hint">Inicia os {pendingCount} serviços pendentes desta ficha com o mesmo mecânico.</p>
+        bulk && (
+          <p className="gp-hint">
+            Todos os serviços pendentes desta ficha começam agora, com o mesmo mecânico:{' '}
+            <b>
+              {row.tasks
+                .filter((t) => t.status === 'PENDING')
+                .map((t) => t.code)
+                .join(', ')}
+            </b>
+            .
+          </p>
+        )
       )}
       {open ? (
         <div className="gp-block" {...c.mark('gp-tech')}>

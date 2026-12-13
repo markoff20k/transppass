@@ -323,8 +323,9 @@ describe('Nova OS: a consulta antes de abrir', () => {
     expect(check.openWorkOrders[0]?.reason).toContain('Trocar o retrovisor direito');
     expect(check.openWorkOrders[1]?.reason).toContain('Revisão A');
     // Entram as que seguram o carro e as que aguardam entrada: só liberada e cancelada ficam de fora.
+    // A OS ligada (limpeza, preventiva encaixada) aparece dentro da origem, não como aviso próprio.
     const args = prisma.workOrder.findMany.mock.calls[0][0];
-    expect(args.where).toEqual({ vehicleId: CAR, status: { notIn: ['RELEASED', 'CANCELLED'] } });
+    expect(args.where).toEqual({ vehicleId: CAR, status: { notIn: ['RELEASED', 'CANCELLED'] }, originWorkOrderId: null });
     expect(args.orderBy).toEqual({ openedAt: 'desc' });
   });
 

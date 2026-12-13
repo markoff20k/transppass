@@ -9,6 +9,7 @@ import {
   TASK_STATUS_LABELS,
   TaskStatus,
   WORK_ORDER_STATUS_LABELS,
+  WORK_ORDER_TYPE_LABELS,
   WorkOrderStatus,
   type FailureCatalogItem,
   type MaterialOption,
@@ -21,6 +22,8 @@ import {
   WorkOrderExecution,
   isAwaitingWithdrawal,
   materialRequestLabel,
+  subsystemByCode,
+  type FoundDefectOptions,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes, toLocalInput } from '@/lib/format';
@@ -106,13 +109,22 @@ function nextStepFor(
   }
 
   const tasks = d.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
-  if (d.status === WorkOrderStatus.OPEN) {
+  // OS de limpeza sem serviço (a avulsa e a ligada, que nasce no encerramento técnico): não há
+  // atendimento nem serviço a iniciar; o caminho é limpeza e liberação.
+  const cleaningOnly = d.type === 'CLEANING' && tasks.length === 0;
+  // OS ligada (preventiva encaixada): o carro, o encerramento e a liberação são da OS de origem.
+  const origin = d.origin;
+  const toOrigin = origin ? { label: `Abrir a ${origin.code}`, to: `/os/${origin.id}` } : undefined;
+  if (d.status === WorkOrderStatus.OPEN && !cleaningOnly) {
     const first = tasks.find((t) => t.status === TaskStatus.PENDING);
+    if (!first && origin) {
+      return { tone: 'warning', title: 'Serviços da preventiva parados', text: `Nenhum serviço desta OS pode começar agora. Ela segue junto com a ${origin.code}, que segura o carro.`, link: toOrigin };
+    }
     return first
       ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. ${manual ? 'Iniciar tira a OS da fila da oficina.' : 'Iniciar tira o carro da fila e o relógio passa a contar como execução.'}`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
       : { tone: 'brand', title: 'Inicie o atendimento', text: manual ? 'Tira a OS da fila da oficina e o serviço começa.' : 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
   }
-  if (tasks.length === 0) {
+  if (tasks.length === 0 && !cleaningOnly) {
     return d.eventCode
       ? { tone: 'brand', title: 'Registre o serviço do evento', text: `Esta OS foi aberta sem o serviço da falha. Um clique cria o S01 com a falha do evento ${d.eventCode}; depois é seguir no cartão: técnico, material, início e conclusão.`, action: { label: 'Criar o serviço do evento', run: () => ctx.post(`${d.id}/event-task`) } }
       : { tone: 'brand', title: 'Acrescente o serviço a executar', text: 'A OS ainda não tem serviço. Cada especialidade (mecânica, elétrica, funilaria…) recebe o seu, com técnico, material e checklist.', action: { label: 'Adicionar serviço', run: () => ctx.open({ kind: 'add-task' }) } };
@@ -140,6 +152,14 @@ function nextStepFor(
       return { tone: 'brand', title: `Marque o checklist da ${inProgress.code}`, text: `${missing} item(ns) ainda não marcado(s). Com o checklist completo, o serviço pode ser concluído com a causa constatada.`, action: { label: `Ir para a ${inProgress.code}`, run: () => scrollTo(`task-${inProgress.id}`) } };
     }
     return { tone: 'brand', title: `Conclua o serviço ${inProgress.code}`, text: 'Registre a causa constatada: o serviço fica pronto para a inspeção.', action: { label: `Concluir ${inProgress.code}`, run: () => ctx.open({ kind: 'finish-task', task: inProgress }) } };
+  }
+  // OS de origem com a preventiva encaixada ainda em aberto: os serviços dela seguram o encerramento.
+  const openLinked = d.linked.find((l) => l.type === 'PREVENTIVE' && l.status !== WorkOrderStatus.RELEASED && l.status !== WorkOrderStatus.CANCELLED);
+  if (!d.techClosedAt && !origin && openLinked && !d.gates.allTasksSettled) {
+    return { tone: 'brand', title: `Conclua os serviços da preventiva ${openLinked.code}`, text: 'Os serviços desta OS terminaram; falta a preventiva encaixada, que sai junto com ela. Na Garagem eles aparecem na mesma ficha (P01, P02…).', link: { label: `Abrir a ${openLinked.code}`, to: `/os/${openLinked.id}` } };
+  }
+  if (!d.techClosedAt && origin) {
+    return { tone: 'brand', title: 'Serviços da preventiva concluídos', text: `O encerramento técnico, a inspeção e a liberação desta OS acontecem junto com a ${origin.code}, que segura o carro.`, link: toOrigin };
   }
   if (!d.techClosedAt) {
     return { tone: 'brand', title: 'Encerre tecnicamente a OS', text: 'Todo o serviço terminou. O encerramento manda o carro para a inspeção e abre o checklist de limpeza.', action: { label: 'Encerrar tecnicamente', run: () => ctx.post(`${d.id}/tech-close`) } };
@@ -233,7 +253,8 @@ export function WorkOrderPage() {
   const awaiting = data?.status === WorkOrderStatus.AWAITING_ENTRY;
   const cancelled = data?.status === WorkOrderStatus.CANCELLED;
   const isOpen = data && !awaiting && data.status !== WorkOrderStatus.RELEASED && data.status !== WorkOrderStatus.CANCELLED;
-  const canEdit = isOpen && data.status !== WorkOrderStatus.TECH_CLOSED;
+  // A OS de limpeza ligada (nasce no encerramento técnico) não recebe serviço: o serviço vai na OS de origem.
+  const canEdit = isOpen && data.status !== WorkOrderStatus.TECH_CLOSED && !(data.origin && data.type === 'CLEANING');
   // Preparar (sub-OS, técnico, material) vale também antes da entrada; executar, não.
   const canPrepare = canEdit || awaiting;
   // Entrada, cancelamento e "executar junto": os mesmos perfis que a API aceita.
@@ -286,7 +307,9 @@ export function WorkOrderPage() {
   const neverEntered = awaiting || (cancelled && !data.estimatedCompletionAt);
   // OS aberta à mão não para o carro em nenhum estado: sem relógio de indisponibilidade.
   const manual = data.isManual;
-  const path = [
+  // OS de limpeza sem serviço (avulsa ou ligada): o caminho é só a limpeza e a liberação.
+  const cleaningPath = data.type === 'CLEANING' && data.tasks.length === 0;
+  const fullPath = [
     // OS aberta à mão: o início da atuação é o primeiro passo e põe a OS na fila da oficina; o carro segue disponível.
     ...(awaiting || manual ? [{ label: 'Início da atuação', done: !awaiting, hint: awaiting ? (data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível') : formatDateTime(data.openedAt) }] : []),
     { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} serviço(s) concluído(s)` : 'nenhum serviço ainda' },
@@ -295,6 +318,7 @@ export function WorkOrderPage() {
     { label: 'Limpeza', done: data.gates.cleaningDone, hint: data.cleaning ? (data.cleaning.status === 'DONE' ? 'checklist fechado' : data.cleaning.status === 'IN_PROGRESS' ? 'em andamento' : 'ainda não iniciada') : 'abre com o encerramento técnico' },
     { label: manual ? 'Conclusão' : 'Liberação', done: Boolean(data.releasedAt), hint: data.releasedAt ? `${formatDateTime(data.releasedAt)} · ${data.releasedByName ?? '—'}` : manual ? (canRelease ? 'a Manutenção conclui' : 'só a Manutenção conclui (RN-04)') : canRelease ? 'a Manutenção libera' : 'só a Manutenção libera (RN-04)' },
   ];
+  const path = cleaningPath ? fullPath.filter((p) => p.label === 'Limpeza' || p.label === 'Liberação' || p.label === 'Conclusão') : fullPath;
   const currentIndex = path.findIndex((p) => !p.done);
 
   const done = data.tasks.filter((t) => t.status === TaskStatus.APPROVED || t.status === TaskStatus.DONE).length;
@@ -346,7 +370,7 @@ export function WorkOrderPage() {
           </div>
           <div>
             <dt>Tipo</dt>
-            <dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'}</dd>
+            <dd>{WORK_ORDER_TYPE_LABELS[data.type]}</dd>
           </div>
         </dl>
         <div className="wo-band__foot">
@@ -356,13 +380,32 @@ export function WorkOrderPage() {
             ) : (
               <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
             )}
-            {data.isOverdue && <span className="tp-badge tp-badge--status tp-badge--pending">previsão estourada</span>}
+            {data.isOverdue && <span className="tp-badge tp-badge--status tp-badge--pending">Previsão estourada</span>}
             {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="tp-badge tp-badge--warning">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
           </div>
           <p className="wo-band__reason">
             <span>Motivo</span> {data.reason ?? '—'}
             {data.eventCode && <span className="tp-mono"> · {data.eventCode}</span>}
           </p>
+          {/* OS ligada: a limpeza do encerramento e a preventiva encaixada saem junto com a OS de origem. */}
+          {data.origin && (
+            <p className="wo-band__link">
+              <span>Ligada à</span>{' '}
+              <Link to={`/os/${data.origin.id}`}>{data.origin.code}</Link> ({WORK_ORDER_TYPE_LABELS[data.origin.type]}): sai junto com ela, e o
+              relógio do carro corre nela.
+            </p>
+          )}
+          {data.linked.length > 0 && (
+            <p className="wo-band__link">
+              <span>{data.linked.length === 1 ? 'OS ligada' : 'OS ligadas'}</span>{' '}
+              {data.linked.map((l, i) => (
+                <span key={l.id}>
+                  {i > 0 && ' · '}
+                  <Link to={`/os/${l.id}`}>{l.code}</Link> {WORK_ORDER_TYPE_LABELS[l.type]}, {WORK_ORDER_STATUS_LABELS[l.status].toLowerCase()}
+                </span>
+              ))}
+            </p>
+          )}
         </div>
       </section>
 
@@ -570,11 +613,11 @@ export function WorkOrderPage() {
               </div>
               <div>
                 <dt>OS de origem</dt>
-                <dd>{data.jbWorkOrderNumber ?? '—'}</dd>
+                <dd>{data.origin ? <Link to={`/os/${data.origin.id}`}>{data.origin.code}</Link> : (data.jbWorkOrderNumber ?? '—')}</dd>
               </div>
               <div>
                 <dt>Tipo</dt>
-                <dd>{data.type === 'CORRECTIVE' ? 'Corretiva' : 'Preventiva'}</dd>
+                <dd>{WORK_ORDER_TYPE_LABELS[data.type]}</dd>
               </div>
               <div>
                 <dt>Encerramento técnico</dt>
@@ -630,6 +673,7 @@ export function WorkOrderPage() {
       />
       <FinishTaskDrawer
         task={panel.kind === 'finish-task' ? panel.task : null}
+        alleged={data.eventFailure}
         onClose={() => setPanel({ kind: 'closed' })}
         onDone={() => {
           setPanel({ kind: 'closed' });
@@ -875,7 +919,13 @@ function TaskCard({
 
       {task.lastInspection && (
         <p className={task.lastInspection.result === InspectionResult.REJECTED ? 'tp-error' : 'tp-muted'}>
-          Inspeção {task.lastInspection.result === InspectionResult.REJECTED ? 'reprovada' : 'aprovada'} em{' '}
+          Inspeção {task.lastInspection.result === InspectionResult.REJECTED ? 'reprovada' : 'aprovada'}
+          {task.lastInspection.inspectorName && (
+            <>
+              {' '}por <b>{task.lastInspection.inspectorName}</b>
+            </>
+          )}{' '}
+          em{' '}
           {formatDateTime(task.lastInspection.inspectedAt)}
           {task.lastInspection.reasonDescription && ` — ${task.lastInspection.reasonDescription}`}
         </p>
@@ -1243,10 +1293,39 @@ function AddTaskDrawer({ open, workOrderId, onClose, onDone }: { open: boolean; 
   );
 }
 
-function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onClose: () => void; onDone: () => void }) {
+function FinishTaskDrawer({
+  task,
+  alleged,
+  onClose,
+  onDone,
+}: {
+  task: TaskRow | null;
+  /** O código alegado no evento: o serviço da falha (S01) já abre com ele, e o Líder ajusta se preciso. */
+  alleged: WorkOrderDetail['eventFailure'];
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const [causeId, setCauseId] = useState('');
   const [code, setCode] = useState<FailureCodeValue>(EMPTY_FAILURE_CODE);
+  const startFrom = task?.code === 'S01' && alleged?.subsystemCode ? alleged : null;
+  const [prefilled, setPrefilled] = useState<string | null>(null);
+  if (task && startFrom && prefilled !== task.id) {
+    setPrefilled(task.id);
+    setCode({ failureModeCode: startFrom.failureModeCode ?? '', subsystemCode: startFrom.subsystemCode ?? '', position: '' });
+  }
+  const [foundCode, setFoundCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  // Defeito constatado da tabela da Transppass para o sistema escolhido (o mesmo do painel da Garagem).
+  const systemCode = subsystemByCode(code.subsystemCode)?.systemCode ?? '';
+  const found = useQuery({
+    queryKey: ['catalog', 'found-defects', systemCode],
+    queryFn: () => api.get<FoundDefectOptions>(`/catalog/found-defects?system=${systemCode}`),
+    enabled: Boolean(task) && Boolean(systemCode),
+    staleTime: 5 * 60_000,
+  });
+  const foundList = found.data?.all ?? [];
+  const hasFound = foundList.length > 0;
 
   const catalog = useQuery({
     queryKey: ['catalog', 'items', 'for-cause'],
@@ -1256,18 +1335,26 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
 
   const mutation = useMutation({
     meta: { success: 'Serviço concluído — vai para a inspeção' },
-    mutationFn: () => api.post(`/work-orders/tasks/${task?.id}/finish`, { confirmedCatalogItemId: causeId || undefined, ...toCodeFields(code, 'confirmed') }),
+    mutationFn: () =>
+      api.post(`/work-orders/tasks/${task?.id}/finish`, {
+        confirmedCatalogItemId: causeId || undefined,
+        ...toCodeFields(code, 'confirmed'),
+        ...(hasFound && foundCode ? { confirmedFoundCode: foundCode } : {}),
+      }),
     onSuccess: () => {
       setCauseId('');
       setCode(EMPTY_FAILURE_CODE);
+      setFoundCode('');
       setError(null);
       onDone();
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao concluir'),
   });
   // A causa vale pelo código composto ou pelo atalho do catálogo.
+  // Com a tabela do sistema, o defeito constatado é dela (o modo de falha fica opcional); sem ela, o código composto.
   const req = useRequired([
-    { id: 'ft-search', label: 'Defeito constatado', ok: Boolean(causeId || (code.subsystemCode && code.failureModeCode)) },
+    { id: 'ft-search', label: 'Sistema e falha', ok: Boolean(causeId || (code.subsystemCode && (code.failureModeCode || hasFound))) },
+    ...(hasFound && !causeId ? [{ id: 'ft-found', label: 'Defeito constatado', ok: Boolean(foundCode) }] : []),
   ]);
 
   if (!task) return null;
@@ -1294,8 +1381,28 @@ function FinishTaskDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
         <div className="tp-alert tp-alert--warning">Faltam {pending} item(ns) do checklist. Marque todos antes de concluir.</div>
       )}
       <div className="tp-stack">
-        <h3>Causa constatada <span className="tp-label__hint">RN-13 — de lista, no código composto</span></h3>
-        <FailureCodePicker value={code} onChange={setCode} idPrefix="ft" missing={req.isMissing('ft-search')} label="Defeito constatado" />
+        <h3>Defeito constatado <span className="tp-label__hint">RN-13 — de lista</span></h3>
+        <FailureCodePicker value={code} onChange={(v) => { setCode(v); if (subsystemByCode(v.subsystemCode)?.systemCode !== systemCode) setFoundCode(''); }} idPrefix="ft" missing={req.isMissing('ft-search')} label="Sistema e falha" />
+        {hasFound && (
+          <label className="tp-field" {...req.mark('ft-found')}>
+            <span className="tp-label">
+              Defeito constatado <span className="tp-label__required">obrigatório</span>
+            </span>
+            <select id="ft-found" className="tp-select" value={foundCode} onChange={(e) => setFoundCode(e.target.value)}>
+              <option value="">Selecione…</option>
+              <optgroup label="Mais comuns">
+                {(found.data?.top ?? []).map((f) => (
+                  <option key={`top-${f.code}`} value={f.code}>{f.name}</option>
+                ))}
+              </optgroup>
+              <optgroup label="Todos do sistema">
+                {foundList.map((f) => (
+                  <option key={f.code} value={f.code}>{f.name}</option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+        )}
         <label className="tp-field">
           <span className="tp-label">Ou um atalho do catálogo</span>
           <select id="ft-cause" className="tp-select" value={causeId} onChange={(e) => { setCauseId(e.target.value); const item = (catalog.data?.data ?? []).find((i) => i.id === e.target.value); if (item?.failureModeCode && item.subsystemCode) setCode({ failureModeCode: item.failureModeCode, subsystemCode: item.subsystemCode, position: '' }); }}>

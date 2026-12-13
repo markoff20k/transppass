@@ -46,7 +46,7 @@ export function PanelShell({ row, letter, title, footer, width = 560, still, onC
       <div className="gp-car">
         <CarCode code={row.vehicleCode} />
         <div className="gp-car__txt">
-          <p className="gp-car__k">Falha</p>
+          <p className="gp-car__k">Defeito alegado</p>
           <p className="gp-car__v">
             {row.failure.title}
             {row.failure.detail && <small> · {row.failure.detail}</small>}
@@ -71,6 +71,8 @@ export interface SegOption<T extends string> {
   value: T;
   label: ReactNode;
   hint?: string;
+  /** Cor da opção marcada: verde para aprovar, vermelho fosco para reprovar. Sem tom, grafite. */
+  tone?: 'success' | 'danger';
 }
 
 interface SegProps<T extends string> {
@@ -95,6 +97,7 @@ export function Seg<T extends string>({ id, label, options, value, onChange, lay
           role="radio"
           aria-checked={o.value === value}
           className={`tp-segmented__item${o.value === value ? ' is-active' : ''}`}
+          data-tone={o.tone}
           onClick={() => onChange(o.value)}
         >
           <span className="gp-seg__label">{o.label}</span>

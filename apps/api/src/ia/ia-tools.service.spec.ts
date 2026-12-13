@@ -110,7 +110,8 @@ describe('IaToolsService', () => {
     expect(status?.enum).toContain('AWAITING_ENTRY');
     const r = await svc.execute('os_lista', { status: 'AWAITING_ENTRY' });
     expect(r.ok).toBe(true);
-    expect(workOrders.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'AWAITING_ENTRY', onlyOpen: true }));
+    // Uma OS por carro: a OS ligada fica de fora da contagem da IA.
+    expect(workOrders.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'AWAITING_ENTRY', onlyOpen: true }), { rootsOnly: true });
   });
 
   it('frota_resumo não explica carro parado por OS que só aguarda atuação', async () => {

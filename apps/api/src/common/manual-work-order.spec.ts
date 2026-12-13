@@ -57,7 +57,72 @@ describe('Relógio de indisponibilidade', () => {
   });
 });
 
+describe('Relógio da OS ligada (limpeza do encerramento técnico, preventiva encaixada)', () => {
+  const ORIGIN = '55555555-5555-4555-8555-555555555555';
+
+  /** A ligada aponta para a origem; a origem é OS de evento, com o relógio do carro. */
+  function linkedBuild(open: Record<string, unknown> | null = null) {
+    const built = build(null, open);
+    built.prisma.workOrder.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(where.id === WO ? { originWorkOrderId: ORIGIN, signalledAt: null, eventId: null } : { originWorkOrderId: null, ...fromEvent }),
+    );
+    return built;
+  }
+
+  it('a troca de causa pedida pela ligada fecha e abre o segmento no relógio da origem', async () => {
+    const startedAt = new Date(Date.now() - 600_000);
+    const { prisma, downtime } = linkedBuild({ id: 'seg-origem', cause: 'EXECUTION', startedAt });
+    await downtime.switchCause(prisma as never, WO, 'CLEANING' as never);
+    expect(prisma.downtimeSegment.findFirst.mock.calls[0][0].where).toEqual({ workOrderId: ORIGIN, endedAt: null });
+    expect(prisma.downtimeSegment.update.mock.calls[0][0].where).toEqual({ id: 'seg-origem' });
+    expect(prisma.downtimeSegment.create).toHaveBeenCalledTimes(1);
+    expect(prisma.downtimeSegment.create.mock.calls[0][0].data).toMatchObject({ workOrderId: ORIGIN, cause: 'CLEANING' });
+  });
+
+  it('a mesma causa já aberta na origem não fatia o relógio', async () => {
+    const { prisma, downtime } = linkedBuild({ id: 'seg-origem', cause: 'EXECUTION', startedAt: new Date() });
+    await downtime.switchCause(prisma as never, WO, 'EXECUTION');
+    expect(prisma.downtimeSegment.update).not.toHaveBeenCalled();
+    expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
+  });
+
+  it('abrir e pausar na ligada não fazem nada: o relógio é da origem', async () => {
+    const { prisma, downtime } = linkedBuild({ id: 'seg-origem', cause: 'EXECUTION', startedAt: new Date() });
+    await downtime.start(prisma as never, WO, 'QUEUE', new Date());
+    await downtime.pause(prisma as never, WO);
+    expect(prisma.downtimeSegment.create).not.toHaveBeenCalled();
+    expect(prisma.downtimeSegment.update).not.toHaveBeenCalled();
+    expect(prisma.downtimeSegment.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('parar a ligada devolve 0: o total do carro fica na origem', async () => {
+    const { prisma, downtime } = linkedBuild();
+    expect(await downtime.stop(prisma as never, WO)).toBe(0);
+    expect(prisma.downtimeSegment.findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('Status do carro', () => {
+  it('a OS de limpeza ligada nunca mexe no carro, em etapa nenhuma', async () => {
+    for (const status of ['OPEN', 'IN_PROGRESS', 'IN_CLEANING', 'TECH_CLOSED', 'RELEASED']) {
+      const { prisma } = build({ ...fromEvent, eventId: null, type: 'CLEANING', originWorkOrderId: 'origem', status, vehicleId: CAR });
+      await syncVehicleWithWorkOrder(prisma as never, WO);
+      expect(prisma.vehicle.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a preventiva encaixada move o carro nas etapas dela, menos na liberação (que é da origem)', async () => {
+    const linkedPreventive = { signalledAt: null, eventId: null, type: 'PREVENTIVE', originWorkOrderId: 'origem', vehicleId: CAR };
+    const waiting = build({ ...linkedPreventive, status: 'WAITING_PART' });
+    await syncVehicleWithWorkOrder(waiting.prisma as never, WO);
+    expect(waiting.prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: CAR }, data: { status: 'AWAITING_PART' } });
+    for (const status of ['RELEASED', 'CANCELLED']) {
+      const { prisma } = build({ ...linkedPreventive, status });
+      await syncVehicleWithWorkOrder(prisma as never, WO);
+      expect(prisma.vehicle.update).not.toHaveBeenCalled();
+    }
+  });
+
   it('a OS aberta à mão não muda o carro, em etapa nenhuma', async () => {
     for (const status of ['OPEN', 'IN_PROGRESS', 'WAITING_PART', 'TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING', 'RELEASED']) {
       const { prisma } = build({ ...manual, status, vehicleId: CAR });
@@ -98,7 +163,8 @@ describe('Status do carro', () => {
     await reconcileVehicle(prisma as never, CAR);
     const select = prisma.vehicle.findUnique.mock.calls[0][0].select;
     expect(select.workOrders.where).toMatchObject({ signalledAt: null });
-    expect(select.queueEntries.where.OR).toEqual([{ workOrderId: null }, { workOrder: { is: { signalledAt: null } } }]);
+    // A OS ligada (limpeza, preventiva encaixada) também fica de fora: quem segura o carro é a origem.
+    expect(select.queueEntries.where.OR).toEqual([{ workOrderId: null }, { workOrder: { is: { signalledAt: null, originWorkOrderId: null } } }]);
     expect(prisma.vehicle.update).not.toHaveBeenCalled();
   });
 });

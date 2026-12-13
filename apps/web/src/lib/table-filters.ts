@@ -21,7 +21,7 @@ export type FilterCol<T> =
   /** Busca por trecho, sem diferenciar maiúscula nem acento. `get` devolve tudo o que a célula mostra. */
   | { key: string; kind: 'text'; label: string; get: (row: T) => string | number | null | undefined; placeholder?: string }
   /** Lista com os valores que existem na coluna (ou `options`, na ordem dada). `get` devolve o rótulo da célula. */
-  | { key: string; kind: 'select'; label: string; get: (row: T) => string | null | undefined; options?: readonly string[]; all?: string }
+  | { key: string; kind: 'select'; label: string; get: (row: T) => string | null | undefined; options?: readonly string[]; all?: string; /** Vários valores marcados (caixas de marcar), guardados como "A|B". */ multi?: boolean }
   /** Número: trecho ("1034"), comparação (">1000", "<=500", "=3") ou faixa ("1000-2000"). */
   | { key: string; kind: 'number'; label: string; get: (row: T) => number | null | undefined; placeholder?: string }
   /** Período: de/até, pelo dia de Brasília. `get` devolve a data ISO. */
@@ -63,6 +63,10 @@ export const foldText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, ''
 
 /** Dia de Brasília (aaaa-mm-dd) de uma data ISO; data sem hora passa direto. */
 const dayOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : new Date(iso).toLocaleDateString('sv-SE', { timeZone: TZ }));
+
+/** Minuto de Brasília (aaaa-mm-ddThh:mm) de uma data ISO. */
+const stampOf = (iso: string) =>
+  new Date(iso).toLocaleString('sv-SE', { timeZone: TZ, hour12: false }).slice(0, 16).replace(' ', 'T');
 
 /** "1.234,5" ou "1234.5" vira número; o ponto de milhar sai. */
 function parseNumber(s: string): number | null {
@@ -106,15 +110,26 @@ function rowTest<T>(col: FilterCol<T>, values: Record<string, string>): ((row: T
     const from = values[`${col.key}.from`] ?? '';
     const to = values[`${col.key}.to`] ?? '';
     if (!from && !to) return null;
+    // Limite com hora ("aaaa-mm-ddThh:mm") compara até o minuto; só a data, o dia inteiro.
     return (row) => {
       const v = col.get(row);
       if (!v) return false;
       const day = dayOf(v);
-      return (!from || day >= from) && (!to || day <= to);
+      const stamp = from.includes('T') || to.includes('T') ? stampOf(v) : '';
+      const okFrom = !from || (from.includes('T') ? stamp >= from : day >= from);
+      const okTo = !to || (to.includes('T') ? stamp <= to : day <= to);
+      return okFrom && okTo;
     };
   }
   const raw = values[col.key] ?? '';
-  if (col.kind === 'select') return raw ? (row) => col.get(row) === raw : null;
+  if (col.kind === 'select') {
+    if (!raw) return null;
+    if (col.multi) {
+      const picked = new Set(raw.split('|'));
+      return (row) => picked.has(col.get(row) ?? '');
+    }
+    return (row) => col.get(row) === raw;
+  }
   if (col.kind === 'number') {
     const test = numberTest(raw);
     return test

@@ -110,7 +110,7 @@ docker compose -f docker-compose.prod.yml exec api npm run db:seed
 
 > O seed cria as personas com senha padrão (`admin@transppass.local` / `admin123` e as demais em `COMO-RODAR.md`). Troque as senhas assim que entrar — o sistema vai estar exposto na internet.
 
-Para apresentar o sistema com uma garagem em movimento (13 carros, seis meses de histórico, fila, OS em todas as etapas, preventiva, plantão), rode também o **seed de demonstração**:
+Para apresentar o sistema com uma garagem em movimento, prefira o interruptor **Simulação** do cabeçalho (Administrador e PCM): ele monta a demonstração sobre a frota real e apaga tudo ao desligar. O **seed de demonstração** antigo continua disponível, mas só para banco sem dados reais:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec api npm run db:seed:demo
@@ -145,6 +145,8 @@ e reinicie a API: `docker compose -f docker-compose.prod.yml up -d api`.
 
 A API roda sozinha, sem configuração: a cada 5 min marca janelas de reposição estouradas; a cada hora recalcula a projeção de km e escalona peças com prazo vencido; às 02:10 grava o snapshot mensal dos indicadores. Os endpoints de disparo manual continuam existindo.
 
+Também sobem com a API: a cada minuto, a reclassificação de PAM aberto há mais de 30 minutos como Socorro; a cada 30 min, a leitura de lentidão da CET (tabela `traffic_readings`; `TRAFFIC_DISABLED=true` desliga); a chuva da última hora e do dia vem da Open-Meteo (cache de 10 min, gravada em `rain_days`). As duas são usadas no letreiro e nas notas dos cartões de viagens perdidas e consumo diesel. O front guarda os arquivos das versões anteriores no volume `web_assets`, então quem está com a tela aberta durante um deploy não precisa apertar F5.
+
 ## Atualizar depois (nova versão no GitHub)
 
 ```bash
@@ -154,7 +156,37 @@ docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml image prune -f
 ```
 
-A API sincroniza o schema sozinha ao subir (`prisma db push`); os dados ficam no volume `pgdata`.
+A API sincroniza o schema sozinha ao subir (`prisma db push`); os dados ficam no volume `pgdata`. **Quando o `db push` pede confirmação (aviso de perda de dados), ele para e a API não sobe**: o container fica reiniciando com o aviso no log. Nesse caso, leia o aviso no log e só então rode o push à mão (`docker compose -f docker-compose.prod.yml run --rm api npx prisma db push --skip-generate`, acrescentando `--accept-data-loss` apenas se o aviso for seguro).
+
+### Nota da versão de 12/12/2026 (Garagem, OS ligadas e limpeza como OS) — `db:push` automático
+
+Mudanças no banco, todas aditivas (colunas novas, nulas, e índices comuns):
+
+| Tabela | Mudança |
+| --- | --- |
+| `work_orders` | coluna nova `originWorkOrderId` (uuid, **nula**), com índice: aponta a OS ligada (limpeza do encerramento técnico, preventiva encaixada) para a OS de origem |
+| `cleanings` | coluna nova `cleaningWorkOrderId` (uuid, nula), com índice: a OS de limpeza ligada |
+| `work_order_tasks` | coluna nova `confirmedFoundCode` (nula): defeito constatado escolhido pelo Líder na Garagem |
+
+Nenhuma delas tem restrição de unicidade: o `db push` da subida da API aplica tudo **sem aviso de perda de dados** (testado numa cópia do banco sem as colunas, com o comando sem nenhuma flag). O deploy é o de sempre; faça o backup antes, como em toda atualização:
+
+```bash
+cd /opt/transppass/app
+git pull
+docker compose -f docker-compose.prod.yml build api web
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml logs --tail=40 api   # deve mostrar "Your database is now in sync"
+```
+
+Para conferir no banco:
+
+```sql
+SELECT column_name, is_nullable FROM information_schema.columns
+WHERE table_name IN ('work_orders','cleanings','work_order_tasks')
+  AND column_name IN ('originWorkOrderId','cleaningWorkOrderId','confirmedFoundCode');
+```
+
+As OS abertas antes da atualização continuam funcionando e terminam do jeito antigo (preventiva como serviço da corretiva, limpeza registrada na própria OS); só as novas nascem como OS ligadas. Nenhum indicador muda por causa disso (teste de não regressão na seção 5.3 do roteiro de validação).
 
 ## Levar o banco da máquina de desenvolvimento para o servidor
 

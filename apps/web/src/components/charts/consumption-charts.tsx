@@ -13,6 +13,7 @@ import {
 import { formatNumber } from '@/lib/format';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { ENERGY_COLOR, dayLabel, fmtAmount, fmtDeviation, fmtRatio, improvement, monthLabel, pointLabel, unitsOf, type Granularity, type TrendPoint } from '@/lib/consumption';
+import { CHART_ANIM } from './chart-anim';
 
 /**
  * Gráficos do consumo (diesel e energia). Mesma gramática dos outros gráficos
@@ -148,8 +149,8 @@ export function ConsumptionTrendChart({
               );
             }}
           />
-          <Line type="monotone" dataKey="ratio" stroke="none" dot={{ r: weekly ? 4 : 3, fill: color, fillOpacity: weekly ? 1 : 0.55, stroke: 'var(--color-surface)', strokeWidth: 1.5 }} activeDot={{ r: 5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }} isAnimationActive={false} connectNulls={false} />
-          <Line type="monotone" dataKey="rolling7" stroke={color} strokeWidth={2.4} dot={false} activeDot={false} isAnimationActive={false} connectNulls>
+          <Line type="monotone" dataKey="ratio" stroke="none" dot={{ r: weekly ? 4 : 3, fill: color, fillOpacity: weekly ? 1 : 0.55, stroke: 'var(--color-surface)', strokeWidth: 1.5 }} activeDot={{ r: 5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }} {...CHART_ANIM} connectNulls={false} />
+          <Line type="monotone" dataKey="rolling7" stroke={color} strokeWidth={2.4} dot={false} activeDot={false} {...CHART_ANIM} connectNulls>
             <LabelList
               dataKey="rolling7"
               content={({ x, y, value, index }) => {
@@ -193,7 +194,7 @@ export function ConsumptionAmountChart({ data, energy, granularity = 'day' }: { 
               return <Tip title={p.title} rows={[{ label: u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1), value: p.amount > 0 ? fmtAmount(p.amount) : 'sem dado', color }, { label: 'Km', value: formatNumber(p.km) }, { label: u.ratio, value: fmtRatio(p.ratio) }]} />;
             }}
           />
-          <Bar dataKey="amount" radius={[4, 4, 0, 0]} isAnimationActive={false} maxBarSize={24}>
+          <Bar dataKey="amount" radius={[4, 4, 0, 0]} {...CHART_ANIM} maxBarSize={24}>
             {rows.map((r, i) => (
               <Cell key={r.date} fill={color} fillOpacity={i === lastIdx ? 1 : 0.5} />
             ))}
@@ -293,7 +294,7 @@ export function ConsumptionMonthlyChart({ data, energy, height = 150, compact = 
             return <Tip title={p.label} rows={tipRows} hint={onSelectMonth ? 'clique para abrir o mês' : undefined} />;
           }}
         />
-        <Area type="monotone" dataKey="ratio" stroke={color} strokeWidth={2} fill={`url(#${id}-fill)`} connectNulls isAnimationActive={false} dot={{ r: 2.5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 1.5 }} activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}>
+        <Area type="monotone" dataKey="ratio" stroke={color} strokeWidth={2} fill={`url(#${id}-fill)`} connectNulls {...CHART_ANIM} dot={{ r: 2.5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 1.5 }} activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}>
           <LabelList
             dataKey="ratio"
             content={({ x, y, value, index }) => {

@@ -76,8 +76,8 @@ export function formatValue(value: number | null, unit: DashboardWidget['unit'])
       return formatMinutes(Math.round(value));
     case 'kml':
       return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km/l`;
-    case 'kmkwh':
-      return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km/kWh`;
+    case 'kwhkm':
+      return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh/km`;
   }
 }
 
@@ -98,12 +98,23 @@ export function WidgetPeriodPicker({
   label,
   title,
   className,
+  presetIds = PRESETS,
+  maxDays = WIDGET_MAX_DAYS,
+  tooLong,
+  noCompare = false,
 }: {
   value: WidgetPeriod;
   onChange: (p: WidgetPeriod) => void;
   label?: string;
   title?: string;
   className?: string;
+  /** Atalhos do painel; o padrão é a lista dos cartões. */
+  presetIds?: WidgetPeriodPreset[];
+  /** Intervalo mais longo aceito, em dias, e a frase quando passa. */
+  maxDays?: number;
+  tooLong?: string;
+  /** Sem a linha "compara com…" no rodapé (telas que não comparam). */
+  noCompare?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -115,7 +126,7 @@ export function WidgetPeriodPicker({
   const { from, to } = resolveWidgetPeriod(value);
   const shownLabel =
     value.preset === 'custom' ? periodLabel(makePeriod(from, to)) : t.dash.widgets.period[value.preset];
-  const presets: PeriodPanelPreset[] = PRESETS.map((preset) => {
+  const presets: PeriodPanelPreset[] = presetIds.map((preset) => {
     const r = resolveWidgetPeriod({ preset });
     return { id: preset, label: t.dash.widgets.period[preset], from: r.from, to: r.to };
   });
@@ -128,11 +139,12 @@ export function WidgetPeriodPicker({
     if (!ISO_DAY.test(f) || !ISO_DAY.test(tt)) return t.period.errors.both;
     if (tt > todayIso()) return t.period.errors.future;
     if (f > tt) return t.period.errors.order;
-    if (consumptionSpanDays(f, tt) > WIDGET_MAX_DAYS) return t.dash.widgets.period.tooLong;
+    if (consumptionSpanDays(f, tt) > maxDays) return tooLong ?? t.dash.widgets.period.tooLong;
     return null;
   };
   // A mesma janela que a API compara: os N dias imediatamente anteriores.
   const compare = (f: string, tt: string) => {
+    if (noCompare) return null;
     const n = consumptionSpanDays(f, tt);
     return { name: t.dash.widgets.period.previous, range: rangeLabel(shiftDays(f, -n), shiftDays(f, -1)) };
   };

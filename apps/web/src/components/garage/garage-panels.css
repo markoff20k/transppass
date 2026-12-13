@@ -67,11 +67,19 @@
 .gp-modal .gp-seg--tall.tp-segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gp-modal .gp-seg--tall .tp-segmented__item { min-height: 64px; }
 .gp-seg__label { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+/* Aprovado / Reprovado: o ícone já leva a cor; marcado, o botão inteiro (verde; vermelho fosco). */
+.gp-modal .gp-seg .tp-segmented__item[data-tone='success'] .gp-seg__label svg { color: var(--color-success); }
+.gp-modal .gp-seg .tp-segmented__item[data-tone='danger'] .gp-seg__label svg { color: var(--color-danger-text); }
+.gp-modal .tp-segmented__item.is-active[data-tone] .gp-seg__label svg { color: inherit; }
 .gp-seg__hint { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-normal); color: var(--color-text-secondary); }
 .gp-modal .tp-segmented--neutral .tp-segmented__item.is-active,
 .gp-modal .tp-segmented--neutral .tp-segmented__item.is-active:hover { background: var(--color-action); color: var(--color-action-text); font-weight: 800; }
 .gp-modal .tp-segmented--neutral .tp-segmented__item.is-active .gp-seg__hint { color: inherit; opacity: 0.8; }
 .gp-modal .tp-segmented--neutral .tp-segmented__item:focus-visible { outline: 2px solid var(--color-text); outline-offset: 1px; }
+.gp-modal .tp-segmented--neutral .tp-segmented__item.is-active[data-tone='success'],
+.gp-modal .tp-segmented--neutral .tp-segmented__item.is-active[data-tone='success']:hover { background: var(--color-success-solid); color: #fff; }
+.gp-modal .tp-segmented--neutral .tp-segmented__item.is-active[data-tone='danger'],
+.gp-modal .tp-segmented--neutral .tp-segmented__item.is-active[data-tone='danger']:hover { background: color-mix(in srgb, var(--color-danger-solid) 72%, var(--color-text-secondary)); color: #fff; }
 
 /* ---- Quantidade e horário em passos ---------------------------------------- */
 

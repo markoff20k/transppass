@@ -92,7 +92,7 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
       onDone(result);
     },
     onError: (err) => {
-      const message = err instanceof ApiError ? err.message : 'Não foi possível concluir. Tente de novo.';
+      const message = err instanceof ApiError ? err.message : 'Não foi possível concluir a ação. Tente novamente.';
       setPasswordValue('');
       if (isConfirmError(err)) {
         setPassError(message);

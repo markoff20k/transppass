@@ -21,6 +21,8 @@ function wo(over: Record<string, unknown> = {}) {
     event: { reportedDescription: 'Porta não fecha', failureModeCode: null, subsystemCode: null, catalogItem: null },
     scheduledMaintenance: null,
     tasks: [],
+    // Preventiva encaixada (OS ligada): as tarefas dela somam às da OS.
+    linked: [],
     ...over,
   };
 }
@@ -57,6 +59,21 @@ describe('QueueService.board — o placar da garagem', () => {
       }),
     ]);
     expect((await service.board()).bacalhau).toEqual([]);
+  });
+
+  it('preventiva encaixada parada por material põe o carro da OS de origem no Bacalhau', async () => {
+    const service = boardWith([
+      wo({ id: 'origem', linked: [{ tasks: [{ status: 'BLOCKED_BY_MATERIAL' }] }] }),
+      wo({ id: 'andando', vehicleId: 'v-2', vehicle: { code: '200', status: 'IN_MAINTENANCE' }, linked: [{ tasks: [{ status: 'IN_PROGRESS' }, { status: 'BLOCKED_BY_MATERIAL' }] }] }),
+    ]);
+    const board = await service.board();
+    expect(board.bacalhau.map((r) => r.workOrderId)).toEqual(['origem']);
+  });
+
+  it('o placar consulta só as OS de origem: a OS ligada não vira linha própria', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await new QueueService({ workOrder: { findMany } } as never, {} as never, {} as never).board();
+    for (const [args] of findMany.mock.calls) expect(args.where).toMatchObject({ originWorkOrderId: null });
   });
 
   it('a OS aberta à mão nunca entra no Bacalhau: o carro segue rodando', async () => {
@@ -111,7 +128,7 @@ describe('QueueService.board — o placar da garagem', () => {
 
 describe('QueueService.list — serviços com o mecânico e a reincidência', () => {
   /** Uma entrada de fila com OS e serviços; o carro tem `recent` OS corretivas na janela. */
-  function listWith(tasks: unknown[], recent: unknown[], event: Record<string, unknown> = {}, forecast: { queue?: Date | null; workOrder?: Date | null; status?: string } = {}) {
+  function listWith(tasks: unknown[], recent: unknown[], event: Record<string, unknown> = {}, forecast: { queue?: Date | null; workOrder?: Date | null; status?: string; linked?: unknown[] } = {}) {
     const entry = {
       id: 'q-1',
       position: 1,
@@ -123,7 +140,7 @@ describe('QueueService.list — serviços com o mecânico e a reincidência', ()
       eventId: 'ev-1',
       event: { code: 'EV-1', failureModeCode: null, subsystemCode: 'MOT-001', position: null, catalogItemId: null, catalogItem: null, reportedDescription: 'Sem partida', isSafety: false, ...event },
       workOrderId: 'wo-1',
-      workOrder: { code: 'OS-1', type: 'CORRECTIVE', tasks, scheduledMaintenance: null, estimatedCompletionAt: forecast.workOrder ?? null },
+      workOrder: { code: 'OS-1', type: 'CORRECTIVE', tasks, linked: forecast.linked ?? [], scheduledMaintenance: null, estimatedCompletionAt: forecast.workOrder ?? null },
       enteredAt: ago(2 * H),
       startedAt: ago(H),
       estimatedCompletionAt: forecast.queue ?? null,
@@ -193,6 +210,16 @@ describe('QueueService.list — serviços com o mecânico e a reincidência', ()
     expect(fallback!.estimatedCompletionAt).toBe(queue.toISOString());
     const [waiting] = await listWith([], [], {}, { queue, workOrder, status: 'WAITING' }).list({ includeFinished: false });
     expect(waiting!.estimatedCompletionAt).toBe(queue.toISOString());
+  });
+
+  it('os serviços da preventiva encaixada aparecem junto com os da OS de origem', async () => {
+    const prev = (code: string, status: string) => ({ ...task(code, status), description: `Preventiva ${code}` });
+    const service = listWith([task('S01', 'IN_PROGRESS', 'Dario Souza')], [], {}, { linked: [{ tasks: [prev('S01', 'PENDING'), prev('S02', 'DONE')] }] });
+    const [row] = await service.list({ includeFinished: false });
+    expect(row!.tasks.map((t) => [t.description, t.status])).toEqual([
+      ['Serviço S01', 'IN_PROGRESS'],
+      ['Preventiva S01', 'PENDING'],
+    ]);
   });
 
   it('outra OS corretiva do carro na janela conta como reincidência; no mesmo sistema, marca', async () => {

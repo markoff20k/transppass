@@ -216,6 +216,35 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   const sectionRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLSpanElement>(null);
   const [stuck, setStuck] = useState(false);
+  // Os cartões buscam os dados depois do "Agora": ao abrir o Dashboard, as ~30 consultas dos
+  // indicadores disputavam conexão e banco com o "Agora", que é o que a pessoa vê primeiro, e tudo
+  // demorava. Carregam 1,5 s depois do "Agora" (ou antes, se a pessoa rolar até eles).
+  // Só depois de o "Agora" chegar: antes disso a página ainda é curta e a seção parece estar na tela.
+  const qcNow = useQueryClient();
+  const watchNow = useCallback((changed: () => void) => qcNow.getQueryCache().subscribe(changed), [qcNow]);
+  const nowReady = useSyncExternalStore(watchNow, () => qcNow.getQueryData(['dashboard', 'now']) !== undefined);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || near || !nowReady) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return;
+    }
+    // Espera o "Agora" desenhar os cartões (a altura da página muda) antes de observar; e, com o
+    // "Agora" na tela, os indicadores carregam em segundo plano, para estarem prontos quando a pessoa rolar.
+    let io: IntersectionObserver | null = null;
+    const id = window.setTimeout(() => {
+      io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { rootMargin: '200px 0px' });
+      io.observe(section);
+    }, 400);
+    const background = window.setTimeout(() => setNear(true), 1500);
+    return () => {
+      window.clearTimeout(id);
+      window.clearTimeout(background);
+      io?.disconnect();
+    };
+  }, [near, nowReady]);
   // O cabeçalho da seção acompanha a rolagem logo abaixo da barra da página: mede a barra (a altura
   // muda com a tela) e marca quando está preso, para ganhar a sombra que o separa dos cartões.
   useEffect(() => {
@@ -277,19 +306,26 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
         </div>
       </header>
 
+      {!near && widgets.length > 0 && (
+        <div className="ind-deferred">
+          <ChartLoading />
+        </div>
+      )}
+      {near && (
       <IndicatorsReading
         widgets={readable}
         burndown={burndownRef}
         onPick={(kind) => document.querySelector(`.ind-card[data-kind="${kind}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
       />
+      )}
       {pickerOpen && <IndicatorPicker current={widgets.map((w) => w.kind)} onClose={() => setPickerOpen(false)} onApply={applyKinds} onReset={resetAll} />}
       {widgets.length === 0 && <p className="dash-widgets__empty">{t.dash.widgets.empty}</p>}
-      {large.length > 0 && (
+      {near && large.length > 0 && (
         <div className="ind-grid ind-grid--large" data-count={large.length}>
           <SortableList grid order={large.map((w) => w.id)} onReorder={(keys) => reorderWithin(large, keys)} items={large.map((w, i) => cardOf(w, i, true))} />
         </div>
       )}
-      {regular.length > 0 && (
+      {near && regular.length > 0 && (
         <div className="ind-grid">
           <SortableList grid order={regular.map((w) => w.id)} onReorder={(keys) => reorderWithin(regular, keys)} items={regular.map((w, i) => cardOf(w, i, false))} />
         </div>
@@ -421,17 +457,8 @@ function IndicatorCard({
     placeholderData: keepPreviousData,
   });
   const w = query.data;
-  // Período sem dado: a API recuou para o dia mais recente com dado; avisa uma vez por recuo.
-  const toasted = useRef<string | null>(null);
-  useEffect(() => {
-    if (!w?.fellBack) return;
-    const key = `${w.kind}:${w.to}>${w.used.to}`;
-    if (toasted.current === key) return;
-    toasted.current = key;
-    toast.warning(t.dash.widgets.noDataFor.replace('{d}', fmtDay(w.to)).replace('{k}', meta.label), {
-      description: t.dash.widgets.showing.replace('{d}', fmtDay(w.used.to)),
-    });
-  }, [w, t, meta.label]);
+  // Período sem dado: a API recuou para o dia mais recente com dado. O cartão diz qual dia mostra
+  // ("dados de 08/12"); sem toast, que se repetia a cada visita e cobria a tela.
 
   const value = w ? formatValue(w.value, w.unit) : null;
   const delta = w && w.value !== null && w.previous !== null && w.previous !== 0 ? ((w.value - w.previous) / Math.abs(w.previous)) * 100 : null;

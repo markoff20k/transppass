@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { describeFailureCode, subsystemByCode } from '@app/shared';
+import { describeFailureCode, failureModeByCode, subsystemByCode } from '@app/shared';
 
 /** Especialidade de partida pelo sistema da falha; quem executa pode trocar no item. */
 const SPECIALTY_BY_SYSTEM: Record<string, string> = { '025': 'PNE', '030': 'ELE', '031': 'AC', '032': 'ELE', '034': 'ELE', '174': 'FUN' };
@@ -41,6 +41,17 @@ export async function createEventTask(tx: Prisma.TransactionClient, workOrderId:
     data: { workOrderId, code: 'S01', specialtyId: specialty.id, description: eventTaskDescription(event) },
   });
   return true;
+}
+
+/**
+ * O texto automático do S01 no formato de antes de 12/12/2026 ("falha · subsistema"): as OS já
+ * abertas guardam esse texto, e a edição do evento precisa reconhecê-lo como automático.
+ */
+export function legacyEventTaskDescription(event: Parameters<typeof eventTaskDescription>[0]): string | null {
+  if (event.catalogItem) return null;
+  const mode = failureModeByCode(event.failureModeCode);
+  const subsystem = subsystemByCode(event.subsystemCode);
+  return mode && subsystem ? `${mode.name} · ${subsystem.name}` : null;
 }
 
 /**

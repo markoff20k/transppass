@@ -142,7 +142,7 @@ export function FirstAccessPage() {
                 </span>
                 <span className="fa__eyebrow">Primeiro acesso</span>
                 <h1 className="login__title">Olá, {firstName}. Defina a sua senha</h1>
-                <p className="tp-muted">Sua conta foi criada com uma senha provisória. Escolha uma só sua para começar a usar o sistema.</p>
+                <p className="tp-muted">Você entrou com a senha provisória que recebeu do administrador. Escolha uma só sua para continuar.</p>
               </div>
 
               <div className="tp-field" {...req.mark(`${ids}-current`)}>

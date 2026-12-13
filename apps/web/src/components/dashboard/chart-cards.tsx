@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DOWNTIME_CAUSE_LABELS, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type MkbfSeries, type WidgetSeries } from '@app/shared';
 import { api } from '@/lib/api-client';
-import { toast } from '@/lib/toast';
 import { formatNumber } from '@/lib/format';
 import { shiftDays, todayIso } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
@@ -20,6 +19,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatValue } from './widgets';
 import { AvailabilityCarsDrawer, AvailabilityCarsFoot } from './availability-cars';
 import { AvailabilityEvents } from './availability-events';
+import { MkbfEvents } from './mkbf-events';
 
 /** Metas do PCM. A de disponibilidade é ARBITRADA em 85% até o PCM fixar (RF-38); a de MKBF é a do cliente. */
 export const MKBF_TARGET = 4000;
@@ -40,19 +40,6 @@ export function NoSeries({ text }: { text?: string }) {
 
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-/** Avisa uma vez por recuo: o período pedido não tinha dado e a API mostrou o mais próximo. */
-export function useFallbackToast(key: string | null, requested: string | null, used: string | null) {
-  const { t } = useI18n();
-  const last = useRef<string | null>(null);
-  useEffect(() => {
-    if (!key || !requested || !used || last.current === key) return;
-    last.current = key;
-    toast.warning(t.dash.chartPeriod.noData.replace('{d}', fmtDay(requested)), {
-      description: t.dash.chartPeriod.showing.replace('{d}', fmtDay(used)),
-    });
-  }, [key, requested, used, t]);
-}
-
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
@@ -65,6 +52,7 @@ function daysBetween(from: string, to: string): number {
  */
 export function MkbfBody({ from, to, vehicleId, series }: { from: string; to: string; vehicleId: string | null; series: WidgetSeries | null }) {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const bucket = from === to ? 'hour' : daysBetween(from, to) > 92 ? 'month' : 'day';
   const query = useQuery({
     queryKey: ['dashboard', 'mkbf-series', from, to, bucket],
@@ -74,11 +62,11 @@ export function MkbfBody({ from, to, vehicleId, series }: { from: string; to: st
     enabled: !vehicleId,
   });
   const s = query.data;
-  useFallbackToast(
-    !vehicleId && s?.fellBack ? `mkbf:${s.requested.to}>${s.used.to}` : null,
-    s?.requested.to ?? null,
-    s?.used.to ?? null,
-  );
+  // Os eventos do ponto (dia, ou o mês inteiro) na tela de Eventos.
+  const openEvents = (key: string) => {
+    const [de, ate] = key.length > 7 ? [key, key] : [`${key}-01`, `${key}-${String(new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`];
+    navigate(`/eventos?de=${de}&ate=${ate}`);
+  };
   if (vehicleId) {
     return series ? (
       <WidgetSeriesChart series={series} unit="km" target={MKBF_TARGET} label={t.dash.mkbf} format={(v) => formatValue(v, 'km') ?? ''} />
@@ -92,7 +80,14 @@ export function MkbfBody({ from, to, vehicleId, series }: { from: string; to: st
   return (
     <>
       <RefreshVeil active={query.isPlaceholderData} delay={0}>
-        {s.bucket === 'hour' ? <MkbfHourChart points={s.points} dayTotal={s.dayTotal} /> : <MkbfTrendChart points={s.points} bucket={s.bucket} />}
+        {s.bucket === 'hour' ? <MkbfHourChart points={s.points} dayTotal={s.dayTotal} /> : <MkbfTrendChart
+            points={s.points}
+            bucket={s.bucket}
+            target={MKBF_TARGET}
+            // A dica lista os carros que quebraram no ponto; o clique abre os eventos do dia ou do mês.
+            events={canHover() ? (key, tip) => <MkbfEvents pointKey={key} pinned={tip.pinned} onOpenAll={() => openEvents(key)} /> : undefined}
+            onPick={openEvents}
+          />}
       </RefreshVeil>
       {worst.length > 0 && (
         <div className="ind-card__foot">
@@ -177,14 +172,18 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
             data={h.hours}
             days={h.days}
             dayLabel={dayLabel}
-            events={hDay && listOnHover ? (hour) => <AvailabilityEvents day={hDay} hour={hour} /> : undefined}
+            events={hDay && listOnHover ? (hour, tip) => <AvailabilityEvents day={hDay} hour={hour} pinned={tip.pinned} onOpenAll={() => setPickedDay(hDay)} /> : undefined}
             onPick={hDay ? () => setPickedDay(hDay) : undefined}
           />
         </RefreshVeil>
       ) : <ChartLoading />
     : days.data ? (
         <RefreshVeil active={days.isPlaceholderData} delay={0}>
-          <AvailabilityByDayChart data={days.data.points} events={listOnHover ? (date) => <AvailabilityEvents day={date} /> : undefined} onPickDay={setPickedDay} />
+          <AvailabilityByDayChart
+            data={days.data.points}
+            events={listOnHover ? (date, tip) => <AvailabilityEvents day={date} pinned={tip.pinned} onOpenAll={() => setPickedDay(date)} /> : undefined}
+            onPickDay={setPickedDay}
+          />
         </RefreshVeil>
       ) : <ChartLoading />;
   const held = (downtime.data?.downtimeByCause ?? []).filter((c) => c.minutes > 0).slice(0, 3);

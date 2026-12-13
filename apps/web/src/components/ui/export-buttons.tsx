@@ -19,7 +19,7 @@ export function ExportButtons({ build, disabled }: { build: () => ReportSpec; di
         description: `${spec.title}: ${spec.rows.length.toLocaleString('pt-BR')} ${spec.rows.length === 1 ? spec.unit[0] : spec.unit[1]}.`,
       });
     } catch (err) {
-      toast.error('Não deu para gerar o arquivo', { description: (err as Error).message });
+      toast.error('Não foi possível gerar o arquivo', { description: (err as Error).message });
     } finally {
       setBusy(null);
     }

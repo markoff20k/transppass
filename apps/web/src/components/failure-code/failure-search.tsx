@@ -11,6 +11,7 @@ import {
   type FailureModeDef,
   type FrequentFailure,
   type VmrsSubsystemDef,
+  whereOfSubsystem,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { useFloating } from '@/components/ui/floating';
@@ -101,7 +102,7 @@ function useOptions(frequent: FrequentFailure[] | undefined): Option[] {
 }
 
 const codeOf = (o: Option) => composeFailureCode(o.mode.code, o.sub.code, null);
-const titleOf = (o: Option) => `${o.mode.name} · ${o.sub.name}`;
+const titleOf = (o: Option) => `${whereOfSubsystem(o.sub)} · ${o.mode.name}`;
 
 /**
  * "O que aconteceu?": a falha do jeito que a pessoa fala ("não dá partida", "ar não
@@ -178,7 +179,12 @@ export function FailureSearch({ id, value, onChange }: { id: string; value: Fail
             autoComplete="off"
             placeholder={selected ? titleOf(selected) : 'Digite como falaria: não dá partida, ar não gela, porta…'}
             value={open ? query : selected ? titleOf(selected) : ''}
-            onFocus={() => setOpen(true)}
+            // Já preenchido (ex.: o defeito alegado), o foco automático do painel não abre a lista por cima
+            // dos outros campos; um clique abre.
+            onFocus={() => {
+              if (!selected) setOpen(true);
+            }}
+            onClick={() => setOpen(true)}
             onChange={(e) => {
               setQuery(e.target.value);
               setOpen(true);
@@ -224,7 +230,7 @@ export function FailureSearch({ id, value, onChange }: { id: string; value: Fail
                 onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => { e.preventDefault(); choose(o); }}
               >
-                <span className="tp-combo__label"><b>{o.mode.name}</b> · {o.sub.name}</span>
+                <span className="tp-combo__label"><b>{whereOfSubsystem(o.sub)}</b> · {o.mode.name}</span>
                 <span className="tp-combo__hint">
                   {codeOf(o)}
                   {o.phrases.length > 0 && ` · CCO: ${o.phrases.join(', ')}`}

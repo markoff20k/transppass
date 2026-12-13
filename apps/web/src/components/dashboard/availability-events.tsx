@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import type { AvailabilityCars } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { shiftDays } from '@/lib/period';
@@ -15,11 +16,8 @@ const carsQuery = (day: string) => ({
   staleTime: 60_000,
 });
 
-/** Medidas da lista no tooltip (CSS em .ave): servem para decidir quantas colunas cabem na tela. */
-const ROW_H = 18;
-const COL_W = 262;
-const HEAD_H = 196;
-const ROWS_PER_COL = 20;
+/** Quantos carros a dica lista: os de maior parada. A lista inteira abre pelo botão da dica fixada. */
+const TOP = 5;
 
 /** O mouse corre pelo gráfico: só busca o dia em que ele parou. */
 function useSettled<T>(value: T, ms: number): T {
@@ -36,9 +34,23 @@ function useSettled<T>(value: T, ms: number): T {
  * carro que derrubou o número (retido na saída ou parado com o dia em
  * andamento) e por quantas horas. Reserva e imobilizado não entram: não mexem
  * na conta. Com `hour`, só os carros indisponíveis naquela faixa do dia.
- * A lista inteira aparece, em colunas; só corta se não couber na tela.
+ *
+ * A dica é um resumo para ler de relance: o total, a divisão entre retidos e parados numa barra
+ * e as maiores paradas. Quem ficou retido o dia inteiro não ocupa a lista (todos têm as mesmas
+ * horas): ela mostra os que pararam com o dia andando, onde a hora varia. Os demais abrem no clique.
  */
-export function AvailabilityEvents({ day, hour }: { day: string; hour?: number }) {
+export function AvailabilityEvents({
+  day,
+  hour,
+  pinned = false,
+  onOpenAll,
+}: {
+  day: string;
+  hour?: number;
+  /** Dica fixada pelo clique: cada carro abre a ficha dele e o rodapé abre a lista inteira. */
+  pinned?: boolean;
+  onOpenAll?: () => void;
+}) {
   const qc = useQueryClient();
   const settled = useSettled(day, 120);
   const carLabel = useCarLabel();
@@ -81,49 +93,77 @@ export function AvailabilityEvents({ day, hour }: { day: string; hour?: number }
   const partial = n - retained;
   const minutes = events.reduce((a, c) => a + c.minutes, 0);
 
-  // Colunas: perto de 20 linhas cada; mais colunas se a tela for baixa, nunca mais do que cabe na largura.
-  const vw = document.documentElement.clientWidth;
-  const vh = document.documentElement.clientHeight;
-  const maxRows = Math.max(4, Math.floor((vh - HEAD_H) / ROW_H));
-  const maxCols = Math.max(1, Math.floor((vw - 48) / COL_W));
-  const cols = Math.min(maxCols, Math.max(Math.ceil(n / ROWS_PER_COL), Math.ceil(n / maxRows)));
-  const fits = n <= cols * maxRows;
-  const shown = fits ? events : events.slice(0, cols * maxRows - 1);
-  const rows = Math.ceil((shown.length + (fits ? 0 : 1)) / cols);
+  // A lista mostra onde a hora varia: os que pararam no dia. Só retidos no dia? Então os próprios retidos.
+  const partials = events.filter((c) => c.state === 'PARTIAL');
+  const listed = (partials.length ? partials : events).slice(0, TOP);
+  const listTitle = partials.length ? 'Maiores paradas no dia' : 'Maiores paradas';
+  const longest = listed[0]?.minutes ?? 1;
+  const retainedMinutes = events.filter((c) => c.state === 'RETAINED').reduce((a, c) => a + c.minutes, 0);
 
   return (
     <div className="ave">
       <div className="ave__head">
         <b>
-          {n} {n === 1 ? 'veículo indisponível' : 'veículos indisponíveis'}
+          {n} {n === 1 ? 'carro indisponível' : 'carros indisponíveis'}
           {slot !== null && ' nesta faixa'}
         </b>
         <span className="tp-muted">{slot === null ? `${formatHours(minutes)} no dia` : 'horas de cada um no dia'}</span>
+      </div>
+      {/* A proporção entre os dois grupos numa barra só, com a legenda embaixo. */}
+      <div className="ave__split" aria-hidden>
+        {retained > 0 && <i className="ave__seg ave__seg--retained" style={{ flexGrow: retained }} />}
+        {partial > 0 && <i className="ave__seg ave__seg--partial" style={{ flexGrow: partial }} />}
       </div>
       <div className="ave__legend">
         {retained > 0 && (
           <span>
             <i className="ave__dot ave__dot--retained" aria-hidden />
-            {retained} {retained === 1 ? 'retido na saída' : 'retidos na saída'}
+            <b>{retained}</b> {retained === 1 ? 'retido na saída' : 'retidos na saída'}
+            {slot === null && <span className="tp-muted"> · {formatHours(retainedMinutes)}</span>}
           </span>
         )}
         {partial > 0 && (
           <span>
             <i className="ave__dot ave__dot--partial" aria-hidden />
-            {partial} {partial === 1 ? 'parou no dia' : 'pararam no dia'}
+            <b>{partial}</b> {partial === 1 ? 'parou no dia' : 'pararam no dia'}
+            {slot === null && <span className="tp-muted"> · {formatHours(minutes - retainedMinutes)}</span>}
           </span>
         )}
       </div>
-      <ul className="ave__list" style={{ gridTemplateRows: `repeat(${rows}, ${ROW_H}px)` }}>
-        {shown.map((c) => (
-          <li key={c.vehicleId}>
-            <i className={`ave__dot ave__dot--${c.state === 'RETAINED' ? 'retained' : 'partial'}`} aria-hidden />
-            Veículo <CarCode code={c.code} /> ficou indisponível por <b>{formatHours(c.minutes)}</b>
-          </li>
-        ))}
-        {!fits && <li className="tp-muted">+ {n - shown.length} veículos · clique para ver todos</li>}
+      <span className="ave__title">{listTitle}</span>
+      <ul className="ave__top">
+        {listed.map((c) => {
+          const cells = (
+            <>
+              <CarCode code={c.code} />
+              <span className="ave__bar" aria-hidden>
+                <i className={`ave__seg--${c.state === 'RETAINED' ? 'retained' : 'partial'}`} style={{ width: `${Math.max(4, (c.minutes / longest) * 100)}%` }} />
+              </span>
+              <b>{formatHours(c.minutes)}</b>
+            </>
+          );
+          return (
+            <li key={c.vehicleId}>
+              {pinned ? (
+                <Link to={`/frota/${c.vehicleId}`} className="ave__row" title={`Abrir a ficha do carro ${carLabel(c.code)}`}>
+                  {cells}
+                </Link>
+              ) : (
+                cells
+              )}
+            </li>
+          );
+        })}
       </ul>
-      <span className="chart-tip__hint">Clique no gráfico para abrir os carros do dia.</span>
+      {pinned ? (
+        onOpenAll && (
+          <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ave__all" onClick={onOpenAll}>
+            Ver os {n} carros {slot === null ? 'do dia' : 'da faixa'}
+          </button>
+        )
+      ) : (
+        <span className="chart-tip__hint">Clique {slot === null ? 'no dia' : 'na faixa'} para fixar e abrir os carros.</span>
+      )}
     </div>
   );
 }

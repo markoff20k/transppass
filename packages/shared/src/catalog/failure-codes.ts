@@ -243,14 +243,43 @@ export function composeFailureCode(modeCode: string, subsystemCode: string, posi
   return position ? `${modeCode}-${subsystemCode}-${position}` : `${modeCode}-${subsystemCode}`;
 }
 
-/** Texto legível do código, para tabelas e cartões. */
+/**
+ * Texto legível do código, para tabelas e cartões: começa pelo sistema (ou subsistema), depois a
+ * falha e a posição. "Ar-condicionado · Não refrigera / não gela". Subsistema genérico ("não
+ * identificado") mostra só o nome do sistema.
+ */
 export function describeFailureCode(modeCode: string | null, subsystemCode: string | null, position?: string | null): string | null {
   const mode = failureModeByCode(modeCode);
   const subsystem = subsystemByCode(subsystemCode);
   if (!mode || !subsystem) return null;
   const pos = position ? POSITION_LABELS[position] : null;
-  return `${mode.name} · ${subsystem.name}${pos ? ` · ${pos.toLowerCase()}` : ''}`;
+  return `${whereOfSubsystem(subsystem)} · ${mode.name}${pos ? ` · ${pos.toLowerCase()}` : ''}`;
 }
+
+/** Onde está a falha: o subsistema, ou o sistema quando o subsistema é o genérico. */
+export function whereOfSubsystem(subsystem: VmrsSubsystemDef): string {
+  return subsystem.isGeneric ? (VMRS_SYSTEMS.find((s) => s.code === subsystem.systemCode)?.name ?? subsystem.name) : subsystem.name;
+}
+
+/**
+ * Grupos da tabela de defeitos constatados da Transppass (os dois primeiros dígitos do código)
+ * que valem para cada sistema: a lista que o Líder vê ao concluir um serviço daquele sistema.
+ */
+export const FOUND_GROUPS_BY_SYSTEM: Readonly<Record<string, readonly string[]>> = {
+  '011': ['16', '42', '11'],
+  '013': ['16', '42', '11'],
+  '014': ['16', '42', '11'],
+  '019': ['15'],
+  '021': ['14', '17'],
+  '022': ['12', '17'],
+  '023': ['13'],
+  '025': ['41'],
+  '030': ['21', '22'],
+  '031': ['25'],
+  '032': ['21', '22'],
+  '034': ['21', '22'],
+  '174': ['30', '31'],
+};
 
 /** Posição admitida pelo subsistema? (sem posição é sempre válido) */
 export function isPositionAllowed(subsystemCode: string | null | undefined, position: string | null | undefined): boolean {

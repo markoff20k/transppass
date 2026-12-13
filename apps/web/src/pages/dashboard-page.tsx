@@ -4,14 +4,13 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { ArrowDownRight, ArrowUpRight, Database, Minus, RefreshCw, Repeat2, Undo2 } from 'lucide-react';
 import {
   EVENT_STATUS_LABELS,
-  VEHICLE_STATUS_LABELS,
   type VehicleStatus,
   type DashboardData,
   type DashboardRecentEvents,
 } from '@app/shared';
 import { VEHICLE_STATE_FAMILY } from '@app/design-kit';
 import { ApiError, api } from '@/lib/api-client';
-import { formatDateTime, formatNumber } from '@/lib/format';
+import { formatDateTime, formatMinutes, formatNumber } from '@/lib/format';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { InfoTip } from '@/components/ui/info-tip';
@@ -53,7 +52,7 @@ type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'r
 const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string; branch?: boolean }[] = [
   { key: 'triage', statuses: ['AWAITING_TRIAGE'], family: 'waiting', to: '/triagem' },
   { key: 'field', statuses: ['FIELD_SERVICE'], family: 'waiting', to: '/socorro' },
-  { key: 'queue', statuses: ['AWAITING_MAINTENANCE'], family: 'waiting', to: '/fila' },
+  { key: 'queue', statuses: ['AWAITING_MAINTENANCE'], family: 'waiting', to: '/fila?aba=garagem' },
   { key: 'shop', statuses: ['IN_MAINTENANCE'], family: 'working', to: '/os?status=IN_PROGRESS' },
   { key: 'cleaning', statuses: ['IN_INSPECTION', 'IN_CLEANING'], family: 'working', to: '/limpeza' },
   {
@@ -312,11 +311,11 @@ export function DashboardPage() {
                       tone={data.queue.waiting > 3 ? 'warn' : 'neutral'}
                       note={
                         data.queue.oldestWaitingHours !== null
-                          ? `+ ${data.queue.inService} ${t.dash.inService} · ${t.dash.oldest} ${data.queue.oldestWaitingHours}${t.dash.hours}`
+                          ? `+ ${data.queue.inService} ${t.dash.inService} · ${t.dash.oldest} ${formatMinutes(Math.round(data.queue.oldestWaitingHours * 60))}`
                           : `+ ${data.queue.inService} ${t.dash.inService}`
                       }
                       back={<QueueBack data={data} />}
-                      backTo="/fila"
+                      backTo="/fila?aba=garagem"
                       backLabel={t.dash.back.openQueue}
                     />
                     <Kpi
@@ -801,11 +800,6 @@ function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, nu
               </b>
             </span>
             <span className="tp-tip__body">{t.dash.stageHelp[s.key]}</span>
-            <span className="tp-tip__meta">
-              {t.dash.stageStates}: {s.statuses.map((st) => VEHICLE_STATUS_LABELS[st]).join(' · ')}
-              {' · '}
-              {t.dash.flowFamily}: {t.dash[s.family]}
-            </span>
             <span className="tp-tip__foot">
               {t.dash.stageOpen} {s.label} ↗
             </span>

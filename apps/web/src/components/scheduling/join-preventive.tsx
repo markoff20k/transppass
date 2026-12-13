@@ -21,7 +21,7 @@ export function useJoinPreventive() {
   const carLabel = useCarLabel();
   const [joining, setJoining] = useState<PreventiveRangeItem | null>(null);
   const join = useMutation({
-    meta: { success: (d: unknown) => `Preventiva encaixada na ${(d as SeizeScheduleResult).workOrderCode}` },
+    meta: { success: (d: unknown) => `Preventiva aberta: ${(d as SeizeScheduleResult).workOrderCode}, ligada à ${(d as SeizeScheduleResult).originWorkOrderCode}` },
     mutationFn: (r: PreventiveRangeItem) =>
       api.post<SeizeScheduleResult>('/scheduling/seize', { vehicleId: r.vehicleId, workOrderId: r.seizeInto?.id, packageId: r.packageId, targetKm: r.triggerKm }),
     onSuccess: () => {
@@ -44,16 +44,16 @@ export function useJoinPreventive() {
               Cancelar
             </button>
             <button type="button" className="tp-btn tp-btn--primary" disabled={join.isPending} onClick={() => join.mutate(joining)}>
-              {join.isPending ? 'Encaixando…' : `Encaixar na ${target.code}`}
+              {join.isPending ? 'Encaixando…' : 'Encaixar preventiva'}
             </button>
           </>
         }
       >
         <ul className="pvr__join">
           <li>
-            {`${joining.scope.tasks} ${joining.scope.tasks === 1 ? 'passo entra' : 'passos entram'} como sub-OS da ${target.code}, sem abrir outra parada; a previsão da OS ganha ${joinTimeText(joining.scope.minutes)}.`}
+            {`Abre uma OS de preventiva com ${joining.scope.tasks} ${joining.scope.tasks === 1 ? 'tarefa' : 'tarefas'}, ligada à ${target.code}, sem abrir outra parada; a previsão do carro ganha ${joinTimeText(joining.scope.minutes)}.`}
           </li>
-          <li>A preventiva conta como feita quando a {target.code} for liberada.</li>
+          <li>As duas OS saem juntas: a preventiva conta como feita quando a {target.code} for liberada.</li>
           {joining.schedule && <li>A parada já programada para o carro é a que entra.</li>}
         </ul>
       </Modal>
@@ -75,7 +75,7 @@ export function JoinPreventiveButton({ r, onClick }: { r: PreventiveRangeItem; o
         <>
           <b>Encaixar preventiva</b>
           <span>
-            {`${r.scope.tasks} ${r.scope.tasks === 1 ? 'passo' : 'passos'} da ${r.packageName} ${r.scope.tasks === 1 ? 'entra' : 'entram'} como sub-OS da ${target.code}, que já está com o carro. O carro não para outra vez, e a previsão da OS ganha ${joinTimeText(r.scope.minutes)}.`}
+            {`Abre uma OS de preventiva (${r.packageName}, ${r.scope.tasks} ${r.scope.tasks === 1 ? 'tarefa' : 'tarefas'}) ligada à ${target.code}, que já está com o carro. O carro não para outra vez, e a previsão ganha ${joinTimeText(r.scope.minutes)}.`}
           </span>
           <span className="tp-muted">O clique abre a confirmação; nada muda antes dela.</span>
         </>

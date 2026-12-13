@@ -8,7 +8,7 @@ import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
-import { ChartLoading, useFallbackToast } from './chart-cards';
+import { ChartLoading } from './chart-cards';
 
 const pct = (v: number) => `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
@@ -32,7 +32,6 @@ export function TopFailuresBody({ from, to }: { from: string; to: string }) {
     refetchInterval: 60_000,
   });
   const d = query.data;
-  useFallbackToast(d?.fellBack ? `top:${d.requested.to}>${d.used.to}` : null, d?.requested.to ?? null, d?.used.to ?? null);
   const max = d?.items[0]?.count ?? 0;
 
   const open = (item: TopFailureItem) => {

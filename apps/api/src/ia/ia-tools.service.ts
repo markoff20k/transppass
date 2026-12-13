@@ -431,7 +431,8 @@ export class IaToolsService {
 
   private async workOrderList(i: Record<string, unknown>) {
     const q = workOrderQuerySchema.parse({ page: 1, perPage: 25, onlyOpen: i.onlyOpen ?? true, onlyOverdue: i.onlyOverdue ?? false, status: i.status, search: i.search });
-    const page = await this.workOrders.list(q);
+    // Uma OS por carro: a OS ligada (limpeza do encerramento, preventiva encaixada) sai junto com a origem.
+    const page = await this.workOrders.list(q, { rootsOnly: true });
     return { total: page.meta.total, shown: page.data.length, workOrders: page.data };
   }
 

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventStatus, FieldOutcome, InspectionResult, OdometerStatus, type Prisma, VehicleTechnology, WorkOrderStatus } from '@prisma/client';
 import type { DashboardWidget, WidgetBucket, WidgetKind, WidgetQuery, WidgetSeries, WidgetSeriesPoint } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { NOT_CLEANING, STOPS_VEHICLE } from '../common/manual-work-order';
+import { NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { MetricsService } from '../metrics/metrics.service';
 import { BoardService } from '../metrics/board.service';
 import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from '../metrics/availability.service';
@@ -38,7 +38,8 @@ const HIGHER_IS_BETTER: Record<WidgetKind, boolean> = {
   triageSla: false,
   rework: false,
   consumptionDiesel: true,
-  consumptionEbus: true,
+  // eBUS: kWh por km (energia gasta por km), quanto menor, melhor.
+  consumptionEbus: false,
   topFailures: false,
 };
 
@@ -58,7 +59,7 @@ const UNIT: Record<WidgetKind, DashboardWidget['unit']> = {
   triageSla: 'minutes',
   rework: 'pct',
   consumptionDiesel: 'kml',
-  consumptionEbus: 'kmkwh',
+  consumptionEbus: 'kwhkm',
   topFailures: 'count',
 };
 
@@ -302,7 +303,7 @@ export class WidgetsService {
       }
       case 'downtime':
       case 'woReleased': {
-        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...NOT_CLEANING, ...(v ? { vehicleId: v } : {}), ...(kind === 'downtime' ? STOPS_VEHICLE : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
+        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...(v ? { vehicleId: v } : {}), ...(kind === 'downtime' ? STOPS_VEHICLE : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
         const system = r?.releasedAt ? isoDay(r.releasedAt) : null;
         if (kind === 'woReleased') return system;
         // Tempo parado também é estimado pela operação e pelas fichas: vale o dia mais recente das duas fontes.
@@ -311,7 +312,7 @@ export class WidgetsService {
       }
       case 'woOpened': {
         const [w, m] = await Promise.all([
-          this.prisma.workOrder.findFirst({ where: { openedAt: { lt }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
+          this.prisma.workOrder.findFirst({ where: { openedAt: { lt }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
           this.prisma.maintenanceRecord.findFirst({ where: { openedAt: { lt }, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
         ]);
         const d = [w?.openedAt, m?.openedAt].filter((x): x is Date => !!x).sort((a, b) => b.getTime() - a.getTime())[0];
@@ -437,6 +438,7 @@ export class WidgetsService {
               openedAt: { gte: from, lte: to },
               status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
               ...NOT_CLEANING,
+              ...ROOT_WORK_ORDER,
               ...byVehicle,
             },
           }),
@@ -687,7 +689,7 @@ export class WidgetsService {
       case 'woReleased': {
         // OS liberadas contam todas; o tempo parado, só as que pararam o carro.
         const rows = await this.prisma.workOrder.findMany({
-          where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING, ...byVehicle, ...(kind === 'downtime' ? STOPS_VEHICLE : {}) },
+          where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...byVehicle, ...(kind === 'downtime' ? STOPS_VEHICLE : {}) },
           select: { releasedAt: true, downtimeMinutes: true },
         });
         const acc = new Map<string, { n: number; minutes: number }>();
@@ -726,7 +728,7 @@ export class WidgetsService {
       case 'woOpened': {
         const [rows, imported] = await Promise.all([
           this.prisma.workOrder.findMany({
-            where: { openedAt: { gte: from, lte: to }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...byVehicle },
+            where: { openedAt: { gte: from, lte: to }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...byVehicle },
             select: { openedAt: true },
           }),
           this.prisma.maintenanceRecord.findMany({ where: { openedAt: { gte: from, lte: to }, ...byVehicle }, select: { openedAt: true } }),

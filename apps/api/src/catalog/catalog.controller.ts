@@ -24,6 +24,7 @@ import {
   type UpdateFailureCodeRuleInput,
   type UpdateReasonCodeInput,
   type TransppassCodeRow,
+  type FoundDefectOptions,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -31,6 +32,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { CatalogService } from './catalog.service';
+import { loadFoundDefects } from './found-defects';
 
 const reasonCodeQuerySchema = z.object({
   list: z.nativeEnum(ReasonCodeList).optional(),
@@ -52,6 +54,12 @@ export class CatalogController {
   async transppassCodes(): Promise<TransppassCodeRow[]> {
     const rows = await this.prisma.transppassCode.findMany({ orderBy: [{ kind: 'asc' }, { code: 'asc' }] });
     return rows.map((r) => ({ kind: r.kind as TransppassCodeRow['kind'], code: r.code, description: r.description, group: r.group }));
+  }
+
+  /** Defeitos constatados da tabela da Transppass para um sistema (ex.: ?system=031), os mais vistos primeiro. */
+  @Get('found-defects')
+  foundDefects(@Query('system') system: string): Promise<FoundDefectOptions> {
+    return loadFoundDefects(this.prisma, String(system ?? '').slice(0, 3));
   }
 
   @Get('items')

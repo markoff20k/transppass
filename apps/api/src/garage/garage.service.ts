@@ -12,6 +12,7 @@ import {
   WorkOrderType,
 } from '@prisma/client';
 import {
+  GARAGE_HISTORY_LIST_MAX_DAYS,
   GARAGE_RETURN_DEFAULT_HOURS,
   TASK_STATUSES_SETTLED,
   failureModeByCode,
@@ -23,7 +24,14 @@ import {
   subsystemByCode,
   systemByCode,
   type GarageActionResult,
+  type GarageFinishTaskInput,
+  type GarageReceivePartInput,
+  isAwaitingWithdrawal,
+  type GarageMechanicRow,
+  type GarageMechanicTask,
+  type GarageMechanics,
   type GarageBoxState,
+  type FoundDefectOptions,
   type GarageCauseOption,
   type GarageOperationInput,
   type GaragePartInput,
@@ -35,6 +43,7 @@ import {
   type GarageReleaseResult,
   type GarageReleaseTask,
   type GarageSheet,
+  type GarageSheetPeriod,
   type GarageSheetCounters,
   type GarageSheetRow,
   type GarageStartServiceInput,
@@ -46,11 +55,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { DowntimeService } from '../common/downtime.service';
 import { isManualWorkOrder, STOPS_VEHICLE } from '../common/manual-work-order';
+import { linkGroupOf } from '../common/linked-work-order';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { LeaderConfirmService, type ConfirmedLeader } from '../auth/leader-confirm.service';
 import { QueueService } from '../queue/queue.service';
 import { MaterialsService } from '../materials/materials.service';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
+import { loadFoundDefects } from '../catalog/found-defects';
+
+export { foundLabel } from '../catalog/found-defects';
 
 const HOUR_MS = 3_600_000;
 const CLOSED: WorkOrderStatus[] = [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED];
@@ -75,6 +88,30 @@ export function saoPauloDayStart(now: Date): Date {
   return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + SAO_PAULO_OFFSET_MS);
 }
 
+/** A 0h de um dia AAAA-MM-DD em São Paulo. */
+export function saoPauloIsoDayStart(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d) + SAO_PAULO_OFFSET_MS);
+}
+
+/** O resumo do período: quantas fichas, quantas entraram, quantas saíram e quantas seguem abertas. */
+export function periodOf(rows: GarageSheetRow[], range: { from: string; to: string }, start: Date, end: Date): GarageSheetPeriod {
+  const inside = (iso: string | null) => !!iso && Date.parse(iso) >= start.getTime() && Date.parse(iso) < end.getTime();
+  return {
+    from: range.from,
+    to: range.to,
+    total: rows.length,
+    entered: rows.filter((r) => inside(r.enteredAt)).length,
+    released: rows.filter((r) => inside(r.releasedAt)).length,
+    stillOpen: rows.filter((r) => r.status !== 'ENCERRADA').length,
+    historical: 0,
+    historicalListed: false,
+  };
+}
+
+/** Serviço da preventiva encaixada (OS ligada) na ficha do carro: S01 da OS ligada vira P01. */
+export const linkedTaskCode = (code: string) => code.replace(/^S/, 'P');
+
 /** Como a garagem chama o mecânico: o primeiro nome. */
 const nicknameOf = (name: string | null | undefined) => (name ? (name.trim().split(/\s+/)[0] ?? null) : null);
 
@@ -94,6 +131,7 @@ const SHEET_SELECT = {
   vehicle: { select: { code: true } },
   event: {
     select: {
+      reportedAt: true,
       reportedDescription: true,
       ccoDefect: true,
       failureModeCode: true,
@@ -118,9 +156,10 @@ const SHEET_SELECT = {
       technicianId: true,
       confirmedSubsystemCode: true,
       technician: { select: { name: true } },
+      inspections: { orderBy: { inspectedAt: 'desc' }, take: 1, select: { inspectorId: true, result: true } },
     },
   },
-  materialRequests: { where: { status: { in: PART_OPEN } }, select: { status: true } },
+  materialRequests: { where: { status: { in: PART_OPEN } }, select: { status: true, blocksTask: true } },
 } satisfies Prisma.WorkOrderSelect;
 
 type SheetWorkOrder = Prisma.WorkOrderGetPayload<{ select: typeof SHEET_SELECT }>;
@@ -150,25 +189,48 @@ export class GarageService {
 
   // --- Planilha ------------------------------------------------------------------
 
-  /** Uma linha por ficha aberta, mais as liberadas hoje, já com o status e as caixinhas. */
-  async sheet(): Promise<GarageSheet> {
+  /**
+   * Uma linha por ficha aberta, mais as liberadas hoje, já com o status e as caixinhas.
+   * Com um período (AAAA-MM-DD, São Paulo): as fichas que estiveram na garagem naqueles dias,
+   * isto é, abertas até o fim do período e não liberadas antes do início. Hoje é a garagem de agora.
+   */
+  async sheet(range?: { from: string; to: string }): Promise<GarageSheet> {
     const now = new Date();
     const todayStart = saoPauloDayStart(now);
+    const isToday = range && range.from === range.to && saoPauloIsoDayStart(range.from).getTime() === todayStart.getTime();
+    const past = range && !isToday ? range : null;
+    const start = past ? saoPauloIsoDayStart(past.from) : todayStart;
+    const end = past ? new Date(saoPauloIsoDayStart(past.to).getTime() + 24 * HOUR_MS) : null;
 
-    const [workOrders, totalVehicles] = await Promise.all([
+    const [rootOrders, totalVehicles] = await Promise.all([
       this.prisma.workOrder.findMany({
-        where: { OR: [{ status: { notIn: CLOSED } }, { status: WorkOrderStatus.RELEASED, releasedAt: { gte: todayStart } }] },
+        // Uma linha por ficha do carro: a OS ligada (limpeza do encerramento, preventiva encaixada)
+        // entra na linha da OS de origem, como quando os passos eram dela.
+        where: end
+          ? {
+              status: { not: WorkOrderStatus.CANCELLED },
+              originWorkOrderId: null,
+              openedAt: { lt: end },
+              OR: [{ status: { notIn: CLOSED } }, { releasedAt: { gte: start } }],
+            }
+          : { originWorkOrderId: null, OR: [{ status: { notIn: CLOSED } }, { status: WorkOrderStatus.RELEASED, releasedAt: { gte: start } }] },
         select: SHEET_SELECT,
       }),
       this.prisma.vehicle.count({ where: { isActive: true } }),
     ]);
+    const { orders: workOrders, linkedCode } = await this.withLinkedPreventive(rootOrders);
+
+    // Quem aprovou cada tarefa (o Líder da inspeção): uma consulta para todos.
+    const inspectorIds = [...new Set(workOrders.flatMap((wo) => wo.tasks.map((t) => t.inspections?.[0]?.inspectorId).filter((x): x is string => !!x)))];
+    const inspectors = inspectorIds.length ? await this.prisma.user.findMany({ where: { id: { in: inspectorIds } }, select: { id: true, name: true } }) : [];
+    const inspectorName = new Map(inspectors.map((u) => [u.id, u.name]));
 
     // Mecânico do último serviço de cada carro que ainda não começou: uma consulta para todos.
     const toStart = workOrders.filter((wo) => ['PENDENTE', 'AGUARDANDO'].includes(officeStatusOf(statusInput(wo))));
     const lastTechnician = await this.lastTechnicianByVehicle([...new Set(toStart.map((wo) => wo.vehicleId))]);
 
     const rows = workOrders
-      .map((wo) => toRow(wo, now, lastTechnician.get(wo.vehicleId) ?? null))
+      .map((wo) => toRow(wo, now, lastTechnician.get(wo.vehicleId) ?? null, inspectorName, linkedCode))
       // Mais antiga primeiro; as encerradas no fim, da mais recente para a mais antiga.
       .sort((a, b) => {
         const closed = Number(a.status === 'ENCERRADA') - Number(b.status === 'ENCERRADA');
@@ -177,7 +239,142 @@ export class GarageService {
         return a.enteredAt.localeCompare(b.enteredAt);
       });
 
-    return { generatedAt: now.toISOString(), rows, counters: countersOf(rows, totalVehicles) };
+    const sheet: GarageSheet = { generatedAt: now.toISOString(), rows, counters: countersOf(rows, totalVehicles) };
+    if (past && end) {
+      // Data passada: as fichas do histórico importado abertas no período entram no fim, só para consulta.
+      // São ~250 por dia: linha a linha só até uma semana; acima disso, só a contagem.
+      const listed = (end.getTime() - start.getTime()) / (24 * HOUR_MS) <= GARAGE_HISTORY_LIST_MAX_DAYS;
+      const history = listed ? await this.historyRows(start, end) : [];
+      const historical = listed
+        ? history.length
+        : await this.prisma.maintenanceRecord.count({ where: { openedAt: { gte: start, lt: end } } });
+      sheet.period = { ...periodOf(rows, past, start, end), historical, historicalListed: listed };
+      sheet.rows = [...rows, ...history];
+    }
+    return sheet;
+  }
+
+  /**
+   * A preventiva encaixada (OS ligada) faz parte da ficha do carro: os serviços e as peças dela
+   * entram na linha da OS de origem. `linkedCode` diz de que OS é cada serviço que veio dela.
+   */
+  private async withLinkedPreventive(orders: SheetWorkOrder[]): Promise<{ orders: SheetWorkOrder[]; linkedCode: Map<string, string> }> {
+    const linkedCode = new Map<string, string>();
+    if (!orders.length) return { orders, linkedCode };
+    const linked = await this.prisma.workOrder.findMany({
+      where: { originWorkOrderId: { in: orders.map((o) => o.id) }, type: WorkOrderType.PREVENTIVE, status: { not: WorkOrderStatus.CANCELLED } },
+      select: { id: true, originWorkOrderId: true, code: true, tasks: SHEET_SELECT.tasks, materialRequests: SHEET_SELECT.materialRequests },
+    });
+    if (!linked.length) return { orders, linkedCode };
+    const byOrigin = new Map<string, typeof linked>();
+    for (const l of linked) for (const t of l.tasks) linkedCode.set(t.id, l.code);
+    // Na ficha, o serviço da preventiva ligada se chama P01, P02…: a S01 da ficha é sempre a corretiva.
+    const renamed = linked.map((l) => ({ ...l, tasks: l.tasks.map((t) => ({ ...t, code: linkedTaskCode(t.code) })) }));
+    for (const l of renamed) byOrigin.set(l.originWorkOrderId!, [...(byOrigin.get(l.originWorkOrderId!) ?? []), l]);
+    return {
+      orders: orders.map((o) => {
+        const extra = byOrigin.get(o.id);
+        if (!extra) return o;
+        return {
+          ...o,
+          tasks: [...o.tasks, ...extra.flatMap((l) => l.tasks)],
+          materialRequests: [...o.materialRequests, ...extra.flatMap((l) => l.materialRequests)],
+          linkedIds: extra.map((l) => l.id),
+        };
+      }),
+      linkedCode,
+    };
+  }
+
+  /** Fichas do histórico importado abertas entre `start` e `end`, como linhas da planilha (mais recente primeiro). */
+  private async historyRows(start: Date, end: Date): Promise<GarageSheetRow[]> {
+    const records = await this.prisma.maintenanceRecord.findMany({
+      where: { openedAt: { gte: start, lt: end } },
+      orderBy: { openedAt: 'desc' },
+      select: {
+        id: true,
+        externalOs: true,
+        ficha: true,
+        vehicleId: true,
+        openedAt: true,
+        kindLabel: true,
+        isPreventive: true,
+        allegedText: true,
+        allegedDetail: true,
+        foundText: true,
+        actions: true,
+        mechanicReg: true,
+        vehicle: { select: { code: true } },
+        items: { select: { componentLabel: true } },
+      },
+    });
+    // A matrícula vira o apelido quando o mecânico está cadastrado.
+    const regs = [...new Set(records.map((r) => r.mechanicReg).filter((x): x is string => !!x))];
+    const techs = regs.length
+      ? await this.prisma.technician.findMany({ where: { registration: { in: regs } }, select: { registration: true, name: true } })
+      : [];
+    const nameOf = new Map(techs.map((t) => [t.registration, nicknameOf(t.name)]));
+    return records.map((r) => historyRow(r, r.mechanicReg ? (nameOf.get(r.mechanicReg) ?? null) : null));
+  }
+
+  // --- Alocação dos mecânicos ----------------------------------------------------
+
+  /**
+   * Uma linha por mecânico ativo: a tarefa em execução (a mais antiga), as outras que ele tem
+   * abertas nas fichas da garagem e o que concluiu hoje. Em serviço primeiro, depois os livres.
+   */
+  async mechanics(): Promise<GarageMechanics> {
+    const now = new Date();
+    const todayStart = saoPauloDayStart(now);
+    const inGarage = { status: { notIn: [...CLOSED, WorkOrderStatus.AWAITING_ENTRY] } };
+    const [technicians, tasks, unassigned] = await Promise.all([
+      this.prisma.technician.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, registration: true, specialty: { select: { name: true } } },
+      }),
+      this.prisma.workOrderTask.findMany({
+        where: {
+          technicianId: { not: null },
+          status: { not: TaskStatus.CANCELLED },
+          OR: [{ workOrder: inGarage, status: { not: TaskStatus.APPROVED } }, { finishedAt: { gte: todayStart } }],
+        },
+        orderBy: [{ startedAt: 'asc' }, { code: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          description: true,
+          status: true,
+          technicianId: true,
+          startedAt: true,
+          finishedAt: true,
+          workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } },
+        },
+      }),
+      this.prisma.workOrderTask.count({ where: { technicianId: null, status: TaskStatus.PENDING, workOrder: inGarage } }),
+    ]);
+
+    const byTechnician = new Map<string, typeof tasks>();
+    for (const t of tasks) {
+      if (!t.technicianId) continue;
+      const list = byTechnician.get(t.technicianId) ?? [];
+      list.push(t);
+      byTechnician.set(t.technicianId, list);
+    }
+    const rows = technicians.map((tech) => mechanicRow(tech, byTechnician.get(tech.id) ?? [], todayStart));
+    rows.sort((a, b) => Number(a.status === 'LIVRE') - Number(b.status === 'LIVRE') || a.nickname.localeCompare(b.nickname, 'pt-BR'));
+    const busy = rows.filter((r) => r.status === 'EM_SERVICO').length;
+    return {
+      generatedAt: now.toISOString(),
+      counters: {
+        total: rows.length,
+        busy,
+        free: rows.length - busy,
+        runningTasks: tasks.filter((t) => t.status === TaskStatus.IN_PROGRESS).length,
+        unassigned,
+      },
+      rows,
+    };
   }
 
   private async lastTechnicianByVehicle(vehicleIds: string[]): Promise<Map<string, { id: string; name: string }>> {
@@ -256,6 +453,57 @@ export class GarageService {
     return { workOrderId, message: `${what} com ${nicknameOf(technician.name)}.` };
   }
 
+  /**
+   * "Concluir" de uma tarefa da lista: o mecânico avisa o Líder, e o Líder conclui aqui, sem ir à
+   * OS. Tarefa da falha (com subsistema) pede o defeito constatado da tabela da Transppass; o modo
+   * de falha segue o alegado no evento. Checklist e peça em aberto continuam travando (finishTask).
+   */
+  /**
+   * "Confirmar recebimento" pela Garagem: a peça tinha saldo ("A retirar"), o mecânico retirou e o
+   * Líder confirma com a senha dele. A peça sai do saldo nessa hora, como na OS.
+   */
+  async receivePart(workOrderId: string, input: GarageReceivePartInput, sessionUserId: string): Promise<GarageActionResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    // A peça pode ser de um serviço da preventiva encaixada (OS ligada): vale o grupo da ficha.
+    const group = await linkGroupOf(this.prisma, workOrderId);
+    const request = await this.prisma.materialRequest.findFirst({
+      where: { id: input.requestId, workOrderId: { in: group.ids } },
+      select: { id: true },
+    });
+    if (!request) throw new BadRequestException('Peça não encontrada nesta ficha. Feche o painel e abra de novo.');
+    const done = await this.materials.confirmReceipt(request.id, { receivedByName: leader.name, serialNumber: input.serialNumber }, leader.id);
+    return { workOrderId, message: `Recebimento confirmado: ${done.materialDescription}.` };
+  }
+
+  async finishTask(workOrderId: string, input: GarageFinishTaskInput, sessionUserId: string): Promise<GarageActionResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    const state = await this.releaseState(workOrderId);
+    const task = state.tasks.find((t) => t.id === input.taskId);
+    if (!task) throw new BadRequestException('Tarefa não encontrada nesta ficha.');
+    if (task.status !== TaskStatus.IN_PROGRESS) throw new BadRequestException('Só a tarefa em andamento pode ser concluída. Confira a lista da ficha.');
+
+    const subsystem = subsystemByCode(task.subsystemCode);
+    let finish = {};
+    if (subsystem) {
+      const found = await this.foundOptions(subsystem.systemCode);
+      if (found.all.length && !input.foundCode) throw new BadRequestException('Informe o defeito constatado.');
+      if (input.foundCode && !found.all.some((f) => f.code === input.foundCode)) throw new BadRequestException('Defeito constatado inválido para este sistema.');
+      const alleged = state.extra.event?.failureModeCode ?? null;
+      const mode = alleged && failureModesFor(subsystem.systemCode).some((m) => m.code === alleged) ? alleged : 'IN';
+      finish = { confirmedFailureModeCode: mode, confirmedSubsystemCode: subsystem.code, ...(input.foundCode ? { confirmedFoundCode: input.foundCode } : {}) };
+    }
+    await this.workOrders.finishTask(task.id, finish, leader.id);
+
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.finishTask',
+      entity: 'WorkOrder',
+      entityId: workOrderId,
+      after: { task: task.code, foundCode: input.foundCode ?? null, sessionUserId },
+    });
+    return { workOrderId, message: `Tarefa ${task.code} concluída.` };
+  }
+
   // --- Caixinha O: carro na rua com a ficha aberta -------------------------------
 
   /**
@@ -295,10 +543,14 @@ export class GarageService {
           eventId: true,
           techClosedAt: true,
           estimatedCompletionAt: true,
+          originWorkOrderId: true,
           tasks: { select: { code: true, status: true } },
+          // A preventiva encaixada (OS ligada) sai e volta junto: os serviços dela contam como os da ficha.
+          linked: { where: { status: { notIn: CLOSED } }, select: { id: true, tasks: { select: { code: true, status: true } } } },
         },
       });
       if (!wo) throw new NotFoundException('OS não encontrada');
+      if (wo.originWorkOrderId) throw new BadRequestException('Esta OS é ligada a outra: use a ficha da OS de origem.');
       if (wo.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
       if (wo.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
       if (wo.status === WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException('O carro já está na rua com a ficha aberta.');
@@ -306,7 +558,7 @@ export class GarageService {
       if (wo.techClosedAt || !RECEIVES_SERVICES.includes(wo.status)) {
         throw new BadRequestException('A ficha já foi encerrada tecnicamente: o carro sai pela liberação.');
       }
-      const running = wo.tasks.filter((t) => t.status === TaskStatus.IN_PROGRESS);
+      const running = [...wo.tasks, ...(wo.linked ?? []).flatMap((l) => l.tasks)].filter((t) => t.status === TaskStatus.IN_PROGRESS);
       if (running.length) {
         throw new BadRequestException(`Há serviço em andamento (${running.map((t) => t.code).join(', ')}): o carro só sai para rodar com o serviço parado.`);
       }
@@ -315,6 +567,12 @@ export class GarageService {
         where: { id: workOrderId },
         data: { status: WorkOrderStatus.AWAITING_ENTRY, estimatedCompletionAt: null },
       });
+      if (wo.linked?.length) {
+        await tx.workOrder.updateMany({
+          where: { id: { in: wo.linked.map((l) => l.id) } },
+          data: { status: WorkOrderStatus.AWAITING_ENTRY, estimatedCompletionAt: null },
+        });
+      }
 
       // Sai da fila (posições e previsões dos outros se ajustam). A entrada antiga fica no
       // histórico, cancelada e solta da OS: a volta cria uma entrada nova.
@@ -357,9 +615,10 @@ export class GarageService {
   ): Promise<GarageActionResult> {
     const wo = await this.prisma.workOrder.findUnique({
       where: { id: workOrderId },
-      select: { status: true, openedAt: true, signalledAt: true, eventId: true },
+      select: { status: true, openedAt: true, signalledAt: true, eventId: true, originWorkOrderId: true },
     });
     if (!wo) throw new NotFoundException('OS não encontrada');
+    if (wo.originWorkOrderId) throw new BadRequestException('Esta OS é ligada a outra: use a ficha da OS de origem.');
     if (wo.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
     if (wo.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
     if (wo.status !== WorkOrderStatus.AWAITING_ENTRY) throw new BadRequestException('O carro não está na rua: a ficha já está na garagem.');
@@ -417,11 +676,27 @@ export class GarageService {
         throw new BadRequestException(`O carro já está em manutenção pela ${holding.code}. Esta ficha volta para a garagem depois da liberação dela.`);
       }
 
-      // Peça já dada como em falta: a ficha volta esperando por ela (Bacalhau).
-      const missingParts = await tx.materialRequest.count({ where: { workOrderId, status: MaterialRequestStatus.WAITING_PART } });
+      // Peça já dada como em falta: a ficha volta esperando por ela (Bacalhau). A preventiva
+      // encaixada (OS ligada) volta junto, e a peça dela conta como da ficha.
+      const linked = await tx.workOrder.findMany({
+        where: { originWorkOrderId: workOrderId, status: WorkOrderStatus.AWAITING_ENTRY },
+        select: { id: true, type: true },
+      });
+      const missingParts = await tx.materialRequest.count({
+        where: { workOrderId: { in: [workOrderId, ...linked.map((l) => l.id)] }, status: MaterialRequestStatus.WAITING_PART },
+      });
       const status = missingParts > 0 ? WorkOrderStatus.WAITING_PART : WorkOrderStatus.OPEN;
       const now = new Date();
       await tx.workOrder.update({ where: { id: workOrderId }, data: { status, estimatedCompletionAt: eta } });
+      for (const l of linked) {
+        // A limpeza ligada que já existia (de antes de uma reprovação) volta a esperar a limpeza.
+        if (l.type === WorkOrderType.CLEANING) {
+          await tx.workOrder.update({ where: { id: l.id }, data: { status: WorkOrderStatus.OPEN } });
+          continue;
+        }
+        const own = await tx.materialRequest.count({ where: { workOrderId: l.id, status: MaterialRequestStatus.WAITING_PART } });
+        await tx.workOrder.update({ where: { id: l.id }, data: { status: own > 0 ? WorkOrderStatus.WAITING_PART : WorkOrderStatus.OPEN, estimatedCompletionAt: eta } });
+      }
 
       // A entrada antiga (cancelada na saída) guarda a prioridade e ainda aponta para o evento:
       // solta o evento, que só pode ter uma entrada, e passa a prioridade para a nova.
@@ -490,8 +765,10 @@ export class GarageService {
 
     // Carro parado: a peça pedida que está em falta passa a "aguardando peça". A que tem saldo
     // ("a retirar") fica como está; só vale como a peça da parada se for a única pedida.
+    // A ficha é o grupo: a peça pedida para a preventiva encaixada (OS ligada) também para o carro.
+    const group = await linkGroupOf(this.prisma, workOrderId);
     const open = await this.prisma.materialRequest.findMany({
-      where: { workOrderId, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.WAITING_PART] } },
+      where: { workOrderId: { in: group.ids }, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.WAITING_PART] } },
       select: { id: true, status: true, blocksTask: true },
     });
     const requested = open.filter((r) => r.status === MaterialRequestStatus.REQUESTED);
@@ -641,16 +918,22 @@ export class GarageService {
       }),
     ]);
 
+    const foundBySystem = new Map(await Promise.all(systems.map(async (s) => [s, await this.foundOptions(s)] as const)));
     const tasks: GarageReleaseTask[] = state.tasks
       .filter((t) => t.status !== TaskStatus.APPROVED)
       .map((t) => {
         const subsystem = subsystemByCode(t.subsystemCode);
         const all = subsystem ? failureModesFor(subsystem.systemCode).map((m) => ({ code: m.code, name: m.name })) : [];
+        const found = t.unsettled && subsystem ? foundBySystem.get(subsystem.systemCode) : undefined;
         return {
+          found: found?.top ?? [],
+          allFound: found?.all ?? [],
           id: t.id,
           code: t.code,
           description: t.description,
           status: t.status,
+          corrective: t.corrective,
+          rework: t.rework,
           needsCause: t.unsettled && !!subsystem,
           subsystemCode: subsystem?.code ?? null,
           subsystemName: subsystem?.name ?? null,
@@ -665,7 +948,7 @@ export class GarageService {
       vehicleCode: detail.vehicleCode,
       status: state.officeStatus,
       ready: detail.gates.canRelease,
-      blockers: detail.gates.canRelease ? [] : blockersOf(detail),
+      blockers: detail.gates.canRelease ? [] : blockersOf(detail, state.isCorrective),
       subsystemCode: extra.event?.subsystemCode ?? null,
       tasks,
       leftover: state.leftover.map((t) => ({ id: t.id, code: t.code, description: t.description })),
@@ -687,10 +970,17 @@ export class GarageService {
 
     if (detail.gates.canRelease) return this.finishRelease(workOrderId, leader, sessionUserId, []);
 
-    const blockers = blockersOf(detail);
+    const blockers = blockersOf(detail, state.isCorrective);
     if (blockers.length) throw new BadRequestException(blockers.map((b) => b.what).join('; '));
 
     const unsettled = state.tasks.filter((t) => t.unsettled);
+    // A corretiva só sai concluída se o Líder a marcou como concluída no painel, iniciada ou não.
+    const notMarked = unsettled.filter((t) => t.corrective && !input.correctiveDone.includes(t.id));
+    if (notMarked.length) {
+      throw new BadRequestException(
+        `Marque a corretiva como concluída para liberar: ${notMarked.map((t) => t.code).join(', ')}`,
+      );
+    }
     const toInspect = state.tasks.filter((t) => t.status !== TaskStatus.APPROVED);
 
     const finishing = unsettled.map((task) => {
@@ -698,14 +988,30 @@ export class GarageService {
       const subsystemCode = cause?.subsystemCode ?? task.subsystemCode;
       // Serviço sem subsistema conhecido (preventiva, OS aberta à mão): conclui sem causa.
       if (!cause && !subsystemCode) return { task, input: {} };
-      if (!cause) throw new BadRequestException(`Informe a causa do serviço ${task.code}`);
+      if (!cause) throw new BadRequestException(`Informe o defeito constatado do serviço ${task.code}`);
       if (!subsystemCode) throw new BadRequestException(`Informe o subsistema da causa do serviço ${task.code}`);
       if (!isPositionAllowed(subsystemCode, cause.position)) throw new BadRequestException('Posição não se aplica a este subsistema');
+      // Escolhido o defeito constatado da tabela da Transppass, o modo de falha segue o alegado no
+      // evento (quando vale para o sistema); sem ele, "inoperante". O MKBF continua pelo modo.
+      const systemCode = subsystemByCode(subsystemCode)?.systemCode ?? null;
+      const alleged = state.extra.event?.failureModeCode ?? null;
+      const allegedFits = !!alleged && failureModesFor(systemCode).some((m) => m.code === alleged);
+      const mode = cause.failureModeCode ?? (allegedFits && alleged ? alleged : 'IN');
       return {
         task,
-        input: { confirmedFailureModeCode: cause.failureModeCode, confirmedSubsystemCode: subsystemCode, ...(cause.position ? { confirmedPosition: cause.position } : {}) },
+        input: {
+          confirmedFailureModeCode: mode,
+          confirmedSubsystemCode: subsystemCode,
+          ...(cause.position ? { confirmedPosition: cause.position } : {}),
+          ...(cause.foundCode ? { confirmedFoundCode: cause.foundCode } : {}),
+        },
       };
     });
+    const foundCodes = [...new Set(input.causes.map((c) => c.foundCode).filter((c): c is string => !!c))];
+    if (foundCodes.length) {
+      const known = await this.prisma.transppassCode.count({ where: { kind: 'CONSTATADO', code: { in: foundCodes } } });
+      if (known !== foundCodes.length) throw new BadRequestException('Defeito constatado inválido');
+    }
 
     const inspection = input.inspection;
     if (toInspect.length && !inspection) throw new BadRequestException('Informe o resultado da inspeção');
@@ -720,7 +1026,11 @@ export class GarageService {
     // Liberar com serviço que ninguém iniciou: ele sai da ficha e volta como pendência da próxima parada.
     if (!rejected && state.leftover.length) await this.setAside(workOrderId, detail.vehicleId, state.leftover, leader, sessionUserId);
 
-    for (const f of finishing) await this.workOrders.finishTask(f.task.id, f.input, leader.id);
+    for (const f of finishing) {
+      // Corretiva que ninguém marcou como iniciada: o Líder conclui pela liberação, e ela ganha o início agora.
+      if (f.task.status === TaskStatus.PENDING) await this.workOrders.startTask(f.task.id, leader.id);
+      await this.workOrders.finishTask(f.task.id, f.input, leader.id);
+    }
     // Reprovado volta para o mecânico: encerrar tecnicamente só para reabrir em seguida não faz sentido.
     if (!rejected && !detail.techClosedAt) await this.workOrders.techClose(workOrderId, leader.id);
     if (inspection) {
@@ -758,18 +1068,22 @@ export class GarageService {
     sessionUserId: string,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      // A ficha é o grupo: a OS que segura o carro e a preventiva encaixada ligada a ela.
+      const group = await linkGroupOf(tx, workOrderId);
       const changed = await tx.workOrderTask.updateMany({
-        where: { id: { in: tasks.map((t) => t.id) }, workOrderId, status: TaskStatus.PENDING, startedAt: null },
+        where: { id: { in: tasks.map((t) => t.id) }, workOrderId: { in: group.ids }, status: TaskStatus.PENDING, startedAt: null },
         data: { status: TaskStatus.CANCELLED },
       });
       // Outra tela iniciou algum deles no meio do caminho: a liberação para e o Líder confere a lista.
       if (changed.count !== tasks.length) throw new BadRequestException('Um serviço da ficha foi iniciado agora. Abra a liberação de novo.');
       // Passo da preventiva encaixada continua no escopo da parada, que volta a ficar em aberto na
       // liberação; só o que não é da parada vira pendência solta do carro.
-      const wo = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { scheduledMaintenanceId: true } });
-      const scope = wo?.scheduledMaintenanceId
+      const stops = (await tx.workOrder.findMany({ where: { id: { in: group.ids } }, select: { scheduledMaintenanceId: true } }))
+        .map((w) => w.scheduledMaintenanceId)
+        .filter((x): x is string => !!x);
+      const scope = stops.length
         ? await tx.scheduleScopeItem.findMany({
-            where: { scheduledMaintenanceId: wo.scheduledMaintenanceId },
+            where: { scheduledMaintenanceId: { in: stops } },
             select: { maintenanceTask: { select: { description: true } }, backlogItem: { select: { description: true } } },
           })
         : [];
@@ -803,22 +1117,47 @@ export class GarageService {
 
   /** A ficha como a liberação a vê: os portões da OS e o subsistema sugerido de cada serviço. */
   private async releaseState(workOrderId: string) {
-    const [detail, extra] = await Promise.all([
+    const [own, extra] = await Promise.all([
       this.workOrders.findOne(workOrderId),
       this.prisma.workOrder.findUnique({
         where: { id: workOrderId },
         select: {
           event: { select: { subsystemCode: true, failureModeCode: true } },
           tasks: { select: { id: true, confirmedSubsystemCode: true } },
+          // Os passos da preventiva encaixada levam a descrição do item do escopo: o resto é a corretiva.
+          scheduledMaintenance: {
+            select: {
+              scopeItems: { select: { maintenanceTask: { select: { description: true } }, backlogItem: { select: { description: true } } } },
+            },
+          },
           materialRequests: { where: { status: { in: PART_REQUESTED } }, select: { id: true } },
         },
       }),
     ]);
     if (!extra) throw new NotFoundException('OS não encontrada');
-    if (detail.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
-    if (detail.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
+    if (own.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
+    if (own.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
 
-    const confirmed = new Map(extra.tasks.map((t) => [t.id, t.confirmedSubsystemCode]));
+    // A ficha do carro é a OS que o segura mais a preventiva encaixada (OS ligada): os serviços
+    // dela entram na liberação como entravam quando eram sub-OS da corretiva, e nunca são a corretiva.
+    const linkedOrders = await Promise.all(
+      (own.linked ?? [])
+        .filter((l) => l.type === WorkOrderType.PREVENTIVE && l.status !== WorkOrderStatus.RELEASED && l.status !== WorkOrderStatus.CANCELLED)
+        .map((l) => this.workOrders.findOne(l.id)),
+    );
+    const linkedTaskIds = new Set(linkedOrders.flatMap((l) => l.tasks.map((t) => t.id)));
+    // Na ficha, o serviço da preventiva ligada se chama P01, P02…: a S01 da ficha é sempre a corretiva.
+    const detail: WorkOrderDetail = { ...own, tasks: [...own.tasks, ...linkedOrders.flatMap((l) => l.tasks.map((t) => ({ ...t, code: linkedTaskCode(t.code) })))] };
+    const linkedConfirmed = linkedOrders.length
+      ? await this.prisma.workOrderTask.findMany({ where: { id: { in: [...linkedTaskIds] } }, select: { id: true, confirmedSubsystemCode: true } })
+      : [];
+
+    const confirmed = new Map([...extra.tasks, ...linkedConfirmed].map((t) => [t.id, t.confirmedSubsystemCode]));
+    const ownCorrective = correctiveOf(
+      detail.type,
+      (extra.scheduledMaintenance?.scopeItems ?? []).map((s) => s.maintenanceTask?.description ?? s.backlogItem?.description ?? 'Item do escopo'),
+    );
+    const isCorrective: IsCorrective = (t) => !(t.id && linkedTaskIds.has(t.id)) && ownCorrective(t);
     const tasks = detail.tasks
       .filter((t) => t.status !== TaskStatus.CANCELLED)
       .map((t) => ({
@@ -826,13 +1165,15 @@ export class GarageService {
         code: t.code,
         description: t.description,
         status: t.status,
+        corrective: isCorrective(t),
+        rework: isReworkTask(t),
         unsettled: !TASK_STATUSES_SETTLED.includes(t.status),
         // Só o serviço da falha (S01 da ficha de evento) herda o subsistema do evento. Os demais
         // (passos da preventiva encaixada, avaria da limpeza) concluem sem causa de falha.
-        subsystemCode: confirmed.get(t.id) ?? (t.code === 'S01' ? (extra.event?.subsystemCode ?? null) : null),
+        subsystemCode: confirmed.get(t.id) ?? (t.code === 'S01' && !linkedTaskIds.has(t.id) ? (extra.event?.subsystemCode ?? null) : null),
       }));
     // O que ninguém iniciou não segura o carro: fica para a próxima parada.
-    const leftoverIds = new Set(leftoverOf(detail).map((t) => t.id));
+    const leftoverIds = new Set(leftoverOf(detail, isCorrective).map((t) => t.id));
     const leftover = tasks.filter((t) => leftoverIds.has(t.id));
     const doing = tasks.filter((t) => !leftoverIds.has(t.id));
 
@@ -844,10 +1185,18 @@ export class GarageService {
       cleaningStatus: detail.cleaning?.status ?? null,
       pendingDamage: pendingDamages(detail),
       type: detail.type,
-      openPartRequests: extra.materialRequests.length,
+      openPartRequests:
+        extra.materialRequests.length +
+        (linkedOrders.length
+          ? await this.prisma.materialRequest.count({ where: { workOrderId: { in: linkedOrders.map((l) => l.id) }, status: { in: PART_REQUESTED } } })
+          : 0),
     });
 
-    return { detail, extra, tasks: doing, leftover, officeStatus };
+    return { detail, extra, tasks: doing, leftover, officeStatus, isCorrective };
+  }
+
+  private foundOptions(systemCode: string): Promise<FoundDefectOptions> {
+    return loadFoundDefects(this.prisma, systemCode);
   }
 
   /** Quantas vezes cada modo de falha apareceu nos eventos de cada sistema: o mais comum vem primeiro. */
@@ -880,12 +1229,17 @@ export class GarageService {
         eventId: true,
         techClosedAt: true,
         tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true } },
+        // A preventiva encaixada (OS ligada) faz parte da ficha do carro: os serviços dela entram na lista.
+        linked: {
+          where: { type: WorkOrderType.PREVENTIVE, status: { notIn: CLOSED } },
+          select: { tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true } } },
+        },
       },
     });
     if (!workOrder) throw new NotFoundException('OS não encontrada');
     if (workOrder.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
     if (workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
-    return workOrder;
+    return { ...workOrder, tasks: [...workOrder.tasks, ...(workOrder.linked ?? []).flatMap((l) => l.tasks)] };
   }
 }
 
@@ -913,17 +1267,25 @@ export function failureOf(wo: Pick<SheetWorkOrder, 'type' | 'event' | 'scheduled
   if (e) {
     const mode = failureModeByCode(e.failureModeCode);
     const subsystem = subsystemByCode(e.subsystemCode);
-    const title = mode?.name ?? e.catalogItem?.description ?? e.ccoDefect ?? e.reportedDescription ?? 'Falha sem descrição';
-    // Subsistema genérico ("não identificado") não diz nada: fica o nome do sistema.
+    const what = mode?.name ?? e.catalogItem?.description ?? e.ccoDefect ?? e.reportedDescription ?? 'Falha sem descrição';
+    // Começa pelo sistema (subsistema genérico, "não identificado", mostra o nome do sistema) e
+    // depois a falha: "Ar-condicionado · Não refrigera / não gela".
     const where = subsystem ? (subsystem.isGeneric ? (systemByCode(subsystem.systemCode)?.name ?? subsystem.name) : subsystem.name) : null;
-    const detail = where ?? (e.reportedDescription && e.reportedDescription !== title ? e.reportedDescription : null);
-    return { title, detail };
+    if (where) return { title: where, detail: what };
+    return { title: what, detail: e.reportedDescription && e.reportedDescription !== what ? e.reportedDescription : null };
   }
   if (wo.type === WorkOrderType.PREVENTIVE) return { title: 'Preventiva', detail: wo.scheduledMaintenance?.package.name ?? firstTask };
   return { title: firstTask ?? 'Serviço sem descrição', detail: null };
 }
 
-export function toRow(wo: SheetWorkOrder, now: Date, lastTechnician: { id: string; name: string } | null): GarageSheetRow {
+export function toRow(
+  wo: SheetWorkOrder,
+  now: Date,
+  lastTechnician: { id: string; name: string } | null,
+  inspectorName: Map<string, string> = new Map(),
+  /** Serviço que veio da preventiva encaixada (OS ligada): o código dessa OS. */
+  linkedCode: Map<string, string> = new Map(),
+): GarageSheetRow {
   const input = statusInput(wo);
   const status = officeStatusOf(input);
   const stage = officeStageOf(input);
@@ -969,6 +1331,7 @@ export function toRow(wo: SheetWorkOrder, now: Date, lastTechnician: { id: strin
     failure: failureOf(wo),
     isSafety: wo.event?.isSafety ?? wo.event?.catalogItem?.isSafety ?? false,
     enteredAt: enteredAt.toISOString(),
+    openedAt: (wo.event?.reportedAt ?? signalled).toISOString(),
     startedAt: startedAt?.toISOString() ?? null,
     eta: eta?.toISOString() ?? null,
     lateMinutes,
@@ -996,10 +1359,75 @@ export function toRow(wo: SheetWorkOrder, now: Date, lastTechnician: { id: strin
       isRework: isReworkTask(t),
       technicianId: t.technicianId,
       technicianName: nicknameOf(t.technician?.name),
-      subsystemCode: t.confirmedSubsystemCode ?? wo.event?.subsystemCode ?? null,
+      // Só o serviço da falha (S01) herda o subsistema do evento; os da preventiva não têm defeito a constatar.
+      subsystemCode: t.confirmedSubsystemCode ?? (t.code === 'S01' && !linkedCode.has(t.id) ? (wo.event?.subsystemCode ?? null) : null),
+      ...(linkedCode.has(t.id) ? { workOrderCode: linkedCode.get(t.id) } : {}),
+      approvedBy:
+        t.status === TaskStatus.APPROVED && t.inspections[0]?.result === InspectionResult.APPROVED
+          ? (inspectorName.get(t.inspections[0].inspectorId) ?? null)
+          : null,
     })),
     openPartRequests: wo.materialRequests.length,
+    toWithdraw: wo.materialRequests.filter((r) => isAwaitingWithdrawal(r)).length,
+    ...((wo as { linkedIds?: string[] }).linkedIds?.length ? { linkedWorkOrderIds: (wo as { linkedIds?: string[] }).linkedIds } : {}),
     suggestedTechnician,
+  };
+}
+
+/** Ficha do histórico importado como linha da planilha: sem status de oficina, caixinhas nem ações. */
+export function historyRow(
+  r: {
+    id: string;
+    externalOs: string;
+    ficha: string | null;
+    vehicleId: string;
+    openedAt: Date;
+    kindLabel: string | null;
+    isPreventive: boolean;
+    allegedText: string | null;
+    allegedDetail: string | null;
+    foundText: string | null;
+    actions: string | null;
+    mechanicReg: string | null;
+    vehicle: { code: string };
+    items: { componentLabel: string }[];
+  },
+  mechanicName: string | null,
+): GarageSheetRow {
+  const box: GarageBoxState = { checked: false, enabled: false };
+  const title = r.allegedText ?? r.foundText ?? (r.isPreventive ? 'Preventiva' : (r.kindLabel ?? 'Ficha sem descrição'));
+  // O encontrado quando difere do alegado; senão o detalhe do alegado.
+  const detail = r.foundText && r.foundText !== title ? r.foundText : (r.allegedDetail ?? null);
+  return {
+    workOrderId: `hist:${r.id}`,
+    workOrderCode: r.ficha ? `${r.externalOs} · ${r.ficha}` : r.externalOs,
+    workOrderStatus: WorkOrderStatus.RELEASED,
+    vehicleId: r.vehicleId,
+    vehicleCode: r.vehicle.code,
+    typeLetter: r.isPreventive ? 'P' : 'C',
+    failure: { title, detail },
+    isSafety: false,
+    enteredAt: r.openedAt.toISOString(),
+    openedAt: r.openedAt.toISOString(),
+    startedAt: null,
+    eta: null,
+    lateMinutes: null,
+    mechanics: mechanicName ? [mechanicName] : r.mechanicReg ? [`mat. ${r.mechanicReg}`] : [],
+    status: 'ENCERRADA',
+    stage: null,
+    stageKey: 'RELEASED',
+    boxes: { O: box, A: box, B: box, L: box },
+    nextStep: null,
+    releasedAt: null,
+    tasks: [],
+    openPartRequests: 0,
+    suggestedTechnician: null,
+    historical: {
+      kindLabel: r.kindLabel,
+      actions: r.actions,
+      mechanicReg: r.mechanicReg,
+      items: [...new Set(r.items.map((i) => i.componentLabel).filter(Boolean))],
+    },
   };
 }
 
@@ -1035,19 +1463,82 @@ function pendingDamages(detail: WorkOrderDetail): number {
 
 const START_WHO = 'Líder: usar "Iniciar serviço" na planilha, ou iniciar o serviço na OS';
 
+/** A linha de um mecânico na alocação (função pura, para os testes). */
+export function mechanicRow(
+  tech: { id: string; name: string; registration: string; specialty: { name: string } },
+  tasks: {
+    id: string;
+    code: string;
+    description: string;
+    status: TaskStatus;
+    startedAt: Date | null;
+    finishedAt: Date | null;
+    workOrder: { id: string; code: string; vehicle: { code: string } };
+  }[],
+  todayStart: Date,
+): GarageMechanicRow {
+  const out: GarageMechanicTask[] = tasks.map((t) => ({
+    taskId: t.id,
+    code: t.code,
+    description: t.description,
+    status: t.status,
+    workOrderId: t.workOrder.id,
+    workOrderCode: t.workOrder.code,
+    vehicleCode: t.workOrder.vehicle.code,
+    startedAt: t.startedAt?.toISOString() ?? null,
+    finishedAt: t.finishedAt?.toISOString() ?? null,
+  }));
+  const running = out.filter((t) => t.status === TaskStatus.IN_PROGRESS).sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''));
+  const settled = out.filter((t) => TASK_STATUSES_SETTLED.includes(t.status));
+  const doneToday = settled.filter((t) => t.finishedAt && new Date(t.finishedAt) >= todayStart);
+  const todo = out.filter((t) => !TASK_STATUSES_SETTLED.includes(t.status) && t.status !== TaskStatus.IN_PROGRESS);
+  const current = running[0] ?? null;
+  const lastDone = doneToday.map((t) => t.finishedAt!).sort().at(-1) ?? null;
+  return {
+    technicianId: tech.id,
+    name: tech.name,
+    nickname: nicknameOf(tech.name) ?? tech.name,
+    registration: tech.registration,
+    specialtyName: tech.specialty.name,
+    status: current ? 'EM_SERVICO' : 'LIVRE',
+    current,
+    alsoRunning: Math.max(0, running.length - 1),
+    since: current ? current.startedAt : lastDone,
+    today: { done: doneToday.length, running: running.length, todo: todo.length },
+    // Na lista: em execução, a fazer e as concluídas hoje.
+    tasks: [...running, ...todo, ...doneToday],
+  };
+}
+
+/** Qual serviço da ficha é corretiva (a correção da falha). Os demais são passos da preventiva encaixada. */
+export type IsCorrective = (task: { id?: string; description: string }) => boolean;
+const NO_CORRECTIVE: IsCorrective = () => false;
+
+/**
+ * A corretiva de uma ficha corretiva: todo serviço que não é passo da preventiva encaixada (o
+ * passo tem a descrição de um item do escopo da parada, ver scheduling.joinPreventive).
+ */
+export function correctiveOf(type: WorkOrderDetail['type'], scopeDescriptions: Iterable<string>): IsCorrective {
+  if (type !== WorkOrderType.CORRECTIVE) return NO_CORRECTIVE;
+  const steps = new Set(scopeDescriptions);
+  return (t) => !steps.has(t.description);
+}
+
 /**
  * Serviços que ninguém iniciou e que não impedem a liberação: saem da ficha e voltam como
  * pendência da próxima parada. Só vale quando alguma coisa da ficha foi feita ou está em
- * andamento; retrabalho pendente não entra (foi reprovado e tem de ser refeito).
+ * andamento; retrabalho pendente não entra (foi reprovado e tem de ser refeito). A corretiva
+ * nunca entra: a ficha só se libera com ela marcada como concluída pelo Líder.
  */
-export function leftoverOf(detail: WorkOrderDetail): WorkOrderDetail['tasks'] {
+export function leftoverOf(detail: WorkOrderDetail, isCorrective: IsCorrective = correctiveOf(detail.type, [])): WorkOrderDetail['tasks'] {
   const active = detail.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
-  const untouched = active.filter((t) => t.status === TaskStatus.PENDING && !isReworkTask(t));
-  return untouched.length < active.length ? untouched : [];
+  const untouched = active.filter((t) => t.status === TaskStatus.PENDING && !isReworkTask(t) && !isCorrective(t));
+  const touched = active.some((t) => t.status !== TaskStatus.PENDING || isCorrective(t));
+  return touched ? untouched : [];
 }
 
 /** O que impede a liberação por esta tela e quem resolve. Vazio: o Líder resolve tudo no painel. */
-export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
+export function blockersOf(detail: WorkOrderDetail, isCorrective: IsCorrective = correctiveOf(detail.type, [])): GarageReleaseBlocker[] {
   if (detail.status === WorkOrderStatus.AWAITING_ENTRY) {
     return [{ what: 'O carro está na rua com a ficha aberta', who: 'Líder: desmarcar a caixinha O quando o carro voltar' }];
   }
@@ -1059,8 +1550,10 @@ export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
 
   // Retrabalho que não recomeçou segura a liberação; e a ficha em que nada foi iniciado não se libera.
   // O resto que ninguém iniciou (passos da preventiva encaixada) fica para a próxima parada.
-  const leftover = new Set(leftoverOf(detail).map((t) => t.id));
-  const notStarted = active.filter((t) => t.status === TaskStatus.PENDING && !leftover.has(t.id));
+  // A corretiva (e o retrabalho dela) não trava aqui, iniciada ou não: o Líder a marca como concluída
+  // no próprio painel (o mecânico não usa o sistema; avisa o Líder quando termina).
+  const leftover = new Set(leftoverOf(detail, isCorrective).map((t) => t.id));
+  const notStarted = active.filter((t) => t.status === TaskStatus.PENDING && !leftover.has(t.id) && !isCorrective(t));
   if (notStarted.length === 1) {
     const t = notStarted[0]!;
     out.push({
@@ -1076,6 +1569,21 @@ export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
     });
   }
 
+  // Passo da preventiva encaixada em andamento segura o carro: só libera concluído (ou não iniciado,
+  // que fica para a próxima parada). Regra do cliente, 12/12/2026.
+  const running = detail.type === WorkOrderType.CORRECTIVE ? active.filter((t) => !isCorrective(t) && t.status === TaskStatus.IN_PROGRESS) : [];
+  if (running.length) {
+    const codes = running.slice(0, 3).map((t) => t.code).join(', ');
+    const more = running.length - 3;
+    out.push({
+      what:
+        running.length === 1
+          ? `A tarefa da preventiva ${codes} está em andamento`
+          : `${running.length} tarefas da preventiva em andamento: ${codes}${more > 0 ? ` e mais ${more}` : ''}`,
+      who: 'Líder: marcar a tarefa como concluída na OS quando o mecânico avisar',
+    });
+  }
+
   for (const t of active.filter((t) => !TASK_STATUSES_SETTLED.includes(t.status))) {
     if (t.openMaterialRequests > 0) {
       const parts = t.materials.filter((m) => m.blocksTask && PART_OPEN.includes(m.status)).map((m) => m.materialDescription);
@@ -1083,7 +1591,7 @@ export function blockersOf(detail: WorkOrderDetail): GarageReleaseBlocker[] {
     }
     const missing = t.checklist.filter((c) => !c.isChecked).length;
     if (missing > 0) {
-      out.push({ what: `Checklist do serviço ${t.code}: ${missing === 1 ? 'falta 1 item' : `faltam ${missing} itens`}`, who: 'Mecânico: completar o checklist na OS' });
+      out.push({ what: `Checklist do serviço ${t.code}: ${missing === 1 ? 'falta 1 item' : `faltam ${missing} itens`}`, who: 'Líder: marcar o checklist na OS' });
     }
   }
 

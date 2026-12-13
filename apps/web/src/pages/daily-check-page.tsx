@@ -141,7 +141,7 @@ export function DailyCheckPage() {
                       <tr key={c.id} className={c.result === 'NOK' ? 'is-danger' : undefined}>
                         <td className="is-strong"><CarCode code={c.vehicleCode} /> <span className="tp-muted tp-mono">{c.vehiclePlate}</span></td>
                         <td className="tp-muted">{formatDateTime(c.checkedAt).slice(-5)}</td>
-                        <td>{c.result === 'OK' ? <span className="tp-badge tp-badge--status tp-badge--success">OK</span> : <span className="tp-badge tp-badge--status tp-badge--danger">reprovado</span>}{c.eventCode && <> · <Link to="/triagem">{c.eventCode}</Link></>}</td>
+                        <td>{c.result === 'OK' ? <span className="tp-badge tp-badge--status tp-badge--success">OK</span> : <span className="tp-badge tp-badge--status tp-badge--danger">Reprovado</span>}{c.eventCode && <> · <Link to="/triagem">{c.eventCode}</Link></>}</td>
                         <td className="tp-muted">{c.nokItems.map((i) => i.label).join(', ') || '—'}</td>
                         <td className="tp-muted">{c.operatorName ?? c.checkedByName ?? '—'}</td>
                       </tr>

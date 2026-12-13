@@ -208,8 +208,8 @@ function FieldCard({
         </div>
         <div className="field-card__tags">
           <FieldKindBadge field={field} now={now} />
-          {event.catalog?.isSafety && <span className="tp-badge tp-badge--danger">segurança</span>}
-          {event.catalog?.isFastTrack && FAST_TRACK_ENABLED && <span className="tp-badge tp-badge--warning">fast-track</span>}
+          {event.catalog?.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
+          {event.catalog?.isFastTrack && FAST_TRACK_ENABLED && <span className="tp-badge tp-badge--warning">Fast-track</span>}
           <button
             type="button"
             className={`tp-badge field-card__dispatch${field?.supportVehicleCode ? '' : ' is-empty'}`}

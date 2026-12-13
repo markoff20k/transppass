@@ -131,9 +131,9 @@ export function FailureCodeRules() {
                     <td><code className="fcode__inline">{ruleCode(r)}</code></td>
                     <td>
                       <span className="tp-row">
-                        {r.isSafety && <span className="tp-badge tp-badge--danger">segurança</span>}
+                        {r.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
                         {r.isFastTrack && <span className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`} title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado pelo ajuste 7: a marcação fica guardada e volta a valer quando o fast-track for religado'}>{FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}</span>}
-                        {r.isDeferrable ? <span className="tp-badge">deferível</span> : <span className="tp-badge">não deferível</span>}
+                        {r.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
                       </span>
                     </td>
                     <td className="tp-muted">{r.note ?? '—'}</td>

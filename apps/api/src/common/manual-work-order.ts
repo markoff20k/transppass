@@ -12,8 +12,24 @@ export function isManualWorkOrder(wo: { signalledAt: Date | null; eventId?: stri
   return wo.signalledAt != null && !wo.eventId;
 }
 
-/** Filtro das OS que contam o carro como parado (evento ou preventiva do plano). */
-export const STOPS_VEHICLE = { signalledAt: null } satisfies Prisma.WorkOrderWhereInput;
+/**
+ * Filtro das OS que contam o carro como parado (evento ou preventiva do plano). A OS ligada
+ * (limpeza que nasceu no encerramento técnico, preventiva encaixada) fica de fora: quem segura o
+ * carro e corre o relógio é a OS de origem dela.
+ */
+export const STOPS_VEHICLE = { signalledAt: null, originWorkOrderId: null } satisfies Prisma.WorkOrderWhereInput;
+
+/**
+ * OS ligada a outra (originWorkOrderId): a de limpeza que nasce no encerramento técnico e a
+ * preventiva encaixada numa corretiva. Não tem relógio próprio, não segura o carro e é liberada
+ * junto com a origem; nas contagens de OS e nos tempos por OS, conta só a origem.
+ */
+export function isLinkedWorkOrder(wo: { originWorkOrderId?: string | null }): boolean {
+  return wo.originWorkOrderId != null;
+}
+
+/** Só as OS que não são ligadas a outra: as contagens e os tempos por OS ficam como eram. */
+export const ROOT_WORK_ORDER = { originWorkOrderId: null } satisfies Prisma.WorkOrderWhereInput;
 
 /**
  * Ordem para achar a OS que ocupa a oficina do carro quando há mais de uma: a de

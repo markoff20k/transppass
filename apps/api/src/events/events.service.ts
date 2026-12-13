@@ -50,7 +50,7 @@ import { AuditService } from '../common/audit.service';
 import { DowntimeService } from '../common/downtime.service';
 import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
-import { createEventTask, eventTaskDescription } from '../work-orders/event-task';
+import { createEventTask, eventTaskDescription, legacyEventTaskDescription } from '../work-orders/event-task';
 import { reconcileVehicle } from '../common/vehicle-status';
 
 /** Nome de cada campo nas recusas da edição. */
@@ -366,17 +366,17 @@ export class EventsService {
           where: { workOrderId_code: { workOrderId: event.workOrder.id, code: 'S01' } },
           select: { id: true, status: true, description: true },
         });
-        const previous = eventTaskDescription(event);
-        if (task && task.status === TaskStatus.PENDING && task.description === previous) {
+        const previous = [eventTaskDescription(event), legacyEventTaskDescription(event)];
+        if (task && task.status === TaskStatus.PENDING && previous.includes(task.description)) {
           const description = eventTaskDescription({
             code: event.code,
             reportedDescription: isChanged('reportedDescription') ? (norm(input.reportedDescription) as string | null) : event.reportedDescription,
             ...fields,
             catalogItem,
           });
-          if (description !== previous) {
+          if (description !== task.description) {
             await tx.workOrderTask.update({ where: { id: task.id }, data: { description } });
-            note('task.S01', previous, description);
+            note('task.S01', task.description, description);
           }
         }
       }

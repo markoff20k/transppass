@@ -273,7 +273,7 @@ export function EventsPage() {
               <BrandLoader size={44} label="Carregando" />
             ) : (
               <div className="tp-table-wrap">
-                <table className="tp-table tp-table--filters tp-table--pin-action">
+                <table className="tp-table tp-table--filters tp-table--pin-action tbl-events">
                   <thead>
                     <tr>
                       <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>

@@ -2,6 +2,8 @@
 
 Guia de primeira execução do Transppass — Módulo PCM. Se você já rodou uma vez, pule para [Rotina do dia a dia](#rotina-do-dia-a-dia).
 
+> **Ambiente atual (12/12/2026).** O `.env` desta máquina aponta para o **banco único do servidor** (homologação), já com a base real de janeiro/2024 a dezembro/2026. Para testes que gravam dados (QA, ensaio de carga, `db:push` novo), use o PostgreSQL 18 local na porta **5433** (banco `transppass_real`) trocando o `DATABASE_URL`. **Nunca rode `db:push` contra o banco do servidor sem ler o aviso do Prisma** (veja [DEPLOY.md](DEPLOY.md), nota da versão de 12/12/2026).
+
 ## Atalho: rodar sem banco (modo mock)
 
 Para ver o sistema funcionando **agora**, sem PostgreSQL, sem Docker e sem backend:
@@ -114,6 +116,8 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
 Rode duas vezes e cole os valores em `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET`. Os valores do `.env.example` são placeholders e a API recusa segredos com menos de 16 caracteres.
 
+Outras variáveis do `.env.example`: `DEMO_SIMULATOR` (simulador ligado por padrão ou não), `ANTHROPIC_API_KEY` / `IA_PROVIDER` / `IA_MODEL` / `IA_READING_HOUR` (ia.Transppass; `IA_PROVIDER=fake` para testar sem chave), `INTEGRACAO_CHAVE_SHA256` / `INTEGRACAO_IPS` (integração de dados por API), `VAPID_*` (aviso no celular), e `TRAFFIC_DISABLED=true` para não buscar o trânsito da CET.
+
 O `.env` fica na raiz e é lido pelos dois apps: a API pelo `ConfigModule` e o front pelo Vite (só as variáveis com prefixo `VITE_`). Ele está no `.gitignore` — nunca comite.
 
 ---
@@ -139,9 +143,11 @@ O seed cria:
 
 > As flags de fast-track/segurança do catálogo e o conteúdo das listas de códigos são **propostas**, não verdade. São questões abertas da seção 12 do PRD, a fechar com PCM, Manutenção, Estoque e Operação antes do R1.
 
-### Cenário de demonstração
+### Bases reais e demonstração
 
-`npm run db:seed:demo` (depois do seed base) povoa a garagem como no modo mock: 13 carros, seis meses de km e eventos, fila, OS em cada etapa, preventivas, plantão e notificações. Apaga o movimento anterior e recria; cadastros ficam.
+`npm run db:seed:import` carrega as bases reais da Transppass a partir de `apps/api/prisma/data/*.json` (gerados por `tools/dados-reais/`, fora do git; processo em [tools/dados-reais/README.md](tools/dados-reais/README.md)). A remessa atual é a de 10/12/2026 (jan/2024 a dez/2026); a carga pede memória: `NODE_OPTIONS=--max-old-space-size=12288 TZ=America/Sao_Paulo npm run db:seed:import`. Faça `pg_dump` antes.
+
+Para ver a garagem em movimento, use o interruptor **Simulação** do cabeçalho (Administrador e PCM): ele monta a demonstração sobre a frota real e apaga tudo ao desligar. `npm run db:seed:demo` (o cenário antigo) apaga o movimento e recria — só em banco sem dados reais.
 
 ### Credenciais do seed
 
@@ -154,7 +160,7 @@ O seed cria:
 | `manutencao@transppass.local` | `transppass123` | Manutenção |
 | `estoque@transppass.local` | `transppass123` | Estoque |
 
-Cada perfil enxerga um menu diferente — é assim que a autoridade de área vira permissão de sistema (RF-36).
+Cada perfil enxerga um menu diferente — é assim que a autoridade de área vira permissão de sistema (RF-36). A senha de qualquer conta de Manutenção ou Administrador (o "Líder") confirma as ações da Garagem; conta com senha provisória precisa trocá-la antes. O administrador redefine a senha de alguém em **Cadastros › Usuários › Redefinir senha** (a pessoa troca no próximo acesso).
 
 ---
 
@@ -182,7 +188,9 @@ Acesse http://localhost:5173 e entre com `admin@transppass.local` / `admin123`.
 
 ## Roteiro para conferir que está funcionando
 
-1. **Dashboard** (tela inicial) — disponibilidade, MKBF, fila e OS abertas; o que precisa de atenção; a frota carro a carro com o estado desenhado no ônibus; e as tendências em gráfico. Experimente recolher a sidebar (ícone no topo dela) e trocar o tema no header.
+1. **Dashboard** (tela inicial) — seção **Agora** (fluxo da garagem, MKBF do mês, Na fila, OS abertas, letreiro de avisos, a frota carro a carro) e seção **Indicadores** (cartões com período próprio; clique num ponto do gráfico de disponibilidade ou de MKBF para fixar a dica e abrir os carros). Experimente recolher a sidebar (ícone no topo dela) e trocar o tema no header.
+1. **Garagem / Fila** (`/fila`) — a planilha da oficina com as caixinhas O A B L; toda ação pede a senha de um Líder. O **Modo TV** abre em `/fila/tv`.
+1. **Ordens de serviço** (`/os`) — Quadro ou Tabela; na Tabela, o período (padrão: últimos 30 dias) traz também as OS do sistema legado.
 1. **Painel da frota** — 5 carros do seed em grade de ônibus ou tabela. Os KPIs do topo mostram frota total, disponíveis e disponibilidade.
 2. **Lançamento de km** — só os 3 carros diesel aparecem; os eBUS são lidos por telemetria (RF-15), não por digitação. Preencha e envie.
 3. **Volte ao painel** — o km atual aparece preenchido nos carros lançados.
@@ -228,10 +236,13 @@ npm run dev:web
 ### Depois de mexer no schema do Prisma
 
 ```bash
-npm run db:migrate     # cria a migration e aplica
+npm run db:push        # sincroniza o schema com o banco do .env (o projeto não usa migrações versionadas)
+npm run db:generate    # regenera o client
 ```
 
-O `migrate dev` já regenera o client. Se precisar regenerar sem migrar (após um `git pull`, por exemplo):
+Se o Prisma avisar perda de dados, pare e leia o aviso: ele só aparece quando a mudança pode apagar algo (remover coluna ou tabela, ou criar regra de valor único). A versão de 12/12/2026 não tem nenhum desses casos e sincroniza sem aviso.
+
+Se precisar regenerar o client sem sincronizar (após um `git pull`, por exemplo):
 
 ```bash
 npm run db:generate
@@ -251,7 +262,7 @@ O Docker Desktop não está rodando ou o serviço `com.docker.service` está par
 **`port is already allocated` ao subir o container**
 A porta 5433 está ocupada. Mude o mapeamento no [docker-compose.yml](docker-compose.yml) e ajuste o `DATABASE_URL` no `.env` para a mesma porta.
 
-**`Can't reach database server` no `db:migrate`**
+**`Can't reach database server` no `db:push`**
 Confira se o serviço do PostgreSQL está de pé e se a porta do `DATABASE_URL` bate com a do passo 2 — 5432 para o local, 5433 para o Docker. Os dois podem coexistir; é fácil apontar para o errado.
 
 **`password authentication failed for user "postgres"`**

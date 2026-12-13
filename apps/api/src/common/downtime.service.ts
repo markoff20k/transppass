@@ -17,6 +17,11 @@ type Tx = Prisma.TransactionClient | PrismaService;
  *
  * A OS aberta à mão não tem relógio: o carro dela nunca conta como parado
  * (manual-work-order.ts). Por isso start e switchCause não fazem nada nela.
+ *
+ * A OS ligada (limpeza do encerramento técnico, preventiva encaixada) também não tem relógio
+ * próprio: o carro tem um relógio só, o da OS de origem. A troca de causa pedida pela ligada
+ * vai para o relógio da origem, como ia quando esses passos eram da mesma OS; abrir, pausar e
+ * parar não fazem nada nela (a origem abre, pausa e para o relógio do carro).
  */
 @Injectable()
 export class DowntimeService {
@@ -24,7 +29,7 @@ export class DowntimeService {
 
   /** Abre o primeiro segmento junto com a OS. */
   async start(tx: Tx, workOrderId: string, cause: DowntimeCause, at: Date): Promise<void> {
-    if (await this.isManual(tx, workOrderId)) return;
+    if ((await this.originOf(tx, workOrderId)) || (await this.isManual(tx, workOrderId))) return;
     await tx.downtimeSegment.create({
       data: { workOrderId, cause, startedAt: at },
     });
@@ -34,7 +39,9 @@ export class DowntimeService {
    * Troca a causa corrente. Se a causa nova for igual à aberta, não faz nada —
    * fatiar o mesmo motivo em vários segmentos só polui o histórico.
    */
-  async switchCause(tx: Tx, workOrderId: string, cause: DowntimeCause, at = new Date()): Promise<void> {
+  async switchCause(tx: Tx, id: string, cause: DowntimeCause, at = new Date()): Promise<void> {
+    // A ligada troca a causa no relógio da origem.
+    const workOrderId = (await this.originOf(tx, id)) ?? id;
     if (await this.isManual(tx, workOrderId)) return;
     const open = await tx.downtimeSegment.findFirst({
       where: { workOrderId, endedAt: null },
@@ -60,6 +67,7 @@ export class DowntimeService {
    * (availability.service, `pausesOf`). O próximo `switchCause` reabre o relógio, na volta.
    */
   async pause(tx: Tx, workOrderId: string, at = new Date()): Promise<void> {
+    if (await this.originOf(tx, workOrderId)) return;
     const open = await tx.downtimeSegment.findFirst({
       where: { workOrderId, endedAt: null },
       orderBy: { startedAt: 'desc' },
@@ -87,7 +95,8 @@ export class DowntimeService {
         data: { endedAt: at, minutes: minutesBetween(open.startedAt, at) },
       });
     }
-    if (await this.isManual(tx, workOrderId)) return 0;
+    // A ligada não tem relógio: o total do carro fica na origem.
+    if ((await this.originOf(tx, workOrderId)) || (await this.isManual(tx, workOrderId))) return 0;
 
     const segments = await tx.downtimeSegment.findMany({
       where: { workOrderId },
@@ -128,6 +137,12 @@ export class DowntimeService {
     return [...byCause.entries()]
       .map(([cause, minutes]) => ({ cause, minutes, share: total ? minutes / total : 0 }))
       .sort((a, b) => b.minutes - a.minutes);
+  }
+
+  /** A OS de origem, quando esta é ligada a outra; nula na OS que tem o relógio do carro. */
+  private async originOf(tx: Tx, workOrderId: string): Promise<string | null> {
+    const wo = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { originWorkOrderId: true } });
+    return wo?.originWorkOrderId ?? null;
   }
 
   private async isManual(tx: Tx, workOrderId: string): Promise<boolean> {

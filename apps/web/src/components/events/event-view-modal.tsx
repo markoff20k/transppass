@@ -88,7 +88,7 @@ export function EventViewModal({
             <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
               {EVENT_STATUS_LABELS[event.status]}
             </span>
-            {event.flags.isSafety && <span className="tp-badge tp-badge--danger">segurança</span>}
+            {event.flags.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
           </span>
         ) : (
           'Evento'

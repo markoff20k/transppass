@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
-import { MaterialRequestStatus, materialRequestLabel } from '@app/shared';
-import type { GaragePartResult, GaragePartSuggestion, GarageSheetRow, MaterialOption, MaterialRequestRow } from '@app/shared';
+import { MaterialRequestStatus, isAwaitingWithdrawal, materialRequestLabel } from '@app/shared';
+import type { GarageActionResult, GaragePartResult, GaragePartSuggestion, GarageSheetRow, MaterialOption, MaterialRequestRow } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { materialRequestTone } from '@/lib/tones';
 import { garagePost } from './garage-api';
@@ -22,10 +22,12 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const qty = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const when = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-function useRequests(workOrderId: string, enabled: boolean) {
+/** Peças da ficha: as da OS e as da preventiva encaixada (OS ligada), que faz parte da ficha. */
+function useRequests(row: GarageSheetRow, enabled: boolean) {
+  const ids = [row.workOrderId, ...(row.linkedWorkOrderIds ?? [])];
   return useQuery({
-    queryKey: ['materials', 'requests', 'garage', workOrderId],
-    queryFn: () => api.get<MaterialRequestRow[]>(`/materials/requests?workOrderId=${workOrderId}`),
+    queryKey: ['materials', 'requests', 'garage', ...ids],
+    queryFn: async () => (await Promise.all(ids.map((id) => api.get<MaterialRequestRow[]>(`/materials/requests?workOrderId=${id}`)))).flat(),
     enabled,
     staleTime: 0,
   });
@@ -53,10 +55,11 @@ function RequestList({ requests }: { requests: MaterialRequestRow[] }) {
 }
 
 /** Caixinha A ou B já marcada: só informa as peças pedidas; ela desmarca sozinha quando a peça chega. */
-export function PartInfoPanel({ row, onClose }: { row: GarageSheetRow; onClose: () => void }) {
+export function PartInfoPanel({ row, onClose, onReceive }: { row: GarageSheetRow; onClose: () => void; onReceive?: () => void }) {
   const stopped = row.boxes.B.checked;
-  const requests = useRequests(row.workOrderId, true);
+  const requests = useRequests(row, true);
   const open = (requests.data ?? []).filter((r) => r.status !== MaterialRequestStatus.DELIVERED);
+  const toWithdraw = open.filter((r) => isAwaitingWithdrawal(r)).length;
 
   return (
     <PanelShell
@@ -64,14 +67,23 @@ export function PartInfoPanel({ row, onClose }: { row: GarageSheetRow; onClose: 
       letter={stopped ? 'B' : 'A'}
       title={stopped ? 'Carro parado por falta de peça' : 'Aguardando peça'}
       onClose={onClose}
-      footer={<CloseFooter onClose={onClose} />}
+      footer={
+        <>
+          <CloseFooter onClose={onClose} />
+          {onReceive && toWithdraw > 0 && (
+            <button type="button" className="tp-btn tp-btn--primary tp-btn--touch" onClick={onReceive}>
+              Confirmar recebimento
+            </button>
+          )}
+        </>
+      }
     >
       <div className="gp-block">
         <p className="gp-label">Peças pedidas</p>
         {requests.isLoading ? (
           <Loading text="Carregando as peças pedidas…" />
         ) : requests.isError ? (
-          <p className="gp-hint">Não foi possível carregar as peças. Feche e abra de novo.</p>
+          <p className="gp-hint">Não foi possível carregar as peças. Feche o painel e tente novamente.</p>
         ) : open.length === 0 ? (
           <p className="gp-hint">Nenhuma peça em aberto nesta ficha.</p>
         ) : (
@@ -81,7 +93,9 @@ export function PartInfoPanel({ row, onClose }: { row: GarageSheetRow; onClose: 
       <p className="gp-text gp-text--next">
         {stopped
           ? 'O Almoxarifado avisa quando a peça chegar. A caixinha B desmarca sozinha e o serviço volta a andar.'
-          : 'A caixinha A desmarca sozinha quando a peça for entregue.'}
+          : toWithdraw > 0
+            ? 'Peça com saldo: o mecânico retira no Almoxarifado e você confirma o recebimento. A caixinha A desmarca sozinha.'
+            : 'A caixinha A desmarca sozinha quando a peça for entregue.'}
       </p>
     </PanelShell>
   );
@@ -92,7 +106,7 @@ export function PartInfoPanel({ row, onClose }: { row: GarageSheetRow; onClose: 
  * Na B, se a ficha já tem peça pedida, o painel só confirma a parada.
  */
 export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stopCar: boolean; onClose: () => void }) {
-  const requests = useRequests(row.workOrderId, stopCar && row.openPartRequests > 0);
+  const requests = useRequests(row, stopCar && row.openPartRequests > 0);
   const stoppable = (requests.data ?? []).filter(
     (r) => r.status === MaterialRequestStatus.REQUESTED || r.status === MaterialRequestStatus.WAITING_PART,
   );
@@ -144,7 +158,7 @@ export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stop
   return (
     <PanelShell row={row} letter={stopCar ? 'B' : 'A'} title={title} onClose={onClose} footer={<ConfirmFooter c={c} label={label} onCancel={onClose} />}>
       {checking ? (
-        <Loading text="Conferindo as peças pedidas…" />
+        <Loading text="Abrindo as peças pedidas…" />
       ) : onlyConfirm ? (
         <div className="gp-block">
           <p className="gp-label">Peças que o carro espera</p>
@@ -238,6 +252,87 @@ export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stop
               minusDisabled={quantity <= 1}
             />
           </div>
+        </div>
+      )}
+      <LeaderConfirmBlock c={c} />
+    </PanelShell>
+  );
+}
+
+/**
+ * "Confirmar recebimento": a peça tinha saldo ("A retirar"), o mecânico retirou no Almoxarifado e o
+ * Líder confirma aqui, sem ir à OS. A peça sai do saldo nessa hora; quem recebeu fica registrado como
+ * o Líder que confirmou.
+ */
+export function ReceivePartPanel({ row, onClose }: { row: GarageSheetRow; onClose: () => void }) {
+  const requests = useRequests(row, true);
+  const pending = (requests.data ?? []).filter((r) => isAwaitingWithdrawal(r));
+  const [picked, setPicked] = useState<string | null>(null);
+  const [serial, setSerial] = useState('');
+  // Com uma peça só, ela já vem escolhida.
+  const chosen = pending.find((r) => r.id === (picked ?? (pending.length === 1 ? pending[0]!.id : null))) ?? null;
+
+  const c = useLeaderConfirm<GarageActionResult>({
+    fields: [
+      { id: 'gp-receive', label: 'Peça', ok: !!chosen },
+      ...(chosen?.isSerialized ? [{ id: 'gp-serial', label: 'Número de série', ok: serial.trim().length > 0 }] : []),
+    ],
+    run: (confirmToken) =>
+      garagePost(`/garage/${row.workOrderId}/receive-part`, {
+        requestId: chosen?.id,
+        ...(chosen?.isSerialized ? { serialNumber: serial.trim() } : {}),
+        confirmToken,
+      }),
+    success: (r) => r.message,
+    onDone: onClose,
+  });
+
+  return (
+    <PanelShell row={row} title="Confirmar recebimento" onClose={onClose} footer={<ConfirmFooter c={c} label="Confirmar recebimento" onCancel={onClose} />}>
+      {requests.isLoading ? (
+        <Loading text="Carregando as peças a retirar…" />
+      ) : requests.isError ? (
+        <p className="gp-hint">Não foi possível carregar as peças. Feche o painel e tente novamente.</p>
+      ) : pending.length === 0 ? (
+        <p className="gp-hint">Nenhuma peça a retirar nesta ficha.</p>
+      ) : (
+        <div className="gp-block" {...c.mark('gp-receive')}>
+          <p className="gp-label">{pending.length === 1 ? 'Peça a retirar' : 'Qual peça o mecânico recebeu?'}</p>
+          <div className="gp-list" role="radiogroup" aria-label="Peça">
+            {pending.map((r) => (
+              <button
+                key={r.id}
+                id={r.id === pending[0]!.id ? 'gp-receive' : undefined}
+                type="button"
+                role="radio"
+                aria-checked={r.id === chosen?.id}
+                className={`gp-opt${r.id === chosen?.id ? ' is-active' : ''}`}
+                onClick={() => setPicked(r.id)}
+              >
+                <span className="gp-opt__name">{r.materialDescription}</span>
+                <span className="gp-opt__stock">
+                  {qty(r.quantity)} · {r.materialCode}
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="gp-hint">A peça sai do saldo do Almoxarifado quando você confirmar.</p>
+        </div>
+      )}
+      {chosen?.isSerialized && (
+        <div className="gp-block" {...c.mark('gp-serial')}>
+          <label className="gp-label" htmlFor="gp-serial">
+            Número de série
+          </label>
+          <input
+            id="gp-serial"
+            className="tp-input tp-input--touch tp-mono"
+            value={serial}
+            maxLength={64}
+            autoComplete="off"
+            onChange={(e) => setSerial(e.target.value)}
+          />
+          <p className="gp-hint">Peça controlada por número de série: informe o número da peça recebida.</p>
         </div>
       )}
       <LeaderConfirmBlock c={c} />

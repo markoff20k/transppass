@@ -66,8 +66,15 @@ export function PeriodPanel({
   const cmp = compare(shown.from, shown.to);
 
   // Mês, trimestre e ano chegam como datas cheias; makePeriod recua o fim até hoje quando é a unidade em curso.
+  // Atalho da grade que passa do limite de quem usa (o ano numa tela de até 93 dias): as datas
+  // vão para o intervalo livre, que mostra o motivo, em vez de pedir o que a tela não aceita.
   const pick = (f: string, tt: string) => {
     const p = makePeriod(f, tt);
+    if (validate(p.from, p.to)) {
+      setDraftFrom(p.from);
+      setDraftTo(p.to);
+      return;
+    }
     onChoose(p.from, p.to);
   };
   const monthStart = (m0: number) => isoOf(year, m0, 1);

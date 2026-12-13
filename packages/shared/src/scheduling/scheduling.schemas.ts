@@ -108,6 +108,9 @@ export interface SeizeScheduleResult {
   scheduleId: string;
   workOrderId: string;
   workOrderCode: string;
+  /** A OS que segura o carro e recebeu a preventiva ligada (a OS acima é a Preventiva nova). */
+  originWorkOrderId: string;
+  originWorkOrderCode: string;
   packageName: string;
   tasks: number;
 }

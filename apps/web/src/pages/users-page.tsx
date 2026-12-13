@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, Pencil, Plus } from 'lucide-react';
 import {
@@ -291,6 +292,14 @@ const ROLE_HINTS: Record<UserRole, string> = {
   GESTAO: 'Só leitura de indicadores.',
 };
 
+/**
+ * Na edição a senha é opcional: vazia, a conta segue com a senha de hoje; preenchida, vira a senha
+ * provisória que o administrador passa à pessoa (mínimo de 8 caracteres, como na criação).
+ */
+const editUserSchema = createUserSchema.extend({
+  password: z.union([z.literal(''), z.undefined(), createUserSchema.shape.password]),
+});
+
 function UserDrawer({
   mode,
   onClose,
@@ -305,7 +314,7 @@ function UserDrawer({
   const editing = mode.kind === 'edit' ? mode.user : null;
 
   const form = useForm<CreateUserInput>({
-    resolver: zodResolver(createUserSchema),
+    resolver: zodResolver(mode.kind === 'edit' ? editUserSchema : createUserSchema),
     defaultValues: { role: UserRole.MECANICO },
   });
 
@@ -330,8 +339,13 @@ function UserDrawer({
     onError: (err) =>
       setError(err instanceof ApiError ? err.message : 'Não foi possível criar a conta'),
   });
+  const newPassword = editing ? (form.watch('password') ?? '') : '';
   const update = useMutation({
-    meta: { success: 'Usuário atualizado' },
+    meta: {
+      success: newPassword
+        ? 'Senha redefinida: a pessoa troca a senha no próximo acesso'
+        : 'Usuário atualizado',
+    },
     mutationFn: (input: UpdateUserInput) => api.patch<PublicUser>(`/users/${editing?.id}`, input),
     onSuccess: onDone,
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
@@ -351,8 +365,6 @@ function UserDrawer({
     }
   });
 
-  // Na edição a senha é opcional: só troca se for preenchida.
-  const passwordRules = editing ? { setValueAs: (v: string) => v || undefined } : {};
   const isSelf = editing?.id === me?.id;
   const [resetLink, setResetLink] = useState<PasswordResetLink | null>(null);
   const [copied, setCopied] = useState(false);
@@ -375,7 +387,11 @@ function UserDrawer({
   const req = useRequired([
     { id: 'usr-name', label: 'Nome', ok: (form.watch('name') ?? '').trim().length >= 2 },
     { id: 'usr-email', label: 'E-mail', ok: Boolean(editing) || Boolean((form.watch('email') ?? '').trim()) },
-    { id: 'usr-password', label: 'Senha inicial', ok: Boolean(editing) || (form.watch('password') ?? '').length >= 8 },
+    {
+      id: 'usr-password',
+      label: editing ? 'Nova senha com 8 caracteres ou mais' : 'Senha inicial',
+      ok: editing ? newPassword.length === 0 || newPassword.length >= 8 : (form.watch('password') ?? '').length >= 8,
+    },
   ]);
 
   return (
@@ -412,7 +428,7 @@ function UserDrawer({
             disabled={!req.complete || pending}
             onClick={() => void submit()}
           >
-            {pending ? 'Salvando…' : editing ? 'Salvar' : 'Criar conta'}
+            {pending ? 'Salvando…' : editing ? (newPassword ? 'Salvar e redefinir senha' : 'Salvar') : 'Criar conta'}
           </button>
         </>
       }
@@ -458,25 +474,16 @@ function UserDrawer({
             <span className="tp-label">Matrícula</span>
             <input className="tp-input" autoComplete="off" {...form.register('registration')} />
           </label>
-          <label className="tp-field" {...req.mark('usr-password')}>
-            <span className="tp-label">
-              {editing ? 'Nova senha (opcional)' : 'Senha inicial'}
-              {!editing && <> <span className="tp-label__required">obrigatório</span></>}
-            </span>
-            <input
-              id="usr-password"
-              className="tp-input"
-              type="password"
-              autoComplete="new-password"
-              {...form.register('password', passwordRules)}
-            />
-            {form.formState.errors.password && !editing && (
-              <span className="tp-error">{form.formState.errors.password.message}</span>
-            )}
-            <span className="tp-help">
-              Provisória: a pessoa define a própria senha no primeiro acesso.
-            </span>
-          </label>
+          {!editing && (
+            <label className="tp-field" {...req.mark('usr-password')}>
+              <span className="tp-label">
+                Senha inicial <span className="tp-label__required">obrigatório</span>
+              </span>
+              <input id="usr-password" className="tp-input" type="password" autoComplete="new-password" {...form.register('password')} />
+              {form.formState.errors.password && <span className="tp-error">{form.formState.errors.password.message}</span>}
+              <span className="tp-help">Provisória: a pessoa define a própria senha no primeiro acesso.</span>
+            </label>
+          )}
         </div>
 
         <label className="tp-field">
@@ -494,11 +501,40 @@ function UserDrawer({
           </span>
         </label>
 
+        {editing && !isSelf && (
+          <div className="reset-link" {...req.mark('usr-password')}>
+            <div className="reset-link__head">
+              <span className="tp-label">
+                <KeyRound size={14} /> Redefinir senha
+              </span>
+            </div>
+            <label className="tp-field">
+              <span className="tp-label">Nova senha provisória</span>
+              <input
+                id="usr-password"
+                className="tp-input"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Mínimo de 8 caracteres"
+                {...form.register('password')}
+              />
+            </label>
+            {newPassword.length > 0 && newPassword.length < 8 ? (
+              <span className="tp-error">A senha deve ter no mínimo 8 caracteres.</span>
+            ) : (
+              <span className="tp-help">
+                Você define a senha e passa à pessoa. No próximo acesso ela entra com essa senha e é
+                obrigada a trocá-la; as sessões abertas dela são encerradas ao salvar.
+              </span>
+            )}
+          </div>
+        )}
+
         {editing && (
           <div className="reset-link">
             <div className="reset-link__head">
               <span className="tp-label">
-                <KeyRound size={14} /> Esqueceu a senha?
+                <KeyRound size={14} /> {isSelf ? 'Esqueceu a senha?' : 'Ou envie um link'}
               </span>
               <button
                 type="button"

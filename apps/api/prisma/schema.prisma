@@ -1365,8 +1365,18 @@ model WorkOrder {
   execution              String          @default("INTERNAL") @db.VarChar(16)
   supplierName           String?         @db.VarChar(120)
   createdById            String          @db.Uuid
+  /// OS ligada a outra: a de limpeza (nasce no encerramento técnico) e a preventiva encaixada
+  /// ("Encaixar preventiva") apontam para a OS que segura o carro. A ligada não tem relógio
+  /// próprio (o tempo corre no relógio da origem), não segura o carro e é liberada junto com a origem.
+  originWorkOrderId      String?         @db.Uuid
 
   vehicle              Vehicle               @relation(fields: [vehicleId], references: [id])
+  origin               WorkOrder?            @relation("WorkOrderLinks", fields: [originWorkOrderId], references: [id])
+  linked               WorkOrder[]           @relation("WorkOrderLinks")
+  /// A limpeza que esta OS de limpeza ligada representa (o registro fica na OS de origem).
+  /// Lista por ser índice comum (sem regra de valor único, para o db:push do deploy rodar sem
+  /// aviso); o código garante uma limpeza só por OS de limpeza.
+  cleaningOrderOf      Cleaning[]            @relation("CleaningOrder")
   event                FailureEvent?         @relation(fields: [eventId], references: [id])
   scheduledMaintenance ScheduledMaintenance? @relation(fields: [scheduledMaintenanceId], references: [id])
   tasks                WorkOrderTask[]
@@ -1377,6 +1387,7 @@ model WorkOrder {
 
   @@index([vehicleId, openedAt])
   @@index([status])
+  @@index([originWorkOrderId])
   @@map("work_orders")
 }
 
@@ -1410,6 +1421,8 @@ model WorkOrderTask {
   confirmedSubsystemCode   String?    @db.VarChar(7)
   confirmedPosition        String?    @db.VarChar(2)
   confirmedFailureCode     String?    @db.VarChar(16)
+  /// Defeito constatado na tabela da Transppass (transppass_codes, CONSTATADO), escolhido pelo Líder ao concluir.
+  confirmedFoundCode       String?    @db.VarChar(8)
   reopenedCount            Int        @default(0)
 
   workOrder            WorkOrder           @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
@@ -1489,19 +1502,24 @@ enum CleaningStatus {
 
 /// RF-21 — checklist do contrato; avarias viram backlog do carro (RN-07).
 model Cleaning {
-  id            String         @id @default(uuid()) @db.Uuid
-  workOrderId   String         @unique @db.Uuid
-  status        CleaningStatus @default(PENDING)
-  startedAt     DateTime?
-  finishedAt    DateTime?
-  performedById String?        @db.Uuid
+  id                  String         @id @default(uuid()) @db.Uuid
+  workOrderId         String         @unique @db.Uuid
+  status              CleaningStatus @default(PENDING)
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  performedById       String?        @db.Uuid
   /// OS de limpeza: o motivo que quem pediu escreveu (opcional, texto livre).
-  reason        String?        @db.VarChar(300)
+  reason              String?        @db.VarChar(300)
+  /// OS de limpeza ligada (tipo CLEANING) que nasceu no encerramento técnico da OS de origem.
+  /// Nula na limpeza antiga e na OS de limpeza avulsa ("Solicitar limpeza"), que guarda o registro nela mesma.
+  cleaningWorkOrderId String?        @db.Uuid
 
   workOrder      WorkOrder               @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  cleaningOrder  WorkOrder?              @relation("CleaningOrder", fields: [cleaningWorkOrderId], references: [id])
   checklistItems CleaningChecklistItem[]
   damageReports  CleaningDamageReport[]
 
+  @@index([cleaningWorkOrderId])
   @@map("cleanings")
 }
 

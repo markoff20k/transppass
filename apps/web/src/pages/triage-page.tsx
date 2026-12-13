@@ -308,9 +308,9 @@ function TriageDrawer({
             <div className="is-full">
               <dt>Flags</dt>
               <dd className="tp-row">
-                {event.catalog.isSafety && <span className="tp-badge tp-badge--danger">segurança</span>}
-                {event.catalog.isFastTrack && <span className="tp-badge tp-badge--brand">fast-track</span>}
-                {event.catalog.isDeferrable ? <span className="tp-badge">deferível</span> : <span className="tp-badge">não deferível</span>}
+                {event.catalog.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
+                {event.catalog.isFastTrack && <span className="tp-badge tp-badge--brand">Fast-track</span>}
+                {event.catalog.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
               </dd>
             </div>
           </dl>

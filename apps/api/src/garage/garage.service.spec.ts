@@ -4,7 +4,8 @@ import { JwtService } from '@nestjs/jwt';
 import { QueueStatus, TaskStatus, UserRole, WorkOrderStatus } from '@prisma/client';
 import { GARAGE_CONFIRM_PURPOSE, type WorkOrderDetail } from '@app/shared';
 import { LeaderConfirmService } from '../auth/leader-confirm.service';
-import { GarageService, blockersOf, leftoverOf, commonCauses, countersOf, saoPauloDayStart, toRow } from './garage.service';
+import { clearFoundDefectsCache } from '../catalog/found-defects';
+import { GarageService, blockersOf, correctiveOf, foundLabel, leftoverOf, mechanicRow, commonCauses, countersOf, saoPauloDayStart, toRow } from './garage.service';
 
 const SECRET = 'segredo-de-teste';
 const WO = '44444444-4444-4444-8444-444444444444';
@@ -80,7 +81,9 @@ function build(opts: { workOrder?: Row; leader?: Row | null; details?: WorkOrder
     },
     workOrderTask: { findMany: jest.fn().mockResolvedValue([]) },
     vehicle: { update: jest.fn().mockResolvedValue({}), count: jest.fn().mockResolvedValue(200) },
-    technician: { findUnique: jest.fn().mockResolvedValue({ name: 'David Souza', isActive: true }) },
+    technician: { findUnique: jest.fn().mockResolvedValue({ name: 'David Souza', isActive: true }), findMany: jest.fn().mockResolvedValue([]) },
+    maintenanceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+    transppassCode: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
     queueEntry: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -172,7 +175,7 @@ describe('Garagem: a confirmação do Líder vale para toda ação', () => {
     const b = build();
     await expect(b.svc.operation(WO, { on: true, confirmToken: 'x' }, SESSION)).rejects.toThrow(UnauthorizedException);
     await expect(b.svc.part(WO, { materialId: MATERIAL, quantity: 1, stopCar: false, confirmToken: 'x' }, SESSION)).rejects.toThrow(UnauthorizedException);
-    await expect(b.svc.release(WO, { causes: [], confirmToken: 'x' }, SESSION)).rejects.toThrow(UnauthorizedException);
+    await expect(b.svc.release(WO, { causes: [], correctiveDone: [], confirmToken: 'x' }, SESSION)).rejects.toThrow(UnauthorizedException);
     for (const fn of actions(b)) expect(fn).not.toHaveBeenCalled();
   });
 });
@@ -496,7 +499,7 @@ describe('Garagem: caixinha L (liberar)', () => {
     const out = await b.svc.releaseCheck(WO);
     expect(out.blockers).toEqual([
       { what: 'Peça em aberto no serviço S01: Motor de partida', who: 'Almoxarifado: entregar a peça' },
-      { what: 'Checklist do serviço S02: falta 1 item', who: 'Mecânico: completar o checklist na OS' },
+      { what: 'Checklist do serviço S02: falta 1 item', who: 'Líder: marcar o checklist na OS' },
     ]);
   });
 
@@ -519,7 +522,7 @@ describe('Garagem: caixinha L (liberar)', () => {
 
   it('pronta para liberar: só libera, com o papel do Líder confirmado (a sessão pode ser de outro perfil)', async () => {
     const b = build({ details: [ready()] });
-    const out = await b.svc.release(WO, { causes: [], confirmToken: await tokenOf() }, SESSION);
+    const out = await b.svc.release(WO, { causes: [], correctiveDone: [], confirmToken: await tokenOf() }, SESSION);
     expect(b.workOrders.release).toHaveBeenCalledWith(WO, LEADER, UserRole.MANUTENCAO);
     expect(b.workOrders.finishTask).not.toHaveBeenCalled();
     expect(b.workOrders.inspect).not.toHaveBeenCalled();
@@ -532,7 +535,7 @@ describe('Garagem: caixinha L (liberar)', () => {
       [{ status: TaskStatus.APPROVED }],
     );
     const b = build({ details: [detail(), after] });
-    const out = await b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
+    const out = await b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
 
     expect(b.workOrders.finishTask).toHaveBeenCalledWith(T1, { confirmedFailureModeCode: 'QB', confirmedSubsystemCode: '032-001' }, LEADER);
     expect(b.workOrders.techClose).toHaveBeenCalledWith(WO, LEADER);
@@ -545,14 +548,14 @@ describe('Garagem: caixinha L (liberar)', () => {
 
   it('aprovado com a limpeza já feita: libera na mesma ação', async () => {
     const b = build({ details: [detail(), ready()] });
-    const out = await b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
+    const out = await b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
     expect(b.workOrders.release).toHaveBeenCalledWith(WO, LEADER, UserRole.MANUTENCAO);
     expect(out).toMatchObject({ released: true, next: null });
   });
 
   it('serviço já concluído: não conclui de novo, só encerra e inspeciona', async () => {
     const b = build({ details: [detail({}, [{ status: TaskStatus.DONE }]), ready()] });
-    await b.svc.release(WO, { causes: [], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
+    await b.svc.release(WO, { causes: [], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
     expect(b.workOrders.finishTask).not.toHaveBeenCalled();
     expect(b.workOrders.techClose).toHaveBeenCalled();
     expect(b.workOrders.inspect).toHaveBeenCalledTimes(1);
@@ -562,7 +565,7 @@ describe('Garagem: caixinha L (liberar)', () => {
     const b = build();
     const out = await b.svc.release(
       WO,
-      { causes: [{ taskId: T1, failureModeCode: 'QB' }], inspection: { result: 'REJECTED', reasonCodeId: REASON }, confirmToken: await tokenOf() },
+      { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'REJECTED', reasonCodeId: REASON }, confirmToken: await tokenOf() },
       SESSION,
     );
     expect(b.workOrders.finishTask).toHaveBeenCalled();
@@ -575,15 +578,15 @@ describe('Garagem: caixinha L (liberar)', () => {
   it('falta a causa, a inspeção ou o motivo: recusa antes de mexer na ficha', async () => {
     const token = await tokenOf();
     const noCause = build();
-    await expect(noCause.svc.release(WO, { causes: [], inspection: { result: 'APPROVED' }, confirmToken: token }, SESSION)).rejects.toThrow('Informe a causa do serviço S01');
+    await expect(noCause.svc.release(WO, { causes: [], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: token }, SESSION)).rejects.toThrow('Informe o defeito constatado do serviço S01');
 
     const noInspection = build();
-    await expect(noInspection.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], confirmToken: token }, SESSION)).rejects.toThrow('Informe o resultado da inspeção');
+    await expect(noInspection.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], confirmToken: token }, SESSION)).rejects.toThrow('Informe o resultado da inspeção');
 
     const badReason = build();
     badReason.prisma.reasonCode.findUnique.mockResolvedValue({ id: REASON, list: 'PART_WAITING' });
     await expect(
-      badReason.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], inspection: { result: 'REJECTED', reasonCodeId: REASON }, confirmToken: token }, SESSION),
+      badReason.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'REJECTED', reasonCodeId: REASON }, confirmToken: token }, SESSION),
     ).rejects.toThrow('Código de motivo inválido para reprovação de inspeção');
 
     for (const b of [noCause, noInspection, badReason]) {
@@ -595,50 +598,189 @@ describe('Garagem: caixinha L (liberar)', () => {
 
   it('com impedimento (peça em aberto): 400 com o que falta, sem mexer na ficha', async () => {
     const b = build({ details: [detail({}, [{ status: TaskStatus.BLOCKED_BY_MATERIAL, openMaterialRequests: 1 }])] });
-    await expect(b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow(
+    await expect(b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow(
       new BadRequestException('Peça em aberto no serviço S01'),
     );
     expect(b.workOrders.finishTask).not.toHaveBeenCalled();
   });
 
-  it('serviço que ninguém iniciou: o L não conclui por ele, manda iniciar', async () => {
-    const pending = detail({ status: WorkOrderStatus.OPEN }, [{ status: TaskStatus.PENDING }]);
-    expect(blockersOf(pending)).toEqual([{ what: 'O serviço S01 ainda não foi iniciado', who: 'Líder: usar "Iniciar serviço" na planilha, ou iniciar o serviço na OS' }]);
-    // Com um serviço já andando, os que ninguém iniciou (passos da preventiva encaixada) não seguram
-    // a liberação: ficam para a próxima parada.
-    const many = detail({}, [{}, { status: TaskStatus.PENDING }]);
+  it('serviço que ninguém iniciou: passo da preventiva fica para depois; fora da corretiva, manda iniciar', async () => {
+    // Ficha de preventiva sem nada iniciado: não se libera.
+    const prev = detail({ type: 'PREVENTIVE', status: WorkOrderStatus.OPEN }, [{ status: TaskStatus.PENDING }]);
+    expect(blockersOf(prev)).toEqual([{ what: 'O serviço S01 ainda não foi iniciado', who: 'Líder: usar "Iniciar serviço" na planilha, ou iniciar o serviço na OS' }]);
+    expect(leftoverOf(prev)).toEqual([]);
+    // Corretiva com preventiva encaixada: S01 andando, S02 a S05 são passos da preventiva não iniciados.
+    const many = detail({}, [{}, { status: TaskStatus.PENDING, description: 'Passo' }]);
     many.tasks.push(...[3, 4, 5].map((n) => ({ ...many.tasks[1]!, id: `t${n}`, code: `S0${n}` })));
-    expect(blockersOf(many)).toEqual([]);
-    expect(leftoverOf(many).map((t) => t.code)).toEqual(['S02', 'S03', 'S04', 'S05']);
-    // Sem nada iniciado, nada fica para depois: a ficha não se libera.
-    expect(leftoverOf(pending)).toEqual([]);
+    const isCorrective = correctiveOf('CORRECTIVE', ['Passo']);
+    expect(blockersOf(many, isCorrective)).toEqual([]);
+    expect(leftoverOf(many, isCorrective).map((t) => t.code)).toEqual(['S02', 'S03', 'S04', 'S05']);
     const rework = detail({}, [{ status: TaskStatus.PENDING, reopenedCount: 1 }]);
-    expect(blockersOf(rework)[0]!.what).toBe('O retrabalho do serviço S01 ainda não foi iniciado');
+    // Retrabalho da corretiva não trava: o Líder o marca como concluído no painel.
+    expect(blockersOf(rework, correctiveOf('CORRECTIVE', []))).toEqual([]);
+    // Retrabalho de ficha preventiva continua pedindo o início.
+    const prevRework = detail({ type: 'PREVENTIVE' }, [{ status: TaskStatus.PENDING, reopenedCount: 1 }]);
+    expect(blockersOf(prevRework)[0]!.what).toBe('O retrabalho do serviço S01 ainda não foi iniciado');
+    // Passo da preventiva em andamento segura o carro.
+    const running = detail({}, [{}, { id: 't2', code: 'S02', status: TaskStatus.IN_PROGRESS, description: 'Passo' }, { id: 't3', code: 'S03', status: TaskStatus.IN_PROGRESS, description: 'Passo' }]);
+    expect(blockersOf(running, correctiveOf('CORRECTIVE', ['Passo']))).toEqual([
+      { what: '2 tarefas da preventiva em andamento: S02, S03', who: 'Líder: marcar a tarefa como concluída na OS quando o mecânico avisar' },
+    ]);
+    // A corretiva em andamento não trava: é marcada como concluída no painel.
+    expect(blockersOf(detail({}, [{}]), correctiveOf('CORRECTIVE', ['Passo']))).toEqual([]);
+  });
 
-    const b = build({ details: [pending] });
-    const run = b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'SP' }], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
-    await expect(run).rejects.toThrow('O serviço S01 ainda não foi iniciado');
-    expect(b.workOrders.finishTask).not.toHaveBeenCalled();
-    expect(b.workOrders.techClose).not.toHaveBeenCalled();
+  it('corretiva nunca fica para depois: sem iniciar e com passos da preventiva feitos, só libera marcada como concluída', async () => {
+    const fix = { status: TaskStatus.PENDING, description: 'Corrigir partida' };
+    const step = { id: 't2', code: 'S02', status: TaskStatus.DONE, description: 'Passo' };
+    const step3 = { id: 't3', code: 'S03', status: TaskStatus.PENDING, description: 'Passo' };
+    const open = detail({}, [fix, step, step3]);
+    const isCorrective = correctiveOf('CORRECTIVE', ['Passo']);
+    // A corretiva não vira sobra nem trava o painel: o Líder a marca como concluída.
+    expect(leftoverOf(open, isCorrective).map((t) => t.code)).toEqual(['S03']);
+    expect(blockersOf(open, isCorrective)).toEqual([]);
+
+    const scope = { scopeItems: [{ maintenanceTask: { description: 'Passo' }, backlogItem: null }] };
+    const check = build({ workOrder: { scheduledMaintenance: scope }, details: [open] });
+    const panel = await check.svc.releaseCheck(WO);
+    expect(panel.tasks.find((t) => t.id === T1)).toMatchObject({ corrective: true, needsCause: true });
+    expect(panel.tasks.find((t) => t.id === 't2')).toMatchObject({ corrective: false });
+    expect(panel.leftover.map((t) => t.code)).toEqual(['S03']);
+
+    // Sem a marca do Líder: recusa antes de mexer na ficha.
+    const no = build({ workOrder: { scheduledMaintenance: scope }, details: [open] });
+    await expect(
+      no.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION),
+    ).rejects.toThrow('Marque a corretiva como concluída para liberar: S01');
+    expect(no.workOrders.finishTask).not.toHaveBeenCalled();
+
+    // Marcada: inicia (ninguém marcou o início), conclui com a causa e o passo S03 fica para a próxima parada.
+    const yes = build({ workOrder: { scheduledMaintenance: scope }, details: [open, ready()] });
+    (yes.prisma as Record<string, unknown>).workOrderTask = { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) };
+    (yes.prisma as Record<string, unknown>).scheduleScopeItem = { findMany: jest.fn().mockResolvedValue(scope.scopeItems) };
+    (yes.prisma as Record<string, unknown>).vehicleBacklogItem = { createMany: jest.fn() };
+    const out = await yes.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
+    expect(yes.workOrders.startTask).toHaveBeenCalledWith(T1, LEADER);
+    expect(yes.workOrders.finishTask).toHaveBeenCalledWith(T1, { confirmedFailureModeCode: 'QB', confirmedSubsystemCode: '032-001' }, LEADER);
+    expect(yes.workOrders.finishTask).not.toHaveBeenCalledWith('t3', expect.anything(), LEADER);
+    expect(out).toMatchObject({ released: true });
+  });
+
+  describe('com a preventiva encaixada (OS Preventiva ligada à corretiva)', () => {
+    const LINKED = '99999999-9999-4999-8999-000000000001';
+    const step = (id: string, code: string, status: string, description: string) => ({ id, code, status, description });
+    /** A corretiva (S01, T1) com a ligada no detalhe; a ligada com os passos da preventiva. */
+    const own = (correctiveStatus: string = TaskStatus.IN_PROGRESS) =>
+      detail({ linked: [{ id: LINKED, code: 'OS-2026-000060', type: 'PREVENTIVE', status: WorkOrderStatus.IN_PROGRESS }] }, [{ status: correctiveStatus, description: 'Corrigir partida' }]);
+    const linkedDetail = (steps: Row[]) => detail({ id: LINKED, code: 'OS-2026-000060', type: 'PREVENTIVE' }, steps);
+
+    it('painel: passo da preventiva em andamento segura o carro; o que ninguém iniciou fica para depois e nunca é corretiva', async () => {
+      const b = build({
+        details: [
+          own(),
+          linkedDetail([step('p1', 'S01', TaskStatus.IN_PROGRESS, 'Trocar o óleo'), step('p2', 'S02', TaskStatus.PENDING, 'Verificar freios')]),
+        ],
+      });
+      const out = await b.svc.releaseCheck(WO);
+      expect(b.workOrders.findOne).toHaveBeenCalledWith(LINKED);
+      // Na ficha, os passos da ligada se chamam P01, P02: a S01 é sempre a corretiva.
+      expect(out.blockers).toEqual([
+        { what: 'A tarefa da preventiva P01 está em andamento', who: 'Líder: marcar a tarefa como concluída na OS quando o mecânico avisar' },
+      ]);
+      expect(out.tasks.map((t) => [t.code, t.corrective, t.subsystemCode])).toEqual([
+        ['S01', true, '032-001'],
+        ['P01', false, null],
+      ]);
+      expect(out.leftover.map((t) => t.code)).toEqual(['P02']);
+    });
+
+    it('liberar: a corretiva S01 ainda pede a marca de concluída, mesmo com os passos da ligada por fazer', async () => {
+      const steps = [step('p1', 'S01', TaskStatus.PENDING, 'Trocar o óleo'), step('p2', 'S02', TaskStatus.PENDING, 'Verificar freios')];
+      const b = build({ details: [own(TaskStatus.PENDING), linkedDetail(steps)] });
+      await expect(
+        b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION),
+      ).rejects.toThrow('Marque a corretiva como concluída para liberar: S01');
+      expect(b.workOrders.finishTask).not.toHaveBeenCalled();
+      expect(b.workOrders.release).not.toHaveBeenCalled();
+    });
+
+    it('liberar: os passos não iniciados da ligada saem da ficha (no grupo da OS) e a corretiva conclui', async () => {
+      const steps = [step('p1', 'S01', TaskStatus.PENDING, 'Trocar o óleo'), step('p2', 'S02', TaskStatus.PENDING, 'Verificar freios')];
+      const b = build({ details: [own(TaskStatus.PENDING), linkedDetail(steps), ready()] });
+      const updateMany = jest.fn().mockResolvedValue({ count: 2 });
+      const createMany = jest.fn();
+      (b.prisma as Record<string, unknown>).workOrderTask = { findMany: jest.fn().mockResolvedValue([]), updateMany };
+      (b.prisma as Record<string, unknown>).scheduleScopeItem = {
+        findMany: jest.fn().mockResolvedValue([{ maintenanceTask: { description: 'Trocar o óleo' }, backlogItem: null }, { maintenanceTask: { description: 'Verificar freios' }, backlogItem: null }]),
+      };
+      (b.prisma as Record<string, unknown>).vehicleBacklogItem = { createMany };
+      // O grupo da ficha: a ligada aberta da OS e a parada que está nela.
+      b.prisma.workOrder.findMany.mockImplementation((args: { where: Row }) =>
+        Promise.resolve('originWorkOrderId' in args.where ? [{ id: LINKED }] : [{ scheduledMaintenanceId: null }, { scheduledMaintenanceId: 'sch-1' }]),
+      );
+
+      const out = await b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
+
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['p1', 'p2'] }, workOrderId: { in: [WO, LINKED] }, status: TaskStatus.PENDING, startedAt: null },
+        data: { status: TaskStatus.CANCELLED },
+      });
+      // Os passos são do escopo da parada: voltam com ela, não como pendência solta do carro.
+      expect(createMany).not.toHaveBeenCalled();
+      // A corretiva nunca vira sobra: o Líder a marcou, ela é iniciada e concluída com a causa.
+      expect(b.workOrders.startTask).toHaveBeenCalledWith(T1, LEADER);
+      expect(b.workOrders.finishTask).toHaveBeenCalledTimes(1);
+      expect(b.workOrders.finishTask).toHaveBeenCalledWith(T1, { confirmedFailureModeCode: 'QB', confirmedSubsystemCode: '032-001' }, LEADER);
+      expect(b.workOrders.inspect).toHaveBeenCalledTimes(1);
+      expect(b.workOrders.release).toHaveBeenCalledWith(WO, LEADER, UserRole.MANUTENCAO);
+      expect(out).toMatchObject({ released: true });
+    });
   });
 
   it('serviço sem subsistema conhecido (preventiva, OS à mão) conclui sem causa', async () => {
     const b = build({ workOrder: { event: null, tasks: [], materialRequests: [] }, details: [detail(), ready()] });
-    await b.svc.release(WO, { causes: [], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
+    await b.svc.release(WO, { causes: [], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION);
     expect(b.workOrders.finishTask).toHaveBeenCalledWith(T1, {}, LEADER);
   });
 
   it('erro de regra do serviço volta como veio', async () => {
     const b = build();
     b.workOrders.finishTask.mockRejectedValue(new BadRequestException('Faltam 2 item(ns) do checklist'));
-    await expect(b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow(
+    await expect(b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow(
       'Faltam 2 item(ns) do checklist',
     );
   });
 
   it('ficha já liberada: recusa', async () => {
     const b = build({ details: [detail({ status: WorkOrderStatus.RELEASED })] });
-    await expect(b.svc.release(WO, { causes: [], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Esta OS já foi liberada');
+    await expect(b.svc.release(WO, { causes: [], correctiveDone: [], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Esta OS já foi liberada');
+  });
+
+  it('concluir tarefa pela lista: pede o defeito constatado da tabela, segue o modo alegado e grava com o Líder', async () => {
+    clearFoundDefectsCache();
+    const b = build();
+    b.prisma.transppassCode.findMany.mockResolvedValue([{ code: '2101', description: 'BATERIA' }, { code: '2102', description: 'ALTERNADOR' }]);
+    const token = await tokenOf();
+    await expect(b.svc.finishTask(WO, { taskId: T1, confirmToken: token }, SESSION)).rejects.toThrow('Informe o defeito constatado.');
+    await expect(b.svc.finishTask(WO, { taskId: T1, foundCode: '9999', confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Defeito constatado inválido');
+    expect(b.workOrders.finishTask).not.toHaveBeenCalled();
+    const out = await b.svc.finishTask(WO, { taskId: T1, foundCode: '2102', confirmToken: await tokenOf() }, SESSION);
+    // SP (alegado) não é modo do sistema 032: vale "inoperante".
+    expect(b.workOrders.finishTask).toHaveBeenCalledWith(T1, { confirmedFailureModeCode: 'IN', confirmedSubsystemCode: '032-001', confirmedFoundCode: '2102' }, LEADER);
+    expect(out.message).toBe('Tarefa S01 concluída.');
+    clearFoundDefectsCache();
+  });
+
+  it('concluir tarefa pela lista: só a que está em andamento', async () => {
+    const b = build({ details: [detail({}, [{ status: TaskStatus.PENDING }])] });
+    await expect(b.svc.finishTask(WO, { taskId: T1, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Só a tarefa em andamento');
+  });
+
+  it('defeito constatado da tabela da Transppass: minúsculas, acentos e A/C', () => {
+    expect(foundLabel('CORREIA DO AR CONDICIONADO')).toBe('Correia do ar condicionado');
+    expect(foundLabel('NAO CONSTA DEFEITO')).toBe('Não consta defeito');
+    expect(foundLabel('FUSIVEIS DO A/C')).toBe('Fusíveis do A/C');
+    expect(foundLabel('GAS E TUBULACOES')).toBe('Gás e tubulações');
   });
 
   it('causas: o modo alegado primeiro, depois a frequência, no máximo seis', () => {
@@ -681,7 +823,8 @@ describe('Garagem: a linha da planilha', () => {
       workOrderId: WO,
       vehicleCode: '759',
       typeLetter: 'C',
-      failure: { title: 'Sem partida / não liga' },
+      // Começa pelo sistema; a falha vem depois.
+      failure: { detail: 'Sem partida / não liga' },
       enteredAt: '2026-12-11T07:26:00.000Z',
       startedAt: '2026-12-11T09:15:00.000Z',
       eta: '2026-12-11T12:28:00.000Z',
@@ -796,16 +939,125 @@ describe('Garagem: a linha da planilha', () => {
 
   it('planilha: uma consulta para as OS, abertas e liberadas hoje, mais antiga primeiro e encerradas no fim', async () => {
     const b = build();
-    b.prisma.workOrder.findMany.mockResolvedValue([
+    b.prisma.workOrder.findMany.mockResolvedValueOnce([
       wo({ id: 'c', status: WorkOrderStatus.RELEASED, releasedAt: now }),
       wo({ id: 'b', queueEntry: { enteredAt: new Date('2026-12-11T09:00:00.000Z'), estimatedCompletionAt: null } }),
       wo({ id: 'a', queueEntry: { enteredAt: new Date('2026-12-10T21:00:00.000Z'), estimatedCompletionAt: null } }),
     ]);
     const sheet = await b.svc.sheet();
-    expect(b.prisma.workOrder.findMany).toHaveBeenCalledTimes(1);
+    // Uma consulta para as fichas (só as OS de origem) e outra para as preventivas encaixadas nelas.
+    expect(b.prisma.workOrder.findMany).toHaveBeenCalledTimes(2);
+    expect(b.prisma.workOrder.findMany.mock.calls[0][0].where).toMatchObject({ originWorkOrderId: null });
+    expect(b.prisma.workOrder.findMany.mock.calls[1][0].where).toEqual({
+      originWorkOrderId: { in: ['c', 'b', 'a'] },
+      type: 'PREVENTIVE',
+      status: { not: WorkOrderStatus.CANCELLED },
+    });
     expect(sheet.rows.map((r) => r.workOrderId)).toEqual(['a', 'b', 'c']);
     expect(sheet.counters).toMatchObject({ totalVehicles: 200, open: 2, encerrada: 1 });
     // Ninguém pendente: a consulta do último mecânico nem roda.
     expect(b.prisma.workOrderTask.findMany).not.toHaveBeenCalled();
+  });
+
+  it('planilha: a preventiva encaixada entra na linha da OS de origem, com os serviços como P01, P02 e as peças dela', async () => {
+    const b = build();
+    b.prisma.workOrder.findMany.mockResolvedValueOnce([wo()]).mockResolvedValueOnce([
+      {
+        originWorkOrderId: WO,
+        code: 'OS-2026-000060',
+        tasks: [
+          { id: 'p1', code: 'S01', description: 'Trocar o óleo', status: TaskStatus.PENDING, reopenedCount: 0, startedAt: null, technicianId: null, confirmedSubsystemCode: null, technician: null },
+          { id: 'p2', code: 'S02', description: 'Verificar freios', status: TaskStatus.PENDING, reopenedCount: 0, startedAt: null, technicianId: null, confirmedSubsystemCode: null, technician: null },
+        ],
+        materialRequests: [{ id: 'mr1', status: 'REQUESTED' }],
+      },
+    ]);
+    const sheet = await b.svc.sheet();
+    expect(sheet.rows).toHaveLength(1);
+    const [row] = sheet.rows;
+    expect(row!.tasks.map((t) => [t.code, t.description, t.subsystemCode, (t as { workOrderCode?: string }).workOrderCode])).toEqual([
+      // A S01 da ficha é sempre a corretiva, com o subsistema do evento.
+      ['S01', 'Motor de partida', '032-001', undefined],
+      ['P01', 'Trocar o óleo', null, 'OS-2026-000060'],
+      ['P02', 'Verificar freios', null, 'OS-2026-000060'],
+    ]);
+    expect(row!.openPartRequests).toBe(1);
+  });
+
+  it('planilha por período: fichas abertas até o fim e não liberadas antes do início, com o resumo', async () => {
+    const b = build();
+    b.prisma.workOrder.findMany.mockResolvedValue([
+      // Entrou no período e foi liberada dentro dele.
+      wo({ id: 'a', openedAt: new Date('2026-12-02T12:00:00.000Z'), queueEntry: null, status: WorkOrderStatus.RELEASED, releasedAt: new Date('2026-12-03T15:00:00.000Z') }),
+      // Entrou antes e segue aberta.
+      wo({ id: 'b', openedAt: new Date('2026-11-20T12:00:00.000Z'), queueEntry: null }),
+    ]);
+    b.prisma.maintenanceRecord.findMany.mockResolvedValue([
+      { id: 'h1', externalOs: '123456', ficha: '789', vehicleId: 'v9', openedAt: new Date('2026-12-04T11:00:00.000Z'), kindLabel: 'Socorro', isPreventive: false, allegedText: 'Não liga', allegedDetail: null, foundText: 'Bateria', actions: 'Troca da bateria', mechanicReg: 'M01', vehicle: { code: '759' }, items: [{ componentLabel: 'Bateria' }, { componentLabel: 'Bateria' }] },
+    ]);
+    b.prisma.technician.findMany.mockResolvedValue([{ registration: 'M01', name: 'Joab Reis' }]);
+    const sheet = await b.svc.sheet({ from: '2026-12-01', to: '2026-12-05' });
+    const where = b.prisma.workOrder.findMany.mock.calls[0][0].where;
+    // 0h de 01/12 e 0h de 06/12 em São Paulo (UTC-3).
+    expect(where).toMatchObject({
+      status: { not: WorkOrderStatus.CANCELLED },
+      openedAt: { lt: new Date('2026-12-06T03:00:00.000Z') },
+      OR: [{ status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, { releasedAt: { gte: new Date('2026-12-01T03:00:00.000Z') } }],
+    });
+    expect(sheet.period).toEqual({ from: '2026-12-01', to: '2026-12-05', total: 2, entered: 1, released: 1, stillOpen: 1, historical: 1, historicalListed: true });
+    // A ficha do histórico entra no fim, só para consulta, com o apelido do mecânico pela matrícula.
+    const hist = sheet.rows[2]!;
+    expect(hist).toMatchObject({ workOrderId: 'hist:h1', workOrderCode: '123456 · 789', typeLetter: 'C', status: 'ENCERRADA', mechanics: ['Joab'], failure: { title: 'Não liga', detail: 'Bateria' } });
+    expect(hist.historical).toEqual({ kindLabel: 'Socorro', actions: 'Troca da bateria', mechanicReg: 'M01', items: ['Bateria'] });
+    expect(Object.values(hist.boxes).every((x) => !x.checked && !x.enabled)).toBe(true);
+    expect(sheet.counters.encerrada).toBe(1);
+  });
+
+  it('planilha de hoje pedida por data é a de agora, sem resumo', async () => {
+    const b = build();
+    b.prisma.workOrder.findMany.mockResolvedValue([]);
+    const local = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const sheet = await b.svc.sheet({ from: local, to: local });
+    expect(sheet.period).toBeUndefined();
+    expect(b.prisma.workOrder.findMany.mock.calls[0][0].where).not.toHaveProperty('openedAt');
+  });
+});
+
+describe('Garagem: alocação dos mecânicos', () => {
+  const tech = { id: 'm1', name: 'Anderson Silva', registration: '1234', specialty: { name: 'Mecânica' } };
+  const today = new Date('2026-12-12T03:00:00.000Z');
+  const task = (over: Record<string, unknown>) => ({
+    id: 'x',
+    code: 'S01',
+    description: 'Trocar correia',
+    status: TaskStatus.IN_PROGRESS,
+    startedAt: new Date('2026-12-12T12:00:00.000Z'),
+    finishedAt: null,
+    workOrder: { id: 'w1', code: 'OS-1', vehicle: { code: '008' } },
+    ...over,
+  });
+
+  it('em serviço: a tarefa em execução há mais tempo é a atual; as outras contam em "+N"', () => {
+    const row = mechanicRow(
+      tech,
+      [
+        task({ id: 'b', code: 'S02', startedAt: new Date('2026-12-12T13:00:00.000Z') }),
+        task({ id: 'a' }),
+        task({ id: 'c', code: 'S03', status: TaskStatus.PENDING, startedAt: null }),
+        task({ id: 'd', code: 'S04', status: TaskStatus.APPROVED, finishedAt: new Date('2026-12-12T11:00:00.000Z') }),
+        // Concluída ontem: não entra no dia.
+        task({ id: 'e', code: 'S05', status: TaskStatus.DONE, finishedAt: new Date('2026-12-11T20:00:00.000Z') }),
+      ],
+      today,
+    );
+    expect(row).toMatchObject({ nickname: 'Anderson', status: 'EM_SERVICO', alsoRunning: 1, since: '2026-12-12T12:00:00.000Z', today: { done: 1, running: 2, todo: 1 } });
+    expect(row.current?.taskId).toBe('a');
+    expect(row.tasks.map((t) => t.taskId)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('livre: sem tarefa em execução; "desde" é o fim da última concluída hoje', () => {
+    const row = mechanicRow(tech, [task({ status: TaskStatus.DONE, finishedAt: new Date('2026-12-12T15:30:00.000Z') })], today);
+    expect(row).toMatchObject({ status: 'LIVRE', current: null, since: '2026-12-12T15:30:00.000Z', today: { done: 1, running: 0, todo: 0 } });
+    expect(mechanicRow(tech, [], today)).toMatchObject({ status: 'LIVRE', since: null, today: { done: 0, running: 0, todo: 0 }, tasks: [] });
   });
 });

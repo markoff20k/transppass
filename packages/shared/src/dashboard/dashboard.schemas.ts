@@ -299,7 +299,8 @@ export const widgetQuerySchema = z.object({
 });
 export type WidgetQuery = z.infer<typeof widgetQuerySchema>;
 
-export type WidgetUnit = 'km' | 'count' | 'pct' | 'minutes' | 'kml' | 'kmkwh';
+/** kml: diesel em km por litro (maior é melhor); kwhkm: elétrico em kWh por km (menor é melhor). */
+export type WidgetUnit = 'km' | 'count' | 'pct' | 'minutes' | 'kml' | 'kwhkm';
 
 /** Eixo do gráfico do widget: por hora (um dia), por dia (até ~3 meses) ou por mês. */
 export type WidgetBucket = 'hour' | 'day' | 'month';

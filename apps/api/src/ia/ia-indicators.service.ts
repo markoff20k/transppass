@@ -338,7 +338,8 @@ Regras:
   private async workOrdersSnapshot() {
     const now = new Date();
     const rows = await this.prisma.workOrder.findMany({
-      where: { status: { notIn: ['RELEASED', 'CANCELLED'] }, type: { not: 'CLEANING' } },
+      // OS ligada (limpeza/preventiva encaixada) segue a de origem: fora da contagem.
+      where: { status: { notIn: ['RELEASED', 'CANCELLED'] }, type: { not: 'CLEANING' }, originWorkOrderId: null },
       select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } },
       orderBy: { openedAt: 'asc' },
     });

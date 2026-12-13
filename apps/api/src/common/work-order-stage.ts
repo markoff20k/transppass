@@ -14,9 +14,13 @@ export const STAGE_SELECT = {
   releasedAt: true,
   tasks: { select: { status: true, reopenedCount: true } },
   cleaning: { select: { status: true, reason: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
+  // OS de limpeza ligada: a limpeza que ela representa (o registro fica na OS de origem).
+  cleaningOrderOf: { take: 1, select: { status: true, reason: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
 } satisfies Prisma.WorkOrderSelect;
 
-type StageFields = Prisma.WorkOrderGetPayload<{ select: typeof STAGE_SELECT }>;
+type StageFields = Omit<Prisma.WorkOrderGetPayload<{ select: typeof STAGE_SELECT }>, 'cleaningOrderOf'> & {
+  cleaningOrderOf?: Prisma.WorkOrderGetPayload<{ select: typeof STAGE_SELECT }>['cleaningOrderOf'];
+};
 
 export function stageOf(wo: StageFields): WorkOrderStage {
   return workOrderStage({
@@ -24,8 +28,8 @@ export function stageOf(wo: StageFields): WorkOrderStage {
     techClosedAt: wo.techClosedAt,
     releasedAt: wo.releasedAt,
     tasks: wo.tasks,
-    cleaningStatus: wo.cleaning?.status ?? null,
-    pendingDamage: wo.cleaning?._count.damageReports ?? 0,
+    cleaningStatus: (wo.cleaning ?? wo.cleaningOrderOf?.[0])?.status ?? null,
+    pendingDamage: (wo.cleaning ?? wo.cleaningOrderOf?.[0])?._count.damageReports ?? 0,
     type: wo.type,
   });
 }

@@ -228,7 +228,7 @@ export function NewWorkOrderDrawer({
         {checking && <span className="tp-help">Conferindo o carro…</span>}
         {check.isError && (
           <>
-            <span className="tp-error">Não deu para conferir o carro nem trazer as tarefas do cadastro.</span>
+            <span className="tp-error">Não foi possível conferir o carro nem carregar as tarefas do cadastro.</span>
             <div className="tp-row">
               <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => void check.refetch()}>
                 Tentar de novo

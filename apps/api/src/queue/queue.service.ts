@@ -20,7 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { NotificationsService } from '../common/notifications.service';
 import { reasonOf } from '../common/work-order-reason';
-import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING } from '../common/manual-work-order';
+import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { stageOf } from '../common/work-order-stage';
 
 type Tx = Prisma.TransactionClient;
@@ -315,6 +315,26 @@ export class QueueService implements OnApplicationBootstrap {
     client: Tx | PrismaService,
     query: QueueQuery,
   ): Promise<QueueEntryRow[]> {
+    const taskSelect = {
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        status: true,
+        reopenedCount: true,
+        startedAt: true,
+        // A peça que destravou o serviço: a execução recomeça na entrega.
+        materialRequests: {
+          where: { blocksTask: true, deliveredAt: { not: null } },
+          select: { deliveredAt: true },
+          orderBy: { deliveredAt: 'desc' },
+          take: 1,
+        },
+        specialty: { select: { name: true } },
+        technician: { select: { name: true } },
+      },
+      orderBy: { code: 'asc' },
+    } satisfies Prisma.WorkOrder$tasksArgs;
     const rows = await client.queueEntry.findMany({
       where: query.status
         ? { status: query.status }
@@ -337,30 +357,21 @@ export class QueueService implements OnApplicationBootstrap {
             estimatedCompletionAt: true,
             eventId: true,
             cleaning: { select: { status: true, reason: true, _count: { select: { damageReports: { where: { backlogItem: { is: null } } } } } } },
-            tasks: {
-              select: {
-                id: true,
-                code: true,
-                description: true,
-                status: true,
-                reopenedCount: true,
-                startedAt: true,
-                // A peça que destravou o serviço: a execução recomeça na entrega.
-                materialRequests: {
-                  where: { blocksTask: true, deliveredAt: { not: null } },
-                  select: { deliveredAt: true },
-                  orderBy: { deliveredAt: 'desc' },
-                  take: 1,
-                },
-                specialty: { select: { name: true } },
-                technician: { select: { name: true } },
-              },
-              orderBy: { code: 'asc' },
+            tasks: taskSelect,
+            // Preventiva encaixada: as tarefas dela contam junto com as da OS, como antes.
+            linked: {
+              where: { type: WorkOrderType.PREVENTIVE, status: { notIn: CLOSED_WORK_ORDER } },
+              select: { tasks: taskSelect },
             },
             scheduledMaintenance: { select: { package: { select: { name: true } } } },
           },
         },
       },
+    });
+    // OS com as tarefas da preventiva encaixada somadas.
+    const withLinked = (wo: NonNullable<(typeof rows)[number]['workOrder']>) => ({
+      ...wo,
+      tasks: [...wo.tasks, ...wo.linked.flatMap((l) => l.tasks)],
     });
 
     const now = Date.now();
@@ -423,8 +434,8 @@ export class QueueService implements OnApplicationBootstrap {
         r.event?.catalogItem?.estimatedRepairMinutes ?? DEFAULT_REPAIR_MINUTES,
       waitingHours: Math.round(((now - r.enteredAt.getTime()) / 3_600_000) * 10) / 10,
       isManual: r.workOrder ? isManualWorkOrder(r.workOrder) : false,
-      stage: r.workOrder ? stageOf(r.workOrder) : null,
-      tasks: (r.workOrder?.tasks ?? [])
+      stage: r.workOrder ? stageOf(withLinked(r.workOrder)) : null,
+      tasks: (r.workOrder ? withLinked(r.workOrder).tasks : [])
         .filter((t) => OPEN_TASK_STATUSES.includes(t.status))
         .sort((a, b) => taskRank(a) - taskRank(b) || a.code.localeCompare(b.code))
         .map((t) => ({
@@ -475,18 +486,27 @@ export class QueueService implements OnApplicationBootstrap {
       tasks: { select: { code: true, description: true, status: true } },
     } satisfies Prisma.WorkOrderSelect;
 
+    // OS ligada (limpeza ou preventiva encaixada) fica fora: quem aparece é a OS de origem.
     const [awaitingEntry, released, open] = await Promise.all([
-      this.prisma.workOrder.findMany({ where: { status: WorkOrderStatus.AWAITING_ENTRY }, orderBy: { openedAt: 'asc' }, select }),
-      this.prisma.workOrder.findMany({ where: { releasedAt: { gte: todayStart, lte: now }, ...NOT_CLEANING }, orderBy: { releasedAt: 'desc' }, select }),
+      this.prisma.workOrder.findMany({ where: { status: WorkOrderStatus.AWAITING_ENTRY, ...ROOT_WORK_ORDER }, orderBy: { openedAt: 'asc' }, select }),
+      this.prisma.workOrder.findMany({ where: { releasedAt: { gte: todayStart, lte: now }, ...NOT_CLEANING, ...ROOT_WORK_ORDER }, orderBy: { releasedAt: 'desc' }, select }),
       // Na ordem de quem segura o carro: a OS de evento ou da preventiva antes da aberta à mão.
-      this.prisma.workOrder.findMany({ where: { status: { notIn: CLOSED_WORK_ORDER }, ...NOT_CLEANING }, orderBy: HOLDING_FIRST, select }),
+      this.prisma.workOrder.findMany({
+        where: { status: { notIn: CLOSED_WORK_ORDER }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
+        orderBy: HOLDING_FIRST,
+        select: {
+          ...select,
+          // Preventiva encaixada: as tarefas dela entram no Bacalhau junto com as da OS.
+          linked: { where: { type: WorkOrderType.PREVENTIVE, status: { notIn: CLOSED_WORK_ORDER } }, select: { tasks: { select: { status: true } } } },
+        },
+      }),
     ]);
 
     // Um carro por linha: a primeira OS dele que o segura parado à espera de peça.
     const bacalhauCars = new Map<string, (typeof open)[number]>();
     for (const wo of open) {
       if (bacalhauCars.has(wo.vehicleId) || isManualWorkOrder(wo) || wo.status === WorkOrderStatus.AWAITING_ENTRY) continue;
-      if (wo.vehicle.status === VehicleStatus.AWAITING_PART || isBacalhau(wo)) {
+      if (wo.vehicle.status === VehicleStatus.AWAITING_PART || isBacalhau({ status: wo.status, tasks: [...wo.tasks, ...wo.linked.flatMap((l) => l.tasks)] })) {
         bacalhauCars.set(wo.vehicleId, wo);
       }
     }

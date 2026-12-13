@@ -21,13 +21,20 @@ interface Scene {
   workOrder?: Row;
   /** A entrada da OS na fila; null é a OS sem entrada. */
   queueEntry?: Row | null;
+  /** A preventiva encaixada (OS ligada à OS do pedido), quando o pedido é de um passo dela. */
+  linked?: Row;
 }
+
+const LINKED_ID = '99999999-9999-4999-8999-999999999999';
 
 /** Prisma de mentira: o pedido, o serviço, a OS e o material em memória. */
 function build(scene: Scene = {}) {
   const material = { id: MAT_ID, code: 'M-001', description: 'Lona de freio', unit: 'un', isActive: true, isSerialized: scene.isSerialized ?? false, stockQty: scene.stock ?? 0 };
   const task: Row = { id: TASK_ID, workOrderId: WO_ID, status: 'IN_PROGRESS', startedAt: new Date(), ...scene.task };
-  const workOrder: Row = { id: WO_ID, code: 'OS-2026-000042', status: 'IN_PROGRESS', vehicleId: 'car', vehicle: { code: '1234' }, ...scene.workOrder };
+  const workOrder: Row = { id: WO_ID, code: 'OS-2026-000042', status: 'IN_PROGRESS', vehicleId: 'car', vehicle: { code: '1234' }, originWorkOrderId: null, ...scene.workOrder };
+  const linked: Row | null = scene.linked
+    ? { id: LINKED_ID, code: 'OS-2026-000043', type: 'PREVENTIVE', status: 'IN_PROGRESS', vehicleId: 'car', originWorkOrderId: WO_ID, ...scene.linked }
+    : null;
   const request: Row = {
     id: REQ_ID,
     materialId: MAT_ID,
@@ -52,9 +59,13 @@ function build(scene: Scene = {}) {
       }),
     },
     workOrder: {
-      findUnique: jest.fn().mockImplementation(() => Promise.resolve(workOrder)),
-      update: jest.fn().mockImplementation(({ data }: { data: Row }) => {
-        Object.assign(workOrder, data);
+      findUnique: jest.fn().mockImplementation(({ where }: { where: { id: string } }) =>
+        Promise.resolve(linked && where.id === LINKED_ID ? linked : workOrder),
+      ),
+      // As ligadas abertas da OS que segura o carro (o grupo da ficha).
+      findMany: jest.fn().mockImplementation(() => Promise.resolve(linked ? [{ id: LINKED_ID }] : [])),
+      update: jest.fn().mockImplementation(({ where, data }: { where: { id: string }; data: Row }) => {
+        Object.assign(linked && where.id === LINKED_ID ? linked : workOrder, data);
         return Promise.resolve({});
       }),
     },
@@ -93,7 +104,7 @@ function build(scene: Scene = {}) {
   const notifications = { notify: jest.fn().mockResolvedValue(undefined), notifyMany: jest.fn().mockResolvedValue([]) };
   const svc = new MaterialsService(prisma as never, audit as never, downtime as never, notifications as never);
   jest.spyOn(svc, 'findOne').mockImplementation((id: string) => Promise.resolve({ id } as never));
-  return { svc, prisma: models, downtime, notifications, task, workOrder, material, request };
+  return { svc, prisma: models, downtime, notifications, task, workOrder, material, request, linked };
 }
 
 const ask = (quantity: number, blocksTask?: boolean) => ({ workOrderTaskId: TASK_ID, materialId: MAT_ID, quantity, blocksTask });
@@ -339,6 +350,53 @@ describe('Material chegou: a peça em falta entra e solta a OS', () => {
     await expect(svc.arrived(REQ_ID, ACTOR)).rejects.toThrow('Esta solicitação acabou de mudar: atualize a tela');
     expect(prisma.material.update).not.toHaveBeenCalled();
     expect(request.status).toBe('REQUESTED');
+  });
+});
+
+describe('Peça de passo da preventiva encaixada (OS ligada)', () => {
+  const late = { reasonCodeId: 'r1', expectedAt: new Date('2026-12-10T12:00:00.000Z') };
+  const ofLinked = { workOrderId: LINKED_ID };
+
+  it('em falta: a OS que segura o carro passa a aguardar peça, com o relógio dela; a ligada acompanha', async () => {
+    const { svc, workOrder, linked, downtime, prisma } = build({ linked: {}, request: ofLinked, task: { workOrderId: LINKED_ID } });
+    await svc.waitForPart(REQ_ID, late, ACTOR);
+    expect(workOrder.status).toBe('WAITING_PART');
+    expect(linked!.status).toBe('WAITING_PART');
+    expect(downtime.switchCause).toHaveBeenCalledWith(expect.anything(), WO_ID, 'MATERIAL');
+    expect(downtime.switchCause).not.toHaveBeenCalledWith(expect.anything(), LINKED_ID, expect.anything());
+    expect(prisma.vehicle.update).toHaveBeenCalledWith({ where: { id: 'car' }, data: { status: 'AWAITING_PART' } });
+  });
+
+  it('a peça chega e nada mais do grupo espera: a ligada e a origem voltam para a execução', async () => {
+    const { svc, workOrder, linked, downtime, prisma } = build({
+      stock: 2,
+      linked: { status: 'WAITING_PART' },
+      request: { ...ofLinked, blocksTask: true, status: 'SEPARATED', separatedAt: new Date() },
+      workOrder: { status: 'WAITING_PART' },
+    });
+    await svc.deliver(REQ_ID, { receivedByName: 'João da Silva' }, ACTOR);
+    expect(linked!.status).toBe('IN_PROGRESS');
+    expect(workOrder.status).toBe('IN_PROGRESS');
+    // A contagem de peça em falta vale para o grupo: a origem e as ligadas abertas.
+    expect(prisma.materialRequest.count).toHaveBeenCalledWith({ where: { workOrderId: { in: [WO_ID, LINKED_ID] }, status: 'WAITING_PART' } });
+    expect(downtime.switchCause).toHaveBeenCalledWith(expect.anything(), WO_ID, 'EXECUTION');
+  });
+
+  it('a peça da ligada chega, mas a corretiva ainda espera outra: só a ligada volta a andar', async () => {
+    const { svc, workOrder, linked, downtime, prisma } = build({
+      stock: 2,
+      linked: { status: 'WAITING_PART' },
+      request: { ...ofLinked, blocksTask: true, status: 'SEPARATED', separatedAt: new Date() },
+      workOrder: { status: 'WAITING_PART' },
+    });
+    // Outro pedido da origem segue em falta.
+    prisma.materialRequest.count.mockImplementation(({ where }: { where: { workOrderId: unknown } }) =>
+      Promise.resolve(typeof where.workOrderId === 'string' ? 0 : 1),
+    );
+    await svc.deliver(REQ_ID, { receivedByName: 'João da Silva' }, ACTOR);
+    expect(linked!.status).toBe('IN_PROGRESS');
+    expect(workOrder.status).toBe('WAITING_PART');
+    expect(downtime.switchCause).not.toHaveBeenCalled();
   });
 });
 

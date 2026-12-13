@@ -194,7 +194,7 @@ export function TechniciansPage() {
                       {t.name}
                       {!t.isActive && (
                         <span className="tp-badge tp-badge--status" style={{ marginLeft: 6 }}>
-                          desativado
+                          Desativado
                         </span>
                       )}
                     </td>

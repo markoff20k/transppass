@@ -192,7 +192,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
   if (query.isError) {
     return (
       <div className="fleet-back__empty">
-        Não deu para carregar a manutenção deste carro.
+        Não foi possível carregar a manutenção deste carro.
         <button type="button" className="tp-btn tp-btn--sm tp-btn--secondary" onClick={() => void query.refetch()}>
           <RefreshCw size={13} aria-hidden /> Tentar de novo
         </button>

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Area,
@@ -36,6 +36,7 @@ import {
 import { formatMinutes, formatNumber } from '@/lib/format';
 import { canHover, useChartZoom } from './use-chart-zoom';
 import { ZoomTools } from './chart-zoom';
+import { CHART_ANIM } from './chart-anim';
 
 /**
  * Gráficos do dashboard sobre Recharts.
@@ -99,14 +100,18 @@ const TIP_EDGE = 8;
  * página, ao lado do cursor, sem passar da borda da tela. O do Recharts fica
  * preso ao cartão e cortaria a lista. `x` e `y` são a posição que o Recharts
  * dá, dentro do gráfico; a âncora acha o gráfico na tela.
+ *
+ * `pinned`: a dica fixada pelo clique no ponto. Para de seguir o mouse, aceita
+ * clique (os carros viram link) e fecha no X, no Esc, num clique fora ou ao rolar a página.
  */
-function FloatingTip({ x, y, children }: { x: number; y: number; children: ReactNode }) {
+function FloatingTip({ x, y, pinned, onClose, children }: { x: number; y: number; pinned?: boolean; onClose?: () => void; children: ReactNode }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
-    const chart = anchor.current?.closest('.recharts-wrapper');
+    const a = anchor.current;
+    const chart = a?.closest('.recharts-wrapper') ?? a?.closest('.chart')?.querySelector('.recharts-wrapper');
     if (!el || !chart) return;
     const place = () => {
       const c = chart.getBoundingClientRect();
@@ -127,17 +132,78 @@ function FloatingTip({ x, y, children }: { x: number; y: number; children: React
     ro.observe(el);
     return () => ro.disconnect();
   }, [x, y]);
+  useEffect(() => {
+    if (!pinned || !onClose) return;
+    const inside = (t: EventTarget | null) => t instanceof Node && !!box.current?.contains(t);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onDown = (e: PointerEvent) => !inside(e.target) && onClose();
+    const onScroll = (e: Event) => !inside(e.target) && onClose();
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onClose);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [pinned, onClose]);
   return (
     <>
       <span ref={anchor} hidden />
       {createPortal(
-        <div ref={box} className="chart-float" style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}>
+        <div
+          ref={box}
+          className={`chart-float${pinned ? ' is-pinned' : ''}`}
+          role={pinned ? 'dialog' : undefined}
+          style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
+        >
+          {pinned && onClose && (
+            <button type="button" className="chart-float__close" onClick={onClose} aria-label="Fechar" title="Fechar (Esc)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          )}
           {children}
         </div>,
         document.body,
       )}
     </>
   );
+}
+
+/** O que a lista da dica precisa saber: se está fixada (carros clicáveis) e como fechar. */
+export interface TipEventsCtx {
+  pinned: boolean;
+  close: () => void;
+}
+
+/**
+ * Dica fixada pelo clique no ponto. Passando o mouse, a dica segue o cursor e não dá para clicar
+ * nela; o clique no ponto a prende no lugar para o usuário escolher o carro. Sem lista na dica
+ * (toque, ou lista desligada), o clique segue para `fallback`.
+ */
+function usePinnedTip(enabled: boolean) {
+  const [pin, setPin] = useState<{ key: string; x: number; y: number } | null>(null);
+  const last = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!enabled) setPin(null);
+  }, [enabled]);
+  const close = useRef(() => setPin(null)).current;
+  return {
+    pin: enabled ? pin : null,
+    close,
+    /** Guarda onde o cursor está (o Recharts só dá a posição no tooltip). */
+    track: (c: { x?: number; y?: number } | undefined) => {
+      if (c && c.x !== undefined && c.y !== undefined) last.current = { x: c.x, y: c.y };
+    },
+    pinAt: (key: string) => {
+      const c = last.current;
+      if (c) setPin((p) => (p?.key === key ? null : { key, x: c.x, y: c.y }));
+    },
+  };
 }
 
 const WEEKDAYS_PT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -246,7 +312,7 @@ export function MkbfHourChart({
             dataKey="unscheduledReturns"
             fill="var(--chart-1)"
             radius={[4, 4, 0, 0]}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           />
         </ComposedChart>
       </ResponsiveContainer>
@@ -257,10 +323,20 @@ export function MkbfHourChart({
 export function MkbfTrendChart({
   points,
   bucket,
+  target,
+  events,
+  onPick,
 }: {
   points: MkbfSeriesPoint[];
   bucket: 'day' | 'month';
+  /** Meta do MKBF (km): entra na dica, com o ponto comparado a ela. */
+  target?: number;
+  /** O que entra na dica do ponto, abaixo dos números: os carros que quebraram (dia AAAA-MM-DD ou mês AAAA-MM). */
+  events?: (key: string, ctx: TipEventsCtx) => ReactNode;
+  /** Clique no ponto sem lista na dica (toque): abre os eventos daquele dia ou mês. Com a lista, o clique fixa a dica. */
+  onPick?: (key: string) => void;
 }) {
+  const tip = usePinnedTip(!!events);
   // Por mês, cada ponto é o MKBF do mês; por dia, a linha é o acumulado do período (o do dia fica no tooltip).
   const all = points.map((p) => ({
     ...p,
@@ -277,6 +353,7 @@ export function MkbfTrendChart({
     rows: all,
     keyOf: (r) => r.month,
     min: 2,
+    onPick: events ? (r) => tip.pinAt(r.month) : onPick ? (r) => onPick(r.month) : undefined,
   });
   const rows = zoom.visible;
   const valid = rows.filter((r) => r.y !== null).map((r) => r.y as number);
@@ -295,8 +372,32 @@ export function MkbfTrendChart({
 
   const first = rows[0];
   const last = rows[rows.length - 1];
+  const pointTip = (p: (typeof all)[number]) => {
+    const km = (v: number | null) => (v === null ? '—' : `${formatNumber(v)} km`);
+    // Por dia a linha é o acumulado: a dica diz os dois, com nome, para o número não contradizer a linha.
+    const tipRows: TipRow[] =
+      bucket === 'day'
+        ? [
+            { label: 'MKBF do dia', value: km(p.mkbf) },
+            { label: 'Acumulado no período', value: km(p.mkbfToDate), color: 'var(--chart-1)' },
+          ]
+        : [{ label: 'MKBF do mês', value: km(p.mkbf), color: 'var(--chart-1)' }];
+    if (target !== undefined) tipRows.push({ label: 'Meta', value: `${formatNumber(target)} km` });
+    tipRows.push({ label: 'Km rodados', value: formatNumber(p.kmTraveled) }, { label: 'Quebras', value: String(p.unscheduledReturns) });
+    const title = bucket === 'day' ? weekdayLabel(p.month) : p.label;
+    return { title, tipRows };
+  };
+  const pinned = tip.pin && events ? all.find((r) => r.month === tip.pin!.key) : undefined;
+  const pinTip = pinned ? pointTip(pinned) : null;
   return (
     <div className="chart chart--fill chart--zoomable">
+      {pinned && pinTip && tip.pin && events && (
+        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned onClose={tip.close}>
+          <Tip title={pinTip.title} rows={pinTip.tipRows}>
+            {events(pinned.month, { pinned: true, close: tip.close })}
+          </Tip>
+        </FloatingTip>
+      )}
       <Legend
         items={[
           {
@@ -361,22 +462,19 @@ export function MkbfTrendChart({
           )}
           <Tooltip
             cursor={{ stroke: 'var(--color-border-strong)' }}
-            content={({ active, payload }) => {
-              if (!active || !payload?.length) return null;
+            content={({ active, payload, coordinate }) => {
+              tip.track(coordinate);
+              if (!active || !payload?.length || tip.pin) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
+              const { title, tipRows } = pointTip(p);
+              const dragging = zoom.drag !== null && zoom.drag.a !== zoom.drag.b;
+              if (!events || dragging || !coordinate) return <Tip title={title} rows={tipRows} />;
               return (
-                <Tip
-                  title={p.label}
-                  rows={[
-                    {
-                      label: 'MKBF',
-                      value: p.mkbf === null ? '—' : `${formatNumber(p.mkbf)} km`,
-                      color: 'var(--chart-1)',
-                    },
-                    { label: 'Km rodados', value: formatNumber(p.kmTraveled) },
-                    { label: 'Quebras', value: String(p.unscheduledReturns) },
-                  ]}
-                />
+                <FloatingTip x={coordinate.x} y={coordinate.y}>
+                  <Tip title={title} rows={tipRows}>
+                    {events(p.month, { pinned: false, close: tip.close })}
+                  </Tip>
+                </FloatingTip>
               );
             }}
           />
@@ -394,7 +492,7 @@ export function MkbfTrendChart({
               stroke: 'var(--color-surface)',
               strokeWidth: 2,
             }}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           >
             <LabelList
               dataKey="y"
@@ -443,16 +541,24 @@ export function AvailabilityByDayChart({
   data: AvailabilityDayPoint[];
   target?: number;
   /** O que entra no tooltip do dia, abaixo dos números (data ISO). */
-  events?: (date: string) => ReactNode;
+  events?: (date: string, ctx: TipEventsCtx) => ReactNode;
   onPickDay?: (date: string) => void;
 }) {
+  const tip = usePinnedTip(!!events);
   const all = data.map((d) => ({
     key: d.date,
     label: `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`,
     pct: Math.round(d.rate * 1000) / 10,
     ready: Math.round(d.ready * 1000) / 10,
   }));
-  const zoom = useChartZoom({ prefKey: 'dash.zoom.availabilityDays', rows: all, keyOf: (r) => r.key, min: 3, onPick: onPickDay ? (r) => onPickDay(r.key) : undefined });
+  const zoom = useChartZoom({
+    prefKey: 'dash.zoom.availabilityDays',
+    rows: all,
+    keyOf: (r) => r.key,
+    min: 3,
+    // Com a lista na dica, o clique prende a dica no dia; sem ela, abre os carros direto.
+    onPick: events ? (r) => tip.pinAt(r.key) : onPickDay ? (r) => onPickDay(r.key) : undefined,
+  });
   const rows = zoom.visible;
   const targetPct = Math.round(target * 100);
   const minPct = rows.length ? Math.min(...rows.map((r) => r.pct)) : 0;
@@ -465,8 +571,21 @@ export function AvailabilityByDayChart({
   const avg = rows.length ? rows.reduce((a, r) => a + r.pct, 0) / rows.length : null;
   const worst = rows.length ? rows.reduce((a, b) => (b.pct < a.pct ? b : a)) : null;
   const tickEvery = rows.length > 40 ? 6 : rows.length > 20 ? 3 : rows.length > 10 ? 1 : 0;
+  const dayTipRows = (p: (typeof all)[number]): TipRow[] => [
+    { label: 'Operacional', value: `${p.pct.toLocaleString('pt-BR')}%`, color },
+    { label: 'Apta na saída', value: `${p.ready.toLocaleString('pt-BR')}%`, color: 'var(--chart-2)' },
+    { label: 'Meta', value: `${targetPct}%` },
+  ];
+  const pinned = tip.pin && events ? all.find((r) => r.key === tip.pin!.key) : undefined;
   return (
     <div className="chart chart--fill chart--zoomable">
+      {pinned && tip.pin && events && (
+        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned onClose={tip.close}>
+          <Tip title={weekdayLabel(pinned.key)} rows={dayTipRows(pinned)}>
+            {events(pinned.key, { pinned: true, close: tip.close })}
+          </Tip>
+        </FloatingTip>
+      )}
       <Legend
         items={[
           { kind: 'area', color, label: 'operacional' },
@@ -500,23 +619,24 @@ export function AvailabilityByDayChart({
           <Tooltip
             cursor={{ stroke: 'var(--color-border-strong)' }}
             content={({ active, payload, coordinate }) => {
-              if (!active || !payload?.length) return null;
+              tip.track(coordinate);
+              // Dica fixada: a do mouse some, para não cobrir a que o usuário está lendo.
+              if (!active || !payload?.length || tip.pin) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
-              const tipRows = [{ label: 'Operacional', value: `${p.pct.toLocaleString('pt-BR')}%`, color }, { label: 'Apta na saída', value: `${p.ready.toLocaleString('pt-BR')}%`, color: 'var(--chart-2)' }, { label: 'Meta', value: `${targetPct}%` }];
               // Arrastando para aproximar, a lista só atrapalha: fica o tooltip curto.
               const dragging = zoom.drag !== null && zoom.drag.a !== zoom.drag.b;
-              if (!events || dragging || !coordinate) return <Tip title={p.label} rows={tipRows} />;
+              if (!events || dragging || !coordinate) return <Tip title={p.label} rows={dayTipRows(p)} />;
               return (
                 <FloatingTip x={coordinate.x} y={coordinate.y}>
-                  <Tip title={weekdayLabel(p.key)} rows={tipRows}>
-                    {events(p.key)}
+                  <Tip title={weekdayLabel(p.key)} rows={dayTipRows(p)}>
+                    {events(p.key, { pinned: false, close: tip.close })}
                   </Tip>
                 </FloatingTip>
               );
             }}
           />
-          <Area type="monotone" dataKey="pct" stroke={color} strokeWidth={2.4} fill="url(#availDayFill)" dot={rows.length <= 31 ? { r: 3, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 } : false} activeDot={{ r: 5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }} isAnimationActive={false} />
-          <Line type="monotone" dataKey="ready" stroke="var(--chart-2)" strokeWidth={1.8} strokeOpacity={0.8} dot={false} activeDot={{ r: 4, fill: 'var(--chart-2)', stroke: 'var(--color-surface)', strokeWidth: 2 }} isAnimationActive={false} />
+          <Area type="monotone" dataKey="pct" stroke={color} strokeWidth={2.4} fill="url(#availDayFill)" dot={rows.length <= 31 ? { r: 3, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 } : false} activeDot={{ r: 5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }} {...CHART_ANIM} />
+          <Line type="monotone" dataKey="ready" stroke="var(--chart-2)" strokeWidth={1.8} strokeOpacity={0.8} dot={false} activeDot={{ r: 4, fill: 'var(--chart-2)', stroke: 'var(--color-surface)', strokeWidth: 2 }} {...CHART_ANIM} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
@@ -540,9 +660,10 @@ export function AvailabilityByHourChart({
   /** Nome da curva do dia ("hoje", "21/11"); nulo quando só há média. */
   dayLabel?: string | null;
   /** O que entra no tooltip da faixa, abaixo dos números (hora de 0 a 23). */
-  events?: (hour: number) => ReactNode;
+  events?: (hour: number, ctx: TipEventsCtx) => ReactNode;
   onPick?: () => void;
 }) {
+  const tip = usePinnedTip(!!events);
   const all = data.map((d) => ({
     hour: `${String(d.hour).padStart(2, '0')}h`,
     key: String(d.hour),
@@ -555,7 +676,7 @@ export function AvailabilityByHourChart({
     rows: all,
     keyOf: (r) => r.key,
     min: 3,
-    onPick: onPick ? () => onPick() : undefined,
+    onPick: events ? (r) => tip.pinAt(r.key) : onPick ? () => onPick() : undefined,
   });
   const rows = zoom.visible;
   const todays = rows.filter((r) => r.today !== null);
@@ -573,8 +694,29 @@ export function AvailabilityByHourChart({
   const color = belowTarget ? 'var(--chart-5)' : 'var(--chart-4)';
 
   const tickEvery = rows.length > 12 ? 2 : rows.length > 8 ? 1 : 0;
+  const hourTipRows = (p: (typeof all)[number]): TipRow[] => [
+    {
+      label: dayLabel ? dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1) : 'Dia',
+      value: p.today === null ? '—' : `${p.today.toLocaleString('pt-BR')}%`,
+      color,
+    },
+    {
+      label: `Média ${days} dias`,
+      value: p.pct === null ? '—' : `${p.pct.toLocaleString('pt-BR')}%`,
+      color: 'var(--chart-2)',
+    },
+    { label: 'Meta', value: `${targetPct}%` },
+  ];
+  const pinned = tip.pin && events ? all.find((r) => r.key === tip.pin!.key) : undefined;
   return (
     <div className="chart chart--fill chart--zoomable">
+      {pinned && tip.pin && events && (
+        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned onClose={tip.close}>
+          <Tip title={`faixa ${pinned.hour}`} rows={hourTipRows(pinned)}>
+            {events(Number(pinned.key), { pinned: true, close: tip.close })}
+          </Tip>
+        </FloatingTip>
+      )}
       <Legend
         items={[
           ...(dayLabel ? [{ kind: 'area' as const, color, label: dayLabel }] : []),
@@ -632,27 +774,15 @@ export function AvailabilityByHourChart({
           <Tooltip
             cursor={{ stroke: 'var(--color-border-strong)' }}
             content={({ active, payload, coordinate }) => {
-              if (!active || !payload?.length) return null;
+              tip.track(coordinate);
+              if (!active || !payload?.length || tip.pin) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
-              const tipRows = [
-                {
-                  label: dayLabel ? dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1) : 'Dia',
-                  value: p.today === null ? '—' : `${p.today.toLocaleString('pt-BR')}%`,
-                  color,
-                },
-                {
-                  label: `Média ${days} dias`,
-                  value: p.pct === null ? '—' : `${p.pct.toLocaleString('pt-BR')}%`,
-                  color: 'var(--chart-2)',
-                },
-                { label: 'Meta', value: `${targetPct}%` },
-              ];
               const dragging = zoom.drag !== null && zoom.drag.a !== zoom.drag.b;
-              if (!events || dragging || !coordinate) return <Tip title={`faixa ${p.hour}`} rows={tipRows} />;
+              if (!events || dragging || !coordinate) return <Tip title={`faixa ${p.hour}`} rows={hourTipRows(p)} />;
               return (
                 <FloatingTip x={coordinate.x} y={coordinate.y}>
-                  <Tip title={`faixa ${p.hour}`} rows={tipRows}>
-                    {events(Number(p.key))}
+                  <Tip title={`faixa ${p.hour}`} rows={hourTipRows(p)}>
+                    {events(Number(p.key), { pinned: false, close: tip.close })}
                   </Tip>
                 </FloatingTip>
               );
@@ -667,7 +797,7 @@ export function AvailabilityByHourChart({
             connectNulls={false}
             dot={false}
             activeDot={{ r: 5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           />
           <Line
             type="monotone"
@@ -682,7 +812,7 @@ export function AvailabilityByHourChart({
               stroke: 'var(--color-surface)',
               strokeWidth: 2,
             }}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           />
         </ComposedChart>
       </ResponsiveContainer>
@@ -766,7 +896,7 @@ export function EventsPerDayChart({
               );
             }}
           />
-          <Bar dataKey="count" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="count" radius={[4, 4, 0, 0]} {...CHART_ANIM}>
             {rows.map((r, i) => (
               <Cell
                 key={r.date}
@@ -809,7 +939,7 @@ export function EventsPerDayChart({
               stroke: 'var(--color-surface)',
               strokeWidth: 2,
             }}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           />
         </ComposedChart>
       </ResponsiveContainer>
@@ -833,7 +963,8 @@ export function PreventiveBurndownChart({
 }: {
   points: PreventiveBurndownPoint[];
   asOf: string;
-  labels: { ideal: string; remaining: string; plannedDay: string; executedDay: string; due: string };
+  /** axisLeft/axisDay: o nome de cada eixo (o da esquerda é o acumulado, o da direita, o do dia). */
+  labels: { ideal: string; remaining: string; plannedDay: string; executedDay: string; due: string; axisLeft?: string; axisDay?: string };
 }) {
   // Planejadas no dia: as janelas que vencem naquele dia (a diferença do acumulado).
   const rows = points.map((p, i) => ({ ...p, label: p.day.slice(8, 10), plannedDay: p.dueCumulative - (i > 0 ? points[i - 1]!.dueCumulative : 0) }));
@@ -854,12 +985,30 @@ export function PreventiveBurndownChart({
         ]}
       />
       <ResponsiveContainer>
-        <ComposedChart data={rows} margin={{ top: 18, right: 4, left: 0, bottom: 0 }} barCategoryGap="22%" barGap={1} {...touch}>
+        <ComposedChart data={rows} margin={{ top: 26, right: 4, left: 0, bottom: 0 }} barCategoryGap="22%" barGap={1} {...touch}>
           <CartesianGrid vertical={false} yAxisId="left" />
           <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={14} />
-          <YAxis yAxisId="left" axisLine={false} tickLine={false} width={34} allowDecimals={false} tickFormatter={(v: number) => formatNumber(v)} />
+          <YAxis
+            yAxisId="left"
+            axisLine={false}
+            tickLine={false}
+            width={34}
+            allowDecimals={false}
+            tickFormatter={(v: number) => formatNumber(v)}
+            label={{ value: labels.axisLeft ?? 'acumulado', position: 'top', offset: 12, className: 'chart__axis-name', textAnchor: 'start', dx: -14 }}
+          />
           {/* Escala das barras do dia, à direita: as barras ficam no terço de baixo, sob as linhas. */}
-          <YAxis yAxisId="day" orientation="right" axisLine={false} tickLine={false} width={30} allowDecimals={false} domain={[0, Math.max(1, maxDay) * 2.5]} tickFormatter={(v: number) => (v <= maxDay ? formatNumber(v) : '')} />
+          <YAxis
+            yAxisId="day"
+            orientation="right"
+            axisLine={false}
+            tickLine={false}
+            width={30}
+            allowDecimals={false}
+            domain={[0, Math.max(1, maxDay) * 2.5]}
+            tickFormatter={(v: number) => (v <= maxDay ? formatNumber(v) : '')}
+            label={{ value: labels.axisDay ?? 'por dia', position: 'top', offset: 12, className: 'chart__axis-name', textAnchor: 'end', dx: 12 }}
+          />
           {today && <ReferenceLine yAxisId="left" x={today.label} stroke="var(--color-border-strong)" strokeDasharray="2 3" />}
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
@@ -880,8 +1029,8 @@ export function PreventiveBurndownChart({
               );
             }}
           />
-          <Bar yAxisId="day" dataKey="plannedDay" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={10} isAnimationActive={false} />
-          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.7} radius={[3, 3, 0, 0]} maxBarSize={10} isAnimationActive={false} />
+          <Bar yAxisId="day" dataKey="plannedDay" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={10} {...CHART_ANIM} />
+          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.7} radius={[3, 3, 0, 0]} maxBarSize={10} {...CHART_ANIM} />
           <Line
             yAxisId="left"
             type="linear"
@@ -891,7 +1040,7 @@ export function PreventiveBurndownChart({
             strokeDasharray="5 4"
             dot={false}
             activeDot={false}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           />
           <Line
             yAxisId="left"
@@ -902,7 +1051,7 @@ export function PreventiveBurndownChart({
             connectNulls={false}
             dot={false}
             activeDot={{ r: 4.5, fill: 'var(--chart-1)', stroke: 'var(--color-surface)', strokeWidth: 2 }}
-            isAnimationActive={false}
+            {...CHART_ANIM}
           >
             <LabelList
               dataKey="remaining"
@@ -983,7 +1132,7 @@ export function AdherenceHistory({
               );
             }}
           />
-          <Bar dataKey="adherence" radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+          <Bar dataKey="adherence" radius={[4, 4, 0, 0]} maxBarSize={38} {...CHART_ANIM}>
             {rows.map((r) => (
               <Cell key={r.month} fill={r.partial ? `url(#${hatchId})` : color} stroke={r.partial ? color : 'none'} strokeWidth={r.partial ? 1 : 0} />
             ))}
@@ -1065,8 +1214,8 @@ export function PreventiveMonthsChart({
               );
             }}
           />
-          <Bar dataKey="planned" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
-          <Bar dataKey="executed" fill="var(--chart-3)" fillOpacity={0.75} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+          <Bar dataKey="planned" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={22} {...CHART_ANIM} />
+          <Bar dataKey="executed" fill="var(--chart-3)" fillOpacity={0.75} radius={[3, 3, 0, 0]} maxBarSize={22} {...CHART_ANIM}>
             {/* A aderência do mês fica sobre a barra das executadas; com a barra fina (12 meses no celular) ela fica só no tooltip. */}
             <LabelList
               dataKey="adherence"
@@ -1124,7 +1273,7 @@ export function DowntimeDonut({
               cornerRadius={3}
               stroke="var(--color-surface)"
               strokeWidth={2}
-              isAnimationActive={false}
+              {...CHART_ANIM}
             >
               {data.map((d) => (
                 <Cell
@@ -1253,7 +1402,8 @@ export function Sparkline({
         </linearGradient>
       </defs>
       <path d={area} className="spark__area" fill={`url(#${gradientId}-a)`} />
-      <path d={line} className="spark__line" stroke={color} />
+      {/* pathLength 1: o CSS desenha a linha da esquerda para a direita, qualquer que seja o tamanho. */}
+      <path d={line} className="spark__line" stroke={color} pathLength={1} />
       <circle cx={last[0]} cy={last[1]} r={3} fill={color} className="spark__dot" />
     </svg>
   );
@@ -1439,7 +1589,7 @@ export function MetricHistoryChart({
             strokeWidth={2}
             fill={`url(#${id})`}
             connectNulls
-            isAnimationActive={false}
+            {...CHART_ANIM}
             dot={{ r: 2.5, fill: color, stroke: 'var(--color-surface)', strokeWidth: 1.5 }}
             activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
           />
@@ -1493,12 +1643,28 @@ export function WidgetSeriesChart({
   color?: string;
 }) {
   const rows = series.points.map((p) => ({ key: p.key, label: seriesLabel(series.bucket, p.key), value: p.value, aux: p.aux }));
-  const isBar = unit === 'count';
+  // Tempo (minutos) vai em barras: um dia sem dado fica vazio, em vez de ponto solto numa linha com buracos.
+  const isBar = unit === 'count' || unit === 'minutes';
   const lastIdx = rows.reduce((acc, r, i) => (r.value !== null ? i : acc), -1);
   const last = lastIdx >= 0 ? rows[lastIdx] : undefined;
   const total = rows.reduce((s, r) => s + (r.value ?? 0), 0);
   const tick = Math.max(0, Math.ceil(rows.length / 8) - 1);
-  const compact = (v: number) => (unit === 'km' && Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : unit === 'pct' ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : String(v));
+  // Eixo de tempo em horas ("72 h"), como o número do cartão; em minutos só quando tudo fica abaixo de 2 h.
+  const maxValue = rows.reduce((m, r) => Math.max(m, r.value ?? 0), 0);
+  const inHours = unit === 'minutes' && maxValue >= 120;
+  // Marcas redondas no eixo de horas (0, 50, 100, 150 h), em vez das que o gráfico escolhe sozinho.
+  const hourStep = inHours ? niceStep(maxValue / 60 / 4) : 0;
+  const hourTicks = inHours ? Array.from({ length: Math.ceil(maxValue / 60 / hourStep) + 1 }, (_, i) => i * hourStep * 60) : undefined;
+  const compact = (v: number) =>
+    unit === 'km' && Math.abs(v) >= 1000
+      ? `${Math.round(v / 1000)}k`
+      : unit === 'pct'
+        ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+        : unit === 'minutes'
+          ? inHours
+            ? `${formatNumber(Math.round(v / 60))} h`
+            : `${Math.round(v)} min`
+          : String(v);
   const legend: { kind: 'bar' | 'line'; color: string; label: string }[] = [{ kind: isBar ? 'bar' : 'line', color, label }];
   if (target !== null) legend.push({ kind: 'line', color: 'var(--color-text-muted)', label: `meta ${format(target)}` });
   return (
@@ -1513,7 +1679,7 @@ export function WidgetSeriesChart({
               {last && (
                 <>
                   {series.bucket === 'hour' ? 'última hora' : series.bucket === 'month' ? 'último mês' : 'último dia'} <b>{format(last.value as number)}</b>
-                  {isBar && rows.length > 1 ? ` · período ${formatNumber(total)}` : ''}
+                  {unit === 'count' && rows.length > 1 ? ` · período ${formatNumber(total)}` : ''}
                 </>
               )}
             </>
@@ -1524,7 +1690,7 @@ export function WidgetSeriesChart({
         <ComposedChart data={rows} margin={{ top: 14, right: 12, left: 0, bottom: 0 }} barCategoryGap="35%">
           <CartesianGrid vertical={false} />
           <XAxis dataKey="label" axisLine={false} tickLine={false} interval={tick} />
-          <YAxis axisLine={false} tickLine={false} width={unit === 'km' ? 40 : unit === 'pct' ? 48 : 34} allowDecimals={!isBar} tickFormatter={(v: number) => compact(v)} domain={isBar ? [0, 'auto'] : ['auto', 'auto']} />
+          <YAxis axisLine={false} tickLine={false} width={unit === 'km' ? 40 : unit === 'pct' ? 48 : unit === 'minutes' ? 48 : 34} allowDecimals={unit !== 'count'} tickFormatter={(v: number) => compact(v)} domain={isBar ? [0, hourTicks ? hourTicks[hourTicks.length - 1]! : 'auto'] : ['auto', 'auto']} ticks={hourTicks} />
           <Tooltip
             cursor={isBar ? { fill: 'var(--color-surface-hover)' } : { stroke: 'var(--color-border-strong)' }}
             content={({ active, payload }) => {
@@ -1536,7 +1702,7 @@ export function WidgetSeriesChart({
           />
           {target !== null && <ReferenceLine y={target} stroke="var(--color-text-muted)" strokeDasharray="4 4" ifOverflow="extendDomain" />}
           {isBar ? (
-            <Bar dataKey="value" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+            <Bar dataKey="value" radius={[4, 4, 0, 0]} {...CHART_ANIM}>
               {rows.map((r, i) => (
                 <Cell key={r.key} fill={color} fillOpacity={i === lastIdx ? 1 : 0.5} />
               ))}
@@ -1550,7 +1716,7 @@ export function WidgetSeriesChart({
               dot={rows.length <= 31 ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
               activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
               connectNulls={false}
-              isAnimationActive={false}
+              {...CHART_ANIM}
             />
           )}
         </ComposedChart>

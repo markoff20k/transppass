@@ -284,13 +284,13 @@ export class SchedulingService implements OnApplicationBootstrap {
 
   /**
    * "Encaixar preventiva": o carro já está na garagem por uma OS de evento, e a
-   * preventiva da janela entra nela em vez de esperar a corretiva sair (o
-   * `start` recusaria: um relógio de parada só por carro, RN-02). O escopo vira
-   * sub-OS da OS que segura o carro, com a numeração seguinte, como no "Executar
-   * junto" das OS sinalizadas. A OS fica ligada à parada, que segue em execução
-   * e se encerra na liberação dela, como a da preventiva do plano; é a liberação
-   * que conta a janela como feita. Kit e equipe não travam: eles existem para
-   * tirar o carro da escala (RN-10), e o carro já está fora dela.
+   * preventiva da janela entra junto em vez de esperar a corretiva sair (o
+   * `start` recusaria: um relógio de parada só por carro, RN-02). A preventiva
+   * vira uma OS própria, do tipo Preventiva, ligada à OS que segura o carro
+   * (originWorkOrderId), com o escopo como sub-OS dela. A ligada não tem relógio
+   * nem segura o carro: o tempo corre na origem, e as duas são liberadas juntas;
+   * é a liberação que conta a janela como feita. Kit e equipe não travam: eles
+   * existem para tirar o carro da escala (RN-10), e o carro já está fora dela.
    */
   async seize(input: SeizeScheduleInput, actorId: string): Promise<SeizeScheduleResult> {
     const result = await this.prisma.$transaction(async (tx) => {
@@ -303,11 +303,22 @@ export class SchedulingService implements OnApplicationBootstrap {
           status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
           ...STOPS_VEHICLE,
         },
-        select: { id: true, code: true, status: true, type: true, scheduledMaintenanceId: true, estimatedCompletionAt: true },
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          type: true,
+          scheduledMaintenanceId: true,
+          estimatedCompletionAt: true,
+          linked: { where: { type: WorkOrderType.PREVENTIVE, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, select: { code: true } },
+        },
       });
       if (!target) throw new BadRequestException('Esta OS não segura mais o carro: atualize a lista');
       if (target.type === WorkOrderType.PREVENTIVE || target.scheduledMaintenanceId) {
         throw new BadRequestException(`A ${target.code} já traz uma preventiva`);
+      }
+      if (target.linked.length > 0) {
+        throw new BadRequestException(`A ${target.code} já tem a preventiva ${target.linked[0]!.code} encaixada`);
       }
       if (!RECEIVES_SERVICES.includes(target.status)) {
         throw new BadRequestException(`A ${target.code} já foi encerrada tecnicamente e não recebe mais serviço`);
@@ -326,28 +337,45 @@ export class SchedulingService implements OnApplicationBootstrap {
       const schedule =
         open[0] ?? (await this.newSchedule(tx, { vehicleId: input.vehicleId, packageId: input.packageId, targetKm: input.targetKm, backlogItemIds: [] }));
 
-      const [scope, defaultSpecialty, pkg, count] = await Promise.all([
+      const [scope, defaultSpecialty, pkg] = await Promise.all([
         tx.scheduleScopeItem.findMany({
           where: { scheduledMaintenanceId: schedule.id },
           include: { maintenanceTask: true, backlogItem: true },
         }),
         tx.specialty.findFirst({ orderBy: { code: 'asc' } }),
         tx.maintenancePackage.findUnique({ where: { id: schedule.packageId }, select: { name: true } }),
-        tx.workOrderTask.count({ where: { workOrderId: target.id } }),
       ]);
 
       const now = new Date();
+      const steps = scope
+        .map((item) => ({ item, specialtyId: item.maintenanceTask?.specialtyId ?? defaultSpecialty?.id }))
+        .filter((s): s is { item: (typeof scope)[number]; specialtyId: string } => Boolean(s.specialtyId));
+      const minutes = steps.reduce((sum, s) => sum + (s.item.maintenanceTask?.estimatedMinutes ?? 60), 0);
+      // A previsão da OS ganha o tempo da preventiva, contado de agora se ela já estava vencida.
+      const base = Math.max(target.estimatedCompletionAt?.getTime() ?? now.getTime(), now.getTime());
+      const eta = new Date(base + minutes * 60_000);
+
+      // A OS Preventiva ligada, com o escopo como sub-OS (S01 em diante).
+      const preventive = await tx.workOrder.create({
+        data: {
+          code: await nextSequentialCode(tx, 'workOrder', 'OS'),
+          vehicleId: input.vehicleId,
+          type: WorkOrderType.PREVENTIVE,
+          status: WorkOrderStatus.OPEN,
+          openedAt: now,
+          estimatedCompletionAt: eta,
+          scheduledMaintenanceId: schedule.id,
+          originWorkOrderId: target.id,
+          createdById: actorId,
+        },
+      });
       let added = 0;
-      let minutes = 0;
-      for (const item of scope) {
-        const specialtyId = item.maintenanceTask?.specialtyId ?? defaultSpecialty?.id;
-        if (!specialtyId) continue;
+      for (const { item, specialtyId } of steps) {
         added += 1;
-        minutes += item.maintenanceTask?.estimatedMinutes ?? 60;
         await tx.workOrderTask.create({
           data: {
-            workOrderId: target.id,
-            code: `S${String(count + added).padStart(2, '0')}`,
+            workOrderId: preventive.id,
+            code: `S${String(added).padStart(2, '0')}`,
             specialtyId,
             description: item.maintenanceTask?.description ?? item.backlogItem?.description ?? 'Item do escopo',
           },
@@ -357,15 +385,19 @@ export class SchedulingService implements OnApplicationBootstrap {
         }
       }
 
-      // A previsão da OS ganha o tempo da preventiva, contado de agora se ela já estava vencida.
-      const base = Math.max(target.estimatedCompletionAt?.getTime() ?? now.getTime(), now.getTime());
-      await tx.workOrder.update({
-        where: { id: target.id },
-        data: { scheduledMaintenanceId: schedule.id, estimatedCompletionAt: new Date(base + minutes * 60_000) },
-      });
+      // A OS que segura o carro sai mais tarde: a previsão dela também ganha o tempo da preventiva.
+      await tx.workOrder.update({ where: { id: target.id }, data: { estimatedCompletionAt: eta } });
       await tx.scheduledMaintenance.update({ where: { id: schedule.id }, data: { status: ScheduleStatus.IN_EXECUTION } });
 
-      return { scheduleId: schedule.id, workOrderId: target.id, workOrderCode: target.code, packageName: pkg?.name ?? '', tasks: added };
+      return {
+        scheduleId: schedule.id,
+        workOrderId: preventive.id,
+        workOrderCode: preventive.code,
+        originWorkOrderId: target.id,
+        originWorkOrderCode: target.code,
+        packageName: pkg?.name ?? '',
+        tasks: added,
+      };
     });
 
     await this.audit.write({
@@ -373,7 +405,7 @@ export class SchedulingService implements OnApplicationBootstrap {
       action: 'schedule.seize',
       entity: 'ScheduledMaintenance',
       entityId: result.scheduleId,
-      after: { workOrderId: result.workOrderId, workOrderCode: result.workOrderCode, tasks: result.tasks },
+      after: { workOrderId: result.workOrderId, workOrderCode: result.workOrderCode, originWorkOrderId: result.originWorkOrderId, tasks: result.tasks },
     });
 
     return result;

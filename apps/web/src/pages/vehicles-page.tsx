@@ -187,7 +187,7 @@ export function VehiclesPage() {
           <BrandLoader size={44} label="Carregando" />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tbl-fleet">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Prefixo</SortTh>
@@ -220,7 +220,7 @@ export function VehiclesPage() {
                         {v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : '—'}
                         {v.fleetRole === 'RESERVA' && (
                           <span className="tp-badge tp-badge--status" style={{ marginLeft: 6 }}>
-                            reserva
+                            Reserva
                           </span>
                         )}
                       </td>

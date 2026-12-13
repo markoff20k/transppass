@@ -33,6 +33,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { DowntimeService } from '../common/downtime.service';
+import { holderOf, linkGroupOf } from '../common/linked-work-order';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { NotificationsService } from '../common/notifications.service';
 
@@ -350,18 +351,24 @@ export class MaterialsService {
 
       // A OS que só sinaliza o serviço não segura carro: a falta fica no pedido e no
       // serviço, e vira "aguardando peça" na entrada na garagem, se ainda faltar.
-      const current = request.workOrderId
-        ? await tx.workOrder.findUnique({ where: { id: request.workOrderId }, select: { status: true } })
+      // Peça de serviço da OS ligada (preventiva encaixada): a espera vale para a OS que segura o
+      // carro, como valia quando o passo era dela; a ligada acompanha.
+      const holderId = request.workOrderId ? await holderOf(tx, request.workOrderId) : null;
+      const current = holderId
+        ? await tx.workOrder.findUnique({ where: { id: holderId }, select: { status: true } })
         : null;
       const awaitingEntry = current?.status === WorkOrderStatus.AWAITING_ENTRY;
 
-      if (request.workOrderId && !awaitingEntry && !taskSettled) {
+      if (request.workOrderId && holderId && !awaitingEntry && !taskSettled) {
         await tx.workOrder.update({
-          where: { id: request.workOrderId },
+          where: { id: holderId },
           data: { status: WorkOrderStatus.WAITING_PART },
         });
-        await this.downtime.switchCause(tx, request.workOrderId, DowntimeCause.MATERIAL);
-        await syncVehicleWithWorkOrder(tx, request.workOrderId);
+        if (holderId !== request.workOrderId) {
+          await tx.workOrder.update({ where: { id: request.workOrderId }, data: { status: WorkOrderStatus.WAITING_PART } });
+        }
+        await this.downtime.switchCause(tx, holderId, DowntimeCause.MATERIAL);
+        await syncVehicleWithWorkOrder(tx, holderId);
       }
 
       if (request.workOrderTaskId && !taskSettled) {
@@ -757,10 +764,25 @@ export class MaterialsService {
   ): Promise<void> {
     if (!workOrderId) return;
 
+    // A ligada (preventiva encaixada) volta a andar quando a peça dela chegou; a OS que segura o
+    // carro, quando nada mais do grupo espera peça, como quando os passos eram da mesma OS.
+    const group = await linkGroupOf(tx, workOrderId);
+    if (group.linked) {
+      const own = await tx.materialRequest.count({ where: { workOrderId, status: MaterialRequestStatus.WAITING_PART } });
+      const self = await tx.workOrder.findUnique({ where: { id: workOrderId }, select: { status: true } });
+      if (own === 0 && self?.status === WorkOrderStatus.WAITING_PART) {
+        // Carro ainda na fila (a origem entrou esperando peça): a ligada volta a "aberta", como a origem.
+        const entry = await tx.queueEntry.findFirst({ where: { workOrderId: group.holderId }, select: { status: true } });
+        const inQueue = entry?.status === QueueStatus.WAITING;
+        await tx.workOrder.update({ where: { id: workOrderId }, data: { status: inQueue ? WorkOrderStatus.OPEN : WorkOrderStatus.IN_PROGRESS } });
+      }
+    }
+    const holderId = group.holderId;
     const stillWaiting = await tx.materialRequest.count({
-      where: { workOrderId, status: MaterialRequestStatus.WAITING_PART },
+      where: { workOrderId: { in: group.ids }, status: MaterialRequestStatus.WAITING_PART },
     });
     if (stillWaiting > 0) return;
+    workOrderId = holderId;
 
     const workOrder = await tx.workOrder.findUnique({ where: { id: workOrderId } });
     if (workOrder?.status === WorkOrderStatus.WAITING_PART) {

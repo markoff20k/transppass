@@ -160,9 +160,9 @@ export function FlagBadges({ flags }: { flags: ResolvedFlags }) {
   };
   return (
     <span className="tp-row" title={source[flags.source]}>
-      {flags.isSafety && <span className="tp-badge tp-badge--danger">segurança</span>}
-      {flags.isFastTrack && <span className="tp-badge tp-badge--brand">fast-track</span>}
-      {flags.isDeferrable ? <span className="tp-badge">deferível</span> : <span className="tp-badge">não deferível</span>}
+      {flags.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
+      {flags.isFastTrack && <span className="tp-badge tp-badge--brand">Fast-track</span>}
+      {flags.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
     </span>
   );
 }

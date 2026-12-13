@@ -484,18 +484,26 @@ export class DemoSimulatorService implements OnModuleInit {
 
   /** A oficina: fila → valeta → material → encerramento → inspeção → limpeza → liberação. */
   private async workshop(now: Date, users: Users): Promise<number> {
-    const rows = await this.prisma.workOrder.findMany({
+    const taskInclude = {
+      where: { status: { not: TaskStatus.CANCELLED } },
+      include: { checklistItems: true, inspections: { orderBy: { inspectedAt: 'desc' as const }, take: 1 }, materialRequests: true },
+    };
+    const found = await this.prisma.workOrder.findMany({
       // Só OS que já seguram o carro: a que aguarda entrada ainda não está na oficina.
       where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, event: { isSimulated: true } },
       include: {
         event: { include: { catalogItem: true } },
-        tasks: { where: { status: { not: TaskStatus.CANCELLED } }, include: { checklistItems: true, inspections: { orderBy: { inspectedAt: 'desc' }, take: 1 }, materialRequests: true } },
+        tasks: taskInclude,
         cleaning: { include: { checklistItems: true } },
+        // A preventiva encaixada (OS ligada) é parte da ficha do carro: os serviços dela andam junto.
+        linked: { where: { type: 'PREVENTIVE', status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, include: { tasks: taskInclude } },
       },
       orderBy: { openedAt: 'asc' },
       take: 40,
     });
-    const inProgress = await this.prisma.workOrder.count({ where: { status: WorkOrderStatus.IN_PROGRESS } });
+    const rows = found.map((wo) => ({ ...wo, tasks: [...wo.tasks, ...wo.linked.flatMap((l) => l.tasks)] }));
+    // Valeta ocupada: só a OS que segura o carro conta (a ligada é do mesmo carro).
+    const inProgress = await this.prisma.workOrder.count({ where: { status: WorkOrderStatus.IN_PROGRESS, originWorkOrderId: null } });
     const BAYS = 14;
     let busyBays = inProgress;
     let moved = 0;

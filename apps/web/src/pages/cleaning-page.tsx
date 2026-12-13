@@ -203,7 +203,14 @@ function CleaningCard({
             {showOs && (
               <>
                 {' · '}
-                <Link to={`/os/${row.workOrderId}`}>{row.workOrderCode}</Link>
+                {/* A OS de limpeza que nasceu no encerramento técnico; sem ela (limpeza antiga ou avulsa), a OS do carro. */}
+                {row.cleaningOrder ? (
+                  <Link to={`/os/${row.cleaningOrder.id}`} title={`OS de limpeza ligada à ${row.workOrderCode}`}>
+                    {row.cleaningOrder.code}
+                  </Link>
+                ) : (
+                  <Link to={`/os/${row.workOrderId}`}>{row.workOrderCode}</Link>
+                )}
               </>
             )}
           </span>

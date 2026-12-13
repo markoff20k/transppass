@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
-import type { GarageReleaseCheck, GarageReleaseResult, GarageReleaseTask, GarageSheetRow } from '@app/shared';
+import { TASK_STATUSES_SETTLED, type GarageReleaseCheck, type GarageReleaseResult, type GarageReleaseTask, type GarageSheetRow } from '@app/shared';
 import { api } from '@/lib/api-client';
 import type { RequiredField } from '@/lib/required';
 import { garagePost } from './garage-api';
@@ -23,7 +23,7 @@ export function ReleasePanel({ row, onClose }: { row: GarageSheetRow; onClose: (
   if (check.isLoading || check.isError || !check.data) {
     return (
       <PanelShell row={row} letter="L" title="Liberar o carro" onClose={onClose} footer={<CloseFooter onClose={onClose} />}>
-        {check.isLoading ? <Loading text="Conferindo a ficha…" /> : <p className="gp-hint">Não foi possível conferir a ficha. Feche e marque o L de novo.</p>}
+        {check.isLoading ? <Loading text="Abrindo a ficha…" /> : <p className="gp-hint">Não foi possível abrir a ficha. Feche o painel e tente novamente.</p>}
       </PanelShell>
     );
   }
@@ -51,7 +51,7 @@ function Blocked({ row, check, onClose }: { row: GarageSheetRow; check: GarageRe
           </li>
         ))}
       </ul>
-      <p className="gp-text gp-text--next">Depois disso, marque o L de novo para liberar.</p>
+      <p className="gp-text gp-text--next">Resolvidas as pendências, marque o L novamente para liberar.</p>
     </PanelShell>
   );
 }
@@ -59,8 +59,11 @@ function Blocked({ row, check, onClose }: { row: GarageSheetRow; check: GarageRe
 function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: GarageReleaseCheck; onClose: () => void }) {
   const withCause = check.ready ? [] : check.tasks.filter((t) => t.needsCause);
   const inspects = !check.ready && check.tasks.length > 0;
+  // Corretiva ainda aberta (iniciada ou não): só libera com o Líder marcando como concluída.
+  const toConclude = check.ready ? [] : check.tasks.filter((t) => t.corrective && !TASK_STATUSES_SETTLED.includes(t.status));
 
   // Nada vem pré-marcado.
+  const [done, setDone] = useState<Record<string, boolean>>({});
   const [causes, setCauses] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [inspection, setInspection] = useState<Inspection | null>(null);
@@ -68,9 +71,14 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
   const rejected = inspection === 'REJECTED';
 
   const fields: RequiredField[] = [
+    ...toConclude.map((t) => ({
+      id: `gp-done-${t.id}`,
+      label: toConclude.length > 1 ? `Corretiva ${t.code} concluída` : 'Corretiva concluída',
+      ok: !!done[t.id],
+    })),
     ...withCause.map((t, i) => ({
       id: `gp-cause-${t.id}`,
-      label: withCause.length > 1 ? `Causa do serviço ${i + 1}` : 'Causa do serviço',
+      label: withCause.length > 1 ? `Defeito constatado ${i + 1}` : 'Defeito constatado',
       ok: !!causes[t.id],
     })),
     ...(inspects ? [{ id: 'gp-inspection', label: 'Inspeção', ok: !!inspection }] : []),
@@ -81,7 +89,13 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
     fields,
     run: (confirmToken) =>
       garagePost(`/garage/${row.workOrderId}/release`, {
-        causes: withCause.map((t) => ({ taskId: t.id, failureModeCode: causes[t.id], ...(t.subsystemCode ? { subsystemCode: t.subsystemCode } : {}) })),
+        correctiveDone: toConclude.filter((t) => done[t.id]).map((t) => t.id),
+        // Com a tabela de defeitos constatados do sistema, vai o código dela; sem ela, o modo de falha.
+        causes: withCause.map((t) => ({
+          taskId: t.id,
+          ...(t.found.length ? { foundCode: causes[t.id] } : { failureModeCode: causes[t.id] }),
+          ...(t.subsystemCode ? { subsystemCode: t.subsystemCode } : {}),
+        })),
         ...(inspects && inspection ? { inspection: { result: inspection, ...(rejected && reasonId ? { reasonCodeId: reasonId } : {}) } } : {}),
         confirmToken,
       }),
@@ -96,9 +110,48 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
     <PanelShell row={row} letter="L" title="Liberar o carro" width={660} still onClose={onClose} footer={<ConfirmFooter c={c} label={label} onCancel={onClose} />}>
       {check.ready && <p className="gp-text">Serviços concluídos, inspeção aprovada e limpeza feita. Falta só a confirmação do Líder.</p>}
 
+      {toConclude.length > 0 && (
+        <div className="gp-block">
+          <p className="gp-label">Corretiva</p>
+          <div className="gp-svcs">
+            {toConclude.map((t) => (
+              <div key={t.id} className="gp-svc" {...c.mark(`gp-done-${t.id}`)}>
+                <p className="gp-svc__name">
+                  <span className="gp-svc__n">{t.code}</span>
+                  <span>
+                    {toConclude.length === 1 && row.typeLetter === 'C'
+                      ? `${row.failure.title}${row.failure.detail ? ` · ${row.failure.detail}` : ''}`
+                      : t.description}
+                    {t.rework ? <small> · retrabalho</small> : t.status === 'PENDING' && <small> · não marcada como iniciada</small>}
+                  </span>
+                </p>
+                <Seg
+                  id={`gp-done-${t.id}`}
+                  label={`Corretiva ${t.code} concluída`}
+                  layout="tall"
+                  value={done[t.id] ? 'done' : null}
+                  onChange={() => setDone((v) => ({ ...v, [t.id]: !v[t.id] }))}
+                  options={[
+                    {
+                      value: 'done',
+                      label: (
+                        <>
+                          <Check size={20} aria-hidden /> Concluída
+                        </>
+                      ),
+                      hint: 'O mecânico avisou que terminou a correção',
+                    },
+                  ]}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {withCause.length > 0 && (
         <div className="gp-block">
-          <p className="gp-label">{withCause.length > 1 ? 'Causa de cada serviço' : 'Causa do serviço'}</p>
+          <p className="gp-label">{withCause.length > 1 ? 'Defeito constatado em cada serviço' : 'Defeito constatado'}</p>
           <div className="gp-svcs">
             {withCause.map((t, i) => (
               <Cause
@@ -135,6 +188,7 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
                   </>
                 ),
                 hint: toCleaning ? 'Segue para a limpeza' : 'Libera o carro',
+                tone: 'success',
               },
               {
                 value: 'REJECTED',
@@ -144,6 +198,7 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
                   </>
                 ),
                 hint: 'Volta para retrabalho',
+                tone: 'danger',
               },
             ]}
           />
@@ -170,7 +225,7 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
       {check.leftover.length > 0 && (
         <p className="gp-note">
           <b>
-            {check.leftover.length === 1 ? '1 serviço não iniciado fica' : `${check.leftover.length} serviços não iniciados ficam`} para a próxima parada do carro
+            {check.leftover.length === 1 ? '1 tarefa da preventiva não iniciada fica' : `${check.leftover.length} tarefas da preventiva não iniciadas ficam`} para a próxima parada do carro
           </b>
           {': '}
           {check.leftover
@@ -197,16 +252,22 @@ interface CauseProps {
   onChange: (code: string) => void;
 }
 
-/** A causa do serviço em um toque: as mais comuns e "Outro", que abre todos os modos de falha. */
+/**
+ * O defeito constatado em um toque: os mais vistos para o sistema na tabela da Transppass e
+ * "Outro", que abre o grupo inteiro. Sistema sem tabela: os modos de falha, como antes.
+ */
 function Cause({ n, task, failure, value, expanded, mark, onExpand, onChange }: CauseProps) {
   // O serviço da falha (o único com causa a informar) leva o nome que a planilha mostra, e não
   // o texto de cadastro do serviço; com mais de um serviço, cada um mantém a própria descrição.
   const name = failure?.title ?? task.description;
   const detail = failure ? failure.detail : task.subsystemName && !task.description.includes(task.subsystemName) ? task.subsystemName : null;
-  const hasMore = task.allCauses.length > task.causes.length;
+  const useFound = task.found.length > 0;
+  const top = useFound ? task.found : task.causes;
+  const every = useFound ? task.allFound : task.allCauses;
+  const hasMore = every.length > top.length;
   // A escolhida fora das mais comuns mantém a lista inteira aberta.
-  const full = expanded || task.causes.length === 0 || (!!value && !task.causes.some((o) => o.code === value));
-  const shown = full ? task.allCauses : task.causes;
+  const full = expanded || top.length === 0 || (!!value && !top.some((o) => o.code === value));
+  const shown = full ? every : top;
   const options = [...shown.map((o) => ({ value: o.code, label: o.name })), ...(!full && hasMore ? [{ value: OTHER, label: 'Outro' }] : [])];
 
   return (
@@ -218,7 +279,7 @@ function Cause({ n, task, failure, value, expanded, mark, onExpand, onChange }: 
           {detail && <small> · {detail}</small>}
         </span>
       </p>
-      <Seg id={`gp-cause-${task.id}`} label={`Causa do serviço ${n}`} options={options} value={value} onChange={(code) => (code === OTHER ? onExpand() : onChange(code))} />
+      <Seg id={`gp-cause-${task.id}`} label={`Defeito constatado ${n}`} options={options} value={value} onChange={(code) => (code === OTHER ? onExpand() : onChange(code))} />
     </div>
   );
 }

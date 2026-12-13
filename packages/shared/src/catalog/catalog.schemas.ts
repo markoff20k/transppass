@@ -141,3 +141,11 @@ export const reasonCodeSchema = z.object({
 export type ReasonCode = z.infer<typeof reasonCodeSchema>;
 export type CreateReasonCodeInput = z.infer<typeof createReasonCodeSchema>;
 export type UpdateReasonCodeInput = z.infer<typeof updateReasonCodeSchema>;
+
+/** Defeitos constatados da tabela da Transppass para um sistema (GET /catalog/found-defects). */
+export interface FoundDefectOptions {
+  /** Os mais vistos nas fichas, até 6. */
+  top: { code: string; name: string }[];
+  /** O grupo inteiro, o que "Outro" abre. */
+  all: { code: string; name: string }[];
+}

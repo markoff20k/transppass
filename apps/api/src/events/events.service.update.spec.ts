@@ -178,7 +178,7 @@ describe('EventsService.update', () => {
     expect(prisma.queueChangeLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ queueEntryId: 'q1', fromPosition: 4, toPosition: 4, note: 'Reclassificação do evento' }),
     });
-    expect(prisma.workOrderTask.update).toHaveBeenCalledWith({ where: { id: 't1' }, data: { description: 'Baixo / insuficiente · Freios — subsistema não identificado' } });
+    expect(prisma.workOrderTask.update).toHaveBeenCalledWith({ where: { id: 't1' }, data: { description: 'Freios · Baixo / insuficiente' } });
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ after: expect.objectContaining({ 'queueEntry.criticality': update.data.criticality }) }));
   });
 
