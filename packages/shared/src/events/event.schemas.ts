@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefinement, type ResolvedFlags } from '../catalog/failure-codes.js';
 import { UserRole } from '../auth/auth.schemas.js';
 import type { VehicleTechnology } from '../fleet/vehicle.schemas.js';
+// Só valor daqui para lá: o dashboard importa deste arquivo apenas tipos, então não há ciclo em execução.
+import { fleetGroupShape } from '../dashboard/dashboard.schemas.js';
 
 /**
  * E1 — Eventos corretivos (RF-01 a RF-06).
@@ -308,8 +310,10 @@ export const eventQuerySchema = z.object({
   origin: z.nativeEnum(EventOrigin).optional(),
   /** Só com OS aberta a partir do evento, ou só sem. */
   workOrder: z.enum(['with', 'without']).optional(),
-  /** Carros 80 (lote AR9) ou 81 (lote E8): começo do prefixo do CCO. */
+  /** Carros 80 (lote AR9) ou 81 (lote E8): começo do prefixo do CCO. Antigo; a tela manda o recorte abaixo. */
   lot: z.enum(['80', '81']).optional(),
+  /** Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo dos cartões do Dashboard. */
+  ...fleetGroupShape,
 });
 
 // --- Triagem (RF-03) --------------------------------------------------------

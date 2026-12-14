@@ -97,6 +97,8 @@ interface Computed {
   /** Só em Maiores falhas: a família da frente e a contagem de cada família no período. */
   family?: string;
   counts?: Map<string, number>;
+  /** Só na disponibilidade operacional: a meta (percentual) e as horas por carro por dia. */
+  availability?: { target: number | null; hoursPerCar: number | null; targetHoursPerCar: number | null };
 }
 
 /** Tempo parado: com menos que isto de OS liberadas (ou de quebras, no estimado) no período anterior, não há variação. */
@@ -154,7 +156,7 @@ export class WidgetsService {
   /** Viradas de patamar nas quebras (forma de lançar), recalculadas a cada 6 h: muda só com carga nova. */
   private breaksCache: { at: number; value: RecordingBreak[] } | null = null;
 
-  /** Tempo parado estimado pela operação e pelas fichas: horas paradas na janela ÷ quebras A/S/T do período. */
+  /** Tempo parado estimado pela operação e pelas fichas: horas paradas (as perdidas na disponibilidade) ÷ quebras A/S/T do período. */
   private async estimatedDowntime(fromIso: string, toIso: string, v?: VehicleScope): Promise<Computed> {
     const endIso = await this.estimatedEnd(toIso, v);
     if (!endIso || endIso < fromIso) return { value: null, detail: null, method: 'estimated', sample: 0 };
@@ -384,6 +386,7 @@ export class WidgetsService {
       ...(notes.length ? { notes } : {}),
       ...(weatherNotes.length ? { weatherNotes } : {}),
       ...(trafficNotes.length ? { trafficNotes } : {}),
+      ...(current.availability ?? {}),
       series,
     };
   }
@@ -563,9 +566,24 @@ export class WidgetsService {
         const s = await this.fleetAvailability.summary(fromIso, toIso, v);
         if (s.days === 0) return { value: null, detail: null };
         if (kind === 'availability') {
+          const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
+          const hours = round1(s.hoursPerCar);
           return {
             value: s.operational === null ? null : s.operational * 100,
-            detail: `${formatDuration(s.downMinutes)} de parada em ${formatDuration(s.windowMinutes)} de janela (4h à 1h)`,
+            // "≈ 20,4 h/dia por carro · 1.234 h de parada em 45.678 h exigidas · 312 h de preventiva apuradas"
+            // A preventiva apurada já saiu das exigidas; a reserva de 7 h/mês só aparece quando foi usada.
+            detail: [
+              `${hours === null ? '' : `≈ ${hours.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h/dia por carro · `}${formatDuration(s.downMinutes)} de parada em ${formatDuration(s.baseMinutes)} exigidas`,
+              s.plannedMinutes > 0 ? `${formatDuration(s.plannedMinutes)} de preventiva apuradas` : null,
+              s.reserveMinutes > 0 ? `${formatDuration(s.reserveMinutes)} pela média de 7 h/mês` : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            availability: {
+              target: s.target === null ? null : round1(s.target * 100),
+              hoursPerCar: hours,
+              targetHoursPerCar: round1(s.targetHoursPerCar),
+            },
           };
         }
         const perDay = (s.notReady / s.days).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -877,8 +895,8 @@ export class WidgetsService {
           if (typeof v === 'string' || kind === 'fleetReady') return null;
           const slots = await this.fleetAvailability.hours(fromIso, v);
           if (!slots) return null;
-          // A faixa da 0h à 1h fecha a janela do dia, mas já é o dia seguinte no relógio: fica fora do eixo.
-          const byHour = new Map(slots.filter((s) => s.hour >= 4).map((s) => [String(s.hour).padStart(2, '0'), s.rate]));
+          // O dia inteiro, da 0h às 23h.
+          const byHour = new Map(slots.map((s) => [String(s.hour).padStart(2, '0'), s.rate]));
           return { bucket, points: buckets.map((b) => ({ key: b.key, value: pct(byHour.get(b.key) ?? null) })) };
         }
         const days = await this.fleetAvailability.days(fromIso, toIso, v);

@@ -54,7 +54,9 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { EventViewModal } from '@/components/events/event-view-modal';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
 import { eventStatusTone } from '@/components/events/event-status-tone';
-import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 import { FailureFlags } from '@/components/ui/failure-flags';
 
 /**
@@ -86,8 +88,10 @@ export function EventsPage() {
   const [from, setFrom] = useUiState<string>('eventos.from', '');
   const [to, setTo] = useUiState<string>('eventos.to', '');
   const [wo, setWo] = useUiState<'' | 'with' | 'without'>('eventos.wo', '');
-  // Carros 80 ou 81 (começo do prefixo do CCO).
-  const [lot, setLot] = useUiState<CcoLot | ''>('eventos.lot', '');
+  // Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo painel dos cartões do
+  // Dashboard; a API filtra antes de paginar.
+  const [group, setGroup] = useFleetGroupState('eventos');
+  const groupQs = groupQuery(group);
 
   // Vindo do "Top 10 falhas" do Dashboard: ?falha= ou ?codigo= com ?de=&ate= viram os filtros
   // da tabela (salvos na conta como os outros) e saem da URL; os demais filtros são limpos.
@@ -101,7 +105,7 @@ export function EventsPage() {
     setVehicle('');
     setOrigin('');
     setWo('');
-    setLot('');
+    setGroup(null);
     setFailure(falha ?? '');
     setFailureCode(codigo ?? '');
     setFrom(searchParams.get('de') ?? '');
@@ -128,7 +132,7 @@ export function EventsPage() {
   const codeByPrefix = useMemo(() => new Map([...prefixes].map(([c, p]) => [p, c])), [prefixes]);
   const failureCodeQ = useDeferredValue(failureCode.trim());
   const failureQ = useDeferredValue(failure.trim());
-  const filterKey = [status, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo, lot].join(
+  const filterKey = [status, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo, groupQs].join(
     '|',
   );
   const anyFilter = filterKey.replace(/\|/g, '') !== '';
@@ -142,7 +146,7 @@ export function EventsPage() {
     setFrom('');
     setTo('');
     setWo('');
-    setLot('');
+    setGroup(null);
   };
   const qs = new URLSearchParams();
   if (status) qs.set('status', status);
@@ -155,8 +159,8 @@ export function EventsPage() {
   if (from) qs.set('from', `${from}T00:00:00`);
   if (to) qs.set('to', `${to}T23:59:59.999`);
   if (wo) qs.set('workOrder', wo);
-  if (lot) qs.set('lot', lot);
-  const filterQs = qs.toString();
+  // O recorte já vem pronto para a URL ("&lots=E8&technologies=DIESEL"); sem recorte, vazio.
+  const filterQs = qs.toString() + (qs.toString() ? groupQs : groupQs.slice(1));
 
   usePageHeader({
     eyebrow: 'Operação',
@@ -271,9 +275,9 @@ export function EventsPage() {
                   {sortHint}
                 </span>
               </div>
-              {/* tp-filter-tools: no celular o seletor 80/81, o "Limpar filtros" e a contagem quebram linha. */}
+              {/* tp-filter-tools: no celular o filtro da frota, o "Limpar filtros" e a contagem quebram linha. */}
               <div className="tp-card__tools tp-filter-tools">
-                <LotSegmented value={lot} onChange={setLot} />
+                <FleetGroupFilter value={group} onChange={setGroup} />
                 {!defaultSort && (
                   <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={resetSort}>
                     <ArrowDownWideNarrow size={14} aria-hidden /> Mais recentes primeiro

@@ -150,7 +150,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     title: TITLE,
     description: 'Carros que já entraram na tolerância da preventiva por km, e o que está aberto para cada um.',
     author: user?.name,
-    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e no limite até ${dayMonth(end)}`] : []), ...(filters.lot?.value ? [`lote: ${filters.lot.value}`] : []), ...describeFilters(filters)],
+    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e no limite até ${dayMonth(end)}`] : []), ...(filters.fleet?.label ? [`recorte: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
     kpis: [
       { label: STOPPED, value: formatNumber(counts?.seize ?? 0), note: 'na tolerância e já parados ou com OS/evento aberto' },
       { label: 'Oportunidade', value: formatNumber(counts?.opportunity ?? 0), note: 'entraram na tolerância, antes do ponto' },

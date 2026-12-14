@@ -63,6 +63,7 @@ import { reasonOf } from '../common/work-order-reason';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { HOLDING_FIRST, isManualWorkOrder, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
+import { resolveFleetGroup } from '../dashboard/fleet-group';
 
 /** OS viva: a que segura o carro na garagem e a que só sinaliza o serviço e aguarda a entrada. */
 const OPEN_WORK_ORDER = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] };
@@ -2019,7 +2020,10 @@ export class WorkOrdersService {
       !query.onlyOpen &&
       query.type !== WorkOrderType.CLEANING &&
       !opts.rootsOnly;
-    if (withLegacy) return this.listWithLegacy(query, start, end);
+    // Recorte da frota (lote, tecnologia, classe, fabricante · modelo): os mesmos carros dos cartões
+    // do Dashboard. Recorte sem carro devolve a lista vazia, nunca a frota inteira.
+    const groupIds = (await resolveFleetGroup(this.prisma, query))?.ids ?? null;
+    if (withLegacy) return this.listWithLegacy(query, start, end, groupIds);
 
     const where: Prisma.WorkOrderWhereInput = {
       ...(query.status ? { status: query.status } : {}),
@@ -2049,6 +2053,7 @@ export class WorkOrdersService {
           ? [{ OR: [{ type: WorkOrderType.PREVENTIVE }, { type: WorkOrderType.CORRECTIVE, scheduledMaintenanceId: { not: null } }] }]
           : []),
         ...(start || end ? [activeInPeriod(start, end)] : []),
+        ...(groupIds ? [{ vehicleId: { in: groupIds } }] : []),
       ],
     };
 
@@ -2072,7 +2077,12 @@ export class WorkOrdersService {
    * consulta que une as duas tabelas (só id, origem e as chaves de ordenação); depois cada lado
    * carrega as suas linhas da página.
    */
-  private async listWithLegacy(query: WorkOrderQuery, start: Date | null, end: Date | null): Promise<Paginated<WorkOrderSummary>> {
+  private async listWithLegacy(
+    query: WorkOrderQuery,
+    start: Date | null,
+    end: Date | null,
+    groupIds: string[] | null,
+  ): Promise<Paginated<WorkOrderSummary>> {
     const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const wo: Prisma.Sql[] = [];
     const lg: Prisma.Sql[] = [];
@@ -2091,6 +2101,14 @@ export class WorkOrdersService {
     if (query.lot) {
       wo.push(Prisma.sql`v."ccoPrefix" LIKE ${`${query.lot}%`}`);
       lg.push(Prisma.sql`v."ccoPrefix" LIKE ${`${query.lot}%`}`);
+    }
+    if (groupIds) {
+      // Recorte sem carro: nada passa (o IN de lista vazia não é SQL válido).
+      const inGroup = groupIds.length
+        ? Prisma.sql`v."id" IN (${Prisma.join(groupIds.map((id) => Prisma.sql`${id}::uuid`))})`
+        : Prisma.sql`FALSE`;
+      wo.push(inGroup);
+      lg.push(inGroup);
     }
     if (query.search) {
       const q = like(query.search);

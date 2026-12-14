@@ -37,6 +37,7 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { availabilityHoursPerCar, availabilityTargetRate, formatHoursPerDay } from '@/components/dashboard/availability-goal';
 
 type RecordSortKey = 'openedAt' | 'externalOs' | 'kind' | 'partsCost' | 'mechanicReg';
 type LineSortKey = 'line' | 'days' | 'kmInLine' | 'kmIdle' | 'trips';
@@ -216,15 +217,18 @@ export function VehiclePage() {
       </section>
 
       <div className="tp-kpi-row vpage__kpis">
-        <div className={`tp-kpi${s.availability === null ? '' : s.availability >= 0.85 ? ' tp-kpi--good' : ' tp-kpi--warn'}`}>
+        <div className={`tp-kpi${s.availability === null ? '' : s.availability >= availabilityTargetRate(s) ? ' tp-kpi--good' : ' tp-kpi--warn'}`}>
           <span className="tp-kpi__label">Disponibilidade · 30 dias</span>
           <strong className="tp-kpi__value">{s.availability === null ? '—' : `${(s.availability * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}</strong>
           <span className="tp-kpi__note">
             {s.availability === null
-              ? 'sem dado de operação no período'
-              : s.downtimeHours
-                ? `${formatNumber(Math.round(s.downtimeHours))} h indisponível na janela de operação (4h à 1h)`
-                : 'nenhuma hora indisponível na janela de operação'}
+              ? 'Sem dados para este período'
+              : [
+                  availabilityHoursPerCar(s) !== null ? `≈ ${formatHoursPerDay(availabilityHoursPerCar(s)!)}` : '',
+                  s.downtimeHours
+                    ? `${formatNumber(Math.round(s.downtimeHours))} h indisponível das horas exigidas (24 h por dia menos os descontos)`
+                    : 'nenhuma hora indisponível no período',
+                ].filter(Boolean).join(' · ')}
           </span>
         </div>
         <div className="tp-kpi">

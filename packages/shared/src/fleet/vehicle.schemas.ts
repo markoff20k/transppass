@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fleetGroupShape } from '../dashboard/dashboard.schemas.js';
 
 /** RF-35 — cadastro da frota com tecnologia, fonte de km e offset de hodômetro. */
 
@@ -182,6 +183,9 @@ export const vehicleQuerySchema = z.object({
   lot: z.string().trim().max(8).optional(),
   application: z.enum(VEHICLE_APPLICATIONS).optional(),
   onlyActive: z.coerce.boolean().default(true),
+  // O recorte da frota (lote, tecnologia, classe, fabricante + modelo), o mesmo dos cartões do
+  // Dashboard: o Painel da frota filtra por ele no lugar dos antigos botões de lote.
+  ...fleetGroupShape,
 });
 
 export const vehicleSchema = z.object({
@@ -261,7 +265,12 @@ export interface VehicleOverview {
   } | null;
   /** OS abertas à mão que ainda aguardam a entrada do carro na garagem, da mais antiga para a mais nova. */
   awaitingEntryWorkOrders: { id: string; code: string; openedAt: string; reason: string | null }[];
-  last30: { kmTraveled: number; returns: number; workOrders: number; mkbf: number | null; downtimeHours: number; availability: number | null };
+  /**
+   * downtimeHours: horas indisponíveis no período. availability: horas disponíveis ÷ horas exigidas
+   * (fração). availabilityTarget: a meta da tecnologia do carro (fração). hoursPerDay: horas
+   * disponíveis por dia, na média.
+   */
+  last30: { kmTraveled: number; returns: number; workOrders: number; mkbf: number | null; downtimeHours: number; availability: number | null; availabilityTarget?: number | null; hoursPerDay?: number | null };
   kmByDay: { date: string; km: number }[];
   components: { id: string; kind: string; label: string; lifePct: number; remainingKm: number; status: 'OK' | 'NEAR' | 'OVER' }[];
   recentEvents: { id: string; code: string; reportedAt: string; description: string; failureCode: string | null; status: string; isUnscheduledReturn: boolean }[];

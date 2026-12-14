@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, RefreshCw, X } from 'lucide-react';
-import type { DashboardWidgetPref, IaIndicatorsInput, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, IndicatorKind, WidgetKind } from '@app/shared';
+import type { DashboardWidgetPref, IaIndicatorsBody, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, IndicatorKind, WidgetKind } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
@@ -17,8 +17,8 @@ const HOUR = 60 * 60_000;
 /** Cartão que a ia.Transppass lê pelo período: os servidos por /dashboard/widget (o burndown vai à parte, pelo mês). */
 type ReadablePref = DashboardWidgetPref & { kind: WidgetKind };
 
-/** O cartão das preventivas como está na tela: o mês e o recorte (lote e pacote) que ele mostra. */
-export type BurndownRef = NonNullable<IaIndicatorsInput['preventiveBurndown']>;
+/** O cartão das preventivas como está na tela: o mês e o recorte (frota e pacote) que ele mostra, como vai no corpo. */
+export type BurndownRef = NonNullable<IaIndicatorsBody['preventiveBurndown']>;
 
 /** O cartão como está na tela, para a ia.Transppass ler os mesmos números. */
 export function refOf(pref: ReadablePref): IaWidgetRef {
@@ -44,7 +44,9 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Read
   const [collapsed, setCollapsed] = useUiPref<boolean>('collapsed.ia.indicators', true);
   const refs = useMemo(() => widgets.map(refOf), [widgets]);
   // O pacote é texto livre: vai por último na assinatura.
-  const burndownSignature = burndown ? `|pb:${burndown.month}|${burndown.lot ?? ''}|${burndown.package ?? ''}` : '';
+  const burndownSignature = burndown
+    ? `|pb:${burndown.month}|${burndown.lot ?? ''}|${[burndown.lots, burndown.technologies, burndown.classes, burndown.makeModels].map((v) => v ?? '').join('/')}|${burndown.package ?? ''}`
+    : '';
   const signature = useMemo(
     () => `${refs.map((r) => `${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''}`).sort().join(';')}${burndownSignature}`,
     [refs, burndownSignature],

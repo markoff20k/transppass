@@ -74,6 +74,47 @@ describe('FakeProvider', () => {
     expect(text).toContain('waiting = 3');
   });
 
+  it('a resposta simulada segue o contrato dos blocos do painel', async () => {
+    const r = await p.turn({
+      ...ask('x'),
+      messages: [
+        { role: 'user', content: 'como está a frota agora?' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'frota_resumo', input: {} }] },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 't1',
+              content: JSON.stringify({ tool: 'frota_resumo', total: 1234, prontos: 1100, byStatus: [{ status: 'Rodando', count: 900 }, { status: 'Fila', count: 12 }] }),
+            },
+          ],
+        },
+      ],
+    });
+    const text = r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+    expect(text).toMatch(/^Resposta simulada/);
+    expect(text).toContain('```numeros\ntotal | 1.234\nprontos | 1.100\n```');
+    expect(text).toContain('```barras\ntitulo: O que as consultas devolveram\nRodando | 900\nFila | 12\n```');
+    expect(text).toMatch(/```passo\n[^\n]+\n```/);
+    expect(text).toMatch(/```perguntas\n[^\n]+\n[^\n]+\n```$/);
+  });
+
+  it('sem números no resultado, a resposta simulada usa exemplos com série', async () => {
+    const r = await p.turn({
+      ...ask('x'),
+      messages: [
+        { role: 'user', content: 'x' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'carro', input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'texto livre' }] },
+      ],
+    });
+    const text = r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+    expect(text).toContain('```numeros\nKm rodados | 644 mil | −3% | neutro');
+    expect(text).toContain('```serie\n');
+    expect(text).toContain('meta: 4000');
+  });
+
   it('a leitura do mês devolve JSON com resumo e os itens de regra do prompt', async () => {
     const insights = [{ kind: 'mkbf', tone: 'info', date: null, title: 'MKBF 3.000 km', text: 'ok' }];
     const r = await p.complete({ system: 's', maxTokens: 100, prompt: `antes <dados>${JSON.stringify({ month: '2026-11', insights })}</dados> depois` });

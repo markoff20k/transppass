@@ -1,6 +1,8 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { VEHICLE_CLASS_LABELS, VEHICLE_TECHNOLOGY_LABELS, type VehicleClass, type VehicleTechnology } from '@app/shared';
 import { api } from '@/lib/api-client';
+import { useUiState } from '@/features/auth/use-ui-pref';
 
 /**
  * Recorte da frota nos cartões de indicador: lote, tecnologia, classe e fabricante · modelo.
@@ -108,4 +110,38 @@ export function useFleetFacets(enabled = true) {
     staleTime: 600_000,
     enabled,
   });
+}
+
+/** O recorte guardado como texto (filtros de tabela salvos na conta); lixo vira `null`. */
+export function parseGroup(raw: string | null | undefined): FleetGroup | null {
+  if (!raw) return null;
+  try {
+    return normalizeGroup(JSON.parse(raw) as FleetGroup);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O teste do recorte para linhas que só têm o número do carro. Sem recorte, `null` (não filtra).
+ * Carro fora da frota (apoio, guincho) não entra num recorte. Enquanto a frota carrega, não filtra.
+ */
+export function useFleetGroupTest(group: FleetGroup | null | undefined): ((code: string | null | undefined) => boolean) | null {
+  const key = JSON.stringify(normalizeGroup(group));
+  const facets = useFleetFacets(key !== 'null');
+  return useMemo(() => {
+    const n = parseGroup(key);
+    if (!n || !facets.data) return null;
+    const byCode = new Map(facets.data.map((v) => [v.code, v]));
+    return (code) => {
+      const v = code ? byCode.get(code) : undefined;
+      return !!v && inGroup(v, n);
+    };
+  }, [key, facets.data]);
+}
+
+/** O recorte de uma tela, salvo na conta em `<prefKey>.recorte` (nunca no navegador). */
+export function useFleetGroupState(prefKey: string): [FleetGroup | null, (g: FleetGroup | null) => void] {
+  const [saved, setSaved] = useUiState<FleetGroup | null>(`${prefKey}.recorte`, null);
+  return [normalizeGroup(saved), (g) => setSaved(normalizeGroup(g))];
 }

@@ -54,7 +54,7 @@ const LABELS: Record<WidgetKind, string> = {
   mkbf: 'MKBF (km rodados entre quebras)',
   breakdowns: 'Quebras (retornos não programados)',
   km: 'Km rodados',
-  availability: 'Disponibilidade operacional (horas disponíveis ÷ horas da janela de operação, 4h à 1h; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)',
+  availability: 'Disponibilidade operacional (horas disponíveis ÷ horas exigidas: 24 h por carro e por dia menos abastecimento e manobra (30 min no diesel, 2 h 30 no elétrico), limpeza (10 min) e o tempo real de preventiva apurado no dia (hora real da OS preventiva, sem teto, ou, sem OS, o dia parado com ficha PV, mesmo com outras fichas nele, limitado à duração típica de 7 h, com o resto desse dia como perda); a média de 7 h por carro no mês só entra no dia sem apuração; perde só a manutenção não programada; meta de 20 h/dia por carro no diesel e 18 h/dia no elétrico, em "target" já convertida em %; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)',
   fleetReady: 'Frota apta na saída (carros aptos às 4h ÷ frota em operação; estimada pela operação e pelas fichas)',
   lostTrips: 'Viagens perdidas',
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
@@ -464,11 +464,13 @@ Regras:
     // O burndown das preventivas tem endpoint próprio: entra pelo mês e pelo recorte (lote, pacote) que o cartão
     // mostra, e a leitura muda com eles e com a meta, que decide a situação. O pacote é texto livre: fecha a chave.
     const cut = input.preventiveBurndown ?? null;
-    const key = `section:${hash(refs)}${cut ? `:pb:${cut.month}:${cut.lot ?? ''}:${await this.burndown.goal()}:${cut.package ?? ''}` : ''}`;
+    // O recorte da frota entra na chave já validado (listas), na forma em que o cartão o pediu.
+    const fleet = cut ? createHash('sha1').update(JSON.stringify([cut.lots, cut.technologies, cut.classes, cut.makeModels])).digest('hex').slice(0, 12) : '';
+    const key = `section:${hash(refs)}${cut ? `:pb:${cut.month}:${cut.lot ?? ''}:${fleet}:${await this.burndown.goal()}:${cut.package ?? ''}` : ''}`;
     return this.cached(key, input.force, async (provider) => {
       const [cards, b] = await Promise.all([Promise.all(refs.map((r) => this.snapshot(r))), cut ? this.burndown.build(cut) : null]);
       // Pacote sem janela neste mês: o cartão volta para todos os pacotes, e a leitura é a de todos, como ele mostra.
-      if (b && cut?.package && !b.packages.includes(cut.package)) return this.section({ ...input, preventiveBurndown: { month: cut.month, ...(cut.lot ? { lot: cut.lot } : {}) } });
+      if (b && cut?.package && !b.packages.includes(cut.package)) return this.section({ ...input, preventiveBurndown: { ...cut, package: undefined } });
       // Os mesmos fatos que a ferramenta do agente devolve.
       const pb = b ? { kind: 'preventiveBurndown' as const, ...burndownFacts(b) } : null;
       const data = pb ? [...cards, pb] : cards;
@@ -479,7 +481,7 @@ Regras:
 - O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "herdadas" venceram em meses anteriores e ficam fora da aderência do mês: cite à parte, sem somar, sempre com o mês delas, como vem em "herdadas.texto" (ex.: "em dezembro, 74 seguem em aberto das 121 herdadas"). Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
             pb.recorte
               ? `
-- O cartão "preventiveBurndown" está com recorte na tela ("recorte": o lote e/ou o pacote escolhidos): os números dele valem só para esse recorte. Diga no título do item de que lote e/ou pacote eles são, com o que vem em "recorte", e não os apresente como da frota toda. "lotes" e "pioresPacotes" seguem sendo do mês inteiro, de todos os lotes e pacotes.`
+- O cartão "preventiveBurndown" está com recorte na tela ("recorte": o lote, a parte da frota em "frota" e/ou o pacote escolhidos): os números dele valem só para esse recorte. Diga no título do item de que parte da frota e/ou pacote eles são, com o que vem em "recorte", e não os apresente como da frota toda. "lotes" e "pioresPacotes" seguem sendo do mês inteiro, de todos os lotes e pacotes.`
               : ''
           }`
         : '';
@@ -556,6 +558,9 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
       previous: shown(w.previous),
       ...(changePct !== undefined ? { changePct } : {}),
       higherIsBetter: w.higherIsBetter,
+      // Meta e horas por carro da disponibilidade: o número que a leitura compara.
+      ...(w.target != null ? { meta: w.target } : {}),
+      ...(w.hoursPerCar != null ? { horasPorCarroDia: w.hoursPerCar, metaHorasPorCarroDia: w.targetHoursPerCar ?? null } : {}),
       detail: w.detail,
       series: w.series ? { bucket: w.series.bucket, points: points.slice(-40).map((p) => [p.key, time ? formatDuration(p.value as number) : Math.round((p.value as number) * 100) / 100]) } : null,
     };
@@ -644,17 +649,23 @@ function periodOf(a: { requested: { from: string; to: string }; used: { from: st
 
 /** A disponibilidade por carro, escrita como a tela mostra. Nulo sem dado. */
 function availabilityFacts(a: AvailabilityImpact) {
-  if (a.operational === null || a.windowMinutes <= 0) return null;
+  if (a.operational === null || a.baseMinutes <= 0) return null;
   const hours = (min: number) => formatDuration(min);
-  const points = (min: number) => `${dec((min / a.windowMinutes) * 100, 2)} p.p.`;
+  const points = (min: number) => `${dec((min / a.baseMinutes) * 100, 2)} p.p.`;
   const groups = a.groups.filter((g) => g.cars > 0);
   const parts = percentShares(groups.map((g) => g.minutes));
   const groupName = { ALL: `parados o período todo (retidos na saída nos ${a.days} dias)`, RETAINED: a.days > 1 ? 'retidos na saída em parte dos dias' : 'retidos na saída', PARTIAL: 'saíram e perderam horas por quebra em operação' };
   return {
-    indicador: 'Disponibilidade operacional da frota (horas disponíveis ÷ horas da janela de operação, das 4h à 1h)',
+    indicador: 'Disponibilidade operacional da frota (horas disponíveis ÷ horas exigidas: 24 h por carro e por dia menos abastecimento e manobra, limpeza e a preventiva apurada no dia)',
     ...periodOf(a, a.days),
     resultado: `${dec(a.operational * 100, 1)}%`,
-    perda: `${dec(100 - Math.round(a.operational * 1000) / 10, 1)} p.p. (${hours(a.downMinutes)} indisponíveis em ${hours(a.windowMinutes)} de janela)`,
+    ...(a.hoursPerCar !== null ? { horasPorCarroDia: `${dec(a.hoursPerCar, 1)} h` } : {}),
+    ...(a.target !== null
+      ? { meta: `${dec(a.target * 100, 1)}%${a.targetHoursPerCar !== null ? ` (${dec(a.targetHoursPerCar, 1)} h/dia por carro: 20 h no diesel, 18 h no elétrico)` : ''}` }
+      : {}),
+    perda: `${dec(100 - Math.round(a.operational * 1000) / 10, 1)} p.p. (${hours(a.downMinutes)} indisponíveis em ${hours(a.baseMinutes)} exigidas)`,
+    ...(a.plannedMinutes > 0 ? { preventivaApurada: `${hours(a.plannedMinutes)} de preventiva apuradas, tiradas das horas exigidas (não são perda)` } : {}),
+    ...(a.reserveMinutes > 0 ? { preventivaPelaMedia: `${hours(a.reserveMinutes)} tiradas das horas exigidas pela média de 7 h por carro no mês, nos dias sem apuração da preventiva` } : {}),
     frotaMediaEmOperacao: Math.round(a.fleet),
     carrosComHoraPerdida: a.cars.length,
     grupos: groups.map((g, i) => ({ grupo: groupName[g.group], carros: g.cars, horas: hours(g.minutes), parteDaPerda: `${parts[i]}%` })),

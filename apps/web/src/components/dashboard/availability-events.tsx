@@ -76,7 +76,8 @@ export function AvailabilityEvents({
     );
   }
 
-  const slot = hour === undefined ? null : (hour < 4 ? hour + 24 : hour) * 60;
+  // A faixa em minutos desde a 0h: o dia conta inteiro (0h às 24h), como os trechos que a API manda.
+  const slot = hour === undefined ? null : hour * 60;
   const inSlot = (c: Car) => slot === null || c.intervals.some(([a, b]) => a < slot + 60 && b > slot);
   const events = d.cars
     .filter((c) => (c.state === 'RETAINED' || c.state === 'PARTIAL') && c.minutes > 0 && inSlot(c))

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -21,6 +21,7 @@ import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 const STATE_LABELS: Record<AvailabilityCarState, string> = {
   RETAINED: 'Retido na saída',
   PARTIAL: 'Parou no dia',
+  PLANNED: 'Preventiva',
   IDLE: 'Reserva',
   IMMOBILIZED: 'Imobilizado',
 };
@@ -29,6 +30,8 @@ const STATE_TONES: Record<AvailabilityCarState, string> = {
   // Carro parado é âmbar (vermelho é só o crítico: segurança, retrabalho, reprovação).
   RETAINED: 'tp-badge--warning',
   PARTIAL: 'tp-badge--warning',
+  // Parada em preventiva: sai das horas exigidas, não é perda. Espera, cinza.
+  PLANNED: '',
   IDLE: '',
   IMMOBILIZED: '',
 };
@@ -78,39 +81,53 @@ export function AvailabilityCarsFoot({ day, children }: { day: string; children?
   );
 }
 
+/** Um lado do modo Comparar (Diesel × Elétrico, E8 × AR9): o nome, a cor e o recorte (`&lots=E8`). */
+export interface CompareDaySide {
+  label: string;
+  color: string;
+  gq: string;
+}
+
 /**
  * Os carros por trás da disponibilidade de um dia: retidos na saída, os que
  * pararam com o dia em andamento, a reserva (não derruba o número) e os
  * imobilizados (fora da frota em operação). As setas e a data andam pelos
- * dias com dado; o filtro e a ordem ficam salvos na conta.
+ * dias com dado; o filtro e a ordem ficam salvos na conta. No modo Comparar
+ * (`sides`), uma aba por lado, cada uma com os carros e o número do seu lado.
  */
-export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: string; onClose: () => void }) {
+export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { day: string; sides?: [CompareDaySide, CompareDaySide]; onClose: () => void }) {
   const [picked, setPicked] = useState(initialDay);
   const [filter, setFilter] = useUiState<AvailabilityCarState | 'ALL'>('dash.availabilityCars.filter', 'ALL');
   const [sortBy, setSortBy] = useUiState<'hours' | 'car'>('dash.availabilityCars.sort', 'hours');
-  const query = useQuery({
-    queryKey: ['dashboard', 'availability-cars', picked],
-    queryFn: () => api.get<AvailabilityCars>(`/dashboard/availability-cars?day=${picked}`),
+  const [sideAt, setSideAt] = useUiState<number>('dash.availabilityCars.compareSide', 0);
+  const side = sides ? (sideAt === 1 ? 1 : 0) : 0;
+  const sideQuery = (gq: string, enabled: boolean) => ({
+    queryKey: ['dashboard', 'availability-cars', picked, gq],
+    queryFn: () => api.get<AvailabilityCars>(`/dashboard/availability-cars?day=${picked}${gq}`),
     placeholderData: keepPreviousData,
+    enabled,
   });
+  const qa = useQuery(sideQuery(sides?.[0].gq ?? '', true));
+  const qb = useQuery(sideQuery(sides?.[1].gq ?? '', !!sides));
+  const query = side === 1 ? qb : qa;
   const d = query.data;
   const day = d?.day ?? null;
   const counts = Object.fromEntries(AVAILABILITY_CAR_STATES.map((s) => [s, 0])) as Record<AvailabilityCarState, number>;
   for (const c of d?.cars ?? []) counts[c.state] += 1;
-  // A API já manda na ordem de quem mais pesa no número: retidos, parados no dia, reserva e imobilizados.
+  // A API já manda na ordem de quem mais pesa no número: retidos, parados no dia, preventiva, reserva e imobilizados.
   const chipRows = (d?.cars ?? []).filter((c) => filter === 'ALL' || c.state === filter);
   const carLabel = useCarLabel();
   const carInfo = useCarInfo();
   // Filtros por coluna em cima do que a situação escolhida deixou passar; depois a ordem e a página.
+  // No modo Comparar o lado já é o recorte: sem o filtro de grupo da frota, que só confundiria.
   const filters = useTableFilters('dash.availabilityCars', chipRows, [
     { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'state', kind: 'select', label: 'situação', get: (r) => STATE_LABELS[r.state], options: AVAILABILITY_CAR_STATES.map((s) => STATE_LABELS[s]), all: 'Todas' },
     { key: 'detail', kind: 'text', label: 'detalhe', get: (r) => Object.values(carDetail(r)).join(' ') },
     { key: 'hours', kind: 'number', label: 'horas indisponíveis', get: (r) => (r.state === 'RETAINED' || r.state === 'PARTIAL' ? shownHours(r.minutes) : null), placeholder: '>2' },
-  ], { car: (r) => r.code });
+  ], sides ? {} : { car: (r) => r.code });
   const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true }) : 0));
-  const pager = usePager('dash.availabilityCars', rows.length, `${filters.resetKey}|${day ?? ''}|${filter}|${sortBy}`);
-  const windowMin = d?.windowMinutes ?? 0;
+  const pager = usePager('dash.availabilityCars', rows.length, `${filters.resetKey}|${day ?? ''}|${filter}|${sortBy}|${side}`);
   const go = (iso: string) => {
     if (!d?.firstDay || !d.lastDay || iso < d.firstDay || iso > d.lastDay) return;
     setPicked(iso);
@@ -122,8 +139,8 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
       wide
       onClose={onClose}
       eyebrow={day ? `Disponibilidade · ${fmtFullDay(day)}` : 'Disponibilidade'}
-      title="Carros do dia"
-      description="Os carros por trás do número do dia, para a oficina conferir. A reserva não derruba a disponibilidade e o imobilizado fica fora da frota em operação."
+      title={sides ? `Carros do dia · ${sides[0].label} × ${sides[1].label}` : 'Carros do dia'}
+      description="Os carros por trás do número do dia, para a oficina conferir. A preventiva e a reserva não derrubam a disponibilidade; o imobilizado fica fora da frota em operação."
     >
       {!d ? (
         <div className="chart-loading avc__loading">
@@ -134,6 +151,28 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
       ) : (
         <RefreshVeil active={query.isPlaceholderData} delay={0}>
           <div className="tp-stack">
+            {sides && (
+              <span className="tp-segmented avc__sides" role="tablist" aria-label="Lado da comparação">
+                {sides.map((s, i) => {
+                  const sd = i === 0 ? qa.data : qb.data;
+                  return (
+                    <button
+                      key={s.label}
+                      type="button"
+                      role="tab"
+                      aria-selected={side === i}
+                      className={`tp-segmented__item${side === i ? ' is-active' : ''}`}
+                      style={{ '--cmp-color': s.color } as CSSProperties}
+                      onClick={() => setSideAt(i)}
+                    >
+                      <i className="cmp__dot" aria-hidden />
+                      {s.label}
+                      {sd?.day && <b className="avc__side-value">{formatRate(sd.operational)}</b>}
+                    </button>
+                  );
+                })}
+              </span>
+            )}
             <div className="avc__day">
               <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => go(shiftDays(day, -1))} disabled={!d.firstDay || day <= d.firstDay} aria-label="Dia anterior" title="Dia anterior">
                 <ChevronLeft size={16} aria-hidden />
@@ -159,7 +198,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
               </span>
             </div>
 
-            <div className="dtc__summary">
+            <div className="dtc__summary dtc__summary--4">
               <div>
                 <span className="tp-kpi__label">Operacional</span>
                 <strong>{formatRate(d.operational)}</strong>
@@ -171,6 +210,11 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
               <div>
                 <span className="tp-kpi__label">Frota em operação</span>
                 <strong>{formatNumber(d.fleet)}</strong>
+              </div>
+              <div title="Tempo real parado em preventiva no dia: sai das horas exigidas e não é perda">
+                <span className="tp-kpi__label">Preventiva apurada</span>
+                <strong>{formatHours(d.plannedMinutes)}</strong>
+                {d.reserveMinutes > 0 && <span className="tp-muted avc__reserve">+ {formatHours(d.reserveMinutes)} pela média de 7 h/mês</span>}
               </div>
             </div>
 
@@ -231,10 +275,12 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
                           {counted ? (
                             <span className="dtc__hours">
                               <span className="dtc__bar" aria-hidden>
-                                <i style={{ width: `${windowMin ? Math.min(100, Math.max(2, (r.minutes / windowMin) * 100)) : 0}%` }} />
+                                <i style={{ width: `${r.baseMinutes ? Math.min(100, Math.max(2, (r.minutes / r.baseMinutes) * 100)) : 0}%` }} />
                               </span>
                               <b>{formatHours(r.minutes)}</b>
                             </span>
+                          ) : r.state === 'PLANNED' ? (
+                            <span className="tp-muted">{formatHours(r.plannedMinutes)} de preventiva apuradas</span>
                           ) : (
                             <span className="tp-muted">não conta</span>
                           )}
@@ -255,11 +301,15 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
             <dl className="avc__rules">
               <div>
                 <dt>Retido na saída</dt>
-                <dd>Não rodou no dia e tinha ficha ou OS aberta enquanto esteve parado. Conta a janela inteira, das 4h à 1h.</dd>
+                <dd>Não rodou no dia e tinha ficha ou OS aberta enquanto esteve parado, ou quebrou ou teve preventiva no último dia em que rodou e não voltou a rodar. Perde o dia inteiro: as horas exigidas do carro (24 h menos os descontos).</dd>
               </div>
               <div>
                 <dt>Parou no dia</dt>
-                <dd>Quebrou com o dia em andamento. Conta a partir da hora da ficha, pelo que deixou de rodar frente ao dia típico do carro (mínimo de 1 h).</dd>
+                <dd>Quebrou com o dia em andamento. Conta a partir da hora da ficha, pelo que deixou de rodar frente ao dia típico do carro (mínimo de 1 h, no máximo o que restava do dia).</dd>
+              </div>
+              <div>
+                <dt>Preventiva</dt>
+                <dd>Parado em preventiva: a hora real da OS preventiva ou, sem OS, até 7 h no dia parado com ficha PV. Esse tempo sai das horas exigidas do carro e não derruba a disponibilidade; o resto do dia parado conta como perda. A média de 7 h por mês só entra no dia sem apuração.</dd>
               </div>
               <div>
                 <dt>Reserva</dt>

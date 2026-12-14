@@ -29,25 +29,27 @@ import { toast } from '@/lib/toast';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Modal } from '@/components/ui/modal';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
-import { CCO_LOTS, type CcoLot } from '@/components/ui/car-code';
 import { DowntimeDonut, EventsPerDayChart, WidgetSeriesChart } from '@/components/charts/charts';
-import { AVAILABILITY_TARGET, AvailabilityBody, ChartLoading, ChartLoadingOr, MKBF_TARGET, MkbfBody, NoSeries, availabilityDaysQuery, availabilityHoursQuery, downtimeQuery, mkbfSeriesQuery } from './chart-cards';
+import { AvailabilityBody, ChartLoading, ChartLoadingOr, MKBF_TARGET, MkbfBody, NoSeries, availabilityDaysQuery, availabilityHoursQuery, downtimeQuery, mkbfSeriesQuery } from './chart-cards';
+import { availabilityTargetPct, formatTargetPct } from './availability-goal';
 import { TopFailuresBody } from './top-failures';
 import { AvailabilityCarsFoot } from './availability-cars';
 import { DowntimeCarsDrawer, formatHours } from './downtime-cars';
 import { WidgetPeriodPicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
 import { WidgetFleetPicker } from './fleet-picker';
-import { groupQuery, normalizeGroup, type FleetGroup } from '@/lib/fleet-group';
+import { COMPARE_KINDS, CompareBlocks, CompareChart, CompareControls, useCompareData, type CompareMode } from './compare';
+import { groupQuery, normalizeGroup, useFleetGroupState, type FleetGroup } from '@/lib/fleet-group';
 import { SortableList } from '@/components/ui/sortable-cards';
 import { CardReading, IndicatorsReading, type BurndownRef } from './indicators-reading';
 import { ImpactModal } from './impact-modal';
 import { PreventiveBurndownCard } from './preventive-burndown';
+import { BURNDOWN_GROUP_PREF, burndownGroupKey, burndownGroupParams } from './preventive-burndown-group';
 import { FoundDefectsCard } from './found-defects';
 import { IaBot } from '@/features/ia/ia-mark';
 import { useIa } from '@/features/ia/ia.context';
 
 /** A preferência de um cartão, com o recorte da frota (lote, tecnologia, classe, modelo) quando há. */
-type IndicatorPref = DashboardWidgetPref & { group?: FleetGroup | null };
+type IndicatorPref = DashboardWidgetPref & { group?: FleetGroup | null; compare?: CompareMode | null };
 
 /** Indicadores medidos por linha, sem carro: não aceitam recorte da frota e seguem com a frota inteira. */
 const BY_LINE: readonly IndicatorKind[] = ['lostTrips', 'tripsDone'];
@@ -96,6 +98,8 @@ type WidgetPref = IndicatorPref & { kind: WidgetKind };
 /** O cartão está com um recorte que muda a conta dele (os medidos por linha ficam de fora). */
 const hasGroup = (w: IndicatorPref) => !w.vehicleId && normalizeGroup(w.group) !== null && !BY_LINE.includes(w.kind);
 const isWidgetPref = (w: IndicatorPref): w is WidgetPref => isWidgetKind(w.kind);
+/** O cartão está no modo Comparar (só nos que têm o modo, e com a frota, não um carro). */
+const isComparing = (w: IndicatorPref) => !!w.compare?.on && !w.vehicleId && (COMPARE_KINDS as readonly string[]).includes(w.kind);
 
 /**
  * O recorte que o cartão das preventivas mostra, pela mesma regra dele: lote e
@@ -104,21 +108,20 @@ const isWidgetPref = (w: IndicatorPref): w is WidgetPref => isWidgetKind(w.kind)
  * do próprio cartão: lê a memória da consulta dele, sem abrir outra (um segundo
  * observador sem função de busca atrapalharia a recarga do cartão).
  */
-function useBurndownCut(month: string | undefined): { lot: CcoLot | ''; pkg: string } {
-  const [savedLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
+function useBurndownCut(month: string | undefined): { group: FleetGroup | null; pkg: string } {
+  const [group] = useFleetGroupState(BURNDOWN_GROUP_PREF);
   const [savedPkg] = useUiState<string>('dash.burndown.package', '');
-  const lot: CcoLot | '' = CCO_LOTS.includes(savedLot as CcoLot) ? savedLot : '';
   const [known, setKnown] = useState<{ month: string; packages: string[] } | null>(null);
   const monthPackages = known && known.month === month ? known.packages : null;
   const pkg = savedPkg && (!monthPackages || monthPackages.includes(savedPkg)) ? savedPkg : '';
   const qc = useQueryClient();
   const watch = useCallback((changed: () => void) => qc.getQueryCache().subscribe(() => queueMicrotask(changed)), [qc]);
-  const d = useSyncExternalStore(watch, () => qc.getQueryData<PreventiveBurndown>(['dashboard', 'preventive-burndown', month, lot, pkg]));
+  const d = useSyncExternalStore(watch, () => qc.getQueryData<PreventiveBurndown>(['dashboard', 'preventive-burndown', month, burndownGroupKey(group), pkg]));
   useEffect(() => {
     if (!d) return;
     setKnown((prev) => (prev && prev.month === d.month && prev.packages.join('\n') === d.packages.join('\n') ? prev : { month: d.month, packages: d.packages }));
   }, [d]);
-  return { lot, pkg };
+  return { group, pkg };
 }
 
 /**
@@ -174,10 +177,10 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
       return [...kept, ...added];
     });
   // "Restaurar padrão": indicadores, ordem das duas seções, períodos, escopos (no cartão das
-  // preventivas, o lote, o pacote e a visão; no dos defeitos, o escopo, o lote e as famílias abertas)
+  // preventivas, o recorte da frota, o pacote e a visão; no dos defeitos, o escopo, o lote e as famílias abertas)
   // e cartões recolhidos.
   const [, setNowOrder] = useUiState<string[]>('dash.order.now', []);
-  const [, setBurndownLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
+  const [, setBurndownGroup] = useFleetGroupState(BURNDOWN_GROUP_PREF);
   const [, setBurndownPkg] = useUiState<string>('dash.burndown.package', '');
   const [, setBurndownView] = useUiState<string>('dash.burndown.view', 'month');
   const [, setDefectsScope] = useUiState<string>('dash.foundDefects.scope', 'all');
@@ -191,7 +194,7 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   const resetAll = () => {
     setWidgets(DEFAULT_INDICATORS);
     setNowOrder([]);
-    setBurndownLot('');
+    setBurndownGroup(null);
     setBurndownPkg('');
     setBurndownView('month');
     setDefectsScope('all');
@@ -211,7 +214,8 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   // O mesmo recorte da frota em todos os cartões de /dashboard/widget (os de endpoint próprio têm o seu filtro).
   const applyGroupAll = (group: FleetGroup | null) => {
     setWidgets((list) => list.map((w) => (isWidgetKind(w.kind) ? { ...w, vehicleId: null, group } : w)));
-    // O cartão dos defeitos guarda o recorte dele à parte: acompanha.
+    // O cartão das preventivas e o dos defeitos guardam o recorte deles à parte: acompanham.
+    setBurndownGroup(group);
     setDefectsGroup(group);
     setDefectsLot('');
     toast.success(group ? t.dash.widgets.scope.appliedAll : t.dash.widgets.scope.clearedAll);
@@ -219,13 +223,14 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
 
   // A leitura da IA recebe os cartões de /dashboard/widget e, à parte, o mês e o recorte do cartão das preventivas.
   // A leitura lê a frota inteira ou um carro: cartão com recorte fica de fora, para o texto não contradizer o número.
-  const readable = useMemo(() => widgets.filter(isWidgetPref).filter((w) => !hasGroup(w)), [widgets]);
+  // No modo Comparar o cartão mostra dois lados, não o número da frota: também fica de fora.
+  const readable = useMemo(() => widgets.filter(isWidgetPref).filter((w) => !hasGroup(w) && !isComparing(w)), [widgets]);
   const burndownPref = widgets.find((w) => w.kind === 'preventiveBurndown');
-  // O mesmo mês que o cartão mostra (o do fim do período dele), com o mesmo lote e pacote.
+  // O mesmo mês que o cartão mostra (o do fim do período dele), com o mesmo recorte da frota e pacote.
   const burndownMonth = burndownPref ? resolveWidgetPeriod(burndownPref.period).to.slice(0, 7) : undefined;
   const burndownCut = useBurndownCut(burndownMonth);
   const burndownRef: BurndownRef | undefined = burndownMonth
-    ? { month: burndownMonth, ...(burndownCut.lot ? { lot: burndownCut.lot } : {}), ...(burndownCut.pkg ? { package: burndownCut.pkg } : {}) }
+    ? { month: burndownMonth, ...burndownGroupParams(burndownCut.group), ...(burndownCut.pkg ? { package: burndownCut.pkg } : {}) }
     : undefined;
   const large = widgets.filter((w) => isLarge(w.kind));
   const regular = widgets.filter((w) => !isLarge(w.kind));
@@ -243,7 +248,7 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     key: w.id,
     render: (grip: ReactNode) =>
       isWidgetPref(w) ? (
-        <IndicatorCard index={i} pref={w} vehicles={vehicles} large={isBig} grip={grip} onPeriod={(period) => update(w.id, { period })} onScope={(scope) => update(w.id, scope)} onApplyGroupAll={applyGroupAll} onRemove={() => remove(w.id)} />
+        <IndicatorCard index={i} pref={w} vehicles={vehicles} large={isBig} grip={grip} onPeriod={(period) => update(w.id, { period })} onScope={(scope) => update(w.id, scope)} onCompare={(compare) => update(w.id, { compare })} onApplyGroupAll={applyGroupAll} onRemove={() => remove(w.id)} />
       ) : w.kind === 'preventiveBurndown' ? (
         <PreventiveBurndownCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} />
       ) : w.kind === 'foundDefects' ? (
@@ -514,6 +519,7 @@ function IndicatorCard({
   grip,
   onPeriod,
   onScope,
+  onCompare,
   onApplyGroupAll,
   onRemove,
 }: {
@@ -525,6 +531,8 @@ function IndicatorCard({
   grip?: ReactNode;
   onPeriod: (p: WidgetPeriod) => void;
   onScope: (scope: { vehicleId: string | null; group: FleetGroup | null }) => void;
+  /** Liga, desliga ou troca o par do modo Comparar (salvo na conta, no próprio cartão). */
+  onCompare: (compare: CompareMode) => void;
   onApplyGroupAll: (group: FleetGroup | null) => void;
   onRemove: () => void;
 }) {
@@ -556,6 +564,11 @@ function IndicatorCard({
     if (w?.scopeUnsupported) setUnsupported(true);
   }, [w?.scopeUnsupported]);
   const fleetOnlyNotice = !!group && (byLine || unsupported);
+  // Modo Comparar (Disponibilidade, MKBF, Quebras): dois lados da frota no lugar do número único.
+  const compareOk = (COMPARE_KINDS as readonly string[]).includes(pref.kind) && !vehicleId;
+  const compareMode: CompareMode = { on: !!pref.compare?.on, pair: pref.compare?.pair === 'lot' ? 'lot' : 'tech' };
+  const comparing = compareOk && compareMode.on;
+  const cmp = useCompareData(pref.kind, from, to, grouped ? group : null, compareMode.pair, comparing);
   const chartRef = useRef<HTMLDivElement>(null);
   const seen = useSeen(chartRef);
   // Período sem dado: a API recuou para o dia mais recente com dado. O cartão diz qual dia mostra
@@ -572,7 +585,8 @@ function IndicatorCard({
   // Abaixo de 0,05% a variação aparece como "0,0%": traço neutro, sem seta.
   const deltaFlat = delta !== null && Math.abs(delta) < 0.05;
   const deltaTone = delta === null || deltaFlat ? 'neutral' : delta > 0 === (w?.higherIsBetter ?? true) ? 'good' : 'danger';
-  const target = pref.kind === 'mkbf' ? MKBF_TARGET : pref.kind === 'availability' ? AVAILABILITY_TARGET : null;
+  // Disponibilidade operacional: a meta vem da API (20 h/dia no diesel, 18 h/dia no elétrico, sobre as horas exigidas, ponderada pelo recorte).
+  const target = pref.kind === 'mkbf' ? MKBF_TARGET : pref.kind === 'availability' ? availabilityTargetPct(w) : null;
   const targetTone = target !== null && w?.value !== null && w?.value !== undefined ? (w.value >= target ? 'good' : 'danger') : 'neutral';
   // O corpo segue o período PEDIDO assim que a pessoa troca (para o véu aparecer na hora em todo
   // cartão); só depois de a resposta chegar, se a API recuou, ele passa para o período mostrado de fato.
@@ -587,7 +601,7 @@ function IndicatorCard({
   const qc = useQueryClient();
   const detail = w?.detail;
   useEffect(() => {
-    if (seen || !settled || grouped || vehicleId) return;
+    if (seen || !settled || grouped || vehicleId || comparing) return;
     const shrunk = sparseRange(from, to, usedFrom, usedTo);
     if (pref.kind === 'mkbf') void qc.prefetchQuery(mkbfSeriesQuery(shrunk ? from : usedFrom, shrunk ? to : usedTo));
     if (pref.kind === 'availability') {
@@ -596,7 +610,7 @@ function IndicatorCard({
       void qc.prefetchQuery(downtimeQuery(usedFrom, usedTo));
     }
     if (pref.kind === 'downtime' && !detail?.startsWith('estimado')) void qc.prefetchQuery(downtimeQuery(usedFrom, usedTo));
-  }, [seen, settled, grouped, vehicleId, pref.kind, from, to, usedFrom, usedTo, detail, qc]);
+  }, [seen, settled, grouped, vehicleId, comparing, pref.kind, from, to, usedFrom, usedTo, detail, qc]);
   const noteMain = fleetOnly
     ? 'disponível só para a frota'
     : w?.neverHadData || beforeSystem
@@ -607,6 +621,11 @@ function IndicatorCard({
           ? (w.detail ?? meta.hint)
           : '';
   const scopeText = fleetOnlyNotice ? (byLine ? t.dash.widgets.scope.byLineNote : t.dash.widgets.scope.notPerCarNote) : '';
+  // Disponibilidade operacional: o detalhe da API já abre com as horas por carro ("≈ 20,4 h/dia por carro · …"),
+  // que vão em negrito; o resto do detalhe segue normal.
+  const perCarCut = pref.kind === 'availability' && noteMain.startsWith('≈ ') ? noteMain.indexOf(' · ') : -1;
+  const perCarText = perCarCut > 0 ? noteMain.slice(0, perCarCut) : '';
+  const noteRest = perCarCut > 0 ? noteMain.slice(perCarCut + 3) : noteMain;
   const noteText = [fallbackText, noteMain, scopeText].filter(Boolean).join(' · ');
 
   return (
@@ -629,21 +648,26 @@ function IndicatorCard({
         </button>
       </div>
       <div className="widget__filters">
-        {/* Indicador que não aceita recorte: o seletor diz "Frota", que é o que o número mede. */}
+        {/* Indicador que não aceita recorte: o seletor diz "Toda a frota", que é o que o número mede. */}
         <WidgetFleetPicker vehicleId={vehicleId} group={fleetOnlyNotice ? null : group} vehicles={vehicles} count={grouped && !query.isPlaceholderData ? (w?.scope?.vehicles ?? null) : null} showCount={!fleetOnlyNotice} onChange={onScope} onApplyAll={onApplyGroupAll} />
         <WidgetPeriodPicker value={pref.period} onChange={onPeriod} previousRange={settled ? (w.previousRange ?? null) : null} />
-        {impactKind && !vehicleId && !grouped && !w?.neverHadData && (
+        {compareOk && <CompareControls mode={compareMode} onChange={onCompare} />}
+        {impactKind && !vehicleId && !grouped && !comparing && !w?.neverHadData && (
           <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm widget__impact" onClick={() => setImpactOpen(true)} title="Quais carros mais pesaram no indicador">
             <Sparkles size={14} aria-hidden /> Impacto por carro
           </button>
         )}
-        {iaOn && !grouped && (
+        {iaOn && !grouped && !comparing && (
           <button type="button" className={`tp-btn tp-btn--ghost tp-btn--sm widget__ia${iaOpen ? ' is-on' : ''}`} onClick={() => setIaOpen((v) => !v)} aria-pressed={iaOpen} aria-label={t.dash.widgets.ia.cardButton} title={t.dash.widgets.ia.cardButton}>
             <IaBot size={20} />
           </button>
         )}
       </div>
 
+      {comparing ? (
+        <CompareBlocks c={cmp} />
+      ) : (
+      <>
       <div className="ind-card__headline">
         {query.isPending && !w ? <span className="skeleton widget__sk" /> : <strong className="ind-card__value">{value ?? '—'}</strong>}
         {w && !blank && w.value !== null && <span
@@ -664,14 +688,15 @@ function IndicatorCard({
           </em>
         </span>}
         {target !== null && w && w.value !== null && (
-          <span className={`tp-badge ${targetTone === 'good' ? 'tp-badge--success' : targetTone === 'danger' ? 'tp-badge--danger' : ''}`} title={t.dash.widgets.targetHint}>
-            {t.dash.widgets.target.replace('{v}', (pref.kind === 'mkbf' ? formatValue(target, 'km') : `${formatNumber(target)}%`) ?? '')}
+          <span className={`tp-badge ${targetTone === 'good' ? 'tp-badge--success' : targetTone === 'danger' ? 'tp-badge--danger' : ''}`} title={pref.kind === 'availability' ? t.dash.widgets.availTargetHint : t.dash.widgets.targetHint}>
+            {t.dash.widgets.target.replace('{v}', (pref.kind === 'mkbf' ? formatValue(target, 'km') : formatTargetPct(target)) ?? '')}
           </span>
         )}
       </div>
       <span className="tp-kpi__note ind-card__note" title={noteText || undefined}>
         {fallbackText && <b className="widget__fallback">{fallbackText} · </b>}
-        {noteMain}
+        {perCarText && <><b>{perCarText}</b>{noteRest ? ' · ' : ''}</>}
+        {noteRest}
         {/* Recorte pedido num indicador que não dá para recortar: o número é o da frota inteira, e a nota diz. */}
         {scopeText && <span className="ind-card__note-scope">{noteMain ? ' · ' : ''}{scopeText}</span>}
       </span>
@@ -682,12 +707,18 @@ function IndicatorCard({
           <span>{n}</span>
         </span>
       ))}
+      </>
+      )}
 
       <div className="ind-card__chart" ref={chartRef}>
         {impactOpen && impactKind && <ImpactModal kind={impactKind} label={meta.label} period={pref.period} onClose={() => setImpactOpen(false)} />}
         {iaOn && iaOpen && !grouped && <CardReading pref={pref} label={meta.label} onClose={() => setIaOpen(false)} />}
         {/* Todo gráfico tem loader: no primeiro carregamento (ChartLoading) e na troca de período ou
             escopo (o véu sobre o dado anterior). Os corpos com consulta própria já põem o seu véu. */}
+        {comparing ? (
+          // O modo Comparar põe o seu véu (troca de período ou de par) e desenha quando o cartão aparece.
+          seen ? <CompareChart c={cmp} label={meta.label} /> : <ChartLoading />
+        ) : (
         <RefreshVeil active={query.isPlaceholderData && !hasOwnVeil(pref.kind, vehicleId ?? (grouped ? 'recorte' : null))} delay={0}>
           {fleetOnly ? (
             <NoSeries text={t.dash.widgets.fleetOnly} />
@@ -700,10 +731,11 @@ function IndicatorCard({
             <Body pref={pref} w={w} failed={query.isError && !w} from={usedFrom} to={usedTo} askedFrom={from} askedTo={to} vehicleId={vehicleId} gq={gq} />
           )}
         </RefreshVeil>
+        )}
       </div>
       {/* Causa externa provável (chuva forte ou trânsito pesado no pico), calculada no servidor. Fica
           abaixo do gráfico: acima, empurrava só este gráfico para baixo e os da mesma linha desalinhavam. */}
-      {(w?.weatherNotes?.length || w?.trafficNotes?.length) && !query.isPlaceholderData ? (
+      {(w?.weatherNotes?.length || w?.trafficNotes?.length) && !query.isPlaceholderData && !comparing ? (
         <div className="ind-card__ext-notes">
           {w?.weatherNotes?.map((n) => (
             <span key={n} className="ind-card__data-note" title={n}>
@@ -772,7 +804,7 @@ function Body({ pref, w, failed, from, to, askedFrom, askedTo, vehicleId, gq }: 
       return <MkbfBody from={collapsed ? askedFrom : from} to={collapsed ? askedTo : to} through={to} vehicleId={vehicleId} series={w?.series ?? null} />;
     case 'availability':
       if (grouped) break;
-      return <AvailabilityBody from={from} to={to} vehicleId={vehicleId} series={w?.series ?? null} />;
+      return <AvailabilityBody from={from} to={to} vehicleId={vehicleId} series={w?.series ?? null} targetPct={availabilityTargetPct(w)} />;
     case 'topFailures':
       // O período PEDIDO: a rota encurta e escolhe o período anterior pela mesma regra do número da frente.
       return <TopFailuresBody from={askedFrom} to={askedTo} scope={gq} vehicleId={vehicleId} />;
@@ -805,7 +837,7 @@ function Body({ pref, w, failed, from, to, askedFrom, askedTo, vehicleId, gq }: 
   const single = askedFrom === askedTo && series.bucket === 'day';
   const context = single ? t.dash.widgets.seriesContext.replace('{d}', fmtDay(to)) : undefined;
   const contextLong = single ? t.dash.widgets.seriesContextLong.replace('{d}', fmtDay(to)) : undefined;
-  const target = grouped && pref.kind === 'mkbf' ? MKBF_TARGET : grouped && pref.kind === 'availability' ? AVAILABILITY_TARGET : null;
+  const target = grouped && pref.kind === 'mkbf' ? MKBF_TARGET : grouped && pref.kind === 'availability' ? availabilityTargetPct(w) : null;
   const chart = <WidgetSeriesChart series={series} unit={w.unit} label={meta.label} format={(v) => formatValue(v, w.unit) ?? ''} note={context} noteLong={contextLong} through={to} target={target} />;
   // Frota apta na saída: os carros do dia (o último do período) ficam a um clique, para a oficina conferir.
   if (pref.kind === 'fleetReady' && !vehicleId && !grouped) {

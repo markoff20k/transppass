@@ -52,6 +52,7 @@ import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
 import { createEventTask, eventTaskDescription, legacyEventTaskDescription } from '../work-orders/event-task';
 import { reconcileVehicle } from '../common/vehicle-status';
+import { resolveFleetGroup } from '../dashboard/fleet-group';
 
 /** Nome de cada campo nas recusas da edição. */
 const EVENT_FIELD_LABELS: Record<keyof UpdateEventInput, string> = {
@@ -947,6 +948,10 @@ export class EventsService {
       });
     // Carros 80 ou 81: começo do prefixo do CCO (somado à busca acima, não a substitui).
     if (query.lot) and.push({ vehicle: { ccoPrefix: { startsWith: query.lot } } });
+    // Recorte da frota (lote, tecnologia, classe, fabricante · modelo): os mesmos carros dos cartões
+    // do Dashboard. Recorte sem carro devolve a lista vazia, nunca a frota inteira.
+    const group = await resolveFleetGroup(this.prisma, query);
+    if (group) and.push({ vehicleId: { in: group.ids } });
     if (query.failure) {
       and.push({
         OR: [

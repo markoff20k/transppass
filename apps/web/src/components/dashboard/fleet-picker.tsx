@@ -23,7 +23,7 @@ const sameGroup = (a: FleetGroup | null, b: FleetGroup | null) => JSON.stringify
 
 /**
  * Escopo do cartão: a frota inteira, um recorte dela (lote, tecnologia, classe, fabricante · modelo)
- * ou um carro só. O botão mostra o que está valendo ("Frota", "E8 · Diesel · 148 carros", o prefixo);
+ * ou um carro só. O botão mostra o que está valendo ("Toda a frota", "E8 · Diesel · 148 carros", o prefixo);
  * o painel tem as opções em caixinhas de marcar, cada uma com quantos carros tem no recorte que a
  * pessoa está montando, e o total sempre à vista. Nada vale até "Aplicar"; "Aplicar a todos os
  * cartões" leva o mesmo recorte para os outros. O painel vai para o <body> por portal, para não
@@ -50,7 +50,8 @@ export function WidgetFleetPicker({
   /** Mostra quantos carros o recorte tem ao lado do nome. Falso nos cartões em que o número é o da frota inteira. */
   showCount?: boolean;
   onChange: (next: { vehicleId: string | null; group: FleetGroup | null }) => void;
-  onApplyAll: (group: FleetGroup | null) => void;
+  /** Leva o recorte para os outros cartões; sem ele (telas com uma tabela só), o botão não aparece. */
+  onApplyAll?: (group: FleetGroup | null) => void;
 }) {
   const { t } = useI18n();
   const s = t.dash.widgets.scope;
@@ -206,7 +207,9 @@ export function WidgetFleetPicker({
             ? [`${s.vehicle} ${carLabel(selected.code)}`, carInfo(selected.code)].filter(Boolean).join(' · ')
             : active
               ? `${s.groupTitle}: ${groupLabel(active)}${activeCount !== null && showCount ? ` · ${formatNumber(activeCount)} ${activeCount === 1 ? s.bus : s.buses}` : ''}`
-              : s.fleetHint
+              : carTab
+                ? s.fleetHint
+                : `${s.fleet} · ${s.filterTitle}`
         }
         onClick={() => (open ? setOpen(false) : openPanel())}
       >
@@ -234,7 +237,7 @@ export function WidgetFleetPicker({
                       </button>
                     </div>
                   ) : (
-                    <strong className="wfleet__title">{s.tabGroup}</strong>
+                    <strong className="wfleet__title">{s.filterTitle}</strong>
                   )}
                   {tab === 'group' && fleet.length > 0 && (
                     <span className="wfleet__count" aria-live="polite">
@@ -261,18 +264,20 @@ export function WidgetFleetPicker({
                         </button>
                         {total === 0 && <span className="wfleet__warn" role="status">{s.empty}</span>}
                         <span className="wfleet__spacer" />
-                        <button
-                          type="button"
-                          className="tp-btn tp-btn--secondary tp-btn--sm"
-                          disabled={total === 0}
-                          title={s.applyAllHint}
-                          onClick={() => {
-                            onApplyAll(draftN);
-                            close();
-                          }}
-                        >
-                          {s.applyAll}
-                        </button>
+                        {onApplyAll && (
+                          <button
+                            type="button"
+                            className="tp-btn tp-btn--secondary tp-btn--sm"
+                            disabled={total === 0}
+                            title={s.applyAllHint}
+                            onClick={() => {
+                              onApplyAll(draftN);
+                              close();
+                            }}
+                          >
+                            {s.applyAll}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="tp-btn tp-btn--primary tp-btn--sm"

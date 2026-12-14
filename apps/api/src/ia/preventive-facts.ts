@@ -1,8 +1,20 @@
-import { preventiveAdherenceTone, type PreventiveBurndown } from '@app/shared';
+import { VEHICLE_CLASS_LABELS, VEHICLE_TECHNOLOGY_LABELS, preventiveAdherenceTone, type FleetGroupFilter, type PreventiveBurndown, type VehicleClass } from '@app/shared';
 
 /** O lote pelo nome que a Transppass usa (80 = AR9, 81 = E8): é o que a IA escreve. */
 const LOT_NAME: Record<string, string> = { '80': 'AR9', '81': 'E8' };
 const lotName = (lot: string | null) => (lot ? (LOT_NAME[lot] ?? lot) : null);
+
+/** O recorte da frota em texto, como a tela mostra: "E8 · Diesel · Padron 13 m". */
+function fleetText(g: FleetGroupFilter | null): string | null {
+  if (!g) return null;
+  const parts = [
+    g.lots?.join(', '),
+    g.technologies?.map((v) => VEHICLE_TECHNOLOGY_LABELS[v] ?? v).join(', '),
+    g.classes?.map((v) => VEHICLE_CLASS_LABELS[v as VehicleClass] ?? v).join(', '),
+    g.makeModels?.map((p) => [p.manufacturer, p.model].filter(Boolean).join(' ')).join(', '),
+  ].filter((p): p is string => !!p);
+  return parts.length ? parts.join(' · ') : null;
+}
 
 const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 /** "2026-12" → "dezembro". */
@@ -49,7 +61,7 @@ export interface PreventiveFacts {
   /** Até que dia a conta vale. */
   ate: string;
   /** Só quando a visão pedida é de um lote ou de um pacote. */
-  recorte?: { lote: string | null; pacote: string | null };
+  recorte?: { lote: string | null; frota?: string; pacote: string | null };
   /** Mês em curso: executadas ÷ janelas que já venceram, em %. */
   aderenciaAteHoje?: number | null;
   /** Mês fechado: executadas ÷ planejadas, em %. */
@@ -80,13 +92,14 @@ export interface PreventiveFacts {
 export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
   const k = b.kpis;
   const tone = preventiveAdherenceTone(k.adherenceToDate, b.goal);
-  const filtered = b.filter.lot !== null || b.filter.package !== null;
+  const fleet = fleetText(b.filter.group);
+  const filtered = b.filter.lot !== null || b.filter.package !== null || fleet !== null;
   return {
     indicador: 'Preventivas planejadas x executadas no mês (janelas de km do plano)',
     mes: b.month,
     fechado: b.closed,
     ate: b.asOf,
-    ...(filtered ? { recorte: { lote: lotName(b.filter.lot), pacote: b.filter.package } } : {}),
+    ...(filtered ? { recorte: { lote: lotName(b.filter.lot), ...(fleet ? { frota: fleet } : {}), pacote: b.filter.package } } : {}),
     // Num mês fechado as duas contas dão o mesmo número: vai um nome só, sem "até hoje".
     ...(b.closed ? { aderencia: k.adherenceToDate } : { aderenciaAteHoje: k.adherenceToDate }),
     meta: b.goal,

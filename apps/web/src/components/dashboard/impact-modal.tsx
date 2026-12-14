@@ -407,7 +407,13 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
         <Tile
           label={one ? 'Disponibilidade no dia' : 'Disponibilidade no período'}
           value={formatValue(pct, 'pct') ?? '—'}
-          note={`${formatHours(d.downMinutes)} de parada em ${formatHours(d.windowMinutes)} de janela`}
+          note={[
+            `${formatHours(d.downMinutes)} de parada em ${formatHours(d.baseMinutes)} exigidas`,
+            d.plannedMinutes > 0 ? `${formatHours(d.plannedMinutes)} de preventiva apuradas` : null,
+            d.reserveMinutes > 0 ? `${formatHours(d.reserveMinutes)} pela média de 7 h/mês` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         />
         <Tile label="Perda" value={`${dec(loss, 1)} pp`} note={`${count(d.cars.length, 'carro teve', 'carros tiveram')} hora indisponível`} />
         {d.top.simulated !== null && d.cars.length > topN && (
@@ -476,7 +482,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
             )}
           </section>
           <p className="impact__foot">
-            Impacto = horas indisponíveis do carro ÷ horas de janela da frota (4h à 1h). A soma de todos os carros é a perda do período.
+            Impacto = horas indisponíveis do carro ÷ horas exigidas da frota (24 h por carro menos os descontos). A soma de todos os carros é a perda do período.
             {iaOn && ' Os números são calculados pelo sistema; a ia.Transppass redige a leitura.'}
           </p>
         </>

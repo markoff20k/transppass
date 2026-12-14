@@ -2,8 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bus, ChevronDown, X } from 'lucide-react';
 import { useFloating } from './floating';
-import { LotSegmented, matchesLot, splitCcoPrefix, useCcoPrefixes, type CcoLot } from './car-code';
-import { useUiState } from '@/features/auth/use-ui-pref';
+import { splitCcoPrefix, useCcoPrefixes } from './car-code';
+import { FleetGroupFilter } from './fleet-group-filter';
+import { groupLabel, useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 
 export interface PickerVehicle {
   id: string;
@@ -63,6 +64,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   const body = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   // A grade abre por cima de tudo, presa ao campo: num painel baixo ela não fica cortada.
   const floating = useFloating(field, open, 440, 6);
 
@@ -77,17 +79,19 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
   );
   const selected = useMemo(() => all.find((v) => v.id === value) ?? null, [all, value]);
 
-  // 80/81 estreita a grade; fica salvo na conta e vale para todo seletor de carro.
-  const [lot, setLot] = useUiState<CcoLot | ''>('vpick.lot', '');
+  // O recorte da frota (lote, tecnologia, classe, modelo) estreita a grade; fica salvo na conta e
+  // vale para todo seletor de carro, como valia o antigo Todos / E8 / AR9.
+  const [group, setGroup] = useFleetGroupState('vpick');
+  const inGroup = useFleetGroupTest(group);
   const results = useMemo(() => {
     const terms = fold(query.trim()).split(/\s+/).filter(Boolean);
-    if (!terms.length && !lot) return all;
+    if (!terms.length && !inGroup) return all;
     return all.filter((v) => {
-      if (!matchesLot(prefixes, v.code, lot)) return false;
+      if (inGroup && !inGroup(v.code)) return false;
       const hay = fold(`${v.code} ${v.label} ${v.plate} ${v.model ?? ''}`);
       return terms.every((t) => hay.includes(t));
     });
-  }, [all, query, lot, prefixes]);
+  }, [all, query, inGroup]);
 
   const groups = useMemo(() => {
     const out: { key: string; label: string; items: { v: (typeof results)[number]; i: number }[] }[] = [];
@@ -111,6 +115,9 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
       const t = e.target as Node;
+      // O painel do recorte da frota abre por portal fora da grade: clicar nele (ou no véu dele, no
+      // celular) mexe no recorte, não fecha o seletor de carro.
+      if ((t as Element).closest?.('.wfleet__pop, .period__backdrop')) return;
       if (root.current && !root.current.contains(t) && !panel.current?.contains(t)) close();
     };
     document.addEventListener('mousedown', onDoc);
@@ -151,6 +158,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
       <div ref={field} className="vpick__field">
         <Bus size={15} aria-hidden />
         <input
+          ref={input}
           id={id}
           className="tp-input"
           role="combobox"
@@ -174,7 +182,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
             else if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) setOpen(true); else setActive((a) => Math.min(a + columns(), last)); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - columns(), 0)); }
             else if (e.key === 'Enter') { const v = results.at(active); if (open && v) { e.preventDefault(); choose(v); } }
-            else if (e.key === 'Escape') { if (open) { e.stopPropagation(); close(); } }
+            // Com o painel do recorte aberto, o Esc fecha só ele (o próprio painel ouve o documento).
+            else if (e.key === 'Escape') { if (open && !document.querySelector('.wfleet__pop')) { e.stopPropagation(); close(); } }
             else if (e.key === 'Tab') close();
           }}
         />
@@ -189,16 +198,24 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
 
       {open && createPortal(
         <div ref={panel} id={panelId} className="vpick__panel is-floating" style={floating} role="listbox" aria-label="Carros da frota">
-          {/* Campo estreito (gaveta no celular): o seletor 80/81 desce de linha em vez de vazar. */}
+          {/* Campo estreito (gaveta no celular): o botão do recorte desce de linha em vez de vazar. */}
           <div className="vpick__head" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <span>
-              {query.trim() || lot
+              {query.trim() || inGroup
                 ? <><b>{results.length}</b> de {all.length} carros</>
                 : <><b>{all.length}</b> carros na frota</>}
             </span>
-            {/* Sem roubar o foco do campo: as setas e o Enter seguem andando na grade. */}
+            {/* Sem roubar o foco do campo: as setas e o Enter seguem andando na grade. O painel do
+                recorte é filho daqui na árvore do React, então os cliques nele também não roubam;
+                ao aplicar, o painel devolve o foco ao próprio botão e o campo o pega de volta. */}
             <span className="vpick__lot" onMouseDown={(e) => e.preventDefault()}>
-              <LotSegmented value={lot} onChange={setLot} />
+              <FleetGroupFilter
+                value={group}
+                onChange={(g) => {
+                  setGroup(g);
+                  requestAnimationFrame(() => input.current?.focus());
+                }}
+              />
             </span>
             <span className="vpick__keys">setas para andar · Enter escolhe · Esc fecha</span>
           </div>
@@ -206,7 +223,7 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
             {results.length === 0 && (
               <p className="vpick__empty">
                 {query.trim() ? `Nenhum carro com “${query.trim()}”` : 'Nenhum carro'}
-                {lot ? ` entre os ${lot}` : ''}.
+                {inGroup ? ` no recorte ${groupLabel(group)}` : ''}.
               </p>
             )}
             {groups.map((g) => (

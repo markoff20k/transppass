@@ -9,6 +9,7 @@ import {
   type Paginated,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveFleetGroup } from '../dashboard/fleet-group';
 
 /**
  * Histórico das fichas do ERP-JB (`MaintenanceRecord`), importadas das
@@ -19,7 +20,19 @@ import { PrismaService } from '../prisma/prisma.service';
 export class MaintenanceHistoryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private whereOf(q: MaintenanceHistoryQuery, opts?: { ignoreKind?: boolean }): Prisma.MaintenanceRecordWhereInput {
+  /**
+   * Os carros do recorte da frota (lote, tecnologia, classe, fabricante · modelo), resolvidos uma
+   * vez por requisição; `null` quando não há recorte (frota inteira).
+   */
+  private async groupIdsOf(q: MaintenanceHistoryQuery): Promise<string[] | null> {
+    return (await resolveFleetGroup(this.prisma, q))?.ids ?? null;
+  }
+
+  private whereOf(
+    q: MaintenanceHistoryQuery,
+    groupIds: string[] | null,
+    opts?: { ignoreKind?: boolean },
+  ): Prisma.MaintenanceRecordWhereInput {
     const where: Prisma.MaintenanceRecordWhereInput = {};
 
     // from/to chegam como 'AAAA-MM-DD' e são interpretados no dia local do
@@ -42,7 +55,12 @@ export class MaintenanceHistoryService {
     if (q.onlyPreventive) where.isPreventive = true;
     if (q.vehicleId) where.vehicleId = q.vehicleId;
     // Carros 80 ou 81: começo do prefixo do CCO; a busca abaixo fica no OR, este no AND.
-    if (q.lot) where.AND = [{ vehicle: { ccoPrefix: { startsWith: q.lot } } }];
+    const and: Prisma.MaintenanceRecordWhereInput[] = [];
+    if (q.lot) and.push({ vehicle: { ccoPrefix: { startsWith: q.lot } } });
+    // Recorte da frota: os mesmos carros dos cartões do Dashboard. Recorte sem carro devolve a
+    // lista vazia, nunca a frota inteira.
+    if (groupIds) and.push({ vehicleId: { in: groupIds } });
+    if (and.length) where.AND = and;
 
     if (q.search) {
       const contains = { contains: q.search, mode: 'insensitive' as const };
@@ -61,7 +79,7 @@ export class MaintenanceHistoryService {
 
   async list(q: MaintenanceHistoryQuery): Promise<Paginated<MaintenanceHistoryRow>> {
     // (a ordem vem da consulta; ver orderOf)
-    const where = this.whereOf(q);
+    const where = this.whereOf(q, await this.groupIdsOf(q));
     const [rows, total] = await Promise.all([
       this.prisma.maintenanceRecord.findMany({
         where,
@@ -118,7 +136,8 @@ export class MaintenanceHistoryService {
   }
 
   async summary(q: MaintenanceHistoryQuery): Promise<MaintenanceHistorySummary> {
-    const where = this.whereOf(q);
+    const groupIds = await this.groupIdsOf(q);
+    const where = this.whereOf(q, groupIds);
     const [total, breakdowns, preventive, range, parts, kinds] = await Promise.all([
       this.prisma.maintenanceRecord.count({ where }),
       this.prisma.maintenanceRecord.count({ where: { AND: [where, { kind: { in: [...MAINTENANCE_BREAKDOWN_KINDS] } }] } }),
@@ -129,7 +148,7 @@ export class MaintenanceHistoryService {
       // mostrando todos os tipos do período, não só o que está selecionado.
       this.prisma.maintenanceRecord.groupBy({
         by: ['kind', 'kindLabel'],
-        where: this.whereOf(q, { ignoreKind: true }),
+        where: this.whereOf(q, groupIds, { ignoreKind: true }),
         _count: { _all: true },
       }),
     ]);

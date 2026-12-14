@@ -30,6 +30,7 @@ import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { CarCode, lotName, useCarLabel } from '@/components/ui/car-code';
+import { groupLabel } from '@/lib/fleet-group';
 import { fmtDay, formatValue } from './widgets';
 
 /** Em que lista o painel de carros abre: todas as do mês, as dos próximos dias ou as herdadas. */
@@ -178,6 +179,13 @@ export function PreventiveBurndownDrawer({
   const viewText =
     view === 'upcoming' ? b.viewUpcoming.replace('{d}', days) : view === 'carried' ? b.viewCarried : statusFilter === 'ALL' ? b.viewMonth : label(statusFilter);
 
+  // O recorte da frota que o cartão pediu, no texto do botão Frota ("E8 · Diesel").
+  const fleetText = groupLabel(
+    data.filter.group && {
+      ...data.filter.group,
+      makeModels: data.filter.group.makeModels?.map((p) => `${p.manufacturer}::${p.model}`),
+    },
+  );
   const filters = useTableFilters(
     'dash.burndownCars',
     viewRows,
@@ -192,8 +200,8 @@ export function PreventiveBurndownDrawer({
       { key: 'status', kind: 'select', label: b.filterStatus, get: (r) => label(r.status), options: PREVENTIVE_BURNDOWN_STATUSES.map(label), all: b.allStatus },
       { key: 'stop', kind: 'select', label: b.filterStop, get: stopText, all: b.allStatus },
     ],
-    // Com o cartão já recortado por lote, o seletor 80/81 da tabela não tem o que escolher.
-    data.filter.lot ? {} : { car: (r) => r.vehicleCode },
+    // Com o cartão já recortado (lote antigo ou recorte da frota), o filtro de frota da tabela seria um segundo filtro.
+    data.filter.lot || fleetText ? {} : { car: (r) => r.vehicleCode },
   );
   const byCar = (a: PreventiveBurndownItem, z: PreventiveBurndownItem) => carText(a).localeCompare(carText(z), 'pt-BR', { numeric: true });
   const byDue = (a: PreventiveBurndownItem, z: PreventiveBurndownItem) => a.dueDate.localeCompare(z.dueDate) || byCar(a, z);
@@ -282,9 +290,10 @@ export function PreventiveBurndownDrawer({
       author: user?.name,
       scope: [
         `${b.scopeView}: ${viewText}`,
-        ...(data.filter.lot ? [`${b.scopeLot}: ${data.filter.lot}`] : []),
+        ...(data.filter.lot ? [`${b.scopeLot}: ${lotName(data.filter.lot)}`] : []),
+        ...(fleetText ? [`Recorte: ${fleetText}`] : []),
         ...(data.filter.package ? [`${b.scopePackage}: ${data.filter.package}`] : []),
-        ...(filters.lot?.value ? [`${b.scopeLot}: ${filters.lot.value}`] : []),
+        ...(filters.fleet?.label ? [`Recorte: ${filters.fleet.label}`] : []),
         ...describeFilters(filters),
         // O período do vencimento fica em duas chaves (de/até), fora do que describeFilters lê.
         ...(from || to ? [`${b.scopeDue}: ${[from && `${b.scopeFrom} ${fullDay(from)}`, to && `${b.scopeTo} ${fullDay(to)}`].filter(Boolean).join(' ')}`] : []),
@@ -323,7 +332,7 @@ export function PreventiveBurndownDrawer({
     };
   };
 
-  const cut = [data.filter.lot ? b.cutsLot.replace('{v}', lotName(data.filter.lot)) : '', data.filter.package ?? ''].filter(Boolean);
+  const cut = [data.filter.lot ? b.cutsLot.replace('{v}', lotName(data.filter.lot)) : '', fleetText, data.filter.package ?? ''].filter(Boolean);
   const emptyText =
     view === 'upcoming' ? b.noneUpcoming.replace('{d}', days) : view === 'carried' ? b.noneCarried : statusFilter === 'ALL' ? b.none : b.noneStatus;
 

@@ -1,5 +1,15 @@
+import {
+  type VehicleTechnology,
+  AVAILABILITY_RULES,
+  availabilityBaseMinutes,
+  availabilityDayMinutes,
+  availabilityPlannedReserveMinutes,
+  availabilityTargetMinutes,
+  availabilityTargetRate,
+  daysInMonthOf,
+} from '@app/shared';
 import { Injectable } from '@nestjs/common';
-import { Prisma, WorkOrderStatus } from '@prisma/client';
+import { Prisma, WorkOrderStatus, WorkOrderType } from '@prisma/client';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { scopeMatcher, type VehicleScope } from '../common/vehicle-scope';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,9 +18,7 @@ import {
   type DayEstimate,
   type FichaRow,
   type RunRow,
-  WINDOW_END_MIN,
-  WINDOW_MIN,
-  WINDOW_START_MIN,
+  DAY_MIN,
   buildAvailabilityModel,
   dayNumber,
   isoOfDay,
@@ -27,6 +35,8 @@ const RECHECK_MS = 60_000;
 const SYSTEM_DAY_MIN_SHARE = 0.01;
 /** Até onde se procura, para trás, o último dia com dado do sistema. */
 const LOOKBACK_DAYS = 400;
+/** A saída da frota: o carro parado neste minuto do dia não estava apto na saída (frota apta às 4h). */
+const PULL_OUT_MIN = 240;
 
 type Interval = [number, number];
 
@@ -34,35 +44,60 @@ export interface AvailabilityDay {
   date: string;
   /** Carros da frota em operação no dia (1 quando o escopo é um carro; os do grupo em operação, quando é um grupo). */
   fleet: number;
-  /** Minutos de janela do dia, somados os carros: 21 h por carro, menos no dia em andamento. */
-  windowMinutes: number;
-  /** Minutos indisponíveis dentro da janela, somados os carros. */
+  /** Carros-dia: a frota vezes a parte do dia já decorrida (a frota inteira em dia fechado). */
+  carDays: number;
+  /**
+   * Minutos exigidos (a base), somados os carros: 24 h menos abastecimento e manobra da tecnologia,
+   * limpeza e a preventiva apurada do carro no dia (a reserva de 7 h/mês rateada, no dia sem
+   * apuração); no dia em andamento, só a parte já decorrida.
+   */
+  baseMinutes: number;
+  /** Minutos disponíveis esperados (a meta em horas), somados os carros, na mesma proporção. */
+  targetMinutes: number;
+  /** A meta em fração da base, somada por carro-dia: dividida por `carDays` dá a meta ponderada pelos carros. */
+  targetRateSum: number;
+  /** Minutos indisponíveis (só manutenção não programada), somados os carros. */
   downMinutes: number;
+  /** Minutos de preventiva apurados (parada real em preventiva), tirados da base, somados os carros. */
+  plannedMinutes: number;
+  /** Minutos de preventiva tirados da base pela reserva de 7 h/mês, nos carros sem apuração no dia. */
+  reserveMinutes: number;
   /** Carros que não estavam aptos na saída, às 4h. */
   notReady: number;
 }
 
 export interface AvailabilitySummary {
-  /** Disponibilidade operacional: horas disponíveis ÷ horas da janela. Nulo sem dado. */
+  /** Disponibilidade operacional: horas disponíveis ÷ horas exigidas (base). Nulo sem dado. */
   operational: number | null;
+  /** Meta da disponibilidade operacional (fração): a de cada tecnologia, ponderada pelos carros. Nulo sem dado. */
+  target: number | null;
+  /** Horas disponíveis por carro por dia, na média do período. Nulo sem dado. */
+  hoursPerCar: number | null;
+  /** Horas por carro por dia que a meta pede (20 h no diesel, 18 h no elétrico, ponderadas). Nulo sem dado. */
+  targetHoursPerCar: number | null;
   /** Frota apta na saída: carros aptos às 4h ÷ frota, na média dos dias. Nulo sem dado. */
   ready: number | null;
   days: number;
   /** Frota média do período. */
   fleet: number;
-  windowMinutes: number;
+  carDays: number;
+  baseMinutes: number;
   downMinutes: number;
+  /** Preventiva apurada no período, tirada da base (minutos). */
+  plannedMinutes: number;
+  /** Preventiva tirada da base pela reserva de 7 h/mês, nos carros-dia sem apuração (minutos). */
+  reserveMinutes: number;
   /** Carros retidos na saída, somados os dias. */
   notReady: number;
 }
 
 export interface AvailabilityHourSlot {
-  /** Hora do relógio em que a faixa começa: 4, 5 … 23, 0. */
+  /** Hora do relógio em que a faixa começa: 0, 1 … 23. */
   hour: number;
   rate: number | null;
 }
 
-export type AvailabilityCarKind = 'RETAINED' | 'PARTIAL' | 'IDLE' | 'IMMOBILIZED';
+export type AvailabilityCarKind = 'RETAINED' | 'PARTIAL' | 'PLANNED' | 'IDLE' | 'IMMOBILIZED';
 
 export interface AvailabilityCarRow {
   vehicleId: string;
@@ -71,9 +106,13 @@ export interface AvailabilityCarRow {
   lastRun: string | null;
   /** Minuto do dia da ficha de quebra, quando a parada é parcial. */
   fichaMinute: number | null;
-  /** Minutos indisponíveis na janela do dia. */
+  /** Minutos indisponíveis no dia, limitados à base do carro. */
   minutes: number;
-  /** Os trechos indisponíveis, em minutos desde a 0h do dia (a janela vai de 240 a 1500). */
+  /** Base (minutos exigidos) do carro no dia. */
+  baseMinutes: number;
+  /** Minutos de preventiva apurados no dia, tirados da base do carro. */
+  plannedMinutes: number;
+  /** Os trechos indisponíveis, em minutos desde a 0h do dia (0 a 1440). */
   intervals: [number, number][];
   /** A parada veio (também) de OS do sistema. */
   byWorkOrder: boolean;
@@ -86,9 +125,18 @@ export interface AvailabilityDayCars {
   /** O dia é estimado pela operação (verdadeiro) ou medido só pelas OS do sistema. */
   estimated: boolean;
   fleet: number;
-  /** Minutos de janela do dia por carro: 21 h, menos no dia em andamento. */
-  windowMinutes: number;
+  /** Minutos do dia já decorridos: 1440 em dia fechado. É o eixo da linha do tempo de cada carro. */
+  dayMinutes: number;
+  /** Minutos exigidos do dia, somados os carros. */
+  baseMinutes: number;
+  /** Preventiva apurada no dia, tirada da base (minutos, somados os carros). */
+  plannedMinutes: number;
+  /** Preventiva tirada da base pela reserva de 7 h/mês, nos carros sem apuração (minutos). */
+  reserveMinutes: number;
   operational: number | null;
+  target: number | null;
+  hoursPerCar: number | null;
+  targetHoursPerCar: number | null;
   ready: number | null;
   cars: AvailabilityCarRow[];
 }
@@ -96,7 +144,7 @@ export interface AvailabilityDayCars {
 /** O que um carro pesou na disponibilidade de um período. */
 export interface AvailabilityImpactRow {
   vehicleId: string;
-  /** Minutos indisponíveis na janela, somados os dias. */
+  /** Minutos indisponíveis, somados os dias. */
   minutes: number;
   /** Dias em que não estava apto na saída. */
   retainedDays: number;
@@ -116,12 +164,16 @@ interface Loaded {
   model: AvailabilityModel | null;
   /** Frota ativa: só vale como frota quando não há nenhum dado de operação. */
   activeFleet: Set<string>;
+  /** Tecnologia de cada carro da frota (ativo ou não): decide a base e a meta. */
+  tech: Map<string, VehicleTechnology>;
 }
 
-interface Span {
+export interface Span {
   vehicleId: string;
   from: number;
   to: number | null;
+  /** OS preventiva (ou com preventiva encaixada): o tempo sai da base do carro, não é perda. */
+  planned?: boolean;
 }
 
 /** Pausa do relógio da OS: o carro rodando com a ficha aberta. `to` nulo: ainda na rua. */
@@ -149,24 +201,58 @@ export function stoppedSpans(from: number, to: number | null, pauses: Pause[]): 
   return out;
 }
 
-interface CarDown {
+export interface CarDown {
+  /** Trechos que contam como perda: a manutenção não programada (a hora em preventiva fica de fora). */
   intervals: Interval[];
+  /** Minutos perdidos no dia, limitados à base do carro. */
+  minutes: number;
+  /** Base do carro no dia (proporcional no dia em andamento), já sem a preventiva. */
+  base: number;
+  /** Minutos de preventiva apurados no dia (tirados da base). */
+  planned: number;
+  /** Minutos tirados da base pela reserva de 7 h/mês (dia sem apuração para o carro). */
+  reserve: number;
   notReady: boolean;
   byWorkOrder: boolean;
 }
 
-interface DayCalc {
+export interface DayCalc {
   day: number;
   estimate: DayEstimate | null;
   fleet: number;
-  /** Minutos da janela já decorridos (a janela inteira em dia fechado). */
+  /** Minutos do dia já decorridos (1440 em dia fechado). */
   elapsed: number;
+  /** Carros-dia: frota × parte do dia decorrida. */
+  carDays: number;
+  /** Minutos exigidos, somados os carros. */
+  baseMinutes: number;
+  /** Minutos disponíveis esperados pela meta, somados os carros. */
+  targetMinutes: number;
+  /** Meta (fração da base de referência) somada por carro-dia. */
+  targetRateSum: number;
+  /** Preventiva apurada tirada da base, somados os carros. */
+  plannedMinutes: number;
+  /** Preventiva tirada da base pela reserva de 7 h/mês, somados os carros sem apuração no dia. */
+  reserveMinutes: number;
   cars: Map<string, CarDown>;
 }
 
+/** O que o cálculo de um dia precisa saber além dele mesmo. */
+export interface DayContext {
+  /** Tecnologia do carro; desconhecida conta como diesel. */
+  techOf?: (vehicleId: string) => VehicleTechnology | null | undefined;
+}
+
 /**
- * Disponibilidade da frota na janela de operação (4h à 1h), do jeito que o mercado mede:
- * horas disponíveis ÷ horas da janela, só com os carros da frota em operação.
+ * Disponibilidade operacional da frota, pela regra da Transppass (AVAILABILITY_RULES): o carro
+ * deve estar disponível 24 h por dia, menos abastecimento e manobra (30 min no diesel, 2 h 30 no
+ * elétrico), limpeza (10 min) e o tempo real apurado em preventiva no dia. Isso é a base.
+ * Disponibilidade = horas disponíveis ÷ base, só com os carros da frota em operação. Perde hora só
+ * a manutenção não programada; a preventiva sai da base: a hora real da OS preventiva inteira, sem
+ * teto, e o dia parado com ficha PV (mesmo com outras fichas juntas) pela duração típica de 7 h, com
+ * o resto desse dia como perda. A média de 7 h/mês é só a reserva do carro-dia sem
+ * apuração: dia depois do último dado de operação em que o carro não teve OS preventiva no sistema.
+ * Reserva parada sem ficha não perde.
  *
  * Duas fontes, unidas por carro sem contar a mesma hora duas vezes:
  *  - a operação e as fichas (availability-model), até o último dia de operação que chegou;
@@ -198,7 +284,7 @@ export class AvailabilityService {
     return summarizeAvailability(await this.days(fromIso, toIso, scope));
   }
 
-  /** A curva de um dia, hora a hora dentro da janela. Nulo quando o dia não tem dado. */
+  /** A curva de um dia, hora a hora, das 0h às 23h. Nulo quando o dia não tem dado. */
   async hours(dayIso: string, scope?: VehicleScope): Promise<AvailabilityHourSlot[] | null> {
     const day = dayNumber(dayIso);
     const [calc] = await this.range(day, day, scope);
@@ -206,50 +292,59 @@ export class AvailabilityService {
   }
 
   /** A curva média dos dias com dado do período: a referência do gráfico por hora. */
-  async hoursAverage(fromIso: string, toIso: string): Promise<{ slots: AvailabilityHourSlot[]; days: number }> {
+  async hoursAverage(fromIso: string, toIso: string): Promise<{ slots: AvailabilityHourSlot[]; days: number; target: number | null }> {
     const calcs = await this.range(dayNumber(fromIso), dayNumber(toIso));
     const curves = calcs.map(slotsOf);
     const slots: AvailabilityHourSlot[] = [];
-    for (let s = 0; s < WINDOW_MIN / 60; s += 1) {
+    for (let s = 0; s < DAY_MIN / 60; s += 1) {
       const rates = curves.map((c) => c[s]?.rate ?? null).filter((r): r is number => r !== null);
       slots.push({
-        hour: (WINDOW_START_MIN / 60 + s) % 24,
+        hour: s,
         rate: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null,
       });
     }
-    return { slots, days: calcs.length };
+    return { slots, days: calcs.length, target: summarizeAvailability(calcs.map(toDay)).target };
   }
 
-  /** Os carros por trás do número de um dia: retidos, parciais, reserva e imobilizados. */
-  async cars(dayIso: string): Promise<AvailabilityDayCars | null> {
+  /**
+   * Os carros por trás do número de um dia: retidos, parciais, em preventiva, reserva e
+   * imobilizados. Com escopo (um grupo da frota), só os carros dele, e o número é o do grupo.
+   */
+  async cars(dayIso: string, scope?: VehicleScope): Promise<AvailabilityDayCars | null> {
     const day = dayNumber(dayIso);
-    const [calc] = await this.range(day, day);
+    const [calc] = await this.range(day, day, scope);
     if (!calc) return null;
     const est = calc.estimate;
+    const inScope = scopeMatcher(scope);
     const cars: AvailabilityCarRow[] = [];
     for (const [vehicleId, car] of calc.cars) {
       const lastRun = est?.retained.get(vehicleId);
       cars.push({
         vehicleId,
-        kind: car.notReady ? 'RETAINED' : 'PARTIAL',
+        kind: car.minutes <= 0 && car.planned > 0 ? 'PLANNED' : car.notReady ? 'RETAINED' : 'PARTIAL',
         lastRun: lastRun === undefined ? null : isoOfDay(lastRun),
         fichaMinute: est?.partial.get(vehicleId)?.fichaMinute ?? null,
-        minutes: totalOf(car.intervals),
+        minutes: Math.round(car.minutes),
+        baseMinutes: Math.round(car.base),
+        plannedMinutes: Math.round(car.planned),
         intervals: car.intervals.map(([a, b]) => [Math.round(a), Math.round(b)]),
         byWorkOrder: car.byWorkOrder,
       });
     }
     for (const [vehicleId, lastRun] of est?.idle ?? []) {
-      if (calc.cars.has(vehicleId)) continue;
-      cars.push({ vehicleId, kind: 'IDLE', lastRun: isoOfDay(lastRun), fichaMinute: null, minutes: 0, intervals: [], byWorkOrder: false });
+      if (calc.cars.has(vehicleId) || !inScope(vehicleId)) continue;
+      cars.push({ vehicleId, kind: 'IDLE', lastRun: isoOfDay(lastRun), fichaMinute: null, minutes: 0, baseMinutes: 0, plannedMinutes: 0, intervals: [], byWorkOrder: false });
     }
     for (const [vehicleId, lastActivity] of est?.immobilized ?? []) {
+      if (!inScope(vehicleId)) continue;
       cars.push({
         vehicleId,
         kind: 'IMMOBILIZED',
         lastRun: isoOfDay(lastActivity),
         fichaMinute: null,
         minutes: 0,
+        baseMinutes: 0,
+        plannedMinutes: 0,
         intervals: [],
         byWorkOrder: false,
       });
@@ -260,8 +355,14 @@ export class AvailabilityService {
       full: est?.full ?? false,
       estimated: est !== null,
       fleet: calc.fleet,
-      windowMinutes: calc.elapsed,
+      dayMinutes: calc.elapsed,
+      baseMinutes: calc.baseMinutes,
+      plannedMinutes: calc.plannedMinutes,
+      reserveMinutes: calc.reserveMinutes,
       operational: s.operational,
+      target: s.target,
+      hoursPerCar: s.hoursPerCar,
+      targetHoursPerCar: s.targetHoursPerCar,
       ready: s.ready,
       cars,
     };
@@ -276,7 +377,7 @@ export class AvailabilityService {
     const rows = new Map<string, AvailabilityImpactRow>();
     for (const calc of calcs) {
       for (const [vehicleId, car] of calc.cars) {
-        const minutes = totalOf(car.intervals);
+        const minutes = car.minutes;
         if (minutes <= 0) continue;
         const row = rows.get(vehicleId) ?? { vehicleId, minutes: 0, retainedDays: 0, partialDays: 0, lastRun: null };
         row.minutes += minutes;
@@ -329,11 +430,13 @@ export class AvailabilityService {
   }
 
   private async range(from: number, to: number, scope?: VehicleScope): Promise<DayCalc[]> {
-    const { model, activeFleet } = await this.load();
+    const { model, activeFleet, tech } = await this.load();
     const now = Date.now();
     const first = model ? Math.max(from, model.firstDay) : from;
     const last = Math.min(to, localDay(new Date(now)));
     if (last < first) return [];
+    // Cada dia se resolve sozinho: a preventiva apurada sai da base do próprio dia.
+    const start = first;
     const rows = await this.prisma.workOrder.findMany({
       where: {
         // A OS aberta à mão que aguarda entrada fica fora pelo STOPS_VEHICLE: o carro roda, ela não
@@ -341,21 +444,31 @@ export class AvailabilityService {
         // pela Garagem (caixinha O): conta só as horas em que ficou parado antes de sair.
         status: { not: WorkOrderStatus.CANCELLED },
         ...STOPS_VEHICLE,
-        openedAt: { lt: new Date(localMidnight(last) + WINDOW_END_MIN * MIN_MS) },
-        OR: [{ releasedAt: null }, { releasedAt: { gt: new Date(localMidnight(first) + WINDOW_START_MIN * MIN_MS) } }],
+        openedAt: { lt: new Date(localMidnight(last + 1)) },
+        OR: [{ releasedAt: null }, { releasedAt: { gt: new Date(localMidnight(start)) } }],
       },
-      select: { id: true, status: true, vehicleId: true, openedAt: true, releasedAt: true },
+      select: {
+        id: true,
+        status: true,
+        type: true,
+        vehicleId: true,
+        openedAt: true,
+        releasedAt: true,
+        // A preventiva encaixada numa corretiva é ligada a ela e não tem relógio: a parada da
+        // origem passa a ser preventiva.
+        linked: { where: { type: WorkOrderType.PREVENTIVE, status: { not: WorkOrderStatus.CANCELLED } }, select: { id: true }, take: 1 },
+      },
     });
     const pauses = await this.pausesOf(rows.map((w) => w.id));
-    // Cada OS vai para os dias que ela pode tocar; a janela de um dia entra 1 h no dia seguinte.
+    // Cada OS vai para os dias que ela toca, da 0h às 24h.
     const byDay = new Map<number, Span[]>();
     for (const w of rows) {
       const out = pauses.get(w.id) ?? [];
       // Na rua sem relógio pausado não há o que contar (não deveria existir).
       if (w.status === WorkOrderStatus.AWAITING_ENTRY && !out.some((p) => p.to === null)) continue;
       for (const [from, to] of stoppedSpans(w.openedAt.getTime(), w.releasedAt?.getTime() ?? null, out)) {
-        const span: Span = { vehicleId: w.vehicleId, from, to };
-        const a = Math.max(localDay(new Date(from)) - 1, first);
+        const span: Span = { vehicleId: w.vehicleId, from, to, planned: w.type === WorkOrderType.PREVENTIVE || w.linked.length > 0 };
+        const a = Math.max(localDay(new Date(from)), start);
         const b = Math.min(localDay(new Date(to ?? now)), last);
         for (let day = a; day <= b; day += 1) {
           const list = byDay.get(day);
@@ -366,10 +479,11 @@ export class AvailabilityService {
     }
     // O grupo vira conjunto uma vez, não a cada dia.
     const members = scope === undefined ? undefined : { ids: typeof scope === 'string' ? [scope] : scope, has: scopeMatcher(scope) };
+    const ctx: DayContext = { techOf: (v) => tech.get(v) };
     const out: DayCalc[] = [];
-    for (let day = first; day <= last; day += 1) {
-      const calc = calcDay(day, model, activeFleet, byDay.get(day) ?? [], now, members);
-      if (calc) out.push(calc);
+    for (let day = start; day <= last; day += 1) {
+      const calc = calcDay(day, model, activeFleet, byDay.get(day) ?? [], now, members, ctx);
+      if (calc && day >= first) out.push(calc);
     }
     return out;
   }
@@ -422,7 +536,7 @@ export class AvailabilityService {
         (SELECT count(*) FROM vehicles WHERE application = 'FROTA' AND "isActive")) AS signature`;
     const signature = row?.signature ?? '';
     if (this.loaded?.signature !== signature) {
-      const [runs, fichas, active] = await Promise.all([
+      const [runs, fichas, active, fleet] = await Promise.all([
         this.prisma.$queryRaw<{ vehicleId: string; day: string; km: number }[]>`
           SELECT d."vehicleId" AS "vehicleId", to_char(d.date, 'YYYY-MM-DD') AS day,
                  sum(d."kmInLine" + d."kmIdle")::float8 AS km
@@ -435,7 +549,9 @@ export class AvailabilityService {
           FROM maintenance_records r JOIN vehicles v ON v.id = r."vehicleId"
           WHERE v.application = 'FROTA'`,
         this.prisma.vehicle.findMany({ where: { isActive: true, application: 'FROTA' }, select: { id: true } }),
+        this.prisma.vehicle.findMany({ where: { application: 'FROTA' }, select: { id: true, technology: true } }),
       ]);
+      const tech = new Map<string, VehicleTechnology>(fleet.map((v) => [v.id, v.technology as VehicleTechnology]));
       const runRows: RunRow[] = runs.map((r) => ({ vehicleId: r.vehicleId, day: dayNumber(r.day), km: r.km }));
       const fichaRows: FichaRow[] = fichas.map((f) => ({
         vehicleId: f.vehicleId,
@@ -445,8 +561,12 @@ export class AvailabilityService {
       }));
       this.loaded = {
         signature,
-        model: buildAvailabilityModel(runRows, fichaRows),
+        // A quebra com o carro rodando perde a parte da base de referência do dia que ele deixou de rodar.
+        model: buildAvailabilityModel(runRows, fichaRows, {
+          dayMinutes: (v, day) => availabilityBaseMinutes(tech.get(v), daysInMonthOf(isoOfDay(day))),
+        }),
         activeFleet: new Set(active.map((v) => v.id)),
+        tech,
       };
     }
     this.checkedAt = Date.now();
@@ -454,25 +574,45 @@ export class AvailabilityService {
   }
 }
 
-/** Junta os dias num número só: as horas pesam pela janela, a saída pesa pela frota. */
+/**
+ * Junta os dias num número só: as horas pesam pela base, a meta e as horas por carro pesam pelos
+ * carros-dia, a saída pesa pela frota.
+ */
 export function summarizeAvailability(days: AvailabilityDay[]): AvailabilitySummary {
   let fleet = 0;
-  let windowMinutes = 0;
+  let carDays = 0;
+  let baseMinutes = 0;
+  let targetMinutes = 0;
+  let targetRateSum = 0;
   let downMinutes = 0;
+  let plannedMinutes = 0;
+  let reserveMinutes = 0;
   let notReady = 0;
   for (const d of days) {
     fleet += d.fleet;
-    windowMinutes += d.windowMinutes;
+    carDays += d.carDays;
+    baseMinutes += d.baseMinutes;
+    targetMinutes += d.targetMinutes;
+    targetRateSum += d.targetRateSum;
     downMinutes += d.downMinutes;
+    plannedMinutes += d.plannedMinutes;
+    reserveMinutes += d.reserveMinutes;
     notReady += d.notReady;
   }
+  const has = baseMinutes > 0 && carDays > 0;
   return {
-    operational: windowMinutes > 0 ? 1 - downMinutes / windowMinutes : null,
+    operational: has ? 1 - downMinutes / baseMinutes : null,
+    target: has ? targetRateSum / carDays : null,
+    hoursPerCar: has ? (baseMinutes - downMinutes) / 60 / carDays : null,
+    targetHoursPerCar: has ? targetMinutes / 60 / carDays : null,
     ready: fleet > 0 ? 1 - notReady / fleet : null,
     days: days.length,
     fleet: days.length ? fleet / days.length : 0,
-    windowMinutes,
+    carDays,
+    baseMinutes,
     downMinutes,
+    plannedMinutes,
+    reserveMinutes,
     notReady,
   };
 }
@@ -504,23 +644,34 @@ function merge(intervals: Interval[]): Interval[] {
   return out;
 }
 
-function toDay(calc: DayCalc): AvailabilityDay {
+/** O resumo de um dia calculado, na forma que os cartões somam. */
+export function toDay(calc: DayCalc): AvailabilityDay {
   let downMinutes = 0;
   let notReady = 0;
   for (const car of calc.cars.values()) {
-    downMinutes += totalOf(car.intervals);
+    downMinutes += car.minutes;
     if (car.notReady) notReady += 1;
   }
-  return { date: isoOfDay(calc.day), fleet: calc.fleet, windowMinutes: calc.fleet * calc.elapsed, downMinutes, notReady };
+  return {
+    date: isoOfDay(calc.day),
+    fleet: calc.fleet,
+    carDays: calc.carDays,
+    baseMinutes: calc.baseMinutes,
+    targetMinutes: calc.targetMinutes,
+    targetRateSum: calc.targetRateSum,
+    downMinutes,
+    plannedMinutes: calc.plannedMinutes,
+    reserveMinutes: calc.reserveMinutes,
+    notReady,
+  };
 }
 
-/** As 21 faixas de uma hora da janela, na ordem em que o dia acontece: 4h, 5h … 23h, 0h. */
+/** As 24 faixas de uma hora do dia, da 0h às 23h. */
 function slotsOf(calc: DayCalc): AvailabilityHourSlot[] {
-  const end = WINDOW_START_MIN + calc.elapsed;
   const slots: AvailabilityHourSlot[] = [];
-  for (let a = WINDOW_START_MIN; a < WINDOW_END_MIN; a += 60) {
-    const b = Math.min(a + 60, end);
-    const hour = (a / 60) % 24;
+  for (let a = 0; a < DAY_MIN; a += 60) {
+    const b = Math.min(a + 60, calc.elapsed);
+    const hour = a / 60;
     if (b <= a || calc.fleet <= 0) {
       slots.push({ hour, rate: null });
       continue;
@@ -529,7 +680,7 @@ function slotsOf(calc: DayCalc): AvailabilityHourSlot[] {
     for (const car of calc.cars.values()) {
       for (const [x, y] of car.intervals) down += Math.max(0, Math.min(y, b) - Math.max(x, a));
     }
-    slots.push({ hour, rate: 1 - down / (calc.fleet * (b - a)) });
+    slots.push({ hour, rate: Math.max(0, 1 - down / (calc.fleet * (b - a))) });
   }
   return slots;
 }
@@ -540,10 +691,36 @@ export interface ScopeMembers {
   has: (vehicleId: string) => boolean;
 }
 
+/** `intervals` menos `cut`; os dois já unidos e em ordem. */
+function subtract(intervals: Interval[], cut: Interval[]): Interval[] {
+  const out: Interval[] = [];
+  for (const [a0, b] of intervals) {
+    let a = a0;
+    for (const [x, y] of cut) {
+      if (y <= a || x >= b) continue;
+      if (x > a) out.push([a, x]);
+      a = Math.max(a, y);
+      if (a >= b) break;
+    }
+    if (a < b) out.push([a, b]);
+  }
+  return out;
+}
+
 /**
  * O dia de um carro, de um grupo ou da frota: a estimativa da operação e as OS do sistema, unidas.
- * Devolve nulo quando o dia não tem dado: janela que ainda não abriu, carro fora da frota (ou
+ * Devolve nulo quando o dia não tem dado: dia que ainda não começou, carro fora da frota (ou
  * nenhum carro do grupo nela), ou dia depois da operação sem a oficina trabalhando por OS.
+ *
+ * O dia vai da 0h às 24h. A base de cada carro é o dia da tecnologia dele (AVAILABILITY_RULES)
+ * menos a preventiva apurada no dia: a OS preventiva (ou com preventiva encaixada) e o dia retido
+ * que tem ficha PV (só aquele dia, mesmo com outras fichas nele; os outros dias parados do trecho
+ * seguem perda); a hora parada pelos dois motivos é preventiva. O carro perde só a manutenção não programada, e a perda nunca passa da base.
+ *
+ * Apuração: o dia com dado de operação é apurado para todos os carros (sem preventiva, apurou
+ * zero); depois do último dado de operação, só o carro com OS preventiva do sistema no dia é
+ * apurado. O carro-dia sem apuração tira da base a reserva de 7 h/mês rateada (420 ÷ dias do mês).
+ * A meta em % fica sobre a base de referência (com a média de 7 h), e não muda com a preventiva.
  *
  * Com escopo, o dia é decidido pela frota inteira (a oficina trabalhou por OS ou não) e só então
  * recortado: a frota do dia passa a ser os carros do escopo em operação nele, e as horas paradas,
@@ -556,13 +733,13 @@ export function calcDay(
   spans: Span[],
   now: number,
   members?: ScopeMembers,
+  ctx: DayContext = {},
 ): DayCalc | null {
   const midnight = localMidnight(day);
-  const winStart = midnight + WINDOW_START_MIN * MIN_MS;
-  const winEnd = midnight + WINDOW_END_MIN * MIN_MS;
-  const until = Math.min(now, winEnd);
-  const elapsed = Math.floor((until - winStart) / MIN_MS);
+  const until = Math.min(now, localMidnight(day + 1));
+  const elapsed = Math.min(DAY_MIN, Math.floor((until - midnight) / MIN_MS));
   if (elapsed <= 0) return null;
+  const pullOut = midnight + PULL_OUT_MIN * MIN_MS;
 
   // Depois do último dia de operação, a frota fica como estava nele.
   const refDay = model ? Math.min(day, model.lastDay) : day;
@@ -570,60 +747,128 @@ export function calcDay(
   const estimate = model && day <= model.lastDay ? ref : null;
   const inFleet = (v: string): boolean =>
     model && ref ? (model.firstRun.get(v) ?? Infinity) <= refDay && !ref.immobilized.has(v) : activeFleet.has(v);
-  const fleet = ref ? ref.fleet : activeFleet.size;
-  if (fleet <= 0) return null;
+  const fleetIds = [...(model ? model.firstRun.keys() : activeFleet)].filter(inFleet);
+  if (fleetIds.length <= 0) return null;
   // Do escopo, só quem está na frota em operação do dia (já rodou e não está imobilizado).
-  const inScope = members ? members.ids.filter(inFleet).length : fleet;
-  if (inScope <= 0) return null;
+  const scopeIds = members ? members.ids.filter(inFleet) : fleetIds;
+  if (scopeIds.length <= 0) return null;
 
-  const end = WINDOW_START_MIN + elapsed;
-  const cars = new Map<string, CarDown>();
-  const carOf = (v: string): CarDown => {
-    let car = cars.get(v);
-    if (!car) {
-      car = { intervals: [], notReady: false, byWorkOrder: false };
-      cars.set(v, car);
-    }
-    return car;
+  const techOf = ctx.techOf ?? (() => undefined);
+  const dim = daysInMonthOf(isoOfDay(day));
+  const share = elapsed / DAY_MIN;
+  // O dia do carro antes da preventiva e a reserva de 7 h/mês, na parte do dia já decorrida.
+  const dayOf = (v: string) => availabilityDayMinutes(techOf(v)) * share;
+  const reserve = availabilityPlannedReserveMinutes(dim) * share;
+
+  const unplanned = new Map<string, Interval[]>();
+  const planned = new Map<string, Interval[]>();
+  const notReady = new Set<string>();
+  const byWorkOrder = new Set<string>();
+  const push = (map: Map<string, Interval[]>, v: string, iv: Interval) => {
+    const list = map.get(v);
+    if (list) list.push(iv);
+    else map.set(v, [iv]);
   };
 
+  // Retido o dia inteiro: perda. No dia parado com ficha PV, sem a hora exata, a preventiva é a
+  // duração típica (7 h, desde a 0h; ver abaixo, depois das OS); o resto do dia segue perda.
+  const pvDayMin = AVAILABILITY_RULES.estimatedPreventiveDayMin;
   for (const [v] of estimate?.retained ?? []) {
-    const car = carOf(v);
-    car.intervals.push([WINDOW_START_MIN, end]);
-    car.notReady = true;
+    push(unplanned, v, [0, elapsed]);
+    notReady.add(v);
   }
   for (const [v, loss] of estimate?.partial ?? []) {
-    const to = Math.min(loss.start + loss.minutes, end);
-    if (to > loss.start) carOf(v).intervals.push([loss.start, to]);
+    const to = Math.min(loss.start + loss.minutes, elapsed);
+    if (to > loss.start) push(unplanned, v, [loss.start, to]);
   }
 
   // As OS só contam no dia em que a oficina trabalhou por elas (parte mínima da frota com OS).
-  const system = new Map<string, { intervals: Interval[]; notReady: boolean }>();
+  const system = new Map<string, { unplanned: Interval[]; planned: Interval[]; notReady: boolean }>();
   for (const s of spans) {
     if (!inFleet(s.vehicleId)) continue;
-    const a = Math.max(s.from, winStart);
+    const a = Math.max(s.from, midnight);
     const b = Math.min(s.to ?? until, until);
     if (b <= a) continue;
     let car = system.get(s.vehicleId);
     if (!car) {
-      car = { intervals: [], notReady: false };
+      car = { unplanned: [], planned: [], notReady: false };
       system.set(s.vehicleId, car);
     }
-    car.intervals.push([(a - midnight) / MIN_MS, (b - midnight) / MIN_MS]);
-    if (s.from <= winStart) car.notReady = true;
+    (s.planned ? car.planned : car.unplanned).push([(a - midnight) / MIN_MS, (b - midnight) / MIN_MS]);
+    // Parado na hora da saída: não estava apto (a mesma foto das 4h de antes).
+    if (s.from <= pullOut && (s.to ?? until) > pullOut) car.notReady = true;
   }
-  const covered = system.size >= Math.max(1, Math.ceil(fleet * SYSTEM_DAY_MIN_SHARE));
+  const covered = system.size >= Math.max(1, Math.ceil(fleetIds.length * SYSTEM_DAY_MIN_SHARE));
   if (!estimate && !covered) return null;
   if (covered) {
     for (const [v, sys] of system) {
-      const car = carOf(v);
-      car.intervals.push(...sys.intervals);
-      car.notReady ||= sys.notReady;
-      car.byWorkOrder = true;
+      for (const iv of sys.unplanned) push(unplanned, v, iv);
+      for (const iv of sys.planned) push(planned, v, iv);
+      if (sys.notReady) notReady.add(v);
+      byWorkOrder.add(v);
     }
   }
+  // A OS preventiva do sistema no mesmo dia já traz a hora real: a duração típica não se soma a ela.
+  for (const v of estimate?.planned ?? []) {
+    if (estimate?.retained.has(v) && !planned.has(v)) push(planned, v, [0, Math.min(pvDayMin, elapsed)]);
+  }
 
-  for (const car of cars.values()) car.intervals = merge(car.intervals);
-  if (!members) return { day, estimate, fleet, elapsed, cars };
-  return { day, estimate, fleet: inScope, elapsed, cars: new Map([...cars].filter(([v]) => members.has(v))) };
+  // Preventiva apurada de cada carro: a parada em preventiva do dia (a da OS sem teto; a do dia
+  // estimado com PV já vem limitada a 7 h), até o dia inteiro do carro (a base não fica negativa).
+  const prog = new Map<string, Interval[]>();
+  const plannedOf = new Map<string, number>();
+  for (const [v, list] of planned) {
+    const merged = merge(list);
+    prog.set(v, merged);
+    plannedOf.set(v, Math.min(totalOf(merged), dayOf(v)));
+  }
+  // Dia com dado de operação: todo carro é apurado (sem preventiva, apurou zero). Depois do último
+  // dado de operação, só o carro com OS preventiva no dia; os demais ficam com a reserva de 7 h/mês.
+  const measured = (v: string) => estimate !== null || plannedOf.has(v);
+  const baseOf = (v: string) => Math.max(0, dayOf(v) - (measured(v) ? (plannedOf.get(v) ?? 0) : reserve));
+
+  const cars = new Map<string, CarDown>();
+  for (const v of new Set([...unplanned.keys(), ...planned.keys()])) {
+    // A hora parada pelos dois motivos é preventiva: sai da base, não é perda.
+    const intervals = subtract(merge(unplanned.get(v) ?? []), prog.get(v) ?? []);
+    const base = baseOf(v);
+    cars.set(v, {
+      intervals,
+      minutes: Math.min(base, totalOf(intervals)),
+      base,
+      planned: plannedOf.get(v) ?? 0,
+      reserve: measured(v) ? 0 : reserve,
+      notReady: notReady.has(v),
+      byWorkOrder: byWorkOrder.has(v),
+    });
+  }
+
+  let baseMinutes = 0;
+  let targetMinutes = 0;
+  let targetRateSum = 0;
+  let plannedMinutes = 0;
+  let reserveMinutes = 0;
+  for (const v of scopeIds) {
+    const tech = techOf(v);
+    baseMinutes += baseOf(v);
+    plannedMinutes += plannedOf.get(v) ?? 0;
+    if (!measured(v)) reserveMinutes += reserve;
+    targetMinutes += availabilityTargetMinutes(tech) * share;
+    // A meta em % fica sobre a base de referência (com a média de 7 h/mês): não muda com a preventiva.
+    targetRateSum += availabilityTargetRate(tech, dim) * share;
+  }
+  const calc = {
+    day,
+    estimate,
+    fleet: scopeIds.length,
+    elapsed,
+    carDays: scopeIds.length * share,
+    baseMinutes,
+    targetMinutes,
+    targetRateSum,
+    plannedMinutes,
+    reserveMinutes,
+  };
+  if (!members) return { ...calc, cars };
+  return { ...calc, cars: new Map([...cars].filter(([v]) => members.has(v))) };
 }

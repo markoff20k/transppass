@@ -17,7 +17,9 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { InfoTip } from '@/components/ui/info-tip';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
-import { CCO_LOTS, CCO_LOT_ORDER, LotSegmented, lotName, type CcoLot } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { useFleetGroupState, type FleetGroup } from '@/lib/fleet-group';
+import { BURNDOWN_GROUP_PREF, burndownGroupKey, burndownGroupParams } from './preventive-burndown-group';
 import { AdherenceHistory, PreventiveBurndownChart, PreventiveMonthsChart } from '@/components/charts/charts';
 import { ChartLoading, NoSeries } from './chart-cards';
 import { useSeen } from '@/lib/use-in-view';
@@ -36,13 +38,17 @@ const num = (v: number | undefined) => (v === undefined ? '—' : formatNumber(v
 const BURNDOWN_VIEWS = ['month', 'history', 'cuts'] as const;
 type BurndownView = (typeof BURNDOWN_VIEWS)[number];
 
+/** Os lotes na ordem em que a garagem fala (E8 antes de AR9); outro lote vai depois, por nome. */
+const LOT_ORDER = ['E8', 'AR9'];
+const lotRank = (lot: string) => (LOT_ORDER.includes(lot) ? LOT_ORDER.indexOf(lot) : LOT_ORDER.length);
+
 /**
  * Cartão grande "Preventivas: planejadas x executadas": o burndown do mês das
  * preventivas por km. Período dentro de um mês: o burndown dia a dia daquele
  * mês. Período de vários meses (este ano, trimestre, intervalo livre): os
  * números somam os meses e o gráfico vira planejadas x executadas mês a mês;
  * o subtítulo diz qual dos dois.
- * Lote (80/81) e pacote recortam a conta; o corpo troca entre o mês, a
+ * O recorte da frota (lote, tecnologia, classe, fabricante · modelo) e o pacote recortam a conta; o corpo troca entre o mês, a
  * evolução da aderência e os recortes, sem mudar o tamanho do cartão.
  * Tem endpoint próprio (/dashboard/preventive-burndown), fora da série
  * genérica dos widgets. A leitura da IA inclui o cartão: recebe o mês e o
@@ -71,10 +77,9 @@ export function PreventiveBurndownCard({
   const range = fromMonth !== month;
   const shownMonth = range ? `${monthText(fromMonth, b.months)} – ${monthText(month, b.months)}` : monthText(month, b.months);
   const periodKey = `${fromMonth}|${month}`;
-  const [savedLot, setLot] = useUiState<CcoLot | ''>('dash.burndown.lot', '');
+  const [group, setGroup] = useFleetGroupState(BURNDOWN_GROUP_PREF);
   const [savedPkg, setPkg] = useUiState<string>('dash.burndown.package', '');
   const [savedView, setView] = useUiState<BurndownView>('dash.burndown.view', 'month');
-  const lot: CcoLot | '' = CCO_LOTS.includes(savedLot as CcoLot) ? savedLot : '';
   const view: BurndownView = BURNDOWN_VIEWS.includes(savedView) ? savedView : 'month';
   // Pacotes do mês pedido, da última resposta. O pacote salvo só vale se existir no mês: enquanto
   // a lista não chega ele vai na consulta; chegou sem ele, o cartão volta para todos (e não o envia).
@@ -83,11 +88,11 @@ export function PreventiveBurndownCard({
   const pkg = savedPkg && (!monthPackages || monthPackages.includes(savedPkg)) ? savedPkg : '';
   const params = new URLSearchParams({ month });
   if (range) params.set('fromMonth', fromMonth);
-  if (lot) params.set('lot', lot);
+  for (const [key, value] of Object.entries(burndownGroupParams(group))) params.set(key, value);
   if (pkg) params.set('package', pkg);
   const query = useQuery({
     // Mês só mantém a chave de antes (a leitura da IA lê o cartão por ela); período ganha o primeiro mês no fim.
-    queryKey: range ? ['dashboard', 'preventive-burndown', month, lot, pkg, fromMonth] : ['dashboard', 'preventive-burndown', month, lot, pkg],
+    queryKey: range ? ['dashboard', 'preventive-burndown', month, burndownGroupKey(group), pkg, fromMonth] : ['dashboard', 'preventive-burndown', month, burndownGroupKey(group), pkg],
     queryFn: () => api.get<PreventiveBurndown>(`/dashboard/preventive-burndown?${params.toString()}`),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
@@ -140,7 +145,7 @@ export function PreventiveBurndownCard({
       </div>
       <div className="widget__filters">
         <WidgetPeriodPicker value={pref.period} onChange={onPeriod} />
-        <LotSegmented value={lot} onChange={setLot} />
+        <FleetGroupFilter value={group} onChange={setGroup} />
         <select className={`tp-select pbd__pkg${pkg ? ' is-on' : ''}`} value={pkg} onChange={(e) => setPkg(e.target.value)} aria-label={b.packageLabel} title={b.packageLabel}>
           <option value="">{b.allPackagesLong}</option>
           {packageOptions.map((p) => (
@@ -192,7 +197,7 @@ export function PreventiveBurndownCard({
         ) : (
           <RefreshVeil active={stale} delay={0}>
             {view === 'cuts' ? (
-              <BurndownCuts data={d} lot={lot} pkg={pkg} onLot={setLot} onPkg={setPkg} />
+              <BurndownCuts data={d} group={group} pkg={pkg} onGroup={setGroup} onPkg={setPkg} />
             ) : view === 'history' ? (
               d.history.every((m) => m.planned === 0) ? (
                 <NoSeries text={b.historyEmpty} />
@@ -214,7 +219,7 @@ export function PreventiveBurndownCard({
                 />
               )
             ) : d.kpis.planned === 0 ? (
-              <NoSeries text={lot || pkg ? b.emptyFiltered : b.empty} />
+              <NoSeries text={group || pkg ? b.emptyFiltered : b.empty} />
             ) : d.range ? (
               <PreventiveMonthsChart
                 months={d.history}
@@ -349,20 +354,21 @@ function AdherenceGoal({ goal, canEdit }: { goal: number; canEdit: boolean }) {
 
 /**
  * Recortes do mês: a aderência por lote e por pacote, cada linha com a barra
- * contra a meta. Tocar numa linha leva o recorte para os seletores do cartão;
- * tocar na que está ativa tira. A lista rola por dentro, o cartão não cresce.
+ * contra a meta. Tocar numa linha leva o recorte para os seletores do cartão
+ * (o lote entra no recorte da frota, as outras escolhas dele ficam); tocar na
+ * que está ativa tira. A lista rola por dentro, o cartão não cresce.
  */
 function BurndownCuts({
   data,
-  lot,
+  group,
   pkg,
-  onLot,
+  onGroup,
   onPkg,
 }: {
   data: PreventiveBurndown;
-  lot: CcoLot | '';
+  group: FleetGroup | null;
   pkg: string;
-  onLot: (v: CcoLot | '') => void;
+  onGroup: (g: FleetGroup | null) => void;
   onPkg: (v: string) => void;
 }) {
   const { t } = useI18n();
@@ -397,7 +403,9 @@ function BurndownCuts({
       ro.disconnect();
     };
   }, [data]);
-  const group = (title: string, rows: PreventiveBurndownSlice[], active: string, name: (key: string) => string, pick: (key: string) => void) => (
+  // A linha do lote fica marcada quando o recorte da frota é só daquele lote.
+  const activeLot = group?.lots?.length === 1 ? group.lots[0]! : '';
+  const section = (title: string, rows: PreventiveBurndownSlice[], active: string, name: (key: string) => string, pick: (key: string) => void) => (
     <section className="pbd__cut-group" aria-label={title}>
       <span className="ind-card__foot-label">{title}</span>
       {rows.length === 0 ? (
@@ -443,8 +451,14 @@ function BurndownCuts({
         </span>
       )}
       <div ref={scroller} className={`pbd__cuts-scroll${view?.above ? ' has-above' : ''}${view?.below ? ' has-below' : ''}`}>
-        {group(b.cutsLots, [...data.breakdown.lots].sort((x, y) => CCO_LOT_ORDER.indexOf(x.key as CcoLot) - CCO_LOT_ORDER.indexOf(y.key as CcoLot)), lot, (key) => b.cutsLot.replace('{v}', lotName(key)), (key) => onLot(CCO_LOTS.includes(key as CcoLot) ? (key as CcoLot) : ''))}
-        {group(b.cutsPackages, data.breakdown.packages, pkg, (key) => key, onPkg)}
+        {section(
+          b.cutsLots,
+          [...data.breakdown.lots].sort((x, y) => lotRank(x.key) - lotRank(y.key) || x.key.localeCompare(y.key, 'pt-BR')),
+          activeLot,
+          (key) => b.cutsLot.replace('{v}', key),
+          (key) => onGroup({ ...group, lots: key ? [key] : undefined }),
+        )}
+        {section(b.cutsPackages, data.breakdown.packages, pkg, (key) => key, onPkg)}
         {/* Mês fechado: o percentual é a aderência do mês, não a de "até hoje". */}
         <p className="pbd__cuts-hint tp-muted">{data.closed ? b.cutsHintClosed : b.cutsHint}</p>
       </div>

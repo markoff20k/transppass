@@ -940,12 +940,13 @@ export function MkbfTrendChart({
  */
 export function AvailabilityByDayChart({
   data,
-  target = 0.85,
+  target,
   events,
   onPickDay,
 }: {
   data: AvailabilityDayPoint[];
-  target?: number;
+  /** Meta da Disponibilidade operacional em fração (0,866), a mesma do cartão: vem da API. */
+  target: number;
   /** O que entra no tooltip do dia, abaixo dos números (data ISO). */
   events?: (date: string, ctx: TipEventsCtx) => ReactNode;
   onPickDay?: (date: string) => void;
@@ -966,7 +967,9 @@ export function AvailabilityByDayChart({
     onPick: events ? (r) => tip.pinAt(r.key) : onPickDay ? (r) => onPickDay(r.key) : undefined,
   });
   const rows = zoom.visible;
-  const targetPct = Math.round(target * 100);
+  // A meta vem da API com uma casa (20 h/dia sobre as horas exigidas dá 86,6%, não 87%).
+  const targetPct = Math.round(target * 1000) / 10;
+  const targetText = `${targetPct.toLocaleString('pt-BR')}%`;
   const minPct = rows.length ? Math.min(...rows.map((r) => r.pct)) : 0;
   const minShown = rows.length ? Math.min(minPct, ...rows.map((r) => r.ready)) : 0;
   const lo = Math.max(0, Math.floor(Math.min(minShown - 2, targetPct - 3) / 5) * 5);
@@ -981,7 +984,7 @@ export function AvailabilityByDayChart({
   const dayTipRows = (p: (typeof all)[number]): TipRow[] => [
     { label: 'Operacional', value: `${p.pct.toLocaleString('pt-BR')}%`, color },
     { label: 'Apta na saída', value: `${p.ready.toLocaleString('pt-BR')}%`, color: 'var(--chart-2)' },
-    { label: 'Meta', value: `${targetPct}%` },
+    { label: 'Meta', value: targetText },
   ];
   const pinned = tip.pin && events ? all.find((r) => r.key === tip.pin!.key) : undefined;
   return (
@@ -998,7 +1001,7 @@ export function AvailabilityByDayChart({
         items={[
           { kind: 'area', color, label: 'Operacional' },
           { kind: 'line', color: 'var(--chart-2)', label: 'Apta na saída' },
-          { kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${targetPct}%` },
+          { kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${targetText}` },
         ]}
         noteTitle={worst && avg !== null ? `média ${avg.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% · pior dia ${worst.label} · ${worst.pct.toLocaleString('pt-BR')}%` : undefined}
         note={
@@ -1061,14 +1064,15 @@ export function AvailabilityByDayChart({
 
 export function AvailabilityByHourChart({
   data,
-  target = 0.85,
+  target,
   days = 7,
   dayLabel = 'hoje',
   events,
   onPick,
 }: {
   data: HourAvailability[];
-  target?: number;
+  /** Meta da Disponibilidade operacional em fração (0,866), a mesma do cartão: vem da API. */
+  target: number;
   /** Dias da média, para a legenda. */
   days?: number;
   /** Nome da curva do dia ("hoje", "21/11"); nulo quando só há média. */
@@ -1078,12 +1082,17 @@ export function AvailabilityByHourChart({
   onPick?: () => void;
 }) {
   const tip = usePinnedTip(!!events);
-  const all = data.map((d) => ({
-    hour: `${String(d.hour).padStart(2, '0')}h`,
-    key: String(d.hour),
-    pct: d.rate === null ? null : Math.round(d.rate * 1000) / 10,
-    today: d.today === null ? null : Math.round(d.today * 1000) / 10,
-  }));
+  // O dia inteiro, da 0h às 23h: as 24 faixas sempre no eixo, na ordem do relógio; faixa sem dado fica vazia.
+  const byHour = new Map(data.map((d) => [d.hour, d]));
+  const all = Array.from({ length: 24 }, (_, hour) => {
+    const d = byHour.get(hour);
+    return {
+      hour: `${String(hour).padStart(2, '0')}h`,
+      key: String(hour),
+      pct: d?.rate == null ? null : Math.round(d.rate * 1000) / 10,
+      today: d?.today == null ? null : Math.round(d.today * 1000) / 10,
+    };
+  });
   // Zoom por faixa horária: arrastar sobre o gráfico ou as lupas; mínimo de três faixas.
   const zoom = useChartZoom({
     prefKey: 'dash.zoom.availability',
@@ -1099,7 +1108,9 @@ export function AvailabilityByHourChart({
   const worst = todays.length
     ? todays.reduce((a, b) => ((b.today as number) < (a.today as number) ? b : a))
     : null;
-  const targetPct = Math.round(target * 100);
+  // A meta vem da API com uma casa (20 h/dia sobre as horas exigidas dá 86,6%, não 87%).
+  const targetPct = Math.round(target * 1000) / 10;
+  const targetText = `${targetPct.toLocaleString('pt-BR')}%`;
   // Janela do eixo: do que couber abaixo da meta e do pior ponto até 100%.
   const lo = Math.max(0, Math.floor(Math.min(minPct - 2, targetPct - 3) / 5) * 5);
   const ticks: number[] = [];
@@ -1107,7 +1118,9 @@ export function AvailabilityByHourChart({
   const belowTarget = minPct < targetPct;
   const color = belowTarget ? 'var(--chart-5)' : 'var(--chart-4)';
 
-  const hourTicks = xTicks(rows.map((r) => r.hour), X_TICKS_LARGE);
+  // Eixo do relógio: marcas nas horas redondas a partir da 0h (00h, 03h, 06h…), não contadas do fim.
+  const hourStep = [1, 2, 3, 4, 6].find((s) => Math.ceil(rows.length / s) <= X_TICKS_LARGE) ?? 6;
+  const hourTicks = rows.filter((r) => Number(r.key) % hourStep === 0).map((r) => r.hour);
   const hourTipRows = (p: (typeof all)[number]): TipRow[] => [
     {
       label: dayLabel ? dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1) : 'Dia',
@@ -1119,7 +1132,7 @@ export function AvailabilityByHourChart({
       value: p.pct === null ? '—' : `${p.pct.toLocaleString('pt-BR')}%`,
       color: 'var(--chart-2)',
     },
-    { label: 'Meta', value: `${targetPct}%` },
+    { label: 'Meta', value: targetText },
   ];
   const pinned = tip.pin && events ? all.find((r) => r.key === tip.pin!.key) : undefined;
   return (
@@ -1136,7 +1149,7 @@ export function AvailabilityByHourChart({
         items={[
           ...(dayLabel ? [{ kind: 'area' as const, color, label: dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1) }] : []),
           { kind: 'line', color: 'var(--chart-2)', label: `Média ${days} dias` },
-          { kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${targetPct}%` },
+          { kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${targetText}` },
         ]}
         noteTitle={worst && dayLabel ? `pior faixa de ${dayLabel} ${worst.hour} · ${(worst.today as number).toLocaleString('pt-BR')}%` : undefined}
         note={
@@ -2042,6 +2055,149 @@ export function MetricHistoryChart({
             activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
           />
         </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// --- Modo comparar: dois recortes no mesmo eixo ---------------------------------
+
+/** Um lado da comparação: o nome, a cor da linha, a meta (tracejada na mesma cor) e a série do período. */
+export interface CompareSide {
+  label: string;
+  color: string;
+  target: number | null;
+  series: WidgetSeries | null;
+}
+
+/**
+ * O gráfico do modo Comparar dos cartões (Diesel × Elétrico, E8 × AR9): as duas séries em linha no
+ * mesmo eixo, desenhando na entrada uma depois da outra, e a meta de cada lado tracejada na cor
+ * dele. A dica do ponto traz os dois valores do dia. Pontos sem dado ficam em branco, nunca em zero.
+ * `note` diz o que o eixo mede quando não é o número do cartão ("quebras por 100 carros");
+ * `onPick` recebe o ponto clicado (dia, hora ou mês).
+ */
+export function CompareSeriesChart({
+  a,
+  b,
+  unit,
+  format,
+  label,
+  note,
+  onPick,
+}: {
+  a: CompareSide;
+  b: CompareSide;
+  unit: WidgetUnit;
+  format: (v: number) => string;
+  label: string;
+  note?: string;
+  onPick?: (key: string) => void;
+}) {
+  const bucket: WidgetBucket = a.series?.bucket ?? b.series?.bucket ?? 'day';
+  const rows = useMemo(() => {
+    const am = new Map((a.series?.points ?? []).map((p) => [p.key, p.value]));
+    const bm = new Map((b.series?.points ?? []).map((p) => [p.key, p.value]));
+    const keys = [...new Set([...am.keys(), ...bm.keys()])].sort();
+    return keys.map((key) => ({ key, label: seriesLabel(bucket, key), a: am.get(key) ?? null, b: bm.get(key) ?? null }));
+  }, [a.series, b.series, bucket]);
+  const shown = rows.flatMap((r) => [r.a, r.b]).filter((v): v is number => v !== null);
+  for (const t of [a.target, b.target]) if (t !== null) shown.push(t);
+  if (shown.length === 0) shown.push(0);
+  // Taxa por carro (sem unidade própria) começa no zero e pode ter casa decimal.
+  const rate = note !== undefined && unit === 'count';
+  const axis = niceAxis(Math.min(...shown), Math.max(...shown), {
+    fromZero: unit === 'count',
+    cap: unit === 'pct' ? 100 : Infinity,
+    decimals: unit === 'pct' ? 1 : unit === 'kml' || unit === 'kwhkm' ? 2 : rate ? 1 : 0,
+  });
+  const ticks = axis.ticks;
+  const kmTick = kmTickFormat(ticks, true);
+  const compact = (v: number) =>
+    unit === 'km'
+      ? kmTick(v)
+      : unit === 'pct'
+        ? `${v.toLocaleString('pt-BR', { minimumFractionDigits: axis.decimals, maximumFractionDigits: axis.decimals })}%`
+        : unit === 'kml' || unit === 'kwhkm'
+          ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : rate
+            ? v.toLocaleString('pt-BR', { maximumFractionDigits: axis.decimals })
+            : formatNumber(v);
+  const yWidth = Math.max(34, ...ticks.map((t) => Math.ceil(compact(t).length * 5.8) + 14));
+  // O clique no ponto: no toque o gráfico lê o dedo na hora, senão o clique chega antes do ponto.
+  const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
+  const pick = onPick
+    ? (s: { activeTooltipIndex?: number | string | null } | null) => {
+        const raw = s?.activeTooltipIndex;
+        const row = raw === undefined || raw === null ? undefined : rows[Number(raw)];
+        if (row) onPick(row.key);
+      }
+    : undefined;
+  const hasTarget = a.target !== null || b.target !== null;
+  // Meta igual nos dois lados (MKBF, 4.000 km): uma linha só, cinza, com o valor na legenda.
+  const sharedTarget = a.target !== null && a.target === b.target ? a.target : null;
+  const legend: { kind: 'line' | 'dash'; color: string; label: string }[] = [
+    { kind: 'line', color: a.color, label: a.label },
+    { kind: 'line', color: b.color, label: b.label },
+  ];
+  if (sharedTarget !== null) legend.push({ kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${format(sharedTarget)}` });
+  else if (hasTarget) legend.push({ kind: 'dash', color: 'var(--color-text-muted)', label: 'metas (tracejado, na cor de cada um)' });
+  const dots = rows.length <= 31;
+  const tipTitle = (key: string, fallback: string) => (bucket === 'day' ? weekdayLabel(key) : fallback);
+  return (
+    <div
+      className="chart chart--fill chart--widget chart--compare"
+      role="img"
+      aria-label={`${label}${note ? ` (${note})` : ''}: ${a.label} e ${b.label} no período`}
+      style={{ '--cmp-a': a.color, '--cmp-b': b.color, ...(onPick ? { cursor: 'pointer' } : {}) } as CSSProperties}
+    >
+      <Legend oneLine items={legend} note={note} noteTitle={note} />
+      <ResponsiveContainer>
+        <ComposedChart data={rows} margin={{ top: 16, right: CHART_RIGHT, left: 0, bottom: 0 }} onClick={pick} {...touch}>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <YAxis axisLine={false} tickLine={false} width={yWidth} tickFormatter={(v: number) => compact(v)} domain={[ticks[0]!, ticks[ticks.length - 1]!]} ticks={ticks} />
+          <Tooltip
+            cursor={{ stroke: 'var(--color-border-strong)', strokeDasharray: '3 3' }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]!.payload as (typeof rows)[number];
+              return (
+                <Tip
+                  title={tipTitle(p.key, p.label)}
+                  rows={[
+                    { label: a.label, value: p.a === null ? '—' : format(p.a), color: a.color },
+                    { label: b.label, value: p.b === null ? '—' : format(p.b), color: b.color },
+                  ]}
+                />
+              );
+            }}
+          />
+          {sharedTarget !== null ? (
+            <ReferenceLine y={sharedTarget} ifOverflow="extendDomain" />
+          ) : (
+            <>
+              {a.target !== null && <ReferenceLine y={a.target} className="chart__cmp-goal chart__cmp-goal--a" ifOverflow="extendDomain" />}
+              {b.target !== null && <ReferenceLine y={b.target} className="chart__cmp-goal chart__cmp-goal--b" ifOverflow="extendDomain" />}
+            </>
+          )}
+          {([['a', a.color], ['b', b.color]] as const).map(([key, color], i) => (
+            <Line
+              key={key}
+              type="monotone"
+              dataKey={key}
+              name={key === 'a' ? a.label : b.label}
+              stroke={color}
+              strokeWidth={2.4}
+              dot={dots ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
+              activeDot={{ r: 4.5, fill: 'var(--color-surface)', stroke: color, strokeWidth: 2.5 }}
+              connectNulls={false}
+              {...CHART_ANIM}
+              animationDuration={1000}
+              animationBegin={i * 250}
+            />
+          ))}
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   );

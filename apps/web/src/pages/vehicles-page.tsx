@@ -27,7 +27,9 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
-import { CarCode, LotSegmented, type CcoLot } from '@/components/ui/car-code';
+import { CarCode } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
@@ -43,9 +45,9 @@ export function VehiclesPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>({ kind: 'closed' });
   const [search, setSearch] = useUiState<string>('cad-frota.search', '');
-  const [cls, setCls] = useUiState<string>('cad-frota.cls', '');
-  const [lot, setLot] = useUiState<string>('cad-frota.lot', '');
-  const [cco, setCco] = useUiState<CcoLot | ''>('cad-frota.cco', '');
+  // O recorte da frota (lote, tecnologia, classe, fabricante · modelo) no lugar dos botões e da lista de lote.
+  const [group, setGroup] = useFleetGroupState('cad-frota');
+  const inGroup = useFleetGroupTest(group);
   const [sort, toggleSort] = useSortState<SortKey>('cad-frota.sort', { key: 'code', dir: 'desc' }, { offset: 'desc', currentKm: 'desc' });
 
   usePageHeader({
@@ -73,10 +75,8 @@ export function VehiclesPage() {
   const q = search.trim().toLowerCase();
   const rows = all
     .filter((v) => (q ? `${v.code} ${v.ccoPrefix ?? ''} ${v.plate} ${v.model ?? ''}`.toLowerCase().includes(q) : true))
-    .filter((v) => (cls ? v.vehicleClass === cls : true))
-    .filter((v) => (lot ? v.lot === lot : true))
-    // 80/81 pelo prefixo do próprio cadastro: vale também para o carro desativado.
-    .filter((v) => (cco ? (v.ccoPrefix ?? '').startsWith(cco) : true));
+    // O recorte é o mesmo dos indicadores: só carros da frota (desativados inclusive), pelo número.
+    .filter((v) => (inGroup ? inGroup(v.code) : true));
   const active = all.filter((v) => v.isActive);
   const diesel = active.filter((v) => v.technology === VehicleTechnology.DIESEL).length;
   const ebus = active.filter((v) => v.technology === VehicleTechnology.EBUS).length;
@@ -96,7 +96,7 @@ export function VehiclesPage() {
     status: (v) => VEHICLE_STATUS_LABELS[v.status],
   });
 
-  const pager = usePager('veiculos', rows.length, `${search}|${cls}|${lot}|${cco}|${sort.key}:${sort.dir}`);
+  const pager = usePager('veiculos', rows.length, `${search}|${JSON.stringify(group)}|${sort.key}:${sort.dir}`);
   return (
     <>
       <div className="tp-kpi-row">
@@ -140,15 +140,13 @@ export function VehiclesPage() {
             </span>
           </div>
           <ActiveFilters
-            on={Boolean(q || cls || lot || cco)}
+            on={Boolean(q || group)}
             shown={rows.length}
             total={all.length}
             unit={rows.length === 1 ? 'carro' : 'carros'}
             onClear={() => {
               setSearch('');
-              setCls('');
-              setLot('');
-              setCco('');
+              setGroup(null);
             }}
           />
         </div>
@@ -164,33 +162,8 @@ export function VehiclesPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <LotSegmented value={cco} onChange={setCco} />
-          <select
-            className="tp-select"
-            aria-label="Classe"
-            value={cls}
-            onChange={(e) => setCls(e.target.value)}
-          >
-            <option value="">Todas as classes</option>
-            {Object.entries(VEHICLE_CLASS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            className="tp-select"
-            aria-label="Lote"
-            value={lot}
-            onChange={(e) => setLot(e.target.value)}
-          >
-            <option value="">Todos os lotes</option>
-            {lots.map((l) => (
-              <option key={l} value={l}>
-                Lote {l}
-              </option>
-            ))}
-          </select>
+          {/* Classe, lote, tecnologia e modelo ficam só no recorte (sem lista própria repetindo o filtro). */}
+          <FleetGroupFilter value={group} onChange={setGroup} />
         </div>
         {isPending ? (
           <BrandLoader size={44} label="Carregando" />

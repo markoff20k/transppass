@@ -13,7 +13,6 @@ import {
   VEHICLE_STATUS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
-  type VehicleClass,
   type VehicleApplication,
   type VehicleStatus,
   type FleetPanelRow,
@@ -29,7 +28,9 @@ import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { InfoTip } from '@/components/ui/info-tip';
-import { CarCode, LotSegmented, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CarCode, useCarLabel, useCcoPrefixes } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { pagerOf, usePagerState } from '@/lib/pager';
@@ -44,10 +45,6 @@ interface PanelResponse {
 }
 
 type View = 'grid' | 'table';
-
-/** Lote do cadastro e o começo do prefixo do CCO: E8 é 81, AR9 é 80. */
-const CCO_TO_LOT: Record<CcoLot, string> = { '81': 'E8', '80': 'AR9' };
-const LOT_TO_CCO: Record<string, CcoLot> = { E8: '81', AR9: '80' };
 
 /** Meta de disponibilidade — ARBITRADO em 85% até o PCM fixar (RF-38). */
 const AVAILABILITY_TARGET = 85;
@@ -83,11 +80,11 @@ export function FleetPanelPage() {
   const [family, setFamily] = useUiState<Family | null>('frota.family', null);
   const [hovered, setHovered] = useState<Family | null>(null);
 
-  const [savedTechnology, setSavedTechnology] = useUiState<string>('frota.energy', '');
   const [savedStatus, setSavedStatus] = useUiState<string>('frota.status', '');
   const [savedSearch, setSavedSearch] = useUiState<string>('frota.search', '');
-  const [savedClass, setSavedClass] = useUiState<string>('frota.cls', '');
-  const [savedLot, setSavedLot] = useUiState<string>('frota.lot', '');
+  // O recorte da frota (lote, tecnologia, classe, fabricante · modelo) no lugar dos botões de lote.
+  const [group, setGroup] = useFleetGroupState('frota');
+  const groupKey = JSON.stringify(group);
   const [savedApplication, setSavedApplication] = useUiState<string>('frota.application', '');
   const [savedOnlyStale, setSavedOnlyStale] = useUiState<boolean>('frota.onlyStale', false);
   const [sort, toggleSort] = useSortState<SortKey>('frota.sort', { key: 'code', dir: 'desc' }, {
@@ -99,20 +96,14 @@ export function FleetPanelPage() {
 
   const fromUrl = (key: string, saved: string) =>
     params.has(key) ? (params.get(key) ?? '') : saved;
-  const technology = fromUrl('technology', savedTechnology) as VehicleTechnology | '';
   const status = fromUrl('status', savedStatus) as VehicleStatus | '';
   const search = fromUrl('search', savedSearch);
-  const vehicleClass = fromUrl('class', savedClass) as VehicleClass | '';
-  const lot = fromUrl('lot', savedLot);
   const application = fromUrl('app', savedApplication) as VehicleApplication | '';
   const onlyStale = params.has('stale') ? params.get('stale') === '1' : savedOnlyStale;
 
   const savedSetters: Record<string, (value: string) => void> = {
-    technology: setSavedTechnology,
     status: setSavedStatus,
     search: setSavedSearch,
-    class: setSavedClass,
-    lot: setSavedLot,
     app: setSavedApplication,
     stale: (value) => setSavedOnlyStale(value === '1'),
   };
@@ -126,10 +117,11 @@ export function FleetPanelPage() {
   };
 
   // Filtros salvos na conta voltam na próxima visita: a barra mostra que estão ligados e limpa tudo de uma vez.
-  const filtersOn = Boolean(technology || status || search.trim() || vehicleClass || lot || application || onlyStale || family);
+  const filtersOn = Boolean(status || search.trim() || group || application || onlyStale || family);
   const clearFilters = () => {
     for (const set of Object.values(savedSetters)) set('');
     setFamily(null);
+    setGroup(null);
     const next = new URLSearchParams(params);
     for (const key of Object.keys(savedSetters)) next.delete(key);
     setParams(next, { replace: true });
@@ -175,16 +167,16 @@ export function FleetPanelPage() {
     for (const [car, pre] of prefixes) if (pre === searchTerm) return car;
     return searchTerm;
   }, [prefixes, searchTerm]);
+  const recorte = groupQuery(group).slice(1);
   const query = useMemo(() => {
     const p = new URLSearchParams();
-    if (technology) p.set('technology', technology);
     if (status) p.set('status', status);
     if (searchQ) p.set('search', searchQ);
-    if (vehicleClass) p.set('vehicleClass', vehicleClass);
-    if (lot) p.set('lot', lot);
     if (application) p.set('application', application);
-    return p.toString();
-  }, [technology, status, searchQ, vehicleClass, lot, application]);
+    // O recorte vai para a API (o mesmo dos indicadores): os KPIs do topo acompanham.
+    const base = p.toString();
+    return recorte ? (base ? `${base}&${recorte}` : recorte) : base;
+  }, [status, searchQ, recorte, application]);
 
   const { data, isPending, isError, error, isPlaceholderData } = useQuery({
     queryKey: ['fleet-panel', query],
@@ -217,7 +209,7 @@ export function FleetPanelPage() {
     kmSource: (r) => KM_SOURCE_LABELS[r.kmSource],
   });
 
-  const resetKey = `${technology}|${status}|${search}|${vehicleClass}|${lot}|${application}|${onlyStale}|${family}`;
+  const resetKey = `${status}|${search}|${groupKey}|${application}|${onlyStale}|${family}`;
   // Centenas de carros ilustrados pesam no navegador: a grade também é paginada.
   const gridPaging = usePagerState('frota-grade', resetKey);
   const tablePaging = usePagerState('frota-tabela', `${resetKey}|${sort.key}:${sort.dir}`);
@@ -322,37 +314,9 @@ export function FleetPanelPage() {
               onChange={(e) => setParam('search', e.target.value)}
             />
           </label>
-          <select
-            className="tp-select"
-            aria-label="Tecnologia"
-            value={technology}
-            onChange={(e) => setParam('technology', e.target.value)}
-          >
-            <option value="">Todas as tecnologias</option>
-            {Object.entries(VEHICLE_TECHNOLOGY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            className="tp-select"
-            aria-label="Classe"
-            value={vehicleClass}
-            onChange={(e) => setParam('class', e.target.value)}
-          >
-            <option value="">Todas as classes</option>
-            {Object.entries(VEHICLE_CLASS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          {/* Carros 81 são o lote E8 e carros 80 o AR9: o filtro vai para a API, e os KPIs acompanham. */}
-          <LotSegmented
-            value={LOT_TO_CCO[lot] ?? ''}
-            onChange={(v) => setParam('lot', v ? CCO_TO_LOT[v] : '')}
-          />
+          {/* O recorte da frota (o mesmo painel dos cartões do Dashboard): vai para a API, e os KPIs acompanham.
+              Tecnologia e classe ficam só nele (sem listas próprias repetindo o mesmo filtro). */}
+          <FleetGroupFilter value={group} onChange={setGroup} />
           {/* Aplicação do cadastro: a frota que roda e conta no MKBF, ou os carros de apoio. */}
           <select
             className="tp-select"

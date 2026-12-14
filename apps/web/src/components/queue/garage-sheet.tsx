@@ -48,7 +48,8 @@ import { PAGE_SIZES, usePager, type PagerModel } from '@/lib/pager';
 import { useTableFilters, type FilterCol, type TableFilters } from '@/lib/table-filters';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { Pager } from '@/components/ui/pager';
-import { CCO_LOT_NAMES, CarCode, LotSegmented, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { FilterEmpty } from '@/components/ui/table-filters';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { GaragePanels } from '@/components/garage/garage-panels';
@@ -751,7 +752,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
           const v = filters.values[c.key];
           return v ? [`${c.label} ${v.split('|').join(', ')}`] : [];
         })
-        .concat(filters.lot?.value ? [`garagem ${CCO_LOT_NAMES[filters.lot.value]}`] : [])
+        .concat(filters.fleet?.label ? [`recorte ${filters.fleet.label}`] : [])
         .join(' · ')
     : '';
   // Nome do período na barra: o do atalho ("Ontem", "Últimos 7 dias") ou as datas, nunca "Últimos 6 dias".
@@ -760,7 +761,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
   const summary = live || sheet.isPlaceholderData ? null : (sheet.data.period ?? null);
   const pick = (key: SheetFilter) => setFilter(filter === key || key === 'all' ? 'all' : key);
   // Como nas outras tabelas: o botão abre e fecha a linha; filtro ligado aparece como "N de M · Limpar filtros".
-  const columnFilters = Object.keys(filters.values).some((k) => k !== '_lote');
+  const columnFilters = Object.keys(filters.values).some((k) => k !== '_lote' && k !== '_recorte');
   const showFilters = filtersOpen;
   const lateWord = (n: number) => `${n} ${n === 1 ? 'atrasada' : 'atrasadas'}`;
 
@@ -917,7 +918,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
               noCompare
               title="Ver a garagem em outra data ou período"
             />
-            {filters.lot && <LotSegmented value={filters.lot.value} onChange={filters.lot.set} />}
+            {filters.fleet && <FleetGroupFilter value={filters.fleet.group} onChange={filters.fleet.set} />}
             {columnFilters && (
               <>
                 <span className="tp-muted">

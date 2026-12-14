@@ -1,24 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { ArrowRight, ArrowUp, Check, ChevronDown, Copy, Eye, History, Loader2, Plus, ShieldCheck, Square, Trash2, X } from 'lucide-react';
-import type { IaMessage, IaToolCall } from '@app/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUp, Check, ChevronRight, Copy, History, MessageSquare, PenLine, Plus, Square, Trash2, X } from 'lucide-react';
+import type { DashboardData, IaConversation, IaMessage, IaToolCall, PreventiveBurndown } from '@app/shared';
 import { useI18n } from '@/i18n/i18n.context';
-import { useAuth } from '@/features/auth/use-auth';
-import { formatDateTime } from '@/lib/format';
+import type { Dictionary } from '@/i18n/dictionaries';
+import { api } from '@/lib/api-client';
+import { formatDateTime, formatNumber, todayLocalIso } from '@/lib/format';
+import { formatHours } from '@/lib/figures';
+import { monthName } from '@/lib/period';
+import { useCarLabel } from '@/components/ui/car-code';
 import { useIa } from './ia.context';
 import { useIaChat } from './use-ia-chat';
-import { screenOf } from './ia-suggestions';
-import { IaBot, IaName, IaScene } from './ia-mark';
+import { screenOf, type IaScreen } from './ia-suggestions';
+import { IaName } from './ia-mark';
+import { AnswerBody, parseAnswer, plainAnswer } from './ia-blocks';
 
 /**
  * O painel da ia.Transppass: encosta à direita, abaixo do cabeçalho, e a
  * tela continua utilizável ao lado. Conversas por usuário (a atual fica na
- * conta), resposta em streaming com as consultas que o agente fez, atalhos
- * de pergunta conforme a tela aberta. Enter envia, Shift+Enter quebra linha.
+ * conta), resposta em streaming com as consultas que o agente fez como
+ * etapas, perguntas de início conforme a tela aberta (com os números do
+ * Dashboard quando eles já estão carregados). Enter envia, Shift+Enter quebra linha.
  */
 export function IaPanel() {
   const { t } = useI18n();
-  const { user } = useAuth();
   const { status, open, setOpen, conversationId, setConversationId, pendingQuestion, clearPendingQuestion } = useIa();
   const location = useLocation();
   const screen = useMemo(() => screenOf(location.pathname), [location.pathname]);
@@ -35,7 +41,17 @@ export function IaPanel() {
   const last = messages[messages.length - 1];
   const optimistic = chat.optimistic && !(last?.role === 'user' && last.text === chat.optimistic.text) ? chat.optimistic : null;
   const empty = messages.length === 0 && !optimistic;
-  const firstName = (user?.name ?? '').trim().split(/\s+/)[0] ?? '';
+
+  // Quando o texto ao vivo de cada resposta apareceu. A resposta gravada só
+  // anima se o ao vivo passou rápido (modo de teste); a que já animou ao vivo
+  // entra pronta, e as antigas (Retomar, histórico) nunca animam de novo.
+  const liveSeen = useRef<{ id: string; at: number } | null>(null);
+  useEffect(() => {
+    const id = chat.live.messageId;
+    if (id && chat.live.text && liveSeen.current?.id !== id) liveSeen.current = { id, at: Date.now() };
+  }, [chat.live.messageId, chat.live.text]);
+  const freshId = chat.sending ? chat.live.messageId : null;
+  const animateOf = (m: IaMessage) => m.id === freshId && (liveSeen.current?.id !== m.id || Date.now() - liveSeen.current.at < 700);
 
   // Acompanha a resposta: rola para o fim conforme o texto chega.
   useEffect(() => {
@@ -75,35 +91,52 @@ export function IaPanel() {
     setHistoryOpen(false);
     setTimeout(() => inputRef.current?.focus(), 50);
   };
+  const openConversation = (id: string) => {
+    setConversationId(id);
+    setHistoryOpen(false);
+  };
+
+  // Perguntas de continuação: as da última resposta, como botões acima do campo.
+  const followUps = useMemo(() => {
+    if (chat.sending || !last || last.role !== 'assistant' || !last.text) return [];
+    return parseAnswer(last.text, { live: false }).questions.slice(0, 3);
+  }, [chat.sending, last]);
 
   if (!open) return null;
 
-  const statusLabel = !status ? '' : status.provider === 'anthropic' ? t.ia.online : status.provider === 'fake' ? t.ia.simulated : t.ia.off;
   const conversations = chat.conversations.data ?? [];
+  const provider = status?.provider;
+  const statusLine = chat.sending ? t.ia.thinking : t.ia.start.reading.replace('{s}', screen.label);
+  const flag = !status ? null : !enabled ? t.ia.off : provider === 'fake' ? t.ia.simulated : null;
 
   return (
-    <aside className="ia-panel" role="complementary" aria-label={t.ia.title}>
+    <aside className={`ia-panel${chat.sending ? ' is-busy' : ''}`} role="complementary" aria-label={t.ia.title} aria-busy={chat.sending}>
       <header className="ia-panel__head">
-        <IaBot size={40} live={chat.sending} />
+        <span className="ia-mark" aria-hidden>
+          ia
+        </span>
         <div className="ia-panel__title">
           <IaName />
           <span className="ia-panel__sub">
-            {t.ia.role}
-            <span className={`ia-panel__status${enabled ? ' is-on' : ''}${status?.provider === 'fake' ? ' is-test' : ''}`}>{statusLabel}</span>
+            <span className="ia-panel__status-line">{statusLine}</span>
+            {flag && <span className={`ia-panel__flag${!enabled ? ' is-off' : ''}`}>{flag}</span>}
           </span>
         </div>
-        <div className="ia-panel__tools">
-          <button type="button" className="ia-panel__tool" title={t.ia.newChat} aria-label={t.ia.newChat} onClick={newChat}>
-            <Plus size={17} aria-hidden />
-          </button>
-          <button type="button" className={`ia-panel__tool${historyOpen ? ' is-active' : ''}`} title={t.ia.history} aria-label={t.ia.history} aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>
-            <History size={16} aria-hidden />
-          </button>
-          <button type="button" className="ia-panel__tool" title={t.ia.close} aria-label={t.ia.close} onClick={() => setOpen(false)}>
-            <X size={17} aria-hidden />
-          </button>
-        </div>
+        <button type="button" className={`ia-panel__tool${historyOpen ? ' is-active' : ''}`} title={t.ia.history} aria-label={t.ia.history} aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>
+          <History size={18} strokeWidth={1.7} aria-hidden />
+        </button>
+        <button type="button" className="ia-panel__tool" title={t.ia.newChat} aria-label={t.ia.newChat} onClick={newChat}>
+          <PenLine size={18} strokeWidth={1.7} aria-hidden />
+        </button>
+        <button type="button" className="ia-panel__tool" title={t.ia.close} aria-label={t.ia.close} onClick={() => setOpen(false)}>
+          <X size={18} strokeWidth={1.7} aria-hidden />
+        </button>
       </header>
+      {chat.sending && (
+        <div className="ia-sweep" aria-hidden>
+          <span />
+        </div>
+      )}
 
       <div className="ia-panel__main">
         {historyOpen && (
@@ -118,11 +151,22 @@ export function IaPanel() {
             <ul>
               {conversations.map((c) => (
                 <li key={c.id} className={c.id === conversationId ? 'is-active' : ''}>
-                  <button type="button" className="ia-history__item" onClick={() => { setConversationId(c.id); setHistoryOpen(false); }}>
+                  <button type="button" className="ia-history__item" onClick={() => openConversation(c.id)}>
                     <span className="ia-history__title">{c.title}</span>
-                    <span className="ia-history__meta">{formatDateTime(c.updatedAt)} · {c.messageCount} {t.ia.messages}</span>
+                    <span className="ia-history__meta">
+                      {formatDateTime(c.updatedAt)} · {c.messageCount} {t.ia.messages}
+                    </span>
                   </button>
-                  <button type="button" className="ia-history__del" title={t.ia.delete} aria-label={t.ia.delete} onClick={() => { void chat.remove(c.id); if (c.id === conversationId) setConversationId(null); }}>
+                  <button
+                    type="button"
+                    className="ia-history__del"
+                    title={t.ia.delete}
+                    aria-label={t.ia.delete}
+                    onClick={() => {
+                      void chat.remove(c.id);
+                      if (c.id === conversationId) setConversationId(null);
+                    }}
+                  >
                     <Trash2 size={14} aria-hidden />
                   </button>
                 </li>
@@ -132,45 +176,33 @@ export function IaPanel() {
         )}
 
         <div ref={bodyRef} className={`ia-panel__body${empty ? ' is-empty' : ''}`}>
-          {!enabled && <div className="ia-notice">{t.ia.offHelp}</div>}
-          {enabled && status?.provider === 'fake' && <div className="ia-notice">{t.ia.simulatedHelp}</div>}
+          {!enabled && status && <div className="ia-notice">{t.ia.offHelp}</div>}
+          {enabled && provider === 'fake' && <div className="ia-notice">{t.ia.simulatedHelp}</div>}
 
           {empty ? (
-            <section className="ia-welcome">
-              <IaScene />
-              <h2 className="ia-welcome__hello">
-                {firstName ? <>{t.ia.hello} <em>{firstName}</em>.</> : t.ia.helloAnon}
-              </h2>
-              <p className="ia-welcome__lead">{t.ia.welcome}</p>
-              {enabled && (
-                <div className="ia-welcome__suggest" aria-label={t.ia.suggestions}>
-                  <span className="ia-welcome__label">{t.ia.suggestionsFor.replace('{s}', screen.label)}</span>
-                  {screen.suggestions.map((s) => (
-                    <button key={s} type="button" className="ia-suggest" onClick={() => submit(s)}>
-                      <span>{s}</span>
-                      <ArrowRight size={15} aria-hidden />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
+            <Start screen={screen} enabled={enabled} pathname={location.pathname} conversations={conversations} onAsk={submit} onResume={openConversation} />
           ) : (
             <div className="ia-thread">
               {messages.map((m) => (
-                <Message key={m.id} message={m} />
+                <Message key={m.id} message={m} animate={animateOf(m)} />
               ))}
               {optimistic && <Message message={optimistic} />}
               {chat.sending && (
                 <article className="ia-msg ia-msg--assistant is-live" aria-live="polite">
-                  <AssistantHead live />
-                  <Steps tools={chat.live.tools} live />
                   {chat.live.text ? (
                     <div className="ia-msg__text">
-                      {renderText(chat.live.text)}
+                      <AnswerBody text={chat.live.text} live renderText={renderText} />
                       <span className="ia-msg__caret" aria-hidden />
                     </div>
+                  ) : chat.live.tools.length > 0 ? (
+                    <StepList tools={chat.live.tools} live />
                   ) : (
-                    <div className="ia-msg__thinking">{t.ia.thinking}</div>
+                    <ol className="ia-steps is-live" aria-label={t.ia.consulted}>
+                      <li className="is-running">
+                        <StepIcon state="is-running" />
+                        <span className="ia-steps__label">{t.ia.thinking}</span>
+                      </li>
+                    </ol>
                   )}
                   {chat.live.error && <p className="ia-msg__error">{chat.live.error}</p>}
                 </article>
@@ -180,8 +212,18 @@ export function IaPanel() {
         </div>
       </div>
 
-      <footer className="ia-panel__foot">
-        <form className={`ia-composer${!enabled ? ' is-disabled' : ''}`} onSubmit={onSubmit}>
+      {followUps.length > 0 && (
+        <div className="ia-follow" role="group" aria-label={t.ia.followUps}>
+          {followUps.map((q) => (
+            <button key={q} type="button" className="ia-follow__chip" disabled={!enabled} onClick={() => submit(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form className="ia-panel__foot" onSubmit={onSubmit}>
+        <div className={`ia-composer${!enabled ? ' is-disabled' : ''}`}>
           <textarea
             ref={inputRef}
             className="ia-composer__input tp-field-bare"
@@ -193,42 +235,250 @@ export function IaPanel() {
             onKeyDown={onKey}
             aria-label={t.ia.placeholder}
           />
-          <div className="ia-composer__bar">
-            <span className="ia-composer__ctx" title={t.ia.screenHint.replace('{s}', screen.label)}>
-              <Eye size={13} aria-hidden /> {screen.label}
-            </span>
-            {chat.sending ? (
-              <button type="button" className="ia-composer__send is-stop" onClick={chat.stop} title={t.ia.stop} aria-label={t.ia.stop}>
-                <Square size={12} fill="currentColor" aria-hidden />
-              </button>
-            ) : (
-              <button type="submit" className="ia-composer__send" disabled={!enabled || !draft.trim()} title={t.ia.send} aria-label={t.ia.send}>
-                <ArrowUp size={17} aria-hidden />
-              </button>
-            )}
-          </div>
-        </form>
-        <span className="ia-panel__note">
-          <ShieldCheck size={12} aria-hidden /> {t.ia.note}
-        </span>
-      </footer>
+          {chat.sending ? (
+            <button type="button" className="ia-composer__send is-stop" onClick={chat.stop} title={t.ia.stop} aria-label={t.ia.stop}>
+              <Square size={12} fill="currentColor" aria-hidden />
+            </button>
+          ) : (
+            <button type="submit" className="ia-composer__send" disabled={!enabled || !draft.trim()} title={t.ia.send} aria-label={t.ia.send}>
+              <ArrowUp size={16} strokeWidth={2.2} aria-hidden />
+            </button>
+          )}
+        </div>
+        <p className="ia-panel__note">{t.ia.note}</p>
+      </form>
     </aside>
   );
 }
 
-function AssistantHead({ live = false, at }: { live?: boolean; at?: string }) {
+// --- Início ------------------------------------------------------------------
+
+type Thumb =
+  | { kind: 'trend'; dir: 'down' | 'up' | 'flat' }
+  | { kind: 'late'; bars: number }
+  | { kind: 'goal'; value: number; goal: number }
+  | { kind: 'generic' };
+
+interface StartCard {
+  question: string;
+  sub?: string;
+  thumb: Thumb;
+}
+
+const greetingOf = (t: Dictionary, hour: number) => (hour >= 5 && hour < 12 ? t.ia.start.morning : hour >= 12 && hour < 18 ? t.ia.start.afternoon : t.ia.start.evening);
+
+/** "hoje, 09:12", "ontem, 17:40" ou a data com a hora. */
+function whenOf(t: Dictionary, iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (day(d) === day(now)) return t.ia.start.today.replace('{t}', time);
+  if (day(d) === day(yesterday)) return t.ia.start.yesterday.replace('{t}', time);
+  return formatDateTime(iso);
+}
+
+const pct1 = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+/**
+ * Os pontos do Dashboard com os números que a tela já carregou (nada é
+ * buscado só para o painel): MKBF do mês contra o anterior, OS com prazo
+ * estourado e aderência das preventivas do mês.
+ */
+function dashboardCards(t: Dictionary, data: DashboardData, burndown: PreventiveBurndown | null, carLabel: (code: string) => string): StartCard[] {
+  const s = t.ia.start;
+  const cards: StartCard[] = [];
+  const cur = data.mkbf.month;
+  const prev = data.mkbf.previousMonth;
+  if (cur.mkbf !== null) {
+    const m = monthName(Number(cur.month.slice(5, 7)) - 1);
+    const change = prev.mkbf ? Math.round(((cur.mkbf - prev.mkbf) / prev.mkbf) * 100) : null;
+    const dir = change === null || change === 0 ? 'flat' : change < 0 ? 'down' : 'up';
+    cards.push({
+      question: dir === 'down' ? s.mkbfDown.replace('{m}', m).replace('{p}', String(Math.abs(change ?? 0))) : dir === 'up' ? s.mkbfUp.replace('{m}', m).replace('{p}', String(change)) : s.mkbfFlat.replace('{m}', m),
+      sub: prev.mkbf
+        ? s.mkbfVs.replace('{v}', formatNumber(Math.round(cur.mkbf))).replace('{p}', formatNumber(Math.round(prev.mkbf))).replace('{m}', monthName(Number(prev.month.slice(5, 7)) - 1))
+        : s.mkbfOnly.replace('{v}', formatNumber(Math.round(cur.mkbf))),
+      thumb: { kind: 'trend', dir },
+    });
+  }
+  const late = data.workOrders.overdue;
+  const worst = data.backs.workOrders.mostOverdue;
+  if (late > 0) {
+    cards.push({
+      question: s.lateTitle,
+      sub: worst ? s.lateWorst.replace('{n}', String(late)).replace('{c}', carLabel(worst.vehicleCode)).replace('{h}', formatHours(worst.lateHours)) : late === 1 ? s.lateOne : s.lateMany.replace('{n}', String(late)),
+      thumb: { kind: 'late', bars: Math.min(late, 2) },
+    });
+  } else {
+    cards.push({ question: s.lateNoneTitle, sub: s.lateNone.replace('{n}', String(data.workOrders.open)), thumb: { kind: 'late', bars: 0 } });
+  }
+  const adherence = burndown ? (burndown.kpis.adherenceToDate ?? burndown.kpis.adherence) : null;
+  if (burndown && adherence !== null) {
+    cards.push({
+      question: adherence < burndown.goal ? s.prevBelow : s.prevOk,
+      sub: (burndown.month === todayLocalIso().slice(0, 7) ? s.prevLine : s.prevLineMonth.replace('{m}', monthName(Number(burndown.month.slice(5, 7)) - 1)))
+        .replace('{v}', pct1(adherence))
+        .replace('{g}', pct1(burndown.goal)),
+      thumb: { kind: 'goal', value: adherence, goal: burndown.goal },
+    });
+  }
+  return cards;
+}
+
+function Start({
+  screen,
+  enabled,
+  pathname,
+  conversations,
+  onAsk,
+  onResume,
+}: {
+  screen: IaScreen;
+  enabled: boolean;
+  pathname: string;
+  conversations: IaConversation[];
+  onAsk: (q: string) => void;
+  onResume: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  const carLabel = useCarLabel();
+  const queryClient = useQueryClient();
+  const onDashboard = pathname === '/' || pathname.startsWith('/?');
+  // Só lê o que o Dashboard já trouxe: sem busca nova a partir do painel.
+  const dash = useQuery({
+    queryKey: ['dashboard', 'now'],
+    queryFn: () => api.get<DashboardData>('/dashboard?days=30&months=12'),
+    enabled: false,
+  });
+  const data = onDashboard ? dash.data : undefined;
+  // O cartão das preventivas pode carregar depois: acompanha o cache dele.
+  const [burndownTick, setBurndownTick] = useState(0);
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((e) => {
+        if (e.type === 'updated' && e.query.queryKey[1] === 'preventive-burndown') setBurndownTick((n) => n + 1);
+      }),
+    [queryClient],
+  );
+  const burndown = useMemo(() => {
+    void burndownTick;
+    if (!data) return null;
+    const month = todayLocalIso().slice(0, 7);
+    const all = queryClient
+      .getQueriesData<PreventiveBurndown>({ queryKey: ['dashboard', 'preventive-burndown'] })
+      .map(([, d]) => d)
+      .filter((d): d is PreventiveBurndown => Boolean(d && !d.range && !d.filter.group && !d.filter.package && !d.filter.lot));
+    // O mês corrente; se o cartão estiver noutro mês, o mais recente que ele carregou (a linha diz qual).
+    return all.find((d) => d.month === month) ?? [...all].sort((a, b) => b.month.localeCompare(a.month))[0] ?? null;
+  }, [data, queryClient, burndownTick]);
+
+  const cards = useMemo<StartCard[]>(() => {
+    const real = data ? dashboardCards(t, data, burndown, carLabel) : [];
+    const rest = screen.suggestions.filter((q) => !real.some((c) => c.question === q)).map<StartCard>((q) => ({ question: q, thumb: { kind: 'generic' } }));
+    return [...real, ...rest].slice(0, 3);
+  }, [data, burndown, carLabel, screen.suggestions, t]);
+
+  const recent = conversations.slice(0, 3);
+  const withData = cards.some((c) => c.sub);
+
   return (
-    <div className="ia-msg__head">
-      <IaBot size={26} live={live} />
-      <IaName />
-      {at && <time>{formatDateTime(at)}</time>}
-    </div>
+    <section className="ia-start">
+      <div className="ia-start__intro">
+        <h2 className="ia-start__title">{greetingOf(t, new Date().getHours())}</h2>
+        <p className="ia-start__lead">{withData ? t.ia.start.leadData : t.ia.start.lead}</p>
+      </div>
+
+      {enabled && (
+        <div className="ia-start__cards" role="group" aria-label={t.ia.suggestions}>
+          {cards.map((c, i) => (
+            <button
+              key={c.question}
+              type="button"
+              className={`ia-card${c.thumb.kind === 'generic' ? ' is-generic' : ''}`}
+              style={{ '--ia-delay': `${80 + i * 80}ms` } as CSSProperties}
+              onClick={() => onAsk(c.question)}
+            >
+              <CardThumb thumb={c.thumb} />
+              <span className="ia-card__text">
+                <span className="ia-card__title">{c.question}</span>
+                {c.sub && <span className="ia-card__sub">{c.sub}</span>}
+              </span>
+              <ChevronRight size={16} className="ia-card__go" aria-hidden />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {recent.length > 0 && (
+        <div className="ia-resume" style={{ '--ia-delay': `${100 + Math.max(cards.length, 1) * 80}ms` } as CSSProperties}>
+          <span className="ia-resume__label">{t.ia.start.resume}</span>
+          {recent.map((c) => (
+            <button key={c.id} type="button" className="ia-resume__row" onClick={() => onResume(c.id)}>
+              <span className="ia-resume__title">{c.title}</span>
+              <span className="ia-resume__at">{whenOf(t, c.updatedAt)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
-function Message({ message }: { message: IaMessage }) {
+/** Miniatura animada do cartão de início (76 × 40). */
+function CardThumb({ thumb }: { thumb: Thumb }) {
+  if (thumb.kind === 'generic') {
+    return (
+      <span className="ia-thumb ia-thumb--generic" aria-hidden>
+        <MessageSquare size={18} strokeWidth={1.7} />
+      </span>
+    );
+  }
+  if (thumb.kind === 'trend') {
+    const path = thumb.dir === 'down' ? 'M2 10 L14 8 L26 12 L38 11 L50 20 L62 27 L72 32' : thumb.dir === 'up' ? 'M2 32 L14 30 L26 27 L38 28 L50 19 L62 14 L72 9' : 'M2 21 L14 18 L26 22 L38 19 L50 22 L62 19 L72 20';
+    const end = thumb.dir === 'down' ? 32 : thumb.dir === 'up' ? 9 : 20;
+    return (
+      <svg className="ia-thumb" width="76" height="40" viewBox="0 0 76 40" aria-hidden>
+        <path d="M2 20 H74" className="ia-thumb__ref" strokeDasharray="3 3" />
+        <path d={path} className="ia-thumb__line ia-draw" pathLength={1} />
+        <circle cx="72" cy={end} r="3.5" className={`ia-thumb__dot ia-pop is-${thumb.dir}`} style={{ transformOrigin: `72px ${end}px` }} />
+      </svg>
+    );
+  }
+  if (thumb.kind === 'late') {
+    return (
+      <svg className="ia-thumb" width="76" height="40" viewBox="0 0 76 40" aria-hidden>
+        <path d="M38 4 V36" className="ia-thumb__ref" strokeDasharray="3 3" />
+        <rect x="2" y="9" width="36" height="8" rx="2" className="ia-thumb__base" />
+        <rect x="2" y="23" width="36" height="8" rx="2" className="ia-thumb__base" />
+        {thumb.bars >= 1 && <rect x="38" y="9" width="34" height="8" rx="2" className="ia-thumb__late ia-grow" style={{ transformOrigin: '38px 13px', animationDelay: '500ms' }} />}
+        {thumb.bars >= 2 && <rect x="38" y="23" width="20" height="8" rx="2" className="ia-thumb__late ia-grow" style={{ transformOrigin: '38px 27px', animationDelay: '620ms' }} />}
+      </svg>
+    );
+  }
+  const w = Math.max(2, Math.min(72, (thumb.value / 100) * 72));
+  const gx = 2 + Math.min(100, Math.max(0, thumb.goal)) * 0.72;
+  return (
+    <svg className="ia-thumb" width="76" height="40" viewBox="0 0 76 40" aria-hidden>
+      <rect x="2" y="16" width="72" height="8" rx="2" className="ia-thumb__track" />
+      <rect x="2" y="16" width={w} height="8" rx="2" className="ia-thumb__fill ia-grow" style={{ transformOrigin: '2px 20px', animationDelay: '600ms' }} />
+      <path d={`M${gx} 10 V30`} className="ia-thumb__goal" />
+      <text x={gx} y="8" textAnchor="middle" className="ia-thumb__goal-label">
+        {Math.round(thumb.goal)}
+      </text>
+    </svg>
+  );
+}
+
+// --- Conversa ----------------------------------------------------------------
+
+function Message({ message, animate = false }: { message: IaMessage; animate?: boolean }) {
   const { t } = useI18n();
+  // Fixado na entrada: a animação não é cortada quando o envio termina.
+  const [anim] = useState(animate);
   const [copied, setCopied] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
   if (message.role === 'user') {
     return (
       <article className="ia-msg ia-msg--user">
@@ -238,60 +488,86 @@ function Message({ message }: { message: IaMessage }) {
   }
   const copy = () => {
     void navigator.clipboard
-      ?.writeText(message.text)
+      ?.writeText(plainAnswer(message.text))
       .then(() => {
         setCopied(true);
         setTimeout(() => setCopied(false), 1600);
       })
       .catch(() => undefined);
   };
+  const tools = message.toolCalls;
+  const total = tools.reduce((s, c) => s + Math.max(c.ms, 0), 0);
+  const source = [tools.length === 0 ? null : (tools.length === 1 ? t.ia.consultedOne : t.ia.consultedMany.replace('{n}', String(tools.length))) + ` · ${duration(total)}`, formatDateTime(message.createdAt)]
+    .filter(Boolean)
+    .join(' · ');
   return (
-    <article className="ia-msg ia-msg--assistant">
-      <AssistantHead at={message.createdAt} />
-      <Steps tools={message.toolCalls} />
-      <div className="ia-msg__text">{renderText(message.text)}</div>
-      {message.error && <p className="ia-msg__error">{message.error}</p>}
+    <article className={`ia-msg ia-msg--assistant${anim ? '' : ' is-still'}`}>
       {message.text && (
-        <div className="ia-msg__actions">
+        <div className="ia-msg__text">
+          <AnswerBody text={message.text} renderText={renderText} animate={anim} />
+        </div>
+      )}
+      {message.error && <p className="ia-msg__error">{message.error}</p>}
+      <div className="ia-msg__foot">
+        <span className="ia-msg__source">{source}</span>
+        {message.text && (
           <button type="button" className={`ia-msg__action${copied ? ' is-done' : ''}`} onClick={copy}>
             {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
             {copied ? t.ia.copied : t.ia.copy}
           </button>
-        </div>
-      )}
+        )}
+        {tools.length > 0 && (
+          <button type="button" className={`ia-msg__action${stepsOpen ? ' is-open' : ''}`} aria-expanded={stepsOpen} onClick={() => setStepsOpen((v) => !v)}>
+            {t.ia.howCalc}
+          </button>
+        )}
+      </div>
+      {stepsOpen && <StepList tools={tools} />}
     </article>
   );
 }
 
-/** As consultas que a ia.Transppass fez: abertas enquanto ela lê, recolhidas depois. */
-function Steps({ tools, live = false }: { tools: IaToolCall[]; live?: boolean }) {
+/** As consultas como etapas: girando a que está em andamento, check nas concluídas. */
+function StepList({ tools, live = false }: { tools: IaToolCall[]; live?: boolean }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  if (tools.length === 0) return null;
-  const expanded = live || open;
-  const total = tools.reduce((s, c) => s + Math.max(c.ms, 0), 0);
-  const summary = (tools.length === 1 ? t.ia.consultedOne : t.ia.consultedMany.replace('{n}', String(tools.length))) + (live ? '' : ` · ${duration(total)}`);
   return (
-    <div className={`ia-steps${expanded ? ' is-open' : ''}`}>
-      {!live && (
-        <button type="button" className="ia-steps__toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          <span className="ia-steps__dot" aria-hidden />
-          {summary}
-          <ChevronDown size={14} aria-hidden />
-        </button>
-      )}
-      {expanded && (
-        <ol className="ia-steps__list" aria-label={t.ia.consulted}>
-          {tools.map((c) => (
-            <li key={c.id} className={c.ms < 0 ? 'is-running' : c.ok ? 'is-done' : 'is-error'}>
-              <span className="ia-steps__icon">{c.ms < 0 ? <Loader2 size={12} className="spin" aria-hidden /> : c.ok ? <Check size={11} aria-hidden /> : <X size={11} aria-hidden />}</span>
-              <span className="ia-steps__label">{c.label}</span>
-              {c.ms >= 0 && <em>{duration(c.ms)}</em>}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
+    <ol className={`ia-steps${live ? ' is-live' : ''}`} aria-label={t.ia.consulted}>
+      {tools.map((c) => {
+        const state = c.ms < 0 ? 'is-running' : c.ok ? 'is-done' : 'is-error';
+        return (
+          <li key={c.id} className={state}>
+            <StepIcon state={state} />
+            <span className="ia-steps__label">{c.label}</span>
+            {c.ms >= 0 && <span className="ia-steps__meta">{duration(c.ms)}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StepIcon({ state }: { state: 'is-running' | 'is-done' | 'is-error' }) {
+  if (state === 'is-running') {
+    return (
+      <svg className="ia-steps__icon ia-spin" width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+        <circle cx="12" cy="12" r="9" fill="none" className="ia-spin__track" strokeWidth="2.5" />
+        <path d="M12 3a9 9 0 0 1 9 9" fill="none" className="ia-spin__arc" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (state === 'is-error') {
+    return (
+      <svg className="ia-steps__icon is-error" width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+        <circle cx="12" cy="12" r="10" />
+        <path d="M9 9l6 6M15 9l-6 6" fill="none" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="ia-steps__icon is-done" width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M7.5 12.5l3 3 6-6.5" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="ia-draw" pathLength={1} />
+    </svg>
   );
 }
 

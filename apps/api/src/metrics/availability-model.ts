@@ -4,12 +4,18 @@
  * A hora em que o carro voltou a ficar pronto só existe quando a oficina libera a OS pelo sistema.
  * Para o período em que isso não aconteceu, o que existe e é confiável é a operação (os dias em
  * que cada carro rodou e os km que fez) e as fichas de manutenção, com dia e hora. Este modelo
- * reconstrói a indisponibilidade a partir das duas, dentro da janela de operação (4h à 1h):
+ * reconstrói a indisponibilidade a partir das duas, no dia inteiro (0h às 24h):
  *
  *  - Carro que ficou sem rodar e tem ficha de manutenção no trecho (ou quebrou no último dia em que
- *    rodou) esteve retido: perde a janela inteira de cada dia parado.
+ *    rodou) esteve retido: perde o dia inteiro de cada dia parado. Ficha PV no último dia em que
+ *    rodou também retém: todos os dias parados até voltar a rodar são perda (fim de semana também).
+ *    O dia parado que tem ficha de preventiva (PV) é preventiva (`planned`), mesmo com outras
+ *    fichas no mesmo dia: o AvailabilityService tira desse dia a duração típica de uma preventiva
+ *    (7 h, AVAILABILITY_RULES.estimatedPreventiveDayMin) da base do carro, e o resto do dia segue
+ *    perda. Os outros dias do trecho seguem perda, e a ficha PV num dia em que o carro rodou não
+ *    desconta nada.
  *  - Carro que quebrou e rodou no mesmo dia perde a parte do dia que deixou de rodar frente ao seu
- *    dia típico: no mínimo 1 h, no máximo o que restava da janela depois da ficha.
+ *    dia típico: no mínimo 1 h, no máximo o que restava do dia depois da ficha.
  *  - Carro parado sem nenhuma ficha é reserva: não conta como indisponível, mas fica listado.
  *  - Carro há mais de 30 dias sem rodar e sem ficha saiu da frota em operação (imobilizado).
  *
@@ -19,13 +25,13 @@
 
 const DAY_MS = 86_400_000;
 
-/** Janela de operação, em minutos a partir de 0h do dia: das 4h à 1h do dia seguinte (21 h). */
-export const WINDOW_START_MIN = 240;
-export const WINDOW_END_MIN = 1500;
-export const WINDOW_MIN = WINDOW_END_MIN - WINDOW_START_MIN;
+/** O dia inteiro, em minutos. */
+export const DAY_MIN = 1440;
 
 /** Fichas de quebra: recolhida anormal, socorro e troca. */
 const BREAKDOWN_KINDS = new Set(['A', 'S', 'T']);
+/** Ficha de preventiva: serviço programado (a duração típica sai da base do carro, não é perda). */
+const PLANNED_KIND = 'PV';
 /** Sem rodar e sem ficha por mais que isto: o carro saiu da frota em operação. */
 const IMMOBILIZED_AFTER_DAYS = 30;
 /** Dia útil de operação cheia: rodou ao menos esta parte da mediana dos dias úteis vizinhos. */
@@ -33,7 +39,7 @@ const FULL_DAY_SHARE = 0.9;
 const FULL_DAY_SPAN = 21;
 /** Dias rodados que um carro precisa ter para o km típico ser o dele, e não o da frota. */
 const TYPICAL_MIN_SAMPLES = 8;
-/** Toda quebra com o carro rodando custa ao menos isto da janela. */
+/** Toda quebra com o carro rodando custa ao menos isto do dia. */
 const MIN_LOSS_MIN = 60;
 
 export interface RunRow {
@@ -54,7 +60,7 @@ export interface FichaRow {
 export interface PartialLoss {
   /** Minuto do dia em que a ficha de quebra foi aberta. */
   fichaMinute: number;
-  /** Início e duração da parada dentro da janela, em minutos a partir de 0h. */
+  /** Início e duração da parada no dia, em minutos a partir de 0h. */
   start: number;
   minutes: number;
 }
@@ -67,6 +73,8 @@ export interface DayEstimate {
   fleet: number;
   /** Retidos o dia inteiro: carro -> último dia em que rodou. */
   retained: Map<string, number>;
+  /** Dos retidos, os parados em preventiva (ficha PV neste dia parado, mesmo com outras fichas): 7 h programadas, o resto perda. */
+  planned: Set<string>;
   /** Quebraram e rodaram no dia. */
   partial: Map<string, PartialLoss>;
   /** Parados sem ficha em dia de operação cheia (reserva): carro -> último dia em que rodou. */
@@ -115,7 +123,16 @@ function lastAtOrBefore(sorted: number[], day: number): number | null {
   return lo > 0 ? (sorted[lo - 1] as number) : null;
 }
 
-export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[]): AvailabilityModel | null {
+export interface ModelOptions {
+  /**
+   * Minutos que o carro deveria render no dia (a base): a quebra com o carro rodando perde esta
+   * parte na proporção do km que deixou de fazer. Sem ela, o dia inteiro.
+   */
+  dayMinutes?: (vehicleId: string, day: number) => number;
+}
+
+export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[], options: ModelOptions = {}): AvailabilityModel | null {
+  const dayMinutes = options.dayMinutes ?? (() => DAY_MIN);
   // Dias rodados (km > 0) de cada carro.
   const ran = new Map<string, Map<number, number>>();
   let firstDay = Infinity;
@@ -133,12 +150,19 @@ export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[]): Avai
 
   // Fichas de cada carro: os dias com ficha e, nos dias de quebra, o minuto da primeira.
   const fichaSet = new Map<string, Set<number>>();
+  // Dias com ficha de preventiva: o dia parado com uma delas é preventiva, com ou sem outras fichas.
+  const plannedSet = new Map<string, Set<number>>();
   const breakdownAt = new Map<string, Map<number, number>>();
   for (const f of fichas) {
     if (!ran.has(f.vehicleId)) continue;
     let set = fichaSet.get(f.vehicleId);
     if (!set) fichaSet.set(f.vehicleId, (set = new Set()));
     set.add(f.day);
+    if (f.kind.trim().toUpperCase() === PLANNED_KIND) {
+      let pv = plannedSet.get(f.vehicleId);
+      if (!pv) plannedSet.set(f.vehicleId, (pv = new Set()));
+      pv.add(f.day);
+    }
     if (!BREAKDOWN_KINDS.has(f.kind.trim())) continue;
     let broke = breakdownAt.get(f.vehicleId);
     if (!broke) breakdownAt.set(f.vehicleId, (broke = new Map()));
@@ -183,7 +207,7 @@ export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[]): Avai
 
   const days: DayEstimate[] = [];
   for (let i = 0; i < size; i += 1) {
-    days.push({ day: firstDay + i, full: full[i] as boolean, fleet: 0, retained: new Map(), partial: new Map(), idle: new Map(), immobilized: new Map() });
+    days.push({ day: firstDay + i, full: full[i] as boolean, fleet: 0, retained: new Map(), planned: new Set(), partial: new Map(), idle: new Map(), immobilized: new Map() });
   }
   const at = (day: number) => days[day - firstDay] as DayEstimate;
   const firstRun = new Map<string, number>();
@@ -196,6 +220,7 @@ export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[]): Avai
     for (let d = first; d <= lastDay; d += 1) at(d).fleet += 1;
     const fichaDays = [...(fichaSet.get(v) ?? [])].sort((a, b) => a - b);
     const broke = breakdownAt.get(v);
+    const pvDays = plannedSet.get(v);
 
     // Trechos sem rodar: entre dois dias rodados, ou do último dia rodado até o fim do dado.
     for (let i = 0; i < ds.length; i += 1) {
@@ -225,17 +250,29 @@ export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[]): Avai
           lastFicha = x;
         }
       }
-      // Trecho só de fim de semana ou feriado: o carro não era esperado na rua.
-      if (firstFull === null || lastFull === null) continue;
       const brokeBefore = broke?.has(p) ?? false;
-      if (firstFicha === null && !brokeBefore) {
+      // Preventiva no último dia rodado: o carro entrou na preventiva e ficou parado até voltar a
+      // rodar. Ele deveria estar em operação nesses dias (24 h, todos os dias): todos são perda,
+      // também sábado, domingo e feriado. O dia em que rodou não é perda.
+      const pvBefore = pvDays?.has(p) ?? false;
+      // Sem ficha e sem quebra ou preventiva antes: reserva nos dias cheios. Trecho só de fim de
+      // semana ou feriado sem ficha: o carro não era esperado na rua.
+      if (firstFicha === null && !brokeBefore && !pvBefore) {
         for (let x = start; x <= end; x += 1) if (at(x).full && !at(x).immobilized.has(v)) at(x).idle.set(v, p);
         continue;
       }
-      // Conta do primeiro sinal (quebra na véspera, ficha ou dia cheio perdido) ao último.
-      const from = brokeBefore ? start : Math.min(firstFull, firstFicha ?? Infinity);
-      const to = next === null ? end : Math.max(lastFull, lastFicha ?? -Infinity);
-      for (let x = from; x <= to; x += 1) if (!at(x).immobilized.has(v)) at(x).retained.set(v, p);
+      // O carro deve estar disponível todos os dias (útil, sábado, domingo e feriado): com ficha ou
+      // quebra na véspera, o trecho conta mesmo quando cai só no fim de semana. Conta do primeiro
+      // sinal (quebra na véspera, ficha ou dia cheio perdido) ao último.
+      const from = brokeBefore || pvBefore ? start : Math.min(firstFull ?? Infinity, firstFicha ?? Infinity);
+      const to = next === null || pvBefore ? end : Math.max(lastFull ?? -Infinity, lastFicha ?? -Infinity, brokeBefore ? start : -Infinity);
+      // Preventiva: só o dia parado que tem a ficha PV, com ou sem outras fichas (G, R, D, V,
+      // quebra) no mesmo dia. Os outros dias do trecho seguem perda; PV em dia rodado não desconta.
+      for (let x = from; x <= to; x += 1) {
+        if (at(x).immobilized.has(v)) continue;
+        at(x).retained.set(v, p);
+        if (pvDays?.has(x)) at(x).planned.add(v);
+      }
     }
 
     // Quebrou e rodou no mesmo dia: perde a parte do dia que deixou de rodar frente ao dia típico.
@@ -244,11 +281,10 @@ export function buildAvailabilityModel(runs: RunRow[], fichas: FichaRow[]): Avai
       if (km === undefined) continue;
       const typ = typicalKm(v, day);
       const ratio = typ && typ > 0 ? Math.min(km / typ, 2) : 1;
-      // Ficha entre 0h e 1h cai no fim da janela, que só fecha à 1h.
-      const opened = minute < 60 ? minute + 1440 : minute;
-      const start = Math.max(opened, WINDOW_START_MIN);
-      const left = WINDOW_END_MIN - start;
-      const minutes = Math.max(Math.min(MIN_LOSS_MIN, left), Math.min((1 - ratio) * WINDOW_MIN, left));
+      // O dia vai da 0h às 24h: a parada começa na ficha e cabe no que restava do dia.
+      const start = Math.min(Math.max(minute, 0), DAY_MIN);
+      const left = DAY_MIN - start;
+      const minutes = Math.max(Math.min(MIN_LOSS_MIN, left), Math.min((1 - ratio) * dayMinutes(v, day), left));
       at(day).partial.set(v, { fichaMinute: minute, start, minutes });
     }
   }

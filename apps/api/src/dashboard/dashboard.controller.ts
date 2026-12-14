@@ -8,6 +8,7 @@ import {
   availabilityHoursQuerySchema,
   dashboardQuerySchema,
   impactQuerySchema,
+  mkbfImpactQuerySchema,
   mkbfSeriesQuerySchema,
   preventiveBurndownQuerySchema,
   preventiveGoalSchema,
@@ -18,6 +19,7 @@ import {
   type AvailabilityDays,
   type AvailabilityImpact,
   type ImpactQuery,
+  type MkbfImpactQuery,
   type MkbfImpact,
   type DashboardDowntime,
   type DashboardEventsSeries,
@@ -149,7 +151,7 @@ export class DashboardController {
 
   /** Análise de impacto: o MKBF do período aberto por carro (km e quebras fecham com o cartão). */
   @Get('mkbf-impact')
-  mkbfImpact(@Query(new ZodValidationPipe(impactQuerySchema)) query: ImpactQuery): Promise<MkbfImpact> {
+  mkbfImpact(@Query(new ZodValidationPipe(mkbfImpactQuerySchema)) query: MkbfImpactQuery): Promise<MkbfImpact> {
     return this.impact.mkbf(query);
   }
 

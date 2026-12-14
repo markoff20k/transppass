@@ -20,7 +20,9 @@ import { MaintenancePendingCard } from '@/components/work-orders/maintenance-pen
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
-import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CarCode, useCarLabel, useCcoPrefixes } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { groupQuery, useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
@@ -157,7 +159,11 @@ export function WorkOrdersPage() {
   };
   const [onlyOverdue, setOnlyOverdue] = useUiState<boolean>('os.onlyOverdue', false);
   const [search, setSearch] = useUiState<string>('os.search', '');
-  const [lot, setLot] = useUiState<CcoLot | ''>('os.lot', '');
+  // Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo dos cartões do Dashboard.
+  // O quadro e a faixa de aguardando filtram aqui; a tabela manda o recorte para a API.
+  const [group, setGroup] = useFleetGroupState('os');
+  const inGroup = useFleetGroupTest(group);
+  const groupQs = groupQuery(group);
   // Corretiva, preventiva ou limpeza: vale para o quadro, a faixa de aguardando e a tabela.
   const [savedType, setType] = useUiState<string>('os.type', '');
   const type = (Object.values(WorkOrderType) as string[]).includes(savedType) ? (savedType as WorkOrderType) : '';
@@ -233,12 +239,12 @@ export function WorkOrdersPage() {
   }, [typed, prefixes]);
   // Ordenação pelo cabeçalho da tabela, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
-  const paging = usePagerState('work-orders', `${range.from}|${range.to}|${status}|${type}|${term}|${onlyOverdue}|${lot}|${sort.key}:${sort.dir}`);
+  const paging = usePagerState('work-orders', `${range.from}|${range.to}|${status}|${type}|${term}|${onlyOverdue}|${groupQs}|${sort.key}:${sort.dir}`);
   const listQuery = useQuery({
-    queryKey: ['work-orders', 'list', paging.page, paging.pageSize, range.from, range.to, status, type, term, onlyOverdue, lot, sort.key, sort.dir],
+    queryKey: ['work-orders', 'list', paging.page, paging.pageSize, range.from, range.to, status, type, term, onlyOverdue, groupQs, sort.key, sort.dir],
     queryFn: () =>
       api.get<Paginated<WorkOrderSummary>>(
-        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}&from=${range.from}&to=${range.to}&legacy=true${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${type ? `&type=${type}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${lot ? `&lot=${lot}` : ''}`,
+        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}&from=${range.from}&to=${range.to}&legacy=true${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${type ? `&type=${type}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${groupQs}`,
       ),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
@@ -258,7 +264,7 @@ export function WorkOrdersPage() {
 
   const q = search.trim().toLowerCase();
   const matchesSearch = (r: WorkOrderSummary) =>
-    matchesLot(prefixes, r.vehicleCode, lot) &&
+    (!inGroup || inGroup(r.vehicleCode)) &&
     (!type || r.type === type || (type === WorkOrderType.PREVENTIVE && !!r.withPreventive)) &&
     (!q ||
       r.code.toLowerCase().includes(q) ||
@@ -283,22 +289,22 @@ export function WorkOrdersPage() {
       );
     return byColumn;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, q, onlyOverdue, lot, type, prefixes, carLabel]);
+  }, [open, q, onlyOverdue, inGroup, type, carLabel]);
   const focus = statusToColumn(status);
   // Busca e filtros ficam salvos na conta: com eles ligados, o quadro diz o que escondeu, para não
   // parecer que os cartões de cima (que contam todas as OS abertas) estão errados.
   const shown = [...board.values()].reduce((s, l) => s + l.length, 0);
-  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status) || Boolean(lot) || Boolean(type);
+  const filtersOn = Boolean(q) || onlyOverdue || Boolean(status) || Boolean(group) || Boolean(type);
   const hiddenIn = (col: ColumnKey) => open.filter((r) => columnOf(r.status) === col && !matches(r)).length;
   const clearFilters = () => {
     setSearch('');
-    setLot('');
+    setGroup(null);
     setType('');
     setOnlyOverdue(false);
     setStatus('');
   };
   // O cartão "Prazo estourado" conta todas as OS abertas; com "só estouradas" e outro filtro ligado
-  // (tipo, lote, busca, estado, período), a lista pode mostrar menos. A tela avisa e oferece ver todas.
+  // (tipo, recorte da frota, busca, estado, período), a lista pode mostrar menos. A tela avisa e oferece ver todas.
   const overdueListed = onlyOverdue
     ? view === 'board'
       ? holding.filter((r) => r.isOverdue && matches(r)).length
@@ -309,7 +315,7 @@ export function WorkOrdersPage() {
   const overdueHidden = onlyOverdue ? Math.max(0, overdue - overdueListed) : 0;
   const showAllOverdue = () => {
     setSearch('');
-    setLot('');
+    setGroup(null);
     setType('');
     setStatus('');
     setPeriod({ preset: 'last30' });
@@ -389,7 +395,7 @@ export function WorkOrdersPage() {
               title="Ver as OS de outro período"
             />
           )}
-          <LotSegmented value={lot} onChange={setLot} />
+          <FleetGroupFilter value={group} onChange={setGroup} />
           <span className="tp-segmented" role="radiogroup" aria-label="Tipo da OS">
             {(['', WorkOrderType.CORRECTIVE, WorkOrderType.PREVENTIVE, WorkOrderType.CLEANING] as const).map((k) => (
               <button

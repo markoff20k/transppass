@@ -8,7 +8,8 @@ import { useTableFilters } from '@/lib/table-filters';
 import { Pager } from '@/components/ui/pager';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { CarCode, LotSegmented, useCarLabel } from '@/components/ui/car-code';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { carInfo, forecastOf, kindOf, queueAge, recurrenceText, shortFailure, stageOwner } from './garage-board';
 import { SITUATION_FAMILIES, SituationPlate, byExitForecast, isLate, matchesSituation, situationOf, type SituationFilter } from './situation';
 
@@ -112,7 +113,7 @@ export function ServiceBoard({ rows, waitingCount, now, loading, selectedId, onO
                   aria-label="Buscar nos carros em atendimento"
                 />
               </label>
-              {filters.lot && <LotSegmented value={filters.lot.value} onChange={filters.lot.set} />}
+              {filters.fleet && <FleetGroupFilter value={filters.fleet.group} onChange={filters.fleet.set} />}
               {filtering && (
                 <>
                   <span className="tp-muted">{nf(shown.length)} de {nf(rows.length)}</span>

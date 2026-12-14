@@ -248,10 +248,10 @@ describe('preventive-burndown', () => {
     expect(later.items.find((it) => !it.carried)).toMatchObject({ triggerKm: 277500, superseded: true });
   });
 
-  it('recorte por lote e por pacote: os recortes somam o total', () => {
+  it('recorte por lote, pela frota e por pacote: os recortes somam o total', () => {
     const r1 = daily('2026-07-04', '2026-11-30', 247500, 250); // 277.500 (I) em 01/11
     const r2 = daily('2026-07-04', '2026-11-30', 255000, 250); // 285.000 (A) em 01/11
-    const vehicles = [car({ readings: r1, avgDailyKm: 250 }), car({ id: 'v2', code: '002', ccoPrefix: '81002', readings: r2, avgDailyKm: 250 })];
+    const vehicles = [car({ lot: 'AR9', readings: r1, avgDailyKm: 250 }), car({ id: 'v2', code: '002', ccoPrefix: '81002', lot: 'E8', readings: r2, avgDailyKm: 250 })];
     const services = [{ vehicleId: 'v1', day: '2026-11-01', source: 'ficha' as const }];
     const base = { month: '2026-11', today: '2026-12-02', vehicles, services };
     const all = computePreventiveBurndown(base);
@@ -260,9 +260,17 @@ describe('preventive-burndown', () => {
     expect(all.kpis.planned).toBeGreaterThan(1);
     expect(l80.kpis.planned + l81.kpis.planned).toBe(all.kpis.planned);
     expect(l80.items.every((it) => it.ccoPrefix?.startsWith('80'))).toBe(true);
-    expect(l80.filter).toEqual({ lot: '80', package: null });
-    expect(all.breakdown.lots.map((s) => [s.key, s.planned])).toEqual([['80', l80.kpis.planned], ['81', l81.kpis.planned]]);
+    expect(l80.filter).toEqual({ lot: '80', package: null, group: null });
+    // Os recortes por lote vêm do lote do cadastro (AR9 = 80, E8 = 81 aqui).
+    expect(all.breakdown.lots.map((s) => [s.key, s.planned])).toEqual([['AR9', l80.kpis.planned], ['E8', l81.kpis.planned]]);
     expect(all.breakdown.lots[0]!.adherence).toBe(l80.kpis.adherenceToDate);
+    // O recorte da frota (já resolvido em carros) dá o mesmo que o lote, e devolve o pedido em `filter`.
+    const e8 = computePreventiveBurndown({ ...base, group: { lots: ['E8'] }, vehicleIds: new Set(['v2']) });
+    expect(e8.kpis).toEqual(l81.kpis);
+    expect(e8.filter).toEqual({ lot: null, package: null, group: { lots: ['E8'] } });
+    expect(e8.breakdown).toEqual(all.breakdown);
+    // Recorte sem carro: nada planejado (nunca o número da frota).
+    expect(computePreventiveBurndown({ ...base, group: { lots: ['X'] }, vehicleIds: new Set() }).kpis.planned).toBe(0);
     const onlyA = computePreventiveBurndown({ ...base, package: 'Revisão A' });
     expect(onlyA.items.length).toBeGreaterThan(0);
     expect(onlyA.items.every((it) => it.packageName === 'Revisão A')).toBe(true);

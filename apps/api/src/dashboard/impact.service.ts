@@ -10,10 +10,12 @@ import {
   type MkbfImpact,
   type MkbfImpactCar,
   type MkbfImpactGroup,
+  type MkbfImpactQuery,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AvailabilityService } from '../metrics/availability.service';
 import { WidgetsService } from './widgets.service';
+import { resolveFleetGroup } from './fleet-group';
 
 const DAY_MS = 86_400_000;
 
@@ -60,7 +62,7 @@ export class ImpactService {
       ...info(c.vehicleId),
       group: groupOf(c.retainedDays),
       minutes: c.minutes,
-      share: s.windowMinutes > 0 ? c.minutes / s.windowMinutes : 0,
+      share: s.baseMinutes > 0 ? c.minutes / s.baseMinutes : 0,
       retainedDays: c.retainedDays,
       partialDays: c.partialDays,
       lastRun: c.lastRun,
@@ -80,20 +82,29 @@ export class ImpactService {
       days: s.days,
       fleet: s.fleet,
       operational: s.days > 0 ? s.operational : null,
-      windowMinutes: s.windowMinutes,
+      target: s.days > 0 ? s.target : null,
+      hoursPerCar: s.days > 0 ? s.hoursPerCar : null,
+      targetHoursPerCar: s.days > 0 ? s.targetHoursPerCar : null,
+      baseMinutes: s.baseMinutes,
       downMinutes: s.downMinutes,
+      plannedMinutes: s.plannedMinutes,
+      reserveMinutes: s.reserveMinutes,
       groups,
       top: {
         cars: top.length,
         minutes: topMinutes,
-        simulated: s.days > 0 && s.windowMinutes > 0 ? 1 - (s.downMinutes - topMinutes) / s.windowMinutes : null,
+        simulated: s.days > 0 && s.baseMinutes > 0 ? 1 - (s.downMinutes - topMinutes) / s.baseMinutes : null,
       },
       cars,
     };
   }
 
-  async mkbf(q: ImpactQuery): Promise<MkbfImpact> {
-    const { used, fellBack, data } = await this.resolve('mkbf', q, (w) => this.mkbfRows(w), (d) => d.breakdowns > 0);
+  /** Com o recorte da frota (lote, tecnologia…), só os carros do grupo: o modo Comparar abre um lado. */
+  async mkbf(q: MkbfImpactQuery): Promise<MkbfImpact> {
+    const group = await resolveFleetGroup(this.prisma, q);
+    // Com recorte, o lado que rodou e não quebrou no ponto tem dado (zero quebra): não recua para
+    // outro dia, que seria outra conta que a do lado vizinho no modo Comparar.
+    const { used, fellBack, data } = await this.resolve('mkbf', q, (w) => this.mkbfRows(w, group?.ids), (d) => d.breakdowns > 0 || (group !== null && d.km > 0));
     const { km, breakdowns, running } = data;
     const fleetMkbf = breakdowns > 0 ? km / breakdowns : null;
     const info = await this.vehicles(data.rows.map((r) => r.vehicleId));
@@ -147,9 +158,10 @@ export class ImpactService {
   }
 
   /** Km e quebras por carro, com os filtros de MetricsService.mkbf: a soma é o número do cartão. */
-  private async mkbfRows(w: Window): Promise<{ km: number; breakdowns: number; running: number; rows: MkbfRow[] }> {
+  private async mkbfRows(w: Window, ids?: string[]): Promise<{ km: number; breakdowns: number; running: number; rows: MkbfRow[] }> {
     const from = startOfDay(w.from);
     const to = endOfDay(w.to);
+    const own = ids ? { vehicleId: { in: ids } } : {};
     const [readings, events] = await Promise.all([
       this.prisma.odometerReading.groupBy({
         by: ['vehicleId'],
@@ -158,11 +170,12 @@ export class ImpactService {
           status: { not: OdometerStatus.REJECTED },
           deltaKm: { gt: 0 },
           vehicle: { application: 'FROTA' },
+          ...own,
         },
         _sum: { deltaKm: true },
       }),
       this.prisma.failureEvent.findMany({
-        where: { reportedAt: { gte: from, lte: to }, isUnscheduledReturn: true },
+        where: { reportedAt: { gte: from, lte: to }, isUnscheduledReturn: true, ...own },
         select: { vehicleId: true, ccoDefect: true, catalogItem: { select: { description: true } } },
       }),
     ]);

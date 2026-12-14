@@ -1,10 +1,10 @@
 import {
   PREVENTIVE_ADHERENCE_DEFAULT_GOAL,
-  PREVENTIVE_BURNDOWN_LOTS,
   PREVENTIVE_HISTORY_MONTHS,
   PREVENTIVE_MAX_RANGE_MONTHS,
   PREVENTIVE_RANGE_POINT_KM,
   PREVENTIVE_UPCOMING_DAYS,
+  type FleetGroupFilter,
   type PreventiveBurndown,
   type PreventiveBurndownItem,
   type PreventiveBurndownLot,
@@ -71,6 +71,8 @@ export interface BurndownVehicle {
   id: string;
   code: string;
   ccoPrefix: string | null;
+  /** Lote de operação do cadastro ("E8", "AR9"): o recorte "por lote" do cartão. */
+  lot?: string | null;
   /** Situação do carro agora; só acompanha a linha. */
   status?: VehicleStatus | null;
   /** Parada preventiva em aberto do carro, se houver. */
@@ -98,8 +100,12 @@ export interface BurndownInput {
   today: string;
   vehicles: BurndownVehicle[];
   services: BurndownService[];
-  /** Recorte: só os carros do lote (começo do prefixo do CCO). */
+  /** Recorte: só os carros do lote (começo do prefixo do CCO). Antigo: o cartão manda o recorte da frota. */
   lot?: PreventiveBurndownLot | null;
+  /** O recorte da frota como foi pedido; só volta em `filter` (quem filtra é `vehicleIds`). */
+  group?: FleetGroupFilter | null;
+  /** Recorte da frota já resolvido: só os carros desta lista (vazia = nenhum carro). */
+  vehicleIds?: ReadonlySet<string> | null;
   /** Recorte: só as janelas deste pacote. */
   package?: string | null;
   /** Meta de aderência, em %. */
@@ -568,7 +574,8 @@ function rangeRows(input: BurndownInput, by: Map<string, BurndownService[]>, fir
 export function computePreventiveBurndown(input: BurndownInput): PreventiveBurndown {
   const lot = input.lot ?? null;
   const pkg = input.package ?? null;
-  const inFilter = (r: Row) => (!lot || (r.ccoPrefix ?? '').startsWith(lot)) && (!pkg || r.packageName === pkg);
+  const ids = input.vehicleIds ?? null;
+  const inFilter = (r: Row) => (!lot || (r.ccoPrefix ?? '').startsWith(lot)) && (!ids || ids.has(r.vehicleId)) && (!pkg || r.packageName === pkg);
   const by = servicesByVehicle(input.services);
 
   // Período de vários meses: as janelas de cada mês somadas (ver rangeRows); as herdadas são as do primeiro.
@@ -616,6 +623,8 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
     }
   }
 
+  const lotOf = new Map(input.vehicles.map((v) => [v.id, v.lot ?? null]));
+  const lotNames = [...new Set(input.vehicles.map((v) => v.lot).filter((l): l is string => !!l))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
   const names = [...new Set(all.rows.map((r) => r.packageName))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
   // Recorte (lote, pacote): no período de vários meses, a aderência segue a mesma régua do topo.
   const slice = (key: string, pred: (r: Row) => boolean): PreventiveBurndownSlice => {
@@ -637,7 +646,7 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
     to: f.to,
     asOf: dayOf(f.asOfN),
     closed: f.closed,
-    filter: { lot, package: pkg },
+    filter: { lot, package: pkg, group: input.group ?? null },
     goal: input.goal ?? PREVENTIVE_ADHERENCE_DEFAULT_GOAL,
     kpis: { ...kpis, upcoming: upcoming.length },
     // Num período longo o gráfico é mês a mês (history): a série diária não é usada.
@@ -646,7 +655,8 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
     upcoming: upcoming.map(toItem),
     packages: names,
     breakdown: {
-      lots: PREVENTIVE_BURNDOWN_LOTS.map((l) => slice(l, (r) => (r.ccoPrefix ?? '').startsWith(l))),
+      // Pelo lote do cadastro, o mesmo que o recorte da frota usa: tocar na linha recorta pelo lote dela.
+      lots: lotNames.map((l) => slice(l, (r) => lotOf.get(r.vehicleId) === l)),
       packages: names
         .map((n) => slice(n, (r) => r.packageName === n))
         .filter((s) => s.planned > 0)

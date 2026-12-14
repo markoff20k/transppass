@@ -29,6 +29,7 @@ import { AvailabilityService } from '../metrics/availability.service';
 import { reasonOf } from '../common/work-order-reason';
 import { HOLDING_FIRST, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
+import { fleetGroupOf, fleetGroupWhere } from '../dashboard/fleet-group';
 
 const DAY_MS = 86_400_000;
 
@@ -310,7 +311,7 @@ export class VehiclesService {
       if (byDay.has(key)) byDay.set(key, (byDay.get(key) ?? 0) + r.deltaKm);
     }
 
-    // Disponibilidade na janela de operação: os dias com dado dos últimos 30; sem nenhum, os 30 até o último dia do carro na frota.
+    // Disponibilidade operacional (horas disponíveis ÷ horas exigidas): os dias com dado dos últimos 30; sem nenhum, os 30 até o último dia do carro na frota.
     const today = localDate(now);
     let avail = await this.fleetAvailability.summary(localDate(d30), today, id);
     if (avail.days === 0) {
@@ -353,6 +354,8 @@ export class VehiclesService {
         mkbf: events30 > 0 ? Math.round(kmTraveled / events30) : null,
         downtimeHours: Math.round(avail.downMinutes / 60),
         availability: avail.operational,
+        availabilityTarget: avail.target,
+        hoursPerDay: avail.hoursPerCar === null ? null : Math.round(avail.hoursPerCar * 10) / 10,
       },
       kmByDay: [...byDay.entries()].map(([date, km]) => ({ date, km })),
       components: components
@@ -401,7 +404,11 @@ function nextPackageFor<T extends { name: string; intervalKm: number; offsetKm: 
 }
 
 function buildWhere(query: VehicleQuery): Prisma.VehicleWhereInput {
+  // O recorte da frota é o mesmo `where` dos indicadores (só carros da frota, OU dentro da
+  // dimensão, E entre elas). Vai num AND porque ele e a busca usam OR cada um.
+  const group = fleetGroupOf(query);
   return {
+    ...(group ? { AND: [fleetGroupWhere(group)] } : {}),
     ...(query.onlyActive ? { isActive: true } : {}),
     ...(query.technology ? { technology: query.technology } : {}),
     ...(query.status ? { status: query.status as PrismaVehicleStatus } : {}),

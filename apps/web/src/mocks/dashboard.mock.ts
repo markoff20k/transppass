@@ -471,7 +471,7 @@ function buildNotices() {
 
 const WIDGET_SAMPLE: Record<
   string,
-  { value: number; previous: number; unit: string; detail: string; higherIsBetter: boolean }
+  { value: number; previous: number; unit: string; detail: string; higherIsBetter: boolean; target?: number; hoursPerCar?: number; targetHoursPerCar?: number }
 > = {
   mkbf: {
     value: 3890,
@@ -492,7 +492,10 @@ const WIDGET_SAMPLE: Record<
     value: 91.4,
     previous: 89.2,
     unit: 'pct',
-    detail: '9.720 h paradas em 113.000 h de janela (4h à 1h)',
+    detail: '≈ 19,9 h/dia por carro · 9.720h00 de parada em 124.600h00 exigidas',
+    target: 86.2,
+    hoursPerCar: 19.9,
+    targetHoursPerCar: 19.8,
     higherIsBetter: true,
   },
   fleetReady: {
@@ -639,8 +642,8 @@ export const dashboardHandlers = [
     await delay();
     const url = new URL(request.url);
     const day = url.searchParams.get('day');
-    // A janela de operação: das 4h à 1h, na ordem em que o dia corre.
-    const hours = [...Array.from({ length: 20 }, (_, i) => i + 4), 0].map((hour) => ({
+    // O dia inteiro, da 0h às 23h.
+    const hours = Array.from({ length: 24 }, (_, hour) => hour).map((hour) => ({
       hour,
       rate: availabilityCurve(hour),
       today: day ? (hour >= 4 && hour <= 17 ? availabilityCurve(hour) - 0.02 : null) : null,
@@ -651,16 +654,17 @@ export const dashboardHandlers = [
     await delay();
     const day = new URL(request.url).searchParams.get('day') ?? '2026-11-22';
     const car = (i: number, state: string, minutes: number, extra: object = {}) => ({
-      vehicleId: `v-${i}`, code: String(10001 + i), plate: `TPP${i}A${10 + i}`, state, lastRun: null, stoppedDays: null, fichaTime: null, minutes, intervals: minutes ? [[1500 - minutes, 1500]] : [], byWorkOrder: false, ...extra,
+      vehicleId: `v-${i}`, code: String(10001 + i), plate: `TPP${i}A${10 + i}`, state, lastRun: null, stoppedDays: null, fichaTime: null, minutes, intervals: minutes ? [[1440 - minutes, 1440]] : [], baseMinutes: 1386, plannedMinutes: 0, byWorkOrder: false, ...extra,
     });
     return HttpResponse.json({
       day, requestedDay: day, fellBack: false, firstDay: '2026-01-01', lastDay: day, fullOperation: true, estimated: true,
-      fleet: 449, operational: 0.9495, ready: 0.9621, windowMinutes: 1260,
+      fleet: 449, operational: 0.9495, ready: 0.9621, target: 0.862, hoursPerCar: 19.9, targetHoursPerCar: 19.8, dayMinutes: 1440, baseMinutes: 449 * 1386, plannedMinutes: 300, reserveMinutes: 0,
       cars: [
-        car(1, 'RETAINED', 1260, { lastRun: '2026-11-18', stoppedDays: 3 }),
-        car(2, 'RETAINED', 1260, { lastRun: '2026-11-20', stoppedDays: 1 }),
+        car(1, 'RETAINED', 1386, { lastRun: '2026-11-18', stoppedDays: 3 }),
+        car(2, 'RETAINED', 1386, { lastRun: '2026-11-20', stoppedDays: 1 }),
         car(3, 'PARTIAL', 310, { fichaTime: '07:42' }),
         car(4, 'PARTIAL', 60, { fichaTime: '18:05' }),
+        car(7, 'PLANNED', 0, { lastRun: '2026-11-21', stoppedDays: 1, plannedMinutes: 300 }),
         car(5, 'IDLE', 0, { lastRun: '2026-11-19', stoppedDays: 2 }),
         car(6, 'IMMOBILIZED', 0, { lastRun: '2026-10-02', stoppedDays: 50 }),
       ],

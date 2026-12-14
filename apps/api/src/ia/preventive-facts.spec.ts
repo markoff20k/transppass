@@ -42,7 +42,7 @@ function burndown(over: Partial<Omit<PreventiveBurndown, 'kpis'>> & { kpis?: Par
     to: '2026-12-31',
     asOf: '2026-12-10',
     closed: false,
-    filter: { lot: null, package: null },
+    filter: { lot: null, package: null, group: null },
     goal: 90,
     kpis: {
       planned: 40,
@@ -218,9 +218,10 @@ describe('burndownFacts', () => {
     ]);
   });
 
-  it('visão recortada por lote ou pacote diz qual é o recorte', () => {
-    expect(burndownFacts(burndown({ filter: { lot: '81', package: null } })).recorte).toEqual({ lote: 'E8', pacote: null });
-    expect(burndownFacts(burndown({ filter: { lot: null, package: 'Revisão A' } })).recorte).toEqual({ lote: null, pacote: 'Revisão A' });
+  it('visão recortada por lote, frota ou pacote diz qual é o recorte', () => {
+    expect(burndownFacts(burndown({ filter: { lot: '81', package: null, group: null } })).recorte).toEqual({ lote: 'E8', pacote: null });
+    expect(burndownFacts(burndown({ filter: { lot: null, package: 'Revisão A', group: null } })).recorte).toEqual({ lote: null, pacote: 'Revisão A' });
+    expect(burndownFacts(burndown({ filter: { lot: null, package: null, group: { lots: ['E8'], technologies: ['DIESEL'] } } })).recorte).toEqual({ lote: null, frota: 'E8 · Diesel', pacote: null });
   });
 
   it('não leva nome de sistema de origem nem campo interno para o prompt', () => {

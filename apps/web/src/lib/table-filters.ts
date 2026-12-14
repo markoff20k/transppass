@@ -1,5 +1,6 @@
 import { useUiState } from '@/features/auth/use-ui-pref';
-import { useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CCO_LOT_NAMES, type CcoLot } from '@/components/ui/car-code';
+import { groupLabel, normalizeGroup, parseGroup, useFleetGroupTest, type FleetGroup } from '@/lib/fleet-group';
 
 /**
  * Filtros por coluna de toda tabela que já tem as linhas na tela: um controle
@@ -43,16 +44,18 @@ export interface TableFilters<T> {
   resetKey: string;
   /** Opções de uma coluna de lista. */
   optionsOf: (key: string) => string[];
-  /** Seletor de carros 80/81 no topo da tabela; só existe quando a tabela tem carro. */
-  lot: { value: CcoLot | ''; set: (v: CcoLot | '') => void } | null;
+  /** Recorte da frota (lote, tecnologia, classe, modelo) no topo da tabela; só existe quando a tabela tem carro. */
+  fleet: { group: FleetGroup | null; set: (g: FleetGroup | null) => void; label: string } | null;
 }
 
 export interface TableFiltersOptions<T> {
-  /** Número do carro da linha: liga o seletor 80/81 (pelo prefixo do CCO). */
+  /** Número do carro da linha: liga o recorte da frota no topo da tabela. */
   car?: (row: T) => string | null | undefined;
 }
 
+/** Filtro de lote da versão antiga (80/81), lido como recorte por lote. */
 const LOT_KEY = '_lote';
+const GROUP_KEY = '_recorte';
 
 const NONE: Record<string, string> = {};
 const TZ = 'America/Sao_Paulo';
@@ -150,7 +153,6 @@ function rowTest<T>(col: FilterCol<T>, values: Record<string, string>): ((row: T
  */
 export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: readonly FilterCol<T>[], opts: TableFiltersOptions<T> = {}): TableFilters<T> {
   const [values, setValues] = useUiState<Record<string, string>>(`${prefKey}.filters`, NONE);
-  const prefixes = useCcoPrefixes();
 
   const set = (key: string, value: string) =>
     setValues((prev) => {
@@ -165,8 +167,19 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
   // Só vale o que é de uma coluna que existe: filtro salvo de coluna retirada não esconde linha.
   const tests = cols.map((c) => rowTest(c, values)).filter((t): t is (row: T) => boolean => t !== null);
   const car = opts.car;
-  const lot = values[LOT_KEY] ?? '';
-  if (car && lot) tests.push((row) => (prefixes.get(car(row) ?? '') ?? '').startsWith(lot));
+  const legacyLot = CCO_LOT_NAMES[values[LOT_KEY] as CcoLot] as string | undefined;
+  const group = parseGroup(values[GROUP_KEY]) ?? (legacyLot ? { lots: [legacyLot] } : null);
+  const groupTest = useFleetGroupTest(car ? group : null);
+  if (car && groupTest) tests.push((row) => groupTest(car(row)));
+  const setGroup = (g: FleetGroup | null) =>
+    setValues((prev) => {
+      const next = { ...prev };
+      delete next[LOT_KEY];
+      const n = normalizeGroup(g);
+      if (n) next[GROUP_KEY] = JSON.stringify(n);
+      else delete next[GROUP_KEY];
+      return next;
+    });
   const filtered = tests.length === 0 ? rows : rows.filter((row) => tests.every((t) => t(row)));
 
   const optionsOf = (key: string) => {
@@ -190,6 +203,6 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
     total: rows.length,
     resetKey: JSON.stringify(values),
     optionsOf,
-    lot: car ? { value: (lot as CcoLot | ''), set: (v) => set(LOT_KEY, v) } : null,
+    fleet: car ? { group, set: setGroup, label: groupLabel(group) } : null,
   };
 }

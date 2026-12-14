@@ -467,8 +467,8 @@ export class MetricsService {
   }
 
   /**
-   * Disponibilidade operacional do período: horas disponíveis ÷ horas da janela de operação
-   * (4h à 1h), na frota em operação. A conta mora no AvailabilityService.
+   * Disponibilidade operacional do período: horas disponíveis ÷ horas exigidas (24 h menos os
+   * descontos de AVAILABILITY_RULES), na frota em operação. A conta mora no AvailabilityService.
    */
   async availability(from: Date, to: Date, scope?: VehicleScope): Promise<number | null> {
     return (await this.fleetAvailability.summary(isoDay(from), isoDay(to), scope)).operational;

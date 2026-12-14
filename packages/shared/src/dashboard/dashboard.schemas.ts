@@ -46,7 +46,7 @@ export interface MkbfPoint {
 }
 
 export interface HourAvailability {
-  /** Hora em que a faixa começa, na ordem da janela de operação: 4, 5 … 23, 0. */
+  /** Hora em que a faixa começa: 0, 1 … 23 (o dia inteiro, 24 faixas). */
   hour: number;
   /** Fração da frota disponível naquela faixa, na média dos dias com dado do período; nulo sem dado. */
   rate: number | null;
@@ -527,6 +527,14 @@ export interface DashboardWidget {
   weatherNotes?: string[];
   /** Trânsito pesado no pico com o diesel rendendo menos (cartão de diesel da frota). */
   trafficNotes?: string[];
+  /**
+   * Só na disponibilidade operacional: a meta do período, na mesma unidade do valor (percentual,
+   * 86,6 = 86,6%), ponderada pelos carros de cada tecnologia do recorte. Nula sem dado.
+   */
+  target?: number | null;
+  /** Só na disponibilidade operacional: horas disponíveis por carro por dia (20,4) e as que a meta pede. */
+  hoursPerCar?: number | null;
+  targetHoursPerCar?: number | null;
   /** O gráfico do período (nulo no ranking de falhas, que tem corpo próprio). */
   series: WidgetSeries | null;
 }
@@ -613,6 +621,8 @@ export interface AvailabilityHours {
   fellBack: boolean;
   /** Dias que entraram na média. */
   days: number;
+  /** Meta da disponibilidade operacional (fração) da frota nos dias da média. Nula sem dado. */
+  target?: number | null;
 }
 
 export const availabilityDaysQuerySchema = z.object({
@@ -623,10 +633,14 @@ export type AvailabilityDaysQuery = z.infer<typeof availabilityDaysQuerySchema>;
 
 export interface AvailabilityDayPoint {
   date: string;
-  /** Disponibilidade operacional do dia: horas disponíveis ÷ horas da janela (4h à 1h). */
+  /** Disponibilidade operacional do dia: horas disponíveis ÷ horas exigidas (base de 24 h menos os descontos). */
   rate: number;
   /** Frota apta na saída: carros aptos às 4h ÷ frota em operação. */
   ready: number;
+  /** Meta do dia (fração), ponderada pelos carros de cada tecnologia. */
+  target: number | null;
+  /** Horas disponíveis por carro no dia (média da frota). */
+  hoursPerCar: number | null;
 }
 
 /** Disponibilidade dia a dia num intervalo: o eixo do gráfico quando o período tem vários dias. */
@@ -641,15 +655,18 @@ export interface AvailabilityDays {
 
 export const availabilityCarsQuerySchema = z.object({
   day: z.string().regex(ISO_DAY),
+  /** Recorte da frota (o mesmo dos widgets): só os carros do grupo, com o número do grupo. */
+  ...fleetGroupShape,
 });
 export type AvailabilityCarsQuery = z.infer<typeof availabilityCarsQuerySchema>;
 
 /**
  * Como o carro entrou na conta do dia: retido (não saiu, tem ficha ou quebra), parcial (quebrou
- * e rodou menos), reserva (não saiu e não tem ficha: não derruba o número) ou imobilizado
- * (mais de 30 dias sem rodar e sem ficha: fora da frota em operação).
+ * e rodou menos), preventiva (parada em preventiva apurada, que sai da base: não derruba o
+ * número), reserva (não saiu e não tem ficha: não derruba o número) ou imobilizado (mais de 30
+ * dias sem rodar e sem ficha: fora da frota em operação).
  */
-export const AVAILABILITY_CAR_STATES = ['RETAINED', 'PARTIAL', 'IDLE', 'IMMOBILIZED'] as const;
+export const AVAILABILITY_CAR_STATES = ['RETAINED', 'PARTIAL', 'PLANNED', 'IDLE', 'IMMOBILIZED'] as const;
 export type AvailabilityCarState = (typeof AVAILABILITY_CAR_STATES)[number];
 
 export interface AvailabilityCar {
@@ -663,9 +680,13 @@ export interface AvailabilityCar {
   stoppedDays: number | null;
   /** Hora da ficha de quebra do dia ("14:20"), quando a parada é parcial. */
   fichaTime: string | null;
-  /** Minutos indisponíveis dentro da janela do dia. */
+  /** Minutos indisponíveis no dia, limitados à base do carro. */
   minutes: number;
-  /** Os trechos indisponíveis, em minutos desde a 0h do dia (a janela vai de 240 a 1500). */
+  /** Base (minutos exigidos) do carro no dia: 24 h menos os descontos da tecnologia dele. */
+  baseMinutes: number;
+  /** Minutos de preventiva apurados no dia: saem da base do carro (não derrubam o número). */
+  plannedMinutes: number;
+  /** Os trechos indisponíveis, em minutos desde a 0h do dia (0 a 1440). */
   intervals: [number, number][];
   /** A parada veio (também) de OS aberta no sistema. */
   byWorkOrder: boolean;
@@ -686,10 +707,23 @@ export interface AvailabilityCars {
   estimated: boolean;
   fleet: number;
   operational: number | null;
+  /** Meta do dia (fração), ponderada pelos carros de cada tecnologia. */
+  target: number | null;
+  /** Horas disponíveis por carro no dia, e as que a meta pede. */
+  hoursPerCar: number | null;
+  targetHoursPerCar: number | null;
   ready: number | null;
-  /** Minutos de janela do dia por carro: 21 h (4h à 1h), menos no dia em andamento. */
-  windowMinutes: number;
+  /** Minutos do dia já decorridos: 1440 em dia fechado. É o eixo (0h às 24h) da linha do tempo dos carros. */
+  dayMinutes: number;
+  /** Minutos exigidos do dia, somados os carros. */
+  baseMinutes: number;
+  /** Preventiva apurada no dia (minutos, somados os carros): saiu da base. */
+  plannedMinutes: number;
+  /** Preventiva tirada da base pela média de 7 h/mês, nos carros sem apuração no dia (minutos). */
+  reserveMinutes: number;
   cars: AvailabilityCar[];
+  /** Com recorte: o tamanho do grupo ao lado do da frota. */
+  scope?: WidgetScope;
 }
 
 // --- Cards de baixo do Dashboard, cada um com o próprio período ---------------
@@ -805,13 +839,16 @@ export const iaIndicatorsInputSchema = z
     widgets: z.array(iaWidgetRefSchema).max(24),
     /** O cartão das preventivas (burndown) tem endpoint próprio: vão o mês e o recorte que estão na tela. */
     preventiveBurndown: z
-      .object({ month: burndownMonthSchema, lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(), package: burndownPackageSchema.optional() })
+      // O recorte da frota vai como na URL do cartão (listas em texto: "E8,AR9").
+      .object({ month: burndownMonthSchema, lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(), package: burndownPackageSchema.optional(), ...fleetGroupShape })
       .optional(),
     /** Redige de novo, mesmo havendo leitura recente para estes cartões. */
     force: z.boolean().default(false),
   })
   .refine((v) => v.widgets.length > 0 || !!v.preventiveBurndown, { message: 'Nenhum cartão para ler', path: ['widgets'] });
 export type IaIndicatorsInput = z.infer<typeof iaIndicatorsInputSchema>;
+/** O corpo como a tela manda (o recorte da frota em texto, antes da validação). */
+export type IaIndicatorsBody = z.input<typeof iaIndicatorsInputSchema>;
 
 export const iaWidgetReadingInputSchema = iaWidgetRefSchema.extend({ force: z.boolean().default(false) });
 export type IaWidgetReadingInput = z.infer<typeof iaWidgetReadingInputSchema>;
@@ -886,6 +923,10 @@ export const impactQuerySchema = z.object({
 });
 export type ImpactQuery = z.infer<typeof impactQuerySchema>;
 
+/** As quebras do período abertas por carro, com o recorte da frota opcional (o mesmo dos widgets). */
+export const mkbfImpactQuerySchema = impactQuerySchema.extend(fleetGroupShape);
+export type MkbfImpactQuery = z.infer<typeof mkbfImpactQuerySchema>;
+
 /**
  * Como o carro pesou na disponibilidade do período:
  *  - ALL: retido na saída em todos os dias do período (parado o período todo);
@@ -903,9 +944,9 @@ export interface AvailabilityImpactCar {
   plate: string | null;
   model: string | null;
   group: AvailabilityImpactGroup;
-  /** Minutos indisponíveis dentro da janela, somados os dias do período. */
+  /** Minutos indisponíveis, somados os dias do período. */
   minutes: number;
-  /** Quanto o carro tirou do indicador: minutos dele ÷ minutos de janela da frota (fração; 0,0022 = 0,22 ponto). */
+  /** Quanto o carro tirou do indicador: minutos dele ÷ minutos exigidos da frota (fração; 0,0022 = 0,22 ponto). */
   share: number;
   /** Dias em que não estava apto na saída. */
   retainedDays: number;
@@ -927,8 +968,18 @@ export interface AvailabilityImpact {
   fleet: number;
   /** Disponibilidade operacional do período (fração). Nulo sem dado. */
   operational: number | null;
-  windowMinutes: number;
+  /** Meta do período (fração), ponderada pelos carros de cada tecnologia. */
+  target: number | null;
+  /** Horas disponíveis por carro por dia, e as que a meta pede. */
+  hoursPerCar: number | null;
+  targetHoursPerCar: number | null;
+  /** Minutos exigidos (base) da frota no período. */
+  baseMinutes: number;
   downMinutes: number;
+  /** Preventiva apurada no período (minutos): saiu da base, não é perda. */
+  plannedMinutes: number;
+  /** Preventiva tirada da base pela média de 7 h/mês, nos carros-dia sem apuração (minutos). */
+  reserveMinutes: number;
   groups: { group: AvailabilityImpactGroup; cars: number; minutes: number }[];
   /** Os carros de maior peso juntos, e a disponibilidade do período se eles estivessem disponíveis. */
   top: { cars: number; minutes: number; simulated: number | null };
@@ -1003,10 +1054,12 @@ export const preventiveBurndownQuerySchema = z.object({
   month: burndownMonthSchema.optional(),
   /** Primeiro mês do período ("AAAA-MM"), quando o cartão pede mais de um mês (este ano, trimestre…). */
   fromMonth: burndownMonthSchema.optional(),
-  /** Só os carros do lote (começo do prefixo do CCO). */
+  /** Só os carros do lote (começo do prefixo do CCO). Antigo: o cartão manda o recorte da frota abaixo. */
   lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(),
   /** Só as janelas deste pacote (nome como vem em `packages`). */
   package: burndownPackageSchema.optional(),
+  /** O recorte da frota (lote, tecnologia, classe, fabricante + modelo), o mesmo dos indicadores. */
+  ...fleetGroupShape,
 });
 export type PreventiveBurndownQuery = z.infer<typeof preventiveBurndownQuerySchema>;
 
@@ -1130,8 +1183,8 @@ export interface PreventiveBurndown {
   asOf: string;
   /** O último dia do mês já passou. */
   closed: boolean;
-  /** Recorte pedido (lote e pacote); nulo = todos. */
-  filter: { lot: PreventiveBurndownLot | null; package: string | null };
+  /** Recorte pedido (lote antigo, pacote e o recorte da frota); nulo = todos. */
+  filter: { lot: PreventiveBurndownLot | null; package: string | null; group: FleetGroupFilter | null };
   /** Meta de aderência, em %. */
   goal: number;
   /** Os números do mês contam só as janelas que vencem nele; as herdadas vêm à parte. */

@@ -27,7 +27,9 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
-import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
@@ -245,8 +247,10 @@ export function ConsumptionPage() {
 
   const [search, setSearch] = useUiState<string>('consumo.search', '');
   const [flag, setFlag] = useUiState<FlagFilter>('consumo.flag', 'ALL');
-  const [lot, setLot] = useUiState<CcoLot | ''>('consumo.lot', '');
-  const prefixes = useCcoPrefixes();
+  // Recorte da frota (lote, tecnologia, classe, modelo): o mesmo painel dos cartões do Dashboard, salvo na conta.
+  const [group, setGroup] = useFleetGroupState('consumo');
+  const inGroup = useFleetGroupTest(group);
+  const groupKey = JSON.stringify(group);
   // Qual aviso da faixa de qualidade está aberto com a lista de carros e dias.
   const [qualityOpen, setQualityOpen] = useState<'kmNoFuel' | 'fuelNoKm' | null>(null);
   const [sort, toggleSort] = useSortState<SortKey>(
@@ -262,7 +266,7 @@ export function ConsumptionPage() {
       if (flag === 'OFF' && r.flag !== ConsumptionFlag.HIGH && r.flag !== ConsumptionFlag.WATCH)
         return false;
       if (flag !== 'ALL' && flag !== 'OFF' && r.flag !== flag) return false;
-      if (!matchesLot(prefixes, r.code, lot)) return false;
+      if (inGroup && !inGroup(r.code)) return false;
       if (
         term &&
         !r.code.toLowerCase().includes(term) &&
@@ -293,11 +297,11 @@ export function ConsumptionPage() {
       if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb, 'pt-BR', { numeric: true }) * dir;
       return ((va as number) - (vb as number)) * dir || carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true });
     });
-  }, [data, flag, term, sort, carLabel, lot, prefixes]);
+  }, [data, flag, term, sort, carLabel, inGroup]);
   const pager = usePager(
     'consumo-carros',
     rows.length,
-    `${energy}|${from}|${to}|${flag}|${term}|${lot}|${sort.key}|${sort.dir}`,
+    `${energy}|${from}|${to}|${flag}|${term}|${groupKey}|${sort.key}|${sort.dir}`,
   );
 
   const weekly = period.days > WEEKLY_FROM_DAYS;
@@ -824,7 +828,7 @@ export function ConsumptionPage() {
                     aria-label="Buscar carro"
                   />
                 </label>
-                <LotSegmented value={lot} onChange={setLot} />
+                <FleetGroupFilter value={group} onChange={setGroup} />
                 <div className="tp-segmented" role="radiogroup" aria-label="Situação">
                   {(
                     [
@@ -848,13 +852,13 @@ export function ConsumptionPage() {
                   ))}
                 </div>
                 <ActiveFilters
-                  on={Boolean(search.trim() || lot || flag !== 'ALL')}
+                  on={Boolean(search.trim() || group || flag !== 'ALL')}
                   shown={rows.length}
                   total={data?.vehicles.length ?? null}
                   unit={rows.length === 1 ? 'carro' : 'carros'}
                   onClear={() => {
                     setSearch('');
-                    setLot('');
+                    setGroup(null);
                     setFlag('ALL');
                   }}
                 />

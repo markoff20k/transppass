@@ -22,9 +22,8 @@ import { AvailabilityEvents } from './availability-events';
 import { DowntimeCarsDrawer } from './downtime-cars';
 import { MkbfEvents } from './mkbf-events';
 
-/** Metas do PCM. A de disponibilidade é ARBITRADA em 85% até o PCM fixar (RF-38); a de MKBF é a do cliente. */
+/** Meta de MKBF do cliente. A da Disponibilidade operacional vem da API (ver availability-goal.ts). */
 export const MKBF_TARGET = 4000;
-export const AVAILABILITY_TARGET = 85;
 
 /** Primeiro carregamento, sem gráfico anterior para pôr sob o véu: o loader da marca no lugar do gráfico. */
 export const ChartLoading = () => (
@@ -212,7 +211,7 @@ export function MkbfBody({ from, to, through, vehicleId, series }: { from: strin
  * (ou uma faixa) lista os carros que derrubaram o número; o clique abre os
  * carros daquele dia.
  */
-export function AvailabilityBody({ from, to, vehicleId, series }: { from: string; to: string; vehicleId: string | null; series: WidgetSeries | null }) {
+export function AvailabilityBody({ from, to, vehicleId, series, targetPct }: { from: string; to: string; vehicleId: string | null; series: WidgetSeries | null; targetPct: number }) {
   const { t } = useI18n();
   const single = from === to;
   const day = single ? to : null;
@@ -259,7 +258,7 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
   if (!fleet) {
     return (
       <>
-        {series ? <WidgetSeriesChart series={series} unit="pct" target={AVAILABILITY_TARGET} label={t.dash.availability} format={(v) => formatValue(v, 'pct') ?? ''} /> : <NoSeries />}
+        {series ? <WidgetSeriesChart series={series} unit="pct" target={targetPct} label={t.dash.availability} format={(v) => formatValue(v, 'pct') ?? ''} /> : <NoSeries />}
         <ChartSlot />
       </>
     );
@@ -271,6 +270,7 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
         <RefreshVeil active={hours.isPlaceholderData} delay={0}>
           <AvailabilityByHourChart
             data={h.hours}
+            target={targetPct / 100}
             days={h.days}
             dayLabel={dayLabel}
             events={hDay && listOnHover ? (hour, tip) => <AvailabilityEvents day={hDay} hour={hour} pinned={tip.pinned} onOpenAll={() => setPickedDay(hDay)} /> : undefined}
@@ -282,6 +282,7 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
         <RefreshVeil active={days.isPlaceholderData} delay={0}>
           <AvailabilityByDayChart
             data={days.data.points}
+            target={targetPct / 100}
             events={listOnHover ? (date, tip) => <AvailabilityEvents day={date} pinned={tip.pinned} onOpenAll={() => setPickedDay(date)} /> : undefined}
             onPickDay={setPickedDay}
           />

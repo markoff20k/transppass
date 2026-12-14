@@ -47,8 +47,7 @@ export class FakeProvider implements IaProvider {
         usage: { input: 1200, output: 60, cacheRead: 900, cacheWrite: 0 },
       };
     }
-    const summary = results.map((r) => `• ${r.name}: ${describe(r.content)}`).join('\n');
-    const text = `Resposta de teste, montada a partir do que as consultas devolveram:\n\n${summary}`;
+    const text = chatAnswer(results);
     await stream(text, req.onText, req.signal);
     return {
       content: [{ type: 'text', text, citations: null }],
@@ -338,6 +337,103 @@ function describe(json: string): string {
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * A resposta simulada do chat no contrato dos blocos que o painel desenha:
+ * um parágrafo curto, um bloco de números, um de barras ou de série, o próximo
+ * passo e as perguntas de continuação. Os números saem do que as consultas
+ * devolveram; quando o resultado não tem o bastante, entram exemplos coerentes.
+ */
+function chatAnswer(results: { name: string; content: string }[]): string {
+  const parsed = results.map((r) => parseObj(r.content));
+  const consulted = results.map((r) => `${r.name} (${describe(r.content)})`).join('; ');
+  const intro = `Resposta simulada (modo de teste), montada a partir das consultas: ${clip(consulted, 220)}. Fora do modo de teste, a ia.Transppass redige a leitura destes mesmos números.`;
+
+  const nums = parsed.flatMap(numericLeaves).slice(0, 4);
+  const numRows =
+    nums.length >= 2
+      ? nums.map((n) => `${cell(n.label)} | ${fmtBr(n.value)}`)
+      : ['Km rodados | 644 mil | −3% | neutro', 'Quebras | 275 | +61% | ruim', 'MKBF | 2.342 km | −40% | ruim'];
+
+  const bars = parsed.flatMap(categoryBars).slice(0, 6);
+  const visual =
+    bars.length >= 2
+      ? ['```barras', 'titulo: O que as consultas devolveram', ...bars.map((b) => `${cell(b.label)} | ${fmtBr(b.value)}`), '```']
+      : [
+          '```serie',
+          'titulo: MKBF por dia, em km (exemplo)',
+          'meta: 4000',
+          '01/12 | 3900',
+          '02/12 | 3950',
+          '03/12 | 4120',
+          '04/12 | 3780',
+          '05/12 | 4060',
+          '```',
+        ];
+
+  return [
+    intro,
+    '',
+    '```numeros',
+    ...numRows,
+    '```',
+    '',
+    ...visual,
+    '',
+    '```passo',
+    'Abrir a tela correspondente e conferir os números com os dados reais, fora do modo de teste.',
+    '```',
+    '',
+    '```perguntas',
+    'Quais carros mais quebraram?',
+    'Comparar E8 e AR9',
+    '```',
+  ].join('\n');
+}
+
+function parseObj(json: string): Record<string, unknown> | null {
+  try {
+    const v = JSON.parse(json) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Números soltos do resultado (topo e um nível abaixo), com o caminho como rótulo. */
+function numericLeaves(v: Record<string, unknown> | null): { label: string; value: number }[] {
+  if (!v) return [];
+  const out: { label: string; value: number }[] = [];
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'tool') continue;
+    if (typeof x === 'number' && Number.isFinite(x)) out.push({ label: k, value: x });
+    else if (x && typeof x === 'object' && !Array.isArray(x))
+      for (const [k2, y] of Object.entries(x as Record<string, unknown>))
+        if (typeof y === 'number' && Number.isFinite(y)) out.push({ label: `${k} ${k2}`, value: y });
+  }
+  return out;
+}
+
+/** Barras: a primeira lista de objetos com um texto e um número; senão, o tamanho de cada lista. */
+function categoryBars(v: Record<string, unknown> | null): { label: string; value: number }[] {
+  if (!v) return [];
+  const lists = Object.entries(v).filter((e): e is [string, unknown[]] => Array.isArray(e[1]));
+  for (const [, list] of lists) {
+    const rows = list.flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const vals = Object.values(item as Record<string, unknown>);
+      const label = vals.find((x): x is string => typeof x === 'string' && x.trim() !== '');
+      const value = vals.find((x): x is number => typeof x === 'number' && Number.isFinite(x));
+      return label !== undefined && value !== undefined ? [{ label, value }] : [];
+    });
+    if (rows.length >= 2) return rows;
+  }
+  return lists.map(([k, list]) => ({ label: k, value: list.length }));
+}
+
+/** Rótulo seguro para a célula do bloco: sem barra vertical, sem quebra de linha. */
+const cell = (s: string) => clip(s.replace(/[|\r\n]+/g, ' ').trim(), 40);
+const fmtBr = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
 async function stream(
   text: string,

@@ -3,6 +3,8 @@ import type { VehicleClass, VehicleTechnology } from '../fleet/vehicle.schemas.j
 import type { MaterialRequestStatus } from '../materials/material.schemas.js';
 import type { WorkOrderStage } from './work-order-stage.js';
 import { FAILURE_MODE_CODES, POSITION_CODES, VMRS_SUBSYSTEM_CODES, positionRefinement } from '../catalog/failure-codes.js';
+// Só valor daqui para lá: o dashboard importa deste arquivo apenas tipos, então não há ciclo em execução.
+import { fleetGroupShape } from '../dashboard/dashboard.schemas.js';
 
 /**
  * E4 — Execução da manutenção (RF-17 a RF-22).
@@ -335,8 +337,10 @@ export const workOrderQuerySchema = z.object({
   onlyOverdue: z.coerce.boolean().default(false),
   /** Código da OS, prefixo ou placa. */
   search: z.string().trim().max(40).optional(),
-  /** Carros 80 (lote AR9) ou 81 (lote E8), pelo prefixo do CCO. */
+  /** Carros 80 (lote AR9) ou 81 (lote E8), pelo prefixo do CCO. Antigo; a tela manda o recorte abaixo. */
   lot: z.enum(['80', '81']).optional(),
+  /** Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo dos cartões do Dashboard. */
+  ...fleetGroupShape,
   /**
    * Período (dias de São Paulo, AAAA-MM-DD, inclusive): a OS que esteve aberta em algum momento
    * dele; a importada, pela data de abertura.
@@ -656,8 +660,10 @@ export const maintenanceHistoryQuerySchema = z.object({
   vehicleId: z.string().uuid().optional(),
   /** Número da OS, ficha, prefixo, placa ou trecho do alegado/constatado. */
   search: z.string().trim().max(60).optional(),
-  /** Carros 80 (lote AR9) ou 81 (lote E8): começo do prefixo do CCO. */
+  /** Carros 80 (lote AR9) ou 81 (lote E8): começo do prefixo do CCO. Antigo; a tela manda o recorte abaixo. */
   lot: z.enum(['80', '81']).optional(),
+  /** Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo dos cartões do Dashboard. */
+  ...fleetGroupShape,
 });
 export type MaintenanceHistoryQuery = z.infer<typeof maintenanceHistoryQuerySchema>;
 

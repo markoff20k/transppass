@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { TableFilters } from '@/lib/table-filters';
-import { LotSegmented } from './car-code';
+import { FleetGroupFilter } from './fleet-group-filter';
 
 const nf = (n: number) => n.toLocaleString('pt-BR');
 
@@ -79,7 +79,7 @@ export function FilterRow<T>({ filters }: { filters: TableFilters<T> }) {
 export function FilterTools<T>({ filters, children }: { filters: TableFilters<T>; children?: ReactNode }) {
   return (
     <span className="tp-filter-tools">
-      {filters.lot && <LotSegmented value={filters.lot.value} onChange={filters.lot.set} />}
+      {filters.fleet && <FleetGroupFilter value={filters.fleet.group} onChange={filters.fleet.set} />}
       {filters.active ? (
         <>
           <span className="tp-muted">

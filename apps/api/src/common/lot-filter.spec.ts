@@ -40,6 +40,23 @@ describe('filtro de carros 80/81', () => {
     expect(JSON.stringify(prisma.failureEvent.findMany.mock.calls[0][0].where)).not.toContain('ccoPrefix');
   });
 
+  it('eventos: o recorte da frota vira a lista de carros do grupo, somada aos outros filtros', async () => {
+    const { svc, prisma } = eventsSvc();
+    const vehicle = { findMany: jest.fn().mockResolvedValue([{ id: 'v1' }, { id: 'v2' }]), count: jest.fn().mockResolvedValue(10) };
+    Object.assign(prisma, { vehicle });
+    await svc.list(eventQuerySchema.parse({ lots: 'E8', technologies: 'DIESEL', vehicle: '759' }));
+    expect(vehicle.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({ lot: { in: ['E8'] }, technology: { in: ['DIESEL'] } }));
+    const where = prisma.failureEvent.findMany.mock.calls[0][0].where;
+    expect(where.AND).toEqual(expect.arrayContaining([{ vehicleId: { in: ['v1', 'v2'] } }]));
+  });
+
+  it('eventos: recorte sem carro devolve nada, nunca a frota inteira', async () => {
+    const { svc, prisma } = eventsSvc();
+    Object.assign(prisma, { vehicle: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(10) } });
+    await svc.list(eventQuerySchema.parse({ classes: 'NADA' }));
+    expect(prisma.failureEvent.findMany.mock.calls[0][0].where.AND).toEqual([{ vehicleId: { in: [] } }]);
+  });
+
   function historySvc() {
     const prisma = {
       maintenanceRecord: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },

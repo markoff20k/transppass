@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { HOLDING_FIRST } from '../common/manual-work-order';
 import { LiveService } from '../live/live.service';
 import { packagesFor } from '../scheduling/scheduling.service';
+import { fleetGroupOf, resolveFleetGroup } from './fleet-group';
 import {
   HISTORY_DAYS,
   MATCH_MARGIN_DAYS,
@@ -109,7 +110,8 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     const first = rangeStart(month, query.fromMonth);
     // A carga cobre a evolução (6 meses) ou o período pedido, o que for mais longo.
     const back = Math.max(PREVENTIVE_HISTORY_MONTHS - 1, monthsBetween(first, month));
-    const [loaded, schedules, goal] = await Promise.all([this.loadCached(month, now, back), this.openSchedules(), this.goal()]);
+    // O recorte da frota vira a lista de carros uma vez por pedido; a carga do km segue a mesma para todos.
+    const [loaded, schedules, goal, group] = await Promise.all([this.loadCached(month, now, back), this.openSchedules(), this.goal(), resolveFleetGroup(this.prisma, query)]);
     return computePreventiveBurndown({
       month,
       fromMonth: first,
@@ -118,6 +120,8 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       services: loaded.services,
       lot: query.lot ?? null,
       package: query.package ?? null,
+      group: fleetGroupOf(query),
+      vehicleIds: group ? new Set(group.ids) : null,
       goal,
       memo: loaded.memo,
     });
@@ -368,7 +372,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     const [vehicles, packages, readings, fichas, orders] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { isActive: true, application: 'FROTA' },
-        select: { id: true, code: true, ccoPrefix: true, status: true, technology: true, model: true, manufacturer: true, kmProjection: { select: { avgDailyKm: true } } },
+        select: { id: true, code: true, ccoPrefix: true, lot: true, status: true, technology: true, model: true, manufacturer: true, kmProjection: { select: { avgDailyKm: true } } },
       }),
       this.prisma.maintenancePackage.findMany({
         where: { intervalKm: { gt: 0 }, plan: { isActive: true, effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] } },
@@ -427,6 +431,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
         id: v.id,
         code: v.code,
         ccoPrefix: v.ccoPrefix,
+        lot: v.lot,
         status: v.status,
         packages: packagesFor(packages, v).map((p) => ({
           id: p.id,

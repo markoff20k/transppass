@@ -48,7 +48,7 @@ import { recordsThrough } from './opened-full-day';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
 import { BoardService } from '../metrics/board.service';
-import { AvailabilityService } from '../metrics/availability.service';
+import { AvailabilityService, summarizeAvailability } from '../metrics/availability.service';
 import { addDays, daysBetween, isoDay } from '../consumption/consumption.calc';
 
 const DAY_MS = 86_400_000;
@@ -841,8 +841,8 @@ export class DashboardService {
   }
 
   /**
-   * Disponibilidade dia a dia: a operacional (horas disponíveis ÷ horas da janela de operação) e
-   * a frota apta na saída. Período sem dado recua, com o mesmo tamanho, até o último dia com dado.
+   * Disponibilidade dia a dia: a operacional (horas disponíveis ÷ horas exigidas, a base de 24 h
+   * menos os descontos de AVAILABILITY_RULES), com a meta e as horas por carro, e a frota apta na saída. Período sem dado recua, com o mesmo tamanho, até o último dia com dado.
    */
   async availabilityDays(q: AvailabilityDaysQuery, vehicleId?: string): Promise<AvailabilityDays> {
     const today = isoDay(new Date());
@@ -859,11 +859,16 @@ export class DashboardService {
       }
     }
     return {
-      points: days.map((d) => ({
-        date: d.date,
-        rate: d.windowMinutes ? 1 - d.downMinutes / d.windowMinutes : 1,
-        ready: d.fleet ? 1 - d.notReady / d.fleet : 1,
-      })),
+      points: days.map((d) => {
+        const s = summarizeAvailability([d]);
+        return {
+          date: d.date,
+          rate: s.operational ?? 1,
+          ready: s.ready ?? 1,
+          target: s.target,
+          hoursPerCar: s.hoursPerCar,
+        };
+      }),
       from: used.from,
       to: used.to,
       requested,
@@ -872,7 +877,7 @@ export class DashboardService {
   }
 
   /**
-   * Disponibilidade por hora da janela de operação (4h à 1h): a curva de um dia e a média dos
+   * Disponibilidade por hora do dia (24 faixas, 0h às 23h): a curva de um dia e a média dos
    * dias com dado. Dia sem dado recua até o último com dado, e a média acompanha o dia mostrado.
    */
   async availabilityHours(q: AvailabilityHoursQuery): Promise<AvailabilityHours> {
@@ -894,35 +899,43 @@ export class DashboardService {
       requestedDay: q.day ?? null,
       fellBack: requested !== null && day !== requested,
       days: avg.days,
+      target: avg.target,
     };
   }
 
   /**
    * Os carros por trás da disponibilidade de um dia, para a oficina conferir: retidos na saída,
-   * quebras do dia, reserva (não derruba o número) e imobilizados (fora da frota em operação).
+   * quebras do dia, preventiva apurada (sai da base) e reserva (não derrubam o número) e
+   * imobilizados (fora da frota em operação). Com o recorte da frota (lote, tecnologia, classe,
+   * fabricante + modelo, o mesmo dos widgets), só os carros do grupo e o número do grupo.
    */
   async availabilityCars(q: AvailabilityCarsQuery): Promise<AvailabilityCars> {
     const today = isoDay(new Date());
     const requestedDay = q.day > today ? today : q.day;
-    let list = await this.fleetAvailability.cars(requestedDay);
-    if (!list) {
-      const last = await this.fleetAvailability.lastDay(requestedDay);
-      list = last ? await this.fleetAvailability.cars(last) : null;
-    }
+    const group = await resolveFleetGroup(this.prisma, q);
+    const scope = group?.ids;
+    const withScope = group ? { scope: group.scope } : {};
     const bounds = await this.fleetAvailability.bounds();
+    const empty = (): AvailabilityCars => ({
+      day: null, requestedDay, fellBack: false, firstDay: bounds.first, lastDay: bounds.last,
+      fullOperation: false, estimated: false, fleet: 0, operational: null, target: null, hoursPerCar: null, targetHoursPerCar: null, ready: null, dayMinutes: 0, baseMinutes: 0, plannedMinutes: 0, reserveMinutes: 0, cars: [],
+      ...withScope,
+    });
+    // Grupo sem carro: lista vazia, nunca a frota inteira.
+    if (group && group.ids.length === 0) return empty();
+    let list = await this.fleetAvailability.cars(requestedDay, scope);
     if (!list) {
-      return {
-        day: null, requestedDay, fellBack: false, firstDay: bounds.first, lastDay: bounds.last,
-        fullOperation: false, estimated: false, fleet: 0, operational: null, ready: null, windowMinutes: 0, cars: [],
-      };
+      const last = await this.fleetAvailability.lastDay(requestedDay, scope);
+      list = last ? await this.fleetAvailability.cars(last, scope) : null;
     }
+    if (!list) return empty();
     const day = list.date;
     const vehicles = await this.prisma.vehicle.findMany({
       where: { id: { in: list.cars.map((c) => c.vehicleId) } },
       select: { id: true, code: true, plate: true },
     });
     const byId = new Map(vehicles.map((v) => [v.id, v]));
-    const order = { RETAINED: 0, PARTIAL: 1, IDLE: 2, IMMOBILIZED: 3 } as const;
+    const order = { RETAINED: 0, PARTIAL: 1, PLANNED: 2, IDLE: 3, IMMOBILIZED: 4 } as const;
     const cars: AvailabilityCar[] = list.cars
       .flatMap((c) => {
         const v = byId.get(c.vehicleId);
@@ -937,6 +950,8 @@ export class DashboardService {
           stoppedDays: c.lastRun && c.kind !== 'PARTIAL' ? daysBetween(c.lastRun, day) - 1 : null,
           fichaTime: minute === null ? null : `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
           minutes: c.minutes,
+          baseMinutes: c.baseMinutes,
+          plannedMinutes: c.plannedMinutes,
           intervals: c.intervals,
           byWorkOrder: c.byWorkOrder,
         }];
@@ -952,9 +967,16 @@ export class DashboardService {
       estimated: list.estimated,
       fleet: list.fleet,
       operational: list.operational,
+      target: list.target,
+      hoursPerCar: list.hoursPerCar,
+      targetHoursPerCar: list.targetHoursPerCar,
       ready: list.ready,
-      windowMinutes: list.windowMinutes,
+      dayMinutes: list.dayMinutes,
+      baseMinutes: list.baseMinutes,
+      plannedMinutes: list.plannedMinutes,
+      reserveMinutes: list.reserveMinutes,
       cars,
+      ...withScope,
     };
   }
 

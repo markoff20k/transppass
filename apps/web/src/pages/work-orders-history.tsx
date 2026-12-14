@@ -14,7 +14,9 @@ import { pagerOf, usePagerState } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { useTableFilters } from '@/lib/table-filters';
-import { CarCode, LotSegmented, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 
 /** 'AAAA-MM-DD' do <input type="date"> em "DD/MM/AAAA", sem passar por Date (que leria como UTC e poderia voltar um dia). */
 const ymdBr = (ymd: string) => ymd.split('-').reverse().join('/');
@@ -67,8 +69,11 @@ export function MaintenanceHistorySection() {
     'os.history.onlyPreventive',
     false,
   );
-  // Carros 80 ou 81 (começo do prefixo do CCO).
-  const [lot, setLot] = useUiState<CcoLot | ''>('os.history.lot', '');
+  // Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo dos cartões do
+  // Dashboard; vai para a API, que filtra a lista e os totais.
+  const [group, setGroup] = useFleetGroupState('os.history');
+  // groupQuery devolve "&lots=…"; aqui as partes da URL entram sem o "&" da frente.
+  const groupQs = groupQuery(group).slice(1);
   const [openId, setOpenId] = useState<string | null>(null);
   // Ordenação pelo cabeçalho, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<MaintenanceHistorySort>('os.history.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc' });
@@ -81,7 +86,7 @@ export function MaintenanceHistorySection() {
     for (const [code, prefix] of prefixes) if (prefix === typed) return code;
     return typed;
   }, [typed, prefixes]);
-  const hasFilters = Boolean(term || from || to || kind || onlyBreakdowns || onlyPreventive || lot);
+  const hasFilters = Boolean(term || from || to || kind || onlyBreakdowns || onlyPreventive || group);
   // Os `min`/`max` dos inputs de data não impedem digitar uma data fora da faixa;
   // com o período invertido não consultamos a API (ela responderia 400) e avisamos.
   const periodInvalid = Boolean(from && to && from > to);
@@ -94,7 +99,7 @@ export function MaintenanceHistorySection() {
     kind ? `kind=${encodeURIComponent(kind)}` : '',
     onlyBreakdowns ? 'onlyBreakdowns=true' : '',
     onlyPreventive ? 'onlyPreventive=true' : '',
-    lot ? `lot=${lot}` : '',
+    groupQs,
   ]
     .filter(Boolean)
     .join('&');
@@ -113,7 +118,7 @@ export function MaintenanceHistorySection() {
       kind,
       onlyBreakdowns,
       onlyPreventive,
-      lot,
+      groupQs,
       sort.key,
       sort.dir,
     ],
@@ -135,7 +140,7 @@ export function MaintenanceHistorySection() {
       kind,
       onlyBreakdowns,
       onlyPreventive,
-      lot,
+      groupQs,
     ],
     queryFn: () =>
       api.get<MaintenanceHistorySummary>(
@@ -204,7 +209,7 @@ export function MaintenanceHistorySection() {
       )}
 
       <div className="tp-toolbar">
-        <LotSegmented value={lot} onChange={setLot} />
+        <FleetGroupFilter value={group} onChange={setGroup} />
         <label className="tp-search">
           <Search size={15} aria-hidden />
           <input
@@ -273,7 +278,7 @@ export function MaintenanceHistorySection() {
         </label>
         {!listQuery.isPending && !periodInvalid && (
           <ActiveFilters
-            on={Boolean(search.trim() || from || to || kind || onlyBreakdowns || onlyPreventive || lot)}
+            on={Boolean(search.trim() || from || to || kind || onlyBreakdowns || onlyPreventive || group)}
             shown={pager.total}
             unit={pager.total === 1 ? 'ficha' : 'fichas'}
             onClear={() => {
@@ -283,7 +288,7 @@ export function MaintenanceHistorySection() {
               setKind('');
               setOnlyBreakdowns(false);
               setOnlyPreventive(false);
-              setLot('');
+              setGroup(null);
             }}
           />
         )}

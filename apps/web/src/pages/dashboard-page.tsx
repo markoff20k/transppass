@@ -38,7 +38,9 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
  * o resto da tela explica o porquê com a frota carro a carro e as tendências.
  *
  * Meta de disponibilidade: ARBITRADO em 85% até o PCM fixar o valor (RF-38 fala
- * em meta sem numerá-la). Vale para a cor do anel e para a marca no arco.
+ * em meta sem numerá-la). Vale para a cor do anel e para a marca no arco. É a meta
+ * própria do "Em operação agora" (contagem do instante); a Disponibilidade operacional
+ * dos Indicadores usa a meta que vem da API (ver components/dashboard/availability-goal.ts).
  */
 const AVAILABILITY_TARGET = 85;
 
