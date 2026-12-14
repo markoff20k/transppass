@@ -696,3 +696,24 @@ export function computeFoundDefects(input: FoundDefectsInput): FoundDefects {
     fellBack: input.fellBack,
   };
 }
+
+/**
+ * Dia com ficha classificada: as fichas sem código de defeito constatado ficam abaixo desta parte
+ * do dia. As fichas dos últimos dias chegam sem código e são codificadas depois; contar esses dias
+ * fazia o período parecer ter muito menos defeito do que o anterior, já codificado.
+ */
+export const FOUND_DEFECT_MAX_UNCLASSIFIED_SHARE = 0.2;
+
+/**
+ * O último dia, até `upTo` (inclusive), com ficha e com a parte sem código abaixo de
+ * FOUND_DEFECT_MAX_UNCLASSIFIED_SHARE. `null` quando nenhum dia da lista passa.
+ */
+export function lastClassifiedDay(days: ReadonlyMap<string, { total: number; unclassified: number }>, upTo: string): string | null {
+  let best: string | null = null;
+  for (const [day, d] of days) {
+    if (day > upTo || d.total <= 0) continue;
+    if (d.unclassified / d.total >= FOUND_DEFECT_MAX_UNCLASSIFIED_SHARE) continue;
+    if (best === null || day > best) best = day;
+  }
+  return best;
+}

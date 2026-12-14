@@ -385,7 +385,7 @@ interface FakeBurndown {
   planejadas: number;
   executadas: number;
   vencidas: number;
-  herdadas: { emAberto: number };
+  herdadas: { emAberto: number; mes?: string };
 }
 const isBurndown = (c: { kind: string }): c is FakeBurndown => c.kind === 'preventiveBurndown';
 const burndownRate = (b: FakeBurndown) => (b.fechado ? b.aderencia : b.aderenciaAteHoje) ?? null;
@@ -410,7 +410,7 @@ function burndownTitle(b: FakeBurndown): string {
     : `${name}: aderência ${fmt(rate)}%${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
 }
 function burndownLine(b: FakeBurndown): string {
-  return `${b.executadas} de ${b.planejadas} preventivas do mês executadas, ${b.vencidas} vencidas e ${b.herdadas.emAberto} herdadas em aberto${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
+  return `${b.executadas} de ${b.planejadas} preventivas do mês executadas, ${b.vencidas} vencidas e ${b.herdadas.emAberto} herdadas em aberto${b.herdadas.mes ? ` em ${b.herdadas.mes}` : ''}${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
 }
 
 /** A frase do dia como o serviço manda: só o que a frase de teste usa. */

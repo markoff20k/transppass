@@ -72,10 +72,18 @@ export interface DashboardVehicle {
   hoursInState: number | null;
   /** Item 3: identificação do carro no cartão — modelo, ano, lote e linha. */
   model: string | null;
+  /** Fabricante do chassi, como está no cadastro: uma das opções do filtro de grupo dos indicadores. */
+  manufacturer: string | null;
   modelYear: number | null;
   lot: string | null;
   /** Linha da ocorrência em aberto; sem ela, a última linha em que o carro rodou (30 dias). */
   line: string | null;
+  /**
+   * Carro travado por peça (Bacalhau), pela regra da Garagem / Fila: status AWAITING_PART, ou OS
+   * aguardando peça / serviço parado por material com o carro ainda em outra etapa (inclusive na
+   * fila da valeta). Esse carro já conta em `fleet.byStatus.AWAITING_PART`.
+   */
+  blockedByPart?: boolean;
 }
 
 export interface DashboardData {
@@ -97,8 +105,9 @@ export interface DashboardData {
     cleaning: number;
     /**
      * Carros em Bacalhau (a mesma regra da Garagem / Fila) que o status ainda mostra em outra etapa:
-     * a OS aguarda peça ou tem serviço parado por material, e o carro segue "em manutenção".
-     * Por status do carro; o fluxo e o resumo os contam no Bacalhau, não na etapa do status.
+     * a OS aguarda peça ou tem serviço parado por material, e o carro segue "em manutenção" ou na
+     * fila. Por status do carro, só para dizer de onde saíram: `byStatus` JÁ os conta em
+     * AWAITING_PART (e fora da etapa do status). Não subtrair de novo.
      */
     bacalhauFrom?: Partial<Record<VehicleStatus, number>>;
     /** Delta da disponibilidade em pontos percentuais versus 7 dias atrás. */
@@ -120,7 +129,7 @@ export interface DashboardData {
   };
 
   /** Até quando a remessa do ERP-JB chegou (ISO yyyy-mm-dd): o "dia mais recente com dados" da seção "Agora". */
-  dataThrough: { km: string | null; failures: string | null };
+  dataThrough: DashboardDataThrough;
 
   queue: {
     waiting: number;
@@ -155,12 +164,41 @@ export interface DashboardData {
   vehicles: DashboardVehicle[];
 }
 
+/**
+ * O último dia com dado de cada fonte (AAAA-MM-DD; null sem dado nenhum). Cada fonte chega num
+ * dia diferente, e é por isso que "Hoje" e "Ontem" recuam para dias diferentes em cada cartão:
+ * com isto a tela mostra uma faixa só, "dados da operação até …".
+ */
+export interface DashboardDataThrough {
+  /** Km rodado (odômetro da frota): vale para MKBF, Km, Quebras e Maiores falhas. */
+  km: string | null;
+  /** Fichas de quebra (retornos não programados). */
+  failures: string | null;
+  /** Viagens programadas e perdidas por linha. */
+  trips?: string | null;
+  /** Socorros: atendimento despachado pelo sistema, ficha de socorro ou chamado SOS. */
+  rescues?: string | null;
+  /**
+   * OS do histórico importado: o último dia completo (a mesma regra do cartão OS abertas), não o
+   * dia da ficha mais recente. As fichas (quebras) têm o próprio campo, `failures`.
+   */
+  records?: string | null;
+  /** Abastecimento de diesel. */
+  consumptionDiesel?: string | null;
+  /** Recarga dos elétricos. */
+  consumptionEbus?: string | null;
+  /** Disponibilidade (operação carro-linha-dia e OS do sistema). */
+  availability?: string | null;
+}
+
 export interface DashboardBacks {
   mkbf: {
     /** Os 30 dias logo antes dos últimos 30 (o cartão não segue o período). */
     previous: { kmTraveled: number; unscheduledReturns: number; mkbf: number | null };
-    /** Até três sistemas com mais quebras no período (nome do catálogo ou grupo do CCO). */
+    /** Até três sistemas com mais quebras no período (nome do catálogo ou grupo do CCO); só quebras classificadas. */
     topSystems: { name: string; count: number }[];
+    /** Quebras do período sem classificação (sem item do catálogo nem defeito do CCO), fora do ranking. */
+    unclassified?: number;
     worstVehicle: { code: string; count: number } | null;
   };
   queue: {
@@ -289,13 +327,122 @@ const burndownPackageSchema = z.string().trim().min(1).max(120);
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** O dia existe no calendário (31/02 não vira 03/03). */
 const isRealDay = (d: string) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+
+// --- Grupo de carros: o terceiro escopo dos indicadores (frota inteira, um carro, um grupo) ---
+
+/** Quantos valores cabem em cada dimensão do filtro de grupo e o tamanho de cada valor. */
+export const FLEET_GROUP_MAX_VALUES = 40;
+export const FLEET_GROUP_MAX_VALUE_LENGTH = 60;
+/** As quatro dimensões do filtro de grupo, na ordem em que a tela as mostra. */
+export const FLEET_GROUP_KEYS = ['lots', 'technologies', 'classes', 'makeModels'] as const;
+export type FleetGroupKey = (typeof FLEET_GROUP_KEYS)[number];
+
+/**
+ * Lista separada por vírgula na URL ("E8,AR9"): vira a lista de valores, sem espaços nas pontas,
+ * sem repetidos e sem vazios. Lista vazia (ou só vírgulas) é o mesmo que não mandar o parâmetro.
+ */
+const csvList = <T extends z.ZodTypeAny>(item: T) =>
+  z
+    .string()
+    .max(FLEET_GROUP_MAX_VALUES * (FLEET_GROUP_MAX_VALUE_LENGTH + 1))
+    .optional()
+    .transform((raw) => [...new Set((raw ?? '').split(',').map((part) => part.trim()).filter((part) => part.length > 0))])
+    .pipe(z.array(item).max(FLEET_GROUP_MAX_VALUES))
+    .transform((list) => (list.length ? (list as z.infer<T>[]) : undefined));
+const groupText = z.string().max(FLEET_GROUP_MAX_VALUE_LENGTH);
+
+/** Separadores do parâmetro `makeModels`: `Fabricante::Modelo|Fabricante::Modelo`. */
+export const MAKE_MODEL_SEPARATOR = '::';
+export const MAKE_MODEL_LIST_SEPARATOR = '|';
+
+/** Um par fabricante + modelo do cadastro; texto vazio é o campo sem valor no cadastro. */
+export interface FleetMakeModel {
+  manufacturer: string;
+  model: string;
+}
+
+/** O par como vai na URL: "Scania::e-Bus"; fabricante ou modelo sem valor no cadastro vira texto vazio ("::e-Bus"). */
+export const makeModelKey = (manufacturer: string | null | undefined, model: string | null | undefined): string =>
+  `${manufacturer ?? ''}${MAKE_MODEL_SEPARATOR}${model ?? ''}`;
+
+/**
+ * Lista de pares `Fabricante::Modelo` separados por `|`. Fabricante e modelo andam juntos porque
+ * o mesmo nome de modelo existe em mais de um fabricante ("e-Bus" da Scania e da Volkswagen).
+ * Cada parte precisa ter o `::`; lista vazia é o mesmo que não mandar o parâmetro.
+ */
+const makeModelList = z
+  .string()
+  .max(FLEET_GROUP_MAX_VALUES * (2 * FLEET_GROUP_MAX_VALUE_LENGTH + 3))
+  .optional()
+  .transform((raw) => [...new Set((raw ?? '').split(MAKE_MODEL_LIST_SEPARATOR).map((part) => part.trim()).filter((part) => part.length > 0))])
+  .pipe(z.array(z.string().refine((part) => part.includes(MAKE_MODEL_SEPARATOR), 'Par no formato Fabricante::Modelo')).max(FLEET_GROUP_MAX_VALUES))
+  .transform((list) =>
+    list.map((part): FleetMakeModel => {
+      const at = part.indexOf(MAKE_MODEL_SEPARATOR);
+      return { manufacturer: part.slice(0, at).trim(), model: part.slice(at + MAKE_MODEL_SEPARATOR.length).trim() };
+    }),
+  )
+  .pipe(z.array(z.object({ manufacturer: groupText, model: groupText })))
+  .transform((list) => (list.length ? list : undefined));
+
+/**
+ * Filtro de grupo: carros da frota por lote, tecnologia, classe e fabricante + modelo. Dentro de
+ * uma dimensão vale OU (qualquer um dos valores); entre dimensões vale E. Os valores são os do
+ * cadastro do carro, exatamente como vêm em GET /dashboard/fleet-facets (`FleetFacetVehicle`).
+ * Sem nenhuma dimensão, não há grupo: é a frota inteira.
+ */
+export const fleetGroupShape = {
+  /** Lote de operação do cadastro: "E8", "AR9". */
+  lots: csvList(groupText),
+  /** Tecnologia do carro: DIESEL, EBUS. */
+  technologies: csvList(z.enum(['DIESEL', 'EBUS'])),
+  /** Classe operacional do cadastro (`vehicleClass`): "PADRON_13M", "EPADRON_15M"… */
+  classes: csvList(groupText),
+  /** Pares fabricante + modelo: "Mercedes-Benz::O500 U-AC|Scania::e-Bus". */
+  makeModels: makeModelList,
+} as const;
+export const fleetGroupSchema = z.object(fleetGroupShape);
+export type FleetGroupFilter = z.infer<typeof fleetGroupSchema>;
+
+/** O filtro tem alguma dimensão preenchida? */
+export const hasFleetGroup = (q: FleetGroupFilter): boolean => FLEET_GROUP_KEYS.some((k) => (q[k]?.length ?? 0) > 0);
+
+/**
+ * Um carro do universo do filtro de grupo (GET /dashboard/fleet-facets): todo carro de aplicação
+ * FROTA, ativo ou não, o mesmo conjunto em que `scope.fleet` é contado. A tela monta as opções e
+ * as contagens de cada opção a partir desta lista, e a contagem de um recorte bate com o
+ * `scope.vehicles` que o indicador devolve para ele.
+ */
+export interface FleetFacetVehicle {
+  id: string;
+  code: string;
+  lot: string | null;
+  technology: VehicleTechnology;
+  vehicleClass: string | null;
+  manufacturer: string | null;
+  model: string | null;
+}
+
+/** O tamanho do grupo ao lado do tamanho da frota, no mesmo universo (carros de aplicação FROTA). */
+export interface WidgetScope {
+  /** Carros que o filtro de grupo pegou. */
+  vehicles: number;
+  /** Carros da frota inteira. */
+  fleet: number;
+}
+
+/** Indicadores da linha (viagens programadas e perdidas): não têm leitura por carro, então não aceitam grupo. */
+export const WIDGET_KINDS_WITHOUT_GROUP: readonly WidgetKind[] = ['lostTrips', 'tripsDone'];
+
 export const widgetQuerySchema = z.object({
   kind: z.enum(WIDGET_KINDS),
   /** Dias civis (AAAA-MM-DD), inclusivos, no fuso de São Paulo. */
   from: z.string().regex(ISO_DAY),
   to: z.string().regex(ISO_DAY),
-  /** Um carro só; sem ele, a frota inteira. */
+  /** Um carro só; sem ele, a frota inteira. Com ele, o filtro de grupo é ignorado. */
   vehicleId: z.string().uuid().optional(),
+  /** Um grupo de carros: lots, technologies e classes em lista separada por vírgula; makeModels em pares separados por `|`. */
+  ...fleetGroupShape,
 });
 export type WidgetQuery = z.infer<typeof widgetQuerySchema>;
 
@@ -325,8 +472,19 @@ export interface DashboardWidget {
   from: string;
   to: string;
   value: number | null;
-  /** Mesmo indicador no período igual logo antes, para a variação. */
+  /**
+   * O mesmo indicador no período de comparação (`previousRange`), para a variação. Nulo quando não
+   * há o que comparar, inclusive quando os dois períodos foram medidos por métodos diferentes
+   * (tempo parado medido nas OS contra o estimado).
+   */
   previous: number | null;
+  /**
+   * O intervalo de fato comparado em `previous`. Em geral, os mesmos dias logo antes do período
+   * mostrado. Quando o período pedido foi encurtado por falta de dado e sobrou menos de uma semana,
+   * são os mesmos dias da semana anterior (terminando 7 dias antes): dois dias úteis não são
+   * comparados com um fim de semana.
+   */
+  previousRange?: { from: string; to: string };
   unit: WidgetUnit;
   /** A conta por trás do número ("2.107.112 km ÷ 575 quebras"). */
   detail: string | null;
@@ -334,11 +492,29 @@ export interface DashboardWidget {
   higherIsBetter: boolean;
   /** Prefixo do carro, quando o widget é de um carro só. */
   vehicleCode: string | null;
+  /**
+   * Só quando o pedido veio com filtro de grupo (e sem `vehicleId`): quantos carros o grupo tem e
+   * quantos a frota tem, no mesmo universo. Grupo sem carro nenhum vem com `vehicles: 0`, valor e
+   * série nulos.
+   */
+  scope?: WidgetScope;
+  /**
+   * O indicador não tem leitura por carro (viagens programadas e perdidas vêm por linha) e o pedido
+   * veio com filtro de grupo: `value`, `previous`, `series` e `detail` vêm nulos. O cartão diz que o
+   * indicador só existe para a frota inteira; nunca mostra o número da frota como se fosse do grupo.
+   */
+  scopeUnsupported?: true;
   /** O período mostrado de fato: igual ao pedido, ou recuado até o dia mais recente com dado. */
   used: { from: string; to: string };
   fellBack: boolean;
   /** O indicador nunca teve dado (ex.: depende de OS liberada pelo sistema e nenhuma foi liberada ainda). */
   neverHadData?: boolean;
+  /**
+   * Só nos indicadores medidos pelo próprio sistema (triagem, inspeção, despacho de socorro,
+   * liberação de OS), que o histórico importado não alimenta: o primeiro dia com registro
+   * (AAAA-MM-DD), ou null se ainda não há nenhum. Período anterior a esse dia não tem o que mostrar.
+   */
+  systemSince?: string | null;
   /**
    * Avisos sobre o dado do período: hoje, a mudança na forma de lançar (as quebras mudaram de
    * patamar com o km estável). Mostrados no cartão e lidos pela ia.Transppass, que só redige.
@@ -573,6 +749,10 @@ export const topFailuresQuerySchema = z.object({
   to: z.string().regex(ISO_DAY),
   /** cco = defeito apontado pelo CCO; code = código composto (modo × subsistema). */
   by: z.enum(TOP_FAILURES_BY).default('cco'),
+  /** Um carro só (aba "Um carro"): o ranking das quebras dele. Vence o filtro de grupo. */
+  vehicleId: z.string().uuid().optional(),
+  /** O mesmo filtro de grupo dos indicadores: só as quebras dos carros do grupo. */
+  ...fleetGroupShape,
 });
 export type TopFailuresQuery = z.infer<typeof topFailuresQuerySchema>;
 
@@ -603,6 +783,8 @@ export interface TopFailures {
   requested: { from: string; to: string };
   used: { from: string; to: string };
   fellBack: boolean;
+  /** Só com filtro de grupo: o tamanho do grupo e o da frota. */
+  scope?: WidgetScope;
 }
 
 // ---------------------------------------------------------------------------
@@ -716,6 +898,8 @@ export type AvailabilityImpactGroup = (typeof AVAILABILITY_IMPACT_GROUPS)[number
 export interface AvailabilityImpactCar {
   vehicleId: string;
   code: string;
+  /** Prefixo do CCO ("80035"): é como o carro é citado nos textos e na leitura da ia.Transppass. */
+  ccoPrefix?: string | null;
   plate: string | null;
   model: string | null;
   group: AvailabilityImpactGroup;
@@ -759,6 +943,8 @@ export type MkbfImpactGroup = (typeof MKBF_IMPACT_GROUPS)[number];
 export interface MkbfImpactCar {
   vehicleId: string;
   code: string;
+  /** Prefixo do CCO ("80035"): é como o carro é citado nos textos e na leitura da ia.Transppass. */
+  ccoPrefix?: string | null;
   plate: string | null;
   model: string | null;
   km: number;
@@ -919,7 +1105,13 @@ export interface PreventiveBurndownMonth {
   /** Num período de vários meses: das executadas, as feitas dentro do próprio mês (o que o cartão do mês mostra). */
   executedInMonth?: number;
   overdue: number;
-  /** Executadas ÷ vencidas até o fim do mês (ou até hoje, no mês em curso), em %. */
+  /** Num período de vários meses: as atrasadas como o cartão do mês mostra (sem contar as feitas depois do mês). */
+  overdueInMonth?: number;
+  /**
+   * Executadas ÷ vencidas até o fim do mês (ou até hoje, no mês em curso), em %. É sempre o número
+   * do cartão do mês: num período de vários meses, conta só as feitas dentro do mês (`executedInMonth`);
+   * as feitas depois (`executed` − `executedInMonth`) são informação à parte.
+   */
   adherence: number | null;
   /** Mês ainda em curso. */
   partial: boolean;
@@ -1070,8 +1262,8 @@ export interface PreventiveRangeItem {
     total: number;
     done: number;
     running: number;
-    /** Os passos que ainda não foram iniciados. */
-    pending: { code: string; description: string }[];
+    /** Os passos ainda não concluídos (total − done), com os em andamento marcados. */
+    pending: { code: string; description: string; running?: boolean }[];
   } | null;
 }
 
@@ -1099,6 +1291,8 @@ export const foundDefectsQuerySchema = z.object({
   /** Só os carros do lote (começo do prefixo do CCO). */
   lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(),
   scope: z.enum(FOUND_DEFECTS_SCOPES).default('all'),
+  /** O mesmo filtro de grupo dos indicadores (soma-se ao `lot`, quando os dois vêm). */
+  ...fleetGroupShape,
 });
 export type FoundDefectsQuery = z.infer<typeof foundDefectsQuerySchema>;
 
@@ -1158,4 +1352,6 @@ export interface FoundDefects {
   requested: { from: string; to: string };
   used: { from: string; to: string };
   fellBack: boolean;
+  /** Só com filtro de grupo: o tamanho do grupo e o da frota. */
+  fleetScope?: WidgetScope;
 }

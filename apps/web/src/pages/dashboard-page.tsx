@@ -10,7 +10,8 @@ import {
 } from '@app/shared';
 import { VEHICLE_STATE_FAMILY } from '@app/design-kit';
 import { ApiError, api } from '@/lib/api-client';
-import { formatDateTime, formatMinutes, formatNumber } from '@/lib/format';
+import { formatDateTime, formatNumber } from '@/lib/format';
+import { formatDelta, formatHours } from '@/lib/figures';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { InfoTip } from '@/components/ui/info-tip';
@@ -41,7 +42,7 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
  */
 const AVAILABILITY_TARGET = 85;
 
-type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'release';
+type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'release' | 'out';
 
 /**
  * Etapas do fluxo da garagem, na ordem em que um carro as atravessa. O Bacalhau
@@ -49,7 +50,7 @@ type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'r
  * só passa o carro que ficou sem peça (com peça de pronta entrega no almoxarifado,
  * ele vai da Oficina direto para a Limpeza).
  */
-const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string; branch?: boolean }[] = [
+const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string; branch?: boolean; aside?: boolean }[] = [
   { key: 'triage', statuses: ['AWAITING_TRIAGE'], family: 'waiting', to: '/triagem' },
   { key: 'field', statuses: ['FIELD_SERVICE'], family: 'waiting', to: '/socorro' },
   { key: 'queue', statuses: ['AWAITING_MAINTENANCE'], family: 'waiting', to: '/fila?aba=garagem' },
@@ -62,21 +63,18 @@ const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: st
     to: '/os?status=RELEASING',
   },
   { key: 'part', statuses: ['AWAITING_PART'], family: 'stopped', to: '/estoque', branch: true },
+  // Parado fora do fluxo (sem OS andando): fica ao lado do trilho, só quando há carro, para o fluxo fechar com o anel.
+  { key: 'out', statuses: ['OUT_OF_SERVICE'], family: 'stopped', to: '/frota', aside: true },
 ];
-const RAIL_STAGES = STAGES.filter((s) => !s.branch).length;
+const RAIL_STAGES = STAGES.filter((s) => !s.branch && !s.aside).length;
 
 /**
- * Os carros por etapa, com o Bacalhau da Garagem / Fila: o carro com serviço parado por material
- * sai da etapa do status (em manutenção) e conta no Bacalhau, como na tela da oficina.
+ * Os carros por etapa. O Bacalhau da Garagem / Fila já vem aplicado pela API: o carro com serviço
+ * parado por material sai da etapa do status e conta em AWAITING_PART (`bacalhauFrom` só diz de onde
+ * ele saiu e não deve ser subtraído de novo).
  */
 function flowStatus(fleet: DashboardData['fleet']): Record<VehicleStatus, number> {
-  const out = { ...fleet.byStatus };
-  for (const [status, n] of Object.entries(fleet.bacalhauFrom ?? {}) as [VehicleStatus, number][]) {
-    const moved = Math.min(n, out[status] ?? 0);
-    out[status] = (out[status] ?? 0) - moved;
-    out.AWAITING_PART = (out.AWAITING_PART ?? 0) + moved;
-  }
-  return out;
+  return { ...fleet.byStatus };
 }
 
 /** "17/11" de um dia ISO. */
@@ -161,6 +159,11 @@ export function DashboardPage() {
       ? Math.round(((data.mkbf.month.mkbf - data.mkbf.previousMonth.mkbf) / data.mkbf.previousMonth.mkbf) * 1000) / 10
       : null;
   const monthLabel = (m: string) => monthName(Number(m.slice(5, 7)) - 1);
+  // Fila e oficina do cartão "Na fila" saem da mesma conta do fluxo da garagem (o carro parado por peça
+  // conta no Bacalhau, não na etapa do status): os dois nunca discordam na mesma tela.
+  const flow = data ? flowStatus(data.fleet) : null;
+  const queueWaiting = flow?.AWAITING_MAINTENANCE ?? 0;
+  const queueInShop = flow?.IN_MAINTENANCE ?? 0;
 
   return (
     <div className="dash">
@@ -226,20 +229,39 @@ export function DashboardPage() {
                           value={availabilityPct}
                           target={AVAILABILITY_TARGET}
                           tone={availabilityTone}
-                          label={t.dash.availability}
+                          label={t.dash.nowInOperation}
                         />
                         <div className="dash-gauge__center">
                           <strong className="dash-gauge__value">
                             {availabilityPct.toLocaleString('pt-BR')}
                             <small>%</small>
                           </strong>
-                          <span className="dash-gauge__label">{t.dash.availability}</span>
+                          <span className="dash-gauge__label">{t.dash.nowInOperation}</span>
                         </div>
                       </div>
                       <div className="dash-gauge__foot">
                         <span className="dash-gauge__ready">
-                          <b>{data.fleet.available}</b> {t.dash.of} <b>{data.fleet.total}</b>{' '}
-                          {t.dash.readyBuses}
+                          <span>
+                            <b>{data.fleet.available}</b> {t.dash.inOperationShort}
+                            {data.fleet.total - data.fleet.available > 0 && (
+                              <>
+                                {' · '}
+                                {/* O que está fora leva direto para A frota agora, onde cada carro diz o que falta. */}
+                                <button
+                                  type="button"
+                                  className="dash-gauge__out"
+                                  title={t.dash.outHint}
+                                  onClick={() => document.querySelector('.fx-root')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                                >
+                                  <b>{data.fleet.total - data.fleet.available}</b> {t.dash.outShort}
+                                </button>
+                              </>
+                            )}
+                          </span>
+                          <InfoTip label={`${t.dash.whatIs} ${t.dash.nowInOperation}`} align="start">
+                            <span className="tp-tip__title">{t.dash.nowInOperation}</span>
+                            <span className="tp-tip__body">{t.dash.nowInOperationHelp}</span>
+                          </InfoTip>
                         </span>
                         <span className="dash-gauge__meta">
                           <Delta
@@ -254,8 +276,8 @@ export function DashboardPage() {
                       </div>
                     </div>
                     <div className="dash-flow-wrap">
-                      <GarageFlow byStatus={flowStatus(data.fleet)} cleaning={data.fleet.cleaning ?? 0} />
-                      <StatusSummary byStatus={flowStatus(data.fleet)} total={data.fleet.total} />
+                      <GarageFlow byStatus={flow ?? data.fleet.byStatus} cleaning={data.fleet.cleaning ?? 0} />
+                      <StatusSummary byStatus={flow ?? data.fleet.byStatus} total={data.fleet.total} />
                     </div>
                   </div>
                 </CollapsibleCard>
@@ -307,14 +329,17 @@ export function DashboardPage() {
                     <Kpi
                       label={t.dash.inQueue}
                       hint={t.dash.inQueueHint}
-                      value={String(data.queue.waiting)}
-                      tone={data.queue.waiting > 3 ? 'warn' : 'neutral'}
+                      value={String(queueWaiting)}
+                      tone={queueWaiting > 3 ? 'warn' : 'neutral'}
+                      line={`+ ${queueInShop} ${t.dash.inService}`}
                       note={
-                        data.queue.oldestWaitingHours !== null
-                          ? `+ ${data.queue.inService} ${t.dash.inService} · ${t.dash.oldest} ${formatMinutes(Math.round(data.queue.oldestWaitingHours * 60))}`
-                          : `+ ${data.queue.inService} ${t.dash.inService}`
+                        queueWaiting === 0
+                          ? t.dash.back.emptyQueue
+                          : data.queue.oldestWaitingHours !== null
+                            ? `${t.dash.oldest} ${formatHours(data.queue.oldestWaitingHours)}`
+                            : t.dash.back.noEntryTime
                       }
-                      back={<QueueBack data={data} />}
+                      back={<QueueBack data={data} waiting={queueWaiting} inShop={queueInShop} />}
                       backTo="/fila?aba=garagem"
                       backLabel={t.dash.back.openQueue}
                     />
@@ -323,14 +348,12 @@ export function DashboardPage() {
                       hint={t.dash.openWoHint}
                       value={String(data.workOrders.open)}
                       tone={data.workOrders.overdue > 0 ? 'pending' : 'neutral'}
-                      note={[
+                      line={
                         data.workOrders.overdue > 0
-                          ? `${data.workOrders.overdue} ${t.dash.overdue}`
-                          : null,
-                        `${data.workOrders.releasedToday} ${t.dash.releasedToday}`,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                          ? `${data.workOrders.overdue} ${plural(data.workOrders.overdue, t.dash.overdue)}`
+                          : t.dash.back.noneOverdue
+                      }
+                      note={`${data.workOrders.releasedToday} ${plural(data.workOrders.releasedToday, t.dash.releasedToday)}`}
                       back={<WorkOrdersBack data={data} />}
                       backTo={
                         data.backs.workOrders.mostOverdue
@@ -362,7 +385,7 @@ export function DashboardPage() {
   );
 }
 
-/** Até quando a remessa do ERP-JB chegou: o dia de referência dos números "do dia" desta seção. */
+/** Até quando a remessa do sistema legado chegou: o dia de referência dos números "do dia" desta seção. */
 function DataThrough({ data }: { data: DashboardData }) {
   const { t } = useI18n();
   const day = data.dataThrough.km ?? data.dataThrough.failures;
@@ -469,9 +492,7 @@ function Delta({
   return (
     <span className={`dash-kpi__delta dash-kpi__delta--${tone}`}>
       <Icon size={14} />
-      {value > 0 ? '+' : ''}
-      {value.toLocaleString('pt-BR')}
-      {suffix}
+      {formatDelta(value, suffix)}
       {label && <em> {label}</em>}
     </span>
   );
@@ -485,6 +506,7 @@ function Kpi({
   delta,
   deltaSuffix = '',
   deltaLabel,
+  line,
   note,
   spark,
   sparkColor,
@@ -499,6 +521,9 @@ function Kpi({
   delta?: number | null;
   deltaSuffix?: string;
   deltaLabel?: string;
+  /** Primeira linha abaixo do número, no lugar da variação, para o cartão que não tem variação. */
+  line?: string;
+  /** Segunda linha abaixo do número. */
   note?: string;
   spark?: (number | null)[];
   sparkColor?: string;
@@ -527,8 +552,11 @@ function Kpi({
         <strong className="dash-kpi__value">{value}</strong>
         {spark && <Sparkline values={spark} color={sparkColor} />}
       </div>
-      <Delta value={delta} suffix={deltaSuffix} label={deltaLabel} />
-      {note && <span className="tp-kpi__note">{note}</span>}
+      {/* Sempre duas linhas abaixo do número, nas mesmas alturas em todos os cartões da faixa. */}
+      <span className="dash-kpi__line">
+        {delta !== null && delta !== undefined ? <Delta value={delta} suffix={deltaSuffix} label={deltaLabel} /> : line}
+      </span>
+      <span className="tp-kpi__note dash-kpi__note">{note}</span>
     </>
   );
   if (!back) return <div className={`dash-kpi dash-kpi--${tone}`}>{front}</div>;
@@ -622,8 +650,7 @@ function MkbfBack({ data }: { data: DashboardData }) {
   const prev = data.mkbf.previousMonth;
   const monthLabel = (m: string) => monthName(Number(m.slice(5, 7)) - 1);
   const pct = prev.mkbf && cur.mkbf ? ((cur.mkbf - prev.mkbf) / prev.mkbf) * 100 : null;
-  const pctText =
-    pct === null ? '' : `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1).replace('.', ',')}%`;
+  const pctText = pct === null ? '' : formatDelta(pct);
   const top = b.topSystems[0];
   return (
     <>
@@ -657,26 +684,30 @@ function MkbfBack({ data }: { data: DashboardData }) {
         ) : (
           <BackRow label={t.dash.back.topSystems} value={t.dash.back.noReturns} />
         )}
+        {(b.unclassified ?? 0) > 0 && (
+          <BackRow label={t.dash.back.unclassifiedBreaks} value={formatNumber(b.unclassified ?? 0)} />
+        )}
       </ul>
     </>
   );
 }
 
-function QueueBack({ data }: { data: DashboardData }) {
+/** `waiting` e `inShop` vêm do fluxo da garagem, como a frente do cartão. */
+function QueueBack({ data, waiting, inShop }: { data: DashboardData; waiting: number; inShop: number }) {
   const { t } = useI18n();
   const carLabel = useCarLabel();
   const b = data.backs.queue;
-  const fmtH = (h: number) => `${h.toFixed(1).replace('.', ',')}${t.dash.hours}`;
+  const fmtH = formatHours;
   const first = b.oldest[0];
   return (
     <>
       <KpiAi>
-        {data.queue.waiting === 0
-          ? t.dash.back.aiQueueEmpty.replace('{n}', String(data.queue.inService))
+        {waiting === 0
+          ? t.dash.back.aiQueueEmpty.replace('{n}', String(inShop))
           : !first
-            ? t.dash.back.aiQueueNoTime.replace('{n}', String(data.queue.waiting))
+            ? t.dash.back.aiQueueNoTime.replace('{n}', String(waiting))
             : t.dash.back.aiQueue
-              .replace('{n}', String(data.queue.waiting))
+              .replace('{n}', String(waiting))
               .replace('{c}', carLabel(first.code))
               .replace('{h}', fmtH(first.hours)) +
             (b.averageWaitHours !== null
@@ -688,7 +719,7 @@ function QueueBack({ data }: { data: DashboardData }) {
         {b.oldest.length === 0 ? (
           <BackRow
             label={t.dash.back.oldest}
-            value={data.queue.waiting === 0 ? t.dash.back.emptyQueue : t.dash.back.noEntryTime}
+            value={waiting === 0 ? t.dash.back.emptyQueue : t.dash.back.noEntryTime}
           />
         ) : (
           b.oldest.slice(0, 1).map((q) => (
@@ -731,7 +762,7 @@ function WorkOrdersBack({ data }: { data: DashboardData }) {
       ? t.dash.back.aiMostOverdue
           .replace('{code}', b.mostOverdue.code)
           .replace('{c}', carLabel(b.mostOverdue.vehicleCode))
-          .replace('{h}', `${b.mostOverdue.lateHours.toLocaleString('pt-BR')}${t.dash.hours}`)
+          .replace('{h}', formatHours(b.mostOverdue.lateHours))
       : '') +
     '.';
   return (
@@ -771,12 +802,12 @@ function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, nu
 
   return (
     <ol className="dash-flow" aria-label={t.dash.flowTitle}>
-      {stages.map((s, i) => (
+      {stages.filter((s) => !s.aside || s.n > 0).map((s, i) => (
         <li
           key={s.key}
-          className={`dash-flow__stage dash-flow__stage--${s.family}${s.branch ? ' dash-flow__stage--branch' : ''}${s.n > 0 ? ' is-active' : ''}`}
+          className={`dash-flow__stage dash-flow__stage--${s.family}${s.branch ? ' dash-flow__stage--branch' : ''}${s.aside ? ' dash-flow__stage--aside' : ''}${s.n > 0 ? ' is-active' : ''}`}
         >
-          {s.branch ? (
+          {s.aside ? null : s.branch ? (
             <span className="dash-flow__branch">
               <span>{t.dash.flowBranch}</span>
             </span>
@@ -789,7 +820,7 @@ function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, nu
           <span className="dash-flow__label">{s.label}</span>
           <InfoTip
             label={`${t.dash.whatIs} ${s.label}`}
-            align={i === 0 ? 'start' : i === RAIL_STAGES - 1 ? 'end' : 'center'}
+            align={i === 0 ? 'start' : i === RAIL_STAGES - 1 || s.aside ? 'end' : 'center'}
             className="dash-flow__info"
           >
             <span className="tp-tip__title">

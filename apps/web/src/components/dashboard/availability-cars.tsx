@@ -41,7 +41,10 @@ function carDetail(r: AvailabilityCars['cars'][number]): { main: string; note: s
   const byOrder = r.byWorkOrder ? ['OS no sistema'] : [];
   if (r.state === 'PARTIAL') return { main: r.fichaTime ? `quebra às ${r.fichaTime}` : 'rodou no dia', note: byOrder.join('') };
   const stopped = r.stoppedDays !== null && r.stoppedDays > 0 ? [`${r.stoppedDays} ${r.stoppedDays === 1 ? 'dia parado' : 'dias parado'}`] : [];
-  return { main: r.lastRun ? `rodou até ${fmtDay(r.lastRun)}` : '—', note: [...stopped, ...byOrder].join(' · ') };
+  const note = [...stopped, ...byOrder].join(' · ');
+  if (r.lastRun) return { main: `rodou até ${fmtDay(r.lastRun)}`, note };
+  // Sem data de última rodagem: o que houver para dizer sobe para a linha principal; o travessão só quando não há nada.
+  return { main: note || '—', note: '' };
 }
 
 /** As horas como a célula mostra (uma casa abaixo de 10 h): o filtro de número compara com o que está na tela. */
@@ -54,15 +57,17 @@ export function formatRate(rate: number | null): string {
 }
 
 /**
- * Rodapé dos cartões de disponibilidade: o que acompanha o número e o botão
+ * Linha dos cartões de disponibilidade: o que acompanha o número e o botão
  * que abre os carros do dia, para a oficina conferir a conta carro a carro.
+ * Fica acima do gráfico (`ind-card__foot--top`): embaixo dele não sobra nada
+ * que desalinhe o eixo X do gráfico dos cartões vizinhos.
  */
 export function AvailabilityCarsFoot({ day, children }: { day: string; children?: ReactNode }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <div className="ind-card__foot">
+      <div className="ind-card__foot ind-card__foot--top">
         {children ?? <span className="tp-muted">{t.dash.widgets.availEstimated}</span>}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setOpen(true)}>
           {t.dash.downtimeSeeCars}
@@ -101,7 +106,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
     { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'state', kind: 'select', label: 'situação', get: (r) => STATE_LABELS[r.state], options: AVAILABILITY_CAR_STATES.map((s) => STATE_LABELS[s]), all: 'Todas' },
     { key: 'detail', kind: 'text', label: 'detalhe', get: (r) => Object.values(carDetail(r)).join(' ') },
-    { key: 'hours', kind: 'number', label: 'horas indisponíveis', get: (r) => (r.state === 'RETAINED' || r.state === 'PARTIAL' ? shownHours(r.minutes) : null), placeholder: '>2 h' },
+    { key: 'hours', kind: 'number', label: 'horas indisponíveis', get: (r) => (r.state === 'RETAINED' || r.state === 'PARTIAL' ? shownHours(r.minutes) : null), placeholder: '>2' },
   ], { car: (r) => r.code });
   const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true }) : 0));
   const pager = usePager('dash.availabilityCars', rows.length, `${filters.resetKey}|${day ?? ''}|${filter}|${sortBy}`);
@@ -250,7 +255,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, onClose }: { day: stri
             <dl className="avc__rules">
               <div>
                 <dt>Retido na saída</dt>
-                <dd>Não rodou no dia e tem ficha ou OS no período parado. Conta a janela inteira, das 4h à 1h.</dd>
+                <dd>Não rodou no dia e tinha ficha ou OS aberta enquanto esteve parado. Conta a janela inteira, das 4h à 1h.</dd>
               </div>
               <div>
                 <dt>Parou no dia</dt>

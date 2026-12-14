@@ -360,7 +360,7 @@ function TriageDrawer({
           {event.failureCode && <FlagBadges flags={event.flags} />}
         </div>
         {event.failureCode ? (
-          <p className="fcode__summary"><code className="tp-code">{event.failureCode}</code> {event.failureLabel}</p>
+          <p className="fcode__summary">{event.failureLabel} <code className="tp-code">{event.failureCode}</code></p>
         ) : (
           <p className="tp-muted">Registrado sem código composto.</p>
         )}

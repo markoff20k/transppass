@@ -20,6 +20,7 @@ import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CCO_LOTS, CCO_LOT_ORDER, LotSegmented, lotName, type CcoLot } from '@/components/ui/car-code';
 import { AdherenceHistory, PreventiveBurndownChart, PreventiveMonthsChart } from '@/components/charts/charts';
 import { ChartLoading, NoSeries } from './chart-cards';
+import { useSeen } from '@/lib/use-in-view';
 import { PreventiveBurndownDrawer, type PreventiveBurndownDrawerView } from './preventive-burndown-drawer';
 import { WidgetPeriodPicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
 
@@ -113,6 +114,8 @@ export function PreventiveBurndownCard({
       ? closed ? b.noneDueMonth : b.noneDue
       : (closed ? b.dueMonth : b.dueToDate).replace('{a}', num(k.executedToDate)).replace('{b}', num(k.dueToDate));
 
+  const chartRef = useRef<HTMLDivElement>(null);
+  const seen = useSeen(chartRef);
   return (
     <article
       data-kind={pref.kind}
@@ -122,7 +125,7 @@ export function PreventiveBurndownCard({
       <div className="widget__head">
         <span className="widget__title">
           {grip}
-          <span className="tp-kpi__label" title={meta.hint}>{meta.label}</span>
+          <span className="tp-kpi__label" title={meta.hint}><span className="widget__title-text">{meta.label}</span></span>
           {/* Centrado: o título longo deixa o ícone no meio do cartão, e o balão de 248 px cabe dos dois lados até em 390 px. */}
           <InfoTip label={`${t.dash.widgets.about.title}: ${meta.label}`} align="center" className="widget__info">
             <span className="tp-tip__title"><i className="tp-tip__dot" aria-hidden />{meta.label}</span>
@@ -169,7 +172,7 @@ export function PreventiveBurndownCard({
         </div>
       </div>
 
-      <div className="ind-card__chart">
+      <div className="ind-card__chart" ref={chartRef}>
         {/* A troca de visão fica fora do véu: dá para mudar de aba enquanto o recorte novo carrega. */}
         <div className="pbd__tools">
           <span className="tp-segmented pbd__view" role="radiogroup" aria-label={b.viewLabel}>
@@ -180,7 +183,10 @@ export function PreventiveBurndownCard({
             ))}
           </span>
         </div>
-        {!d || (stale && query.isError) ? (
+        {/* O gráfico só é desenhado quando o cartão aparece na tela, para a animação de entrada ser vista. */}
+        {!seen ? (
+          <ChartLoading />
+        ) : !d || (stale && query.isError) ? (
           // Falhou o mês pedido: nada do mês anterior fica à mostra sob o subtítulo novo.
           query.isError ? <NoSeries /> : <ChartLoading />
         ) : (
@@ -198,8 +204,9 @@ export function PreventiveBurndownCard({
                     months: b.months,
                     adherence: b.adherence,
                     planned: b.planned,
-                    executed: b.executed,
-                    overdue: b.overdue,
+                    executedInMonth: b.executedInMonth,
+                    overdueInMonth: b.overdueInMonth,
+                    executedAfterMonth: b.executedAfterMonth,
                     goal: b.goal.replace('{v}', `${d.goal}%`),
                     partial: b.historyPartial,
                     toDate: b.toDate,
@@ -211,7 +218,7 @@ export function PreventiveBurndownCard({
             ) : d.range ? (
               <PreventiveMonthsChart
                 months={d.history}
-                labels={{ months: b.months, planned: b.planned, executed: b.executedToDateLong, executedInMonth: b.executedInMonth, overdue: b.overdue, adherence: b.adherence, toDate: b.toDate }}
+                labels={{ months: b.months, planned: b.planned, executed: b.executedToDateLong, executedInMonth: b.executedInMonth, overdue: b.overdue, overdueInMonth: b.overdueInMonth, executedAfterMonth: b.executedAfterMonth, adherence: b.adherence, toDate: b.toDate }}
               />
             ) : (
               <PreventiveBurndownChart
@@ -230,7 +237,7 @@ export function PreventiveBurndownCard({
           {k && k.carried > 0 && (
             <button type="button" className="pbd__link" title={b.carriedHint} onClick={() => setDrawer('carried')}>
               <span>
-                {b.carried}: <b>{num(k.carried)}</b> · {b.carriedDetail.replace('{a}', num(k.carriedExecuted)).replace('{b}', num(k.carriedOpen))}
+                {b.carried}: <b>{num(k.carried)}</b> · {(range ? b.carriedDetailRange : b.carriedDetail).replace('{a}', num(k.carriedExecuted)).replace('{b}', num(k.carriedOpen))}
               </span>
               <ChevronRight size={13} aria-hidden />
             </button>
@@ -360,6 +367,36 @@ function BurndownCuts({
 }) {
   const { t } = useI18n();
   const b = t.dash.widgets.burndown;
+  // Quais linhas estão à vista na lista que rola (como nas Maiores falhas): o contador "1–8 de 12" e
+  // a borda que esmaece do lado em que há mais.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<{ from: number; to: number; total: number; above: boolean; below: boolean } | null>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      const items = [...el.querySelectorAll('.pbd__cut-list > li')];
+      const shown = items.flatMap((li, i) => {
+        const r = li.getBoundingClientRect();
+        return r.top >= box.top - 1 && r.bottom <= box.bottom + 1 ? [i + 1] : [];
+      });
+      const scrolls = el.scrollHeight - el.clientHeight > 1;
+      const next =
+        scrolls && shown.length > 0 && shown.length < items.length
+          ? { from: shown[0]!, to: shown[shown.length - 1]!, total: items.length, above: el.scrollTop > 1, below: el.scrollTop + el.clientHeight < el.scrollHeight - 1 }
+          : null;
+      setView((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    measure();
+    el.addEventListener('scroll', measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', measure);
+      ro.disconnect();
+    };
+  }, [data]);
   const group = (title: string, rows: PreventiveBurndownSlice[], active: string, name: (key: string) => string, pick: (key: string) => void) => (
     <section className="pbd__cut-group" aria-label={title}>
       <span className="ind-card__foot-label">{title}</span>
@@ -379,9 +416,10 @@ function BurndownCuts({
                   title={`${b.cutsRow.replace('{a}', num(r.executed)).replace('{b}', num(r.planned)).replace('{c}', num(r.overdue))}. ${on ? b.cutsClear : b.cutsApply}`}
                   onClick={() => pick(on ? '' : r.key)}
                 >
-                  <span className="pbd__cut-name">{name(r.key)}</span>
+                  <span className="pbd__cut-name" title={name(r.key)}>{name(r.key)}</span>
                   <span className="pbd__cut-pct">{pct(r.adherence)}</span>
-                  <span className="pbd__cut-count">{num(r.executed)}/{num(r.planned)}</span>
+                  {/* A fração que dá o percentual: executadas ÷ vencidas até hoje (no mês fechado, as planejadas). */}
+                  <span className="pbd__cut-count">{num(r.executedToDate)}/{num(r.dueToDate)}</span>
                   <span className="pbd__cut-bar" aria-hidden>
                     <i style={{ width: `${Math.max(0, Math.min(100, r.adherence ?? 0))}%` }} />
                     <b style={{ left: `${data.goal}%` }} />
@@ -396,7 +434,15 @@ function BurndownCuts({
   );
   return (
     <div className="pbd__cuts">
-      <div className="pbd__cuts-scroll">
+      {view && (
+        <span className="pbd__cuts-more" aria-live="off">
+          <b>
+            {view.from}–{view.to} de {view.total}
+          </b>{' '}
+          · role para ver todas
+        </span>
+      )}
+      <div ref={scroller} className={`pbd__cuts-scroll${view?.above ? ' has-above' : ''}${view?.below ? ' has-below' : ''}`}>
         {group(b.cutsLots, [...data.breakdown.lots].sort((x, y) => CCO_LOT_ORDER.indexOf(x.key as CcoLot) - CCO_LOT_ORDER.indexOf(y.key as CcoLot)), lot, (key) => b.cutsLot.replace('{v}', lotName(key)), (key) => onLot(CCO_LOTS.includes(key as CcoLot) ? (key as CcoLot) : ''))}
         {group(b.cutsPackages, data.breakdown.packages, pkg, (key) => key, onPkg)}
         {/* Mês fechado: o percentual é a aderência do mês, não a de "até hoje". */}

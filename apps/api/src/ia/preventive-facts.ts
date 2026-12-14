@@ -4,6 +4,24 @@ import { preventiveAdherenceTone, type PreventiveBurndown } from '@app/shared';
 const LOT_NAME: Record<string, string> = { '80': 'AR9', '81': 'E8' };
 const lotName = (lot: string | null) => (lot ? (LOT_NAME[lot] ?? lot) : null);
 
+const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+/** "2026-12" → "dezembro". */
+const monthName = (key: string) => MONTHS_PT[Number(key.slice(5, 7)) - 1] ?? key;
+
+/**
+ * As herdadas são de um mês: as que chegaram a ele sem serviço (no período de vários meses, ao
+ * primeiro mês). A frase leva o mês para não parecer o número de outro cartão ou de outro período.
+ */
+function carriedFacts(b: PreventiveBurndown): { mes: string; total: number; feitas: number; emAberto: number; texto: string } {
+  const k = b.kpis;
+  const mes = monthName(b.fromMonth ?? b.month);
+  const texto =
+    k.carried === 0
+      ? `em ${mes}, nenhuma herdada de meses anteriores`
+      : `em ${mes}, ${k.carriedOpen} ${k.carriedOpen === 1 ? 'segue' : 'seguem'} em aberto das ${k.carried} herdadas de meses anteriores`;
+  return { mes, total: k.carried, feitas: k.carriedExecuted, emAberto: k.carriedOpen, texto };
+}
+
 /**
  * O burndown das preventivas em fatos enxutos para a ia.Transppass: a leitura
  * dos Indicadores, a frase do dia e a ferramenta do agente leem o mesmo objeto,
@@ -45,8 +63,11 @@ export interface PreventiveFacts {
   /** Mês em curso: o denominador e o numerador da aderência até hoje. */
   jaVenceram?: number;
   executadasDasQueJaVenceram?: number;
-  /** Venceram em meses anteriores e chegaram a este sem serviço; fora da aderência do mês. */
-  herdadas: { total: number; feitas: number; emAberto: number };
+  /**
+   * Venceram em meses anteriores e chegaram a `mes` sem serviço; fora da aderência do mês. `texto`
+   * é a frase pronta, com o mês ("em dezembro, 74 seguem em aberto das 121 herdadas ...").
+   */
+  herdadas: { mes: string; total: number; feitas: number; emAberto: number; texto: string };
   /** Janelas sem serviço que vencem de hoje a 7 dias; nulo em mês fechado. */
   proximos7dias: number | null;
   lotes: { lote: string; aderencia: number | null; planejadas: number; executadas: number }[];
@@ -75,7 +96,7 @@ export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
     vencidas: k.overdue,
     aVencer: k.pending,
     ...(b.closed ? {} : { jaVenceram: k.dueToDate, executadasDasQueJaVenceram: k.executedToDate }),
-    herdadas: { total: k.carried, feitas: k.carriedExecuted, emAberto: k.carriedOpen },
+    herdadas: carriedFacts(b),
     proximos7dias: b.closed ? null : k.upcoming,
     lotes: b.breakdown.lots.map((l) => ({ lote: lotName(l.key) ?? l.key, aderencia: l.adherence, planejadas: l.planned, executadas: l.executed })),
     pioresPacotes: b.breakdown.packages
@@ -94,7 +115,7 @@ export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
       .filter((i) => i.status === 'overdue' && !i.superseded && i.kmPastLimit !== null && i.kmPastLimit > 0)
       .sort((x, y) => (y.kmPastLimit as number) - (x.kmPastLimit as number) || x.vehicleCode.localeCompare(y.vehicleCode, 'pt-BR', { numeric: true }))
       .slice(0, CARS_PAST_LIMIT)
-      .map((i) => ({ carro: i.vehicleCode, pacote: i.packageName, kmAlemDoLimite: Math.round(i.kmPastLimit as number), ...(i.carried ? { herdada: true as const } : {}) })),
+      .map((i) => ({ carro: i.ccoPrefix ?? i.vehicleCode, pacote: i.packageName, kmAlemDoLimite: Math.round(i.kmPastLimit as number), ...(i.carried ? { herdada: true as const } : {}) })),
     evolucao: b.history.map((h) => ({ mes: h.month, aderencia: h.adherence, ...(h.partial ? { emCurso: true as const } : {}) })),
   };
 }
@@ -107,6 +128,8 @@ export interface PreventiveDayFacts {
   situacaoDaMeta: SituacaoDaMeta | null;
   vencidas: number;
   herdadasEmAberto: number;
+  /** A frase das herdadas com o mês ("em dezembro, 74 seguem em aberto das 121 herdadas ..."). */
+  herdadas: string;
   proximos7dias: number;
 }
 
@@ -119,6 +142,7 @@ export function burndownDayFacts(b: PreventiveBurndown): PreventiveDayFacts {
     situacaoDaMeta: tone ? SITUACAO[tone] : null,
     vencidas: b.kpis.overdue,
     herdadasEmAberto: b.kpis.carriedOpen,
+    herdadas: carriedFacts(b).texto,
     proximos7dias: b.kpis.upcoming,
   };
 }

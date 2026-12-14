@@ -181,6 +181,45 @@ export function totalsOf(energy: VehicleTechnology, days: Iterable<CarDay>): Con
   return { km: Math.round(km), amount: r2(amount), ratio: r3(consumptionRatio(energy, km, amount)), days: dates.size, vehicles: withFuel.size };
 }
 
+/** Km e consumo do período de um carro que tem registro de consumo nele, sem arredondar. */
+export interface FuelledCar {
+  km: number;
+  amount: number;
+}
+
+/**
+ * Os totais do período abertos por carro, com a regra de `totalsOf`: só entra o carro que tem
+ * algum registro de consumo no período, com todo o km dele e o consumo dos dias com registro.
+ * A soma de todos os carros é o total da frota.
+ */
+export function fuelledCars(days: Iterable<CarDay>): Map<string, FuelledCar> {
+  const list = [...days];
+  const out = new Map<string, FuelledCar>();
+  for (const d of list) if (d.amount !== null && d.amount > 0 && !out.has(d.vehicleId)) out.set(d.vehicleId, { km: 0, amount: 0 });
+  for (const d of list) {
+    const car = out.get(d.vehicleId);
+    if (!car) continue;
+    car.km += d.km;
+    if (d.amount !== null && d.amount > 0) car.amount += d.amount;
+  }
+  return out;
+}
+
+/** Os totais de um grupo de carros: a soma dos carros dele, com o arredondamento de `totalsOf`. */
+export function groupTotals(energy: VehicleTechnology, cars: Map<string, FuelledCar>, vehicleIds: Iterable<string>): { km: number; amount: number; ratio: number | null; vehicles: number } {
+  let km = 0;
+  let amount = 0;
+  let vehicles = 0;
+  for (const id of new Set(vehicleIds)) {
+    const car = cars.get(id);
+    if (!car) continue;
+    km += car.km;
+    amount += car.amount;
+    vehicles += 1;
+  }
+  return { km: Math.round(km), amount: r2(amount), ratio: r3(consumptionRatio(energy, km, amount)), vehicles };
+}
+
 /** Série diária do período, com os dias sem dado em zero (para o eixo não pular). */
 export function dailySeries(energy: VehicleTechnology, days: Iterable<CarDay>, from: string, to: string, onlyWithFuel = true): ConsumptionDayPoint[] {
   const list = [...days];

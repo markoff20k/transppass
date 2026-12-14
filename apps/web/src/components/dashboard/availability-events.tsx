@@ -71,7 +71,7 @@ export function AvailabilityEvents({
   if (d.day !== day) {
     return (
       <div className="ave">
-        <span className="tp-muted">Sem dado de operação neste dia.</span>
+        <span className="tp-muted">Sem dados para este período.</span>
       </div>
     );
   }

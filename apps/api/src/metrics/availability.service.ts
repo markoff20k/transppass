@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, WorkOrderStatus } from '@prisma/client';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
+import { scopeMatcher, type VehicleScope } from '../common/vehicle-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type AvailabilityModel,
@@ -31,7 +32,7 @@ type Interval = [number, number];
 
 export interface AvailabilityDay {
   date: string;
-  /** Carros da frota em operação no dia (1 quando o escopo é um carro). */
+  /** Carros da frota em operação no dia (1 quando o escopo é um carro; os do grupo em operação, quando é um grupo). */
   fleet: number;
   /** Minutos de janela do dia, somados os carros: 21 h por carro, menos no dia em andamento. */
   windowMinutes: number;
@@ -184,19 +185,23 @@ export class AvailabilityService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Um ponto por dia com dado, de `fromIso` a `toIso`. Dia sem dado fica de fora. */
-  async days(fromIso: string, toIso: string, vehicleId?: string): Promise<AvailabilityDay[]> {
-    return (await this.range(dayNumber(fromIso), dayNumber(toIso), vehicleId)).map(toDay);
+  /**
+   * Um ponto por dia com dado, de `fromIso` a `toIso`. Dia sem dado fica de fora. Com escopo, a
+   * conta é só dos carros dele: a frota do dia são os carros do escopo em operação, e as horas
+   * paradas são as deles (a mesma fórmula da frota; os grupos somados fecham com ela).
+   */
+  async days(fromIso: string, toIso: string, scope?: VehicleScope): Promise<AvailabilityDay[]> {
+    return (await this.range(dayNumber(fromIso), dayNumber(toIso), scope)).map(toDay);
   }
 
-  async summary(fromIso: string, toIso: string, vehicleId?: string): Promise<AvailabilitySummary> {
-    return summarizeAvailability(await this.days(fromIso, toIso, vehicleId));
+  async summary(fromIso: string, toIso: string, scope?: VehicleScope): Promise<AvailabilitySummary> {
+    return summarizeAvailability(await this.days(fromIso, toIso, scope));
   }
 
   /** A curva de um dia, hora a hora dentro da janela. Nulo quando o dia não tem dado. */
-  async hours(dayIso: string): Promise<AvailabilityHourSlot[] | null> {
+  async hours(dayIso: string, scope?: VehicleScope): Promise<AvailabilityHourSlot[] | null> {
     const day = dayNumber(dayIso);
-    const [calc] = await this.range(day, day);
+    const [calc] = await this.range(day, day, scope);
     return calc ? slotsOf(calc) : null;
   }
 
@@ -295,22 +300,23 @@ export class AvailabilityService {
     };
   }
 
-  /** O dia mais recente com dado antes de `beforeIso`; com carro, o dia mais recente dele na frota. */
-  async lastDay(beforeIso: string, vehicleId?: string): Promise<string | null> {
+  /** O dia mais recente com dado antes de `beforeIso`; com escopo, o dia mais recente com algum carro dele na frota. */
+  async lastDay(beforeIso: string, scope?: VehicleScope): Promise<string | null> {
     const { model } = await this.load();
     const hi = Math.min(dayNumber(beforeIso) - 1, localDay(new Date()));
     // Primeiro os dias medidos pelo sistema, que vêm depois do último dia de operação.
     const systemFrom = Math.max(model ? model.lastDay + 1 : -Infinity, hi - LOOKBACK_DAYS);
     if (hi >= systemFrom) {
-      const calcs = await this.range(systemFrom, hi, vehicleId);
+      const calcs = await this.range(systemFrom, hi, scope);
       const last = calcs[calcs.length - 1];
       if (last) return isoOfDay(last.day);
     }
     if (!model) return null;
+    const ids = scope === undefined ? null : typeof scope === 'string' ? [scope] : scope;
     for (let day = Math.min(hi, model.lastDay); day >= model.firstDay; day -= 1) {
-      if (!vehicleId) return isoOfDay(day);
+      if (!ids) return isoOfDay(day);
       const est = model.days[day - model.firstDay] as DayEstimate;
-      if ((model.firstRun.get(vehicleId) ?? Infinity) <= day && !est.immobilized.has(vehicleId)) return isoOfDay(day);
+      if (ids.some((v) => (model.firstRun.get(v) ?? Infinity) <= day && !est.immobilized.has(v))) return isoOfDay(day);
     }
     return null;
   }
@@ -322,7 +328,7 @@ export class AvailabilityService {
     return { first: model ? isoOfDay(model.firstDay) : last, last };
   }
 
-  private async range(from: number, to: number, vehicleId?: string): Promise<DayCalc[]> {
+  private async range(from: number, to: number, scope?: VehicleScope): Promise<DayCalc[]> {
     const { model, activeFleet } = await this.load();
     const now = Date.now();
     const first = model ? Math.max(from, model.firstDay) : from;
@@ -358,9 +364,11 @@ export class AvailabilityService {
         }
       }
     }
+    // O grupo vira conjunto uma vez, não a cada dia.
+    const members = scope === undefined ? undefined : { ids: typeof scope === 'string' ? [scope] : scope, has: scopeMatcher(scope) };
     const out: DayCalc[] = [];
     for (let day = first; day <= last; day += 1) {
-      const calc = calcDay(day, model, activeFleet, byDay.get(day) ?? [], now, vehicleId);
+      const calc = calcDay(day, model, activeFleet, byDay.get(day) ?? [], now, members);
       if (calc) out.push(calc);
     }
     return out;
@@ -526,18 +534,28 @@ function slotsOf(calc: DayCalc): AvailabilityHourSlot[] {
   return slots;
 }
 
+/** Os carros de um escopo (um carro ou um grupo): a lista, para contar, e o teste de pertença. */
+export interface ScopeMembers {
+  ids: readonly string[];
+  has: (vehicleId: string) => boolean;
+}
+
 /**
- * O dia de um carro (ou da frota): a estimativa da operação e as OS do sistema, unidas.
- * Devolve nulo quando o dia não tem dado: janela que ainda não abriu, carro fora da frota,
- * ou dia depois da operação sem a oficina trabalhando por OS.
+ * O dia de um carro, de um grupo ou da frota: a estimativa da operação e as OS do sistema, unidas.
+ * Devolve nulo quando o dia não tem dado: janela que ainda não abriu, carro fora da frota (ou
+ * nenhum carro do grupo nela), ou dia depois da operação sem a oficina trabalhando por OS.
+ *
+ * Com escopo, o dia é decidido pela frota inteira (a oficina trabalhou por OS ou não) e só então
+ * recortado: a frota do dia passa a ser os carros do escopo em operação nele, e as horas paradas,
+ * as deles. Cada carro entra com a mesma conta que tem na frota, então os grupos somados fecham.
  */
-function calcDay(
+export function calcDay(
   day: number,
   model: AvailabilityModel | null,
   activeFleet: Set<string>,
   spans: Span[],
   now: number,
-  vehicleId?: string,
+  members?: ScopeMembers,
 ): DayCalc | null {
   const midnight = localMidnight(day);
   const winStart = midnight + WINDOW_START_MIN * MIN_MS;
@@ -554,7 +572,9 @@ function calcDay(
     model && ref ? (model.firstRun.get(v) ?? Infinity) <= refDay && !ref.immobilized.has(v) : activeFleet.has(v);
   const fleet = ref ? ref.fleet : activeFleet.size;
   if (fleet <= 0) return null;
-  if (vehicleId && !inFleet(vehicleId)) return null;
+  // Do escopo, só quem está na frota em operação do dia (já rodou e não está imobilizado).
+  const inScope = members ? members.ids.filter(inFleet).length : fleet;
+  if (inScope <= 0) return null;
 
   const end = WINDOW_START_MIN + elapsed;
   const cars = new Map<string, CarDown>();
@@ -604,7 +624,6 @@ function calcDay(
   }
 
   for (const car of cars.values()) car.intervals = merge(car.intervals);
-  if (!vehicleId) return { day, estimate, fleet, elapsed, cars };
-  const own = cars.get(vehicleId);
-  return { day, estimate, fleet: 1, elapsed, cars: new Map(own ? [[vehicleId, own]] : []) };
+  if (!members) return { day, estimate, fleet, elapsed, cars };
+  return { day, estimate, fleet: inScope, elapsed, cars: new Map([...cars].filter(([v]) => members.has(v))) };
 }

@@ -232,9 +232,9 @@ export function FailureSearch({ id, value, onChange }: { id: string; value: Fail
               >
                 <span className="tp-combo__label"><b>{whereOfSubsystem(o.sub)}</b> · {o.mode.name}</span>
                 <span className="tp-combo__hint">
+                  {o.phrases.length > 0 && `CCO: ${o.phrases.join(', ')} · `}
+                  {o.count > 0 && `${o.count.toLocaleString('pt-BR')} registros · `}
                   {codeOf(o)}
-                  {o.phrases.length > 0 && ` · CCO: ${o.phrases.join(', ')}`}
-                  {o.count > 0 && ` · ${o.count.toLocaleString('pt-BR')} registros`}
                 </span>
               </li>
             ))}

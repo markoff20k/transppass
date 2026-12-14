@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Tv } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   MaterialRequestStatus,
@@ -18,6 +19,7 @@ import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { materialRequestTone } from '@/lib/tones';
 import { useAuth } from '@/features/auth/use-auth';
+import { useUiState } from '@/features/auth/use-ui-pref';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { BrandLoader } from '@/components/brand/brand-loader';
@@ -28,21 +30,26 @@ import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filte
 import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
 import { MissingMaterials, isMissing } from '@/components/stock/missing-materials';
+import { RequestQueue } from '@/components/stock/request-queue';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
-type RequestSort = 'vehicle' | 'workOrder' | 'material' | 'quantity' | 'status' | 'expectedAt' | 'requestedAt';
+type StockTab = 'fila' | 'estoque';
+const TABS: { key: StockTab; label: string }[] = [
+  { key: 'fila', label: 'Fila' },
+  { key: 'estoque', label: 'Estoque' },
+];
 type KanbanSort = 'code' | 'description' | 'location' | 'stockQty' | 'reorderPoint' | 'reorderQty' | 'supplier' | 'pendingRequests';
 type PoolSort = 'serial' | 'component' | 'status' | 'vehicle';
 type ToolSort = 'code' | 'description' | 'availableQty' | 'calibrationDueAt' | 'loanedTo';
 
 /**
- * E5 — a tela do Estoque.
- *
- * O PRD pede "fila única de solicitações e pendências com prazo". É isso: uma
- * lista só, mais antiga primeiro, porque é ela que segura carro na valeta.
- * Agir sobre uma solicitação abre o painel lateral — a fila fica no lugar.
+ * Almoxarifado, em duas abas (a escolhida fica salva na conta):
+ *  - Fila: os pedidos de peça em linhas, o mais antigo em cima, com o próximo passo na
+ *    própria linha (RequestQueue). É a tela do balcão e a que vai para a TV (Modo TV).
+ *  - Estoque: o que falta e segura carro, o Kanban de reposição, o pool rotativo e as
+ *    ferramentas.
  */
 export function StockPage() {
   const queryClient = useQueryClient();
@@ -63,19 +70,47 @@ export function StockPage() {
     },
   });
 
+  const [savedTab, setTab] = useUiState<StockTab>('estoque.aba', 'fila');
+  const tab = TABS.find((t) => t.key === savedTab)?.key ?? 'fila';
+
   usePageHeader({
     eyebrow: 'Execução',
     title: 'Almoxarifado',
-    description: 'Fila única de solicitações, pool rotativo e ferramentas.',
+    description:
+      tab === 'fila'
+        ? 'Os pedidos de peça da oficina, o mais antigo em cima. O botão de cada linha é o próximo passo.'
+        : 'O que falta e segura carro, reposição, pool rotativo e ferramentas.',
     actions: (
-      <button
-        type="button"
-        className="tp-btn tp-btn--secondary tp-btn--sm"
-        disabled={escalate.isPending}
-        onClick={() => escalate.mutate()}
-      >
-        Escalonar prazos vencidos
-      </button>
+      <>
+        {tab === 'estoque' && (
+          <button
+            type="button"
+            className="tp-btn tp-btn--secondary tp-btn--sm"
+            disabled={escalate.isPending}
+            onClick={() => escalate.mutate()}
+          >
+            Escalonar prazos vencidos
+          </button>
+        )}
+        <div className="tp-segmented" role="radiogroup" aria-label="Visão do almoxarifado">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="radio"
+              aria-checked={tab === t.key}
+              className={`tp-segmented__item${tab === t.key ? ' is-active' : ''}`}
+              onClick={() => setTab(t.key)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {/* A TV do Almoxarifado: a mesma fila em tela cheia, com as ações na linha. */}
+        <Link to="/estoque/tv" className="tp-btn tp-btn--secondary tp-btn--sm">
+          <Tv size={14} aria-hidden /> Modo TV
+        </Link>
+      </>
     ),
   });
 
@@ -114,15 +149,6 @@ export function StockPage() {
   const toolRows = useMemo(() => tools.data ?? [], [tools.data]);
 
   // Filtros por coluna, salvos na conta: as contagens do topo de cada cartão seguem a lista inteira, a tabela só o que passa.
-  const filters = useTableFilters('estoque-pedidos', rows, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => (r.vehicleCode ? `${r.vehicleCode} ${carLabel(r.vehicleCode)}` : null), placeholder: 'Prefixo' },
-    { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => r.taskNumber ?? r.workOrderCode, placeholder: 'Código' },
-    { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}${r.isSerialized ? ' série' : ''}` },
-    { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
-    { key: 'status', kind: 'select', label: 'estado', get: (r) => materialRequestLabel(r) },
-    { key: 'waiting', kind: 'text', label: 'pendência', get: (r) => (r.partWaiting ? `${r.partWaiting.reasonDescription} · prazo ${formatDate(r.partWaiting.expectedAt)}${r.partWaiting.isOverdue ? ' vencido' : ''}` : ''), placeholder: 'Motivo, prazo' },
-    { key: 'requestedAt', kind: 'text', label: 'data da solicitação', get: (r) => formatDateTime(r.requestedAt), placeholder: 'dd/mm' },
-  ], { car: (r) => r.vehicleCode });
   const kanbanFilters = useTableFilters('estoque-kanban', kanbanRows, [
     { key: 'code', kind: 'text', label: 'código', get: (k) => k.code, placeholder: 'Código' },
     { key: 'description', kind: 'text', label: 'material', get: (k) => `${k.description} ${k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}${k.isPreventive ? ' · preventiva' : ''}` },
@@ -149,16 +175,6 @@ export function StockPage() {
     { key: 'actions', kind: 'none' },
   ]);
 
-  const [sort, toggleSort] = useSortState<RequestSort>('estoque.solicitacoes.sort', { key: 'requestedAt', dir: 'desc' }, { quantity: 'desc', expectedAt: 'desc', requestedAt: 'desc' });
-  const sortedRows = useSortedRows(filters.rows, sort, {
-    vehicle: (r) => (r.vehicleCode ? carLabel(r.vehicleCode) : null),
-    workOrder: (r) => r.taskNumber ?? r.workOrderCode,
-    material: (r) => r.materialCode,
-    quantity: (r) => r.quantity,
-    status: (r) => materialRequestLabel(r),
-    expectedAt: (r) => r.partWaiting?.expectedAt,
-    requestedAt: (r) => r.requestedAt,
-  });
   const [kanbanSort, toggleKanbanSort] = useSortState<KanbanSort>('estoque.saldos.sort', { key: 'code', dir: 'desc' }, { stockQty: 'desc', reorderPoint: 'desc', reorderQty: 'desc', pendingRequests: 'desc' });
   const sortedKanban = useSortedRows(kanbanFilters.rows, kanbanSort, {
     code: (k) => k.code,
@@ -186,10 +202,11 @@ export function StockPage() {
     loanedTo: (t) => t.loanedToName ?? 'disponível',
   });
 
-  const pager = usePager('estoque-pedidos', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   const kanbanPager = usePager('estoque-kanban', kanbanFilters.rows.length, `${kanbanFilters.resetKey}|${kanbanSort.key}:${kanbanSort.dir}`);
   const poolPager = usePager('estoque-pool', poolFilters.rows.length, `${poolFilters.resetKey}|${poolSort.key}:${poolSort.dir}`);
   const toolsPager = usePager('estoque-ferramentas', toolFilters.rows.length, `${toolFilters.resetKey}|${toolSort.key}:${toolSort.dir}`);
+  if (tab === 'fila') return <RequestQueue />;
+
   return (
     <>
       {notice && <div className="tp-alert tp-alert--info">{notice}</div>}
@@ -198,78 +215,6 @@ export function StockPage() {
       <MissingMaterials rows={rows} onOpen={setSelected} loading={requests.isPending} />
 
       <PageReading page="stock" subject="o estoque" />
-
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Fila de solicitações</h3>
-          <FilterTools filters={filters}>{rows.length} pendente(s) · mais antiga primeiro</FilterTools>
-        </div>
-
-        {requests.isPending ? (
-          <BrandLoader size={44} label="Carregando" />
-        ) : rows.length === 0 ? (
-          <div className="tp-table__empty">Nenhuma solicitação pendente.</div>
-        ) : (
-          <div className="tp-table-wrap">
-            <table className="tp-table tp-table--filters">
-              <thead>
-                <tr>
-                  <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
-                  <SortTh col="workOrder" sort={sort} onSort={toggleSort}>OS</SortTh>
-                  <SortTh col="material" sort={sort} onSort={toggleSort}>Material</SortTh>
-                  <SortTh col="quantity" sort={sort} onSort={toggleSort} className="is-num">Qtd</SortTh>
-                  <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
-                  <SortTh col="expectedAt" sort={sort} onSort={toggleSort}>Pendência</SortTh>
-                  <SortTh col="requestedAt" sort={sort} onSort={toggleSort}>Solicitado</SortTh>
-                </tr>
-                <FilterRow filters={filters} />
-              </thead>
-              <tbody>
-                <FilterEmpty filters={filters} colSpan={7}>Nenhuma solicitação com esses filtros.</FilterEmpty>
-                {pager.slice(sortedRows).map((row) => (
-                  <tr
-                    key={row.id}
-                    className={`is-clickable${row.partWaiting?.isOverdue ? ' is-pending' : ''}${selected?.id === row.id ? ' is-selected' : ''}`}
-                    onClick={() => setSelected(row)}
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && setSelected(row)}
-                  >
-                    <td className="is-strong">{row.vehicleCode ? <CarCode code={row.vehicleCode} /> : '—'}</td>
-                    {/* A sub-OS que pediu, com o número da OS: "OS-2026-000006/01". */}
-                    <td>{row.taskNumber ?? row.workOrderCode ? <span className="tp-ref">{row.taskNumber ?? row.workOrderCode}</span> : '—'}</td>
-                    <td>
-                      {row.materialCode} — {row.materialDescription}
-                      {row.isSerialized && <span className="tp-badge" style={{ marginLeft: 6 }}>série</span>}
-                      {/* Saldo de agora: o almoxarife confere antes de separar ou entregar. */}
-                      <span className={`mat-sub${row.stockQty < row.quantity ? ' tp-warning-text' : ''}`}>saldo {formatNumber(row.stockQty)}</span>
-                    </td>
-                    <td className="is-num">{row.quantity}</td>
-                    <td>
-                      <span className={`tp-badge tp-badge--status ${materialRequestTone(row)}`}>
-                        {materialRequestLabel(row)}
-                      </span>
-                    </td>
-                    <td className="tp-muted">
-                      {row.partWaiting ? (
-                        <>
-                          {row.partWaiting.reasonDescription} · prazo {formatDate(row.partWaiting.expectedAt)}
-                          {row.partWaiting.isOverdue && (
-                            <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencido</span>
-                          )}
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="tp-muted">{formatDateTime(row.requestedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager pager={pager} label="pedidos" />
-          </div>
-        )}
-      </section>
 
       <section className="tp-card stock-kanban">
         <div className="tp-card__head">

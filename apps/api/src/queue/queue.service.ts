@@ -430,6 +430,7 @@ export class QueueService implements OnApplicationBootstrap {
       // Em atendimento vale a previsão que a oficina deu na OS (RN-03); a da fila é a conta
       // em cadeia de quem ainda espera a vez (RF-09) e fica de reserva.
       estimatedCompletionAt: ((r.status === QueueStatus.IN_SERVICE ? r.workOrder?.estimatedCompletionAt : null) ?? r.estimatedCompletionAt)?.toISOString() ?? null,
+      workOrderDueAt: r.workOrder?.estimatedCompletionAt?.toISOString() ?? null,
       estimatedRepairMinutes:
         r.event?.catalogItem?.estimatedRepairMinutes ?? DEFAULT_REPAIR_MINUTES,
       waitingHours: Math.round(((now - r.enteredAt.getTime()) / 3_600_000) * 10) / 10,

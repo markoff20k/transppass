@@ -1428,7 +1428,8 @@ small.muted {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--tp-space-3);
-  align-items: start;
+  /* Cartões da mesma linha com a mesma altura. */
+  align-items: stretch;
 }
 
 /* ---- Cartão que recolhe (estado salvo na conta) ---------------------------- */
@@ -1519,11 +1520,21 @@ small.muted {
 }
 
 .dash-gauge__ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--tp-text-sm);
   color: var(--color-text-secondary);
 }
 
 .dash-gauge__ready b { color: var(--color-text); font-variant-numeric: tabular-nums; }
+/* "21 fora": link discreto para A frota agora (sublinhado para não parecer selo nem botão). */
+button.dash-gauge__out { display: inline; min-height: 0; width: auto; padding: 0; border: 0; background: none; font: inherit; color: var(--color-brand-text); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; }
+button.dash-gauge__out b { color: inherit; }
+/* O cabeçalho da página fica preso no topo: o cartão para logo abaixo dele. */
+.fx-root { scroll-margin-top: 124px; }
+button.dash-gauge__out:hover { text-decoration-thickness: 2px; }
+button.dash-gauge__out:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
 
 .dash-gauge__meta {
   display: flex;
@@ -1549,8 +1560,8 @@ small.muted {
 
 .ring__value {
   stroke: var(--color-state-running);
-  transition: stroke-dashoffset 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: ring-in 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transition: stroke-dashoffset 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: ring-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .ring--warn .ring__value { stroke: var(--color-warning); }
@@ -1628,6 +1639,8 @@ small.muted {
   gap: 0;
 }
 .dash-flow__stage--branch { grid-column: 4; grid-row: 2; gap: var(--tp-space-1); }
+/* Fora de serviço: fora do trilho, no fim da segunda linha, sem ligação com as etapas. */
+.dash-flow__stage--aside { grid-column: 6; grid-row: 2; padding-top: 22px; }
 
 /* Ligação Oficina ↔ Bacalhau: tracejada porque o carro só passa por ela se faltar peça. */
 .dash-flow__branch {
@@ -1902,6 +1915,8 @@ small.muted {
   pointer-events: auto;
   transition-delay: 80ms, 80ms, 0s;
 }
+/* Esc fecha mesmo com o foco ou o mouse ainda no "i" (o InfoTip marca .is-dismissed até sair do foco ou novo hover). */
+.tp-tip.tp-tip.is-dismissed .tp-tip__panel { display: none; }
 
 .tp-tip--center:hover .tp-tip__panel,
 .tp-tip--center:focus-within .tp-tip__panel,
@@ -2011,7 +2026,22 @@ small.muted {
   grid-template-columns: minmax(0, 1fr) 96px;
   align-items: end;
   gap: var(--tp-space-3);
+  /* A altura da minilinha vale também para o cartão sem ela: o número fica na mesma linha de base em toda a faixa. */
+  min-height: 34px;
 }
+/* Duas linhas fixas abaixo do número (variação ou situação; depois o apoio): as notas dos cartões vizinhos alinham. */
+.dash-kpi__line, .dash-kpi .dash-kpi__note {
+  display: block;
+  min-width: 0;
+  min-height: 18px;
+  font-size: var(--tp-text-xs);
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-kpi__line { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.dash-kpi__line .dash-kpi__delta { vertical-align: top; line-height: 18px; }
 
 .dash-kpi__value {
   font-family: var(--tp-font-display);
@@ -2813,7 +2843,17 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
 .ind-pick__spacer { flex: 1; }
 .ind-pick__reset { gap: 6px; }
 .ind-pick__reset.is-armed { color: var(--color-danger-text); }
-@media (max-width: 760px) { .ind-pick__list { grid-template-columns: minmax(0, 1fr); } }
+/* Itens da mesma linha com a mesma altura: a grade estica o <li>, e o item preenche o <li>. */
+.ind-pick__list > li { display: flex; min-width: 0; }
+.ind-pick__list > li > .ind-pick__item { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 760px) {
+  .ind-pick__list { grid-template-columns: minmax(0, 1fr); }
+  /* No celular todo cartão fica um por linha: o título do grupo diz só "Cartões grandes" / "Cartões normais". */
+  .ind-pick__layout { display: none; }
+  /* O modal nunca passa da tela, e nada dentro dele alarga a página. */
+  .tp-modal-layer:has(.ind-pick-modal) { grid-template-columns: minmax(0, 1fr); overflow-x: hidden; }
+  .tp-modal.ind-pick-modal { min-width: 0; box-sizing: border-box; }
+}
 
 .widget { gap: 6px; overflow: visible; position: relative; }
 .widget:has(.is-open) { z-index: 20; }
@@ -2821,7 +2861,7 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
 .widget__head .tp-kpi__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .widget__remove { width: 28px; min-height: 28px; padding: 0; margin: -4px -8px -4px 0; color: var(--color-text-muted); flex: none; }
 /* Os dois filtros do cartão, lado a lado, abaixo do título: escopo e período. */
-.widget__filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; }
+.widget__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 2px; }
 .widget__body { display: flex; align-items: baseline; gap: var(--tp-space-2); min-height: 30px; }
 .widget__sk { width: 60%; height: 22px; border-radius: var(--tp-radius-sm); }
 .widget.is-refreshing .dash-kpi__value { opacity: 0.7; transition: opacity 160ms ease; }
@@ -3320,6 +3360,7 @@ button.ticker__cap--btn:not(:disabled):hover .ticker__label { color: var(--color
   .dash-kpis__grid { grid-template-columns: minmax(0, 1fr); }
   .dash-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--tp-space-4); }
   .dash-flow__stage--branch { grid-column: 1; grid-row: 3; margin-top: calc(var(--tp-space-4) * -1); }
+  .dash-flow__stage--aside { grid-column: 3; grid-row: 3; padding-top: 0; }
   .dash-flow__rail { display: none; }
   .dash-flow__stage:nth-child(3n + 1) .tp-tip__panel { left: calc(50% - 20px); right: auto; transform: translate(0, -6px); }
   .dash-flow__stage:nth-child(3n + 1) .tp-tip__panel::before { left: 15px; right: auto; }
@@ -3341,7 +3382,7 @@ button.ticker__cap--btn:not(:disabled):hover .ticker__label { color: var(--color
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring__value { animation: none; }
+  .ring__value { animation: none; transition: none; }
   .dash-flow__stage--stopped.is-active .dash-flow__node { animation: none; }
 }
 
@@ -6303,6 +6344,11 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .chart-float .chart-tip { min-width: 200px; box-shadow: var(--shadow-overlay); }
 /* Dica fixada pelo clique no ponto: para no lugar, aceita clique e fecha no X (ou Esc, clique fora, rolagem). */
 .chart-float.is-pinned { pointer-events: auto; }
+/* Dica presa pelo mouse (ele parou no ponto e veio na direção dela): uma ponte invisível até o cursor.
+   A solta, mesmo armada, nunca recebe o mouse: clicar e arrastar no gráfico seguem valendo. */
+.chart-float.is-soft::before { content: ''; position: absolute; top: 0; bottom: 0; width: 34px; z-index: -1; }
+.chart-float.on-right::before { right: 100%; }
+.chart-float.on-left::before { left: 100%; }
 .chart-float.is-pinned .chart-tip { box-shadow: var(--shadow-overlay), 0 0 0 1px var(--color-border-strong); }
 .chart-float.is-pinned .chart-tip__label { padding-right: 32px; min-height: 22px; }
 .chart-float__close { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--tp-radius-sm); background: transparent; color: var(--color-text-secondary); cursor: pointer; }
@@ -6505,12 +6551,12 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 /* Botão fantasma: transparente, hover em surface-hover, 28 px. */
 .tp-kpi__unflip, .tp-kpi__back-actions .kpi-back__open { display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 28px; line-height: 1; padding: 0; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--color-text-secondary); cursor: pointer; flex: none; transition: color 160ms ease, background 160ms ease; }
 .tp-kpi__unflip:hover, .tp-kpi__back-actions .kpi-back__open:hover { color: var(--color-text); background: var(--color-surface-hover); }
-/* A frase do robô no verso: até duas linhas, o resto é o apoio em números. */
+/* A frase do robô no verso: até três linhas (o que passar fica na dica), o resto é o apoio em números. */
 .kpi-ai { display: flex; gap: 6px; margin: 0; font-size: var(--tp-text-2xs); line-height: 1.3; color: var(--color-text-secondary); }
 .kpi-ai svg { flex: none; margin-top: 1px; color: var(--color-brand); }
 .kpi-ai b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
 .kpi-ai .ia-name { color: var(--color-brand-text); }
-.kpi-ai span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kpi-ai span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tp-kpi__face--back .kpi-back__list { margin-top: auto; }
 @media (prefers-reduced-motion: reduce) { .tp-kpi__inner { transition: none; } }
 
@@ -6861,9 +6907,9 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .topf__name { display: flex; align-items: center; gap: var(--tp-space-2); min-width: 0; font-size: var(--tp-text-sm); }
 .topf__name b { font-weight: var(--tp-weight-semibold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topf__name code { flex: none; }
-.topf__bar { position: relative; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--color-text-muted) 14%, transparent); overflow: hidden; }
-.topf__bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--color-text-secondary) 55%, transparent); transition: width var(--tp-duration-slow) var(--tp-ease); }
-.topf__row.is-first .topf__bar i { background: var(--chart-1); }
+.topf__bar { position: relative; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--chart-3) 12%, transparent); overflow: hidden; }
+.topf__bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--chart-3) 50%, transparent); transition: width var(--tp-duration-slow) var(--tp-ease); }
+.topf__row.is-first .topf__bar i { background: var(--chart-3); }
 .topf__meta { font-size: var(--tp-text-2xs); color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topf__num { display: grid; justify-items: end; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .topf__num b { font-family: var(--tp-font-display); font-size: var(--tp-text-lg); font-weight: 700; }
@@ -6904,8 +6950,10 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .skel--bar { height: 12px; }
 .skel--chip { height: 22px; border-radius: var(--tp-radius-sm); }
 .dash-skel__hero { align-items: start; }
-.dash-skel__ring { position: relative; display: grid; place-items: center; width: 232px; height: 232px; border-radius: 50%; background: conic-gradient(from -90deg, color-mix(in srgb, var(--color-text-muted) 22%, transparent) 0 72%, color-mix(in srgb, var(--color-text-muted) 9%, transparent) 72% 100%); animation: dash-skel-spin 2.4s linear infinite; }
-.dash-skel__ring::before { content: ''; position: absolute; inset: 18px; border-radius: 50%; background: var(--color-surface); }
+/* O anel desenhado do real tem ~176 px dentro da caixa de 232 (margem −16 px): mesma caixa, mesmo anel. */
+.dash-skel__ring { position: relative; display: grid; place-items: center; width: 176px; height: 176px; margin: 12px 28px; border-radius: 50%; background: conic-gradient(from -90deg, color-mix(in srgb, var(--color-text-muted) 22%, transparent) 0 72%, color-mix(in srgb, var(--color-text-muted) 9%, transparent) 72% 100%); animation: dash-skel-spin 2.4s linear infinite; }
+.dash-skel__ring::before { content: ''; position: absolute; inset: 14px; border-radius: 50%; background: var(--color-surface); }
+.dash-skel__ghost { pointer-events: none; cursor: default; color: var(--color-text-muted); }
 .dash-skel__ring-inner { position: relative; display: grid; justify-items: center; gap: 8px; animation: dash-skel-unspin 2.4s linear infinite; }
 @keyframes dash-skel-spin { to { transform: rotate(360deg); } }
 @keyframes dash-skel-unspin { to { transform: rotate(-360deg); } }
@@ -6917,6 +6965,8 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 .dash-skel__center .brand-loader__label { font-weight: var(--tp-weight-medium); color: var(--color-text); white-space: nowrap; }
 .dash-skel__legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tp-space-2) var(--tp-space-6); }
 .dash-skel__kpi { gap: var(--tp-space-2); min-height: 112px; align-content: start; }
+/* A mesma altura do cartão carregado (rótulo, número e duas linhas): nada pula quando os dados chegam. */
+.dash-kpis__grid .dash-skel__kpi { min-height: 134px; }
 .dash-skel__kpi .tp-kpi__label { color: var(--color-text-muted); }
 .dash-skel__widget { min-height: 158px; }
 .dash-skel__grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
@@ -6929,6 +6979,8 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 /* Item 2: o (i) do widget ao lado do nome, como nas etapas do Fluxo da garagem. */
 .widget__title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .widget__title .tp-kpi__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* O rótulo é flex (por causa do ponto): as reticências ficam no texto, que é bloco. */
+.widget__title-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .widget__info { flex: none; }
 .widget__info .tp-tip__body + .tp-tip__body { margin-top: 6px; }
 .widget__info .tp-tip__body b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
@@ -6975,7 +7027,19 @@ body:has(.tp-drawer, .tp-modal-layer) .tp-toaster:is(.tp-toaster--bottom-right, 
 input.tp-input[type="datetime-local"] { height: 36px; padding-top: 0; padding-bottom: 0; }
 
 /* Item 4: média por carro no Tempo parado por causa e o detalhamento por carro. */
-.donut__percar { color: var(--color-text-secondary); }
+.donut__percar { color: var(--color-text-secondary); white-space: nowrap; }
+.donut__total { white-space: nowrap; }
+/* Uma linha por item: horas e média por carro juntas; nome longo termina em reticências (o title traz o nome inteiro). */
+.donut__hours { white-space: nowrap; }
+.donut__name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A dica da fatia passa por cima do número central da rosca. */
+.donut__center { z-index: 1; pointer-events: none; }
+.recharts-responsive-container:has(~ .donut__center) { position: relative; z-index: 2; }
+.donut__legend { container: donut-legend / inline-size; }
+@container donut-legend (max-width: 200px) {
+  .donut__name[data-short] { font-size: 0; }
+  .donut__name[data-short]::after { content: attr(data-short); font-size: var(--tp-text-sm); }
+}
 /* A causa clicável ocupa a linha inteira da legenda; a grade fica no botão. */
 .donut__legend li:has(> .donut__pick) { display: block; }
 .donut__pick { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: 'dot name pct' '. track track' '. hours hours'; align-items: center; column-gap: var(--tp-space-2); row-gap: 4px; width: 100%; padding: 4px 6px; margin: -4px -6px; border-radius: var(--tp-radius-md); cursor: pointer; }
@@ -7046,8 +7110,27 @@ input.tp-input.avc__date { width: auto; min-width: 150px; }
 /* O cabeçalho de Indicadores acompanha a rolagem logo abaixo da barra da página (altura medida em tempo
    real) e para no fim da seção; preso, ganha fundo e sombra para separar dos cartões que passam por baixo. */
 .dash-section__sentinel { display: block; height: 0; margin-bottom: calc(var(--tp-space-3) * -1); }
-.dash-section--indicators > .dash-section__head { position: sticky; top: var(--ind-sticky-top, 0px); z-index: calc(var(--tp-z-sticky) + 1); margin: 0 -8px; padding: 8px 12px; border-radius: 0 0 var(--tp-radius-lg) var(--tp-radius-lg); background: var(--color-bg); transition: box-shadow 160ms ease; }
-.dash-section--indicators > .dash-section__head.is-stuck { box-shadow: 0 10px 16px -14px rgb(15 23 42 / 0.35); }
+.dash-section--indicators > .dash-section__head { position: sticky; top: var(--ind-sticky-top, 0px); z-index: 40; margin: 0 -8px; padding: 8px 12px; border-radius: 0 0 var(--tp-radius-lg) var(--tp-radius-lg); background: var(--color-bg); transition: box-shadow 160ms ease; }
+/* Acima do cartão com item aberto (.ind-card:has(.is-open), z-index 20): nada passa por cima dos botões. O .dash isola a pilha,
+   então o 30 não sobe além da barra da página. Preso, a linha de baixo separa também no tema escuro, onde a sombra some. */
+.dash-section--indicators > .dash-section__head.is-stuck { box-shadow: 0 1px 0 var(--color-border), 0 10px 16px -14px rgb(15 23 42 / 0.35); }
+/* O 40 fica acima da grade com seletor de período aberto (.ind-grid:has(.wperiod.is-open), z-index 30), que antes
+   empatava e, por vir depois, passava os gráficos por cima do cabeçalho preso. */
+/* Título e botões numa linha só fora do celular: a linha "Dados recebidos" encolhe com reticências
+   (o title traz o texto inteiro) em vez de empurrar os botões para baixo. */
+.dash-section--indicators > .dash-section__head { flex-wrap: nowrap; }
+.dash-section--indicators > .dash-section__head > div:first-child { flex: 1 1 0; min-width: 0; }
+.dash-section--indicators .dash-section__tools { flex: none; flex-wrap: nowrap; }
+.dash-section--indicators .dash-section__through { display: flex; min-width: 0; max-width: 100%; }
+.dash-section__through-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .dash-section--indicators > .dash-section__head { flex-wrap: wrap; }
+  .dash-section--indicators > .dash-section__head > div:first-child { flex-basis: 100%; }
+  .dash-section--indicators .dash-section__tools { flex-wrap: wrap; }
+  .dash-section__through-text { white-space: normal; }
+  /* Preso no celular, o cabeçalho fica só com o título e os botões. */
+  .dash-section--indicators > .dash-section__head.is-stuck .dash-section__through { display: none; }
+}
 /* Dia de referência da remessa: discreto quando é hoje, âmbar quando ficou para trás. */
 .dash-through { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-medium); color: var(--color-text-muted); white-space: nowrap; }
 .dash-through.is-behind { color: var(--color-warning-text); }
@@ -7097,11 +7180,13 @@ input.tp-input.avc__date { width: auto; min-width: 150px; }
 /* Período trocado e resposta ainda não chegou: número, variação e nota antigos ficam apagados até o novo entrar. */
 .ind-card.is-stale .ind-card__headline, .ind-card.is-stale .ind-card__note { opacity: 0.4; filter: saturate(0.4); transition: opacity 160ms ease; }
 .ind-card .widget__head { margin-bottom: 0; }
-.ind-card__range { flex: none; max-width: 40%; font-size: var(--tp-text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* O intervalo encosta no X (o cabeçalho é space-between com três filhos): mesma posição em todo cartão. */
+.ind-card__range { flex: none; max-width: 40%; margin-left: auto; font-size: var(--tp-text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ind-card__headline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-height: 32px; margin-top: 2px; }
 .ind-card__value { font-family: var(--tp-font-display); font-size: clamp(24px, 1.9vw, 30px); font-weight: 700; line-height: 1; letter-spacing: 0.005em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ind-card--large .ind-card__value { font-size: clamp(30px, 2.4vw, 38px); }
-.ind-card__note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A nota cabe em duas linhas, com a mesma altura em todos os cartões da linha; o title traz o texto inteiro. */
+.ind-card__note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 1.35; min-height: calc(2 * 1.35em); }
 /* Corpo com altura mínima igual ao teto do gráfico: gráfico, ranking e vazio têm a mesma altura
    natural, e nenhuma linha da grade estica por causa de um cartão. */
 .ind-card__chart { display: flex; flex-direction: column; flex: 1; min-height: 274px; min-width: 0; margin-top: 4px; }
@@ -7116,16 +7201,42 @@ input.tp-input.avc__date { width: auto; min-width: 150px; }
 .ind-card__chart .topf__tools .chart__hint { display: none; }
 /* A lista tem o mesmo teto dos gráficos e rola por dentro: o cartão de ranking nunca fica mais alto
    que os vizinhos de gráfico, e a linha da grade não estica por causa dele. */
-.ind-card__chart .topf__list { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; grid-template-rows: none; max-height: 187px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 2px; }
+.ind-card__chart .topf__list { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; grid-template-rows: none; align-content: start; flex: 1 1 187px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 2px; }
+/* Há falha fora da vista: a linha de cima diz quais aparecem ("1–3 de 10 · role para ver todas") e a
+   borda da lista esmaece do lado em que há mais. Nenhuma lista esconde item sem avisar. */
+.topf__more { margin-left: auto; font-size: var(--tp-text-2xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.topf__more b { font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.ind-card__chart .topf__list.has-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); }
+.ind-card__chart .topf__list.has-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px); }
+.ind-card__chart .topf__list.has-above.has-below { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
 .ind-card__chart .topf__list > li:nth-child(5n) { border-bottom: var(--tp-border-thin) solid var(--color-card-border); }
 .ind-card__chart .topf__list > li:last-child { border-bottom: 0; }
 .ind-card__chart .topf__row { padding: 6px 4px; gap: var(--tp-space-2); grid-template-columns: 24px minmax(0, 1fr) auto 60px; }
 .ind-card__chart .topf__main { gap: 3px; }
 .ind-card__chart .topf__foot { margin-top: auto; }
-/* O gráfico cresce com a linha (alturas iguais), mas não vira um painel de TV: para em uma altura de leitura. */
-.ind-card__chart .chart--fill, .ind-card__chart .chart-loading, .ind-card__chart .ind-empty { max-height: 250px; }
-.ind-card--large .ind-card__chart .chart--fill { max-height: 340px; }
-.ind-empty { display: grid; place-items: center; flex: 1; min-height: 120px; margin: 0; font-size: var(--tp-text-xs); text-align: center; border-radius: var(--tp-radius-lg); background: color-mix(in srgb, var(--color-surface-sunken, var(--color-surface-hover)) 60%, transparent); }
+/* O gráfico ocupa a altura que a linha de cartões der, sem teto: com um vizinho mais alto (a rosca do
+   Tempo parado, um aviso a mais no Diesel) não sobra faixa branca embaixo, e os eixos X da linha
+   terminam todos na mesma altura, a da base do cartão. */
+/* Legenda numa linha só, de altura fixa: a nota encolhe com reticências (o texto inteiro vai no title),
+   e os gráficos da mesma linha de cartões ficam da mesma altura em qualquer largura. */
+.chart__legend--line { flex-wrap: nowrap; min-height: 18px; white-space: nowrap; column-gap: var(--tp-space-3); container-type: inline-size; }
+/* Cartão estreito: o trecho da nota que repete o que já está na tela (o valor em cima da última barra,
+   o número do cartão) sai, para o resto caber sem reticências. No title a nota segue inteira. */
+@container (max-width: 400px) { .chart__legend-opt { display: none; } }
+/* Cartão grande: a legenda divide a linha com as lupas do zoom; o trecho opcional sai antes de cortar em reticências. */
+@container (max-width: 720px) { .ind-card--large .chart__legend-opt { display: none; } }
+.ind-card--large .chart__legend--line { min-height: 28px; }
+.chart__legend--line .chart__legend-item, .chart__legend--line .chart__legend-tools { flex: none; }
+.chart__legend--line .chart__legend-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Média do período no MKBF por mês: linha cheia e fina. O tracejado é só da meta. */
+.recharts-reference-line.chart__avg line { stroke: var(--chart-2); stroke-dasharray: none; stroke-width: 1.5; }
+/* "Ver carros" e o que acompanha o número ficam acima do gráfico: embaixo dele nada desalinha o eixo X dos vizinhos. */
+.ind-card__chart .ind-card__foot--top { order: -1; margin: 0 0 8px; }
+/* Faixa de atalhos sob o gráfico dos cartões grandes: a altura é igualada entre os cartões da linha (ChartSlot). */
+.ind-card__chart .ind-card__foot--slot { box-sizing: border-box; margin-top: 0; padding-top: 6px; align-content: flex-start; }
+.ind-card__chart .ind-card__foot--slot:empty { padding-top: 0; }
+/* Texto centrado, longe das bordas e com no máximo ~60 caracteres por linha. */
+.ind-empty { display: grid; place-items: center; flex: 1; min-height: 120px; margin: 0; box-sizing: border-box; padding: 16px max(24px, calc((100% - 60ch) / 2)); font-size: var(--tp-text-xs); line-height: 1.5; text-align: center; text-wrap: balance; border-radius: var(--tp-radius-lg); background: color-mix(in srgb, var(--color-surface-sunken, var(--color-surface-hover)) 60%, transparent); }
 .ind-card__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
 .ind-card__foot-label { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
 .ind-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
@@ -7133,20 +7244,25 @@ input.tp-input.avc__date { width: auto; min-width: 150px; }
 .ind-chip b { color: var(--color-text); }
 .ind-chip em { font-style: normal; color: var(--color-text-muted); }
 a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-text); }
+/* A etapa de "O que segurou os carros" é botão (abre os carros dela): mesmo chip do link dos piores dias. */
+button.ind-chip { font-weight: var(--tp-weight-regular, 400); line-height: inherit; cursor: pointer; }
+button.ind-chip:hover { background: var(--color-surface); border-color: var(--color-border-strong); color: var(--color-text); }
 .chart--widget .recharts-cartesian-axis-tick text { font-size: 10px; }
 
 /* Burndown das preventivas: quatro números no lugar do número único, cada rótulo com o ponto do estado. */
 .ind-card__headline.pbd__kpis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.8fr); align-items: start; gap: 4px 12px; margin-top: 6px; }
-.pbd__kpi { --kpi-color: var(--color-border-strong); display: grid; gap: 2px; min-width: 0; }
+/* Cada número ocupa as mesmas quatro linhas da faixa (rótulo, número, apoio, meta): o rótulo que quebra em duas
+   linhas não tira o número da linha dos vizinhos, e nenhum rótulo corta com reticências. */
+.pbd__kpi { --kpi-color: var(--color-border-strong); display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 2px; align-content: start; min-width: 0; }
 .pbd__kpi.is-good { --kpi-color: var(--color-success); }
 .pbd__kpi.is-brand { --kpi-color: var(--color-border-strong); }
 .pbd__kpi.is-danger { --kpi-color: var(--color-danger); }
 .pbd__kpi.is-pending { --kpi-color: var(--color-pending); }
 /* Aderência contra a meta: âmbar na faixa de atenção (até 10 pontos abaixo). */
 .pbd__kpi.is-warn { --kpi-color: var(--color-warning); }
-/* Recuo de 3 px: o overflow do rótulo cortaria o halo do ponto. */
-.pbd__kpi .tp-kpi__label { display: flex; min-width: 0; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pbd__kpi .tp-kpi__label::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--kpi-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-color) 18%, transparent); flex-shrink: 0; }
+/* Recuo de 3 px para o halo do ponto; o ponto fica na primeira linha do rótulo. */
+.pbd__kpi .tp-kpi__label { display: flex; align-items: flex-start; min-width: 0; padding-left: 3px; line-height: 1.3; overflow-wrap: break-word; }
+.pbd__kpi .tp-kpi__label::before { content: ''; margin-top: calc((1.3em - 7px) / 2); width: 7px; height: 7px; border-radius: 50%; background: var(--kpi-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-color) 18%, transparent); flex-shrink: 0; }
 .pbd__kpi strong { font-family: var(--tp-font-display); font-size: clamp(22px, 1.8vw, 28px); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pbd__kpi small { font-size: var(--tp-text-2xs); line-height: 1.3; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .pbd__sk { display: block; width: 56px; height: 26px; border-radius: var(--tp-radius-sm); }
@@ -7163,6 +7279,8 @@ a.ind-chip:hover { border-color: var(--color-border-strong); color: var(--color-
 .pbd__table { --tp-cell-x: var(--tp-space-3); }
 .pbd__table td { white-space: nowrap; }
 .pbd__table td:nth-child(2) { white-space: normal; min-width: 130px; }
+/* O nome do pacote fica inteiro numa linha ("Revisão E — 120.000 km"): o "km" não cai sozinho na linha de baixo. */
+.pbd__table .pbd__pkg-name { display: block; white-space: nowrap; }
 .pbd__table .tp-table__dates { flex-direction: column; }
 .pbd__table .tp-table__dates input.tp-input { width: 124px; }
 .pbd__table .tp-table__filters select.tp-select, .pbd__table .tp-table__filters input.tp-input { min-width: 0; }
@@ -7216,6 +7334,14 @@ a.pbd__stop:focus-visible { outline: 2px solid var(--color-brand); outline-offse
 .pbd .widget__filters .car-lot .tp-segmented__item, .fdf .widget__filters .tp-segmented__item { min-height: 22px; padding: 0 9px; }
 .pbd .widget__filters select.tp-select.pbd__pkg { width: auto; min-width: 0; max-width: min(100%, 210px); height: 28px; min-height: 28px; padding: 0 6px 0 8px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); border-color: var(--color-card-border); text-overflow: ellipsis; cursor: pointer; }
 .pbd .widget__filters select.tp-select.pbd__pkg:hover { border-color: var(--color-border-strong); }
+/* Fora do celular os filtros das Preventivas ficam numa linha só (o pacote encolhe), como os dos Defeitos:
+   os números dos dois cartões grandes lado a lado começam na mesma altura. */
+@media (min-width: 761px) {
+  .pbd .widget__filters { flex-wrap: nowrap; }
+  .pbd .widget__filters select.tp-select.pbd__pkg { flex: 0 1 179px; min-width: 96px; }
+}
+/* Rótulos dos números com duas linhas reservadas nos dois cartões ("Fichas sem defeito" quebra; os outros, não). */
+.pbd__kpis .pbd__kpi > .tp-kpi__label { min-height: calc(2 * 1.3em); }
 /* Pacote escolhido: o seletor acende, como o período preso a um carro. */
 .pbd .widget__filters select.tp-select.pbd__pkg.is-on { border-color: var(--color-brand-soft-border); background: var(--color-brand-soft); color: var(--color-brand-text); }
 .pbd .widget__filters select.tp-select.pbd__pkg option { background: var(--color-surface); color: var(--color-text); font-weight: var(--tp-weight-normal); }
@@ -7265,6 +7391,17 @@ a.pbd__stop:focus-visible { outline: 2px solid var(--color-brand); outline-offse
 .pbd__cut-bar > b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--color-text-secondary); }
 .pbd__cuts .pbd__cut-none { padding: 6px 8px; font-size: var(--tp-text-xs); }
 .pbd__cuts .pbd__cuts-hint { grid-column: 1 / -1; padding: 0 8px 2px; font-size: var(--tp-text-2xs); line-height: 1.4; }
+/* Recortes: lote numa coluna, pacotes (nomes mais longos) na outra, com o dobro da largura; nome numa linha só.
+   A lista rola por dentro com o contador "1–8 de 12" no alto e a borda esmaecida do lado em que há mais. */
+.pbd__cuts { display: flex; flex-direction: column; gap: 4px; container-type: inline-size; }
+.pbd__cuts-more { align-self: flex-end; font-size: var(--tp-text-2xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbd__cuts-more b { font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.pbd__cuts .pbd__cuts-scroll { position: relative; inset: auto; flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.pbd__cut-list .pbd__cut-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.pbd__cuts-scroll.has-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); }
+.pbd__cuts-scroll.has-above { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px); }
+.pbd__cuts-scroll.has-above.has-below { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
+@container (max-width: 520px) { .pbd__cuts .pbd__cuts-scroll { grid-template-columns: minmax(0, 1fr); } }
 
 /* Rodapé: a situação do mês e, abaixo, as herdadas e os próximos dias; cada linha é um botão de texto que abre o painel. */
 .pbd .ind-card__foot.pbd__foot { align-items: flex-end; flex-wrap: nowrap; gap: 8px 12px; }
@@ -7299,14 +7436,18 @@ a.pbd__stop:focus-visible { outline: 2px solid var(--color-brand); outline-offse
   .pbd__notes button.pbd__link { padding: 5px 0; }
   /* Uma coluna só: os recortes aparecem inteiros, sem rolagem dentro do cartão. */
   .pbd__cuts { min-height: 0; }
-  .pbd__cuts-scroll { position: static; overflow: visible; padding-right: 0; }
+  .pbd__cuts-scroll, .pbd__cuts .pbd__cuts-scroll { position: static; flex: none; overflow: visible; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
+  .pbd__cuts-more { display: none; }
 }
 
 /* Com o painel da IA aberto a área encolhe: três cartões viram dois antes. */
 @media (max-width: 1560px) { .shell--ia .ind-grid:not(.ind-grid--large) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .ind-grid:not(.ind-grid--large) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recent-now { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
-  .ind-grid, .ind-grid--large, .recent-now { grid-template-columns: minmax(0, 1fr); }
+  /* Um cartão por linha no celular: o seletor inclui os das regras de 1200 e 1560 px, que têm especificidade maior. */
+  .ind-grid, .ind-grid:not(.ind-grid--large), .shell--ia .ind-grid:not(.ind-grid--large), .ind-grid--large, .recent-now { grid-template-columns: minmax(0, 1fr); }
+  /* O botão do recorte nunca passa da borda do cartão (alargava a página para 434 px). */
+  .widget__filters .wperiod, .widget__filters .wperiod__trigger { max-width: 100%; min-width: 0; }
   .dash-section__head { align-items: flex-start; }
   .dash-ia { flex-wrap: wrap; }
 }
@@ -7337,7 +7478,7 @@ a.pbd__stop:focus-visible { outline: 2px solid var(--color-brand); outline-offse
 .ind-ia__title .tp-muted { font-size: var(--tp-text-2xs); }
 .ind-ia__body { display: grid; gap: 8px; transition: opacity 160ms ease; }
 .ind-ia__body.is-stale { opacity: 0.45; }
-.ind-ia__summary { margin: 0; font-size: var(--tp-text-sm); line-height: 1.55; color: var(--color-text); max-width: 110ch; }
+.ind-ia__summary { margin: 0; font-size: var(--tp-text-sm); line-height: 1.55; color: var(--color-text); }
 .ind-ia__items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; }
 .ind-ia__item { --tone: var(--color-text-muted); display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 8px 0; border-top: var(--tp-border-thin) solid var(--color-card-border); }
 .ind-ia__item.is-good { --tone: var(--color-success); }
@@ -7675,15 +7816,28 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .ind-card.fdf { container: fdf / inline-size; }
 .ind-card__headline.pbd__kpis.fdf__kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .fdf__kpis .pbd__kpi small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: calc(2 * 1.3em); overflow-wrap: anywhere; }
-/* Cartão estreito (pela largura do cartão, não da tela): os números em 2 + 2. */
-@container fdf (max-width: 480px) {
+/* Os números em 2 + 2 no mesmo ponto das Preventivas (560 px de tela), para os dois cartões grandes
+   lado a lado terem sempre a mesma grade. */
+@media (max-width: 560px) {
   .ind-card__headline.pbd__kpis.fdf__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .fdf__tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; margin-bottom: 4px; }
 .fdf__tools .tp-filter-tools { font-size: var(--tp-text-xs); }
 /* A tabela ocupa o lugar do gráfico e rola por dentro (posição absoluta): o cartão fica da altura do vizinho de linha. */
-.fdf__scroll { position: relative; flex: 1; min-height: 300px; container-type: inline-size; }
-.fdf__scroll > .fdf__wrap { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.fdf__scroll { position: relative; flex: 1; min-height: 300px; container-type: inline-size; display: flex; flex-direction: column; }
+/* Cabeçalho fora da rolagem e lista embaixo, com as mesmas colunas (table-layout fixo + colgroup).
+   O vão da barra de rolagem é reservado nos dois (scrollbar-gutter), para as colunas não desalinharem. */
+.fdf__headwrap { flex: none; overflow: hidden; scrollbar-gutter: stable; scrollbar-width: thin; background: var(--color-surface); }
+.fdf__list { position: relative; flex: 1; min-height: 0; }
+.fdf__list > .fdf__wrap { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; }
+.fdf__table { table-layout: fixed; width: 100%; }
+.fdf__table--head th { position: static; }
+.fdf__table--body tbody tr:first-child td { border-top: 0; }
+.fdf__col--count { width: 72px; }
+.fdf__col--share { width: 84px; }
+.fdf__col--cars { width: 68px; }
+.fdf__col--delta { width: 92px; }
+.fdf__col--replaced { width: 64px; }
 .ind-card__chart .fdf__scroll ~ .tp-pager { margin-top: 6px; }
 .fdf__table th, .fdf__table td { padding: 8px 8px; }
 .fdf__table th:first-child, .fdf__table td:first-child { padding-left: 4px; }
@@ -7692,7 +7846,7 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .fdf__table .tp-table__filters input.tp-input, .fdf__table .tp-table__filters select.tp-select { min-width: 0; }
 .fdf__table .tp-table__filters input.tp-table__filter-num { min-width: 52px; width: 100%; }
 .fdf__table .tp-table__filters th:first-child { padding-left: 4px; }
-.fdf__table td.fdf__fam { width: 100%; white-space: normal; min-width: 150px; }
+.fdf__table td.fdf__fam { white-space: normal; }
 .fdf__table button.fdf__toggle { display: inline-flex; align-items: flex-start; justify-content: flex-start; gap: 4px; width: 100%; min-height: 0; padding: 2px 4px 2px 0; border: 0; border-radius: var(--tp-radius-sm); background: transparent; color: var(--color-text); font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); line-height: 1.3; text-align: left; white-space: normal; cursor: pointer; }
 .fdf__table button.fdf__toggle:hover .fdf__name { color: var(--color-brand-text); }
 .fdf__table button.fdf__toggle:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
@@ -7702,9 +7856,9 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .fdf__name { min-width: 0; overflow-wrap: anywhere; }
 .fdf__count { display: inline-grid; justify-items: end; gap: 3px; min-width: 56px; }
 .fdf__count b { font-variant-numeric: tabular-nums; }
-.fdf__bar { position: relative; display: block; width: 56px; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--color-text-muted) 14%, transparent); overflow: hidden; }
-.fdf__bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--color-text-secondary) 55%, transparent); transition: width var(--tp-duration-slow) var(--tp-ease); }
-.fdf__table tbody tr:first-child .fdf__bar i { background: var(--chart-1); }
+.fdf__bar { position: relative; display: block; width: 56px; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--chart-3) 12%, transparent); overflow: hidden; }
+.fdf__bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--chart-3) 50%, transparent); transition: width var(--tp-duration-slow) var(--tp-ease); }
+.fdf__table tbody tr:first-child .fdf__bar i { background: var(--chart-3); }
 .fdf__table td.is-num { font-variant-numeric: tabular-nums; }
 .fdf__delta { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fdf__delta svg { flex: none; }
@@ -7744,20 +7898,26 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .fdf__in { display: none; margin: 2px 0 0 18px; font-size: var(--tp-text-xs); line-height: 1.35; font-variant-numeric: tabular-nums; }
 /* Até ~470 px cabem as seis colunas (cartão grande na tela de mesa): números mais juntos e a família mais estreita. */
 @container (max-width: 640px) {
-  .fdf__table td.fdf__fam { min-width: 120px; }
+  .fdf__col--count { width: 64px; }
+  .fdf__col--share { width: 76px; }
+  .fdf__col--cars { width: 56px; }
+  .fdf__col--delta { width: 84px; }
+  .fdf__col--replaced { width: 54px; }
   .fdf__table th:not(:first-child), .fdf__table td:not(:first-child) { padding-left: 5px; padding-right: 5px; }
   .fdf__table .tp-table__filters input.tp-table__filter-num { min-width: 40px; }
 }
 /* Cartão estreito: % do total (3) e Trocas (6) vão para baixo do nome. */
 @container (max-width: 470px) {
-  .fdf__table tr > :nth-child(3), .fdf__table tr > :nth-child(6) { display: none; }
+  /* A coluna fica com largura zero (nunca some): a linha aberta ocupa as seis, e o cabeçalho e a lista seguem iguais. */
+  .fdf__table colgroup > :nth-child(3), .fdf__table colgroup > :nth-child(6) { width: 0; }
+  .fdf__table tr > :nth-child(3), .fdf__table tr > :nth-child(6) { width: 0; max-width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-size: 0; }
   .fdf__in--mid { display: block; }
 }
 /* Celular: ficam Família, Fichas e a variação; Carros (4) também vai para baixo do nome, e a família aberta empilha. */
 @container (max-width: 440px) {
-  .fdf__table tr > :nth-child(4) { display: none; }
+  .fdf__table colgroup > :nth-child(4) { width: 0; }
+  .fdf__table tr > :nth-child(4) { width: 0; max-width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-size: 0; }
   .fdf__in-cars { display: inline; }
-  .fdf__table td.fdf__fam { min-width: 0; }
   .fdf__table tr.fdf__detail td { padding-left: 8px; }
   .fdf__detail-grid { grid-template-columns: minmax(0, 1fr); }
   .fdf__bar { width: 44px; }
@@ -7766,7 +7926,8 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 /* Uma coluna só na tela: a tabela não precisa ficar da altura do vizinho e corre na página, sem rolagem por dentro. */
 @media (max-width: 560px) {
   .fdf__scroll { min-height: 0; }
-  .fdf__scroll > .fdf__wrap { position: static; overflow-x: hidden; overflow-y: visible; }
+  .fdf__list > .fdf__wrap { position: static; overflow-x: hidden; overflow-y: visible; scrollbar-gutter: auto; }
+  .fdf__headwrap { scrollbar-gutter: auto; }
   .fdf__tools { justify-content: flex-start; }
 }
 
@@ -7796,7 +7957,10 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 /* ── Cabeçalho do cartão ───────────────────────────────────────────── */
 .fx-headbar { align-items: center; row-gap: var(--tp-space-3); }
 .fx-title h3 { display: flex; align-items: center; }
-.fx-tools { display: flex; align-items: center; gap: var(--tp-space-2); justify-content: flex-end; min-width: 0; }
+.fx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-2); row-gap: var(--tp-space-2); justify-content: flex-end; min-width: 0; }
+/* Recolhida, "A frota agora" fica só com o título, como os outros cartões; o botão no mesmo canto (17 px). */
+.dash-fleet.fx-root { padding-top: var(--tp-space-4); }
+.dash-fleet.is-collapsed .fx-tools { display: none; }
 .fx-filters { display: flex; align-items: center; gap: var(--tp-space-2); flex: none; }
 .fx-legend { flex-wrap: nowrap; }
 .fx-legend .tp-segmented__item { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 9px; font-size: var(--tp-text-xs); white-space: nowrap; }
@@ -7898,12 +8062,9 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .fx-car--sum b { font-size: var(--tp-text-2xl); font-weight: 700; }
 .fx-car--sum span { font-family: var(--tp-font-sans); font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
 .fx-car--sum .fx-of { font-weight: var(--tp-weight-normal, 400); color: var(--color-text-muted); }
-.fx-split { margin-top: 16px; flex: none; }
-.fx-split__legend { display: flex; justify-content: space-between; gap: 12px; font-size: var(--tp-text-sm); line-height: 18px; color: var(--color-text-secondary); white-space: nowrap; }
-.fx-split__legend b { font-weight: var(--tp-weight-semibold); color: var(--color-text); font-variant-numeric: tabular-nums; }
-.fx-split__bar { display: flex; height: 6px; margin-top: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--color-success) 28%, transparent); }
-.fx-split__bar > i { display: block; height: 100%; background: var(--color-success); }
 .fx-sgrid { display: grid; row-gap: 10px; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--color-border-subtle); flex: none; }
+/* Sem a barra na rua x reserva, as tres linhas do resumo repartem a altura do cartao. */
+.fx-card--sum .fx-sgrid { flex: 1 1 auto; align-content: space-evenly; }
 .fx-sgrid > div { display: grid; grid-template-columns: 172px minmax(0, 1fr) max-content; column-gap: 12px; align-items: center; height: 20px; }
 .fx-sgrid dt { font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: nowrap; }
 .fx-sgrid dd { margin: 0; font-size: var(--tp-text-sm); color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -7918,7 +8079,8 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 /* Cabeçalho em duas linhas quando a largura não cabe tudo. */
 @container fx (max-width: 1340px) {
   .fx-tools { order: 5; flex: 1 0 100%; justify-content: space-between; padding-top: var(--tp-space-2); }
-  .fx-search { margin-left: auto; flex: 0 1 200px; width: auto; }
+  .fx-search { margin-left: auto; flex: 0 1 200px; width: auto; min-width: 160px; }
+  .fx-tools .tp-filter-tools { flex: none; white-space: nowrap; }
 }
 /* Notebook de 13": a barra de filtros (950 px) não cabe abaixo de ~1000 px e quebra em linhas. */
 @container fx (max-width: 1000px) {
@@ -8084,6 +8246,9 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .ind-card__data-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; font-size: var(--tp-text-xs); line-height: 1.4; color: var(--color-text-secondary); }
 .ind-card__data-note > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ind-card__data-note svg { flex: none; max-width: none; margin-top: 1px; color: var(--color-text-muted); }
+/* Chuva e trânsito: abaixo do gráfico, para os gráficos da mesma linha começarem na mesma altura. */
+.ind-card__ext-notes { display: grid; gap: 2px; margin-top: 6px; }
+.ind-card__ext-notes .ind-card__data-note { margin-top: 0; }
 
 /* ==========================================================================
    Garagem · Planilha (11/12/2026): contadores, "Atenção agora", tabela da oficina
@@ -8364,7 +8529,7 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
    Eventos: Código e Origem · Frota: Fonte de km e Offset · Histórico: Peças · Linha do tempo: Tecnologia ·
    Preventivas na tolerância: Km atual (o quanto falta ou passou fica à vista). */
 @media (max-width: 1366px) {
-  .tbl-events tr > :nth-child(3), .tbl-events tr > :nth-child(5),
+  .tbl-events tr > :nth-child(4), .tbl-events tr > :nth-child(5),
   .tbl-fleet tr > :nth-child(7), .tbl-fleet tr > :nth-child(8),
   .tbl-history tr > :nth-child(8),
   .tbl-timeline tr > :nth-child(2),
@@ -8463,3 +8628,163 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .pjoin__pending > ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
 .pjoin__pending li { color: var(--color-text-secondary); line-height: 1.35; }
 .pjoin__pending li b { margin-right: 6px; color: var(--color-text); font-variant-numeric: tabular-nums; }
+/* Tarefa já começada: o azul da execução, como na Planilha. */
+.pjoin__running { color: var(--color-info-text); font-weight: var(--tp-weight-semibold); }
+
+/* ==== Filas do Almoxarifado e da Limpeza (sq-): a leitura da Garagem, com o próximo passo na linha ==== */
+.sq-card .gs-stats { grid-template-columns: repeat(var(--sq-n, 5), minmax(0, 1fr)); }
+.sq-card [data-s='mark'] { --c: var(--color-text); --on: var(--color-surface); }
+.sq-stat__note { font-size: var(--tp-text-xs); line-height: 16px; color: var(--color-text-muted); white-space: nowrap; }
+.sq-scroll { overflow-x: auto; }
+.sq-table { width: 100%; margin: 0; border-collapse: collapse; }
+.sq-table th, .sq-table td { padding: 0 12px; box-sizing: border-box; vertical-align: middle; text-align: left; background: var(--color-surface); border-bottom: 1px solid var(--color-border-subtle); }
+.sq-table th:first-child, .sq-table td:first-child { padding-left: 20px; }
+.sq-table th:last-child, .sq-table td:last-child { padding-right: 20px; }
+.sq-table thead th { height: 34px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); background: var(--color-surface-sunken); border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+.sq-table tbody td { height: 64px; font-size: var(--tp-text-sm); line-height: 1.25; color: var(--color-text); }
+.sq-table tbody tr:last-child td { border-bottom: 0; }
+.sq-table tbody tr.is-open td { background: var(--color-surface-sunken); border-bottom-color: transparent; }
+/* Almoxarifado: larguras fixas, a peça fica com o que sobra e corta com reticências. */
+.sq-table--fixed { table-layout: fixed; min-width: 900px; }
+.sq-table th.sq-c-car { width: 148px; }
+.sq-table th.sq-c-qty { width: 60px; text-align: center; }
+.sq-table th.sq-c-who { width: 136px; }
+.sq-table th.sq-c-st { width: 184px; }
+.sq-table th.sq-c-act { text-align: right; width: 1%; }
+.sq-table--fixed th.sq-c-act { width: 296px; }
+.sq-table--fixed td { overflow: hidden; }
+.sq-table--fixed .sq-sub { overflow: hidden; text-overflow: ellipsis; }
+.sq-table th.sq-c-ck { width: 88px; padding: 6px 4px; text-align: center; white-space: normal; line-height: 1.2; height: 44px; }
+.sq-car { white-space: nowrap; }
+.sq-car .car-code { font-family: var(--tp-font-display); font-size: var(--tp-text-xl); line-height: 1; letter-spacing: .015em; color: var(--color-text); }
+.sq-car .car-code > .car-code__lot { font-weight: 700; }
+.sq-car .car-code > .car-code__num { font-weight: 500; }
+.sq-part b { display: block; font-weight: var(--tp-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq-sub { display: block; margin-top: 2px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-regular, 400); color: var(--color-text-muted); white-space: nowrap; font-family: var(--tp-font-sans); letter-spacing: 0; }
+.sq-sub:empty { display: none; }
+.sq-warn { color: var(--color-warning-text); font-weight: var(--tp-weight-semibold); }
+.sq-late { color: var(--color-pending-text); font-weight: var(--tp-weight-semibold); }
+.sq-link { color: inherit; text-decoration: none; }
+.sq-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sq-table td.sq-qty { text-align: center; font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sq-who { white-space: nowrap; }
+.sq-card .gs-status.sq-status { width: 100%; min-width: 150px; max-width: 180px; height: 32px; padding: 0 10px; }
+.sq-table td.sq-ck { padding: 0 4px; text-align: center; }
+.sq-card .gs-box { width: 36px; height: 36px; }
+.sq-card .gs-box svg { width: 20px; height: 20px; }
+.sq-table td.sq-act { text-align: right; white-space: nowrap; }
+.sq-act .tp-btn { vertical-align: middle; }
+.sq-act .tp-btn + .tp-btn { margin-left: 8px; }
+.sq-card .tp-btn.sq-btn { min-width: 128px; min-height: 40px; padding: 0 16px; font-size: var(--tp-text-sm); justify-content: center; }
+.sq-card .tp-btn.sq-btn--side { min-width: 0; }
+.sq-btn__n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--color-warning-solid); color: var(--color-on-solid); font-size: var(--tp-text-xs); font-weight: 700; }
+.sq-wait { color: var(--color-text-muted); font-size: var(--tp-text-sm); }
+.sq-table td.sq-empty { height: 140px; text-align: center; color: var(--color-text-muted); }
+.sq-foot { padding: 10px 20px; font-size: var(--tp-text-sm); color: var(--color-text-secondary); border-top: 1px solid var(--color-border-subtle); }
+.sq-foot b { color: var(--color-text); font-variant-numeric: tabular-nums; }
+/* A faixa da ação, logo abaixo da linha: a mesma cor da linha aberta, o formulário num cartão. */
+.sq-table tr.sq-panel td { height: auto; padding: 0 20px 14px; background: var(--color-surface-sunken); }
+.sq-panel__in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 14px 16px; border: 1px solid var(--color-border-strong); border-radius: var(--tp-radius-lg); background: var(--color-surface); }
+.sq-panel__field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sq-panel__field > strong { font-size: var(--tp-text-sm); white-space: nowrap; }
+.sq-panel__input { margin: 0; width: 240px; }
+.sq-panel__input--date { width: 168px; }
+.sq-panel__go { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.sq-panel__go .tp-missing { margin: 0; }
+.sq-table tr.sq-panel .tp-alert { margin: 0; }
+/* Opção exclusiva dentro da faixa: a marcada fica em grafite; laranja só no botão que confirma. */
+.sq-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.sq-card .sq-pick button { min-height: 40px; min-width: 0; margin: 0; padding: 0 14px; border: 1px solid var(--color-border-strong); border-radius: var(--tp-radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); cursor: pointer; appearance: none; }
+.sq-card .sq-pick button:hover { border-color: var(--color-text-secondary); }
+.sq-card .sq-pick button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.sq-card .sq-pick button.is-on, .sq-card .sq-pick button.is-on:hover { background: var(--color-text); border-color: var(--color-text); color: var(--color-surface); }
+/* Limpeza: fila em linhas quando a área da página comporta as caixinhas; senão, os cartões.
+   A conta é pela largura da área (o menu aberto ou recolhido muda o espaço), não pela da janela. */
+.clean-switch { container-type: inline-size; }
+.clean-narrow { display: none; }
+@container (max-width: 1089px) {
+  .clean-wide { display: none; }
+  .clean-narrow { display: block; }
+}
+@media (max-width: 1000px) { .clean-tv-link { display: none; } }
+.sq-card--clean .sq-table { min-width: 1090px; }
+.sq-card--clean .tp-btn.sq-btn { min-width: 0; }
+.sq-card--clean .sq-part .sq-sub { max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
+/* Modo TV do Almoxarifado e da Limpeza: a fila ocupa a tela e rola por dentro se não couber. */
+.garage-tv--station .sq-card--tv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.garage-tv--station .sq-card--tv .sq-scroll { flex: 1; min-height: 0; overflow: auto; }
+.garage-tv--station .sq-card--tv .sq-table thead th { position: sticky; top: 0; z-index: 1; }
+.garage-tv--station .sq-card--tv .gs-foot--tv { border-top: 1px solid var(--color-border-subtle); }
+@media (min-width: 1600px) {
+  .garage-tv--station .sq-table tbody td { height: 72px; font-size: var(--tp-text-md); }
+  .garage-tv--station .sq-sub { font-size: var(--tp-text-sm); }
+  .garage-tv--station .sq-car .car-code, .garage-tv--station .sq-table td.sq-qty { font-size: var(--tp-text-2xl); }
+  .garage-tv--station .sq-card .gs-status.sq-status { height: 36px; max-width: 210px; font-size: var(--tp-text-sm); }
+  .garage-tv--station .sq-card .tp-btn.sq-btn { min-height: 46px; min-width: 156px; font-size: var(--tp-text-md); }
+  .garage-tv--station .sq-table--fixed th.sq-c-act { width: 352px; }
+  .garage-tv--station .sq-table th.sq-c-car { width: 190px; }
+  .garage-tv--station .sq-table th.sq-c-st { width: 226px; }
+  .garage-tv--station .sq-table th.sq-c-who { width: 170px; }
+  .garage-tv--station .sq-card .gs-box { width: 42px; height: 42px; }
+  .garage-tv--station .sq-table th.sq-c-ck { width: 132px; }
+}
+/* Indicadores ainda indisponiveis: grupo proprio no fim, sem caixa de marcar; o aviso vai no titulo do grupo. */
+.ind-pick__group--soon .ind-pick__group-title { display: flex; align-items: center; gap: 6px; }
+.ind-pick__group--soon .ind-pick__group-title svg { flex: none; max-width: none; }
+.ind-pick__item.is-soon, .ind-pick__item.is-soon:hover { cursor: default; background: var(--color-surface-sunken); border-style: dashed; border-color: var(--color-border); }
+.ind-pick__item.is-soon .ind-pick__text b { color: var(--color-text-secondary); }
+/* ==== Recorte da frota nos cartoes de indicador (wfleet): painel de opcoes em caixinhas ==== */
+.wfleet__n { margin-left: 7px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-regular, 400); opacity: .85; }
+.wfleet__pop .wfleet__panel { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; display: grid; gap: 14px; padding: 14px 16px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--tp-radius-lg); background: var(--color-surface-raised); box-shadow: var(--shadow-overlay); color: var(--color-text); }
+.wfleet__head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wfleet__count { margin-left: auto; font-size: var(--tp-text-sm); color: var(--color-text-secondary); white-space: nowrap; }
+.wfleet__count b { font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 600; color: var(--color-text); font-variant-numeric: tabular-nums; }
+.wfleet__groups { display: grid; gap: 12px; }
+.wfleet__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+.wfleet__dim { padding-top: 8px; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); }
+.wfleet__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.wfleet__panel button.wfleet__chip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin: 0; padding: 0 11px; border: 1px solid var(--color-border-strong); border-radius: var(--tp-radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); white-space: nowrap; cursor: pointer; appearance: none; transition: border-color var(--tp-duration-fast) var(--tp-ease), background var(--tp-duration-fast) var(--tp-ease); }
+.wfleet__chip em { font-style: normal; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-regular, 400); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.wfleet__panel button.wfleet__chip:hover:not(:disabled) { border-color: var(--color-text-secondary); }
+.wfleet__panel button.wfleet__chip:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.wfleet__panel button.wfleet__chip.is-on, .wfleet__panel button.wfleet__chip.is-on:hover { background: var(--color-text); border-color: var(--color-text); color: var(--color-surface); }
+.wfleet__chip.is-on em { color: color-mix(in srgb, var(--color-surface) 72%, transparent); }
+.wfleet__panel button.wfleet__chip:disabled { opacity: .42; cursor: default; }
+.wfleet__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.wfleet__spacer { flex: 1; }
+.wfleet__warn { font-size: var(--tp-text-xs); color: var(--color-warning-text); font-weight: var(--tp-weight-semibold); }
+.wfleet__none { margin: 0; padding: 12px 4px; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.wfleet__car .wscope__search { padding: 0 0 8px; }
+.wfleet__car .period__presets { max-height: 320px; overflow: auto; }
+/* Rodape fixo quando o painel ganha rolagem interna: Aplicar sempre a vista. */
+.wfleet__pop .wfleet__foot { position: sticky; bottom: -12px; padding-bottom: 12px; margin-bottom: -12px; background: var(--color-surface-raised); }
+/* Nome do recorte longo: corta com reticencias dentro do cartao (o title do botao traz o recorte inteiro). */
+.widget__filters .wfleet { min-width: 0; max-width: 100%; }
+.wfleet .wperiod__trigger { min-width: 0; max-width: 100%; }
+.wfleet .wperiod__label { display: inline-flex; align-items: baseline; min-width: 0; }
+.wfleet__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfleet__n, .wfleet .wperiod__icon, .wfleet .wperiod__chevron { flex: none; }
+/* Escuro: o fundo do ghost e a borda tem o mesmo tom do painel; divisor e Limpar recorte ganham contraste. */
+:root[data-theme='dark'] .wfleet__foot { border-top-color: var(--color-border-strong); }
+:root[data-theme='dark'] .wfleet__panel .tp-btn--ghost:not(:disabled) { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+@media (max-width: 760px) {
+  .wfleet__pop .wfleet__panel { width: auto; max-height: 92vh; border-radius: var(--tp-radius-lg) var(--tp-radius-lg) 0 0; }
+  .wfleet__row { grid-template-columns: minmax(0, 1fr); }
+  .wfleet__dim { padding-top: 0; }
+}
+/* O cartao segue com a frota inteira mesmo com recorte pedido: o aviso vai na linha da nota, depois do texto
+   dela, sem empurrar o numero para baixo dos vizinhos. */
+.ind-card__note-scope { color: var(--color-text-secondary); }
+.wfleet__title { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); }
+.dash-section__through { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: normal; }
+.dash-section__through svg { flex: none; max-width: none; }
+/* Barras de proporcao do Dashboard: entram crescendo, no mesmo tempo dos graficos (700 ms), e a troca de valor tambem.
+   So crescem quando entram na tela: antes disso o conteiner leva .is-unseen e as barras esperam vazias. */
+.topf__bar i, .fdf__bar i, .fdf__item-bar i, .pbd__cut-bar > i, .donut__track i, .status-summary__seg { animation: tp-bar-grow 700ms cubic-bezier(.22, .8, .24, 1) both; transition: width 700ms cubic-bezier(.22, .8, .24, 1); }
+.is-unseen .fdf__bar i, .is-unseen .fdf__item-bar i { animation: none; clip-path: inset(0 100% 0 0); }
+/* Reduzir movimento: nada anima no Dashboard (graficos, barras de proporcao, minilinhas e o anel do topo). */
+@media (prefers-reduced-motion: reduce) {
+  .topf__bar i, .fdf__bar i, .fdf__item-bar i, .pbd__cut-bar > i, .donut__track i, .status-summary__seg, .gs-prog__bar, .pjoin__pgbar { animation: none; transition: none; }
+  .spark__line, .spark__area, .spark__dot { animation: none; }
+  .is-unseen .fdf__bar i, .is-unseen .fdf__item-bar i { clip-path: none; }
+}

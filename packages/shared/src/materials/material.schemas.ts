@@ -164,6 +164,8 @@ export interface MaterialRequestRow {
   vehicleCode: string | null;
   requestedAt: string;
   requestedByName: string | null;
+  /** O mecânico do serviço que pediu a peça: a primeira sugestão de quem recebe no balcão. */
+  technicianName: string | null;
   separatedAt: string | null;
   deliveredAt: string | null;
   receivedByName: string | null;
@@ -175,6 +177,12 @@ export interface MaterialRequestRow {
     /** Quando o Almoxarifado informou que a peça chegou ("Material chegou"). */
     arrivedAt: string | null;
   } | null;
+}
+
+/** A fila do balcão do Almoxarifado: os pedidos em aberto e quantos foram entregues hoje. */
+export interface MaterialQueue {
+  rows: MaterialRequestRow[];
+  deliveredToday: number;
 }
 
 export interface PoolComponentRow {

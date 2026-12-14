@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { EventStatus, InspectionResult, OdometerStatus, QueueStatus, ReplacementDemandStatus, ScheduleStatus, WorkOrderStatus } from '@prisma/client';
-import type { DashboardNotice, DashboardNotices, NoticeSeverity } from '@app/shared';
+import { formatDuration, VehicleStatus, type DashboardNotice, type DashboardNotices, type NoticeSeverity } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { NOT_CLEANING, QUEUE_STOPS_VEHICLE, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 import { RainService } from './rain.service';
 import { TrafficService } from './traffic.service';
 import { streetNotices } from './street-notices';
+import { bacalhauVehicles } from './bacalhau';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -37,15 +38,10 @@ const TZ = 'America/Sao_Paulo';
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const fmtClock = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
 const minutesBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / MIN_MS));
-/** "há 52 min", "há 3 h 10 min", "há 2 dias". */
+/** "há 52 min", "há 3h10", "há 32h15", "há 2 dias": o tempo no formato único do sistema (formatDuration). */
 function since(from: Date, now: Date): string {
   const min = minutesBetween(from, now);
-  if (min < 60) return `há ${min} min`;
-  if (min < 48 * 60) {
-    const h = Math.floor(min / 60);
-    const m = min % 60;
-    return m ? `há ${h} h ${m} min` : `há ${h} h`;
-  }
+  if (min < 48 * 60) return `há ${formatDuration(min)}`;
   return `há ${Math.floor(min / (24 * 60))} dias`;
 }
 const short = (s: string | null | undefined, max = 60) => (s ? (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s) : null);
@@ -116,24 +112,33 @@ export class NoticesService {
    * garagem vazia. Atrasos continuam nas linhas de alerta de cada área.
    */
   private async garage(now: Date): Promise<DashboardNotice[]> {
-    const rows = await this.prisma.workOrder.findMany({
-      // OS aguardando entrada fica de fora: o carro ainda não está na garagem. A aberta à mão
-      // também, em etapa nenhuma: o carro dela não conta como parado, como no fluxo da garagem.
-      where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE },
-      orderBy: { openedAt: 'asc' },
-      select: { status: true, openedAt: true, code: true, vehicle: { select: { code: true, ccoPrefix: true } }, cleaning: { select: { status: true } } },
-    });
+    const [rows, stuck] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        // OS aguardando entrada fica de fora: o carro ainda não está na garagem. A aberta à mão
+        // também, em etapa nenhuma: o carro dela não conta como parado, como no fluxo da garagem.
+        where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE },
+        orderBy: { openedAt: 'asc' },
+        select: { status: true, openedAt: true, code: true, vehicleId: true, vehicle: { select: { code: true, ccoPrefix: true, status: true } }, cleaning: { select: { status: true } } },
+      }),
+      bacalhauVehicles(this.prisma),
+    ]);
     // Depois do encerramento técnico: com a limpeza por fazer é da Limpeza; feita, é da liberação.
     const afterService: WorkOrderStatus[] = [WorkOrderStatus.TECH_CLOSED, WorkOrderStatus.IN_INSPECTION, WorkOrderStatus.IN_CLEANING];
     const cleaningOpen = (r: (typeof rows)[number]) => Boolean(r.cleaning) && r.cleaning!.status !== 'DONE';
+    // Travado por peça (Bacalhau), pela regra única do Dashboard (bacalhau.ts): sai da fila e do
+    // serviço e vai para a linha do Almoxarifado, como no fluxo da garagem.
+    const blocked = (r: (typeof rows)[number]) => r.vehicle.status === VehicleStatus.AWAITING_PART || stuck.has(r.vehicleId);
     const stages: { key: string; area: string; label: (n: number) => string; match: (r: (typeof rows)[number]) => boolean; to: string }[] = [
-      { key: 'queue', area: 'Fila', label: (n) => (n === 1 ? '1 carro aguardando valeta' : `${n} carros aguardando valeta`), match: (r) => r.status === WorkOrderStatus.OPEN, to: '/fila' },
-      { key: 'service', area: 'Oficina', label: (n) => (n === 1 ? '1 carro em serviço na oficina' : `${n} carros em serviço na oficina`), match: (r) => r.status === WorkOrderStatus.IN_PROGRESS || r.status === WorkOrderStatus.WAITING_PART, to: '/os' },
+      { key: 'queue', area: 'Fila', label: (n) => (n === 1 ? '1 carro aguardando valeta' : `${n} carros aguardando valeta`), match: (r) => r.status === WorkOrderStatus.OPEN && !blocked(r), to: '/fila' },
+      { key: 'service', area: 'Oficina', label: (n) => (n === 1 ? '1 carro em serviço na oficina' : `${n} carros em serviço na oficina`), match: (r) => (r.status === WorkOrderStatus.IN_PROGRESS || r.status === WorkOrderStatus.WAITING_PART) && !blocked(r), to: '/os' },
+      { key: 'part', area: 'Almoxarifado', label: (n) => (n === 1 ? '1 carro parado esperando peça' : `${n} carros parados esperando peça`), match: (r) => !afterService.includes(r.status) && blocked(r), to: '/estoque' },
       { key: 'cleaning', area: 'Limpeza', label: (n) => (n === 1 ? '1 carro na limpeza' : `${n} carros na limpeza`), match: (r) => afterService.includes(r.status) && cleaningOpen(r), to: '/limpeza' },
       { key: 'release', area: 'Oficina', label: (n) => (n === 1 ? '1 carro na liberação' : `${n} carros na liberação`), match: (r) => afterService.includes(r.status) && !cleaningOpen(r), to: '/os' },
     ];
     return stages.flatMap((s) => {
-      const cars = rows.filter(s.match);
+      // Um carro por linha, pela OS mais antiga: a linha diz "N carros".
+      const seen = new Set<string>();
+      const cars = rows.filter((r) => s.match(r) && !seen.has(r.vehicleId) && Boolean(seen.add(r.vehicleId)));
       if (cars.length === 0) return [];
       const named = cars.slice(0, GARAGE_CARS_MAX).map((r) => `${carLabel(r.vehicle)} (${since(r.openedAt, now)})`).join(', ');
       const more = cars.length > GARAGE_CARS_MAX ? ` e mais ${cars.length - GARAGE_CARS_MAX}` : '';
@@ -184,7 +189,7 @@ export class NoticesService {
         kind: 'rescue',
         area: f.kind === 'PAM' ? 'PAM' : 'Socorro',
         title: `Carro ${carLabel(e.vehicle)} quebrado ${where} ${since(e.reportedAt, now)}, ${stage}`,
-        text: `Ficha ${e.code}${failure ? `: ${lower(failure)}` : ''}. Registrada às ${fmtClock(e.reportedAt)}.${f.reclassifiedAt ? ` PAM passou de 30 min e virou Socorro às ${fmtClock(f.reclassifiedAt)}.` : ''}`,
+        text: `Ficha ${e.code}${failure ? `: ${lower(failure)}` : ''}. Registrada às ${fmtClock(e.reportedAt)}.${f.reclassifiedAt ? ` O atendimento na rua (PAM) passou de 30 min e virou Socorro às ${fmtClock(f.reclassifiedAt)}.` : ''}`,
         to: '/socorro',
         at: e.reportedAt.toISOString(),
         vehicleCode: e.vehicle.code,
@@ -210,7 +215,7 @@ export class NoticesService {
         severity: min >= TRIAGE_CRIT_MIN ? 'critical' : min >= TRIAGE_WARN_MIN ? 'warning' : 'info',
         kind: 'triage',
         area: 'CCO',
-        title: `Carro ${carLabel(e.vehicle)}${where} com ${failure ? lower(failure) : 'falha'} aguardando triagem ${since(e.reportedAt, now)}`,
+        title: `Carro ${carLabel(e.vehicle)}${where} aguarda triagem ${since(e.reportedAt, now)}${failure ? `: ${lower(failure)}` : ''}`,
         text: `Ficha ${e.code} sem decisão: ninguém disse ainda se o carro recebe socorro, recolhe ou segue viagem.`,
         to: '/triagem',
         at: e.reportedAt.toISOString(),
@@ -325,13 +330,23 @@ export class NoticesService {
 
   private async queue(now: Date): Promise<DashboardNotice[]> {
     const limit = new Date(now.getTime() - QUEUE_WARN_H * HOUR_MS);
-    const rows = await this.prisma.queueEntry.findMany({
-      // A OS aberta à mão espera a vez sem o carro contar como parado: não é alerta.
-      where: { status: QueueStatus.WAITING, enteredAt: { lt: limit }, ...QUEUE_STOPS_VEHICLE },
-      orderBy: { enteredAt: 'asc' },
-      take: 8,
-      select: { id: true, enteredAt: true, position: true, criticality: true, vehicle: { select: { code: true, ccoPrefix: true } } },
-    });
+    const [all, stuck] = await Promise.all([
+      this.prisma.queueEntry.findMany({
+        // A OS aberta à mão espera a vez sem o carro contar como parado: não é alerta.
+        where: { status: QueueStatus.WAITING, ...QUEUE_STOPS_VEHICLE },
+        orderBy: [{ position: 'asc' }, { enteredAt: 'asc' }],
+        select: { id: true, enteredAt: true, position: true, criticality: true, vehicleId: true, vehicle: { select: { code: true, ccoPrefix: true, status: true } } },
+      }),
+      bacalhauVehicles(this.prisma),
+    ]);
+    // O carro da fila travado por peça (Bacalhau, regra única de bacalhau.ts) não aguarda valeta:
+    // sai do aviso, e a posição na fila é contada só entre os que restam.
+    const waiting = all.filter((q) => q.vehicle.status !== VehicleStatus.AWAITING_PART && !stuck.has(q.vehicleId));
+    const rows = waiting
+      .map((q, i) => ({ ...q, rank: i + 1 }))
+      .filter((q) => q.enteredAt < limit)
+      .sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime())
+      .slice(0, 8);
     return rows.map(
       (q) =>
         ({
@@ -339,8 +354,8 @@ export class NoticesService {
           severity: 'warning',
           kind: 'queue',
           area: 'Fila',
-          title: `Carro ${carLabel(q.vehicle)} aguarda valeta ${since(q.enteredAt, now)}, ${q.position}º da fila`,
-          text: `Entrou na fila da oficina e ainda não começou o serviço${q.criticality ? ` (criticidade ${q.criticality})` : ''}.`,
+          title: `Carro ${carLabel(q.vehicle)} aguarda valeta ${since(q.enteredAt, now)}, ${q.rank}º da fila`,
+          text: `Entrou na fila da oficina e ainda não começou o serviço.`,
           to: '/fila',
           at: q.enteredAt.toISOString(),
           vehicleCode: q.vehicle.code,

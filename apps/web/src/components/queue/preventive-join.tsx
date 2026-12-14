@@ -177,13 +177,12 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                           {pg.pending.map((t) => (
                             <li key={t.code}>
                               <b>{t.code}</b> {t.description}
+                              {t.running && <span className="pjoin__running"> · em execução</span>}
                             </li>
                           ))}
                         </ul>
                       </details>
-                    ) : (
-                      <span className="tp-muted">Todas as tarefas iniciadas.</span>
-                    )}
+                    ) : null}
                   </div>
                 ) : (
                   <p className="pjoin__cost">

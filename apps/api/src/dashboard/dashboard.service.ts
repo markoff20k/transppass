@@ -3,11 +3,8 @@ import {
   EventStatus,
   OdometerStatus,
   MaterialRequestStatus,
-  Prisma,
   QueueStatus,
-  TaskStatus,
   WorkOrderStatus,
-  WorkOrderType,
 } from '@prisma/client';
 import {
   type DowntimeCar,
@@ -29,18 +26,25 @@ import {
   type AvailabilityHoursQuery,
   type DashboardBacks,
   type DashboardData,
+  type DashboardDataThrough,
+  type FleetFacetVehicle,
   type MkbfSeries,
   type MkbfSeriesPoint,
   type MkbfSeriesQuery,
   type DashboardQuery,
   type DashboardVehicle,
   type MkbfPoint,
-  isBacalhau,
 } from '@app/shared';
 import { IN_SHOP_STATUSES } from '../common/vehicle-status';
 import { reasonOf } from '../common/work-order-reason';
 import { isManualWorkOrder, NOT_CLEANING, QUEUE_STOPS_VEHICLE, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { PrismaService } from '../prisma/prisma.service';
+import { byVehicle, type VehicleScope } from '../common/vehicle-scope';
+import { FLEET_UNIVERSE, fleetFacets, resolveFleetGroup } from './fleet-group';
+import { previousRangeOf } from './previous-range';
+import { bacalhauVehicles } from './bacalhau';
+import { lastKmDay, mkbfEnd } from './km-through';
+import { recordsThrough } from './opened-full-day';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
 import { BoardService } from '../metrics/board.service';
@@ -112,6 +116,9 @@ export class DashboardService {
     // Só o que o centro de comando mostra: disponibilidade por hora, tempo parado, quebras por dia e
     // últimos eventos têm rotas próprias (cada card busca o seu período) e saíram daqui — a página
     // principal chega mais rápido e os cards de baixo não esperam por ela.
+    // O MKBF só vale até o último dia com km: as fichas de quebra chegam antes da remessa de km, e
+    // quebra de dia sem km derrubava o número (o cartão MKBF já corta assim; os dois têm de bater).
+    const dataThrough = await this.dataThroughAll();
     const [
       vehicles,
       mkbfSeries,
@@ -126,22 +133,20 @@ export class DashboardService {
       backs,
       monthMkbf,
       prevMonthMkbf,
-      dataThrough,
     ] = await Promise.all([
       this.vehicles(now),
-      this.mkbfSeries(now, months),
-      this.metrics.mkbf(from, periodEnd),
-      this.metrics.mkbf(last30From, now),
+      this.mkbfSeries(now, months, dataThrough.km),
+      this.metrics.mkbf(from, mkbfEnd(periodEnd, dataThrough.km)),
+      this.metrics.mkbf(last30From, mkbfEnd(now, dataThrough.km)),
       this.prisma.workOrder.count({ where: { releasedAt: { gte: todayStart, lte: now }, ...NOT_CLEANING, ...ROOT_WORK_ORDER } }),
       this.availabilityDelta(now),
-      this.queue(now),
+      this.waitingVehicles(now),
       this.workOrders(now, from, periodEnd),
       this.materials(now),
       this.alerts(),
-      this.backs(now, monthStart, Math.round((now.getTime() - monthStart.getTime()) / DAY_MS) + 1),
-      this.metrics.mkbf(monthStart, now),
-      this.metrics.mkbf(prevMonthStart, prevMonthEnd),
-      this.dataThrough(),
+      this.backs(now, monthStart, Math.round((now.getTime() - monthStart.getTime()) / DAY_MS) + 1, dataThrough.km),
+      this.metrics.mkbf(monthStart, mkbfEnd(now, dataThrough.km)),
+      this.metrics.mkbf(prevMonthStart, mkbfEnd(prevMonthEnd, dataThrough.km)),
     ]);
 
     const byStatus = Object.fromEntries(Object.values(VehicleStatus).map((s) => [s, 0])) as Record<
@@ -149,43 +154,35 @@ export class DashboardService {
       number
     >;
     for (const v of vehicles) byStatus[v.status] += 1;
-    // Bacalhau como na Garagem / Fila: a OS que prende o carro aguarda peça, ou tem serviço
-    // parado por material sem nenhum outro andando (isBacalhau). O carro segue "em manutenção",
-    // então o status sozinho dava zero. A preventiva encaixada é OS ligada: seus serviços
-    // somam aos da corretiva, como quando eram dela.
-    const linkedOpen = {
-      type: WorkOrderType.PREVENTIVE,
-      status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] },
-    } satisfies Prisma.WorkOrderWhereInput;
-    const candidates = await this.prisma.workOrder.findMany({
-      where: {
-        status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
-        NOT: { signalledAt: { not: null }, eventId: null },
-        vehicle: { isActive: true, status: { not: VehicleStatus.AWAITING_PART } },
-        ...ROOT_WORK_ORDER,
-        OR: [
-          { status: WorkOrderStatus.WAITING_PART },
-          { tasks: { some: { status: TaskStatus.BLOCKED_BY_MATERIAL } } },
-          { linked: { some: { ...linkedOpen, tasks: { some: { status: TaskStatus.BLOCKED_BY_MATERIAL } } } } },
-        ],
-      },
-      select: {
-        vehicleId: true,
-        status: true,
-        tasks: { select: { status: true } },
-        linked: { where: linkedOpen, select: { tasks: { select: { status: true } } } },
-        vehicle: { select: { status: true } },
-      },
-    });
-    const stuck = candidates.filter((w) => isBacalhau({ status: w.status, tasks: [...w.tasks, ...w.linked.flatMap((l) => l.tasks)] }));
+    // Bacalhau como na Garagem / Fila (bacalhau.ts, a regra única do Dashboard): o carro travado
+    // por peça, inclusive o que ainda está na fila da valeta, já sai aqui como AWAITING_PART e vem
+    // marcado em `vehicles` (blockedByPart). `bacalhauFrom` segue no payload só para dizer de que
+    // etapa cada um saiu: o byStatus já conta esses carros no Bacalhau, não se tira de novo.
+    const stuckMap = await bacalhauVehicles(this.prisma);
     const bacalhauFrom: Partial<Record<VehicleStatus, number>> = {};
-    for (const [, status] of new Map(stuck.map((w) => [w.vehicleId, w.vehicle.status]))) {
+    for (const v of vehicles) {
+      const status = stuckMap.get(v.id);
+      if (!status) continue;
       bacalhauFrom[status] = (bacalhauFrom[status] ?? 0) + 1;
+      byStatus[v.status] -= 1;
+      byStatus[VehicleStatus.AWAITING_PART] += 1;
+      v.blockedByPart = true;
     }
     // Carro em limpeza é carro parado: a limpeza da OS aberta à mão não conta.
     const cleaning = await this.prisma.cleaning.count({
       where: { status: { not: 'DONE' }, workOrder: { status: { in: ['TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING'] }, ...STOPS_VEHICLE } },
     });
+
+    // Fila e oficina como o fluxo da garagem conta: o carro em Bacalhau sai da etapa do status dele
+    // (o byStatus acima já o tirou). O "mais antigo" é do mesmo conjunto da fila.
+    const inQueue = queue.filter((v) => !stuckMap.has(v.id));
+    const queueNow = {
+      waiting: inQueue.length,
+      inService: byStatus[VehicleStatus.IN_MAINTENANCE],
+      oldestWaitingHours: inQueue[0]?.hours ?? null,
+    };
+    // O verso do cartão lista os mais antigos do mesmo conjunto.
+    backs.queue.oldest = inQueue.flatMap((v) => (v.hours === null ? [] : [{ code: v.code, hours: v.hours }])).slice(0, 3);
 
     const available = vehicles.filter((v) => AVAILABLE_STATUSES.includes(v.status)).length;
     const current = mkbfSeries[mkbfSeries.length - 1]?.mkbf ?? null;
@@ -232,7 +229,7 @@ export class DashboardService {
         },
       },
       dataThrough,
-      queue,
+      queue: queueNow,
       workOrders: { ...workOrders, releasedToday },
       materials,
       alerts,
@@ -242,7 +239,7 @@ export class DashboardService {
   }
 
   /** Até quando a remessa do ERP-JB chegou: o último dia com km e com ficha de quebra. */
-  private async dataThrough(): Promise<DashboardData['dataThrough']> {
+  private async dataThrough(): Promise<Pick<DashboardDataThrough, 'km' | 'failures'>> {
     const [km, failures] = await Promise.all([
       this.prisma.odometerReading.aggregate({ where: { status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, _max: { readAt: true } }),
       this.prisma.failureEvent.aggregate({ where: { isUnscheduledReturn: true }, _max: { reportedAt: true } }),
@@ -253,11 +250,43 @@ export class DashboardService {
     };
   }
 
+  /**
+   * O último dia com dado de cada fonte dos indicadores. As fontes não mudam: é só o retrato de
+   * até onde cada uma chegou, para a tela dizer uma vez "dados da operação até …" em vez de cada
+   * cartão recuar para um dia diferente sem explicar.
+   */
+  async dataThroughAll(): Promise<DashboardDataThrough> {
+    const utcDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+    const localDay = (d: Date | null | undefined) => (d ? isoDay(d) : null);
+    const [base, trips, dispatched, importedRescue, records, diesel, ebus, availability] = await Promise.all([
+      this.dataThrough(),
+      this.prisma.lineTripDay.aggregate({ where: { planned: { gt: 0 } }, _max: { date: true } }),
+      this.prisma.fieldService.aggregate({ _max: { dispatchedAt: true } }),
+      this.prisma.failureEvent.aggregate({ where: { isImported: true, status: { not: EventStatus.CANCELLED }, OR: [{ fichaKind: 'S' }, { ccoGroup: 'SOS' }] }, _max: { reportedAt: true } }),
+      // OS do histórico: o último dia completo, a mesma regra do cartão OS abertas (a remessa costuma
+      // trazer o último dia pela metade). As fichas de quebra seguem no campo `failures`.
+      recordsThrough(this.prisma),
+      this.prisma.consumptionReading.aggregate({ where: { energy: 'DIESEL' }, _max: { date: true } }),
+      this.prisma.consumptionReading.aggregate({ where: { energy: 'EBUS' }, _max: { date: true } }),
+      this.fleetAvailability.bounds(),
+    ]);
+    const rescues = [localDay(dispatched._max.dispatchedAt), localDay(importedRescue._max.reportedAt)].filter((d): d is string => !!d).sort().pop() ?? null;
+    return {
+      ...base,
+      trips: utcDay(trips._max.date),
+      rescues,
+      records,
+      consumptionDiesel: utcDay(diesel._max.date),
+      consumptionEbus: utcDay(ebus._max.date),
+      availability: availability.last,
+    };
+  }
+
   // --- Verso dos três cartões: o porquê do número da frente ------------------
 
-  private async backs(now: Date, from: Date, days: number): Promise<DashboardBacks> {
+  private async backs(now: Date, from: Date, days: number, kmThrough: string | null): Promise<DashboardBacks> {
     const [mkbf, queue, workOrders] = await Promise.all([
-      this.mkbfBack(now, from, days),
+      this.mkbfBack(mkbfEnd(now, kmThrough), from, days),
       this.queueBack(now, from),
       this.workOrdersBack(now),
     ]);
@@ -268,13 +297,14 @@ export class DashboardService {
    * MKBF: o mesmo período logo antes (para a variação), os sistemas que mais
    * quebraram e o carro que mais quebrou. O sistema vem do catálogo quando a
    * ficha foi classificada; nas fichas importadas do ERP-JB vale o defeito do
-   * CCO, que é o que a Transppass já usa.
+   * CCO, que é o que a Transppass já usa. `end` é o fim do último dia com km, o mesmo corte da
+   * frente do cartão: o verso conta as mesmas quebras que o MKBF do mês divide.
    */
-  private async mkbfBack(now: Date, from: Date, days: number): Promise<DashboardBacks['mkbf']> {
+  private async mkbfBack(end: Date, from: Date, days: number): Promise<DashboardBacks['mkbf']> {
     const prevFrom = new Date(from.getTime() - days * DAY_MS);
     const where = {
       isUnscheduledReturn: true,
-      reportedAt: { gte: from, lte: now },
+      reportedAt: { gte: from, lte: end },
       vehicle: { application: 'FROTA' },
     };
     const [previous, rows, byVehicle] = await Promise.all([
@@ -291,10 +321,17 @@ export class DashboardService {
         take: 1,
       }),
     ]);
+    // Quebra sem classificação (sem item do catálogo nem defeito do CCO, ou com o defeito escrito
+    // "Sem classificação" no histórico importado) fica fora do ranking e é contada à parte, como
+    // no cartão Maiores falhas.
     const counts = new Map<string, number>();
+    let unclassified = 0;
     for (const r of rows) {
-      const name =
-        r.catalogItem?.system ?? r.catalogItem?.description ?? r.ccoDefect ?? 'Sem classificação';
+      const name = (r.catalogItem?.system ?? r.catalogItem?.description ?? r.ccoDefect ?? '').trim();
+      if (!name || /^sem classifica/i.test(name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) {
+        unclassified += 1;
+        continue;
+      }
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     const topSystems = [...counts.entries()]
@@ -314,6 +351,7 @@ export class DashboardService {
         mkbf: previous.mkbf,
       },
       topSystems,
+      unclassified,
       worstVehicle,
     };
   }
@@ -350,7 +388,7 @@ export class DashboardService {
     const enteredVehicles = waiting.filter((v) => v.since && v.since >= today).length;
     return {
       oldest: waiting
-        .filter((v): v is { code: string; since: Date; hours: number } => v.hours !== null)
+        .filter((v): v is { id: string; code: string; since: Date; hours: number } => v.hours !== null)
         .slice(0, 3)
         .map((v) => ({ code: v.code, hours: v.hours })),
       averageWaitHours: waits.length
@@ -365,8 +403,9 @@ export class DashboardService {
   private async workOrdersBack(now: Date): Promise<DashboardBacks['workOrders']> {
     // Aguardando entrada não é etapa da garagem nem tem prazo: fica fora das etapas e da mais atrasada.
     const openWhere = { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER };
-    const [stages, overdue] = await Promise.all([
-      this.prisma.workOrder.groupBy({ by: ['status'], where: openWhere, _count: { _all: true } }),
+    const [open, stuck, overdue] = await Promise.all([
+      this.prisma.workOrder.findMany({ where: openWhere, select: { status: true, vehicleId: true } }),
+      bacalhauVehicles(this.prisma),
       this.prisma.workOrder.findFirst({
         where: { ...openWhere, estimatedCompletionAt: { lt: now } },
         orderBy: { estimatedCompletionAt: 'asc' },
@@ -378,7 +417,11 @@ export class DashboardService {
         },
       }),
     ]);
-    const count = (st: WorkOrderStatus) => stages.find((s) => s.status === st)?._count._all ?? 0;
+    // A OS do carro travado por peça (Bacalhau, regra única de bacalhau.ts) conta em "aguardando peça",
+    // mesmo antes de a etapa da OS mudar: o verso fecha com o Bacalhau do fluxo da garagem.
+    const stageOf = (w: { status: WorkOrderStatus; vehicleId: string }) =>
+      stuck.has(w.vehicleId) && (w.status === WorkOrderStatus.OPEN || w.status === WorkOrderStatus.IN_PROGRESS) ? WorkOrderStatus.WAITING_PART : w.status;
+    const count = (st: WorkOrderStatus) => open.filter((w) => stageOf(w) === st).length;
     return {
       byStage: {
         open: count(WorkOrderStatus.OPEN),
@@ -417,13 +460,15 @@ export class DashboardService {
     if (q.bucket === 'month') {
       const points: MkbfSeriesPoint[] = [];
       const now = new Date();
+      const kmThrough = (await this.dataThrough()).km;
       let km = 0;
       let returns = 0;
       for (let m = monthOf(from); m <= monthOf(to); m = shiftMonth(m, 1)) {
         const [y, mm] = m.split('-').map(Number) as [number, number];
         const start = new Date(y, mm - 1, 1);
         const endOfMonth = new Date(y, mm, 0, 23, 59, 59, 999);
-        const end = endOfMonth > now ? now : endOfMonth;
+        // Até o último dia com km: o mesmo corte do cartão MKBF e da seção Agora.
+        const end = mkbfEnd(endOfMonth > now ? now : endOfMonth, kmThrough);
         const r = await this.metrics.mkbf(start, end);
         km += r.kmTraveled;
         returns += r.unscheduledReturns;
@@ -609,25 +654,48 @@ export class DashboardService {
     return { events, requested: { from: reqFrom, to: reqTo }, used: { from: usedFrom, to: usedTo }, fellBack: true };
   }
 
+  /** O universo do filtro de grupo: os carros da frota, para a tela montar as opções e as contagens. */
+  fleetFacets(): Promise<FleetFacetVehicle[]> {
+    return fleetFacets(this.prisma);
+  }
+
   /**
    * As 10 falhas que mais derrubaram carro no período (retornos não
    * programados), pelo defeito do CCO ou pelo código composto, com o período
    * anterior de mesmo tamanho para a variação e os carros distintos. Quebra sem
-   * defeito/código fica fora do ranking e é contada à parte.
+   * defeito/código fica fora do ranking e é contada à parte. Com o filtro de
+   * grupo (lote, tecnologia, classe, fabricante + modelo), só as quebras dos
+   * carros do grupo, inclusive no recuo e no período anterior.
    */
   async topFailures(q: TopFailuresQuery): Promise<TopFailures> {
     const today = isoDay(new Date());
     const reqTo = q.to > today ? today : q.to;
     const reqFrom = q.from > reqTo ? reqTo : q.from;
-    const { from, to, fellBack } = await this.fallbackWindow(reqFrom, reqTo);
-    const span = daysBetween(from, to);
-    const prevTo = addDays(from, -1);
-    const prevFrom = addDays(prevTo, -(span - 1));
+    // Um carro (aba "Um carro") vence o filtro de grupo, como nos widgets.
+    const group = q.vehicleId ? null : await resolveFleetGroup(this.prisma, q);
+    const scope: VehicleScope | undefined = q.vehicleId ?? group?.ids;
+    const own = byVehicle(scope);
+    // Grupo sem carro: ranking vazio, sem ir ao banco com uma lista vazia.
+    if (group && group.ids.length === 0) {
+      const prev = previousRangeOf({ from: reqFrom, to: reqTo }, { from: reqFrom, to: reqTo });
+      return { by: q.by, items: [], total: 0, unclassified: 0, previousRange: prev, requested: { from: reqFrom, to: reqTo }, used: { from: reqFrom, to: reqTo }, fellBack: false, scope: group.scope };
+    }
+    // O ranking vale até o último dia com km, o mesmo dia do cartão Quebras: ficha de dia em que o
+    // km ainda não chegou fica de fora, e os dois cartões contam as mesmas quebras no mesmo período.
+    // Um carro sem quebra no período não recua até a última quebra dele: o ranking fica vazio
+    // ("Sem dados para este período"), como o número da frente.
+    const km = await this.kmWindow(reqFrom, reqTo);
+    const window = q.vehicleId ? { ...km, fellBack: false } : await this.fallbackWindow(km.from, km.to, group?.ids);
+    const { from, to } = window;
+    const fellBack = km.fellBack || window.fellBack;
+    // A mesma régua de comparação do número da frente (WidgetsService): período encurtado para
+    // menos de uma semana compara com os mesmos dias da semana anterior.
+    const { from: prevFrom, to: prevTo } = previousRangeOf({ from: reqFrom, to: reqTo }, { from, to });
     const load = (a: string, b: string) => {
       const end = startOfDay(b);
       end.setHours(23, 59, 59, 999);
       return this.prisma.failureEvent.findMany({
-        where: { isUnscheduledReturn: true, status: { not: EventStatus.CANCELLED }, reportedAt: { gte: startOfDay(a), lte: end } },
+        where: { isUnscheduledReturn: true, status: { not: EventStatus.CANCELLED }, reportedAt: { gte: startOfDay(a), lte: end }, ...own },
         select: { vehicleId: true, ccoDefect: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } },
       });
     };
@@ -671,36 +739,51 @@ export class DashboardService {
       .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
       .slice(0, 10)
       .map(([key, g]) => ({ key, label: g.label, code: g.code, detail: g.detail, count: g.count, share: total ? g.count / total : 0, vehicles: g.vehicles.size, previous: prevCount.get(key) ?? 0 }));
-    return { by: q.by, items, total, unclassified, previousRange: { from: prevFrom, to: prevTo }, requested: { from: reqFrom, to: reqTo }, used: { from, to }, fellBack };
+    return { by: q.by, items, total, unclassified, previousRange: { from: prevFrom, to: prevTo }, requested: { from: reqFrom, to: reqTo }, used: { from, to }, fellBack, ...(group ? { scope: group.scope } : {}) };
+  }
+
+  /**
+   * A janela pedida dentro do que tem km, pela regra do cartão Quebras (WidgetsService.build): se o
+   * km parou antes do começo, a janela inteira recua até o último dia com km, com o mesmo tamanho;
+   * se parou no meio, a janela termina nele. O dia é o da remessa da frota, também no recorte: recorte
+   * e frota terminam no mesmo dia e a soma dos recortes fecha com a frota.
+   */
+  private async kmWindow(from: string, to: string): Promise<{ from: string; to: string; fellBack: boolean }> {
+    const last = await lastKmDay(this.prisma, addDays(to, 1));
+    if (!last || last >= to) return { from, to, fellBack: false };
+    if (last < from) return { from: addDays(last, -(daysBetween(from, to) - 1)), to: last, fellBack: true };
+    return { from, to: last, fellBack: true };
   }
 
   /** Janela pedida, ou a mesma janela recuada até o último dia com quebra quando a pedida não tem nenhuma. */
-  private async fallbackWindow(from: string, to: string): Promise<{ from: string; to: string; fellBack: boolean }> {
+  private async fallbackWindow(from: string, to: string, scope?: VehicleScope): Promise<{ from: string; to: string; fellBack: boolean }> {
     const end = startOfDay(to);
     end.setHours(23, 59, 59, 999);
-    const any = await this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: startOfDay(from), lte: end } } });
+    const own = byVehicle(scope);
+    const any = await this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: startOfDay(from), lte: end }, ...own } });
     if (any > 0) return { from, to, fellBack: false };
-    const last = await this.prisma.failureEvent.findFirst({ where: { isUnscheduledReturn: true, reportedAt: { lt: startOfDay(from) } }, orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } });
+    const last = await this.prisma.failureEvent.findFirst({ where: { isUnscheduledReturn: true, reportedAt: { lt: startOfDay(from) }, ...own }, orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } });
     if (!last) return { from, to, fellBack: false };
     const usedTo = isoDay(last.reportedAt);
     return { from: addDays(usedTo, -(daysBetween(from, to) - 1)), to: usedTo, fellBack: true };
   }
 
   /**
-   * Tempo parado por causa num intervalo: todo o tempo parado no período (segmentos do relógio que
-   * começaram nele, o aberto contando até agora), inclusive o das OS ainda abertas, por etapa.
+   * Tempo parado por causa num intervalo: só o tempo parado DENTRO do período, de cada segmento do
+   * relógio que o cruza (inclusive o que começou antes e o aberto, que conta até agora ou até o fim
+   * do período), inclusive o das OS ainda abertas, por etapa. Um dia nunca soma mais de 24 h por carro.
    */
   async downtime(q: AvailabilityDaysQuery): Promise<DashboardDowntime> {
     const today = isoDay(new Date());
     const to = q.to > today ? today : q.to;
     const from = q.from > to ? to : q.from;
+    const start = startOfDay(from);
     const end = startOfDay(to);
     end.setHours(23, 59, 59, 999);
-    // Item 4: o mesmo recorte do relógio (segmentos que começaram no período, o aberto
-    // conta até agora), agora também por carro — a média divide pelos carros distintos.
-    // A OS aberta à mão não tem relógio; segmento dela de antes da regra fica de fora.
+    // Por carro, a média divide pelos carros distintos. A OS aberta à mão não tem relógio;
+    // segmento dela de antes da regra fica de fora.
     const segments = await this.prisma.downtimeSegment.findMany({
-      where: { startedAt: { gte: startOfDay(from), lte: end }, workOrder: STOPS_VEHICLE },
+      where: { startedAt: { lte: end }, OR: [{ endedAt: null }, { endedAt: { gte: start } }], workOrder: STOPS_VEHICLE },
       select: {
         cause: true,
         minutes: true,
@@ -715,7 +798,13 @@ export class DashboardService {
     const cars = new Map<string, DowntimeCar & { wos: Set<string> }>();
     const carsByCause = new Map<string, Set<string>>();
     for (const sg of segments) {
-      const minutes = sg.endedAt ? (sg.minutes ?? 0) : Math.max(0, Math.round((nowMs - sg.startedAt.getTime()) / 60_000));
+      // O segmento fechado inteiro dentro do período vale o que o relógio gravou; o resto, só a
+      // parte entre o começo do período e o fim (ou agora, se ainda corre).
+      const segEnd = sg.endedAt?.getTime() ?? nowMs;
+      const inside = sg.endedAt && sg.startedAt >= start && sg.endedAt <= end;
+      const minutes = inside
+        ? (sg.minutes ?? 0)
+        : Math.max(0, Math.round((Math.min(segEnd, end.getTime(), nowMs) - Math.max(sg.startedAt.getTime(), start.getTime())) / 60_000));
       byCause.set(sg.cause, (byCause.get(sg.cause) ?? 0) + minutes);
       const vid = sg.workOrder.vehicleId;
       const car = cars.get(vid) ?? { vehicleId: vid, code: sg.workOrder.vehicle.code, plate: sg.workOrder.vehicle.plate, minutes: 0, workOrders: 0, byCause: {}, wos: new Set<string>() };
@@ -870,8 +959,10 @@ export class DashboardService {
   }
 
   private async vehicles(now: Date): Promise<DashboardVehicle[]> {
+    // Só a frota (FLEET_UNIVERSE): guincho e carro de treinamento ficam fora, como nos Indicadores
+    // e no seletor de Frota. O topo da seção Agora fecha com o seletor.
     const rows = await this.prisma.vehicle.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...FLEET_UNIVERSE },
       orderBy: { code: 'asc' },
       include: {
         failureEvents: {
@@ -929,19 +1020,23 @@ export class DashboardService {
           ? Math.round(((now.getTime() - since.getTime()) / HOUR_MS) * 10) / 10
           : null,
         model: v.model ?? null,
+        manufacturer: v.manufacturer ?? null,
         modelYear: v.modelYear ?? null,
         lot: v.lot ?? null,
         line: event?.lineCode ?? lineOf.get(v.id) ?? null,
+        // O build() marca também o carro em Bacalhau que o status ainda mostra em outra etapa.
+        blockedByPart: v.status === VehicleStatus.AWAITING_PART,
       };
     });
   }
 
   /** Um mês por vez custava 12 idas ao banco em série; agora vão todas juntas. */
-  private async mkbfSeries(now: Date, months: number): Promise<MkbfPoint[]> {
+  private async mkbfSeries(now: Date, months: number, kmThrough: string | null): Promise<MkbfPoint[]> {
     return Promise.all(
       Array.from({ length: months }, (_, idx) => months - 1 - idx).map(async (i) => {
         const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const end = i === 0 ? now : new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
+        // O mês em curso (e o anterior, se o km ainda não fechou) vai até o último dia com km.
+        const end = mkbfEnd(i === 0 ? now : new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59), kmThrough);
         const r = await this.metrics.mkbf(start, end);
         return { month: start.toISOString(), kmTraveled: r.kmTraveled, unscheduledReturns: r.unscheduledReturns, mkbf: r.mkbf };
       }),
@@ -949,22 +1044,31 @@ export class DashboardService {
   }
 
 
+  /**
+   * Variação da disponibilidade contra 7 dias atrás, com a mesma régua dos dois lados: carros
+   * DISTINTOS da frota com OS que para o carro aberta naquele instante (agora e há 7 dias). Contar
+   * OS contava duas vezes o carro com duas OS, e o lado de agora vinha do status do carro.
+   */
   private async availabilityDelta(now: Date): Promise<number | null> {
     const then = new Date(now.getTime() - 7 * DAY_MS);
+    const downAt = async (t: Date) =>
+      (
+        await this.prisma.workOrder.groupBy({
+          by: ['vehicleId'],
+          where: {
+            openedAt: { lte: t },
+            OR: [{ releasedAt: null }, { releasedAt: { gte: t } }],
+            status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
+            vehicle: { isActive: true, ...FLEET_UNIVERSE },
+            ...STOPS_VEHICLE,
+          },
+        })
+      ).length;
 
     const [fleetSize, downThen, downNow] = await Promise.all([
-      this.prisma.vehicle.count({ where: { isActive: true } }),
-      this.prisma.workOrder.count({
-        where: {
-          openedAt: { lte: then },
-          OR: [{ releasedAt: null }, { releasedAt: { gte: then } }],
-          status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
-          ...STOPS_VEHICLE,
-        },
-      }),
-      this.prisma.vehicle.count({
-        where: { isActive: true, status: { notIn: [...AVAILABLE_STATUSES] } },
-      }),
+      this.prisma.vehicle.count({ where: { isActive: true, ...FLEET_UNIVERSE } }),
+      downAt(then),
+      downAt(now),
     ]);
 
     if (fleetSize === 0) return null;
@@ -985,10 +1089,11 @@ export class DashboardService {
    * registro de fila (carro que chegou ao estado por outro caminho), vale a
    * OS ou a quebra que o trouxe. Do mais antigo para o mais novo.
    */
-  private async waitingVehicles(now: Date): Promise<{ code: string; since: Date | null; hours: number | null }[]> {
+  private async waitingVehicles(now: Date): Promise<{ id: string; code: string; since: Date | null; hours: number | null }[]> {
     const rows = await this.prisma.vehicle.findMany({
-      where: { isActive: true, status: VehicleStatus.AWAITING_MAINTENANCE },
+      where: { isActive: true, ...FLEET_UNIVERSE, status: VehicleStatus.AWAITING_MAINTENANCE },
       select: {
+        id: true,
         code: true,
         queueEntries: { where: { status: QueueStatus.WAITING, ...QUEUE_STOPS_VEHICLE }, orderBy: { enteredAt: 'asc' }, take: 1, select: { enteredAt: true } },
         workOrders: { where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...STOPS_VEHICLE }, orderBy: { openedAt: 'desc' }, take: 1, select: { openedAt: true } },
@@ -998,22 +1103,9 @@ export class DashboardService {
     return rows
       .map((v) => {
         const since = v.queueEntries[0]?.enteredAt ?? v.workOrders[0]?.openedAt ?? v.failureEvents[0]?.reportedAt ?? null;
-        return { code: v.code, since, hours: since ? Math.round(((now.getTime() - since.getTime()) / HOUR_MS) * 10) / 10 : null };
+        return { id: v.id, code: v.code, since, hours: since ? Math.round(((now.getTime() - since.getTime()) / HOUR_MS) * 10) / 10 : null };
       })
       .sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
-  }
-
-  private async queue(now: Date) {
-    const [waiting, inService] = await Promise.all([
-      this.waitingVehicles(now),
-      // O carro parado só pela OS de limpeza não está em atendimento na oficina.
-      this.prisma.vehicle.count({ where: { isActive: true, status: { in: IN_SHOP_STATUSES }, NOT: { workOrders: { some: { type: 'CLEANING', status: WorkOrderStatus.IN_CLEANING, ...ROOT_WORK_ORDER } } } } }),
-    ]);
-    return {
-      waiting: waiting.length,
-      inService,
-      oldestWaitingHours: waiting[0]?.hours ?? null,
-    };
   }
 
   private async workOrders(now: Date, from: Date, to: Date = now) {

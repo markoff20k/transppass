@@ -2,10 +2,15 @@ import { useState } from 'react';
 import type { MouseHandlerDataParam } from 'recharts';
 import { useUiState } from '@/features/auth/use-ui-pref';
 
-/** Recorte salvo: chaves estáveis dos pontos (mês ISO, hora), não índices. */
+/**
+ * Recorte salvo: chaves estáveis dos pontos (mês ISO, hora), não índices. `first` e `last` são as
+ * pontas do período em que o recorte foi feito: ele só vale para esse mesmo conjunto de pontos.
+ */
 export interface ZoomRange {
   from: string;
   to: string;
+  first?: string;
+  last?: string;
 }
 
 export interface ChartZoom<T> {
@@ -44,8 +49,10 @@ function indexOf(s: MouseHandlerDataParam): number | null {
  * Zoom de gráfico de série: arrastar sobre o gráfico marca um trecho e, ao
  * soltar, o eixo passa a mostrar só ele; as lupas aproximam (metade, centrado)
  * e afastam (o dobro); "Tudo" volta ao intervalo inteiro. O recorte fica em
- * preferences.ui pela chave dos pontos (mês, hora), então sobrevive ao refresh
- * e continua certo quando entram meses novos. Abaixo de `min` pontos não
+ * preferences.ui pela chave dos pontos (mês, hora), então sobrevive ao refresh.
+ * Vale só para o período em que foi feito (mesmo primeiro e último ponto):
+ * trocando o período do cartão, o gráfico volta ao período inteiro, para não
+ * mostrar um trecho ao lado do número do período todo. Abaixo de `min` pontos não
  * aproxima mais. Clicar num ponto sem arrastar chama `onPick` com ele; no
  * toque o gráfico lê o dedo na hora (sem esperar o quadro), senão o clique
  * chegaria antes de o gráfico saber em que ponto foi.
@@ -68,7 +75,10 @@ export function useChartZoom<T>({
   const total = rows.length;
   let start = 0;
   let end = Math.max(0, total - 1);
-  if (saved && total > 0) {
+  const firstKey = total > 0 ? keyOf(rows[0] as T) : '';
+  const lastKey = total > 0 ? keyOf(rows[total - 1] as T) : '';
+  // Recorte de outro período (ou salvo antes de guardar as pontas) não vale: fica o período inteiro.
+  if (saved && total > 0 && saved.first === firstKey && saved.last === lastKey) {
     const a = rows.findIndex((r) => keyOf(r) === saved.from);
     const b = rows.findIndex((r) => keyOf(r) === saved.to);
     if (a >= 0 && b >= a && b - a + 1 >= Math.min(min, total)) {
@@ -83,7 +93,7 @@ export function useChartZoom<T>({
     a = clamp(a, 0, total - 1);
     b = clamp(b, 0, total - 1);
     if (a === 0 && b === total - 1) setSaved(null);
-    else setSaved({ from: keyOf(rows[a] as T), to: keyOf(rows[b] as T) });
+    else setSaved({ from: keyOf(rows[a] as T), to: keyOf(rows[b] as T), first: firstKey, last: lastKey });
   };
   const resize = (next: number) => {
     next = clamp(next, Math.min(min, total), total);

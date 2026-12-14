@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { DOWNTIME_CAUSE_LABELS, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type MkbfSeries, type WidgetSeries } from '@app/shared';
+import { DOWNTIME_CAUSE_LABELS, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type DowntimeCause, type MkbfSeries, type MkbfSeriesPoint, type WidgetSeries } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
-import { shiftDays, todayIso } from '@/lib/period';
+import { rangeLabel, shiftDays, todayIso } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import {
   AvailabilityByDayChart,
@@ -19,6 +19,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatValue } from './widgets';
 import { AvailabilityCarsDrawer, AvailabilityCarsFoot } from './availability-cars';
 import { AvailabilityEvents } from './availability-events';
+import { DowntimeCarsDrawer } from './downtime-cars';
 import { MkbfEvents } from './mkbf-events';
 
 /** Metas do PCM. A de disponibilidade é ARBITRADA em 85% até o PCM fixar (RF-38); a de MKBF é a do cliente. */
@@ -38,10 +39,86 @@ export function NoSeries({ text }: { text?: string }) {
   return <p className="ind-empty tp-muted">{text ?? t.dash.widgets.noChart}</p>;
 }
 
+/** Sem dado porque a consulta falhou (já com as novas tentativas): diz isso, nunca o loader para sempre. */
+export function ChartLoadingOr({ failed }: { failed: boolean }) {
+  const { t } = useI18n();
+  return failed ? <NoSeries text={t.dash.widgets.loadError} /> : <ChartLoading />;
+}
+
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/**
+ * A faixa de atalhos sob o gráfico dos cartões grandes ("Piores dias", "O que segurou os carros").
+ * As faixas dos cartões da mesma linha ficam da mesma altura (a da maior, mesmo com uma delas
+ * vazia ou quebrada em duas linhas): assim o eixo X dos dois gráficos termina na mesma altura.
+ */
+function ChartSlot({ children }: { children?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const even = useRef(() => {
+    const el = ref.current;
+    const grid = el?.closest('.ind-grid');
+    if (!el || !grid) return;
+    const top = (s: Element) => s.closest('.ind-card')?.getBoundingClientRect().top ?? 0;
+    const row = [...grid.querySelectorAll<HTMLElement>('.ind-card__foot--slot')].filter((s) => Math.abs(top(s) - top(el)) < 4);
+    for (const s of row) s.style.minHeight = '';
+    const height = Math.max(0, ...row.map((s) => s.offsetHeight));
+    for (const s of row) s.style.minHeight = height > 0 ? `${height}px` : '';
+  }).current;
+  // A cada desenho (os atalhos chegam com o dado) e quando a largura da grade muda (os atalhos quebram de linha).
+  useLayoutEffect(even);
+  useLayoutEffect(() => {
+    const grid = ref.current?.closest('.ind-grid');
+    if (!grid) return;
+    const ro = new ResizeObserver(even);
+    ro.observe(grid);
+    return () => ro.disconnect();
+  }, [even]);
+  return (
+    <div ref={ref} className="ind-card__foot ind-card__foot--slot">
+      {children}
+    </div>
+  );
+}
 
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * A consulta da série do MKBF da frota (por hora num dia, por dia até três meses, por mês além).
+ * Compartilhada com o cartão, que a busca antes de o gráfico aparecer na tela.
+ */
+export function mkbfSeriesQuery(from: string, to: string) {
+  const bucket = from === to ? 'hour' : daysBetween(from, to) > 92 ? 'month' : 'day';
+  return {
+    queryKey: ['dashboard', 'mkbf-series', from, to, bucket] as const,
+    queryFn: () => api.get<MkbfSeries>(`/dashboard/mkbf-series?from=${from}&to=${to}&bucket=${bucket}`),
+  };
+}
+
+/** A consulta do tempo parado por etapa (rosca do Tempo parado e "O que segurou os carros"). */
+export function downtimeQuery(from: string, to: string) {
+  return {
+    queryKey: ['dashboard', 'downtime', from, to] as const,
+    queryFn: () => api.get<DashboardDowntime>(`/dashboard/downtime?from=${from}&to=${to}`),
+  };
+}
+
+/** A consulta da disponibilidade por faixa horária num dia, com a média dos 30 dias até ele. */
+export function availabilityHoursQuery(day: string) {
+  const avgFrom = shiftDays(day, -29);
+  return {
+    queryKey: ['dashboard', 'availability-hours', day, avgFrom, day] as const,
+    queryFn: () => api.get<AvailabilityHours>(`/dashboard/availability-hours?from=${avgFrom}&to=${day}&day=${day}`),
+  };
+}
+
+/** A consulta da disponibilidade dia a dia, em vários dias. */
+export function availabilityDaysQuery(from: string, to: string) {
+  return {
+    queryKey: ['dashboard', 'availability-days', from, to] as const,
+    queryFn: () => api.get<AvailabilityDays>(`/dashboard/availability-days?from=${from}&to=${to}`),
+  };
 }
 
 /**
@@ -50,58 +127,79 @@ function daysBetween(from: string, to: string): number {
  * período como atalhos para Eventos. Um carro só usa a série do próprio
  * widget, que já vem por carro.
  */
-export function MkbfBody({ from, to, vehicleId, series }: { from: string; to: string; vehicleId: string | null; series: WidgetSeries | null }) {
+export function MkbfBody({ from, to, through, vehicleId, series }: { from: string; to: string; through?: string; vehicleId: string | null; series: WidgetSeries | null }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const bucket = from === to ? 'hour' : daysBetween(from, to) > 92 ? 'month' : 'day';
   const query = useQuery({
-    queryKey: ['dashboard', 'mkbf-series', from, to, bucket],
-    queryFn: () => api.get<MkbfSeries>(`/dashboard/mkbf-series?from=${from}&to=${to}&bucket=${bucket}`),
+    ...mkbfSeriesQuery(from, to),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
     enabled: !vehicleId,
   });
-  const s = query.data;
+  // Dias depois do último dia com dado (`through`) ficam em branco: o eixo cobre o período pedido
+  // (`to`), sem linha inventada. A API pode parar no último dia com km: os dias que faltam entram vazios.
+  const raw = query.data;
+  const s = (() => {
+    if (!raw || !through || raw.bucket !== 'day') return raw;
+    const known = new Map(raw.points.map((p) => [p.key, p]));
+    const points: MkbfSeriesPoint[] = [];
+    for (let d = from; d <= to; d = shiftDays(d, 1)) {
+      const p = known.get(d);
+      points.push(p && d <= through ? p : { key: d, kmTraveled: p?.kmTraveled ?? 0, unscheduledReturns: p?.unscheduledReturns ?? 0, mkbf: null, mkbfToDate: null });
+    }
+    return { ...raw, points };
+  })();
   // Os eventos do ponto (dia, ou o mês inteiro) na tela de Eventos.
   const openEvents = (key: string) => {
     const [de, ate] = key.length > 7 ? [key, key] : [`${key}-01`, `${key}-${String(new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`];
     navigate(`/eventos?de=${de}&ate=${ate}`);
   };
-  if (vehicleId) {
-    return series ? (
-      <WidgetSeriesChart series={series} unit="km" target={MKBF_TARGET} label={t.dash.mkbf} format={(v) => formatValue(v, 'km') ?? ''} />
+  // Piores dias: os três com mais quebras (só faz sentido no eixo por dia, com a frota inteira).
+  // Enquanto o gráfico for o do período anterior (sob o véu), os atalhos dele saem junto.
+  const worst = !vehicleId && !query.isPlaceholderData && s?.bucket === 'day' ?[...s.points].filter((p) => p.unscheduledReturns > 0).sort((a, b) => b.unscheduledReturns - a.unscheduledReturns).slice(0, 3) : [];
+  const chart = vehicleId ? (
+    // Um carro sem nenhuma quebra no período: o MKBF não tem ponto (km ÷ 0); a frase diz por quê.
+    series && series.points.every((p) => p.value === null) ? (
+      <NoSeries text={t.dash.widgets.noBreakdown} />
+    ) : series ? (
+      // Um carro só: o eixo de km no mesmo formato do gráfico da frota ("2.000").
+      <WidgetSeriesChart series={series} unit="km" target={MKBF_TARGET} label={t.dash.mkbf} format={(v) => formatValue(v, 'km') ?? ''} kmFull />
     ) : (
       <NoSeries />
-    );
-  }
-  if (!s) return <ChartLoading />;
-  // Piores dias: os três com mais quebras (só faz sentido no eixo por dia).
-  const worst = s.bucket === 'day' ? [...s.points].filter((p) => p.unscheduledReturns > 0).sort((a, b) => b.unscheduledReturns - a.unscheduledReturns).slice(0, 3) : [];
-  return (
-    <>
+    )
+  ) : !s ? (
+    <ChartLoadingOr failed={query.isError} />
+  ) : (
       <RefreshVeil active={query.isPlaceholderData} delay={0}>
         {s.bucket === 'hour' ? <MkbfHourChart points={s.points} dayTotal={s.dayTotal} /> : <MkbfTrendChart
             points={s.points}
             bucket={s.bucket}
+            through={through}
             target={MKBF_TARGET}
             // A dica lista os carros que quebraram no ponto; o clique abre os eventos do dia ou do mês.
             events={canHover() ? (key, tip) => <MkbfEvents pointKey={key} pinned={tip.pinned} onOpenAll={() => openEvents(key)} /> : undefined}
             onPick={openEvents}
           />}
       </RefreshVeil>
-      {worst.length > 0 && (
-        <div className="ind-card__foot">
-          <span className="ind-card__foot-label">{t.dash.widgets.worstDays}</span>
-          <span className="ind-chips">
-            {worst.map((p) => (
-              <Link key={p.key} to={`/eventos?de=${p.key}&ate=${p.key}`} className="ind-chip" title={t.dash.widgets.worstDayHint.replace('{d}', fmtDay(p.key))}>
-                <b>{fmtDay(p.key)}</b> {formatNumber(p.unscheduledReturns)} {t.dash.breakdowns}
-                {p.mkbf !== null && <em> · {formatNumber(p.mkbf)} km</em>}
-              </Link>
-            ))}
-          </span>
-        </div>
-      )}
+  );
+  return (
+    <>
+      {chart}
+      <ChartSlot>
+        {worst.length > 0 && (
+          <>
+            <span className="ind-card__foot-label">{t.dash.widgets.worstDays}</span>
+            <span className="ind-chips">
+              {worst.map((p) => (
+                <Link key={p.key} to={`/eventos?de=${p.key}&ate=${p.key}`} className="ind-chip" title={t.dash.widgets.worstDayHint.replace('{d}', fmtDay(p.key))}>
+                  <b>{fmtDay(p.key)}</b> {formatNumber(p.unscheduledReturns)} {t.dash.breakdowns}
+                  {p.mkbf !== null && <em> · {formatNumber(p.mkbf)} km</em>}
+                </Link>
+              ))}
+            </span>
+          </>
+        )}
+      </ChartSlot>
     </>
   );
 }
@@ -122,6 +220,8 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
   const fleet = !vehicleId;
   // Dia clicado no gráfico: abre os carros dele. Com o painel aberto, o tooltip volta ao curto.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
+  // Etapa clicada na faixa "O que segurou os carros": abre os carros parados nela.
+  const [drill, setDrill] = useState<{ cause: DowntimeCause | null } | null>(null);
   // No toque não há mouse parado: o dedo abre direto os carros do dia, sem a lista por cima da tela.
   const listOnHover = !pickedDay && canHover();
   const hours = useQuery({
@@ -157,10 +257,11 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
   const h = hours.data;
 
   if (!fleet) {
-    return series ? (
-      <WidgetSeriesChart series={series} unit="pct" target={AVAILABILITY_TARGET} label={t.dash.availability} format={(v) => formatValue(v, 'pct') ?? ''} />
-    ) : (
-      <NoSeries />
+    return (
+      <>
+        {series ? <WidgetSeriesChart series={series} unit="pct" target={AVAILABILITY_TARGET} label={t.dash.availability} format={(v) => formatValue(v, 'pct') ?? ''} /> : <NoSeries />}
+        <ChartSlot />
+      </>
     );
   }
   const hDay = h?.day ?? null;
@@ -176,7 +277,7 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
             onPick={hDay ? () => setPickedDay(hDay) : undefined}
           />
         </RefreshVeil>
-      ) : <ChartLoading />
+      ) : <ChartLoadingOr failed={hours.isError} />
     : days.data ? (
         <RefreshVeil active={days.isPlaceholderData} delay={0}>
           <AvailabilityByDayChart
@@ -185,13 +286,19 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
             onPickDay={setPickedDay}
           />
         </RefreshVeil>
-      ) : <ChartLoading />;
-  const held = (downtime.data?.downtimeByCause ?? []).filter((c) => c.minutes > 0).slice(0, 3);
+      ) : <ChartLoadingOr failed={days.isError} />;
+  // Todas as etapas com tempo (no máximo 5): a faixa soma 100%, sem esconder etapa. Enquanto o
+  // gráfico ou o tempo parado forem do período anterior, a faixa sai junto, como os piores dias do MKBF.
+  const stale = downtime.isPlaceholderData || (single ? hours.isPlaceholderData : days.isPlaceholderData);
+  const held = stale ? [] : (downtime.data?.downtimeByCause ?? []).filter((c) => c.minutes > 0);
+  const dt = downtime.data;
   const r = ready.data;
+  // A frota apta e o "Ver carros" ficam acima do gráfico (como no cartão da Frota apta); embaixo
+  // fica só a faixa de atalhos, igual à do MKBF: os eixos X dos dois gráficos terminam juntos.
   return (
     <>
-      {chart}
       {pickedDay && <AvailabilityCarsDrawer day={pickedDay} onClose={() => setPickedDay(null)} />}
+      {drill && dt && <DowntimeCarsDrawer data={dt} cause={drill.cause} onCause={(cause) => setDrill({ cause })} onClose={() => setDrill(null)} rangeText={rangeLabel(from, to)} />}
       <AvailabilityCarsFoot day={h?.day ?? to}>
         <span className="tp-muted">
           {r && r.value !== null ? (
@@ -204,19 +311,29 @@ export function AvailabilityBody({ from, to, vehicleId, series }: { from: string
           )}
         </span>
       </AvailabilityCarsFoot>
-      {held.length > 0 && (
-        <div className="ind-card__foot">
-          <span className="ind-card__foot-label">{t.dash.widgets.heldBy}</span>
-          <span className="ind-chips">
-            {held.map((c) => (
-              <span key={c.cause} className="ind-chip">
-                <i className={`tp-swatch cause-${c.cause.toLowerCase()}`} aria-hidden />
-                <b>{DOWNTIME_CAUSE_LABELS[c.cause]}</b> {Math.round(c.share * 100)}%
-              </span>
-            ))}
-          </span>
-        </div>
-      )}
+      {chart}
+      <ChartSlot>
+        {held.length > 0 && (
+          <>
+            <span className="ind-card__foot-label">{t.dash.widgets.heldBy}</span>
+            <span className="ind-chips">
+              {/* Cada etapa abre os carros que pararam nela: o mesmo detalhamento da rosca do Tempo parado. */}
+              {held.map((c) => (
+                <button
+                  key={c.cause}
+                  type="button"
+                  className="ind-chip"
+                  title={t.dash.widgets.heldByHint.replace('{c}', DOWNTIME_CAUSE_LABELS[c.cause])}
+                  onClick={() => setDrill({ cause: c.cause })}
+                >
+                  <i className={`tp-swatch cause-${c.cause.toLowerCase()}`} aria-hidden />
+                  <b>{DOWNTIME_CAUSE_LABELS[c.cause]}</b> {Math.round(c.share * 100)}%
+                </button>
+              ))}
+            </span>
+          </>
+        )}
+      </ChartSlot>
     </>
   );
 }

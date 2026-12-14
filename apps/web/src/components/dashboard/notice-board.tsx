@@ -181,12 +181,14 @@ function AllNotices({ open, items, meta, onClose }: { open: boolean; items: Dash
   const shown = area ? items.filter((i) => i.area === area) : items;
   // A mesma contagem da lanterna: chuva e trânsito aparecem na lista, mas não são aviso.
   const alerts = items.filter((i) => i.kind !== 'street').length;
+  // O "Todas" conta a lista inteira: o subtítulo diz quantos são da rua, para as contas fecharem.
+  const street = items.length - alerts;
   const go = (to: string) => {
     onClose();
     navigate(to);
   };
   return (
-    <Modal open={open} onClose={onClose} title="Avisos" description={`${alerts} ${alerts === 1 ? 'aviso' : 'avisos'} · ${meta}`} width={760} className="notices-all">
+    <Modal open={open} onClose={onClose} title="Avisos" description={`${alerts} ${alerts === 1 ? 'aviso' : 'avisos'}${street ? ` + ${street} da rua` : ''} · ${meta}`} width={760} className="notices-all">
       {areas.length > 1 && (
         <div className="tp-segmented notices-all__filter" role="radiogroup" aria-label="Filtrar por área">
           <button type="button" role="radio" aria-checked={area === ''} className={`tp-segmented__item${area === '' ? ' is-active' : ''}`} onClick={() => setArea('')}>
@@ -261,11 +263,13 @@ function Reel({ items }: { items: DashboardNotice[] }) {
     return () => ro.disconnect();
   }, [items]);
 
+  // Os itens da fita em movimento ficam fora do Tab (o clique segue igual): pelo teclado,
+  // a lanterna e "Ver todos" abrem a lista inteira, parada.
   const list = (hidden: boolean) => (
     <ul ref={hidden ? undefined : listRef} className="ticker__list" aria-hidden={hidden || undefined} style={{ minWidth: viewWidth || undefined }}>
       {items.map((n) => (
         <li key={n.id} className={`ticker__item ticker__item--${noticeTone(n)}`}>
-          <Link to={n.to ?? '/indicadores'} className="ticker__link" tabIndex={hidden ? -1 : 0} title={n.text}>
+          <Link to={n.to ?? '/indicadores'} className="ticker__link" tabIndex={-1} title={n.text}>
             <i className="ticker__dot" aria-hidden />
             <b className="ticker__area">[{n.area}]</b>
             <span className="ticker__text">{clip(n.title)}</span>

@@ -1,11 +1,13 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Minus, X } from 'lucide-react';
 import { FOUND_DEFECTS_SCOPES, type DashboardWidgetPref, type FoundDefectFamily, type FoundDefects, type FoundDefectsScope, type WidgetPeriod } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
+import { formatDelta } from '@/lib/figures';
 import { rangeLabel } from '@/lib/period';
+import { useSeen } from '@/lib/use-in-view';
 import { usePager } from '@/lib/pager';
 import { useTableFilters } from '@/lib/table-filters';
 import { useI18n } from '@/i18n/i18n.context';
@@ -14,7 +16,9 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
-import { CCO_LOTS, CarCode, LotSegmented, type CcoLot } from '@/components/ui/car-code';
+import { CarCode } from '@/components/ui/car-code';
+import { groupQuery, normalizeGroup, type FleetGroup } from '@/lib/fleet-group';
+import { WidgetFleetPicker } from './fleet-picker';
 import { ChartLoading, NoSeries } from './chart-cards';
 import { WidgetPeriodPicker, resolveWidgetPeriod } from './widgets';
 
@@ -37,6 +41,21 @@ const pick = (n: number, forms: string) => {
 
 type DeltaKind = 'new' | 'flat' | 'up' | 'down';
 /** Variação contra o período anterior: abaixo de 5% conta como estável; sem ficha antes, é novo. */
+
+/** As larguras das seis colunas, iguais no cabeçalho e na lista (as medidas ficam no CSS, por largura do cartão). */
+function FdfCols() {
+  return (
+    <colgroup>
+      <col className="fdf__col fdf__col--fam" />
+      <col className="fdf__col fdf__col--count" />
+      <col className="fdf__col fdf__col--share" />
+      <col className="fdf__col fdf__col--cars" />
+      <col className="fdf__col fdf__col--delta" />
+      <col className="fdf__col fdf__col--replaced" />
+    </colgroup>
+  );
+}
+
 function deltaOf(current: number, previous: number): { kind: DeltaKind; change: number } {
   if (previous === 0) return { kind: current > 0 ? 'new' : 'flat', change: 0 };
   const change = (current - previous) / previous;
@@ -56,11 +75,14 @@ export function FoundDefectsCard({
   grip,
   onPeriod,
   onRemove,
+  onApplyGroupAll,
 }: {
   pref: DashboardWidgetPref;
   grip?: ReactNode;
   onPeriod: (p: WidgetPeriod) => void;
   onRemove: () => void;
+  /** "Aplicar a todos os cartões": o mesmo recorte da frota nos outros cartões de indicador. */
+  onApplyGroupAll: (group: FleetGroup | null) => void;
 }) {
   const { t } = useI18n();
   const meta = t.dash.widgets.kinds.foundDefects;
@@ -68,22 +90,37 @@ export function FoundDefectsCard({
   const b = t.dash.widgets.foundDefects;
   const { from, to } = resolveWidgetPeriod(pref.period);
   const [savedScope, setScope] = useUiState<FoundDefectsScope>('dash.foundDefects.scope', 'all');
-  const [savedLot, setLot] = useUiState<CcoLot | ''>('dash.foundDefects.lot', '');
+  // O recorte da frota (lote, tecnologia, classe, modelo). Quem tinha só o lote salvo (versão antiga:
+  // "81" = E8, "80" = AR9) continua com ele, até mexer no recorte.
+  const [savedLot, setLot] = useUiState<string>('dash.foundDefects.lot', '');
+  const [savedGroup, setGroup] = useUiState<FleetGroup | null>('dash.foundDefects.group', null);
+  const legacyLot = savedLot === '81' ? 'E8' : savedLot === '80' ? 'AR9' : '';
+  const group = normalizeGroup(savedGroup) ?? (legacyLot ? { lots: [legacyLot] } : null);
+  const gq = groupQuery(group);
+  const chooseGroup = (g: FleetGroup | null) => {
+    setGroup(g);
+    if (savedLot) setLot('');
+  };
   const [openRows, setOpenRows] = useUiState<string[]>('dash.foundDefects.open', NO_OPEN);
   const scope: FoundDefectsScope = FOUND_DEFECTS_SCOPES.includes(savedScope) ? savedScope : 'all';
-  const lot: CcoLot | '' = CCO_LOTS.includes(savedLot as CcoLot) ? savedLot : '';
   const params = new URLSearchParams({ from, to, scope });
-  if (lot) params.set('lot', lot);
   const query = useQuery({
-    queryKey: ['dashboard', 'found-defects', from, to, lot, scope],
-    queryFn: () => api.get<FoundDefects>(`/dashboard/found-defects?${params.toString()}`),
+    queryKey: ['dashboard', 'found-defects', from, to, gq, scope],
+    queryFn: () => api.get<FoundDefects>(`/dashboard/found-defects?${params.toString()}${gq}`),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
   const d = query.data;
   const stale = query.isPlaceholderData;
+  const shownFrom = d && !stale ? (d.used?.from ?? from) : from;
+  const shownTo = d && !stale ? (d.used?.to ?? to) : to;
+  // Recuou para um dia sem nenhuma ficha com defeito: não há variação a mostrar (seria −100%).
+  const emptyFallback = !!d && !stale && d.total === 0 && !!d.fellBack;
 
   const families = d?.families ?? [];
+  // As barras da tabela só crescem quando o corpo do cartão entra na tela (antes disso esperam vazias).
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const seen = useSeen(bodyRef);
   const deltaText = { new: b.deltaNew, flat: b.deltaFlat, up: b.deltaUp, down: b.deltaDown } as const;
   const filters = useTableFilters('dash.foundDefects', families, [
     // A busca acha a família também pelo nome de um item dela ou por um código.
@@ -95,14 +132,24 @@ export function FoundDefectsCard({
     { key: 'replaced', kind: 'number', label: b.colReplaced, placeholder: b.filterNumShort, get: (f) => f.replaced },
   ]);
   const rows = filters.rows as FoundDefectFamily[];
-  const pager = usePager('dash.foundDefects', rows.length, `${filters.resetKey}|${from}|${to}|${scope}|${lot}`);
+  const pager = usePager('dash.foundDefects', rows.length, `${filters.resetKey}|${from}|${to}|${scope}|${gq}`);
   const max = families[0]?.count ?? 0;
   const openSet = new Set(openRows);
   const toggle = (key: string) => setOpenRows((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
 
   const totalDelta = d ? deltaOf(d.total, d.previousTotal) : null;
   const totalTone = totalDelta?.kind === 'up' ? ' is-danger' : totalDelta?.kind === 'down' ? ' is-good' : '';
-  const notDefectNames = d?.notDefect.items.map((i) => i.label.charAt(0).toLowerCase() + i.label.slice(1)) ?? [];
+  // As fichas sem defeito contra o volume examinado (com defeito + sem defeito): "2,3% das 5.381".
+  const examined = d ? d.total + d.notDefect.count : 0;
+  // Abaixo de 10% com uma casa sempre ("4,0%", não "4%"); a partir de 10%, inteiro.
+  const notDefectPct = (() => {
+    if (!(examined > 0 && d)) return '0%';
+    const v = (d.notDefect.count / examined) * 100;
+    const digits = v < 10 ? 1 : 0;
+    return `${v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  })();
+  // Cada motivo com a sua contagem: "não consta defeito (105)".
+  const notDefectNames = d?.notDefect.items.map((i) => `${i.label.charAt(0).toLowerCase() + i.label.slice(1)} (${formatNumber(i.count)})`) ?? [];
 
   return (
     <article
@@ -113,15 +160,16 @@ export function FoundDefectsCard({
       <div className="widget__head">
         <span className="widget__title">
           {grip}
-          <span className="tp-kpi__label" title={meta.hint}>{meta.label}</span>
+          <span className="tp-kpi__label" title={meta.label}><span className="widget__title-text">{meta.label}</span></span>
           <InfoTip label={`${t.dash.widgets.about.title}: ${meta.label}`} align="center" className="widget__info">
             <span className="tp-tip__title"><i className="tp-tip__dot" aria-hidden />{meta.label}</span>
             <span className="tp-tip__body"><b>{t.dash.widgets.about.goal}:</b> {about.goal}</span>
             <span className="tp-tip__body"><b>{t.dash.widgets.about.formula}:</b> {about.formula}</span>
           </InfoTip>
         </span>
-        {/* O período pedido: troca na hora, e o véu cobre a tabela até a resposta nova chegar. */}
-        <span className="ind-card__range tp-muted">{rangeLabel(from, to)}</span>
+        {/* O período pedido troca na hora (o véu cobre a tabela até a resposta nova chegar); com a
+            resposta, o período que a conta usou de fato, que pode ter sido encurtado até o último dia com dado. */}
+        <span className="ind-card__range tp-muted" title={rangeLabel(shownFrom, shownTo)}>{rangeLabel(shownFrom, shownTo)}</span>
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
@@ -135,7 +183,16 @@ export function FoundDefectsCard({
             </button>
           ))}
         </span>
-        <LotSegmented value={lot} onChange={setLot} />
+        <WidgetFleetPicker
+          vehicleId={null}
+          group={group}
+          carTab={false}
+          onChange={(next) => chooseGroup(next.group)}
+          onApplyAll={(g) => {
+            chooseGroup(g);
+            onApplyGroupAll(g);
+          }}
+        />
       </div>
 
       <div className="ind-card__headline pbd__kpis fdf__kpis">
@@ -143,9 +200,10 @@ export function FoundDefectsCard({
         <div className={`pbd__kpi${totalTone}`}>
           <span className="tp-kpi__label">{b.total}</span>
           {d ? <strong>{formatNumber(d.total)}</strong> : <span className="skeleton pbd__sk" />}
-          {d && totalDelta && (
+          {/* Sem ficha no período: o aviso fica só na área da tabela, para não aparecer duas vezes. */}
+          {d && totalDelta && !emptyFallback && !(d.total === 0 && d.previousTotal === 0) && (
             <small title={b.deltaHint.replace('{p}', formatNumber(d.previousTotal))}>
-              {d.previousTotal === 0 ? b.previousNone : b.vsPrevious.replace('{d}', `${d.total >= d.previousTotal ? '+' : '−'}${Math.round(Math.abs(totalDelta.change) * 100)}%`)}
+              {d.previousTotal === 0 ? b.previousNone : b.vsPrevious.replace('{d}', formatDelta((d.total >= d.previousTotal ? 1 : -1) * Math.abs(totalDelta.change) * 100))}
             </small>
           )}
         </div>
@@ -162,26 +220,34 @@ export function FoundDefectsCard({
         <div className="pbd__kpi">
           <span className="tp-kpi__label" title={b.notDefectTitle}>{b.notDefect}</span>
           {d ? <strong>{formatNumber(d.notDefect.count)}</strong> : <span className="skeleton pbd__sk" />}
-          {d && <small>{b.outOfTotal}</small>}
+          {d && <small title={b.notDefectTitle}>{examined > 0 ? b.notDefectShare.replace('{p}', notDefectPct).replace('{t}', formatNumber(examined)) : b.outOfTotal}</small>}
         </div>
       </div>
 
-      <div className="ind-card__chart fdf__body">
-        <div className="fdf__tools">
-          <FilterTools filters={filters}>{b.hint}</FilterTools>
-        </div>
+      <div className={`ind-card__chart fdf__body${seen ? '' : ' is-unseen'}`} ref={bodyRef}>
+        {/* A dica e os filtros só com família na tabela: sobre a área vazia não há o que tocar. */}
+        {families.length > 0 && (
+          <div className="fdf__tools">
+            <FilterTools filters={filters}>{b.hint}</FilterTools>
+          </div>
+        )}
         {!d || (stale && query.isError) ? (
           // Falhou o período pedido: nada do anterior fica à mostra sob o período novo.
           query.isError ? <NoSeries /> : <ChartLoading />
         ) : families.length === 0 ? (
           <RefreshVeil active={stale} delay={0}>
-            <NoSeries text={lot || scope !== 'all' ? b.emptyFiltered : b.empty} />
+            {/* Período sem nenhuma ficha com defeito: o mesmo "Sem dados para este período" dos outros cartões. */}
+            {/* Sem defeito constatado, mas com fichas sem o código do defeito: a frase diz isso, e o rodapé conta essas fichas. */}
+            <NoSeries text={d.total === 0 ? (d.unclassified > 0 ? b.emptyNoCode : undefined) : group || scope !== 'all' ? b.emptyFiltered : b.empty} />
           </RefreshVeil>
         ) : (
           <RefreshVeil active={stale} delay={0}>
             <div className="fdf__scroll">
-              <div className="tp-table-wrap tp-table-wrap--flat fdf__wrap">
-                <table className="tp-table tp-table--filters fdf__table">
+              {/* O cabeçalho (títulos + filtros) fica FORA da área que rola: a lista nunca passa por trás dele.
+                  As duas tabelas dividem as mesmas larguras de coluna (colgroup + table-layout fixo). */}
+              <div className="fdf__headwrap">
+                <table className="tp-table tp-table--filters fdf__table fdf__table--head">
+                  <FdfCols />
                   <thead>
                     <tr>
                       <th>{b.colFamily}</th>
@@ -193,6 +259,12 @@ export function FoundDefectsCard({
                     </tr>
                     <FilterRow filters={filters} />
                   </thead>
+                </table>
+              </div>
+              <div className="fdf__list">
+              <div className="tp-table-wrap tp-table-wrap--flat fdf__wrap">
+                <table className="tp-table fdf__table fdf__table--body" aria-label={meta.label}>
+                  <FdfCols />
                   <tbody>
                     <FilterEmpty filters={filters} colSpan={COLUMNS}>{b.noneFiltered}</FilterEmpty>
                     {pager.slice(rows).map((f) => {
@@ -247,30 +319,32 @@ export function FoundDefectsCard({
                   </tbody>
                 </table>
               </div>
+              </div>
             </div>
             <Pager pager={pager} label={b.rows} />
           </RefreshVeil>
         )}
       </div>
 
-      <div className={`ind-card__foot fdf__foot${stale ? ' is-stale' : ''}`}>
-        <span>
+      {!(d && !stale && d.total === 0 && d.unclassified === 0 && d.notDefect.count === 0) && <div className={`ind-card__foot fdf__foot${stale ? ' is-stale' : ''}`}>
+        {!(d && !stale && d.total === 0) && <span>
           {!d || stale
             ? rangeLabel(from, to)
             : d.fellBack
-              ? b.fellBack.replace('{r}', rangeLabel(d.used.from, d.used.to))
-              : b.period.replace('{r}', rangeLabel(d.used.from, d.used.to)).replace('{p}', rangeLabel(d.previousRange.from, d.previousRange.to))}
-        </span>
+              ? b.fellBack.replace('{r}', rangeLabel(shownFrom, shownTo))
+              : d.previousRange
+                ? b.period.replace('{r}', rangeLabel(shownFrom, shownTo)).replace('{p}', rangeLabel(d.previousRange.from, d.previousRange.to))
+                : rangeLabel(shownFrom, shownTo)}
+        </span>}
         {d && d.unclassified > 0 && <span>{pick(d.unclassified, b.unclassified)}</span>}
         {d && d.notDefect.count > 0 && (
           <span className="fdf__nd">
             <span>
-              {b.notDefectLine
-                .replace('{l}', `${notDefectNames.slice(0, 3).join(' · ')}${notDefectNames.length > 3 ? '…' : ''}`)
-                .replace('{n}', formatNumber(d.notDefect.count))}
+              {pick(d.notDefect.count, b.notDefectLine).replace('{p}', notDefectPct).replace('{t}', formatNumber(examined)).replace('{l}', `${notDefectNames.slice(0, 3).join(' · ')}${notDefectNames.length > 3 ? ` · ${pick(notDefectNames.length - 3, b.moreReasons)}` : ''}`)}
             </span>
             <InfoTip label={`${b.notDefect}: ${formatNumber(d.notDefect.count)}`} align="end">
               <span className="tp-tip__title"><i className="tp-tip__dot" aria-hidden />{b.notDefect} · {b.outOfTotal}</span>
+              <span className="tp-tip__body">{b.notDefectTitle}</span>
               {d.notDefect.items.map((i) => (
                 <span key={i.label} className="tp-tip__body">
                   {i.label}: <b>{formatNumber(i.count)}</b>
@@ -279,7 +353,7 @@ export function FoundDefectsCard({
             </InfoTip>
           </span>
         )}
-      </div>
+      </div>}
     </article>
   );
 }
@@ -351,7 +425,7 @@ function Delta({ current, previous }: { current: number; previous: number }) {
   return (
     <span className={`fdf__delta${kind === 'up' ? ' is-bad' : kind === 'down' ? ' is-good' : ''}`} title={b.deltaHint.replace('{p}', formatNumber(previous))}>
       {kind === 'flat' ? <Minus size={12} aria-hidden /> : kind === 'up' ? <ArrowUpRight size={12} aria-hidden /> : <ArrowDownRight size={12} aria-hidden />}
-      {kind === 'flat' ? b.flat : `${kind === 'up' ? '+' : '−'}${Math.round(Math.abs(change) * 100)}%`}
+      {kind === 'flat' ? b.flat : formatDelta((kind === 'up' ? 1 : -1) * Math.abs(change) * 100)}
     </span>
   );
 }

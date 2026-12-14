@@ -125,6 +125,8 @@ export interface QueueEntryRow {
   startedAt: string | null;
   /** Previsão recalculada a cada mudança de fila (RF-09). */
   estimatedCompletionAt: string | null;
+  /** Prazo dado na própria OS: a mesma régua dos Avisos e de "OS com prazo estourado". */
+  workOrderDueAt?: string | null;
   estimatedRepairMinutes: number;
   /** Horas que o carro já está parado nesta fila. */
   waitingHours: number;

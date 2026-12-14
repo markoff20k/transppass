@@ -92,7 +92,7 @@ const fmt = (n: number) => n.toLocaleString('pt-BR');
 
 /**
  * O aviso do cartão quando o período (ou a comparação com o período anterior) toca o trecho de
- * antes da virada. `what` diz o que é contado ("quebras (fichas A/S/T)").
+ * antes da virada. `what` diz o que é contado ("quebras").
  */
 export function breakNotes(
   breaks: RecordingBreak[],
@@ -103,15 +103,12 @@ export function breakNotes(
   const notes: string[] = [];
   for (const b of breaks) {
     const start = `${b.month}-01`;
-    const prevMonth = (() => {
-      const y = Number(b.month.slice(0, 4));
-      const m = Number(b.month.slice(5, 7));
-      return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-    })();
-    const fact = `as ${what} passaram de ~${fmt(b.before)} para ~${fmt(b.after)} por mês em ${monthLabel(b.month)}, com o km estável (~${fmt(b.kmBefore)} km/mês): mudou a forma de lançar, não a frota`;
+    // Números redondos (dezena) e sem o km do mês: o aviso tem de caber em três linhas do cartão.
+    const round10 = (n: number) => fmt(Math.round(n / 10) * 10);
+    const fact = `as ${what} passaram de cerca de ${round10(b.before)} para cerca de ${round10(b.after)} por mês em ${monthLabel(b.month)}, com o km estável: mudou a forma de lançar, não a frota`;
     if (period.to < start)
       notes.push(
-        `Período anterior a ${monthLabel(b.month)}: ${fact}. Não compare com os meses depois de ${monthLabel(prevMonth)}.`,
+        `Período anterior a ${monthLabel(b.month)}: ${fact}. Não compare com os meses de ${monthLabel(b.month)} em diante.`,
       );
     else if (period.from < start)
       notes.push(

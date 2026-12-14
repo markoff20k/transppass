@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Package, Repeat2, Search, ShieldAlert, Undo2, Wrench } from 'lucide-react';
 import {
+  formatDuration,
   type DashboardVehicle,
   type FleetPanelRow,
   type QueueEntryRow,
@@ -30,7 +31,7 @@ import {
 /**
  * "A frota agora": o cartão-resumo da frota em operação e um mini cartão por carro fora dela.
  *
- * Resumo: quantos rodam, na rua × reserva no pátio, quem volta hoje, o próximo a voltar, as
+ * Resumo: quantos estão em operação, quem sai da manutenção hoje, a próxima saída, as
  * previsões estouradas e as preventivas próximas (com o caminho para encaixar).
  * Frente do carro: figura, prefixo, modelo · tecnologia, um selo de situação (o mesmo da
  * Garagem / Fila), há quanto tempo está fora, o problema e a previsão de volta.
@@ -77,6 +78,8 @@ interface Row {
   tech: string | null;
   action: string;
   bacalhau: number;
+  /** Travado por peça: o selo é Bacalhau e o "N em Bacalhau" não se repete nos avisos. */
+  blocked: boolean;
   eta: number | null;
   late: boolean;
   hours: number;
@@ -88,13 +91,14 @@ interface Row {
   os: string | null;
 }
 
-/** Tempo numa unidade só: até 1 h em minutos, até 24 h em "h min", daí em diante em dias. */
+/** Tempo no formato do sistema ("45 min", "21h47"); de 24 h em diante, em dias. */
 function dur(h: number): string {
-  const m = Math.max(0, Math.round(h * 60));
-  if (m < 60) return `${m} min`;
-  if (m < 24 * 60) return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
-  const d = Math.floor(m / 1440);
-  return d === 1 ? '1 dia' : `${d} dias`;
+  const m = Math.max(0, h * 60);
+  if (m >= 1440) {
+    const d = Math.floor(m / 1440);
+    return d === 1 ? '1 dia' : `${d} dias`;
+  }
+  return m < 1 ? 'menos de 1 min' : formatDuration(m);
 }
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const dayOf = (ms: number) => {
@@ -122,18 +126,39 @@ function splitBacalhau(detail: string | null | undefined): { text: string | null
   return { text: text || null, n };
 }
 
+/**
+ * Carro travado por peça (Bacalhau), pela mesma regra do fluxo da garagem: a marca do carro
+ * quando a API a manda; sem ela, a etapa da OS na Garagem / Fila. Vale também para o carro
+ * ainda na fila da valeta: ele sai de "Na fila" e conta em Travados, como no fluxo.
+ */
+function blockedByPart(v: DashboardVehicle & { blockedByPart?: boolean | null }, q: QueueEntryRow | undefined): boolean {
+  return v.blockedByPart ?? q?.stage?.key === 'BACALHAU';
+}
+
 function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: number): Row[] {
   const byCode = new Map(queue.filter((q) => q.status !== 'DONE').map((q) => [q.vehicleCode, q]));
+  // Posição na fila contada só entre os carros que de fato aguardam valeta: o travado por peça
+  // (Bacalhau) e a OS avulsa ficam fora, pela mesma regra dos Avisos.
+  const waiting = vehicles
+    .filter((v) => OUT.has(v.status))
+    .map((v) => ({ v, q: byCode.get(v.code) }))
+    .filter((x): x is { v: DashboardVehicle; q: QueueEntryRow } => x.q?.status === 'WAITING' && !blockedByPart(x.v, x.q))
+    .sort((a, b) => a.q.position - b.q.position || new Date(a.q.enteredAt).getTime() - new Date(b.q.enteredAt).getTime());
+  const rank = new Map(waiting.map((x, i) => [x.v.code, i + 1]));
   const rows: Row[] = [];
   for (const v of vehicles) {
     if (!OUT.has(v.status)) continue;
     const q = byCode.get(v.code);
+    const blocked = blockedByPart(v, q);
     let sit: string, fam: SituationFamily, stage: string, owner: string, action: string;
     let detail: string | null = null;
     let bacalhau = 0;
-    if (q && q.status === 'WAITING') {
+    if (blocked && q?.stage?.key !== 'BACALHAU') {
+      [sit, fam, stage, owner, action] = STATUS_SIT.AWAITING_PART!;
+      if (q?.stage) ({ text: detail, n: bacalhau } = splitBacalhau(q.stage.detail));
+    } else if (q && q.status === 'WAITING' && !blocked) {
       [sit, fam, stage, owner, action] = ['Na fila', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'];
-      detail = `${q.position}º da fila`;
+      detail = `${rank.get(v.code) ?? q.position}º da fila`;
     } else if (q?.stage) {
       const s = situationOf(q.stage);
       sit = s.label;
@@ -147,12 +172,14 @@ function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: numbe
     }
     const tech = q?.tasks.find((t) => t.status === 'IN_PROGRESS' && t.technicianName)?.technicianName ?? null;
     const since = q?.enteredAt ? new Date(q.enteredAt).getTime() : now - (v.hoursInState ?? 0) * HOUR;
-    const eta = q?.estimatedCompletionAt ? new Date(q.estimatedCompletionAt).getTime() : null;
+    // O prazo é o da OS (a mesma régua dos Avisos e de "OS com prazo estourado"); sem OS, a conta da fila.
+    const due = q?.workOrderDueAt ?? q?.estimatedCompletionAt;
+    const eta = due ? new Date(due).getTime() : null;
     const full = q?.failureDescription ?? v.reason ?? '';
     const reason = full.replace(/\s*—\s*subsistema não identificado/i, '').trim();
     const [sym = '', ...rest] = reason.split(' · ');
     rows.push({
-      v, q, sit, fam, stage, detail, owner, tech, action, bacalhau, eta,
+      v, q, sit, fam, stage, detail, owner, tech, action, bacalhau, blocked, eta,
       late: eta !== null && eta < now,
       hours: (now - since) / HOUR,
       safety: !!q?.isSafety,
@@ -249,7 +276,7 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
   const safety = rows.filter((r) => r.safety).length;
   const hint = rows.length
     ? `${rows.length} ${rows.length === 1 ? 'carro' : 'carros'} fora da operação${safety ? ` · ${safety} com falha de segurança` : ''}`
-    : 'toda a frota está na rua ou pronta no pátio';
+    : 'toda a frota está em operação';
 
   const seg = (k: SituationFilter, label: string, tip?: string) => {
     const c = count(k);
@@ -311,7 +338,7 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
                 on
                 shown={visible.length}
                 total={rows.length}
-                unit={visible.length === 1 ? 'carro' : 'carros'}
+                unit={rows.length === 1 ? 'carro' : 'carros'}
                 onClear={() => {
                   setSearch('');
                   setFilter('all');
@@ -333,11 +360,11 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
             <CarCard key={r.v.id} row={r} now={now} />
           ))}
           {visible.length === 0 && (
-            <p className="fx-none">{q ? `Nenhum carro fora da operação com "${search.trim()}".` : rows.length ? 'Nenhum carro nesta situação agora.' : 'Toda a frota está na rua ou pronta no pátio.'}</p>
+            <p className="fx-none">{q ? `Nenhum carro fora da operação com "${search.trim()}".` : rows.length ? 'Nenhum carro nesta situação agora.' : 'Toda a frota está em operação.'}</p>
           )}
         </div>
         <div className="fx-pager">
-          <Pager pager={pager} label="carros" />
+          <Pager pager={pager} label={visible.length === 1 ? 'carro' : 'carros'} />
         </div>
       </div>
     </CollapsibleCard>
@@ -346,15 +373,14 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
 
 function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[]; rows: Row[]; panel: FleetPanelRow[] | undefined; now: number }) {
   const run = vehicles.filter((v) => v.status === 'IN_LINE' || v.status === 'AVAILABLE');
-  const street = run.filter((v) => v.status === 'IN_LINE').length;
-  const yard = run.length - street;
+  // Sem "na rua × reserva no pátio": o sistema não sabe quem está rodando agora (o status "Em linha"
+  // só muda na simulação), e a divisão mostrava a frota inteira parada no pátio.
   const e8 = run.filter((v) => v.lot === 'E8').length;
   const ar9 = run.filter((v) => v.lot === 'AR9').length;
   const runCodes = new Set(run.map((v) => v.code));
   const km = (panel ?? []).filter((p) => runCodes.has(p.code) && p.kmToNextPackage !== null).map((p) => p.kmToNextPackage as number);
   const over = km.filter((k) => k < 0).length;
   const soon = km.filter((k) => k >= 0 && k <= PREV_KM).length;
-  const pct = run.length ? (street / run.length) * 100 : 0;
   const ahead = rows.filter((r) => r.eta !== null && !r.late).sort((a, b) => a.eta! - b.eta!);
   const today = ahead.filter((r) => dayOf(r.eta!) === dayOf(now));
   const next = ahead[0];
@@ -378,18 +404,9 @@ function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[];
             </span>
           </div>
         </div>
-        <div className="fx-split" title={`${formatNumber(street)} na rua e ${formatNumber(yard)} de reserva pronta no pátio`}>
-          <div className="fx-split__legend">
-            <span><b>{formatNumber(street)}</b> na rua</span>
-            <span><b>{formatNumber(yard)}</b> reserva no pátio</span>
-          </div>
-          <div className="fx-split__bar" aria-hidden>
-            <i style={{ width: `${pct.toFixed(1)}%` }} />
-          </div>
-        </div>
         <dl className="fx-sgrid">
           <div>
-            <dt>Voltam hoje</dt>
+            <dt title="Carros fora da operação com a previsão de saída da manutenção para hoje">Saem da manutenção hoje</dt>
             <dd>
               <b>{formatNumber(today.length)}</b>
               {today.length > 0 && <span className="fx-muted"> · o último até {hhmm(today[today.length - 1]!.eta!)}</span>}
@@ -397,7 +414,7 @@ function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[];
             <dd className="fx-sgrid__end" />
           </div>
           <div>
-            <dt>Próximo a voltar</dt>
+            <dt title="O carro fora da operação com a previsão de saída mais próxima">Próxima saída da manutenção</dt>
             <dd>
               {next ? (
                 <>
@@ -412,7 +429,7 @@ function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[];
               {late > 0 && (
                 <span className="fx-late">
                   <i className="fx-dot fx-dot--late" aria-hidden />
-                  {late} com previsão estourada
+                  {late} com prazo estourado
                 </span>
               )}
             </dd>
@@ -446,7 +463,7 @@ function CarCard({ row: r, now }: { row: Row; now: number }) {
   const f = useFlip(r.v.id);
   const carLabel = useCarLabel();
   const model = [r.v.model, r.v.technology === 'EBUS' ? 'Elétrico' : 'Diesel'].filter(Boolean).join(' · ');
-  const flags = r.safety || r.repeat || (r.bacalhau > 0 && r.q?.stage?.key !== 'BACALHAU');
+  const flags = r.safety || r.repeat || (r.bacalhau > 0 && !r.blocked);
 
   return (
     <article className={`fx-card ${f.stageClass}`} onKeyDown={f.onKeyDown}>
@@ -493,7 +510,7 @@ function CarCard({ row: r, now }: { row: Row; now: number }) {
                 {r.safety && (
                   <span className="fx-flag fx-flag--danger"><ShieldAlert aria-hidden />Falha de segurança</span>
                 )}
-                {r.bacalhau > 0 && r.q?.stage?.key !== 'BACALHAU' && (
+                {r.bacalhau > 0 && !r.blocked && (
                   <span className="fx-flag fx-flag--warn" title={`${r.bacalhau} ${r.bacalhau === 1 ? 'serviço parado' : 'serviços parados'} esperando peça`}>
                     <Package aria-hidden />{r.bacalhau} em Bacalhau
                   </span>
@@ -597,8 +614,14 @@ function CarBack({
         <div title="Tempo fora da operação nos últimos 30 dias, a parada atual incluída">
           <span>Parado</span>
           <b>
-            {down >= 24 ? downDays : formatNumber(Math.round(down))}
-            <small> {down >= 24 ? (downDays === 1 ? 'dia' : 'dias') : 'h'}</small>
+            {down >= 24 ? (
+              <>
+                {downDays}
+                <small> {downDays === 1 ? 'dia' : 'dias'}</small>
+              </>
+            ) : (
+              dur(down)
+            )}
           </b>
         </div>
       </div>

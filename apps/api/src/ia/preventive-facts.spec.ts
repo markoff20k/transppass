@@ -95,7 +95,7 @@ describe('burndownFacts', () => {
       aVencer: 18,
       jaVenceram: 20,
       executadasDasQueJaVenceram: 16,
-      herdadas: { total: 5, feitas: 2, emAberto: 3 },
+      herdadas: { mes: 'dezembro', total: 5, feitas: 2, emAberto: 3, texto: 'em dezembro, 3 seguem em aberto das 5 herdadas de meses anteriores' },
       proximos7dias: 6,
     });
     expect(f).not.toHaveProperty('aderencia');
@@ -196,25 +196,25 @@ describe('burndownFacts', () => {
     const f = burndownFacts(
       burndown({
         items: [
-          item({ vehicleCode: '010', kmPastLimit: 1200.4 }),
-          item({ vehicleCode: '020', kmPastLimit: 4800, carried: true, packageName: 'Revisão A' }),
-          item({ vehicleCode: '030', kmPastLimit: 9000, superseded: true }),
-          item({ vehicleCode: '040', kmPastLimit: -300 }),
-          item({ vehicleCode: '050', kmPastLimit: null }),
-          item({ vehicleCode: '060', kmPastLimit: 7000, status: 'pending' }),
-          item({ vehicleCode: '070', kmPastLimit: 300 }),
-          item({ vehicleCode: '080', kmPastLimit: 2500 }),
-          item({ vehicleCode: '090', kmPastLimit: 600 }),
-          item({ vehicleCode: '100', kmPastLimit: 100 }),
+          item({ vehicleCode: '010', ccoPrefix: '80010', kmPastLimit: 1200.4 }),
+          item({ vehicleCode: '020', ccoPrefix: '80020', kmPastLimit: 4800, carried: true, packageName: 'Revisão A' }),
+          item({ vehicleCode: '030', ccoPrefix: '80030', kmPastLimit: 9000, superseded: true }),
+          item({ vehicleCode: '040', ccoPrefix: '80040', kmPastLimit: -300 }),
+          item({ vehicleCode: '050', ccoPrefix: '80050', kmPastLimit: null }),
+          item({ vehicleCode: '060', ccoPrefix: '80060', kmPastLimit: 7000, status: 'pending' }),
+          item({ vehicleCode: '070', ccoPrefix: '80070', kmPastLimit: 300 }),
+          item({ vehicleCode: '080', ccoPrefix: '80080', kmPastLimit: 2500 }),
+          item({ vehicleCode: '090', ccoPrefix: '80090', kmPastLimit: 600 }),
+          item({ vehicleCode: '100', ccoPrefix: '80100', kmPastLimit: 100 }),
         ],
       }),
     );
     expect(f.carrosMaisAlemDoLimite).toEqual([
-      { carro: '020', pacote: 'Revisão A', kmAlemDoLimite: 4800, herdada: true },
-      { carro: '080', pacote: 'Inspeção I', kmAlemDoLimite: 2500 },
-      { carro: '010', pacote: 'Inspeção I', kmAlemDoLimite: 1200 },
-      { carro: '090', pacote: 'Inspeção I', kmAlemDoLimite: 600 },
-      { carro: '070', pacote: 'Inspeção I', kmAlemDoLimite: 300 },
+      { carro: '80020', pacote: 'Revisão A', kmAlemDoLimite: 4800, herdada: true },
+      { carro: '80080', pacote: 'Inspeção I', kmAlemDoLimite: 2500 },
+      { carro: '80010', pacote: 'Inspeção I', kmAlemDoLimite: 1200 },
+      { carro: '80090', pacote: 'Inspeção I', kmAlemDoLimite: 600 },
+      { carro: '80070', pacote: 'Inspeção I', kmAlemDoLimite: 300 },
     ]);
   });
 
@@ -238,6 +238,7 @@ describe('burndownDayFacts', () => {
       situacaoDaMeta: 'abaixo da meta',
       vencidas: 4,
       herdadasEmAberto: 3,
+      herdadas: 'em dezembro, 3 seguem em aberto das 5 herdadas de meses anteriores',
       proximos7dias: 6,
     });
   });

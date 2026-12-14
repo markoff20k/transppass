@@ -164,8 +164,8 @@ function EventBody({
         <Fact label="Código" full>
           {event.failureCode ? (
             <span className="evview__code">
-              <code className="tp-code">{event.failureCode}</code>
               <span>{event.failureLabel ?? '—'}</span>
+              <code className="tp-code">{event.failureCode}</code>
             </span>
           ) : (
             <span className="tp-muted">sem código</span>

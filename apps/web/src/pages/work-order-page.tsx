@@ -874,7 +874,7 @@ function TaskCard({
           <dd className="wo-sheet__stack">
             {task.finishedAt ? <span>{formatDateTime(task.finishedAt)}</span> : <span className="tp-muted">{task.startedAt ? 'em execução' : '—'}</span>}
             {(task.confirmedFailureCode || task.confirmedCause) && (
-              <span>Causa constatada: {task.confirmedFailureCode && <code className="tp-code">{task.confirmedFailureCode}</code>} {task.confirmedFailureLabel ?? task.confirmedCause}</span>
+              <span>Causa constatada: {task.confirmedFailureLabel ?? task.confirmedCause} {task.confirmedFailureCode && <code className="tp-code">{task.confirmedFailureCode}</code>}</span>
             )}
           </dd>
         </div>

@@ -65,12 +65,13 @@ describe('breakNotes — o aviso do cartão', () => {
   it('período antes da virada', () => {
     const n = breakNotes(
       breaks,
-      'quebras (fichas A/S/T)',
+      'quebras',
       { from: '2024-03-01', to: '2024-03-31' },
       '2024-02-01',
     );
     expect(n).toHaveLength(1);
-    expect(n[0]).toMatch(/^Período anterior a jul\/2024/);
+    expect(n[0]).toMatch(/^Período anterior a jul\/2024: as quebras passaram de cerca de \d[\d.]*0 para cerca de \d[\d.]*0 por mês em jul\/2024, com o km estável: mudou a forma de lançar, não a frota\. Não compare com os meses de jul\/2024 em diante\.$/);
+    expect(n[0]).not.toMatch(/~|km\/mês|A\/S\/T/);
   });
   it('período que atravessa e comparação que atravessa', () => {
     expect(

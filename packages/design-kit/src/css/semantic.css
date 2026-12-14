@@ -189,7 +189,7 @@
   --color-cause-material: var(--tp-amber-650); /* parado pelo estoque: âmbar de peça */
   --color-cause-execution: var(--tp-blue-600); /* em serviço */
   --color-cause-inspection: var(--tp-green-600);
-  --color-cause-cleaning: var(--tp-blue-800); /* limpeza: azul de trabalho, mais escuro que a execução para o gráfico separar; nunca ciano */
+  --color-cause-cleaning: var(--tp-blue-300); /* limpeza: azul claro, bem longe do azul cheio da execução na rosca e na lista (o 800 ficava quase igual); nunca ciano */
   --color-cause-release-wait: var(--tp-graphite-300);
 
 

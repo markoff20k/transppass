@@ -1,13 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { EventStatus, FieldOutcome, InspectionResult, OdometerStatus, type Prisma, VehicleTechnology, WorkOrderStatus } from '@prisma/client';
-import type { DashboardWidget, WidgetBucket, WidgetKind, WidgetQuery, WidgetSeries, WidgetSeriesPoint } from '@app/shared';
+import { formatDuration, WIDGET_KINDS_WITHOUT_GROUP, type DashboardWidget, type WidgetBucket, type WidgetKind, type WidgetQuery, type WidgetSeries, type WidgetSeriesPoint } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
+import { isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
+import { byEventVehicle, byTaskVehicle, byVehicle, isGroupScope, type VehicleScope } from '../common/vehicle-scope';
 import { MetricsService } from '../metrics/metrics.service';
 import { BoardService } from '../metrics/board.service';
 import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from '../metrics/availability.service';
 import { ConsumptionService } from '../consumption/consumption.service';
 import { DashboardService } from './dashboard.service';
+import { FLEET_UNIVERSE, resolveFleetGroup } from './fleet-group';
+import { lastKmDay } from './km-through';
+import { previousRangeOf } from './previous-range';
+import { lastFullOpenedDay, openedCountsByDay } from './opened-full-day';
 import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
 import { rainNotes, rainyLostDays } from './rain-notes';
 import { RainService } from './rain.service';
@@ -63,10 +68,49 @@ const UNIT: Record<WidgetKind, DashboardWidget['unit']> = {
   topFailures: 'count',
 };
 
+/** "1 quebra", "2 quebras": o número já formatado com a palavra no singular ou no plural. */
+const pl = (n: number, one: string, many: string) => `${fmtInt(n)} ${Math.round(n) === 1 ? one : many}`;
+/** Detalhe do cartão de consumo para um carro da outra tecnologia (diesel × elétrico). */
+const otherTechnologyDetail = (energy: VehicleTechnology) =>
+  energy === VehicleTechnology.DIESEL ? 'carro elétrico: sem abastecimento de diesel' : 'carro a diesel: sem recarga elétrica';
+/** Detalhe do cartão de consumo quando o recorte não tem nenhum carro da tecnologia. */
+const noTechnologyInGroupDetail = (energy: VehicleTechnology) =>
+  energy === VehicleTechnology.DIESEL ? 'nenhum carro a diesel no recorte' : 'nenhum carro elétrico no recorte';
+const isOtherTechnologyDetail = (detail: string | null | undefined) =>
+  !!detail &&
+  [VehicleTechnology.DIESEL, VehicleTechnology.EBUS].some((e) => detail === otherTechnologyDetail(e) || detail === noTechnologyInGroupDetail(e));
+
+/**
+ * Como o tempo parado foi obtido: medido nas OS liberadas pelo sistema, ou estimado pela operação
+ * e pelas fichas (horas paradas ÷ quebras). Valor, período anterior e série saem sempre do mesmo
+ * método; dois métodos diferentes nunca são comparados nem desenhados juntos.
+ */
+export type DowntimeMethod = 'measured' | 'estimated';
+
 interface Computed {
   value: number | null;
   detail: string | null;
+  /** Só no tempo parado. */
+  method?: DowntimeMethod;
+  /** Só no tempo parado: em quantas OS liberadas (medido) ou quebras (estimado) o número se apoia. */
+  sample?: number;
+  /** Só em Maiores falhas: a família da frente e a contagem de cada família no período. */
+  family?: string;
+  counts?: Map<string, number>;
 }
+
+/** Tempo parado: com menos que isto de OS liberadas (ou de quebras, no estimado) no período anterior, não há variação. */
+export const DOWNTIME_MIN_SAMPLE = 5;
+/** Os indicadores do Dashboard valem para a frota: guincho e carro de treinamento ficam fora, com ou sem filtro. */
+const OF_FLEET = { vehicle: FLEET_UNIVERSE };
+
+// O período de comparação mora em previous-range.ts (o Dashboard e os Defeitos constatados também o usam).
+export { previousRangeOf } from './previous-range';
+
+/** Parte mínima dos socorros do período com desfecho registrado para a taxa de resolvidos na rua aparecer. */
+const RESCUE_RATE_MIN_SHARE = 0.3;
+// A regra do último dia completo das OS abertas mora em opened-full-day.ts (o Dashboard também a usa).
+export { lastFullOpenedDay } from './opened-full-day';
 
 /** Um ponto do eixo: a chave do gráfico e a janela de tempo que ele cobre (recortada no período). */
 interface Bucket {
@@ -82,12 +126,18 @@ interface Bucket {
  * gráfico desse número ao longo do período.
  *
  * Cada cartão da seção de indicadores pede `kind` + `from`/`to` (dias civis,
- * fuso de São Paulo) e, se quiser, `vehicleId` para olhar um carro só. Recebe
+ * fuso de São Paulo) e, se quiser, `vehicleId` para olhar um carro só ou o
+ * filtro de grupo (lote, tecnologia, classe, fabricante + modelo) para olhar um
+ * grupo de carros: a soma do dado de cada carro dele, nunca a fonte agregada
+ * da frota. Recebe
  * o valor do período, o do período igual logo antes (para a variação), uma
  * linha de detalhe com a conta por trás e a série por hora, dia ou mês. Tudo
  * sai das mesmas funções que alimentam o R1 e o quadro mensal: o número que a
  * pessoa monta aqui é o mesmo que ela vê nas telas de indicador.
  */
+/** Indicadores medidos pelo próprio sistema: o histórico importado não os alimenta. */
+const SYSTEM_KINDS: readonly WidgetKind[] = ['triageSla', 'rework', 'fieldResolution', 'woReleased'];
+
 @Injectable()
 export class WidgetsService {
   constructor(
@@ -105,16 +155,43 @@ export class WidgetsService {
   private breaksCache: { at: number; value: RecordingBreak[] } | null = null;
 
   /** Tempo parado estimado pela operação e pelas fichas: horas paradas na janela ÷ quebras A/S/T do período. */
-  private async estimatedDowntime(fromIso: string, toIso: string, from: Date, to: Date, v?: string): Promise<Computed> {
+  private async estimatedDowntime(fromIso: string, toIso: string, v?: VehicleScope): Promise<Computed> {
+    const endIso = await this.estimatedEnd(toIso, v);
+    if (!endIso || endIso < fromIso) return { value: null, detail: null, method: 'estimated', sample: 0 };
     const [s, breaks] = await Promise.all([
-      this.fleetAvailability.summary(fromIso, toIso, v),
-      this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...(v ? { vehicleId: v } : {}) } }),
+      this.fleetAvailability.summary(fromIso, endIso, v),
+      this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: startOfDay(fromIso), lte: endOfDay(endIso) }, ...byVehicle(v) } }),
     ]);
-    if (s.days === 0 || breaks === 0) return { value: null, detail: null };
+    if (s.days === 0 || breaks === 0) return { value: null, detail: null, method: 'estimated', sample: breaks };
     return {
       value: Math.round(s.downMinutes / breaks),
-      detail: `${ESTIMATED_DOWNTIME} pela operação e pelas fichas: ${fmtInt(s.downMinutes / 60)} h paradas ÷ ${fmtInt(breaks)} quebras`,
+      detail: `${ESTIMATED_DOWNTIME} pela operação e pelas fichas: ${formatDuration(s.downMinutes)} de parada ÷ ${pl(breaks, 'quebra', 'quebras')}`,
+      method: 'estimated',
+      sample: breaks,
     };
+  }
+
+  /**
+   * Até que dia vale a estimativa do tempo parado num período que termina em `toIso`: o último dia
+   * em que há tanto a operação (as horas paradas) quanto o km (o dia até onde as Quebras são
+   * contadas). As horas e as quebras da divisão saem do mesmo intervalo.
+   */
+  private async estimatedEnd(toIso: string, v?: VehicleScope): Promise<string | null> {
+    const before = addDaysIso(toIso, 1);
+    const [operation, km] = await Promise.all([this.fleetAvailability.lastDay(before, v), lastKmDay(this.prisma, before, v)]);
+    if (!operation || !km) return null;
+    return operation < km ? operation : km;
+  }
+
+  /** Contagem por dia das OS abertas (sistema e histórico) nas últimas semanas, guardada por 10 min. */
+  private openedCache: { at: number; before: string; counts: Map<string, number> } | null = null;
+
+  private async openedFullDay(before: string): Promise<string | null> {
+    if (!this.openedCache || this.openedCache.before !== before || Date.now() - this.openedCache.at > 600_000) {
+      const counts = await openedCountsByDay(this.prisma, before);
+      this.openedCache = { at: Date.now(), before, counts };
+    }
+    return lastFullOpenedDay(this.openedCache.counts, before, isoDay(new Date()));
   }
 
   /** Diesel da frota: o rendimento nos dias úteis de trânsito pesado no pico contra os outros dias úteis do período. */
@@ -141,6 +218,48 @@ export class WidgetsService {
     return rainNotes(rainyLostDays(rows.map((r) => ({ date: r.d, planned: r.planned, lost: r.lost })), peak, fromIso, toIso));
   }
 
+  /** Primeiro dia com dado da fonte de cada contagem (km, quebras, OS abertas, socorros), guardado por 6 h. */
+  private firstDayCache = new Map<string, { at: number; value: string | null }>();
+
+  /**
+   * O primeiro dia em que a fonte da contagem tem dado (na frota inteira). Período que termina antes
+   * dele não tem dado: o cartão mostra "—", nunca 0 nem "zero no período anterior".
+   */
+  private async firstDataDay(kind: 'km' | 'breakdowns' | 'woOpened' | 'rescues'): Promise<string | null> {
+    const hit = this.firstDayCache.get(kind);
+    if (hit && Date.now() - hit.at < 6 * 3_600_000) return hit.value;
+    let dates: (Date | null | undefined)[] = [];
+    if (kind === 'km') {
+      const r = await this.prisma.odometerReading.findFirst({ where: { deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, orderBy: { readAt: 'asc' }, select: { readAt: true } });
+      dates = [r?.readAt];
+    } else if (kind === 'breakdowns') {
+      const r = await this.prisma.failureEvent.findFirst({ where: { isUnscheduledReturn: true }, orderBy: { reportedAt: 'asc' }, select: { reportedAt: true } });
+      dates = [r?.reportedAt];
+    } else if (kind === 'woOpened') {
+      const [w, m] = await Promise.all([
+        this.prisma.workOrder.findFirst({ where: { status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...OF_FLEET }, orderBy: { openedAt: 'asc' }, select: { openedAt: true } }),
+        this.prisma.maintenanceRecord.findFirst({ where: { ...OF_FLEET }, orderBy: { openedAt: 'asc' }, select: { openedAt: true } }),
+      ]);
+      dates = [w?.openedAt, m?.openedAt];
+    } else {
+      const [f, e] = await Promise.all([
+        this.prisma.fieldService.findFirst({ orderBy: { dispatchedAt: 'asc' }, select: { dispatchedAt: true } }),
+        this.prisma.failureEvent.findFirst({ where: { isImported: true, status: { not: EventStatus.CANCELLED }, OR: [{ fichaKind: 'S' }, { ccoGroup: 'SOS' }] }, orderBy: { reportedAt: 'asc' }, select: { reportedAt: true } }),
+      ]);
+      dates = [f?.dispatchedAt, e?.reportedAt];
+    }
+    const first = dates.filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
+    const value = first ? isoDay(first) : null;
+    this.firstDayCache.set(kind, { at: Date.now(), value });
+    return value;
+  }
+
+  /** O período termina antes do primeiro dia com dado da fonte (ou a fonte não tem dado nenhum). */
+  private async beforeData(kind: 'km' | 'breakdowns' | 'woOpened' | 'rescues', toIso: string): Promise<boolean> {
+    const first = await this.firstDataDay(kind);
+    return !first || toIso < first;
+  }
+
   async recordingBreaks(): Promise<RecordingBreak[]> {
     if (this.breaksCache && Date.now() - this.breaksCache.at < 6 * 3_600_000) return this.breaksCache.value;
     // Mês civil de São Paulo (o banco guarda UTC sem fuso). O mês corrente fica de fora: está pela metade.
@@ -157,19 +276,51 @@ export class WidgetsService {
   }
 
   async build(q: WidgetQuery): Promise<DashboardWidget> {
-    const v = q.vehicleId;
+    // Três escopos: um carro (`vehicleId`, que vence o filtro de grupo), um grupo de carros ou a frota inteira.
+    // O grupo é resolvido uma vez para a lista de carros, e todo cálculo daqui para baixo recebe a lista.
+    const group = q.vehicleId ? null : await resolveFleetGroup(this.prisma, q);
+    if (group) {
+      const unsupported = WIDGET_KINDS_WITHOUT_GROUP.includes(q.kind);
+      // Indicador da linha (não tem leitura por carro) ou grupo sem carro nenhum: sem número e sem
+      // gráfico. O número da frota nunca sai no lugar do grupo.
+      if (unsupported || group.ids.length === 0) {
+        return {
+          kind: q.kind,
+          from: q.from,
+          to: q.to,
+          value: null,
+          previous: null,
+          unit: UNIT[q.kind],
+          detail: null,
+          higherIsBetter: HIGHER_IS_BETTER[q.kind],
+          vehicleCode: null,
+          used: { from: q.from, to: q.to },
+          fellBack: false,
+          scope: group.scope,
+          ...(unsupported ? { scopeUnsupported: true as const } : {}),
+          series: null,
+        };
+      }
+    }
+    const v: VehicleScope | undefined = q.vehicleId ?? group?.ids;
     const spanDays = (a: string, b: string) => Math.round((startOfDay(b).getTime() - startOfDay(a).getTime()) / DAY_MS) + 1;
     const days = spanDays(q.from, q.to);
-    const window = (fromIso: string, toIso: string) => {
-      const n = spanDays(fromIso, toIso);
-      const from = startOfDay(fromIso);
-      const to = endOfDay(toIso);
-      const prevTo = new Date(from.getTime() - 1);
-      const prevFrom = new Date(from.getTime() - n * DAY_MS);
-      return Promise.all([
-        this.compute(q.kind, from, to, fromIso, toIso, v),
-        this.compute(q.kind, prevFrom, prevTo, isoDay(prevFrom), isoDay(prevTo), v),
+    let previousRange = { from: q.from, to: q.to };
+    const window = async (fromIso: string, toIso: string): Promise<[Computed, Computed]> => {
+      previousRange = previousRangeOf({ from: q.from, to: q.to }, { from: fromIso, to: toIso });
+      const [cur, prev] = await Promise.all([
+        this.compute(q.kind, startOfDay(fromIso), endOfDay(toIso), fromIso, toIso, v),
+        this.compute(q.kind, startOfDay(previousRange.from), endOfDay(previousRange.to), previousRange.from, previousRange.to, v),
       ]);
+      // Tempo parado medido nas OS e tempo parado estimado não se comparam, e um período anterior com
+      // menos de 5 OS liberadas (ou 5 quebras, no estimado) não sustenta uma média: sem variação.
+      const thin = q.kind === 'downtime' && (prev.sample ?? 0) < DOWNTIME_MIN_SAMPLE;
+      // Maiores falhas: o período anterior conta a MESMA família que lidera agora (a mesma variação
+      // da lista), nunca a que liderava antes.
+      if (q.kind === 'topFailures' && cur.family) {
+        return [cur, { ...prev, value: prev.counts ? (prev.counts.get(cur.family) ?? 0) : prev.value }];
+      }
+      return [cur, cur.method !== prev.method || thin ? { ...prev, value: null } : prev];
     };
     let used = { from: q.from, to: q.to };
     let fellBack = false;
@@ -177,7 +328,7 @@ export class WidgetsService {
     // tipo de cartão). Sem dado nenhum no período (remessa que ainda não chegou), a janela
     // inteira recua para terminar nesse dia, com o mesmo tamanho; com dado só em parte, a
     // janela termina nele. Dia sem remessa nunca vira zero no número nem no gráfico.
-    const last = await this.lastDataDay(q.kind, addDaysIso(q.to, 1), v);
+    const last = await this.lastDataDay(q.kind, addDaysIso(q.to, 1), v, q.from);
     if (last && last < q.from) {
       used = { from: addDaysIso(last, -(days - 1)), to: last };
       fellBack = true;
@@ -201,34 +352,68 @@ export class WidgetsService {
     // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
     const everHad = last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null);
     const [vehicle, series, breaks, weatherNotes, trafficNotes] = await Promise.all([
-      v ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
-      this.series(q.kind, used.from, used.to, v).catch(() => null),
+      typeof v === 'string' ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
+      this.series(q.kind, used.from, used.to, v, current.method).catch(() => null),
       // MKBF e quebras contam as fichas A/S/T: quando o período toca a virada na forma de lançar, o cartão avisa.
       q.kind === 'mkbf' || q.kind === 'breakdowns' ? this.recordingBreaks().catch(() => []) : [],
       // Viagens perdidas da frota: dia útil com chuva forte no pico e perdidas bem acima do normal = causa externa provável.
-      q.kind === 'lostTrips' && !v && current.value !== null ? this.rainOnLostTrips(used.from, used.to).catch(() => []) : [],
+      q.kind === 'lostTrips' && v === undefined && current.value !== null ? this.rainOnLostTrips(used.from, used.to).catch(() => []) : [],
       // Diesel da frota: dia útil com a Zona Oeste bem mais travada que o normal do mês rende menos = causa externa provável.
-      q.kind === 'consumptionDiesel' && !v && current.value !== null ? this.trafficOnDiesel(used.from, used.to).catch(() => []) : [],
+      // A comparação é feita com o rendimento da frota inteira: num carro ou num grupo, não vale.
+      q.kind === 'consumptionDiesel' && v === undefined && current.value !== null ? this.trafficOnDiesel(used.from, used.to).catch(() => []) : [],
     ]);
-    const notes = breakNotes(breaks, 'quebras (fichas A/S/T)', used, addDaysIso(used.from, -spanDays(used.from, used.to)));
+    const notes = breakNotes(breaks, 'quebras', used, previousRange.from);
+    const systemSince = SYSTEM_KINDS.includes(q.kind) ? await this.systemSince(q.kind) : undefined;
     return {
       kind: q.kind,
       from: q.from,
       to: q.to,
       value: current.value,
       previous: previous.value,
+      previousRange,
       unit: UNIT[q.kind],
       detail: current.detail,
       higherIsBetter: HIGHER_IS_BETTER[q.kind],
       vehicleCode: vehicle?.code ?? null,
+      ...(group ? { scope: group.scope } : {}),
       used,
       fellBack,
-      neverHadData: current.value === null && !everHad,
+      // Recorte (ou carro) sem nenhum carro da tecnologia do cartão: não é indicador sem registro.
+      neverHadData: current.value === null && !everHad && !isOtherTechnologyDetail(current.detail),
+      ...(systemSince !== undefined ? { systemSince } : {}),
       ...(notes.length ? { notes } : {}),
       ...(weatherNotes.length ? { weatherNotes } : {}),
       ...(trafficNotes.length ? { trafficNotes } : {}),
       series,
     };
+  }
+
+  /**
+   * O primeiro dia em que o sistema registrou o que alimenta o indicador (triagem decidida,
+   * inspeção feita, socorro despachado com desfecho, OS liberada). Esses quatro nascem do uso do
+   * sistema: o histórico importado não traz a informação, e o cartão diz desde quando há dado.
+   */
+  private async systemSince(kind: WidgetKind): Promise<string | null> {
+    switch (kind) {
+      case 'triageSla': {
+        const r = await this.prisma.triage.findFirst({ orderBy: { decidedAt: 'asc' }, select: { decidedAt: true } });
+        return r?.decidedAt ? isoDay(r.decidedAt) : null;
+      }
+      case 'rework': {
+        const r = await this.prisma.inspection.findFirst({ orderBy: { inspectedAt: 'asc' }, select: { inspectedAt: true } });
+        return r ? isoDay(r.inspectedAt) : null;
+      }
+      case 'fieldResolution': {
+        const r = await this.prisma.fieldService.findFirst({ where: { outcome: { not: null } }, orderBy: { dispatchedAt: 'asc' }, select: { dispatchedAt: true } });
+        return r ? isoDay(r.dispatchedAt) : null;
+      }
+      case 'woReleased': {
+        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { not: null }, ...NOT_CLEANING, ...ROOT_WORK_ORDER }, orderBy: { releasedAt: 'asc' }, select: { releasedAt: true } });
+        return r?.releasedAt ? isoDay(r.releasedAt) : null;
+      }
+      default:
+        return null;
+    }
   }
 
   /** O último dia com dado de um indicador da frota, para quem abre o mesmo período do cartão (análise de impacto). */
@@ -239,39 +424,32 @@ export class WidgetsService {
   /**
    * Último dia, antes de `before`, em que este indicador tem dado. Só para os
    * indicadores que dependem de remessa ou planilha; contagens (OS, socorro,
-   * triagem) valem zero e não recuam.
+   * triagem) valem zero e não recuam. `from` é o começo do período pedido, quando a regra do
+   * indicador depende dele (OS abertas).
    */
-  private async lastDataDay(kind: WidgetKind, before: string, v?: string): Promise<string | null> {
+  /** O carro é da tecnologia do cartão de consumo? Carro sem cadastro conta como não. */
+  private async sameTechnology(vehicleId: string, energy: VehicleTechnology): Promise<boolean> {
+    const car = await this.prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { technology: true } });
+    return car?.technology === energy;
+  }
+
+  private async lastDataDay(kind: WidgetKind, before: string, v?: VehicleScope, from?: string): Promise<string | null> {
     const lt = new Date(`${before}T00:00:00`);
     switch (kind) {
+      // MKBF, Km, Quebras e Maiores falhas valem até o mesmo dia, o último com km: o mesmo período
+      // conta as mesmas quebras em todos os cartões (a ficha chega antes da remessa de km).
+      // O dia é o da remessa da frota, também no recorte: recorte e frota terminam no mesmo dia e a
+      // soma dos recortes fecha com a frota.
       case 'mkbf':
       case 'km':
-      case 'breakdowns': {
-        const r = await this.prisma.odometerReading.findFirst({
-          where: {
-            readAt: { lt },
-            deltaKm: { gt: 0 },
-            vehicle: { application: 'FROTA' },
-            ...(v ? { vehicleId: v } : {}),
-          },
-          orderBy: { readAt: 'desc' },
-          select: { readAt: true },
-        });
-        return r ? isoDay(r.readAt) : null;
-      }
-      case 'topFailures': {
-        const e = await this.prisma.failureEvent.findFirst({
-          where: { isUnscheduledReturn: true, reportedAt: { lt }, ...(v ? { vehicleId: v } : {}) },
-          orderBy: { reportedAt: 'desc' },
-          select: { reportedAt: true },
-        });
-        return e ? isoDay(e.reportedAt) : null;
-      }
+      case 'breakdowns':
+      case 'topFailures':
+        return lastKmDay(this.prisma, before);
       case 'lostTrips':
       case 'tripsDone': {
         if (v) {
           const e = await this.prisma.failureEvent.findFirst({
-            where: { vehicleId: v, reportedAt: { lt } },
+            where: { ...byVehicle(v), reportedAt: { lt } },
             orderBy: { reportedAt: 'desc' },
             select: { reportedAt: true },
           });
@@ -286,48 +464,57 @@ export class WidgetsService {
       }
       case 'consumptionDiesel':
       case 'consumptionEbus': {
+        // Cada tecnologia tem a sua remessa: o último dia do diesel não vale para o elétrico.
+        const energy = kind === 'consumptionDiesel' ? VehicleTechnology.DIESEL : VehicleTechnology.EBUS;
         const r = await this.prisma.consumptionReading.findFirst({
-          where: { date: { lt: new Date(`${before}T00:00:00Z`) }, ...(v ? { vehicleId: v } : {}) },
+          where: { energy, date: { lt: new Date(`${before}T00:00:00Z`) }, ...byVehicle(v) },
           orderBy: { date: 'desc' },
           select: { date: true },
         });
         return r ? r.date.toISOString().slice(0, 10) : null;
       }
       case 'rescues': {
+        // O último dia é o da remessa da frota, também no recorte: recorte sem socorro no período
+        // responde 0 no período pedido, sem recuar para o último socorro dele.
         const [f, e] = await Promise.all([
-          this.prisma.fieldService.findFirst({ where: { dispatchedAt: { lt }, ...(v ? { event: { vehicleId: v } } : {}) }, orderBy: { dispatchedAt: 'desc' }, select: { dispatchedAt: true } }),
-          this.prisma.failureEvent.findFirst({ where: importedRescueWhere(new Date(0), lt, v), orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } }),
+          this.prisma.fieldService.findFirst({ where: { dispatchedAt: { lt } }, orderBy: { dispatchedAt: 'desc' }, select: { dispatchedAt: true } }),
+          this.prisma.failureEvent.findFirst({ where: importedRescueWhere(new Date(0), lt), orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } }),
         ]);
         const d = [f?.dispatchedAt, e?.reportedAt].filter((x): x is Date => !!x).sort((a, b) => b.getTime() - a.getTime())[0];
         return d ? isoDay(d) : null;
       }
       case 'downtime':
       case 'woReleased': {
-        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...(v ? { vehicleId: v } : {}), ...(kind === 'downtime' ? STOPS_VEHICLE : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
+        const r = await this.prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.RELEASED, releasedAt: { lt }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...byVehicle(v), ...(kind === 'downtime' ? STOPS_VEHICLE : {}) }, orderBy: { releasedAt: 'desc' }, select: { releasedAt: true } });
         const system = r?.releasedAt ? isoDay(r.releasedAt) : null;
         if (kind === 'woReleased') return system;
         // Tempo parado também é estimado pela operação e pelas fichas: vale o dia mais recente das duas fontes.
-        const estimated = await this.fleetAvailability.lastDay(before, v);
+        const estimated = await this.estimatedEnd(addDaysIso(before, -1), v);
         return [system, estimated].filter((x): x is string => !!x).sort().pop() ?? null;
       }
       case 'woOpened': {
         const [w, m] = await Promise.all([
-          this.prisma.workOrder.findFirst({ where: { openedAt: { lt }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
-          this.prisma.maintenanceRecord.findFirst({ where: { openedAt: { lt }, ...(v ? { vehicleId: v } : {}) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
+          this.prisma.workOrder.findFirst({ where: { openedAt: { lt }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...OF_FLEET, ...byVehicle(v) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
+          this.prisma.maintenanceRecord.findFirst({ where: { openedAt: { lt }, ...OF_FLEET, ...byVehicle(v) }, orderBy: { openedAt: 'desc' }, select: { openedAt: true } }),
         ]);
         const d = [w?.openedAt, m?.openedAt].filter((x): x is Date => !!x).sort((a, b) => b.getTime() - a.getTime())[0];
-        return d ? isoDay(d) : null;
+        const raw = d ? isoDay(d) : null;
+        if (!raw || !from) return raw;
+        // Remessa do histórico pela metade no fim do período: o período termina no último dia
+        // completo. Período pedido inteiro depois desse dia mostra o que há (as OS do sistema).
+        const full = await this.openedFullDay(before);
+        return full && full < raw && from <= full ? full : raw;
       }
       case 'fieldResolution': {
-        const r = await this.prisma.fieldService.findFirst({ where: { dispatchedAt: { lt }, ...(v ? { event: { vehicleId: v } } : {}) }, orderBy: { dispatchedAt: 'desc' }, select: { dispatchedAt: true } });
+        const r = await this.prisma.fieldService.findFirst({ where: { dispatchedAt: { lt }, ...byEventVehicle(v) }, orderBy: { dispatchedAt: 'desc' }, select: { dispatchedAt: true } });
         return r ? isoDay(r.dispatchedAt) : null;
       }
       case 'triageSla': {
-        const r = await this.prisma.triage.findFirst({ where: { decidedAt: { lt }, ...(v ? { event: { vehicleId: v } } : {}) }, orderBy: { decidedAt: 'desc' }, select: { decidedAt: true } });
+        const r = await this.prisma.triage.findFirst({ where: { decidedAt: { lt }, ...byEventVehicle(v) }, orderBy: { decidedAt: 'desc' }, select: { decidedAt: true } });
         return r?.decidedAt ? isoDay(r.decidedAt) : null;
       }
       case 'rework': {
-        const r = await this.prisma.inspection.findFirst({ where: { inspectedAt: { lt }, ...(v ? { task: { workOrder: { vehicleId: v } } } : {}) }, orderBy: { inspectedAt: 'desc' }, select: { inspectedAt: true } });
+        const r = await this.prisma.inspection.findFirst({ where: { inspectedAt: { lt }, ...byTaskVehicle(v) }, orderBy: { inspectedAt: 'desc' }, select: { inspectedAt: true } });
         return r ? isoDay(r.inspectedAt) : null;
       }
       case 'availability':
@@ -344,24 +531,32 @@ export class WidgetsService {
     to: Date,
     fromIso: string,
     toIso: string,
-    v?: string,
+    v?: VehicleScope,
   ): Promise<Computed> {
-    const byVehicle = v ? { vehicleId: v } : {};
+    const own = byVehicle(v);
     switch (kind) {
       case 'mkbf': {
         const r = await this.metrics.mkbf(from, to, v);
+        // Rodou sem quebrar: não há divisão a mostrar, e a frase diz o que houve.
+        if (r.unscheduledReturns === 0 && r.kmTraveled > 0) {
+          return { value: r.mkbf, detail: `Sem quebra no período · ${fmtInt(r.kmTraveled)} km rodados` };
+        }
         return {
           value: r.mkbf,
-          detail: `${fmtInt(r.kmTraveled)} km ÷ ${fmtInt(r.unscheduledReturns)} quebras`,
+          detail: `${fmtInt(r.kmTraveled)} km ÷ ${pl(r.unscheduledReturns, 'quebra', 'quebras')}`,
         };
       }
       case 'breakdowns': {
+        // Período antes da primeira ficha: sem dado, nunca 0 quebras.
+        if (await this.beforeData('breakdowns', toIso)) return { value: null, detail: null };
         const r = await this.metrics.mkbf(from, to, v);
-        return { value: r.unscheduledReturns, detail: `${fmtInt(r.kmTraveled)} km rodados` };
+        return { value: r.unscheduledReturns, detail: `${pl(r.kmTraveled, 'km rodado', 'km rodados')}` };
       }
       case 'km': {
+        // Período antes do primeiro dia com km: sem dado, nunca 0 km.
+        if (await this.beforeData('km', toIso)) return { value: null, detail: null };
         const r = await this.metrics.mkbf(from, to, v);
-        return { value: r.kmTraveled, detail: `${fmtInt(r.unscheduledReturns)} quebras` };
+        return { value: r.kmTraveled, detail: pl(r.unscheduledReturns, 'quebra', 'quebras') };
       }
       case 'availability':
       case 'fleetReady': {
@@ -370,17 +565,22 @@ export class WidgetsService {
         if (kind === 'availability') {
           return {
             value: s.operational === null ? null : s.operational * 100,
-            detail: `${fmtInt(s.downMinutes / 60)} h paradas em ${fmtInt(s.windowMinutes / 60)} h de janela (4h à 1h)`,
+            detail: `${formatDuration(s.downMinutes)} de parada em ${formatDuration(s.windowMinutes)} de janela (4h à 1h)`,
           };
         }
         const perDay = (s.notReady / s.days).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+        const perDayCars = perDay === '1' ? 'carro retido' : 'carros retidos';
+        // No recorte, o denominador são os carros dele em operação no período (quem ainda não rodou ou
+        // está imobilizado fica fora), e o texto diz quantos são para não parecer contagem errada.
+        const inOperation = isGroupScope(v) ? `${fmtInt(s.fleet)} dos ${pl(v.length, 'carro', 'carros')} do recorte em operação` : null;
         return {
           value: s.ready === null ? null : s.ready * 100,
-          detail: v
-            ? `retido na saída em ${fmtInt(s.notReady)} de ${fmtInt(s.days)} ${s.days === 1 ? 'dia' : 'dias'}`
-            : s.days === 1
-              ? `${fmtInt(s.notReady)} de ${fmtInt(s.fleet)} carros retidos na saída`
-              : `média de ${perDay} carros retidos na saída · frota de ${fmtInt(s.fleet)}`,
+          detail:
+            typeof v === 'string'
+              ? `retido na saída em ${fmtInt(s.notReady)} de ${fmtInt(s.days)} ${s.days === 1 ? 'dia' : 'dias'}`
+              : s.days === 1
+                ? `${fmtInt(s.notReady)} de ${pl(s.fleet, 'carro', 'carros')} ${Math.round(s.notReady) === 1 ? 'retido' : 'retidos'} na saída${inOperation ? ` · ${inOperation}` : ''}`
+                : `média de ${perDay} ${perDayCars} na saída · ${inOperation ?? `${fmtInt(s.fleet)} carros em operação`}`,
         };
       }
       case 'lostTrips':
@@ -389,7 +589,7 @@ export class WidgetsService {
           // Por carro, as viagens perdidas vêm das fichas; o cumprimento é da linha, não do carro.
           if (kind === 'tripsDone') return { value: null, detail: 'disponível só para a frota' };
           const agg = await this.prisma.failureEvent.aggregate({
-            where: { vehicleId: v, reportedAt: { gte: from, lte: to } },
+            where: { ...own, reportedAt: { gte: from, lte: to } },
             _sum: { lostTrips: true },
           });
           return { value: agg._sum.lostTrips ?? 0, detail: 'somadas das fichas do carro' };
@@ -409,15 +609,19 @@ export class WidgetsService {
               value: lost,
               detail: `${fmtInt(planned)} programadas · ${fmtPct(100 - pct)} perdidas`,
             }
-          : { value: pct, detail: `${fmtInt(planned - lost)} de ${fmtInt(planned)} viagens` };
+          : { value: pct, detail: `${fmtInt(planned - lost)} de ${pl(planned, 'viagem', 'viagens')}` };
       }
       case 'downtime': {
         // Tempo parado só das OS que pararam o carro: a aberta à mão não conta.
+        // Um método só por período: havendo OS liberada com o carro parado (da frota, do grupo ou do
+        // carro), vale o medido nelas; senão, o estimado. O detalhe diz qual dos dois é.
         const r = await this.metrics.releasedWorkOrders(from, to, v);
-        if (r.stopped > 0) return { value: r.averageMinutes, detail: `${fmtInt(r.stopped)} OS liberadas com o carro parado` };
+        if (r.stopped > 0) {
+          return { value: r.averageMinutes, detail: `medido em ${pl(r.stopped, 'OS liberada', 'OS liberadas')} com o carro parado`, method: 'measured', sample: r.stopped };
+        }
         // Sem OS liberada pelo sistema no período: estimado pela operação e pelas fichas (a mesma base da
         // disponibilidade), horas paradas ÷ quebras A/S/T. O histórico não traz a hora de liberação.
-        return this.estimatedDowntime(fromIso, toIso, from, to, v);
+        return this.estimatedDowntime(fromIso, toIso, v);
       }
       case 'woReleased': {
         const r = await this.metrics.releasedWorkOrders(from, to, v);
@@ -426,12 +630,14 @@ export class WidgetsService {
           detail:
             r.averageMinutes === null
               ? null
-              : `média de ${Math.round(r.averageMinutes / 60)} h parado nas OS que pararam o carro`,
+              : `média de ${formatDuration(r.averageMinutes)} de parada nas OS que pararam o carro`,
         };
       }
       case 'woOpened': {
         // OS abertas no sistema + fichas/OS do histórico importado (que não passam pelo fluxo do app).
         // A OS aberta à mão conta a partir da entrada na garagem: aguardando entrada ainda não entra na conta.
+        // Período antes da primeira OS (do sistema ou do histórico): sem dado, nunca 0.
+        if (await this.beforeData('woOpened', toIso)) return { value: null, detail: null };
         const [n, imported] = await Promise.all([
           this.prisma.workOrder.count({
             where: {
@@ -439,30 +645,38 @@ export class WidgetsService {
               status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
               ...NOT_CLEANING,
               ...ROOT_WORK_ORDER,
-              ...byVehicle,
+              ...OF_FLEET,
+              ...own,
             },
           }),
-          this.prisma.maintenanceRecord.count({ where: { openedAt: { gte: from, lte: to }, ...byVehicle } }),
+          this.prisma.maintenanceRecord.count({ where: { openedAt: { gte: from, lte: to }, ...OF_FLEET, ...own } }),
         ]);
-        return { value: n + imported, detail: imported > 0 && n === 0 ? 'fichas e OS do histórico' : null };
+        // O detalhe abre a soma pelas duas fontes (o título do cartão já diz o que o número é).
+        return { value: n + imported, detail: n + imported > 0 ? `${fmtInt(n)} do sistema · ${fmtInt(imported)} do histórico importado` : null };
       }
       case 'rescues': {
         // Atendimentos despachados pelo sistema + socorros do histórico importado (ficha de
         // socorro ou chamado SOS do CCO), que não passam pelo fluxo de despacho.
+        // Período antes do primeiro socorro: sem dado, nunca 0.
+        if (await this.beforeData('rescues', toIso)) return { value: null, detail: null };
         const [dispatched, imported, field] = await Promise.all([
           this.prisma.fieldService.count({
             where: {
               dispatchedAt: { gte: from, lte: to },
-              ...(v ? { event: { vehicleId: v } } : {}),
+              ...byEventVehicle(v),
             },
           }),
           this.prisma.failureEvent.count({ where: importedRescueWhere(from, to, v) }),
           this.metrics.fieldResolution(from, to, v),
         ]);
+        // A taxa de resolvidos na rua só vale quando os atendimentos com desfecho (os do sistema) são
+        // parte relevante dos socorros do período, pelo menos 30%: "0% resolvidos" sobre 1 atendimento
+        // em 500 socorros do histórico não descreve o período.
+        const total = dispatched + imported;
         return {
-          value: dispatched + imported,
+          value: total,
           detail:
-            field.rate !== null
+            field.rate !== null && field.total >= RESCUE_RATE_MIN_SHARE * total
               ? `${fmtPct(field.rate * 100)} resolvidos na rua`
               : imported > 0
                 ? 'fichas de socorro e chamados SOS'
@@ -473,7 +687,7 @@ export class WidgetsService {
         const r = await this.metrics.fieldResolution(from, to, v);
         return {
           value: r.rate === null ? null : r.rate * 100,
-          detail: `${fmtInt(r.resolvedInField)} de ${fmtInt(r.total)} socorros`,
+          detail: `${fmtInt(r.resolvedInField)} de ${pl(r.total, 'socorro', 'socorros')}`,
         };
       }
       case 'triageSla': {
@@ -481,7 +695,7 @@ export class WidgetsService {
         return {
           value: r.medianSeconds === null ? null : r.medianSeconds / 60,
           detail: r.count
-            ? `${fmtInt(r.count)} triagens${r.p90Seconds === null ? '' : ` · p90 ${fmtInt(r.p90Seconds / 60)} min`}`
+            ? `${pl(r.count, 'triagem', 'triagens')}${r.p90Seconds === null ? '' : ` · 9 em cada 10 em até ${formatDuration(Math.max(1, Math.ceil(r.p90Seconds / 60)))}`}`
             : null,
         };
       }
@@ -489,19 +703,35 @@ export class WidgetsService {
         const r = await this.metrics.internalRework(from, to, v);
         return {
           value: r.rate === null ? null : r.rate * 100,
-          detail: `${fmtInt(r.rejections)} reprovações em ${fmtInt(r.inspections)} inspeções`,
+          detail: `${pl(r.rejections, 'reprovação', 'reprovações')} em ${pl(r.inspections, 'inspeção', 'inspeções')}`,
         };
       }
       case 'consumptionDiesel':
       case 'consumptionEbus': {
         const energy =
           kind === 'consumptionDiesel' ? VehicleTechnology.DIESEL : VehicleTechnology.EBUS;
+        if (isGroupScope(v)) {
+          // Grupo: soma de km ÷ soma de litros (ou kWh ÷ km) dos carros dele, pela mesma conta da frota
+          // (lacunas da planilha e odômetros parados fora; só carro com registro de consumo no período).
+          // Recorte sem carro desta tecnologia (diesel num recorte só de elétricos, e o contrário): não há
+          // consumo a mostrar, e o detalhe diz por quê.
+          const sameTech = await this.prisma.vehicle.count({ where: { id: { in: [...v] }, technology: energy } });
+          if (sameTech === 0) return { value: null, detail: noTechnologyInGroupDetail(energy) };
+          const g = await this.consumption.group(energy, fromIso, toIso, v).catch(() => null);
+          return {
+            value: g?.ratio ?? null,
+            detail: g ? `${pl(g.vehicles, 'carro', 'carros')} · ${fmtInt(g.high)} acima da faixa` : null,
+          };
+        }
         if (v) {
+          // Um carro de outra tecnologia (elétrico no cartão do diesel, e o contrário): a conta do
+          // carro não olha a energia e devolvia o mesmo número com a outra unidade.
+          if (!(await this.sameTechnology(v, energy))) return { value: null, detail: otherTechnologyDetail(energy) };
           try {
             const d = await this.consumption.vehicle(v, { from: fromIso, to: toIso });
             return {
               value: d.current.ratio,
-              detail: `${fmtInt(d.current.days)} dias com abastecimento`,
+              detail: `${pl(d.current.days, 'dia', 'dias')} com abastecimento`,
             };
           } catch {
             return { value: null, detail: null };
@@ -510,7 +740,7 @@ export class WidgetsService {
         const r = await this.board.consumptionSummary(energy, fromIso, toIso);
         return {
           value: r?.ratio ?? null,
-          detail: r ? `${fmtInt(r.vehicles)} carros · ${fmtInt(r.high)} acima da faixa` : null,
+          detail: r ? `${pl(r.vehicles, 'carro', 'carros')} · ${fmtInt(r.high)} acima da faixa` : null,
         };
       }
       case 'topFailures': {
@@ -520,7 +750,7 @@ export class WidgetsService {
             isUnscheduledReturn: true,
             status: { not: EventStatus.CANCELLED },
             reportedAt: { gte: from, lte: to },
-            ...byVehicle,
+            ...own,
           },
           select: { ccoDefect: true, catalogItem: { select: { description: true } } },
         });
@@ -531,10 +761,13 @@ export class WidgetsService {
           if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
         }
         const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
-        if (!top) return { value: null, detail: `${fmtInt(rows.length)} quebras sem classificação` };
+        // Só quebras sem defeito apontado: não há falha para pôr na frente, e o detalhe diz por quê.
+        if (!top) return { value: null, detail: rows.length === 1 ? '1 quebra, não classificada' : `${fmtInt(rows.length)} quebras, nenhuma classificada` };
         return {
           value: top[1],
-          detail: `${top[0]} · ${fmtPct((top[1] / rows.length) * 100)} de ${fmtInt(rows.length)} quebras`,
+          detail: `${top[0]} · ${fmtPct((top[1] / rows.length) * 100)} de ${pl(rows.length, 'quebra', 'quebras')}`,
+          family: top[0],
+          counts,
         };
       }
     }
@@ -549,13 +782,14 @@ export class WidgetsService {
    * do quadro mensal; o que não tem como ser quebrado em pontos fica sem série.
    */
   /** A série do período; um dia só num indicador sem leitura por hora mostra os 7 dias até ele, por dia. */
-  private async series(kind: WidgetKind, fromIso: string, toIso: string, v?: string): Promise<WidgetSeries | null> {
-    const s = await this.seriesFor(kind, fromIso, toIso, v);
-    if (!s && fromIso === toIso) return this.seriesFor(kind, addDaysIso(toIso, -6), toIso, v);
+  private async series(kind: WidgetKind, fromIso: string, toIso: string, v?: VehicleScope, method?: DowntimeMethod): Promise<WidgetSeries | null> {
+    const s = await this.seriesFor(kind, fromIso, toIso, v, method);
+    if (!s && fromIso === toIso) return this.seriesFor(kind, addDaysIso(toIso, -6), toIso, v, method);
     return s;
   }
 
-  private async seriesFor(kind: WidgetKind, fromIso: string, toIso: string, v?: string): Promise<WidgetSeries | null> {
+  /** `method`: no tempo parado, o método do número do cartão; a série sai dele e de nenhum outro. */
+  private async seriesFor(kind: WidgetKind, fromIso: string, toIso: string, v?: VehicleScope, method?: DowntimeMethod): Promise<WidgetSeries | null> {
     if (kind === 'topFailures') return null;
     const now = new Date();
     const days = Math.round((startOfDay(toIso).getTime() - startOfDay(fromIso).getTime()) / DAY_MS) + 1;
@@ -569,7 +803,7 @@ export class WidgetsService {
     const pack = (points: WidgetSeriesPoint[]): WidgetSeries => ({ bucket, points: blankFuture(points) });
     const from = startOfDay(fromIso);
     const to = endOfDay(toIso);
-    const byVehicle = v ? { vehicleId: v } : {};
+    const own = byVehicle(v);
     const keyOf = (d: Date) => bucketKey(bucket, d);
 
     switch (kind) {
@@ -579,7 +813,7 @@ export class WidgetsService {
         if (bucket === 'hour') {
           if (kind !== 'breakdowns') return null;
           const rows = await this.prisma.failureEvent.findMany({
-            where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...byVehicle },
+            where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...own },
             select: { reportedAt: true },
           });
           return pack(countBy(buckets, rows.map((r) => keyOf(r.reportedAt))));
@@ -593,16 +827,17 @@ export class WidgetsService {
           );
           return pack(points);
         }
-        // Por dia: a frota vem do quadro mensal (km e quebras já somados por dia); um carro, das leituras dele.
+        // Por dia: a frota vem do quadro mensal (km e quebras já somados por dia); um carro ou um grupo,
+        // das leituras e das quebras dos carros dele (o quadro mensal não abre por carro).
         const daysMap = new Map<string, { km: number; failures: number }>();
         if (v) {
           const [readings, events] = await Promise.all([
             this.prisma.odometerReading.findMany({
-              where: { vehicleId: v, readAt: { gte: from, lte: to }, status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 } },
+              where: { ...own, readAt: { gte: from, lte: to }, status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 } },
               select: { readAt: true, deltaKm: true },
             }),
             this.prisma.failureEvent.findMany({
-              where: { vehicleId: v, isUnscheduledReturn: true, reportedAt: { gte: from, lte: to } },
+              where: { ...own, isUnscheduledReturn: true, reportedAt: { gte: from, lte: to } },
               select: { reportedAt: true },
             }),
           ]);
@@ -638,8 +873,9 @@ export class WidgetsService {
         };
         if (bucket === 'hour') {
           // A saída é uma foto das 4h e um carro só não tem curva: vão os 7 dias até o dia pedido.
-          if (v || kind === 'fleetReady') return null;
-          const slots = await this.fleetAvailability.hours(fromIso);
+          // O grupo tem curva: a mesma da frota, só com os carros dele.
+          if (typeof v === 'string' || kind === 'fleetReady') return null;
+          const slots = await this.fleetAvailability.hours(fromIso, v);
           if (!slots) return null;
           // A faixa da 0h à 1h fecha a janela do dia, mas já é o dia seguinte no relógio: fica fora do eixo.
           const byHour = new Map(slots.filter((s) => s.hour >= 4).map((s) => [String(s.hour).padStart(2, '0'), s.rate]));
@@ -659,7 +895,7 @@ export class WidgetsService {
         if (v) {
           if (kind === 'tripsDone') return null;
           const rows = await this.prisma.failureEvent.findMany({
-            where: { vehicleId: v, reportedAt: { gte: from, lte: to } },
+            where: { ...own, reportedAt: { gte: from, lte: to } },
             select: { reportedAt: true, lostTrips: true },
           });
           return pack(sumBy(buckets, rows.map((r) => [keyOf(r.reportedAt), r.lostTrips ?? 0])));
@@ -687,23 +923,15 @@ export class WidgetsService {
       }
       case 'downtime':
       case 'woReleased': {
-        // OS liberadas contam todas; o tempo parado, só as que pararam o carro.
-        const rows = await this.prisma.workOrder.findMany({
-          where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...byVehicle, ...(kind === 'downtime' ? STOPS_VEHICLE : {}) },
-          select: { releasedAt: true, downtimeMinutes: true },
-        });
-        const acc = new Map<string, { n: number; minutes: number }>();
-        for (const r of rows) {
-          const k = keyOf(r.releasedAt as Date);
-          const cur = acc.get(k) ?? { n: 0, minutes: 0 };
-          acc.set(k, { n: cur.n + 1, minutes: cur.minutes + (r.downtimeMinutes ?? 0) });
-        }
-        if (kind === 'downtime' && rows.length === 0) {
-          // Estimado, como o número do cartão: horas paradas ÷ quebras de cada ponto. Por hora não há estimativa.
+        if (kind === 'downtime' && method === 'estimated') {
+          // Estimado, como o número do cartão: horas paradas ÷ quebras de cada ponto, até o dia em que há
+          // operação e km. Por hora não há estimativa.
           if (bucket === 'hour') return null;
+          const endIso = await this.estimatedEnd(toIso, v);
+          if (!endIso || endIso < fromIso) return null;
           const [days, breaks] = await Promise.all([
-            this.fleetAvailability.days(fromIso, toIso, v),
-            this.prisma.failureEvent.findMany({ where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...byVehicle }, select: { reportedAt: true } }),
+            this.fleetAvailability.days(fromIso, endIso, v),
+            this.prisma.failureEvent.findMany({ where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: endOfDay(endIso) }, ...own }, select: { reportedAt: true } }),
           ]);
           const down = new Map<string, number>();
           for (const d of days) down.set(bucketKeyIso(bucket, d.date), (down.get(bucketKeyIso(bucket, d.date)) ?? 0) + d.downMinutes);
@@ -717,6 +945,18 @@ export class WidgetsService {
             }),
           );
         }
+        // OS liberadas contam todas; o tempo parado, só as que pararam o carro (as mesmas do número do cartão).
+        const released = await this.prisma.workOrder.findMany({
+          where: { status: WorkOrderStatus.RELEASED, releasedAt: { gte: from, lte: to }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...own },
+          select: { releasedAt: true, downtimeMinutes: true, signalledAt: true, eventId: true },
+        });
+        const rows = kind === 'downtime' ? released.filter((r) => !isManualWorkOrder(r)) : released;
+        const acc = new Map<string, { n: number; minutes: number }>();
+        for (const r of rows) {
+          const k = keyOf(r.releasedAt as Date);
+          const cur = acc.get(k) ?? { n: 0, minutes: 0 };
+          acc.set(k, { n: cur.n + 1, minutes: cur.minutes + (r.downtimeMinutes ?? 0) });
+        }
         return pack(
           buckets.map((b) => {
             const a = acc.get(b.key);
@@ -728,17 +968,17 @@ export class WidgetsService {
       case 'woOpened': {
         const [rows, imported] = await Promise.all([
           this.prisma.workOrder.findMany({
-            where: { openedAt: { gte: from, lte: to }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...byVehicle },
+            where: { openedAt: { gte: from, lte: to }, status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER, ...OF_FLEET, ...own },
             select: { openedAt: true },
           }),
-          this.prisma.maintenanceRecord.findMany({ where: { openedAt: { gte: from, lte: to }, ...byVehicle }, select: { openedAt: true } }),
+          this.prisma.maintenanceRecord.findMany({ where: { openedAt: { gte: from, lte: to }, ...OF_FLEET, ...own }, select: { openedAt: true } }),
         ]);
         return pack(countBy(buckets, [...rows, ...imported].map((r) => keyOf(r.openedAt))));
       }
       case 'rescues':
       case 'fieldResolution': {
         const rows = await this.prisma.fieldService.findMany({
-          where: { dispatchedAt: { gte: from, lte: to }, ...(v ? { event: { vehicleId: v } } : {}) },
+          where: { dispatchedAt: { gte: from, lte: to }, ...byEventVehicle(v) },
           select: { dispatchedAt: true, outcome: true },
         });
         if (kind === 'rescues') {
@@ -761,7 +1001,7 @@ export class WidgetsService {
       }
       case 'triageSla': {
         const rows = await this.prisma.triage.findMany({
-          where: { decidedAt: { gte: from, lte: to }, ...(v ? { event: { vehicleId: v } } : {}) },
+          where: { decidedAt: { gte: from, lte: to }, ...byEventVehicle(v) },
           select: { decidedAt: true, slaSeconds: true },
         });
         const acc = new Map<string, number[]>();
@@ -780,7 +1020,7 @@ export class WidgetsService {
       }
       case 'rework': {
         const rows = await this.prisma.inspection.findMany({
-          where: { inspectedAt: { gte: from, lte: to }, ...(v ? { task: { workOrder: { vehicleId: v } } } : {}) },
+          where: { inspectedAt: { gte: from, lte: to }, ...byTaskVehicle(v) },
           select: { inspectedAt: true, result: true },
         });
         const acc = new Map<string, { n: number; rejected: number }>();
@@ -800,8 +1040,16 @@ export class WidgetsService {
       case 'consumptionEbus': {
         if (bucket === 'hour') return null;
         const energy = kind === 'consumptionDiesel' ? VehicleTechnology.DIESEL : VehicleTechnology.EBUS;
+        // Recorte sem carro desta tecnologia: sem gráfico (nem uma linha de pontos em branco).
+        if (isGroupScope(v) && (await this.prisma.vehicle.count({ where: { id: { in: [...v] }, technology: energy } })) === 0) return null;
+        // Um carro de outra tecnologia: sem gráfico, como no recorte.
+        if (typeof v === 'string' && !(await this.sameTechnology(v, energy))) return null;
         const points = await Promise.all(
           buckets.map(async (b) => {
+            if (isGroupScope(v)) {
+              const g = await this.consumption.group(energy, b.fromIso, b.toIso, v).catch(() => null);
+              return { key: b.key, value: g?.ratio ?? null };
+            }
             if (v) {
               const d = await this.consumption.vehicle(v, { from: b.fromIso, to: b.toIso }).catch(() => null);
               return { key: b.key, value: d?.current.ratio ?? null };
@@ -825,13 +1073,13 @@ function pointOf(kind: 'mkbf' | 'km' | 'breakdowns', key: string, km: number, fa
 }
 
 /** Socorros do histórico importado: ficha de tipo S (socorro) ou chamado do grupo SOS no CCO. */
-function importedRescueWhere(from: Date, to: Date, vehicleId?: string): Prisma.FailureEventWhereInput {
+function importedRescueWhere(from: Date, to: Date, scope?: VehicleScope): Prisma.FailureEventWhereInput {
   return {
     isImported: true,
     status: { not: EventStatus.CANCELLED },
     reportedAt: { gte: from, lte: to },
     OR: [{ fichaKind: 'S' }, { ccoGroup: 'SOS' }],
-    ...(vehicleId ? { vehicleId } : {}),
+    ...byVehicle(scope),
   };
 }
 

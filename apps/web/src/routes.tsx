@@ -13,6 +13,7 @@ import { EventsPage } from '@/pages/events-page';
 import { TriagePage } from '@/pages/triage-page';
 import { GaragePage } from '@/pages/garage-page';
 import { GarageTvPage } from '@/pages/garage-tv-page';
+import { StationTvPage } from '@/pages/station-tv-page';
 import { WorkOrderSheetPage } from '@/pages/work-order-sheet-page';
 import { FieldServicePage } from '@/pages/field-service-page';
 import { WorkOrdersPage } from '@/pages/work-orders-page';
@@ -61,6 +62,9 @@ export const router = createBrowserRouter([
       // Garagem / Fila na TV da oficina: tela cheia, fora do menu
       { path: '/fila/tv', element: <GarageTvPage /> },
       { path: '/fila/mecanicos/tv', element: <GarageTvPage view="mecanicos" /> },
+      // Almoxarifado e Limpeza na TV: a fila em tela cheia, com as ações na linha
+      { path: '/estoque/tv', element: <StationTvPage view="almoxarifado" /> },
+      { path: '/limpeza/tv', element: <StationTvPage view="limpeza" /> },
       // Ficha de serviço do mecânico: folha A4 para imprimir, fora do shell.
       { path: '/os/:id/ficha', element: <WorkOrderSheetPage /> },
       {

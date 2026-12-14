@@ -183,8 +183,12 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
         total: own.length,
         done: own.filter((t) => isDone(t.status)).length,
         running: own.filter((t) => t.status === 'IN_PROGRESS').length,
+        // Tudo o que falta concluir, para fechar com "X de N concluídas"; o que já começou vem marcado e primeiro.
         // Passo tirado da ficha na liberação (não iniciado) também conta como faltando.
-        pending: own.filter((t) => !isDone(t.status) && t.status !== 'IN_PROGRESS').map((t) => ({ code: t.code, description: t.description })),
+        pending: own
+          .filter((t) => !isDone(t.status))
+          .sort((a, b) => Number(b.status === 'IN_PROGRESS') - Number(a.status === 'IN_PROGRESS'))
+          .map((t) => ({ code: t.code, description: t.description, ...(t.status === 'IN_PROGRESS' ? { running: true } : {}) })),
       };
     }
   }

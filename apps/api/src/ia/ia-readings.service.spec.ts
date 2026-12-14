@@ -60,7 +60,7 @@ describe('IaReadingsService.generate (frase do dia)', () => {
     alerts: [],
   };
   /** Dezembro em curso: 62,5% de aderência até hoje contra a meta de 90%, 9 vencidas. */
-  const burndownData = { month: '2026-12', goal: 90, kpis: { adherenceToDate: 62.5, overdue: 9, carriedOpen: 3, upcoming: 6 } };
+  const burndownData = { month: '2026-12', goal: 90, kpis: { adherenceToDate: 62.5, overdue: 9, carried: 5, carriedOpen: 3, upcoming: 6 } };
   const dashboard = { build: jest.fn().mockResolvedValue(dash) };
   const upsert = jest.fn(async ({ create }: { create: Record<string, unknown> }) => ({ kind: 'day', key: '2026-12-10', summary: create.summary, insights: [], model: 'm', usage: null, generatedAt: new Date() }));
   const dataOf = (prompt: string) => JSON.parse(/<dados>([\s\S]*?)<\/dados>/.exec(prompt)![1]!) as Record<string, unknown>;
@@ -78,7 +78,7 @@ describe('IaReadingsService.generate (frase do dia)', () => {
     const svc = new IaReadingsService({ aiReading: { upsert } } as never, {} as never, config as never, provider, dashboard as never, burndown as never);
     await svc.generate('day', '2026-12-10');
     expect(burndown.build).toHaveBeenCalledWith({});
-    expect(dataOf(prompts[0]!).preventivas).toEqual({ mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', vencidas: 9, herdadasEmAberto: 3, proximos7dias: 6 });
+    expect(dataOf(prompts[0]!).preventivas).toEqual({ mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', vencidas: 9, herdadasEmAberto: 3, herdadas: 'em dezembro, 3 seguem em aberto das 5 herdadas de meses anteriores', proximos7dias: 6 });
     expect(prompts[0]).toContain('Quando vier "preventivas"');
     expect(upsert).toHaveBeenCalledTimes(1);
   });

@@ -26,6 +26,7 @@ import {
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
+import { byEventVehicle, byTaskVehicle, byVehicle, type VehicleScope } from '../common/vehicle-scope';
 import { isoDay } from '../consumption/consumption.calc';
 import { AvailabilityService } from './availability.service';
 
@@ -469,8 +470,8 @@ export class MetricsService {
    * Disponibilidade operacional do período: horas disponíveis ÷ horas da janela de operação
    * (4h à 1h), na frota em operação. A conta mora no AvailabilityService.
    */
-  async availability(from: Date, to: Date, vehicleId?: string): Promise<number | null> {
-    return (await this.fleetAvailability.summary(isoDay(from), isoDay(to), vehicleId)).operational;
+  async availability(from: Date, to: Date, scope?: VehicleScope): Promise<number | null> {
+    return (await this.fleetAvailability.summary(isoDay(from), isoDay(to), scope)).operational;
   }
 
   /** A disponibilidade dos últimos `n` dias com dado: a operação chega com alguns dias de atraso. */
@@ -609,8 +610,11 @@ export class MetricsService {
    * os eventos que de fato tiraram o carro da rua: o que foi deferido ou
    * cancelado na triagem tem isUnscheduledReturn falso e não conta.
    */
-  /** MKBF da frota ou, com `vehicleId`, de um carro só. */
-  async mkbf(from: Date, to: Date, vehicleId?: string): Promise<MkbfResult> {
+  /**
+   * MKBF da frota ou, com escopo, de um carro só ou de um grupo de carros (km do grupo ÷ quebras
+   * do grupo: a mesma conta, somada só nos carros dele).
+   */
+  async mkbf(from: Date, to: Date, scope?: VehicleScope): Promise<MkbfResult> {
     const readings = await this.prisma.odometerReading.aggregate({
       where: {
         readAt: { gte: from, lte: to },
@@ -618,7 +622,7 @@ export class MetricsService {
         deltaKm: { gt: 0 },
         // Guincho e carro de treinamento rodam, mas não são frota em operação.
         vehicle: { application: 'FROTA' },
-        ...(vehicleId ? { vehicleId } : {}),
+        ...byVehicle(scope),
       },
       _sum: { deltaKm: true },
     });
@@ -627,7 +631,7 @@ export class MetricsService {
       where: {
         reportedAt: { gte: from, lte: to },
         isUnscheduledReturn: true,
-        ...(vehicleId ? { vehicleId } : {}),
+        ...byVehicle(scope),
       },
     });
 
@@ -684,9 +688,9 @@ export class MetricsService {
    * (seção 12), então aqui só se mede — mediana e p90, que descrevem melhor
    * uma distribuição com cauda longa do que a média.
    */
-  async triageSla(from: Date, to: Date, vehicleId?: string) {
+  async triageSla(from: Date, to: Date, scope?: VehicleScope) {
     const rows = await this.prisma.triage.findMany({
-      where: { decidedAt: { gte: from, lte: to }, ...(vehicleId ? { event: { vehicleId } } : {}) },
+      where: { decidedAt: { gte: from, lte: to }, ...byEventVehicle(scope) },
       select: { slaSeconds: true },
       orderBy: { slaSeconds: 'asc' },
     });
@@ -699,12 +703,12 @@ export class MetricsService {
     };
   }
 
-  async fieldResolution(from: Date, to: Date, vehicleId?: string) {
+  async fieldResolution(from: Date, to: Date, scope?: VehicleScope) {
     const rows = await this.prisma.fieldService.findMany({
       where: {
         dispatchedAt: { gte: from, lte: to },
         outcome: { not: null },
-        ...(vehicleId ? { event: { vehicleId } } : {}),
+        ...byEventVehicle(scope),
       },
       select: { outcome: true },
     });
@@ -716,11 +720,11 @@ export class MetricsService {
   }
 
   /** Retrabalho interno: reprovações de inspeção sobre o total inspecionado. */
-  async internalRework(from: Date, to: Date, vehicleId?: string) {
+  async internalRework(from: Date, to: Date, scope?: VehicleScope) {
     const rows = await this.prisma.inspection.findMany({
       where: {
         inspectedAt: { gte: from, lte: to },
-        ...(vehicleId ? { task: { workOrder: { vehicleId } } } : {}),
+        ...byTaskVehicle(scope),
       },
       select: { result: true },
     });
@@ -735,14 +739,14 @@ export class MetricsService {
    * OS liberadas no período. A contagem é carga da oficina e inclui a OS aberta
    * à mão; o tempo parado médio só vale para as que pararam o carro (stopped).
    */
-  async releasedWorkOrders(from: Date, to: Date, vehicleId?: string) {
+  async releasedWorkOrders(from: Date, to: Date, scope?: VehicleScope) {
     const rows = await this.prisma.workOrder.findMany({
       where: {
         status: WorkOrderStatus.RELEASED,
         releasedAt: { gte: from, lte: to },
         ...NOT_CLEANING,
         ...ROOT_WORK_ORDER,
-        ...(vehicleId ? { vehicleId } : {}),
+        ...byVehicle(scope),
       },
       select: { downtimeMinutes: true, signalledAt: true, eventId: true },
     });

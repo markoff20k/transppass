@@ -24,11 +24,16 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('pt-BR', { timeZone: TZ });
 }
 
-/** Minutos em "3h20" — a leitura que o chao de fabrica usa. */
+/**
+ * Tempo escrito de um jeito só no sistema: "40 min" abaixo de uma hora, "3h20" até 99h59 e, de
+ * 100 horas em diante, horas inteiras ("184 h", "17.866 h"): nesse tamanho o minuto não informa.
+ */
 export function formatMinutes(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return h > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${m}min`;
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h >= 100) return `${Math.round(total / 60).toLocaleString('pt-BR')} h`;
+  return h > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
 }
 
 /** Segundos em "12min" ou "2h05", para SLA e tempo de espera. */

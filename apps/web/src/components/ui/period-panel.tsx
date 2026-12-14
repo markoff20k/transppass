@@ -64,6 +64,10 @@ export function PeriodPanel({
   const previewing = draft !== null && (draft.from !== current.from || draft.to !== current.to);
   const shown = previewing ? draft : current;
   const cmp = compare(shown.from, shown.to);
+  // Rodapé: o nome do atalho quando o período é um deles ("Anteontem"); sem atalho, o nome que o
+  // período tiver, e as datas só quando dizem algo além do nome (nunca "12 dez 2026 · 12 dez 2026").
+  const shownName = presets.find((p) => p.from === shown.from && p.to === shown.to)?.label ?? periodLabel(shown);
+  const shownRange = rangeLabel(shown.from, shown.to);
 
   // Mês, trimestre e ano chegam como datas cheias; makePeriod recua o fim até hoje quando é a unidade em curso.
   // Atalho da grade que passa do limite de quem usa (o ano numa tela de até 93 dias): as datas
@@ -182,7 +186,8 @@ export function PeriodPanel({
 
       <div className={`period__foot${previewing ? ' is-preview' : ''}`}>
         <span>
-          <b>{periodLabel(shown)}</b> · {rangeLabel(shown.from, shown.to)} · {shown.days} {shown.days === 1 ? t.period.day : t.period.days}
+          <b>{shownName}</b>
+          {shownName !== shownRange && <> · {shownRange}</>} · {shown.days} {shown.days === 1 ? t.period.day : t.period.days}
         </span>
         {cmp && <span className="tp-muted">{fill(t.period.comparesWith, { name: cmp.name, range: cmp.range })}</span>}
       </div>

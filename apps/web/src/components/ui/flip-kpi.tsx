@@ -125,9 +125,11 @@ export function FlipKpi({
  * A frase da ia.Transppass no verso: o que o número está dizendo, escrita a
  * partir do próprio dado da tela (nada é inventado), assinada pelo robô.
  */
-export function KpiAi({ children }: { children: ReactNode }) {
+export function KpiAi({ children, title }: { children: ReactNode; title?: string }) {
+  // A frase cortada no verso fica inteira na dica: texto puro de quem chama, ou a própria frase.
+  const tip = title ?? (typeof children === 'string' ? `ia.Transppass ${children}` : undefined);
   return (
-    <p className="kpi-ai">
+    <p className="kpi-ai" title={tip}>
       <Bot size={12} aria-hidden />
       <span>
         <IaName /> {children}

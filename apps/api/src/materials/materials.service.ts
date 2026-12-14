@@ -20,6 +20,7 @@ import {
   type LoanToolInput,
   type MaterialOption,
   type MaterialQuery,
+  type MaterialQueue,
   type MaterialRequestRow,
   type PoolComponentRow,
   type PoolMovementInput,
@@ -213,8 +214,9 @@ export class MaterialsService {
   }
 
   /**
-   * RF-23 — a entrega registra quem recebeu na valeta. Só vale para o pedido que
-   * segura o serviço: o "a retirar" é quem pediu que confirma, na OS.
+   * RF-23 — a entrega registra quem recebeu. O pedido que segura o serviço sai separado
+   * para a valeta; a peça "a retirar" o Almoxarifado entrega no balcão, sem separar antes
+   * (decisão do cliente em 13/12/2026). Quem pediu segue podendo confirmar na OS.
    */
   async deliver(
     id: string,
@@ -222,10 +224,10 @@ export class MaterialsService {
     actorId: string,
   ): Promise<MaterialRequestRow> {
     const request = await this.requirePending(id);
-    if (!request.blocksTask) {
-      throw new BadRequestException('Quem pediu confirma o recebimento na OS');
+    if (!request.blocksTask && !isAwaitingWithdrawal(request)) {
+      throw new BadRequestException('Este material não está a retirar');
     }
-    if (request.status !== MaterialRequestStatus.SEPARATED) {
+    if (request.blocksTask && request.status !== MaterialRequestStatus.SEPARATED) {
       throw new BadRequestException('Separe a solicitação antes de entregar');
     }
     await this.markDelivered(request, input.receivedByName, input.serialNumber, actorId, 'material.deliver');
@@ -688,8 +690,27 @@ export class MaterialsService {
       include: materialInclude,
     });
 
-    const held = await this.heldBy(rows.map((r) => r.materialId));
-    return rows.map((r) => toRequestRow(r, held));
+    const [held, names] = await Promise.all([this.heldBy(rows.map((r) => r.materialId)), this.requesterNames(rows.map((r) => r.requestedById))]);
+    return rows.map((r) => toRequestRow(r, held, names));
+  }
+
+  /** A fila do balcão: os pedidos em aberto, o mais antigo primeiro, e quantos saíram hoje. */
+  async queue(now = new Date()): Promise<MaterialQueue> {
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const [rows, deliveredToday] = await Promise.all([
+      this.list({ onlyPending: true }),
+      this.prisma.materialRequest.count({ where: { status: MaterialRequestStatus.DELIVERED, deliveredAt: { gte: startOfToday } } }),
+    ]);
+    return { rows, deliveredToday };
+  }
+
+  /** O nome de quem pediu, para o balcão saber a quem entregar. */
+  private async requesterNames(ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Map();
+    const users = await this.prisma.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
+    return new Map(users.map((u) => [u.id, u.name]));
   }
 
   async findOne(id: string): Promise<MaterialRequestRow> {
@@ -698,7 +719,7 @@ export class MaterialsService {
       include: materialInclude,
     });
     if (!row) throw new NotFoundException('Solicitação não encontrada');
-    return toRequestRow(row, await this.heldBy([row.materialId]));
+    return toRequestRow(row, await this.heldBy([row.materialId]), await this.requesterNames([row.requestedById]));
   }
 
   /** O que cada material tem reservado por pedidos em aberto (a mesma conta do pedido), por pedido. */
@@ -802,12 +823,16 @@ const materialInclude = {
   material: true,
   partWaiting: { include: { reasonCode: true } },
   workOrder: { include: { vehicle: { select: { code: true } } } },
-  workOrderTask: { select: { description: true, code: true } },
+  workOrderTask: { select: { description: true, code: true, technician: { select: { name: true } } } },
 } satisfies Prisma.MaterialRequestInclude;
 
 type RequestWithRelations = Prisma.MaterialRequestGetPayload<{ include: typeof materialInclude }>;
 
-function toRequestRow(r: RequestWithRelations, held: Map<string, { id: string; quantity: number }[]>): MaterialRequestRow {
+function toRequestRow(
+  r: RequestWithRelations,
+  held: Map<string, { id: string; quantity: number }[]>,
+  names: Map<string, string> = new Map(),
+): MaterialRequestRow {
   const now = new Date();
   // Livre para este pedido: o saldo menos o que os outros pedidos em aberto reservaram.
   const others = (held.get(r.materialId) ?? []).filter((h) => h.id !== r.id).reduce((t, h) => t + h.quantity, 0);
@@ -831,7 +856,8 @@ function toRequestRow(r: RequestWithRelations, held: Map<string, { id: string; q
     taskNumber: r.workOrder && r.workOrderTask ? subOsNumber(r.workOrder.code, r.workOrderTask.code) : null,
     vehicleCode: r.workOrder?.vehicle.code ?? null,
     requestedAt: r.requestedAt.toISOString(),
-    requestedByName: null,
+    requestedByName: names.get(r.requestedById) ?? null,
+    technicianName: r.workOrderTask?.technician?.name ?? null,
     separatedAt: r.separatedAt?.toISOString() ?? null,
     deliveredAt: r.deliveredAt?.toISOString() ?? null,
     receivedByName: r.receivedByName,

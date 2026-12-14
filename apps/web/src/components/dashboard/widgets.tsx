@@ -102,6 +102,7 @@ export function WidgetPeriodPicker({
   maxDays = WIDGET_MAX_DAYS,
   tooLong,
   noCompare = false,
+  previousRange,
 }: {
   value: WidgetPeriod;
   onChange: (p: WidgetPeriod) => void;
@@ -115,6 +116,12 @@ export function WidgetPeriodPicker({
   tooLong?: string;
   /** Sem a linha "compara com…" no rodapé (telas que não comparam). */
   noCompare?: boolean;
+  /**
+   * O intervalo que o cartão comparou de fato, como a API devolveu (ele segue o período usado,
+   * que pode ter sido encurtado até o último dia com dado). Vale para o período aplicado; na
+   * prévia de outro período o painel calcula os dias anteriores.
+   */
+  previousRange?: { from: string; to: string } | null;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -142,9 +149,11 @@ export function WidgetPeriodPicker({
     if (consumptionSpanDays(f, tt) > maxDays) return tooLong ?? t.dash.widgets.period.tooLong;
     return null;
   };
-  // A mesma janela que a API compara: os N dias imediatamente anteriores.
+  // Período aplicado: o intervalo que o cartão comparou de fato. Prévia de outro período: os N
+  // dias imediatamente anteriores, a mesma janela que a API usa quando não encurta o período.
   const compare = (f: string, tt: string) => {
     if (noCompare) return null;
+    if (previousRange && f === from && tt === to) return { name: t.dash.widgets.period.previous, range: rangeLabel(previousRange.from, previousRange.to) };
     const n = consumptionSpanDays(f, tt);
     return { name: t.dash.widgets.period.previous, range: rangeLabel(shiftDays(f, -n), shiftDays(f, -1)) };
   };

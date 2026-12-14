@@ -455,10 +455,18 @@ function monthRows(input: BurndownInput, by: Map<string, BurndownService[]>, f: 
   return { rows, upcoming };
 }
 
+const isDone = (r: Row) => r.status === 'done' || r.status === 'late';
+
+/** Até hoje: as planejadas cujo gatilho já foi alcançado, as feitas e as feitas no prazo entre elas. */
+function toDateOf(rows: Row[], f: MonthFrame): { due: number; done: number; onTime: number } {
+  const planned = rows.filter((r) => !r.carried);
+  const due = f.closed ? planned : planned.filter((r) => r.dueN < f.todayN);
+  return { due: due.length, done: due.filter(isDone).length, onTime: due.filter((r) => r.status === 'done').length };
+}
+
 function kpisOf(rows: Row[], f: MonthFrame): Omit<PreventiveBurndown['kpis'], 'upcoming'> {
   const planned = rows.filter((r) => !r.carried);
   const carried = rows.filter((r) => r.carried);
-  const isDone = (r: Row) => r.status === 'done' || r.status === 'late';
   const executedOnTime = planned.filter((r) => r.status === 'done').length;
   const executedLate = planned.filter((r) => r.status === 'late').length;
   const executed = executedOnTime + executedLate;
@@ -571,17 +579,35 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
   const all = ranged ?? monthRows(input, by, f);
   const rows = all.rows.filter(inFilter);
   const upcoming = all.upcoming.filter(inFilter);
-  const kpis = kpisOf(rows, f);
+  let kpis = kpisOf(rows, f);
 
   const history: PreventiveBurndownMonth[] = [];
   if (ranged) {
     // Os meses do período a partir das mesmas janelas do total: a soma das barras fecha com os números do topo.
+    const toDate = { due: 0, done: 0, onTime: 0 };
     for (let back = monthsBetween(first, input.month); back >= 0; back -= 1) {
       const hf = frameOf(shiftMonth(input.month, -back), input.today);
       const k = kpisOf(rows.filter((r) => !r.carried && r.dueN >= hf.monthStart && r.dueN <= hf.monthEnd), hf);
-      const own = kpisOf((ranged.inMonth.get(hf.month) ?? []).filter(inFilter), hf);
-      history.push({ month: hf.month, planned: k.planned, executed: k.executed, executedInMonth: own.executed, overdue: k.overdue, adherence: k.adherenceToDate, partial: !hf.closed });
+      const ownRows = (ranged.inMonth.get(hf.month) ?? []).filter(inFilter);
+      const own = kpisOf(ownRows, hf);
+      const t = toDateOf(ownRows, hf);
+      toDate.due += t.due;
+      toDate.done += t.done;
+      toDate.onTime += t.onTime;
+      // A aderência do mês é uma só, a do cartão do mês: feitas dentro do mês ÷ vencidas nele. As feitas
+      // depois (executed − executedInMonth) fecham a soma do período, mas não mudam a aderência do mês.
+      history.push({ month: hf.month, planned: k.planned, executed: k.executed, executedInMonth: own.executed, overdue: k.overdue, overdueInMonth: own.overdue, adherence: own.adherenceToDate, partial: !hf.closed });
     }
+    // A aderência do período usa a régua das barras: feitas dentro do mês de cada janela ÷ janelas já
+    // vencidas, somadas mês a mês. A feita depois do mês segue em `executed` (a soma do período), mas
+    // não puxa a aderência acima de todos os meses.
+    kpis = {
+      ...kpis,
+      dueToDate: toDate.due,
+      executedToDate: toDate.done,
+      adherenceToDate: pct(toDate.done, toDate.due),
+      onTimeRateToDate: pct(toDate.onTime, toDate.due),
+    };
   } else {
     for (let back = PREVENTIVE_HISTORY_MONTHS - 1; back >= 0; back -= 1) {
       const hf = back === 0 ? f : frameOf(shiftMonth(input.month, -back), input.today);
@@ -591,6 +617,18 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
   }
 
   const names = [...new Set(all.rows.map((r) => r.packageName))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  // Recorte (lote, pacote): no período de vários meses, a aderência segue a mesma régua do topo.
+  const slice = (key: string, pred: (r: Row) => boolean): PreventiveBurndownSlice => {
+    const s = sliceOf(key, all.rows.filter(pred), f);
+    if (!ranged) return s;
+    const t = { due: 0, done: 0 };
+    for (const [month, monthRowsIn] of ranged.inMonth) {
+      const m = toDateOf(monthRowsIn.filter(pred), frameOf(month, input.today));
+      t.due += m.due;
+      t.done += m.done;
+    }
+    return { ...s, dueToDate: t.due, executedToDate: t.done, adherence: pct(t.done, t.due) };
+  };
   return {
     month: input.month,
     fromMonth: first,
@@ -608,9 +646,9 @@ export function computePreventiveBurndown(input: BurndownInput): PreventiveBurnd
     upcoming: upcoming.map(toItem),
     packages: names,
     breakdown: {
-      lots: PREVENTIVE_BURNDOWN_LOTS.map((l) => sliceOf(l, all.rows.filter((r) => (r.ccoPrefix ?? '').startsWith(l)), f)),
+      lots: PREVENTIVE_BURNDOWN_LOTS.map((l) => slice(l, (r) => (r.ccoPrefix ?? '').startsWith(l))),
       packages: names
-        .map((n) => sliceOf(n, all.rows.filter((r) => r.packageName === n), f))
+        .map((n) => slice(n, (r) => r.packageName === n))
         .filter((s) => s.planned > 0)
         .sort((a, b) => b.planned - a.planned || a.key.localeCompare(b.key, 'pt-BR', { numeric: true })),
     },

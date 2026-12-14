@@ -218,11 +218,13 @@ describe('Quem pediu confirma o recebimento da peça a retirar', () => {
 describe('Entrega do almoxarifado na valeta', () => {
   const received = { receivedByName: 'João da Silva' };
 
-  it('o almoxarifado não confirma mais a peça a retirar', async () => {
-    const { svc, prisma } = build({ stock: 5 });
-    await expect(svc.deliver(REQ_ID, received, ACTOR)).rejects.toThrow('Quem pediu confirma o recebimento na OS');
-    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
-    expect(prisma.material.update).not.toHaveBeenCalled();
+  it('a peça a retirar sai pelo balcão, sem separar antes, e baixa o saldo', async () => {
+    const { svc, material, request } = build({ stock: 5 });
+    await svc.deliver(REQ_ID, received, ACTOR);
+    expect(request.status).toBe('DELIVERED');
+    expect(request.receivedByName).toBe('João da Silva');
+    expect(request.separatedAt).toBe(request.deliveredAt);
+    expect(material.stockQty).toBe(3);
   });
 
   it('a entrega do pedido que segura o serviço baixa o saldo', async () => {

@@ -298,8 +298,8 @@ export function EventsPage() {
                     <tr>
                       <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>
                       <SortTh col="vehicleCode" sort={sort} onSort={toggleSort}>Carro</SortTh>
-                      <SortTh col="failureCode" sort={sort} onSort={toggleSort}>Código</SortTh>
                       <th>Falha</th>
+                      <SortTh col="failureCode" sort={sort} onSort={toggleSort}>Código</SortTh>
                       <SortTh col="origin" sort={sort} onSort={toggleSort}>Origem</SortTh>
                       <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
                       <SortTh col="reportedAt" sort={sort} onSort={toggleSort}>Registrado</SortTh>
@@ -332,20 +332,20 @@ export function EventsPage() {
                         <input
                           type="text"
                           className="tp-input"
-                          value={failureCode}
-                          onChange={(e) => setFailureCode(e.target.value)}
-                          placeholder="NR-031…"
-                          aria-label="Filtrar por código"
+                          value={failure}
+                          onChange={(e) => setFailure(e.target.value)}
+                          placeholder="Descrição"
+                          aria-label="Filtrar por falha"
                         />
                       </th>
                       <th>
                         <input
                           type="text"
                           className="tp-input"
-                          value={failure}
-                          onChange={(e) => setFailure(e.target.value)}
-                          placeholder="Descrição"
-                          aria-label="Filtrar por falha"
+                          value={failureCode}
+                          onChange={(e) => setFailureCode(e.target.value)}
+                          placeholder="NR-031…"
+                          aria-label="Filtrar por código"
                         />
                       </th>
                       <th>
@@ -441,19 +441,19 @@ export function EventsPage() {
                             return <span className="ev-car__sub" title={sub}>{sub}</span>;
                           })()}
                         </td>
-                        <td>
-                          {event.failureCode ? (
-                            <code className="tp-code">{event.failureCode}</code>
-                          ) : (
-                            <span className="tp-muted">—</span>
-                          )}
-                        </td>
                         <td className="is-wrap">
                           {event.failureLabel ??
                             event.catalog?.description ??
                             event.reportedDescription ??
                             '—'}
                           <FailureFlags safety={event.flags.isSafety} />
+                        </td>
+                        <td>
+                          {event.failureCode ? (
+                            <code className="tp-code">{event.failureCode}</code>
+                          ) : (
+                            <span className="tp-muted">—</span>
+                          )}
                         </td>
                         <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
                         <td>

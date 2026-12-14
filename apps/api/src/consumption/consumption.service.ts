@@ -14,7 +14,7 @@ import {
   type ConsumptionStall,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { addDays, compareVehicles, dailySeries, daysBetween, dropDates, dropStalls, isoDay, mergeCarDays, monthPoint, odometerStalls, sheetGapDates, totalsOf, type CarDay, type VehicleInfo } from './consumption.calc';
+import { addDays, compareVehicles, dailySeries, daysBetween, dropDates, dropStalls, fuelledCars, groupTotals, isoDay, mergeCarDays, monthPoint, odometerStalls, sheetGapDates, totalsOf, type CarDay, type FuelledCar, type VehicleInfo } from './consumption.calc';
 
 /** Quanto tempo um resultado da frota vale na memória: a planilha chega uma vez por dia, não muda de minuto em minuto. */
 const FLEET_TTL_MS = 60_000;
@@ -38,10 +38,20 @@ const CLASS_TECH: Record<string, string> = {
  * janela de datas (qualquer intervalo até CONSUMPTION_MAX_DAYS; a comparação
  * segue `consumptionComparisonWindow`) e cache.
  */
+/** Um resultado da frota na memória: o que a tela mostra e o que as contas por carro e por grupo reaproveitam. */
+interface FleetEntry {
+  at: number;
+  value: ConsumptionFleet;
+  gaps: string[];
+  stalls: Map<string, ConsumptionStall[]>;
+  /** Km e consumo do período por carro com registro de consumo: a soma é `value.current`. */
+  cars: Map<string, FuelledCar>;
+}
+
 @Injectable()
 export class ConsumptionService {
   /** Além do resultado, as lacunas da planilha e os odômetros parados na janela inteira (período + comparação), que a tela do carro reaproveita. */
-  private readonly fleetCache = new Map<string, { at: number; value: ConsumptionFleet; gaps: string[]; stalls: Map<string, ConsumptionStall[]> }>();
+  private readonly fleetCache = new Map<string, FleetEntry>();
   private readonly monthCache = new Map<string, { at: number; value: ConsumptionMonthPoint }>();
 
   constructor(private readonly prisma: PrismaService) {}
@@ -50,7 +60,23 @@ export class ConsumptionService {
     return (await this.fleetWithGaps(q)).value;
   }
 
-  private async fleetWithGaps(q: ConsumptionQuery): Promise<{ value: ConsumptionFleet; gaps: string[]; stalls: Map<string, ConsumptionStall[]> }> {
+  /**
+   * O consumo de um grupo de carros no período: soma de km ÷ soma de litros (ou kWh ÷ km) dos
+   * carros do grupo. Sai da mesma conta da frota, já com as lacunas da planilha e os odômetros
+   * parados fora, e só com os carros que a frota conta (ativos, da tecnologia, com registro de
+   * consumo no período): os grupos somados fecham com o total da frota. `high` são os carros do
+   * grupo acima da faixa, pela mesma referência da frota. Nulo quando nenhum carro do grupo tem
+   * registro no período.
+   */
+  async group(energy: VehicleTechnology, from: string, to: string, vehicleIds: readonly string[]): Promise<{ km: number; amount: number; ratio: number | null; vehicles: number; high: number } | null> {
+    const { value, cars } = await this.fleetWithGaps({ energy, from, to, months: 12 });
+    const totals = groupTotals(energy, cars, vehicleIds);
+    if (totals.vehicles === 0) return null;
+    const ids = new Set(vehicleIds);
+    return { ...totals, high: value.vehicles.filter((v) => ids.has(v.vehicleId) && v.flag === ConsumptionFlag.HIGH).length };
+  }
+
+  private async fleetWithGaps(q: ConsumptionQuery): Promise<FleetEntry> {
     const { from, to } = this.window(q.from, q.to);
     const key = `${q.energy}|${from}|${to}|${q.months}`;
     const hit = this.fleetCache.get(key);
@@ -96,7 +122,7 @@ export class ConsumptionService {
       vehicles: cmp.rows,
       quality: { ...cmp.quality, missingDates: gaps.filter((d) => d >= from && d <= to) },
     };
-    const entry = { at: Date.now(), value, gaps, stalls };
+    const entry: FleetEntry = { at: Date.now(), value, gaps, stalls, cars: fuelledCars(inCurrent) };
     this.fleetCache.set(key, entry);
     return entry;
   }

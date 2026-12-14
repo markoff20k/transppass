@@ -201,6 +201,14 @@ describe('preventive-burndown', () => {
     expect(both.history[0]).toMatchObject({ planned: 1, executed: 1, overdue: 0, partial: false });
     // Cada mês do período tem as mesmas planejadas do cartão do mês; "dentro do mês" é o executado que ele mostra.
     expect(both.history.map((m) => [m.planned, m.executedInMonth])).toEqual([[oct.kpis.planned, oct.kpis.executed], [nov.kpis.planned, nov.kpis.executed]]);
+    // A aderência e as atrasadas de cada mês são as do cartão do mês: a de outubro feita em novembro não melhora outubro.
+    expect(both.history.map((m) => [m.adherence, m.overdueInMonth])).toEqual([[oct.kpis.adherenceToDate, oct.kpis.overdue], [nov.kpis.adherenceToDate, nov.kpis.overdue]]);
+    expect(both.history[0]?.adherence).toBe(0);
+    // A aderência do período usa a régua das barras: feitas dentro do mês ÷ vencidas, somadas mês a mês.
+    // A de outubro feita em novembro segue em `executed`, mas não sobe a aderência acima dos meses.
+    expect(both.kpis.dueToDate).toBe(oct.kpis.dueToDate + nov.kpis.dueToDate);
+    expect(both.kpis.executedToDate).toBe(oct.kpis.executedToDate + nov.kpis.executedToDate);
+    expect(both.kpis.adherenceToDate ?? 0).toBeLessThanOrEqual(Math.max(...both.history.map((m) => m.adherence ?? 0)));
     // Mês só (sem fromMonth, ou fromMonth igual): o burndown de sempre.
     const single = computePreventiveBurndown({ month: '2026-11', fromMonth: '2026-11', today: '2026-11-11', vehicles, services });
     expect(single).toMatchObject({ range: false, fromMonth: '2026-11' });

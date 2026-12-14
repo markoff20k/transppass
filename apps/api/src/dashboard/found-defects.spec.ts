@@ -1,5 +1,5 @@
 import { foundDefectsQuerySchema, INDICATOR_LARGE_KINDS } from '@app/shared';
-import { FOUND_DEFECT_FAMILIES, FOUND_DEFECT_ITEMS, classifyFoundDefect, computeFoundDefects, defectBase, type FoundDefectRow } from './found-defects';
+import { FOUND_DEFECT_FAMILIES, FOUND_DEFECT_ITEMS, classifyFoundDefect, computeFoundDefects, defectBase, lastClassifiedDay, type FoundDefectRow } from './found-defects';
 
 // Códigos do cadastro com ficha na base real (jan–nov/2026), fora os que não são defeito.
 const DUMP_CODES = `1100 1101 1200 1201 1202 1203 1204 1205 1206 1208 1209 1210 1211 1212 1213 1214 1215 1300 1301 1302 1304 1305 1310 1311 1313 1314 1316 1400 1401 1402 1403 1404 1405 1406 1407 1408 1409 1410 1411 1413 1414 1415 1416 1417 1418 1419 1423 1424 1425 1426 1428 1429 1433 1434 1438 1443 1444 1448 1449 1450 1451 1500 1501 1502 1503 1504 1505 1506 1507 1508 1510 1511 1600 1601 1602 1603 1604 1605 1606 1607 1608 1609 1610 1611 1612 1613 1614 1615 1616 1617 1618 1619 1620 1621 1622 1624 1625 1626 1627 1628 1629 1630 1631 1632 1633 1634 1636 1700 1701 1702 1703 1705 1706 1707 2100 2101 2102 2103 2104 2105 2106 2107 2108 2109 2110 2111 2112 2113 2200 2201 2202 2203 2204 2205 2206 2207 2208 2209 2210 2211 2212 2213 2214 2215 2216 2217 2218 2219 2220 2221 2222 2223 2500 2501 2502 2503 2504 2505 2506 2507 2508 2509 2510 2511 2512 2513 2514 3000 3001 3002 3003 3004 3006 3008 3009 3011 3012 3013 3014 3015 3016 3017 3018 3019 3100 3101 3102 3103 3105 4100 4101 4102 4103 4104 4105 4106 4107 4200 4201 4202 4203 4204 4207 4208 4209 5100 5101 6000 7000 9000 9002`.split(' ');
@@ -159,5 +159,21 @@ describe('foundDefectsQuerySchema', () => {
     expect(foundDefectsQuerySchema.safeParse({ ...range, lot: '82' }).success).toBe(false);
     expect(foundDefectsQuerySchema.safeParse({ ...range, scope: 'breakdowns', lot: '81' }).success).toBe(true);
     expect(INDICATOR_LARGE_KINDS).toContain('foundDefects');
+  });
+});
+
+describe('lastClassifiedDay', () => {
+  it('o último dia com ficha e menos de 20% sem código, até o dia pedido', () => {
+    const days = new Map([
+      ['2026-12-08', { total: 100, unclassified: 10 }],
+      ['2026-12-09', { total: 100, unclassified: 19 }],
+      ['2026-12-10', { total: 100, unclassified: 20 }],
+      ['2026-12-11', { total: 50, unclassified: 50 }],
+      ['2026-12-12', { total: 0, unclassified: 0 }],
+    ]);
+    expect(lastClassifiedDay(days, '2026-12-13')).toBe('2026-12-09');
+    expect(lastClassifiedDay(days, '2026-12-08')).toBe('2026-12-08');
+    expect(lastClassifiedDay(days, '2026-12-07')).toBeNull();
+    expect(lastClassifiedDay(new Map(), '2026-12-13')).toBeNull();
   });
 });

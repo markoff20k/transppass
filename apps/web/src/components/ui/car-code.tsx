@@ -1,7 +1,31 @@
-import { useCallback, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { QueryObserver, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TECHNOLOGY_LABELS, type Paginated, type Vehicle } from '@app/shared';
 import { api } from '@/lib/api-client';
+
+const VEHICLES_KEY = ['vehicles', 'select'] as const;
+
+/**
+ * A lista de carros dos seletores, para o prefixo e o modelo. A consulta é a mesma de sempre
+ * (mesma chave, mesmo cache), mas é aberta depois de o componente montar, nunca durante a
+ * renderização: criar a consulta no meio da renderização avisa quem escuta o cache (a seção
+ * Indicadores do Dashboard) e o React reclama de atualização de um componente dentro de outro.
+ * Com a lista já em cache, o valor sai na primeira renderização, como antes.
+ */
+function useVehiclesSelect(): Paginated<Vehicle> | undefined {
+  const queryClient = useQueryClient();
+  const [data, setData] = useState(() => queryClient.getQueryData<Paginated<Vehicle>>(VEHICLES_KEY));
+  useEffect(() => {
+    const observer = new QueryObserver<Paginated<Vehicle>>(queryClient, {
+      queryKey: VEHICLES_KEY,
+      queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'),
+      staleTime: 10 * 60_000,
+    });
+    setData(observer.getCurrentResult().data);
+    return observer.subscribe((result) => setData(result.data));
+  }, [queryClient]);
+  return data;
+}
 
 /**
  * Prefixo do CCO de cada carro ("81" no lote E8, "80" no AR9, mais o número):
@@ -9,16 +33,12 @@ import { api } from '@/lib/api-client';
  * seletores usam, então a consulta é uma só e fica em cache.
  */
 export function useCcoPrefixes(): Map<string, string> {
-  const vehicles = useQuery({
-    queryKey: ['vehicles', 'select'],
-    queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'),
-    staleTime: 10 * 60_000,
-  });
+  const vehicles = useVehiclesSelect();
   return useMemo(() => {
     const map = new Map<string, string>();
-    for (const v of vehicles.data?.data ?? []) if (v.ccoPrefix) map.set(v.code, v.ccoPrefix);
+    for (const v of vehicles?.data ?? []) if (v.ccoPrefix) map.set(v.code, v.ccoPrefix);
     return map;
-  }, [vehicles.data]);
+  }, [vehicles]);
 }
 
 /**
@@ -26,18 +46,14 @@ export function useCcoPrefixes(): Map<string, string> {
  * garagem reconhece o carro; a placa fica só na ficha e na busca.
  */
 export function useCarInfo(): (code: string | null | undefined) => string {
-  const vehicles = useQuery({
-    queryKey: ['vehicles', 'select'],
-    queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500'),
-    staleTime: 10 * 60_000,
-  });
+  const vehicles = useVehiclesSelect();
   const info = useMemo(() => {
     const map = new Map<string, string>();
-    for (const v of vehicles.data?.data ?? []) {
+    for (const v of vehicles?.data ?? []) {
       map.set(v.code, [v.model, VEHICLE_TECHNOLOGY_LABELS[v.technology]].filter(Boolean).join(' · '));
     }
     return map;
-  }, [vehicles.data]);
+  }, [vehicles]);
   return useCallback((code) => (code ? info.get(code) ?? '' : ''), [info]);
 }
 

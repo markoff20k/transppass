@@ -29,6 +29,9 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
   const [shift, setShift] = useState(0);
   // Painel largo (lista): fica aberto um instante depois que o mouse sai, para dar tempo de chegar nele e rolar.
   const [lingering, setLingering] = useState(false);
+  // Esc fecha mesmo com o foco ainda no "i" (o CSS abre o painel por :focus-within e :hover);
+  // volta a valer ao sair do foco, num novo hover ou num novo clique.
+  const [dismissed, setDismissed] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -59,6 +62,7 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
       onMouseEnter={() => {
         if (leaveTimer.current) clearTimeout(leaveTimer.current);
         if (wide) setLingering(true);
+        setDismissed(false);
         place();
       }}
       onMouseLeave={() => {
@@ -67,9 +71,12 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
         leaveTimer.current = setTimeout(() => setLingering(false), 350);
       }}
       onFocus={place}
-      className={`tp-tip tp-tip--${align}${pinned || lingering ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
+      className={`tp-tip tp-tip--${align}${(pinned || lingering) && !dismissed ? ' is-open' : ''}${dismissed ? ' is-dismissed' : ''}${className ? ` ${className}` : ''}`}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') setPinned(false);
+        if (e.key !== 'Escape') return;
+        setPinned(false);
+        setLingering(false);
+        setDismissed(true);
       }}
     >
       <button
@@ -81,9 +88,13 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
         // No toque o botão nem sempre ganha foco (Safari): o clique também calcula a posição.
         onClick={() => {
           place();
+          setDismissed(false);
           setPinned((p) => !p);
         }}
-        onBlur={() => setPinned(false)}
+        onBlur={() => {
+          setPinned(false);
+          setDismissed(false);
+        }}
       >
         {trigger ?? <Info size={11} strokeWidth={2.25} aria-hidden />}
       </button>

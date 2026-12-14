@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Area,
@@ -94,6 +94,52 @@ function Tip({ title, rows, children }: { title: string; rows: TipRow[]; childre
 
 const TIP_GAP = 16;
 const TIP_EDGE = 8;
+/** Parada no ponto que arma a dica para o mouse ir até ela: só uma parada de propósito. */
+const TIP_ARM_MS = 600;
+const TIP_LEAVE_MS = 240;
+/**
+ * Presa pelo mouse, a dica só fica se ele entrar de fato nela (`TIP_REACH_DEPTH` px para dentro)
+ * logo depois de prender: quem vai até a dica vai direto, num movimento só; quem anda pela linha,
+ * devagar ou de ponto em ponto, não chega tão fundo nesse tempo e a dica volta a seguir o ponto.
+ */
+const TIP_REACH_MS = 450;
+const TIP_REACH_DEPTH = 36;
+/** Dentro da dica presa pelo mouse, sem ir a um link ou botão nesse tempo, ela fecha (seguiu varrendo). */
+const TIP_DWELL_MS = 2500;
+
+/**
+ * Onde o mouse está e se a página rolou depois do último movimento dele. O Recharts só sabe do
+ * mouse dentro do gráfico: rolando a página com o mouse parado ele segue achando que o ponto está
+ * ativo, e a dica ficaria no ar, longe do gráfico.
+ */
+// `softAt`: a hora (do evento) do movimento que prendeu a dica, para medir se o mouse chegou a ela a tempo.
+const pointer = { x: 0, y: 0, stale: false, at: 0, idle: 0, softAt: 0 };
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      // Quanto tempo o mouse ficou parado antes deste movimento, pela hora do próprio evento
+      // (com a página ocupada, os movimentos chegam em fila e o relógio da página engana).
+      pointer.idle = e.timeStamp - pointer.at;
+      pointer.at = e.timeStamp;
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.stale = false;
+    },
+    true,
+  );
+  window.addEventListener(
+    'scroll',
+    (e) => {
+      // Rolar a lista de dentro da dica fixada não conta.
+      if (!(e.target instanceof Element && e.target.closest('.chart-float'))) pointer.stale = true;
+    },
+    true,
+  );
+}
+
+/** A dica flutuante aberta agora. Só existe uma na página: a que abre fecha a anterior. */
+let shownTip: { close: () => void } | null = null;
 
 /**
  * Tooltip grande (uma lista por ponto): sai do gráfico e flutua sobre a
@@ -101,13 +147,103 @@ const TIP_EDGE = 8;
  * preso ao cartão e cortaria a lista. `x` e `y` são a posição que o Recharts
  * dá, dentro do gráfico; a âncora acha o gráfico na tela.
  *
- * `pinned`: a dica fixada pelo clique no ponto. Para de seguir o mouse, aceita
- * clique (os carros viram link) e fecha no X, no Esc, num clique fora ou ao rolar a página.
+ * Só existe uma dica flutuante na página. A solta some ao rolar a página e quando o mouse sai do
+ * gráfico; a fixada fecha no X, no Esc, num clique fora, ao rolar a página e quando o mouse vai
+ * para outro gráfico.
+ *
+ * `pinned`: a dica fixada. Para de seguir o mouse e aceita clique (os carros viram link). Fixa-se
+ * de dois jeitos: pelo clique no ponto (fica até fechar), ou levando o mouse até a dica. Para isso
+ * a dica solta "arma" depois de o mouse parar um instante no mesmo ponto (`armKey`): o primeiro
+ * movimento na direção dela chama `onEnter`, que a prende onde está (`soft`), com uma ponte
+ * invisível até o cursor. A solta nunca recebe o mouse: clicar e arrastar no gráfico seguem
+ * valendo. A presa pelo mouse só fica se ele entrar de fato na caixa logo em seguida
+ * (`TIP_REACH_MS`); fecha sozinha pouco depois de o mouse sair dela, ou se ele ficar nela sem ir a
+ * um link ou botão (`TIP_DWELL_MS`). Um clique na ponte ou no texto dela a fixa de vez (`onPin`).
+ * Fixada pelo clique, o foco vai para o X da dica e volta ao gráfico quando ela fecha.
  */
-function FloatingTip({ x, y, pinned, onClose, children }: { x: number; y: number; pinned?: boolean; onClose?: () => void; children: ReactNode }) {
+function FloatingTip({
+  x,
+  y,
+  pinned,
+  soft,
+  armKey,
+  onEnter,
+  onPin,
+  onClose,
+  children,
+}: {
+  x: number;
+  y: number;
+  pinned?: boolean;
+  soft?: boolean;
+  armKey?: string;
+  onEnter?: () => void;
+  onPin?: () => void;
+  onClose?: () => void;
+  children: ReactNode;
+}) {
   const anchor = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; side: 'right' | 'left' } | null>(null);
+  // Solta: escondida depois de uma rolagem ou com o mouse fora do gráfico, até ele voltar.
+  const [gone, setGone] = useState(() => !pinned && pointer.stale);
+  const [armed, setArmed] = useState(false);
+  const [rearm, setRearm] = useState(0);
+  const armFrom = useRef<{ x: number; y: number } | null>(null);
+  const enter = useRef(onEnter);
+  enter.current = onEnter;
+  const canArm = !pinned && !!onEnter;
+  // Arma com o mouse parado no mesmo ponto: qualquer mudança de posição recomeça a espera.
+  useEffect(() => {
+    if (!canArm) return;
+    setArmed(false);
+    const id = window.setTimeout(() => {
+      armFrom.current = { x: pointer.x, y: pointer.y };
+      setArmed(true);
+    }, TIP_ARM_MS);
+    return () => window.clearTimeout(id);
+  }, [armKey, x, y, canArm, rearm]);
+  // Armada: o mouse andou na direção da dica (e não está arrastando para aproximar): ela fica.
+  useEffect(() => {
+    if (!canArm || !armed || gone) return;
+    // O primeiro movimento depois de armar diz se o mouse parou mesmo: se ele vinha andando
+    // (movimentos em fila, com a página ocupada), a dica desarma e espera a próxima parada.
+    let checked = false;
+    const onMove = (e: PointerEvent) => {
+      const from = armFrom.current;
+      const el = box.current;
+      if (!from || !el || e.buttons !== 0) return;
+      if (!checked) {
+        checked = true;
+        if (pointer.idle < TIP_ARM_MS * 0.7) {
+          setArmed(false);
+          setRearm((n) => n + 1);
+          return;
+        }
+      }
+      const r = el.getBoundingClientRect();
+      const toward = r.left >= from.x ? e.clientX - from.x : from.x - e.clientX;
+      if (toward >= 2 && e.clientY >= r.top && e.clientY <= r.bottom) {
+        pointer.softAt = e.timeStamp;
+        enter.current?.();
+      }
+    };
+    document.addEventListener('pointermove', onMove, true);
+    return () => document.removeEventListener('pointermove', onMove, true);
+  }, [canArm, armed, gone]);
+  // Solta: some ao rolar a página e com o mouse fora do gráfico; volta quando ele se mexe lá dentro.
+  useEffect(() => {
+    if (pinned) return;
+    const chart = anchor.current?.closest('.recharts-wrapper');
+    const onScroll = () => setGone(true);
+    const onMove = (e: PointerEvent) => setGone(!(e.target instanceof Node && !!chart?.contains(e.target)));
+    window.addEventListener('scroll', onScroll, true);
+    document.addEventListener('pointermove', onMove, true);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('pointermove', onMove, true);
+    };
+  }, [pinned]);
   useLayoutEffect(() => {
     const el = box.current;
     const a = anchor.current;
@@ -120,44 +256,156 @@ function FloatingTip({ x, y, pinned, onClose, children }: { x: number; y: number
       const vw = document.documentElement.clientWidth;
       const vh = document.documentElement.clientHeight;
       const cx = c.left + x;
+      const cy = c.top + y;
+      // O ponto saiu da tela: a dica não fica grudada na borda, some.
+      if (cx < 0 || cx > vw || cy < 0 || cy > vh) {
+        setPos(null);
+        return;
+      }
       let left = cx + TIP_GAP;
-      if (left + w > vw - TIP_EDGE) left = cx - TIP_GAP - w;
+      // De que lado do cursor a dica ficou: a ponte invisível até o mouse vai nesse lado.
+      let side: 'right' | 'left' = 'right';
+      if (left + w > vw - TIP_EDGE) {
+        left = cx - TIP_GAP - w;
+        side = 'left';
+      }
       left = Math.max(TIP_EDGE, Math.min(left, vw - TIP_EDGE - w));
-      const top = Math.max(TIP_EDGE, Math.min(c.top + y - h / 2, vh - TIP_EDGE - h));
-      setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
+      const top = Math.max(TIP_EDGE, Math.min(cy - h / 2, vh - TIP_EDGE - h));
+      setPos((p) => (p && p.left === left && p.top === top && p.side === side ? p : { left, top, side }));
     };
     place();
     // A lista chega depois do tooltip abrir: o tamanho muda e a posição acompanha.
     const ro = new ResizeObserver(place);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [x, y]);
+  }, [x, y, gone]);
+  // Presa pelo mouse: fecha pouco depois de o mouse sair dela (voltando a tempo, fica).
+  const leave = useRef<number | null>(null);
+  const stay = () => {
+    if (leave.current !== null) window.clearTimeout(leave.current);
+    leave.current = null;
+  };
+  useEffect(() => stay, []);
   useEffect(() => {
     if (!pinned || !onClose) return;
     const inside = (t: EventTarget | null) => t instanceof Node && !!box.current?.contains(t);
+    const own = anchor.current?.closest('.chart');
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     const onDown = (e: PointerEvent) => !inside(e.target) && onClose();
     const onScroll = (e: Event) => !inside(e.target) && onClose();
+    const onMove = (e: PointerEvent) => {
+      if (inside(e.target)) {
+        stay();
+        return;
+      }
+      // O mouse foi para outro gráfico: a dica de lá abre, esta fecha.
+      const other = e.target instanceof Element ? e.target.closest('.recharts-wrapper') : null;
+      if (other && !own?.contains(other)) onClose();
+      else if (soft && leave.current === null) leave.current = window.setTimeout(onClose, TIP_LEAVE_MS);
+    };
+    // O mouse saiu da janela: a presa pelo mouse não fica esperando por ele.
+    const onOut = () => soft && onClose();
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('pointermove', onMove, true);
+    document.documentElement.addEventListener('pointerleave', onOut);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onClose);
     return () => {
+      stay();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('pointermove', onMove, true);
+      document.documentElement.removeEventListener('pointerleave', onOut);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onClose);
     };
-  }, [pinned, onClose]);
+  }, [pinned, soft, onClose]);
+  // Presa pelo mouse: fica só se o mouse entrar de fato na caixa logo depois de prender (a ponte
+  // não conta), e fecha se ele ficar nela sem ir a um link ou botão (estava varrendo a linha).
+  useEffect(() => {
+    if (!pinned || !soft || !onClose) return;
+    let reached = false;
+    let dwell: number | null = null;
+    // O prazo conta pela hora dos próprios eventos: com a página ocupada eles chegam em fila, e o
+    // relógio da página daria o mouse por atrasado quando ele foi direto.
+    const softAt = pointer.softAt;
+    const check = () => {
+      if (reached) return;
+      // Passou do prazo sem chegar, ou o mouse parou no caminho (na ponte).
+      if (pointer.at - softAt > TIP_REACH_MS || performance.now() - pointer.at > TIP_REACH_MS) onClose();
+      else late = window.setTimeout(check, 100);
+    };
+    let late = window.setTimeout(check, TIP_REACH_MS);
+    const wait = () => {
+      if (dwell === null) dwell = window.setTimeout(onClose, TIP_DWELL_MS);
+    };
+    const onMove = (e: PointerEvent) => {
+      const el = box.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const inBox = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!reached) {
+        if (e.timeStamp - softAt > TIP_REACH_MS) {
+          onClose();
+          return;
+        }
+        const depth = el.classList.contains('on-left') ? r.right - e.clientX : e.clientX - r.left;
+        if (!inBox || depth < TIP_REACH_DEPTH) return;
+        reached = true;
+        window.clearTimeout(late);
+      }
+      if (inBox && e.target instanceof Element && e.target.closest('a,button')) {
+        if (dwell !== null) window.clearTimeout(dwell);
+        dwell = null;
+      } else wait();
+    };
+    document.addEventListener('pointermove', onMove, true);
+    return () => {
+      window.clearTimeout(late);
+      if (dwell !== null) window.clearTimeout(dwell);
+      document.removeEventListener('pointermove', onMove, true);
+    };
+  }, [pinned, soft, onClose]);
+  // Fixada pelo clique: o foco vai para a dica (o X; o Tab segue pelos links dela) e volta ao fechar.
+  // Aqui só se guarda quem tinha o foco; ele passa ao X quando a dica aparece (escondida não recebe foco).
+  useEffect(() => {
+    if (!pinned || soft) return;
+    const prev = document.activeElement instanceof HTMLElement || document.activeElement instanceof SVGElement ? document.activeElement : null;
+    return () => {
+      const now = document.activeElement;
+      // Só devolve se o foco ficou sem dono (a dica saiu); um clique em outro lugar já o levou.
+      if (prev?.isConnected && (!now || now === document.body || !now.isConnected)) prev.focus({ preventScroll: true });
+    };
+  }, [pinned, soft]);
+  // Uma dica por vez: esta, ao aparecer, fecha a que estava aberta (em outro gráfico).
+  const visible = !!pos && !gone;
+  useEffect(() => {
+    if (pinned && !soft && visible) box.current?.querySelector<HTMLElement>('.chart-float__close')?.focus({ preventScroll: true });
+  }, [pinned, soft, visible]);
+  const self = useRef({ close: () => {} });
+  self.current.close = pinned ? (onClose ?? (() => {})) : () => setGone(true);
+  useEffect(() => {
+    if (!visible) return;
+    const me = self.current;
+    if (shownTip && shownTip !== me) shownTip.close();
+    shownTip = me;
+    return () => {
+      if (shownTip === me) shownTip = null;
+    };
+  }, [visible]);
   return (
     <>
       <span ref={anchor} hidden />
       {createPortal(
         <div
           ref={box}
-          className={`chart-float${pinned ? ' is-pinned' : ''}`}
+          className={`chart-float${pinned ? ' is-pinned' : ''}${pinned && soft ? ' is-soft' : ''}${!pinned && armed ? ' is-armed' : ''}${pos ? ` on-${pos.side}` : ''}`}
           role={pinned ? 'dialog' : undefined}
-          style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
+          tabIndex={pinned ? -1 : undefined}
+          style={pos && !gone ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
+          // Clique na ponte (em cima do ponto) ou no texto da dica, fora de link e botão: fixa a dica de vez.
+          onClick={pinned && soft && onPin ? (e) => !(e.target instanceof Element && e.target.closest('a,button')) && onPin() : undefined}
         >
           {pinned && onClose && (
             <button type="button" className="chart-float__close" onClick={onClose} aria-label="Fechar" title="Fechar (Esc)">
@@ -181,12 +429,13 @@ export interface TipEventsCtx {
 }
 
 /**
- * Dica fixada pelo clique no ponto. Passando o mouse, a dica segue o cursor e não dá para clicar
- * nela; o clique no ponto a prende no lugar para o usuário escolher o carro. Sem lista na dica
- * (toque, ou lista desligada), o clique segue para `fallback`.
+ * Dica fixada. Passando o mouse, a dica segue o cursor; ela se prende no lugar, para o usuário
+ * escolher o carro ou o evento, pelo clique no ponto ou levando o mouse até ela (`pinSoft`, que
+ * fecha sozinha quando o mouse sai). Sem lista na dica (toque, ou lista desligada), o clique
+ * segue para `fallback`.
  */
 function usePinnedTip(enabled: boolean) {
-  const [pin, setPin] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [pin, setPin] = useState<{ key: string; x: number; y: number; soft?: boolean } | null>(null);
   const last = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (!enabled) setPin(null);
@@ -201,8 +450,16 @@ function usePinnedTip(enabled: boolean) {
     },
     pinAt: (key: string) => {
       const c = last.current;
-      if (c) setPin((p) => (p?.key === key ? null : { key, x: c.x, y: c.y }));
+      // Clique no ponto: prende; na dica já presa pelo mouse, o clique a torna fixa de vez.
+      if (c) setPin((p) => (p?.key === key && !p.soft ? null : { key, x: c.x, y: c.y }));
     },
+    /** O mouse foi para a dica solta: ela fica onde está e passa a aceitar clique. */
+    pinSoft: (key: string) => {
+      const c = last.current;
+      if (c) setPin({ key, x: c.x, y: c.y, soft: true });
+    },
+    /** Clique em cima do ponto com a dica presa pelo mouse: fica onde está, fixa de vez. */
+    pinHard: () => setPin((p) => (p ? { key: p.key, x: p.x, y: p.y } : p)),
   };
 }
 
@@ -218,14 +475,20 @@ function weekdayLabel(iso: string): string {
 function Legend({
   items,
   note,
+  noteTitle,
   tools,
+  oneLine = false,
 }: {
   items: { kind: 'line' | 'dash' | 'bar' | 'area' | 'hatch'; color: string; label: string }[];
   note?: ReactNode;
+  /** A nota por extenso, para o title: numa linha só ela pode terminar em reticências. */
+  noteTitle?: string;
   tools?: ReactNode;
+  /** Legenda de altura fixa (uma linha): os gráficos da mesma linha de cartões ficam da mesma altura. */
+  oneLine?: boolean;
 }) {
   return (
-    <div className="chart__legend">
+    <div className={`chart__legend${oneLine ? ' chart__legend--line' : ''}`}>
       {items.map((it) => (
         <span key={it.label} className="chart__legend-item">
           <i
@@ -235,7 +498,11 @@ function Legend({
           {it.label}
         </span>
       ))}
-      {note && <span className="chart__legend-note">{note}</span>}
+      {note && (
+        <span className="chart__legend-note" title={noteTitle}>
+          {note}
+        </span>
+      )}
       {tools && <span className="chart__legend-tools">{tools}</span>}
     </div>
   );
@@ -249,6 +516,101 @@ function niceStep(span: number): number {
   return f * mag;
 }
 
+/** Margem direita de todo gráfico de série: cabe metade do último rótulo do eixo X ("08/12", "dez/26") sem cortar. */
+const CHART_RIGHT = 20;
+
+interface NiceAxis {
+  lo: number;
+  hi: number;
+  ticks: number[];
+  /** Casas decimais do passo: todas as marcas do eixo saem com as mesmas. */
+  decimals: number;
+}
+
+/**
+ * Eixo de valor com passos redondos (1, 2, 2,5 ou 5 vezes uma potência de dez) e 4 a 5 marcas.
+ * Nunca desce de zero nem passa de `cap` (100 nos percentuais); `fromZero` prende a base em zero
+ * (barras). `decimals` é o máximo de casas que o passo pode ter (0 em contagem, 1 em percentual,
+ * 2 em consumo).
+ */
+function niceAxis(min: number, max: number, { fromZero = false, cap = Infinity, decimals = 0 }: { fromZero?: boolean; cap?: number; decimals?: number } = {}): NiceAxis {
+  let a = fromZero ? 0 : Math.max(0, Math.min(min, max));
+  let b = Math.min(cap, Math.max(min, max, a));
+  // Série chata (um ponto, ou todos iguais): abre um pouco em volta, para o passo não virar a menor casa.
+  const least = Math.max(10 ** -decimals, Math.abs(b) * 0.02);
+  if (b - a < least) {
+    if (!fromZero) a = Math.max(0, a - least / 2);
+    b = Math.min(cap, Math.max(b + least / 2, a + least));
+  }
+  for (let exp = -decimals; exp < 16; exp += 1) {
+    for (const m of [1, 2, 2.5, 5]) {
+      const d = Math.max(0, (m === 2.5 ? 1 : 0) - exp);
+      if (d > decimals) continue;
+      const step = m * 10 ** exp;
+      let lo = Math.floor(a / step + 1e-9) * step;
+      let hi = Math.ceil(b / step - 1e-9) * step;
+      let n = Math.round((hi - lo) / step);
+      if (n > 4) continue;
+      // Poucas marcas: abre o eixo, uma para cima e outra para baixo, sem passar do teto nem de zero.
+      for (let up = true; n < 3; up = !up) {
+        const canUp = hi + step <= cap + 1e-9;
+        const canDown = !fromZero && lo - step >= -1e-9;
+        if (!canUp && !canDown) break;
+        if ((up && canUp) || !canDown) hi += step;
+        else lo -= step;
+        n += 1;
+      }
+      const round = (v: number) => Math.round(v * 10 ** (d + 2)) / 10 ** (d + 2);
+      const ticks = Array.from({ length: n + 1 }, (_, i) => round(lo + i * step));
+      return { lo: ticks[0]!, hi: ticks[n]!, ticks, decimals: d };
+    }
+  }
+  return { lo: a, hi: b, ticks: [a, b], decimals };
+}
+
+/**
+ * Rótulo de km no eixo, um formato só para todas as marcas: o número inteiro ("2.000") nos eixos
+ * pequenos e nos de MKBF (`full`); "95 mil" e "2,5 mi" nos grandes, com as mesmas casas em todas.
+ */
+function kmTickFormat(ticks: number[], full: boolean): (v: number) => string {
+  const top = Math.max(0, ...ticks.map((t) => Math.abs(t)));
+  const fits = (size: number, d: number) => ticks.every((t) => Math.abs((t / size) * 10 ** d - Math.round((t / size) * 10 ** d)) < 1e-6);
+  const by = (size: number, d: number, suffix: string) => (v: number) => (v === 0 ? '0' : `${(v / size).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })} ${suffix}`);
+  if (!full && top >= 1_000_000) return by(1_000_000, fits(1_000_000, 0) ? 0 : fits(1_000_000, 1) ? 1 : 2, 'mi');
+  if (!full && top >= 10_000 && fits(1000, 0)) return by(1000, 0, 'mil');
+  return (v) => formatNumber(v);
+}
+
+/** Máximo de rótulos no eixo X: cartões pequenos e cartões grandes (MKBF, Disponibilidade). */
+const X_TICKS = 8;
+const X_TICKS_LARGE = 10;
+
+/**
+ * Rótulos do eixo X de categoria: contados do último ponto para trás, com passo fixo, para o último
+ * ponto (o dia ou o mês mais recente) ter sempre o rótulo e os cartões do mesmo período terem o mesmo
+ * ritmo. O passo sai de uma lista curta (1, 2, 4, 7, 14, 28): cartões com 24 ou 26 dias no eixo (cada
+ * fonte tem dado até um dia) ficam com o mesmo passo. Usar com `interval={0}`.
+ */
+const X_STEPS = [1, 2, 4, 7, 14, 28];
+function xTicks(labels: string[], max: number): string[] {
+  const n = labels.length;
+  const step = X_STEPS.find((s) => Math.ceil(n / s) <= max) ?? Math.ceil(n / max);
+  const out: string[] = [];
+  for (let i = n - 1; i >= 0; i -= step) out.unshift(labels[i]!);
+  return out;
+}
+
+/** "08/12" de uma data AAAA-MM-DD. */
+const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/** O último mês da série está em curso: o dado vai só até `through` (AAAA-MM-DD), antes do fim do mês. */
+function partialMonth(lastKey: string | undefined, through: string | undefined): boolean {
+  if (!lastKey || !through || through.slice(0, 7) !== lastKey.slice(0, 7)) return false;
+  const y = Number(through.slice(0, 4));
+  const m = Number(through.slice(5, 7));
+  return Number(through.slice(8, 10)) < new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
 // --- MKBF por mês ----------------------------------------------------------
 
 /** Um dia só, hora a hora: barras de quebras por hora; o MKBF do dia fica na legenda. */
@@ -260,11 +622,13 @@ export function MkbfHourChart({
   dayTotal: { kmTraveled: number; unscheduledReturns: number; mkbf: number | null } | null;
 }) {
   const rows = points.map((p) => ({ ...p, label: `${p.key}h` }));
-  const max = Math.max(1, ...rows.map((r) => r.unscheduledReturns));
+  const axis = niceAxis(0, Math.max(1, ...rows.map((r) => r.unscheduledReturns)), { fromZero: true });
   return (
     <div className="chart chart--fill">
       <Legend
-        items={[{ kind: 'bar', color: 'var(--chart-1)', label: 'quebras na hora' }]}
+        oneLine
+        items={[{ kind: 'bar', color: 'var(--chart-1)', label: 'Quebras na hora' }]}
+        noteTitle={dayTotal ? `MKBF do dia ${dayTotal.mkbf === null ? '—' : `${formatNumber(dayTotal.mkbf)} km`} · ${formatNumber(dayTotal.kmTraveled)} km ÷ ${dayTotal.unscheduledReturns} quebras` : undefined}
         note={
           dayTotal ? (
             <>
@@ -276,16 +640,10 @@ export function MkbfHourChart({
         }
       />
       <ResponsiveContainer>
-        <ComposedChart data={rows} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
+        <ComposedChart data={rows} margin={{ top: 12, right: CHART_RIGHT, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} interval={2} />
-          <YAxis
-            axisLine={false}
-            tickLine={false}
-            width={36}
-            allowDecimals={false}
-            domain={[0, Math.max(2, max)]}
-          />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <YAxis axisLine={false} tickLine={false} width={36} allowDecimals={false} domain={[axis.lo, axis.hi]} ticks={axis.ticks} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
             content={({ active, payload }) => {
@@ -293,7 +651,7 @@ export function MkbfHourChart({
               const p = payload[0]!.payload as (typeof rows)[number];
               return (
                 <Tip
-                  title={`faixa ${p.label}`}
+                  title={`Faixa ${p.label}`}
                   rows={[
                     {
                       label: 'Quebras',
@@ -326,10 +684,13 @@ export function MkbfTrendChart({
   target,
   events,
   onPick,
+  through,
 }: {
   points: MkbfSeriesPoint[];
   bucket: 'day' | 'month';
-  /** Meta do MKBF (km): entra na dica, com o ponto comparado a ela. */
+  /** Último dia com dado (AAAA-MM-DD): por mês, o mês em curso sai tracejado e a dica diz "até 08/12". */
+  through?: string;
+  /** Meta do MKBF (km): a linha tracejada do gráfico, a legenda e a dica do ponto. */
   target?: number;
   /** O que entra na dica do ponto, abaixo dos números: os carros que quebraram (dia AAAA-MM-DD ou mês AAAA-MM). */
   events?: (key: string, ctx: TipEventsCtx) => ReactNode;
@@ -355,15 +716,24 @@ export function MkbfTrendChart({
     min: 2,
     onPick: events ? (r) => tip.pinAt(r.month) : onPick ? (r) => onPick(r.month) : undefined,
   });
-  const rows = zoom.visible;
+  // Mês em curso (por mês, com o dado até antes do fim do mês): o último trecho da linha sai tracejado,
+  // para a queda parcial não parecer um mês ruim. A linha cheia para no penúltimo mês.
+  const partialKey = bucket === 'month' && partialMonth(all[all.length - 1]?.month, through) ? all[all.length - 1]!.month : null;
+  const rows = zoom.visible.map((r, i, list) => {
+    const tailFrom = partialKey && list[list.length - 1]?.month === partialKey ? list.length - 2 : Infinity;
+    return { ...r, yMain: i === list.length - 1 && tailFrom !== Infinity ? null : r.y, yTail: i >= tailFrom ? r.y : null };
+  });
+  const tailed = rows.some((r) => r.yTail !== null);
   const valid = rows.filter((r) => r.y !== null).map((r) => r.y as number);
   const avg =
     bucket === 'month' && valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
 
   // Eixo apertado no intervalo real: a variação entre meses é o que importa,
   // não a distância até zero.
-  const min = valid.length ? Math.min(...valid) : 0;
-  const max = valid.length ? Math.max(...valid) : 1;
+  // A meta entra na conta do eixo: a linha dela aparece sempre, com o dado acima ou abaixo.
+  const inAxis = target !== undefined ? [...valid, target] : valid;
+  const min = inAxis.length ? Math.min(...inAxis) : 0;
+  const max = inAxis.length ? Math.max(...inAxis) : 1;
   const step = niceStep(Math.max(max - min, 1) * 1.6);
   const lo = Math.max(0, Math.floor((min - step) / step) * step);
   const hi = Math.ceil((max + step * 0.6) / step) * step;
@@ -383,8 +753,8 @@ export function MkbfTrendChart({
           ]
         : [{ label: 'MKBF do mês', value: km(p.mkbf), color: 'var(--chart-1)' }];
     if (target !== undefined) tipRows.push({ label: 'Meta', value: `${formatNumber(target)} km` });
-    tipRows.push({ label: 'Km rodados', value: formatNumber(p.kmTraveled) }, { label: 'Quebras', value: String(p.unscheduledReturns) });
-    const title = bucket === 'day' ? weekdayLabel(p.month) : p.label;
+    tipRows.push({ label: 'Km rodados', value: `${formatNumber(p.kmTraveled)} km` }, { label: 'Quebras', value: String(p.unscheduledReturns) });
+    const title = bucket === 'day' ? weekdayLabel(p.month) : p.month === partialKey && through ? `${p.label} · até ${dayMonth(through)}` : p.label;
     return { title, tipRows };
   };
   const pinned = tip.pin && events ? all.find((r) => r.month === tip.pin!.key) : undefined;
@@ -392,29 +762,35 @@ export function MkbfTrendChart({
   return (
     <div className="chart chart--fill chart--zoomable">
       {pinned && pinTip && tip.pin && events && (
-        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned onClose={tip.close}>
+        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned soft={tip.pin.soft} onPin={tip.pinHard} onClose={tip.close}>
           <Tip title={pinTip.title} rows={pinTip.tipRows}>
             {events(pinned.month, { pinned: true, close: tip.close })}
           </Tip>
         </FloatingTip>
       )}
       <Legend
+        oneLine
         items={[
           {
             kind: 'area',
             color: 'var(--chart-1)',
             label: bucket === 'month' ? 'MKBF do mês' : 'MKBF acumulado no período',
           },
+          // A média simples dos meses em linha cheia e fina; o tracejado é só da meta, como na
+          // Disponibilidade. Não é o MKBF do período (km ÷ quebras do período todo, o número do cartão).
           ...(avg !== null
             ? [
                 {
-                  kind: 'dash' as const,
-                  color: 'var(--color-text-muted)',
-                  label: `média do período ${formatNumber(Math.round(avg))} km`,
+                  kind: 'line' as const,
+                  color: 'var(--chart-2)',
+                  label: `Média dos meses ${formatNumber(Math.round(avg))} km`,
                 },
               ]
             : []),
+          ...(target !== undefined ? [{ kind: 'dash' as const, color: 'var(--color-text-muted)', label: `Meta ${formatNumber(target)} km` }] : []),
         ]}
+        noteTitle={tailed && through ? `Mês em curso: dado até ${dayMonth(through)} (trecho tracejado)` : undefined}
+        note={tailed && through ? <span className="chart__legend-opt">Mês em curso até {dayMonth(through)}</span> : undefined}
         tools={
           <ZoomTools
             zoom={zoom}
@@ -425,7 +801,7 @@ export function MkbfTrendChart({
       <ResponsiveContainer>
         <AreaChart
           data={rows}
-          margin={{ top: 18, right: 16, left: 0, bottom: 0 }}
+          margin={{ top: 18, right: CHART_RIGHT, left: 0, bottom: 0 }}
           {...zoom.chartProps}
         >
           <defs>
@@ -440,6 +816,8 @@ export function MkbfTrendChart({
             axisLine={false}
             tickLine={false}
             padding={{ left: 18, right: 18 }}
+            ticks={xTicks(rows.map((r) => r.label), X_TICKS_LARGE)}
+            interval={0}
           />
           <YAxis
             axisLine={false}
@@ -449,7 +827,8 @@ export function MkbfTrendChart({
             ticks={ticks}
             tickFormatter={(v: number) => formatNumber(v)}
           />
-          {avg !== null && <ReferenceLine y={avg} />}
+          {avg !== null && <ReferenceLine y={avg} className="chart__avg" />}
+          {target !== undefined && <ReferenceLine y={target} />}
           {zoom.drag && rows[zoom.drag.a] && rows[zoom.drag.b] && (
             <ReferenceArea
               x1={rows[zoom.drag.a]!.label}
@@ -470,7 +849,7 @@ export function MkbfTrendChart({
               const dragging = zoom.drag !== null && zoom.drag.a !== zoom.drag.b;
               if (!events || dragging || !coordinate) return <Tip title={title} rows={tipRows} />;
               return (
-                <FloatingTip x={coordinate.x} y={coordinate.y}>
+                <FloatingTip x={coordinate.x} y={coordinate.y} armKey={p.month} onEnter={() => tip.pinSoft(p.month)}>
                   <Tip title={title} rows={tipRows}>
                     {events(p.month, { pinned: false, close: tip.close })}
                   </Tip>
@@ -480,7 +859,7 @@ export function MkbfTrendChart({
           />
           <Area
             type="monotone"
-            dataKey="y"
+            dataKey="yMain"
             stroke="var(--chart-1)"
             strokeWidth={2.4}
             fill="url(#mkbfFill)"
@@ -495,7 +874,7 @@ export function MkbfTrendChart({
             {...CHART_ANIM}
           >
             <LabelList
-              dataKey="y"
+              dataKey="yMain"
               content={({ x, y, value, index }) => {
                 // Só o último mês leva o número: é o que o gestor lê de longe.
                 if (
@@ -519,6 +898,33 @@ export function MkbfTrendChart({
               }}
             />
           </Area>
+          {/* Mês em curso: o último trecho tracejado, com o número do mês até o último dia com dado. */}
+          {tailed && (
+            <Area
+              type="monotone"
+              dataKey="yTail"
+              stroke="var(--chart-1)"
+              strokeWidth={2.4}
+              strokeDasharray="4 3"
+              fill="none"
+              connectNulls={false}
+              dot={{ r: 3.5, fill: 'var(--color-surface)', stroke: 'var(--chart-1)', strokeWidth: 2 }}
+              activeDot={{ r: 5.5, fill: 'var(--chart-1)', stroke: 'var(--color-surface)', strokeWidth: 2 }}
+              {...CHART_ANIM}
+            >
+              <LabelList
+                dataKey="yTail"
+                content={({ x, y, value, index }) => {
+                  if (index !== rows.length - 1 || value === null || value === undefined || x === undefined || y === undefined) return null;
+                  return (
+                    <text x={Number(x)} y={Number(y) - 12} textAnchor="end" className="chart__endlabel">
+                      {formatNumber(Number(value))} km
+                    </text>
+                  );
+                }}
+              />
+            </Area>
+          )}
         </AreaChart>
       </ResponsiveContainer>
     </div>
@@ -570,7 +976,8 @@ export function AvailabilityByDayChart({
   const color = belowTarget ? 'var(--chart-5)' : 'var(--chart-4)';
   const avg = rows.length ? rows.reduce((a, r) => a + r.pct, 0) / rows.length : null;
   const worst = rows.length ? rows.reduce((a, b) => (b.pct < a.pct ? b : a)) : null;
-  const tickEvery = rows.length > 40 ? 6 : rows.length > 20 ? 3 : rows.length > 10 ? 1 : 0;
+  // No máximo dez rótulos no eixo X, qualquer que seja o período (um ano por dia são mais de 300 pontos), contados do último dia.
+  const dayTicks = xTicks(rows.map((r) => r.label), X_TICKS_LARGE);
   const dayTipRows = (p: (typeof all)[number]): TipRow[] => [
     { label: 'Operacional', value: `${p.pct.toLocaleString('pt-BR')}%`, color },
     { label: 'Apta na saída', value: `${p.ready.toLocaleString('pt-BR')}%`, color: 'var(--chart-2)' },
@@ -580,29 +987,36 @@ export function AvailabilityByDayChart({
   return (
     <div className="chart chart--fill chart--zoomable">
       {pinned && tip.pin && events && (
-        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned onClose={tip.close}>
+        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned soft={tip.pin.soft} onPin={tip.pinHard} onClose={tip.close}>
           <Tip title={weekdayLabel(pinned.key)} rows={dayTipRows(pinned)}>
             {events(pinned.key, { pinned: true, close: tip.close })}
           </Tip>
         </FloatingTip>
       )}
       <Legend
+        oneLine
         items={[
-          { kind: 'area', color, label: 'operacional' },
-          { kind: 'line', color: 'var(--chart-2)', label: 'apta na saída' },
-          { kind: 'dash', color: 'var(--color-text-muted)', label: `meta ${targetPct}%` },
+          { kind: 'area', color, label: 'Operacional' },
+          { kind: 'line', color: 'var(--chart-2)', label: 'Apta na saída' },
+          { kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${targetPct}%` },
         ]}
+        noteTitle={worst && avg !== null ? `média ${avg.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% · pior dia ${worst.label} · ${worst.pct.toLocaleString('pt-BR')}%` : undefined}
         note={
           worst && avg !== null ? (
             <>
-              média <b>{avg.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b> · pior dia <b>{worst.label}</b> · {worst.pct.toLocaleString('pt-BR')}%
+              média <b>{avg.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b>
+              {/* Em cartão estreito o pior dia sai inteiro (fica no title), em vez de cortar no meio do número. */}
+              <span className="chart__legend-opt">
+                {' '}
+                · pior dia <b>{worst.label}</b> · {worst.pct.toLocaleString('pt-BR')}%
+              </span>
             </>
           ) : undefined
         }
         tools={<ZoomTools zoom={zoom} rangeLabel={rows.length ? `${rows[0]!.label} – ${rows[rows.length - 1]!.label}` : ''} />}
       />
       <ResponsiveContainer>
-        <ComposedChart data={rows} margin={{ top: 12, right: 12, left: 0, bottom: 0 }} {...zoom.chartProps}>
+        <ComposedChart data={rows} margin={{ top: 12, right: CHART_RIGHT, left: 0, bottom: 0 }} {...zoom.chartProps}>
           <defs>
             <linearGradient id="availDayFill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={color} stopOpacity={0.26} />
@@ -610,7 +1024,7 @@ export function AvailabilityByDayChart({
             </linearGradient>
           </defs>
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} interval={tickEvery} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={dayTicks} interval={0} />
           <YAxis axisLine={false} tickLine={false} width={44} domain={[lo, 100]} ticks={ticks} tickFormatter={(v: number) => `${v}%`} />
           <ReferenceLine y={targetPct} />
           {zoom.drag && rows[zoom.drag.a] && rows[zoom.drag.b] && (
@@ -627,7 +1041,7 @@ export function AvailabilityByDayChart({
               const dragging = zoom.drag !== null && zoom.drag.a !== zoom.drag.b;
               if (!events || dragging || !coordinate) return <Tip title={p.label} rows={dayTipRows(p)} />;
               return (
-                <FloatingTip x={coordinate.x} y={coordinate.y}>
+                <FloatingTip x={coordinate.x} y={coordinate.y} armKey={p.key} onEnter={() => tip.pinSoft(p.key)}>
                   <Tip title={weekdayLabel(p.key)} rows={dayTipRows(p)}>
                     {events(p.key, { pinned: false, close: tip.close })}
                   </Tip>
@@ -693,7 +1107,7 @@ export function AvailabilityByHourChart({
   const belowTarget = minPct < targetPct;
   const color = belowTarget ? 'var(--chart-5)' : 'var(--chart-4)';
 
-  const tickEvery = rows.length > 12 ? 2 : rows.length > 8 ? 1 : 0;
+  const hourTicks = xTicks(rows.map((r) => r.hour), X_TICKS_LARGE);
   const hourTipRows = (p: (typeof all)[number]): TipRow[] => [
     {
       label: dayLabel ? dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1) : 'Dia',
@@ -711,18 +1125,20 @@ export function AvailabilityByHourChart({
   return (
     <div className="chart chart--fill chart--zoomable">
       {pinned && tip.pin && events && (
-        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned onClose={tip.close}>
-          <Tip title={`faixa ${pinned.hour}`} rows={hourTipRows(pinned)}>
+        <FloatingTip x={tip.pin.x} y={tip.pin.y} pinned soft={tip.pin.soft} onPin={tip.pinHard} onClose={tip.close}>
+          <Tip title={`Faixa ${pinned.hour}`} rows={hourTipRows(pinned)}>
             {events(Number(pinned.key), { pinned: true, close: tip.close })}
           </Tip>
         </FloatingTip>
       )}
       <Legend
+        oneLine
         items={[
-          ...(dayLabel ? [{ kind: 'area' as const, color, label: dayLabel }] : []),
-          { kind: 'line', color: 'var(--chart-2)', label: `média ${days} dias` },
-          { kind: 'dash', color: 'var(--color-text-muted)', label: `meta ${targetPct}%` },
+          ...(dayLabel ? [{ kind: 'area' as const, color, label: dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1) }] : []),
+          { kind: 'line', color: 'var(--chart-2)', label: `Média ${days} dias` },
+          { kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${targetPct}%` },
         ]}
+        noteTitle={worst && dayLabel ? `pior faixa de ${dayLabel} ${worst.hour} · ${(worst.today as number).toLocaleString('pt-BR')}%` : undefined}
         note={
           worst && dayLabel ? (
             <>
@@ -741,7 +1157,7 @@ export function AvailabilityByHourChart({
       <ResponsiveContainer>
         <ComposedChart
           data={rows}
-          margin={{ top: 12, right: 12, left: 0, bottom: 0 }}
+          margin={{ top: 12, right: CHART_RIGHT, left: 0, bottom: 0 }}
           {...zoom.chartProps}
         >
           <defs>
@@ -751,7 +1167,7 @@ export function AvailabilityByHourChart({
             </linearGradient>
           </defs>
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="hour" axisLine={false} tickLine={false} interval={tickEvery} />
+          <XAxis dataKey="hour" axisLine={false} tickLine={false} ticks={hourTicks} interval={0} />
           <YAxis
             axisLine={false}
             tickLine={false}
@@ -778,10 +1194,10 @@ export function AvailabilityByHourChart({
               if (!active || !payload?.length || tip.pin) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
               const dragging = zoom.drag !== null && zoom.drag.a !== zoom.drag.b;
-              if (!events || dragging || !coordinate) return <Tip title={`faixa ${p.hour}`} rows={hourTipRows(p)} />;
+              if (!events || dragging || !coordinate) return <Tip title={`Faixa ${p.hour}`} rows={hourTipRows(p)} />;
               return (
-                <FloatingTip x={coordinate.x} y={coordinate.y}>
-                  <Tip title={`faixa ${p.hour}`} rows={hourTipRows(p)}>
+                <FloatingTip x={coordinate.x} y={coordinate.y} armKey={String(p.key)} onEnter={() => tip.pinSoft(String(p.key))}>
+                  <Tip title={`Faixa ${p.hour}`} rows={hourTipRows(p)}>
                     {events(Number(p.key), { pinned: false, close: tip.close })}
                   </Tip>
                 </FloatingTip>
@@ -843,39 +1259,49 @@ export function EventsPerDayChart({
   });
   const last = rows[rows.length - 1];
   const total = rows.reduce((s, r) => s + r.count, 0);
-  const unit = bucket === 'week' ? 'semana' : bucket === 'hour' ? 'hora' : 'dia';
-  const tick = Math.max(0, Math.ceil(rows.length / 7) - 1);
+  const axis = niceAxis(0, Math.max(1, ...rows.map((r) => Math.max(r.count, r.avg))), { fromZero: true });
+  const lastLabel = bucket === 'hour' ? 'total do dia' : bucket === 'week' ? 'semana atual' : 'último dia';
 
   return (
     <div className="chart chart--fill">
       <Legend
+        oneLine
         items={[
-          { kind: 'bar', color: 'var(--chart-3)', label: `quebras na ${unit}` },
+          { kind: 'bar', color: 'var(--chart-3)', label: bucket === 'week' ? 'Quebras na semana' : bucket === 'hour' ? 'Quebras na hora' : 'Quebras no dia' },
           {
             kind: 'line',
             color: 'var(--chart-1)',
-            label: bucket === 'week' ? 'média de 4 semanas' : bucket === 'hour' ? 'média de 3 horas' : 'média de 7 dias',
+            label: bucket === 'week' ? 'Média de 4 semanas' : bucket === 'hour' ? 'Média de 3 horas' : 'Média de 7 dias',
           },
         ]}
+        noteTitle={last ? `${lastLabel} ${bucket === 'hour' ? formatNumber(total) : last.count}${bucket === 'hour' ? '' : ` · período ${formatNumber(total)}`}` : undefined}
         note={
           last ? (
-            <>
-              {bucket === 'hour' ? 'total do dia' : bucket === 'week' ? 'semana atual' : 'último dia'}{' '}
-              <b>{bucket === 'hour' ? formatNumber(total) : last.count}</b>
-              {bucket === 'hour' ? '' : ` · período ${formatNumber(total)}`}
-            </>
+            bucket === 'hour' ? (
+              <>
+                {lastLabel} <b>{formatNumber(total)}</b>
+              </>
+            ) : (
+              <>
+                {/* O valor do último dia já está em cima da barra: em cartão estreito fica só o total do período. */}
+                <span className="chart__legend-opt">
+                  {lastLabel} <b>{last.count}</b> ·{' '}
+                </span>
+                período {formatNumber(total)}
+              </>
+            )
           ) : undefined
         }
       />
       <ResponsiveContainer>
         <ComposedChart
           data={rows}
-          margin={{ top: 16, right: 12, left: 0, bottom: 0 }}
+          margin={{ top: 16, right: CHART_RIGHT, left: 0, bottom: 0 }}
           barCategoryGap="35%"
         >
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} interval={tick} />
-          <YAxis axisLine={false} tickLine={false} width={30} allowDecimals={false} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <YAxis axisLine={false} tickLine={false} width={30} allowDecimals={false} domain={[axis.lo, axis.hi]} ticks={axis.ticks} tickFormatter={(v: number) => formatNumber(v)} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
             content={({ active, payload }) => {
@@ -883,11 +1309,11 @@ export function EventsPerDayChart({
               const p = payload[0]!.payload as (typeof rows)[number];
               return (
                 <Tip
-                  title={bucket === 'week' ? `semana de ${p.label}` : p.label}
+                  title={bucket === 'week' ? `Semana de ${p.label}` : p.label}
                   rows={[
                     { label: 'Quebras', value: String(p.count), color: 'var(--chart-3)' },
                     {
-                      label: bucket === 'week' ? 'Média 4 semanas' : 'Média 7 dias',
+                      label: bucket === 'week' ? 'Média 4 semanas' : bucket === 'hour' ? 'Média 3 horas' : 'Média 7 dias',
                       value: p.avg.toLocaleString('pt-BR'),
                       color: 'var(--chart-1)',
                     },
@@ -971,17 +1397,23 @@ export function PreventiveBurndownChart({
   const lastIdx = rows.reduce((acc, r, i) => (r.remaining !== null ? i : acc), -1);
   const last = lastIdx >= 0 ? rows[lastIdx] : undefined;
   const maxDay = rows.reduce((m, r) => Math.max(m, r.executedDay, r.plannedDay), 0);
+  // Os dois eixos em passos redondos. O do dia vai até 2,5 vezes o topo das barras (elas ficam no
+  // terço de baixo) e só mostra as marcas que existem nas barras.
+  const leftAx = niceAxis(0, Math.max(1, ...rows.map((r) => Math.max(r.dueCumulative, r.remaining ?? 0, r.idealRemaining))), { fromZero: true });
+  const dayAx = niceAxis(0, Math.max(1, maxDay), { fromZero: true });
   const today = rows.find((r) => r.day === asOf && r.day !== rows[rows.length - 1]?.day);
   // No toque o Recharts só abre o tooltip sem o atraso dos eventos agrupados.
   const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
   return (
     <div className="chart chart--fill">
       <Legend
+        oneLine
         items={[
           { kind: 'dash', color: 'var(--color-text-muted)', label: labels.ideal },
           { kind: 'line', color: 'var(--chart-1)', label: labels.remaining },
-          { kind: 'bar', color: 'var(--color-text-muted)', label: labels.plannedDay },
-          { kind: 'bar', color: 'var(--chart-3)', label: labels.executedDay },
+          // A chave com a mesma opacidade da barra, para bater com o que está no gráfico.
+          { kind: 'bar', color: 'color-mix(in srgb, var(--color-text-muted) 35%, transparent)', label: labels.plannedDay },
+          { kind: 'bar', color: 'color-mix(in srgb, var(--chart-3) 70%, transparent)', label: labels.executedDay },
         ]}
       />
       <ResponsiveContainer>
@@ -994,6 +1426,8 @@ export function PreventiveBurndownChart({
             tickLine={false}
             width={34}
             allowDecimals={false}
+            domain={[leftAx.lo, leftAx.hi]}
+            ticks={leftAx.ticks}
             tickFormatter={(v: number) => formatNumber(v)}
             label={{ value: labels.axisLeft ?? 'acumulado', position: 'top', offset: 12, className: 'chart__axis-name', textAnchor: 'start', dx: -14 }}
           />
@@ -1005,8 +1439,9 @@ export function PreventiveBurndownChart({
             tickLine={false}
             width={30}
             allowDecimals={false}
-            domain={[0, Math.max(1, maxDay) * 2.5]}
-            tickFormatter={(v: number) => (v <= maxDay ? formatNumber(v) : '')}
+            domain={[0, dayAx.hi * 2.5]}
+            ticks={dayAx.ticks}
+            tickFormatter={(v: number) => formatNumber(v)}
             label={{ value: labels.axisDay ?? 'por dia', position: 'top', offset: 12, className: 'chart__axis-name', textAnchor: 'end', dx: 12 }}
           />
           {today && <ReferenceLine yAxisId="left" x={today.label} stroke="var(--color-border-strong)" strokeDasharray="2 3" />}
@@ -1029,8 +1464,8 @@ export function PreventiveBurndownChart({
               );
             }}
           />
-          <Bar yAxisId="day" dataKey="plannedDay" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={10} {...CHART_ANIM} />
-          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.7} radius={[3, 3, 0, 0]} maxBarSize={10} {...CHART_ANIM} />
+          <Bar yAxisId="day" dataKey="plannedDay" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[4, 4, 0, 0]} maxBarSize={10} {...CHART_ANIM} />
+          <Bar yAxisId="day" dataKey="executedDay" fill="var(--chart-3)" fillOpacity={0.7} radius={[4, 4, 0, 0]} maxBarSize={10} {...CHART_ANIM} />
           <Line
             yAxisId="left"
             type="linear"
@@ -1087,7 +1522,7 @@ export function AdherenceHistory({
 }: {
   months: PreventiveBurndownMonth[];
   goal: number;
-  labels: { months: readonly string[]; adherence: string; planned: string; executed: string; overdue: string; goal: string; partial: string; toDate: string };
+  labels: { months: readonly string[]; adherence: string; planned: string; executedInMonth: string; overdueInMonth: string; executedAfterMonth: string; goal: string; partial: string; toDate: string };
 }) {
   const hatchId = `adh-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const color = 'var(--chart-1)';
@@ -1125,8 +1560,12 @@ export function AdherenceHistory({
                   rows={[
                     { label: labels.adherence, value: p.adherence === null ? '—' : pct(p.adherence), color },
                     { label: labels.planned, value: formatNumber(p.planned) },
-                    { label: labels.executed, value: formatNumber(p.executed) },
-                    { label: labels.overdue, value: formatNumber(p.overdue) },
+                    // Os mesmos nomes e números da visão Mês (PreventiveMonthsChart).
+                    { label: labels.executedInMonth, value: formatNumber(p.executedInMonth ?? p.executed) },
+                    { label: labels.overdueInMonth, value: formatNumber(p.overdueInMonth ?? p.overdue) },
+                    ...(p.executed - (p.executedInMonth ?? p.executed) > 0
+                      ? [{ label: labels.executedAfterMonth, value: formatNumber(p.executed - (p.executedInMonth ?? p.executed)) }]
+                      : []),
                   ]}
                 />
               );
@@ -1165,10 +1604,12 @@ export function PreventiveMonthsChart({
   labels,
 }: {
   months: PreventiveBurndownMonth[];
-  labels: { months: readonly string[]; planned: string; executed: string; executedInMonth: string; overdue: string; adherence: string; toDate: string };
+  /** `overdueInMonth` e `executedAfterMonth`: as atrasadas como o cartão do mês mostra e as feitas depois de o mês fechar. */
+  labels: { months: readonly string[]; planned: string; executed: string; executedInMonth: string; overdue: string; overdueInMonth: string; executedAfterMonth: string; adherence: string; toDate: string };
 }) {
   const pct = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   const rows = months.map((m) => ({ ...m, label: labels.months[Number(m.month.slice(5, 7)) - 1] ?? m.month.slice(5, 7) }));
+  const monthsAx = niceAxis(0, Math.max(1, ...rows.map((r) => Math.max(r.planned, r.executed))), { fromZero: true });
   const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
   // O percentual sobre a barra só cabe com uns 38 px por mês; abaixo disso (12 meses no celular) fica no tooltip.
   const box = useRef<HTMLDivElement>(null);
@@ -1185,37 +1626,43 @@ export function PreventiveMonthsChart({
   return (
     <div className="chart chart--fill" ref={box}>
       <Legend
+        oneLine
         items={[
-          { kind: 'bar', color: 'var(--color-text-muted)', label: labels.planned },
-          { kind: 'bar', color: 'var(--chart-3)', label: labels.executed },
+          // A chave com a mesma opacidade da barra, para bater com o que está no gráfico.
+          { kind: 'bar', color: 'color-mix(in srgb, var(--color-text-muted) 35%, transparent)', label: labels.planned },
+          { kind: 'bar', color: 'color-mix(in srgb, var(--chart-3) 75%, transparent)', label: labels.executed },
         ]}
       />
       <ResponsiveContainer>
         <ComposedChart data={rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }} barCategoryGap="22%" barGap={2} {...touch}>
           <CartesianGrid vertical={false} />
           <XAxis dataKey="label" axisLine={false} tickLine={false} interval={0} />
-          <YAxis axisLine={false} tickLine={false} width={40} allowDecimals={false} />
+          <YAxis axisLine={false} tickLine={false} width={40} allowDecimals={false} domain={[monthsAx.lo, monthsAx.hi]} ticks={monthsAx.ticks} tickFormatter={(v: number) => formatNumber(v)} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
+              // A dica fecha com o cartão do mês: feitas dentro do mês, atrasadas do mês e a aderência
+              // dessa conta; o que foi feito depois de o mês fechar vem por último, à parte.
+              const inMonth = p.executedInMonth ?? p.executed;
+              const after = p.executed - inMonth;
               return (
                 <Tip
                   title={`${p.label}/${p.month.slice(2, 4)}${p.partial ? ` · ${labels.toDate}` : ''}`}
                   rows={[
                     { label: labels.planned, value: formatNumber(p.planned), color: 'var(--color-text-muted)' },
-                    { label: labels.executed, value: formatNumber(p.executed), color: 'var(--chart-3)' },
-                    ...(p.executedInMonth !== undefined && p.executedInMonth !== p.executed ? [{ label: labels.executedInMonth, value: formatNumber(p.executedInMonth) }] : []),
-                    { label: labels.overdue, value: formatNumber(p.overdue) },
+                    { label: labels.executedInMonth, value: formatNumber(inMonth), color: 'var(--chart-3)' },
+                    { label: labels.overdueInMonth, value: formatNumber(p.overdueInMonth ?? p.overdue) },
                     { label: labels.adherence, value: p.adherence === null ? '—' : pct(p.adherence) },
+                    ...(after > 0 ? [{ label: labels.executedAfterMonth, value: formatNumber(after) }] : []),
                   ]}
                 />
               );
             }}
           />
-          <Bar dataKey="planned" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[3, 3, 0, 0]} maxBarSize={22} {...CHART_ANIM} />
-          <Bar dataKey="executed" fill="var(--chart-3)" fillOpacity={0.75} radius={[3, 3, 0, 0]} maxBarSize={22} {...CHART_ANIM}>
+          <Bar dataKey="planned" fill="var(--color-text-muted)" fillOpacity={0.35} radius={[4, 4, 0, 0]} maxBarSize={22} {...CHART_ANIM} />
+          <Bar dataKey="executed" fill="var(--chart-3)" fillOpacity={0.75} radius={[4, 4, 0, 0]} maxBarSize={22} {...CHART_ANIM}>
             {/* A aderência do mês fica sobre a barra das executadas; com a barra fina (12 meses no celular) ela fica só no tooltip. */}
             <LabelList
               dataKey="adherence"
@@ -1256,7 +1703,6 @@ export function DowntimeDonut({
     return <p className="tp-muted">Nenhum tempo de indisponibilidade registrado no período.</p>;
   }
   const size = 184;
-  const hours = (min: number) => `${formatNumber(Math.round(min / 60))} h`;
 
   return (
     <div className="donut">
@@ -1274,11 +1720,14 @@ export function DowntimeDonut({
               stroke="var(--color-surface)"
               strokeWidth={2}
               {...CHART_ANIM}
+              // A fatia abre o mesmo detalhamento por carro da linha da legenda.
+              onClick={onPick ? (_: unknown, i: number) => data[i] && onPick(data[i].cause) : undefined}
             >
               {data.map((d) => (
                 <Cell
                   key={d.cause}
                   fill={`var(--color-cause-${d.cause.toLowerCase().replace('_', '-')})`}
+                  style={onPick ? { cursor: 'pointer' } : undefined}
                 />
               ))}
             </Pie>
@@ -1302,7 +1751,7 @@ export function DowntimeDonut({
         <div className="donut__center">
           {center ?? (
             <>
-              <span className="donut__big">{hours(totalMinutes)}</span>
+              <span className="donut__big">{formatMinutes(totalMinutes)}</span>
               <span className="donut__small">carro parado</span>
             </>
           )}
@@ -1315,18 +1764,23 @@ export function DowntimeDonut({
           const body = (
             <>
               <i className={`tp-swatch ${cls}`} />
-              <span className="donut__name">{DOWNTIME_CAUSE_LABELS[d.cause]}</span>
+              {/* Legenda estreita: "Aguardando liberação" vira "Liberação" (o title traz o nome inteiro). */}
+              <span className="donut__name" title={DOWNTIME_CAUSE_LABELS[d.cause]} data-short={d.cause === 'RELEASE_WAIT' ? 'Liberação' : undefined}>
+                {DOWNTIME_CAUSE_LABELS[d.cause]}
+              </span>
               <span className="donut__hours">
-                {hours(d.minutes)}
+                {/* Total e média por carro numa linha só: o separador vai junto da média, nunca sozinho no começo da linha. */}
+                <span className="donut__total">{formatMinutes(d.minutes)}</span>
                 {car && car.vehicles > 0 && (
                   <span className="donut__percar" title={`${car.vehicles} carro(s) pararam nesta etapa`}>
-                    {' '}· {hoursShort(car.avgMinutes)}/carro
+                    {' · '}
+                    {formatMinutes(car.avgMinutes)}/carro
                   </span>
                 )}
               </span>
               <b>{(d.share * 100).toFixed(0)}%</b>
               <span className="donut__track">
-                <i className={cls} style={{ width: `${Math.max(1, d.share * 100)}%` }} />
+                <i className={cls} style={{ width: `${d.share > 0 ? Math.max(1, d.share * 100) : 0}%` }} />
               </span>
             </>
           );
@@ -1345,12 +1799,6 @@ export function DowntimeDonut({
       </ul>
     </div>
   );
-}
-
-/** Horas com uma casa abaixo de 10 h — a média por carro costuma ser pequena. */
-function hoursShort(minutes: number): string {
-  const h = minutes / 60;
-  return `${h.toLocaleString('pt-BR', { maximumFractionDigits: h < 10 ? 1 : 0 })} h`;
 }
 
 // --- Sparkline -------------------------------------------------------------
@@ -1602,14 +2050,14 @@ export function MetricHistoryChart({
 // --- A série genérica dos widgets -----------------------------------------------
 
 const AUX_LABELS: Record<string, string> = {
-  km: 'km rodados',
-  failures: 'quebras',
-  planned: 'programadas',
-  lost: 'perdidas',
+  km: 'Km rodados',
+  failures: 'Quebras',
+  planned: 'Programadas',
+  lost: 'Perdidas',
   workOrders: 'OS',
-  total: 'socorros',
-  triages: 'triagens',
-  inspections: 'inspeções',
+  total: 'Socorros',
+  triages: 'Triagens',
+  inspections: 'Inspeções',
 };
 
 function seriesLabel(bucket: WidgetBucket, key: string): string {
@@ -1619,10 +2067,10 @@ function seriesLabel(bucket: WidgetBucket, key: string): string {
 }
 
 /**
- * O gráfico de qualquer widget: contagens viram barras (o último ponto aceso),
- * taxas e médias viram linha; a meta, quando há, é a linha tracejada. Pontos
- * sem dado ficam em branco (a linha interrompe), nunca em zero. Uma cor só,
- * por indicador, para a seção ler como um sistema.
+ * O gráfico de qualquer widget, no padrão do cartão de Quebras: o dado do período em azul
+ * (contagens e tempos em barras, com o último ponto aceso e o valor em cima; taxas e médias em
+ * linha) e a referência em grafite: a média móvel nas contagens por dia ou hora, a meta tracejada
+ * quando há. Pontos sem dado ficam em branco (a linha interrompe), nunca em zero.
  */
 export function WidgetSeriesChart({
   series,
@@ -1630,92 +2078,199 @@ export function WidgetSeriesChart({
   label,
   format,
   target = null,
-  color = 'var(--chart-1)',
+  color = 'var(--chart-3)',
   note,
+  noteLong,
+  through,
+  kmFull = false,
 }: {
   series: WidgetSeries;
   unit: WidgetUnit;
   label: string;
   format: (v: number) => string;
   target?: number | null;
-  /** Aviso antes do resumo da legenda (ex.: "7 dias até 19/11, por dia" quando o período é um dia só). */
-  note?: ReactNode;
+  /** Aviso curto antes do resumo da legenda (ex.: "7 dias até 19/11" quando o período é um dia só). */
+  note?: string;
+  /** O aviso por extenso, para o title da legenda. */
+  noteLong?: string;
+  /** Último dia com dado (AAAA-MM-DD): por mês, o mês em curso sai tracejado e a dica diz "até 08/12". */
+  through?: string;
   color?: string;
+  /** Eixo de km com o número inteiro ("2.000"), como no gráfico de MKBF da frota. */
+  kmFull?: boolean;
 }) {
-  const rows = series.points.map((p) => ({ key: p.key, label: seriesLabel(series.bucket, p.key), value: p.value, aux: p.aux }));
   // Tempo (minutos) vai em barras: um dia sem dado fica vazio, em vez de ponto solto numa linha com buracos.
   const isBar = unit === 'count' || unit === 'minutes';
+  // Contagem por dia ou hora ganha a média móvel (7 dias, 3 horas), como nas Quebras: tira o ruído do dia a dia.
+  const avgWin = unit === 'count' && series.bucket !== 'month' && series.points.length >= 3 ? (series.bucket === 'hour' ? 3 : 7) : 0;
+  // As linhas ficam estáveis entre um desenho e outro: dado novo a cada render reinicia a animação
+  // da linha no meio e ela some (ficam só os pontos).
+  // Por mês, o último mês ainda em curso (dado só até `through`): em linha, o último trecho sai
+  // tracejado (`tail`), para a queda parcial não parecer um mês ruim.
+  const lastPoint = series.points[series.points.length - 1];
+  const partial = series.bucket === 'month' && lastPoint?.value !== null && partialMonth(lastPoint?.key, through);
+  const rows = useMemo(
+    () =>
+      series.points.map((p, i) => {
+        const slice = avgWin ? series.points.slice(Math.max(0, i - (avgWin - 1)), i + 1).filter((x) => x.value !== null) : [];
+        // Dia sem dado fica sem média também: a linha não avança sobre os dias em branco.
+        const avg = slice.length && p.value !== null ? Math.round((slice.reduce((s, x) => s + (x.value ?? 0), 0) / slice.length) * 10) / 10 : null;
+        const n = series.points.length;
+        const main = partial && i === n - 1 ? null : p.value;
+        const tail = partial && i >= n - 2 ? p.value : null;
+        return { key: p.key, label: seriesLabel(series.bucket, p.key), value: p.value, main, tail, aux: p.aux, avg };
+      }),
+    [series, avgWin, partial],
+  );
+  const avgLabel = series.bucket === 'hour' ? 'Média de 3 horas' : 'Média de 7 dias';
   const lastIdx = rows.reduce((acc, r, i) => (r.value !== null ? i : acc), -1);
   const last = lastIdx >= 0 ? rows[lastIdx] : undefined;
   const total = rows.reduce((s, r) => s + (r.value ?? 0), 0);
-  const tick = Math.max(0, Math.ceil(rows.length / 8) - 1);
   // Eixo de tempo em horas ("72 h"), como o número do cartão; em minutos só quando tudo fica abaixo de 2 h.
   const maxValue = rows.reduce((m, r) => Math.max(m, r.value ?? 0), 0);
   const inHours = unit === 'minutes' && maxValue >= 120;
-  // Marcas redondas no eixo de horas (0, 50, 100, 150 h), em vez das que o gráfico escolhe sozinho.
-  const hourStep = inHours ? niceStep(maxValue / 60 / 4) : 0;
-  const hourTicks = inHours ? Array.from({ length: Math.ceil(maxValue / 60 / hourStep) + 1 }, (_, i) => i * hourStep * 60) : undefined;
+  // Eixo com passos redondos e as mesmas casas em todas as marcas: barras a partir de zero; linhas
+  // apertadas no intervalo do dado (e da meta), nunca abaixo de zero nem, em percentual, acima de 100%.
+  const shown = rows.flatMap((r) => [r.value, r.avg]).filter((v): v is number => v !== null);
+  if (target !== null) shown.push(target);
+  if (shown.length === 0) shown.push(0);
+  const scale = inHours ? 60 : 1;
+  const axis = isBar
+    ? niceAxis(0, Math.max(1, ...shown) / scale, { fromZero: true })
+    : niceAxis(Math.min(...shown), Math.max(...shown), { cap: unit === 'pct' ? 100 : Infinity, decimals: unit === 'pct' ? 1 : unit === 'kml' || unit === 'kwhkm' ? 2 : 0 });
+  const ticks = axis.ticks.map((t) => t * scale);
+  // Rótulos do eixo no padrão brasileiro e sem cortar: milhão em "2,5 mi", milhar de km em "95 mil",
+  // contagem com ponto de milhar ("12.000"), consumo com vírgula e duas casas ("1,68").
+  // Km com meta só existe no MKBF (um carro ou um recorte da frota): eixo com o número inteiro, como o da frota.
+  const kmTick = kmTickFormat(ticks, kmFull || target !== null);
   const compact = (v: number) =>
-    unit === 'km' && Math.abs(v) >= 1000
-      ? `${Math.round(v / 1000)}k`
-      : unit === 'pct'
-        ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
-        : unit === 'minutes'
-          ? inHours
-            ? `${formatNumber(Math.round(v / 60))} h`
-            : `${Math.round(v)} min`
-          : String(v);
-  const legend: { kind: 'bar' | 'line'; color: string; label: string }[] = [{ kind: isBar ? 'bar' : 'line', color, label }];
-  if (target !== null) legend.push({ kind: 'line', color: 'var(--color-text-muted)', label: `meta ${format(target)}` });
+    unit === 'km'
+      ? kmTick(v)
+      : unit === 'kml' || unit === 'kwhkm'
+        ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : unit === 'count'
+          ? formatNumber(v)
+          : unit === 'pct'
+            ? `${v.toLocaleString('pt-BR', { minimumFractionDigits: axis.decimals, maximumFractionDigits: axis.decimals })}%`
+            : inHours
+              ? `${formatNumber(Math.round(v / 60))} h`
+              : `${Math.round(v)} min`;
+  const yWidth = Math.max(34, ...ticks.map((t) => Math.ceil(compact(t).length * 5.8) + 14));
+  const legend: { kind: 'bar' | 'line' | 'dash'; color: string; label: string }[] = [{ kind: isBar ? 'bar' : 'line', color, label }];
+  if (avgWin) legend.push({ kind: 'line', color: 'var(--chart-1)', label: avgLabel });
+  if (target !== null) legend.push({ kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${format(target)}` });
+  // Com o aviso de contexto (um dia só, desenhado com os 7 dias até ele), o total do período sai:
+  // somaria os 7 dias ao lado do número do dia, que é o do cartão.
+  const lastLabel = series.bucket === 'hour' ? 'última hora' : series.bucket === 'month' ? (partial && through ? `mês em curso (até ${dayMonth(through)})` : 'último mês') : 'último dia';
+  const periodTotal = unit === 'count' && rows.length > 1 && !note ? ` · período ${formatNumber(total)}` : '';
+  const noteTitle = [noteLong ?? note, last ? `${lastLabel} ${format(last.value as number)}${periodTotal}` : null].filter(Boolean).join(' · ');
+  const tipTitle = (p: (typeof rows)[number]) => (partial && through && p.key === lastPoint?.key ? `${p.label} · até ${dayMonth(through)}` : p.label);
   return (
     <div className="chart chart--fill chart--widget">
       <Legend
+        oneLine
         items={legend}
+        noteTitle={noteTitle || undefined}
         note={
-          last || note ? (
+          note ? (
             <>
               {note}
-              {note && last ? ' · ' : ''}
+              {/* Com o aviso, o último dia é o número do cartão: em cartão estreito sai para o aviso caber. */}
               {last && (
-                <>
-                  {series.bucket === 'hour' ? 'última hora' : series.bucket === 'month' ? 'último mês' : 'último dia'} <b>{format(last.value as number)}</b>
-                  {unit === 'count' && rows.length > 1 ? ` · período ${formatNumber(total)}` : ''}
-                </>
+                <span className="chart__legend-opt">
+                  {' '}
+                  · {lastLabel} <b>{format(last.value as number)}</b>
+                </span>
               )}
+            </>
+          ) : last && isBar && periodTotal ? (
+            <>
+              {/* O valor do último dia já está em cima da barra: em cartão estreito fica só o total do período. */}
+              <span className="chart__legend-opt">
+                {lastLabel} <b>{format(last.value as number)}</b> ·{' '}
+              </span>
+              período {formatNumber(total)}
+            </>
+          ) : last ? (
+            <>
+              {lastLabel} <b>{format(last.value as number)}</b>
+              {periodTotal}
             </>
           ) : undefined
         }
       />
       <ResponsiveContainer>
-        <ComposedChart data={rows} margin={{ top: 14, right: 12, left: 0, bottom: 0 }} barCategoryGap="35%">
+        <ComposedChart data={rows} margin={{ top: 16, right: CHART_RIGHT, left: 0, bottom: 0 }} barCategoryGap="35%">
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} interval={tick} />
-          <YAxis axisLine={false} tickLine={false} width={unit === 'km' ? 40 : unit === 'pct' ? 48 : unit === 'minutes' ? 48 : 34} allowDecimals={unit !== 'count'} tickFormatter={(v: number) => compact(v)} domain={isBar ? [0, hourTicks ? hourTicks[hourTicks.length - 1]! : 'auto'] : ['auto', 'auto']} ticks={hourTicks} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <YAxis axisLine={false} tickLine={false} width={yWidth} tickFormatter={(v: number) => compact(v)} domain={[ticks[0]!, ticks[ticks.length - 1]!]} ticks={ticks} />
           <Tooltip
             cursor={isBar ? { fill: 'var(--color-surface-hover)' } : { stroke: 'var(--color-border-strong)' }}
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null;
               const p = payload[0]!.payload as (typeof rows)[number];
-              const extra = Object.entries(p.aux ?? {}).map(([k, v]) => ({ label: AUX_LABELS[k] ?? k, value: formatNumber(v), color: 'var(--color-text-muted)' }));
-              return <Tip title={series.bucket === 'month' ? p.label : series.bucket === 'hour' ? `${p.label}` : p.label} rows={[{ label, value: p.value === null ? '—' : format(p.value), color }, ...extra]} />;
+              // O auxiliar que repete o próprio dado do gráfico não entra de novo ("Km rodados" no cartão
+              // de Km rodados, "Perdidas" no de Viagens perdidas): mesmo valor e nome contido no do dado.
+              const extra = Object.entries(p.aux ?? {})
+                .map(([k, v]) => ({ raw: v, label: AUX_LABELS[k] ?? k.charAt(0).toUpperCase() + k.slice(1) }))
+                .filter((x) => !(x.raw === p.value && label.toLowerCase().includes(x.label.toLowerCase())))
+                .map((x) => ({ label: x.label, value: formatNumber(x.raw), color: 'var(--color-text-muted)' }));
+              const mean = avgWin && p.avg !== null ? [{ label: series.bucket === 'hour' ? 'Média 3 horas' : 'Média 7 dias', value: p.avg.toLocaleString('pt-BR'), color: 'var(--chart-1)' }] : [];
+              return <Tip title={tipTitle(p)} rows={[{ label, value: p.value === null ? '—' : format(p.value), color }, ...mean, ...extra]} />;
             }}
           />
-          {target !== null && <ReferenceLine y={target} stroke="var(--color-text-muted)" strokeDasharray="4 4" ifOverflow="extendDomain" />}
+          {target !== null && <ReferenceLine y={target} />}
           {isBar ? (
             <Bar dataKey="value" radius={[4, 4, 0, 0]} {...CHART_ANIM}>
               {rows.map((r, i) => (
                 <Cell key={r.key} fill={color} fillOpacity={i === lastIdx ? 1 : 0.5} />
               ))}
+              <LabelList
+                dataKey="value"
+                content={({ x, y, width, value, index }) => {
+                  if (index !== lastIdx || value === null || value === undefined || x === undefined || y === undefined || width === undefined) return null;
+                  return (
+                    <text x={Number(x) + Number(width) / 2} y={Number(y) - 6} textAnchor="middle" className="chart__endlabel">
+                      {unit === 'count' ? formatNumber(Number(value)) : format(Number(value))}
+                    </text>
+                  );
+                }}
+              />
             </Bar>
           ) : (
             <Line
               type="monotone"
-              dataKey="value"
+              dataKey="main"
               stroke={color}
               strokeWidth={2.2}
               dot={rows.length <= 31 ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
               activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
               connectNulls={false}
+              {...CHART_ANIM}
+            />
+          )}
+          {/* Mês em curso: o último trecho da linha tracejado. */}
+          {!isBar && partial && (
+            <Line
+              type="monotone"
+              dataKey="tail"
+              stroke={color}
+              strokeWidth={2.2}
+              strokeDasharray="4 3"
+              dot={{ r: 2.5, fill: color, strokeWidth: 0 }}
+              activeDot={{ r: 4, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }}
+              connectNulls={false}
+              {...CHART_ANIM}
+            />
+          )}
+          {avgWin > 0 && (
+            <Line
+              type="monotone"
+              dataKey="avg"
+              stroke="var(--chart-1)"
+              strokeWidth={2.2}
+              dot={false}
+              activeDot={{ r: 4, fill: 'var(--chart-1)', stroke: 'var(--color-surface)', strokeWidth: 2 }}
               {...CHART_ANIM}
             />
           )}

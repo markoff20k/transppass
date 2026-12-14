@@ -33,6 +33,7 @@ import {
   type DashboardNotices,
   type DashboardQuery,
   type DashboardWidget,
+  type FleetFacetVehicle,
   type MkbfSeries,
   type MkbfSeriesQuery,
   type PreventiveBurndown,
@@ -174,6 +175,12 @@ export class DashboardController {
     @CurrentUser('sub') userId: string,
   ): Promise<{ goal: number }> {
     return this.preventiveBurndownService.setGoal(body.goal, userId);
+  }
+
+  /** O universo do filtro de grupo dos indicadores: os carros da frota com lote, tecnologia, classe, fabricante e modelo. */
+  @Get('fleet-facets')
+  fleetFacets(): Promise<FleetFacetVehicle[]> {
+    return this.dashboard.fleetFacets();
   }
 
   /** Um widget da seção de indicadores: indicador + período → valor, anterior e detalhe. */

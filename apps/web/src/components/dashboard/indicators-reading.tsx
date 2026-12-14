@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, RefreshCw, X } from 'lucide-react';
 import type { DashboardWidgetPref, IaIndicatorsInput, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, IndicatorKind, WidgetKind } from '@app/shared';
@@ -9,6 +9,7 @@ import { useUiPref } from '@/features/auth/use-ui-pref';
 import { useIa } from '@/features/ia/ia.context';
 import { IaBot, IaName } from '@/features/ia/ia-mark';
 import { resolveWidgetPeriod } from './widgets';
+import { useIaText } from './day-reading';
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const HOUR = 60 * 60_000;
@@ -38,6 +39,7 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Read
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
+  const iaText = useIaText();
   const enabled = (status?.enabled ?? false) && (widgets.length > 0 || !!burndown);
   const [collapsed, setCollapsed] = useUiPref<boolean>('collapsed.ia.indicators', true);
   const refs = useMemo(() => widgets.map(refOf), [widgets]);
@@ -106,14 +108,14 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Read
         <p className="ind-ia__error">{error instanceof ApiError ? error.message : t.dash.widgets.ia.failed}</p>
       ) : r ? (
         <div className={`ind-ia__body${query.isPlaceholderData ? ' is-stale' : ''}`}>
-          <p className="ind-ia__summary">{r.summary}</p>
+          <p className="ind-ia__summary">{iaText(r.summary)}</p>
           <ul className="ind-ia__items">
             {r.items.map((it, i) => (
               <li key={`${it.kind}-${i}`} className={`ind-ia__item is-${it.tone}`}>
                 <i className="ind-ia__dot" aria-hidden />
                 <div>
-                  <b>{it.title}</b>
-                  <span>{it.text}</span>
+                  <b>{iaText(it.title)}</b>
+                  <span>{iaText(it.text)}</span>
                 </div>
                 <button type="button" className="ind-ia__goto" onClick={() => onPick(it.kind)} title={t.dash.widgets.ia.goto}>
                   {labelOf(it.kind)}
@@ -137,6 +139,7 @@ const TONE_LABEL: Record<IaTone, string> = { good: 'melhorou', bad: 'piorou', wa
 export function CardReading({ pref, label, onClose }: { pref: ReadablePref; label: string; onClose: () => void }) {
   const { t } = useI18n();
   const { ask } = useIa();
+  const iaText = useIaText();
   const queryClient = useQueryClient();
   const ref = refOf(pref);
   const queryKey = ['ia', 'card', ref.kind, ref.from, ref.to, ref.vehicleId ?? ''];
@@ -153,6 +156,14 @@ export function CardReading({ pref, label, onClose }: { pref: ReadablePref; labe
   const busy = query.isFetching || redo.isPending;
   const r = query.data;
   const question = t.dash.widgets.ia.question.replace('{k}', label).replace('{p}', rangeLabel(ref.from, ref.to)).replace('{s}', pref.vehicleId ? t.dash.widgets.ia.oneCar : t.dash.widgets.ia.fleet);
+  // Esc fecha o painel, como os outros painéis do cartão (seletor de frota, de período).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   return (
     <div className={`ind-card-ia${r ? ` is-${r.tone}` : ''}`} role="dialog" aria-label={`${t.dash.widgets.ia.cardTitle}: ${label}`}>
@@ -175,7 +186,7 @@ export function CardReading({ pref, label, onClose }: { pref: ReadablePref; labe
       ) : query.isError && !r ? (
         <p className="ind-ia__error">{query.error instanceof ApiError ? query.error.message : t.dash.widgets.ia.failed}</p>
       ) : r ? (
-        <p className="ind-card-ia__text">{r.text}</p>
+        <p className="ind-card-ia__text">{iaText(r.text)}</p>
       ) : null}
       <div className="ind-card-ia__actions">
         <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => ask(question)}>

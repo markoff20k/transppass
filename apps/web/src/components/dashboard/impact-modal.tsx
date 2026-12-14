@@ -30,6 +30,7 @@ import { SortTh, useSortState, useSortedRows, type SortValue } from '@/component
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { formatHours } from './downtime-cars';
+import { useIaText } from './day-reading';
 import { WidgetPeriodPicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
 
 const HOUR = 60 * 60_000;
@@ -160,6 +161,7 @@ function useImpactReading(kind: ImpactKind, from: string, to: string, enabled: b
 }
 
 function ImpactReading({ ia }: { ia: Reading }) {
+  const iaText = useIaText();
   const r = ia.data;
   return (
     <section className={`ind-ia impact__ia${ia.busy ? ' is-busy' : ''}`} aria-labelledby="impact-ia-title" aria-busy={ia.busy}>
@@ -184,15 +186,15 @@ function ImpactReading({ ia }: { ia: Reading }) {
         <p className="ind-ia__error">{ia.error instanceof ApiError ? ia.error.message : 'Não foi possível redigir a leitura agora.'}</p>
       ) : r ? (
         <div className={`ind-ia__body${ia.stale ? ' is-stale' : ''}`}>
-          <p className="ind-ia__summary">{r.summary}</p>
+          <p className="ind-ia__summary">{iaText(r.summary)}</p>
           {r.items.length > 0 && (
             <ul className="ind-ia__items">
               {r.items.map((it, i) => (
                 <li key={i} className={`ind-ia__item is-${it.tone}`}>
                   <i className="ind-ia__dot" aria-hidden />
                   <div>
-                    <b>{it.title}</b>
-                    <span>{it.text}</span>
+                    <b>{iaText(it.title)}</b>
+                    <span>{iaText(it.text)}</span>
                   </div>
                 </li>
               ))}
@@ -396,7 +398,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
     bar: max > 0 ? c.minutes / max : 0,
     meta: [availabilityMeta(c, d)],
     value: formatHours(c.minutes),
-    unit: `${dec(shownPoints(c.share), 2)} p.p.`,
+    unit: `${dec(shownPoints(c.share), 2)} pp`,
   }));
 
   return (
@@ -405,9 +407,9 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
         <Tile
           label={one ? 'Disponibilidade no dia' : 'Disponibilidade no período'}
           value={formatValue(pct, 'pct') ?? '—'}
-          note={`${formatHours(d.downMinutes)} indisponíveis em ${formatHours(d.windowMinutes)} de janela`}
+          note={`${formatHours(d.downMinutes)} de parada em ${formatHours(d.windowMinutes)} de janela`}
         />
-        <Tile label="Perda" value={`${dec(loss, 1)} p.p.`} note={`${count(d.cars.length, 'carro teve', 'carros tiveram')} hora indisponível`} />
+        <Tile label="Perda" value={`${dec(loss, 1)} pp`} note={`${count(d.cars.length, 'carro teve', 'carros tiveram')} hora indisponível`} />
         {d.top.simulated !== null && d.cars.length > topN && (
           <Tile
             sim
@@ -443,7 +445,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
                         <SortTh col="retained" sort={sort} onSort={onSort} className="is-num">Dias retido</SortTh>
                         <SortTh col="partial" sort={sort} onSort={onSort} className="is-num">Dias com quebra</SortTh>
                         <SortTh col="hours" sort={sort} onSort={onSort} className="is-num">Horas indisponíveis</SortTh>
-                        <SortTh col="impact" sort={sort} onSort={onSort} className="is-num">Impacto (p.p.)</SortTh>
+                        <SortTh col="impact" sort={sort} onSort={onSort} className="is-num">Impacto (pp)</SortTh>
                       </tr>
                       <FilterRow filters={filters} />
                     </thead>

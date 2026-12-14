@@ -5,18 +5,18 @@ import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { formatNumber } from '@/lib/format';
+import { formatHm } from '@/lib/figures';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 
-/** Horas com uma casa abaixo de 10 h (a média por carro costuma ser pequena) e inteiras acima. */
+/** Tempo parado como em todo o Dashboard: "55h36"; abaixo de uma hora, "40 min". Recebe minutos. */
 export function formatHours(minutes: number): string {
-  const h = minutes / 60;
-  return `${h.toLocaleString('pt-BR', { maximumFractionDigits: h < 10 ? 1 : 0, minimumFractionDigits: 0 })} h`;
+  return formatHm(minutes);
 }
 
-/** As horas como a célula mostra (uma casa abaixo de 10 h): o filtro de número compara com o que está na tela. */
-const shownHours = (minutes: number) => (minutes < 600 ? Math.round(minutes / 6) / 10 : Math.round(minutes / 60));
+/** As horas da célula como número (uma casa), para o filtro de número: ">2" acha quem parou mais de 2 horas. */
+const shownHours = (minutes: number) => Math.round(minutes / 6) / 10;
 
 /** As três causas que mais pesaram no carro, da maior para a menor: o que a coluna de causas mostra. */
 function topCauses(byCause: DashboardDowntime['cars'][number]['byCause']): [DowntimeCause, number][] {
@@ -56,7 +56,7 @@ export function DowntimeCarsDrawer({
     { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.code} ${carLabel(r.code)} ${r.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'workOrders', kind: 'number', label: 'OS no período', get: (r) => r.workOrders },
     { key: 'causes', kind: 'text', label: 'causa', get: (r) => topCauses(r.byCause).map(([c, m]) => `${DOWNTIME_CAUSE_LABELS[c]} ${formatHours(m)}`).join(' '), placeholder: 'Causa' },
-    { key: 'hours', kind: 'number', label: 'horas paradas', get: (r) => shownHours(r.shown), placeholder: '>2 h' },
+    { key: 'hours', kind: 'number', label: 'horas paradas', get: (r) => shownHours(r.shown), placeholder: '>2' },
   ], { car: (r) => r.code });
   const rows = [...filters.rows].sort((a, b) => (sortBy === 'car' ? carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true }) : b.shown - a.shown));
   const pager = usePager('dash.downtimeCars', rows.length, `${filters.resetKey}|${cause ?? ''}|${data.from}|${data.to}|${sortBy}`);

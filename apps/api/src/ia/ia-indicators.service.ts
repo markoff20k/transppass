@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
+  formatDuration,
   IA_INDICATORS_TTL_MINUTES,
   IA_NAME,
   type AvailabilityImpact,
@@ -252,7 +253,7 @@ Regras:
       criticality: criticalityLabel(r.criticality),
       safety: r.isSafety,
       failure: r.failureDescription,
-      waitingHours: r.waitingHours,
+      waiting: formatDuration(r.waitingHours * 60),
       forecast: r.estimatedCompletionAt,
     });
     const waiting = rows.filter((r) => r.status === 'WAITING').sort((a, b) => a.position - b.position);
@@ -264,7 +265,7 @@ Regras:
       inService: { count: inService.length, cars: inService.map(line) },
       safetyWaiting: waiting.filter((r) => r.isSafety).length,
       safetyInService: inService.filter((r) => r.isSafety).length,
-      waitHours: { longest: hours.length ? Math.max(...hours) : null, average: hours.length ? Math.round((hours.reduce((t, h) => t + h, 0) / hours.length) * 10) / 10 : null },
+      waitTime: { longest: hours.length ? formatDuration(Math.max(...hours) * 60) : null, average: hours.length ? formatDuration((hours.reduce((t, h) => t + h, 0) / hours.length) * 60) : null },
       preventivesToFit: range.items
         .filter((it) => it.seizeInto)
         .map((it) => ({ car: it.ccoPrefix ?? it.vehicleCode, package: it.packageName, band: it.band, workOrder: it.seizeInto!.code, steps: it.scope.tasks, minutes: it.scope.minutes })),
@@ -340,7 +341,7 @@ Regras:
     const rows = await this.prisma.workOrder.findMany({
       // OS ligada (limpeza/preventiva encaixada) segue a de origem: fora da contagem.
       where: { status: { notIn: ['RELEASED', 'CANCELLED'] }, type: { not: 'CLEANING' }, originWorkOrderId: null },
-      select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } },
+      select: { code: true, status: true, openedAt: true, estimatedCompletionAt: true, type: true, signalledAt: true, eventId: true, vehicle: { select: { code: true, ccoPrefix: true } } },
       orderBy: { openedAt: 'asc' },
     });
     // A OS que aguarda entrada só sinaliza: vai em linha própria, fora das abertas, das atrasadas e das mais antigas.
@@ -361,7 +362,7 @@ Regras:
         this.prisma.maintenanceRecord.count({ where: { ...where, isPreventive: true } }),
         this.prisma.maintenanceRecordMaterial.aggregate({ where: { appliedAt: { gt: from, lte: to } }, _sum: { totalCost: true } }),
       ]);
-      const codes = new Map((await this.prisma.vehicle.findMany({ where: { id: { in: cars.map((c) => c.vehicleId) } }, select: { id: true, code: true } })).map((v) => [v.id, v.code]));
+      const codes = new Map((await this.prisma.vehicle.findMany({ where: { id: { in: cars.map((c) => c.vehicleId) } }, select: { id: true, code: true, ccoPrefix: true } })).map((v) => [v.id, v.ccoPrefix ?? v.code]));
       return {
         from: iso(from),
         to: iso(to),
@@ -384,11 +385,11 @@ Regras:
         byStatus: Object.entries(open.reduce<Record<string, number>>((a, o) => ({ ...a, [o.status]: (a[o.status] ?? 0) + 1 }), {})).map(([status, n]) => ({ status, n })),
         overdue: open.filter((o) => o.estimatedCompletionAt && o.estimatedCompletionAt < now).length,
         manual: open.filter((o) => isManualWorkOrder(o)).length,
-        oldest: open.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.code, status: o.status, manual: isManualWorkOrder(o), hoursOpen: Math.round((now.getTime() - o.openedAt.getTime()) / 3_600_000) })),
+        oldest: open.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.ccoPrefix ?? o.vehicle.code, status: o.status, manual: isManualWorkOrder(o), openFor: formatDuration((now.getTime() - o.openedAt.getTime()) / 60_000) })),
       },
       awaitingEntry: {
         total: awaiting.length,
-        oldest: awaiting.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.code, daysWaiting: Math.floor((now.getTime() - o.openedAt.getTime()) / DAY) })),
+        oldest: awaiting.slice(0, 5).map((o) => ({ os: o.code, car: o.vehicle.ccoPrefix ?? o.vehicle.code, daysWaiting: Math.floor((now.getTime() - o.openedAt.getTime()) / DAY) })),
       },
       history: { current, previous },
     };
@@ -403,7 +404,7 @@ Regras:
       this.materials.listPool(),
       this.prisma.materialRequest.findMany({
         where: { status: { in: ['REQUESTED', 'SEPARATED', 'WAITING_PART'] } },
-        select: { status: true, requestedAt: true, quantity: true, material: { select: { code: true, description: true } }, workOrder: { select: { code: true, vehicle: { select: { code: true } } } } },
+        select: { status: true, requestedAt: true, quantity: true, material: { select: { code: true, description: true } }, workOrder: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } } },
         orderBy: { requestedAt: 'asc' },
       }),
     ]);
@@ -419,7 +420,7 @@ Regras:
         this.prisma.maintenanceRecordMaterial.groupBy({ by: ['className'], where, _sum: { totalCost: true }, orderBy: { _sum: { totalCost: 'desc' } }, take: 5 }),
         this.prisma.maintenanceRecordMaterial.groupBy({ by: ['vehicleId'], where: { ...where, vehicleId: { not: null } }, _sum: { totalCost: true }, orderBy: { _sum: { totalCost: 'desc' } }, take: 5 }),
       ]);
-      const codes = new Map((await this.prisma.vehicle.findMany({ where: { id: { in: cars.map((c) => c.vehicleId as string) } }, select: { id: true, code: true } })).map((v) => [v.id, v.code]));
+      const codes = new Map((await this.prisma.vehicle.findMany({ where: { id: { in: cars.map((c) => c.vehicleId as string) } }, select: { id: true, code: true, ccoPrefix: true } })).map((v) => [v.id, v.ccoPrefix ?? v.code]));
       return {
         from: iso(from),
         to: iso(to),
@@ -445,7 +446,7 @@ Regras:
       requestsFromBays: {
         pending: requests.length,
         byStatus: Object.entries(requests.reduce<Record<string, number>>((a, r) => ({ ...a, [r.status]: (a[r.status] ?? 0) + 1 }), {})).map(([status, n]) => ({ status, n })),
-        oldest: requests.slice(0, 5).map((r) => ({ material: `${r.material.code} ${r.material.description}`, os: r.workOrder?.code ?? null, car: r.workOrder?.vehicle.code ?? null, hoursWaiting: Math.round((now.getTime() - r.requestedAt.getTime()) / 3_600_000), status: r.status })),
+        oldest: requests.slice(0, 5).map((r) => ({ material: `${r.material.code} ${r.material.description}`, os: r.workOrder?.code ?? null, car: r.workOrder?.vehicle.ccoPrefix ?? r.workOrder?.vehicle.code ?? null, waitingFor: formatDuration((now.getTime() - r.requestedAt.getTime()) / 60_000), status: r.status })),
       },
       tools: {
         total: tools.length,
@@ -475,7 +476,7 @@ Regras:
       const count = data.length < 3 ? 'Um item por cartão, do mais importante para o menos.' : 'De 3 a 6 itens, do mais importante para o menos.';
       const pbRule = pb
         ? `
-- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "herdadas" venceram em meses anteriores e ficam fora da aderência do mês: cite à parte, sem somar. Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
+- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "herdadas" venceram em meses anteriores e ficam fora da aderência do mês: cite à parte, sem somar, sempre com o mês delas, como vem em "herdadas.texto" (ex.: "em dezembro, 74 seguem em aberto das 121 herdadas"). Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
             pb.recorte
               ? `
 - O cartão "preventiveBurndown" está com recorte na tela ("recorte": o lote e/ou o pacote escolhidos): os números dele valem só para esse recorte. Diga no título do item de que lote e/ou pacote eles são, com o que vem em "recorte", e não os apresente como da frota toda. "lotes" e "pioresPacotes" seguem sendo do mês inteiro, de todos os lotes e pacotes.`
@@ -531,10 +532,16 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
   private async snapshot(ref: IaWidgetRef) {
     const w: DashboardWidget = await this.widgets.build({ kind: ref.kind, from: ref.from, to: ref.to, ...(ref.vehicleId ? { vehicleId: ref.vehicleId } : {}) });
     const points = (w.series?.points ?? []).filter((p) => p.value !== null);
+    // O carro vai pelo prefixo do CCO. Indicador de tempo vai já escrito no formato do sistema ("184h24"),
+    // com a variação pronta: o valor cru em minutos virava "11.064 min por OS" na leitura.
+    const car = ref.vehicleId ? await this.prisma.vehicle.findUnique({ where: { id: ref.vehicleId }, select: { code: true, ccoPrefix: true } }) : null;
+    const time = w.unit === 'minutes';
+    const shown = (n: number | null) => (n === null ? null : time ? formatDuration(n) : n);
+    const changePct = time && w.value !== null && w.previous !== null && w.previous !== 0 ? Math.round(((w.value - w.previous) / w.previous) * 1000) / 10 : undefined;
     return {
       kind: w.kind,
       indicator: LABELS[w.kind],
-      unit: w.unit,
+      unit: time ? 'tempo (já escrito: use como está)' : w.unit,
       requested: { from: w.from, to: w.to },
       used: w.used,
       fellBack: w.fellBack,
@@ -544,12 +551,13 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
       // Fato pronto do sistema: dias de chuva forte no pico com perdidas bem acima do normal do mês.
       ...(w.weatherNotes?.length ? { chuvaForteNoPico: w.weatherNotes } : {}),
       ...(w.trafficNotes?.length ? { transitoPesadoNoPico: w.trafficNotes } : {}),
-      scope: w.vehicleCode ? `carro ${w.vehicleCode}` : 'frota',
-      value: w.value,
-      previous: w.previous,
+      scope: w.vehicleCode ? `carro ${car?.ccoPrefix ?? w.vehicleCode}` : 'frota',
+      value: shown(w.value),
+      previous: shown(w.previous),
+      ...(changePct !== undefined ? { changePct } : {}),
       higherIsBetter: w.higherIsBetter,
       detail: w.detail,
-      series: w.series ? { bucket: w.series.bucket, points: points.slice(-40).map((p) => [p.key, Math.round((p.value as number) * 100) / 100]) } : null,
+      series: w.series ? { bucket: w.series.bucket, points: points.slice(-40).map((p) => [p.key, time ? formatDuration(p.value as number) : Math.round((p.value as number) * 100) / 100]) } : null,
     };
   }
 
@@ -637,7 +645,7 @@ function periodOf(a: { requested: { from: string; to: string }; used: { from: st
 /** A disponibilidade por carro, escrita como a tela mostra. Nulo sem dado. */
 function availabilityFacts(a: AvailabilityImpact) {
   if (a.operational === null || a.windowMinutes <= 0) return null;
-  const hours = (min: number) => `${int(min / 60)} h`;
+  const hours = (min: number) => formatDuration(min);
   const points = (min: number) => `${dec((min / a.windowMinutes) * 100, 2)} p.p.`;
   const groups = a.groups.filter((g) => g.cars > 0);
   const parts = percentShares(groups.map((g) => g.minutes));
@@ -653,7 +661,7 @@ function availabilityFacts(a: AvailabilityImpact) {
     maioresPesos: { carros: a.top.cars, horas: hours(a.top.minutes), parteDaPerda: shareOf(a.top.minutes, a.downMinutes) },
     simulacao: a.top.simulated === null ? null : `com os ${a.top.cars} carros de maior peso disponíveis, a disponibilidade do período seria ${dec(a.top.simulated * 100, 1)}%`,
     carros: a.cars.slice(0, a.top.cars).map((c) => ({
-      carro: c.code,
+      carro: c.ccoPrefix ?? c.code,
       modelo: c.model,
       horas: hours(c.minutes),
       perda: points(c.minutes),
@@ -684,7 +692,7 @@ function mkbfFacts(m: MkbfImpact) {
     maioresPesos: { carros: m.top.cars, quebras: m.top.breakdowns, parteDasQuebras: shareOf(m.top.breakdowns, m.breakdowns), km: km(m.top.km), parteDoKm: shareOf(m.top.km, m.km) },
     simulacao: m.top.simulated === null ? null : `sem os ${m.top.cars} carros de maior peso na conta, o MKBF da frota seria ${km(m.top.simulated)} (${int(m.top.simulated - m.mkbf)} km a mais)`,
     carros: m.cars.slice(0, m.top.cars).map((c) => ({
-      carro: c.code,
+      carro: c.ccoPrefix ?? c.code,
       modelo: c.model,
       quebras: c.breakdowns,
       km: c.km > 0 ? km(c.km) : 'sem km registrado no período',

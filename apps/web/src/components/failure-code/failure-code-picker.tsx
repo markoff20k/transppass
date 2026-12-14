@@ -139,8 +139,9 @@ export function FailureCodePicker({
 
       {complete && flags && (
         <div className="fcode__result">
-          <code className="tp-code">{composeFailureCode(value.failureModeCode, value.subsystemCode, value.position || null)}</code>
+          {/* Os selos primeiro; o código da falha fecha a linha. */}
           <FlagBadges flags={flags} />
+          <code className="tp-code">{composeFailureCode(value.failureModeCode, value.subsystemCode, value.position || null)}</code>
         </div>
       )}
       {flags?.isSafety && (

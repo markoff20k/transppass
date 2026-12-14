@@ -176,7 +176,7 @@ export function VehiclePage() {
   const linesPager = usePager('carro-linhas', lineFilters.rows.length, `${lineFilters.resetKey}|${lineSort.key}:${lineSort.dir}`);
   const eventsPager = usePager('carro-eventos', eventFilters.rows.length, `${eventFilters.resetKey}|${eventSort.key}:${eventSort.dir}`);
   const woPager = usePager('carro-os', woFilters.rows.length, `${woFilters.resetKey}|${woSort.key}:${woSort.dir}`);
-  if (q.isPending) return <BrandLoader size={48} label="Carregando o carro" />;
+  if (q.isPending) return <BrandLoader size={48} label="Carregando ficha do carro" />;
   if (!o || !v) return <div className="tp-table__empty">Carro não encontrado.</div>;
   const fam = familyOf(v.status);
   const s = o.last30;

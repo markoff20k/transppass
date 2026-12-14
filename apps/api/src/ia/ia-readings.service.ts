@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { IA_DAY_READING_TTL_MINUTES, IA_NAME, type BoardInsight, type IaReading, type IaReadingKind, type IaUsage } from '@app/shared';
+import { formatDuration, IA_DAY_READING_TTL_MINUTES, IA_NAME, type BoardInsight, type IaReading, type IaReadingKind, type IaUsage } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { BoardService } from '../metrics/board.service';
 import { DashboardService } from '../dashboard/dashboard.service';
@@ -127,6 +127,7 @@ Regras:
 - Mês parcial (lastDataDate antes do fim do mês): compare por dia, não pelo total, e diga até quando há dado.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
+- Datas no texto sempre no formato dd/mm, com dois dígitos no dia e no mês (ex.: 08/12, nunca 8/12).
 
 <dados>${JSON.stringify(data)}</dados>`;
     const started = Date.now();
@@ -160,6 +161,10 @@ Regras:
     const provider = this.provider as IaProvider;
     const now = new Date();
     const [d, preventivas] = await Promise.all([this.dashboard.build({ days: 30, back: 0 }), this.preventiveDayFacts()]);
+    // O carro vai pelo prefixo do CCO, como a tela mostra; nunca pelo código interno.
+    const late = d.backs.workOrders.mostOverdue?.vehicleCode ? d.backs.workOrders.mostOverdue : null;
+    const lateCar = late ? await this.prisma.vehicle.findUnique({ where: { code: late.vehicleCode }, select: { ccoPrefix: true } }) : null;
+    const mostOverdue = late ? { os: late.code, car: lateCar?.ccoPrefix ?? late.vehicleCode, late: formatDuration(late.lateHours * 60) } : null;
     const stopped = Object.entries(d.fleet.byStatus)
       .filter(([status, n]) => n > 0 && !['IN_LINE', 'AVAILABLE'].includes(status))
       .map(([status, n]) => ({ status, vehicles: n }));
@@ -168,8 +173,9 @@ Regras:
       weekday: WEEKDAYS_PT[now.getDay()],
       hour: now.getHours(),
       fleet: { total: d.fleet.total, ready: d.fleet.available, availabilityPct: Math.round(d.fleet.availabilityRate * 1000) / 10, deltaVs7DaysPp: d.fleet.availabilityDelta, stoppedByStatus: stopped },
-      queue: d.queue,
-      workOrders: { open: d.workOrders.open, overdue: d.workOrders.overdue, releasedToday: d.workOrders.releasedToday, byStage: d.backs.workOrders.byStage, mostOverdue: d.backs.workOrders.mostOverdue },
+      // Fila e oficina como o fluxo da garagem conta (sem os carros em Bacalhau); o tempo já vem escrito.
+      queue: { waiting: d.queue.waiting, inService: d.queue.inService, oldestWaiting: d.queue.oldestWaitingHours === null ? null : formatDuration(d.queue.oldestWaitingHours * 60) },
+      workOrders: { open: d.workOrders.open, overdue: d.workOrders.overdue, releasedToday: d.workOrders.releasedToday, byStage: d.backs.workOrders.byStage, mostOverdue },
       parts: d.materials,
       mkbfMonth: d.mkbf.month,
       mkbfPreviousMonth: d.mkbf.previousMonth,
@@ -181,10 +187,12 @@ Regras:
     const prompt = `Escreva a leitura de agora a partir dos dados abaixo (JSON). Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"summary": "1 ou 2 frases, até 240 caracteres"}
 
 Regras:
+- Carro sempre pelo prefixo que vem nos dados (ex.: 80035). Tempo sempre como vem escrito nos dados (ex.: "32h15", "45 min", "1.240 h"); nunca converta para minutos ou horas decimais.
+- Datas sempre no formato dd/mm, com dois dígitos no dia e no mês (ex.: 08/12, nunca 8/12).
 - Comece pelo que mais importa agora: carros parados e onde estão segurando (fila, peça, OS estourada, socorro na rua), com números.
 - Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), dizendo até que dia há dado se a remessa não chegou até hoje (dataThrough).
 - Garagem sem carro parado e sem pendência: diga isso em uma frase e vá para o MKBF.
-- Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "vencidas". Aí diga a aderência contra a "meta" e quantas estão vencidas, com os números como vêm. Na meta, não cite.
+- Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta; ao citá-las, use o mês como vem em "herdadas"): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "vencidas". Aí diga a aderência contra a "meta" e quantas estão vencidas, com os números como vêm. Na meta, não cite.
 - Sem "hoje", sem "neste momento", sem listas, sem títulos.
 
 <dados>${JSON.stringify(data)}</dados>`;

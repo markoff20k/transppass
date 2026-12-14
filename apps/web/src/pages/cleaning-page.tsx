@@ -1,30 +1,31 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Droplets } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Check, Droplets, Tv } from 'lucide-react';
 import { USER_ROLE_LABELS, type CleaningQueue, type CleaningQueueRow, type UserRole } from '@app/shared';
-import { ApiError, api } from '@/lib/api-client';
+import { api } from '@/lib/api-client';
 import { formatMinutes } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
-import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
-import { Drawer } from '@/components/ui/drawer';
-import { MissingHint } from '@/components/ui/missing-hint';
-import { useRequired } from '@/lib/required';
+import { CarCode, useCarInfo } from '@/components/ui/car-code';
 import { RequestCleaningDrawer } from '@/components/cleaning/request-cleaning-drawer';
 import { CAN_REQUEST_CLEANING } from '@/components/cleaning/can-request-cleaning';
+import { CleaningLines } from '@/components/cleaning/cleaning-queue';
+import { DamageDrawer } from '@/components/cleaning/damage-drawer';
+import { CLEANING_QUERY_KEY, useCleaningActions } from '@/components/cleaning/use-cleaning-actions';
 
-const QUERY_KEY = ['work-orders', 'cleanings'] as const;
+const QUERY_KEY = CLEANING_QUERY_KEY;
 const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
 
 /**
- * Limpeza: a tela da equipe da limpeza (terceirizada). Um cartão por carro que a
- * oficina já encerrou, com o checklist do contrato em itens grandes; marcar o primeiro
- * item já começa a limpeza, e o botão do fim do cartão conclui — e, para quem pode
- * liberar (Manutenção, RN-04), já devolve o carro à operação no mesmo lugar.
+ * Limpeza: a tela da equipe da limpeza (terceirizada). Na tela larga e na TV é a fila em
+ * linhas (CleaningLines), com os itens do contrato em caixinhas; no celular, um cartão por
+ * carro com o checklist em itens grandes. Nos dois, marcar o primeiro item já começa a
+ * limpeza e o botão conclui — e, para quem pode liberar (Manutenção), já devolve o carro
+ * à operação no mesmo lugar.
  * Também entram aqui as OS de limpeza ("Solicitar limpeza", CCO, PCM e Manutenção): o
  * carro que só precisa de limpeza, sem passar pela oficina.
  */
@@ -41,11 +42,19 @@ export function CleaningPage() {
     eyebrow: 'Execução',
     title: 'Limpeza',
     description: 'Carros que esperam a limpeza do contrato: os que a oficina terminou e os pedidos de limpeza.',
-    actions: canRequest ? (
-      <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setRequesting(true)}>
-        <Droplets size={14} aria-hidden /> Solicitar limpeza
-      </button>
-    ) : undefined,
+    actions: (
+      <>
+        {canRequest && (
+          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setRequesting(true)}>
+            <Droplets size={14} aria-hidden /> Solicitar limpeza
+          </button>
+        )}
+        {/* A TV da Limpeza: a mesma fila em tela cheia, com as ações na linha. */}
+        <Link to="/limpeza/tv" className="tp-btn tp-btn--secondary tp-btn--sm clean-tv-link">
+          <Tv size={14} aria-hidden /> Modo TV
+        </Link>
+      </>
+    ),
   });
 
   const query = useQuery({
@@ -69,6 +78,14 @@ export function CleaningPage() {
 
   return (
     <>
+      <div className="clean-switch">
+      {/* Com largura para as caixinhas: a fila em linhas, a mesma da TV. */}
+      <div className="clean-wide">
+        <CleaningLines />
+      </div>
+
+      {/* Celular e tela estreita: os cartões com os itens grandes. */}
+      <div className="clean-narrow">
       <div className="tp-kpi-row clean-kpis">
         <div className="tp-kpi">
           <span className="tp-kpi__label">Esperando limpeza</span>
@@ -115,6 +132,8 @@ export function CleaningPage() {
           refresh();
         }}
       />
+      </div>
+      </div>
       <RequestCleaningDrawer open={requesting} onClose={() => setRequesting(false)} />
     </>
   );
@@ -133,61 +152,9 @@ function CleaningCard({
   onChanged: () => void;
   onDamage: () => void;
 }) {
-  const queryClient = useQueryClient();
-  const carLabel = useCarLabel();
-  const car = carLabel(row.vehicleCode);
+  const { car, total, checked, allChecked, isDone, releaseHere, manual, toggle, finish } = useCleaningActions(row, canRelease, onChanged);
   // Prefixo em cima, modelo e tecnologia embaixo: é como a limpeza reconhece o carro (a placa fica na ficha).
   const info = useCarInfo()(row.vehicleCode);
-  const total = row.checklist.length;
-  const checked = row.checklist.filter((c) => c.isChecked).length;
-  const allChecked = total > 0 && checked === total;
-  const isDone = row.status === 'DONE';
-  // Quem pode liberar e já tem a inspeção aprovada conclui e devolve o carro num toque só.
-  const releaseHere = canRelease && row.inspectionDone && row.pendingDamages === 0;
-  // A OS aberta à mão não tirou o carro da linha: o fim dela é concluir a OS, não liberar o carro.
-  const manual = row.isManual;
-
-  const toggle = useMutation({
-    mutationFn: ({ id, isChecked }: { id: string; isChecked: boolean }) => api.patch(`/work-orders/cleaning/checklist/${id}`, { isChecked }),
-    // O item vira na hora; se o servidor recusar, a lista volta como estava.
-    onMutate: async ({ id, isChecked }) => {
-      await queryClient.cancelQueries({ queryKey: QUERY_KEY });
-      const previous = queryClient.getQueryData<CleaningQueue>(QUERY_KEY);
-      queryClient.setQueryData<CleaningQueue>(QUERY_KEY, (q) =>
-        q
-          ? {
-              ...q,
-              items: q.items.map((it) =>
-                it.workOrderId === row.workOrderId
-                  ? { ...it, status: it.status === 'PENDING' && isChecked ? 'IN_PROGRESS' : it.status, checklist: it.checklist.map((c) => (c.id === id ? { ...c, isChecked } : c)) }
-                  : it,
-              ),
-            }
-          : q,
-      );
-      return { previous };
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.previous) queryClient.setQueryData(QUERY_KEY, ctx.previous);
-    },
-    onSettled: onChanged,
-  });
-
-  const finish = useMutation({
-    meta: {
-      success: (_d: unknown, release: unknown) =>
-        release
-          ? manual
-            ? `Carro ${car} limpo e ${row.workOrderCode} concluída`
-            : `Carro ${car} limpo e liberado para a linha`
-          : `Limpeza do carro ${car} concluída`,
-    },
-    mutationFn: async (release: boolean) => {
-      if (!isDone) await api.post(`/work-orders/${row.workOrderId}/cleaning/finish`);
-      if (release) await api.post(`/work-orders/${row.workOrderId}/release`);
-    },
-    onSettled: onChanged,
-  });
 
   const waitingMin = minutesSince(row.waitingSince);
   const tone = isDone ? 'is-done' : row.status === 'IN_PROGRESS' ? 'is-cleaning' : 'is-waiting';
@@ -312,48 +279,5 @@ function CleaningCard({
         </div>
       </footer>
     </article>
-  );
-}
-
-/** Avaria vista na limpeza: a equipe só registra; a Manutenção é avisada e decide (consertar agora ou na preventiva). */
-function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow | null; onClose: () => void; onDone: () => void }) {
-  const [description, setDescription] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const req = useRequired([{ id: 'cl-damage', label: 'O que foi encontrado', ok: description.trim().length >= 3 }]);
-  const carLabel = useCarLabel();
-  const mutation = useMutation({
-    meta: { success: 'Avaria enviada para a Manutenção' },
-    mutationFn: () => api.post(`/work-orders/${row?.workOrderId}/cleaning/damage`, { description: description.trim() }),
-    onSuccess: () => {
-      setError(null);
-      setDescription('');
-      onDone();
-    },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar a avaria'),
-  });
-  if (!row) return null;
-  return (
-    <Drawer
-      open
-      onClose={onClose}
-      eyebrow={`Limpeza · carro ${carLabel(row.vehicleCode)}`}
-      title="Registrar avaria"
-      description="Banco rasgado, vidro trincado, corrimão solto: conte o que viu. A Manutenção é avisada na hora e decide o que fazer."
-      footer={
-        <>
-          <MissingHint req={req} />
-          <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : 'Registrar avaria'}
-          </button>
-        </>
-      }
-    >
-      <label className="tp-field" {...req.mark('cl-damage')}>
-        <span className="tp-label">O que foi encontrado <span className="tp-label__required">obrigatório</span></span>
-        <textarea id="cl-damage" className="tp-textarea" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: banco 12 com estofado rasgado" maxLength={500} autoFocus />
-      </label>
-      {error && <p className="tp-error">{error}</p>}
-    </Drawer>
   );
 }

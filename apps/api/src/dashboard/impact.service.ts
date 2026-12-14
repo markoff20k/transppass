@@ -214,14 +214,14 @@ export class ImpactService {
     return { used, fellBack, data };
   }
 
-  private async vehicles(ids: string[]): Promise<(id: string) => { code: string; plate: string | null; model: string | null }> {
+  private async vehicles(ids: string[]): Promise<(id: string) => { code: string; ccoPrefix: string | null; plate: string | null; model: string | null }> {
     const rows = ids.length
-      ? await this.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, plate: true, model: true } })
+      ? await this.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, ccoPrefix: true, plate: true, model: true } })
       : [];
     const byId = new Map(rows.map((v) => [v.id, v]));
     return (id) => {
       const v = byId.get(id);
-      return { code: v?.code ?? '?', plate: v?.plate ?? null, model: v?.model ?? null };
+      return { code: v?.code ?? '?', ccoPrefix: v?.ccoPrefix ?? null, plate: v?.plate ?? null, model: v?.model ?? null };
     };
   }
 }

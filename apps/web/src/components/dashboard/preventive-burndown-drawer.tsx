@@ -419,7 +419,7 @@ export function PreventiveBurndownDrawer({
                           </span>
                         </td>
                         <td>
-                          {r.packageName}
+                          <span className="pbd__pkg-name">{r.packageName}</span>
                           <span className="pbd__in pbd__in--modal tp-muted">{formatNumber(r.triggerKm)} km</span>
                         </td>
                         <td className="is-num">{formatNumber(r.triggerKm)}</td>

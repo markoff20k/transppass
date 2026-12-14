@@ -17,6 +17,7 @@ import {
   type LoanToolInput,
   type MaterialOption,
   type MaterialQuery,
+  type MaterialQueue,
   type MaterialRequestRow,
   type PoolComponentRow,
   type PoolMovementInput,
@@ -53,6 +54,12 @@ export class MaterialsController {
     @Query(new ZodValidationPipe(materialQuerySchema)) query: MaterialQuery,
   ): Promise<MaterialRequestRow[]> {
     return this.materials.list(query);
+  }
+
+  /** A fila do balcão (aba Fila e Modo TV do Almoxarifado): pedidos em aberto e entregas de hoje. */
+  @Get('queue')
+  queue(): Promise<MaterialQueue> {
+    return this.materials.queue();
   }
 
   @Get('requests/:id')
