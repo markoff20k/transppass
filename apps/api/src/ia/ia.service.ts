@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { IaToolsService } from './ia-tools.service';
 import { EMPTY_USAGE, IA_PROVIDER, addUsage, describeProviderError, type IaProvider } from './ia-provider';
+import { sanitizeHistory } from './ia-history';
 
 /** Quantas idas às ferramentas uma resposta pode ter antes de o agente ser obrigado a concluir. */
 const MAX_TOOL_ROUNDS = 8;
@@ -110,7 +111,9 @@ export class IaService {
     const assistantId = cryptoId();
     emit({ type: 'start', messageId: assistantId, conversationId });
 
-    const messages: Anthropic.MessageParam[] = [...conv.messages.flatMap(replay), ...userBlocks];
+    // Histórico limpo antes de reenviar (raciocínio das respostas anteriores fora, consulta sem
+    // resultado fora, começa pela pessoa): sem isso o serviço recusa a conversa inteira (ia-history.ts).
+    const messages: Anthropic.MessageParam[] = sanitizeHistory([...conv.messages.flatMap(replay), ...userBlocks]);
     const system = this.systemPrompt();
     const tools = this.tools.definitions;
     const turns: Anthropic.MessageParam[] = [];
@@ -239,6 +242,7 @@ GLOSSÁRIO DA TRANSPPASS
 
 FERRAMENTAS
 - frota_resumo (agora), carro (um prefixo), quadro_mes (um mês fechado ou corrente), mkbf (intervalo livre), indicadores_oficina (intervalo), consumo_frota e consumo_carro (período), fila (agora), os_lista, eventos (intervalo), preventivas (próximas janelas por carro), aderencia_preventivas (um mês; lote e pacote opcionais).
+- ranking_grupos (intervalo): "qual modelo/classe/lote/tecnologia tem a melhor/pior disponibilidade, o maior MKBF ou mais quebras". Devolve os grupos do melhor para o pior, com a mesma conta dos cartões; grupo com poucosCarros não sustenta conclusão forte, diga isso. Compare a disponibilidade de cada grupo com a meta do próprio grupo.
 - Datas sempre AAAA-MM-DD; mês AAAA-MM. Para "hoje", "ontem", "esta semana", calcule a partir da data de hoje informada abaixo.`;
     const volatile = `Hoje é ${now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}, ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (horário de São Paulo). Data ISO de hoje: ${isoDay(now)}. Mês corrente: ${isoDay(now).slice(0, 7)}.`;
     return [

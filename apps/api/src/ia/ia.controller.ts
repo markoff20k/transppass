@@ -14,6 +14,10 @@ import {
   type IaPageReadingInput,
   type IaPageReadingName,
   iaWidgetReadingInputSchema,
+  iaBurndownReadingInputSchema,
+  iaFoundDefectsReadingInputSchema,
+  type IaBurndownReadingInput,
+  type IaFoundDefectsReadingInput,
   type IaIndicatorsInput,
   type IaIndicatorsReading,
   type IaWidgetReading,
@@ -128,6 +132,20 @@ export class IaController {
   @ApiOperation({ summary: 'A leitura da ia.Transppass sobre um cartão de indicador (vale por uma hora)' })
   cardReading(@Body(new ZodValidationPipe(iaWidgetReadingInputSchema)) body: IaWidgetReadingInput): Promise<IaWidgetReading> {
     return this.indicators.card(body);
+  }
+
+  @Post('indicators/card/preventive-burndown')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Preventivas planejadas × executadas, com o período, o pacote e o recorte do cartão (vale por uma hora)' })
+  burndownCardReading(@Body(new ZodValidationPipe(iaBurndownReadingInputSchema)) body: IaBurndownReadingInput): Promise<IaWidgetReading> {
+    return this.indicators.burndownCard(body);
+  }
+
+  @Post('indicators/card/found-defects')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Defeitos constatados, com o período, o escopo e o recorte do cartão (vale por uma hora)' })
+  foundDefectsCardReading(@Body(new ZodValidationPipe(iaFoundDefectsReadingInputSchema)) body: IaFoundDefectsReadingInput): Promise<IaWidgetReading> {
+    return this.indicators.foundDefectsCard(body);
   }
 
   @Post('indicators/impact')

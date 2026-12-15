@@ -61,19 +61,29 @@ export class FakeProvider implements IaProvider {
     // Indicadores do Dashboard: monta a leitura a partir dos próprios números dos cartões.
     const ind = req.prompt.match(/<indicadores>([\s\S]*?)<\/indicadores>/);
     if (ind) {
-      const all = JSON.parse(ind[1] as string) as (FakeCard | FakeBurndown)[];
+      const all = JSON.parse(ind[1] as string) as (FakeCard | FakeBurndown | FakeCompareCard | FakeFixedCard)[];
       // O burndown das preventivas vem em fatos próprios (sem value/previous): sai à parte, com a sua frase.
       const burndown = all.find(isBurndown);
-      const cards = all.filter((c): c is FakeCard => !isBurndown(c));
-      const withData = cards.filter((c) => !c.neverHadData && c.value !== null);
-      const items: { kind: string; tone: string; title: string; text: string }[] = withData
-        .slice(0, burndown ? 4 : 5)
-        .map((c) => ({
+      // O cartão no modo Comparar vem com os dois lados; o que o recorte deixou sem par, com "fixo".
+      const compares = all.filter(isCompareCard);
+      const cards = all.filter((c): c is FakeCard => !isBurndown(c) && !isCompareCard(c) && !('fixo' in c));
+      // Os cartões grandes (MKBF, Disponibilidade) vêm primeiro, como na tela.
+      const big = (k: string) => (k === 'mkbf' || k === 'availability' ? 0 : 1);
+      const withData = cards.filter((c) => !c.neverHadData && (c.value !== null || !!c.semQuebraNoPeriodo)).sort((a, b) => big(a.kind) - big(b.kind));
+      const items: { kind: string; tone: string; title: string; text: string }[] = [
+        ...compares.map((c) => ({
           kind: c.kind,
-          tone: fakeTone(c),
-          title: `${shortName(c.indicator)}: ${fmt(c.value)}`,
-          text: fakeLine(c),
-        }));
+          tone: compareReading(c).tone,
+          title: `${shortName(c.indicador)}: ${c.modo.replace(/^Comparar: /, '')}`.slice(0, 90),
+          text: `Leitura de teste: ${compareReading(c).text.replace(`${SIM} `, '')}`.slice(0, 400),
+        })),
+        ...withData.map((c) => ({
+          kind: c.kind,
+          tone: c.semQuebraNoPeriodo ? 'good' : fakeTone(c),
+          title: `${shortName(c.indicator)}${c.scope && c.scope !== 'frota inteira' ? ` (${c.scope.replace(/^recorte da frota: /, '').replace(/ \(.*$/, '')})` : ''}: ${c.semQuebraNoPeriodo ? 'sem quebra' : (c.noCartao?.valor ?? fmt(c.value))}`.slice(0, 90),
+          text: c.semQuebraNoPeriodo ? noBreakLine(c) : fakeLine(c),
+        })),
+      ].slice(0, burndown ? 4 : 5);
       // Mudança na forma de lançar: o fato vem pronto do sistema e vai primeiro, como na leitura real.
       for (const c of cards.filter((x) => x.mudancaNaFormaDeLancar?.length).reverse())
         items.unshift({
@@ -107,7 +117,7 @@ export class FakeProvider implements IaProvider {
         });
       return {
         text: JSON.stringify({
-          summary: `Leitura de teste: ${withData.length + (burndown ? 1 : 0)} cartões com dado; os números abaixo vêm dos próprios cartões.`,
+          summary: `Leitura de teste: ${withData.length + compares.length + (burndown ? 1 : 0)} cartões com dado; os números abaixo vêm dos próprios cartões.`,
           items,
         }),
         usage,
@@ -168,23 +178,37 @@ export class FakeProvider implements IaProvider {
         usage,
       };
     }
+    // Leituras dos cartões grandes: o modo Comparar, as preventivas e os defeitos, cada um com os seus fatos.
+    const cmp = req.prompt.match(/<comparacao>([\s\S]*?)<\/comparacao>/);
+    if (cmp) return { text: JSON.stringify(compareReading(JSON.parse(cmp[1] as string) as FakeCompare)), usage };
+    const prev = req.prompt.match(/<preventivas>([\s\S]*?)<\/preventivas>/);
+    if (prev) return { text: JSON.stringify(burndownReading(JSON.parse(prev[1] as string) as FakeBurndownCard)), usage };
+    const defects = req.prompt.match(/<defeitos>([\s\S]*?)<\/defeitos>/);
+    if (defects) return { text: JSON.stringify(defectsReading(JSON.parse(defects[1] as string) as FakeDefects)), usage };
     const card = req.prompt.match(/<cartao>([\s\S]*?)<\/cartao>/);
     if (card) {
       const c = JSON.parse(card[1] as string) as FakeCard;
+      // De quem é o número (frota inteira, recorte ou carro) abre a frase, como na leitura real.
+      const who = c.scope ? `${cap(c.scope)}. ` : '';
+      const meta = c.noCartao?.meta && c.situacaoDaMeta ? ` ${cap(c.situacaoDaMeta)} (meta ${c.noCartao.meta}).` : c.meta != null && c.situacaoDaMeta ? ` ${cap(c.situacaoDaMeta)} (meta ${fmt(c.meta)}).` : '';
+      const scopeNote = c.avisoDoEscopo ? ` ${c.avisoDoEscopo}` : '';
       // "Sem registro" só para o indicador sem dado em data nenhuma; período vazio é "sem dados para este período".
+      // Rodou sem quebrar não é período vazio: é o resultado, com os km rodados.
       const text = c.mudancaNaFormaDeLancar?.length
-        ? `Leitura de teste: ${c.mudancaNaFormaDeLancar[0]}`
+        ? `${SIM} ${who}${c.mudancaNaFormaDeLancar[0]}`
         : c.neverHadData
-          ? `Leitura de teste: ${c.indicator} ainda não tem registro no sistema; começa a contar com o uso do fluxo.`
+          ? `${SIM} ${c.indicator} ainda não tem registro no sistema; começa a contar com o uso do fluxo.`
+          : c.semQuebraNoPeriodo
+            ? `${SIM} ${who}${noBreakLine(c)}`
           : c.value === null
-            ? `Leitura de teste: ${c.indicator} sem dados para este período.`
+            ? `${SIM} ${who}${shortName(c.indicator)}: sem dados para este período.`
             : c.chuvaForteNoPico?.length
-              ? `Leitura de teste: ${fakeLine(c)} ${c.chuvaForteNoPico[0]}`
-              : `Leitura de teste: ${fakeLine(c)}`;
+              ? `${SIM} ${who}${fakeLine(c)}${meta} ${c.chuvaForteNoPico[0]}`
+              : `${SIM} ${who}${fakeLine(c)}${meta}${scopeNote}`;
       return {
         text: JSON.stringify({
           text,
-          tone: c.mudancaNaFormaDeLancar?.length ? 'warn' : c.neverHadData ? 'info' : fakeTone(c),
+          tone: c.mudancaNaFormaDeLancar?.length ? 'warn' : c.neverHadData ? 'info' : c.semQuebraNoPeriodo ? 'good' : cardTone(c),
         }),
         usage,
       };
@@ -459,6 +483,15 @@ interface FakeCard {
   mudancaNaFormaDeLancar?: string[];
   chuvaForteNoPico?: string[];
   transitoPesadoNoPico?: string[];
+  /** De quem é o número: "frota inteira", "recorte da frota: ...", "carro 81759". */
+  scope?: string;
+  meta?: number;
+  situacaoDaMeta?: string | null;
+  avisoDoEscopo?: string;
+  /** Os números escritos como o cartão mostra (unidade, casas e sinal do cartão). */
+  noCartao?: { valor: string; anterior: string | null; variacao: string; meta?: string; horasPorCarroDia?: string; metaHorasPorCarroDia?: string };
+  /** MKBF de quem rodou sem quebrar: os km rodados, já escritos. */
+  semQuebraNoPeriodo?: { kmRodados: string };
 }
 const fmt = (v: number | null) =>
   v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -466,13 +499,26 @@ const fmt = (v: number | null) =>
 const shortName = (indicator: string) => indicator.replace(/\s*\(.*$/, '');
 function fakeTone(c: FakeCard): 'good' | 'bad' | 'info' {
   if (c.value === null || c.previous === null || c.previous === 0) return 'info';
+  // Variação que o cartão mostra como 0,0% (traço neutro): nem melhora nem piora.
+  if (Math.abs(((c.value - c.previous) / Math.abs(c.previous)) * 100) < 0.05) return 'info';
   return c.value > c.previous === c.higherIsBetter ? 'good' : 'bad';
+}
+
+/**
+ * O tom da leitura de um cartão: com meta, a meta e a variação juntas (na meta e sem piora = good;
+ * abaixo e sem melhora = bad; lados opostos = warn); sem meta, só a variação.
+ */
+function cardTone(c: FakeCard): 'good' | 'bad' | 'warn' | 'info' {
+  const trend = fakeTone(c);
+  if (!c.situacaoDaMeta) return trend;
+  if (c.situacaoDaMeta === 'na meta') return trend === 'bad' ? 'warn' : 'good';
+  return trend === 'good' ? 'warn' : 'bad';
 }
 
 /** O cartão das preventivas como a leitura dos indicadores manda (burndownFacts): só o que a frase de teste usa. */
 interface FakeBurndown {
   kind: 'preventiveBurndown';
-  recorte?: { lote: string | null; pacote: string | null };
+  recorte?: { lote: string | null; frota?: string; pacote: string | null };
   fechado: boolean;
   aderenciaAteHoje?: number | null;
   aderencia?: number | null;
@@ -481,10 +527,11 @@ interface FakeBurndown {
   planejadas: number;
   executadas: number;
   vencidas: number;
-  herdadas: { emAberto: number; mes?: string };
+  herdadas: { emAberto: number; mes?: string; texto?: string };
+  periodoDeVariosMeses?: string;
 }
 const isBurndown = (c: { kind: string }): c is FakeBurndown => c.kind === 'preventiveBurndown';
-const burndownRate = (b: FakeBurndown) => (b.fechado ? b.aderencia : b.aderenciaAteHoje) ?? null;
+const burndownRate = (b: Pick<FakeBurndown, 'fechado' | 'aderencia' | 'aderenciaAteHoje'>) => (b.fechado ? b.aderencia : b.aderenciaAteHoje) ?? null;
 const metaTone = (situacao: string | null | undefined): 'good' | 'warn' | 'bad' | 'info' =>
   situacao === 'na meta'
     ? 'good'
@@ -497,16 +544,18 @@ const burndownTone = (b: FakeBurndown) => metaTone(b.situacaoDaMeta);
 function burndownTitle(b: FakeBurndown): string {
   const rate = burndownRate(b);
   // Com recorte na tela, o título diz de que lote ou pacote é o número.
-  const cut = [b.recorte?.lote ? `lote ${b.recorte.lote}` : null, b.recorte?.pacote ?? null]
+  const cut = [b.recorte?.frota ?? null, b.recorte?.lote ? `lote ${b.recorte.lote}` : null, b.recorte?.pacote ?? null]
     .filter(Boolean)
     .join(', ');
-  const name = cut ? `Preventivas (${cut})` : 'Preventivas';
+  const name = `Preventivas${cut ? ` (${cut})` : ''}${b.periodoDeVariosMeses ? `, ${b.periodoDeVariosMeses}` : ''}`;
   return rate === null
     ? `${name}: nenhuma janela venceu ainda`
-    : `${name}: aderência ${fmt(rate)}%${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
+    : `${name}: aderência ${pct1(rate)}${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
 }
 function burndownLine(b: FakeBurndown): string {
-  return `${b.executadas} de ${b.planejadas} preventivas do mês executadas, ${b.vencidas} vencidas e ${b.herdadas.emAberto} herdadas em aberto${b.herdadas.mes ? ` em ${b.herdadas.mes}` : ''}${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
+  // "vencidas" dos fatos é o que o cartão mostra como "Atrasadas": a frase usa o nome do cartão.
+  const carried = b.herdadas.texto ?? `${int(b.herdadas.emAberto)} herdadas em aberto`;
+  return `${int(b.executadas)} de ${int(b.planejadas)} preventivas ${b.periodoDeVariosMeses ? 'do período' : 'do mês'} executadas e ${int(b.vencidas)} atrasadas; ${carried}${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
 }
 
 /** A frase do dia como o serviço manda: só o que a frase de teste usa. */
@@ -531,15 +580,168 @@ function dayLine(d: FakeDay): string {
     p && p.aderenciaAteHoje !== null && (p.situacaoDaMeta === 'abaixo da meta' || p.vencidas > 0);
   const prev =
     p && heavy
-      ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${p.vencidas} vencidas.`
+      ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${int(p.vencidas)} atrasadas.`
       : '';
   return `Leitura de teste: ${fleet}.${prev}`;
 }
 
+/** Rodou sem quebrar: é o resultado do período, com os km rodados, nunca "sem dados". */
+const noBreakLine = (c: FakeCard) =>
+  `${shortName(c.indicator)}: sem quebra no período, ${c.semQuebraNoPeriodo!.kmRodados} rodados${c.fellBack ? `; dados até ${c.used.to.slice(8, 10)}/${c.used.to.slice(5, 7)}` : ''}.`;
+
 function fakeLine(c: FakeCard): string {
+  const n = c.noCartao;
+  const through = c.fellBack ? `; dados até ${c.used.to.slice(8, 10)}/${c.used.to.slice(5, 7)}` : '';
+  // Com os números escritos pelo sistema, a frase os copia: as mesmas casas, o mesmo sinal e a mesma unidade do cartão.
+  if (n) {
+    const hours = n.horasPorCarroDia ? ` Em horas: ${n.horasPorCarroDia}${n.metaHorasPorCarroDia ? `, meta ${n.metaHorasPorCarroDia}` : ''}.` : '';
+    const vs = n.anterior === null || n.variacao.startsWith('sem ') ? n.variacao : `${n.variacao} contra o período anterior (${n.anterior})`;
+    return `${shortName(c.indicator)} em ${n.valor}, ${vs}${through}.${hours}`;
+  }
   const vs =
     c.previous === null || c.previous === 0 || c.value === null
       ? 'sem período anterior para comparar'
-      : `${(((c.value - c.previous) / Math.abs(c.previous)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% contra o período anterior (${fmt(c.previous)})`;
-  return `${shortName(c.indicator)} em ${fmt(c.value)}, ${vs}${c.fellBack ? `; dados até ${c.used.to.slice(8, 10)}/${c.used.to.slice(5, 7)}` : ''}.`;
+      : `${fakeDelta(((c.value - c.previous) / Math.abs(c.previous)) * 100)} contra o período anterior (${fmt(c.previous)})`;
+  return `${shortName(c.indicator)} em ${fmt(c.value)}, ${vs}${through}.`;
+}
+
+/** Variação como o cartão escreve (formatDelta): sinal, uma casa abaixo de 10%, "0,0%" quando nula. */
+function fakeDelta(value: number): string {
+  const abs = Math.abs(value);
+  const digits = abs < 9.95 ? 1 : 0;
+  const text = abs.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  if (Number(text.replace(/\./g, '').replace(',', '.')) === 0) return '0,0%';
+  return `${value > 0 ? '+' : '−'}${text}%`;
+}
+/** Percentual com uma casa, como o cartão das preventivas: "42,0%". */
+const pct1 = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+/** Inteiro com ponto de milhar, como o cartão: "2.692". */
+const int = (n: number) => Math.round(n).toLocaleString('pt-BR');
+
+// ---------------------------------------------------------------------------
+// Leituras simuladas dos cartões grandes: o texto sai só dos fatos que o serviço montou.
+
+/** Abertura de toda leitura simulada de cartão: a QA sabe que não é a redação de verdade. */
+const SIM = 'Leitura simulada (modo de teste).';
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+type Tone = 'good' | 'bad' | 'warn' | 'info';
+
+/** O modo Comparar como o serviço manda (compareFacts): só o que a frase de teste usa. */
+interface FakeCompare {
+  modo: string;
+  recorteNosDoisLados?: string | null;
+  comparacaoNoCartao: string;
+  melhor: string | null;
+  lados: { lado: string; valor?: string; variacao?: string; meta?: string; situacaoDaMeta?: string; semDados?: true; semQuebraNoPeriodo?: { kmRodados: string }; avisoDoPeriodo?: string; horasPorCarroDia?: string; metaHorasPorCarroDia?: string }[];
+}
+/** O cartão no modo Comparar dentro da leitura da seção: os fatos do Comparar com o kind e o nome do indicador. */
+interface FakeCompareCard extends FakeCompare {
+  kind: string;
+  indicador: string;
+}
+/** O cartão cujo recorte já fixa um lado do par: não há o que comparar. */
+interface FakeFixedCard {
+  kind: string;
+  fixo: string;
+}
+const isCompareCard = (c: object): c is FakeCompareCard => 'modo' in c && 'lados' in c;
+function compareReading(c: FakeCompare): { text: string; tone: Tone } {
+  const sides = c.lados.map((l) =>
+    l.semQuebraNoPeriodo
+      ? `${l.lado}: sem quebra no período, ${l.semQuebraNoPeriodo.kmRodados} rodados.`
+      : l.semDados
+        ? `${l.lado}: sem dados para este período.`
+        : `${l.lado}: ${l.valor} (${l.variacao}${l.meta ? `; meta ${l.meta}, ${l.situacaoDaMeta}` : ''})${l.horasPorCarroDia ? `, ${l.horasPorCarroDia}${l.metaHorasPorCarroDia ? `, meta ${l.metaHorasPorCarroDia}` : ''}` : ''}${l.avisoDoPeriodo ? `; ${l.avisoDoPeriodo}` : ''}.`,
+  );
+  const withGoal = c.lados.filter((l) => l.situacaoDaMeta);
+  const ok = withGoal.filter((l) => l.situacaoDaMeta === 'na meta').length;
+  // Os dois abaixo da meta, mas os dois subindo (MKBF e disponibilidade: maior é melhor): atenção, não piora.
+  const bothUp = withGoal.every((l) => l.variacao?.startsWith('+'));
+  const tone: Tone = withGoal.length < 2 ? 'info' : ok === 2 ? 'good' : ok === 0 ? (bothUp ? 'warn' : 'bad') : 'warn';
+  const cut = c.recorteNosDoisLados ? ` Recorte ${c.recorteNosDoisLados} nos dois lados.` : '';
+  return { text: `${SIM} ${c.modo}.${cut} ${c.comparacaoNoCartao} ${sides.join(' ')}`, tone };
+}
+
+/** O cartão das preventivas como o serviço manda (burndownCardFacts): só o que a frase de teste usa. */
+interface FakeBurndownCard extends Omit<FakeBurndown, 'vencidas'> {
+  recorte?: { lote: string | null; frota?: string; pacote: string | null };
+  /** "frota inteira · pacote Inspeção — 5.000 km · nov/2026": de quem são os números, com o período. */
+  escopo: string;
+  executadasNoPrazo: number;
+  executadasComAtraso: number;
+  /** O que o cartão mostra como "Atrasadas". */
+  atrasadas: number;
+  herdadas: { emAberto: number; mes?: string; texto?: string };
+  proximos7dias: number | null;
+  atrasadasPorPacote: { pacote: string; atrasadas: number }[];
+  atrasadasSemParadaProgramada: number;
+  carrosMaisAlemDoLimite: { carro: string; pacote: string; kmAlemDoLimite: number }[];
+}
+function burndownReading(b: FakeBurndownCard): { text: string; tone: Tone } {
+  const who = cap(b.escopo);
+  if (b.planejadas === 0) return { text: `${SIM} ${who}: sem dados para este período.`, tone: 'info' };
+  const rate = burndownRate(b);
+  const head =
+    rate === null
+      ? 'nenhuma janela venceu ainda'
+      : `aderência ${pct1(rate)}${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%), ${b.situacaoDaMeta ?? 'sem meta'}`;
+  const done = `${int(b.executadas)} de ${int(b.planejadas)} executadas (${int(b.executadasNoPrazo)} no prazo, ${int(b.executadasComAtraso)} com atraso) e ${int(b.atrasadas)} atrasadas`;
+  const carried = b.herdadas.texto ? ` ${cap(b.herdadas.texto)}.` : '';
+  // Com um pacote escolhido, a lista por pacote vem vazia: o passo cita os carros e as sem parada.
+  const steps = [
+    b.atrasadasPorPacote[0] ? `${b.atrasadasPorPacote[0].pacote} concentra ${int(b.atrasadasPorPacote[0].atrasadas)} atrasadas` : null,
+    b.carrosMaisAlemDoLimite.length ? `carros mais além do limite: ${b.carrosMaisAlemDoLimite.slice(0, 3).map((c) => c.carro).join(', ')}` : null,
+    b.atrasadasSemParadaProgramada > 0 ? `${int(b.atrasadasSemParadaProgramada)} atrasadas sem parada programada` : null,
+  ].filter(Boolean);
+  const next = steps.length
+    ? `Próximo passo: ${steps.join('; ')}.`
+    : `Próximo passo: manter o ritmo${b.proximos7dias ? `; ${int(b.proximos7dias)} vencem nos próximos 7 dias` : ''}.`;
+  return { text: `${SIM} ${who}: ${head}; ${done}.${carried} ${next}`, tone: rate === null ? 'info' : metaTone(b.situacaoDaMeta) };
+}
+
+/** O cartão dos defeitos como o serviço manda (defectsFacts): só o que a frase de teste usa. */
+interface FakeDefectFamily {
+  familia: string;
+  fichas: number;
+  antes: number;
+  variacao: string;
+  carrosQueMaisRepetem: string[];
+  aMais?: number;
+}
+interface FakeDefects {
+  escopo: string;
+  recorte?: string;
+  periodo: string;
+  avisoDoPeriodo?: string;
+  periodoAnterior: string;
+  fichasComDefeito: number;
+  fichasComDefeitoAntes: number;
+  variacao: string;
+  familias: number;
+  maioresFamilias: FakeDefectFamily[];
+  queMaisCresceram: FakeDefectFamily[];
+  familiasNovas: FakeDefectFamily[];
+  semDefeito: { fichas: number };
+  semCodigo: number;
+}
+function defectsReading(d: FakeDefects): { text: string; tone: Tone } {
+  const who = `${cap(d.escopo)}${d.recorte ? `, recorte ${d.recorte}` : ''}`;
+  if (d.fichasComDefeito === 0) return { text: `${SIM} ${who}: sem dados para este período.`, tone: 'info' };
+  // O período recuou porque a remessa ainda não chegou: diz até quando há dado, como o cartão.
+  const notice = d.avisoDoPeriodo ? ` ${cap(d.avisoDoPeriodo)}.` : '';
+  const grew = d.queMaisCresceram[0];
+  const top = grew ?? d.familiasNovas[0] ?? d.maioresFamilias[0];
+  const families = grew
+    ? `Mais cresceu: ${grew.familia}, de ${int(grew.antes)} para ${int(grew.fichas)} fichas (${grew.variacao}).`
+    : top
+      ? `Maior família: ${top.familia}, com ${int(top.fichas)} fichas.`
+      : '';
+  const out = [d.semDefeito.fichas > 0 ? `${int(d.semDefeito.fichas)} fichas sem defeito ficam fora do total` : null, d.semCodigo > 0 ? `${int(d.semCodigo)} sem código de defeito` : null].filter(Boolean);
+  const next = top ? ` Próximo passo: olhar ${top.familia}${top.carrosQueMaisRepetem.length ? ` nos carros ${top.carrosQueMaisRepetem.join(', ')}` : ''}.` : '';
+  const change = d.fichasComDefeitoAntes > 0 ? (d.fichasComDefeito - d.fichasComDefeitoAntes) / d.fichasComDefeitoAntes : 0;
+  const tone: Tone = change >= 0.05 ? 'bad' : change <= -0.05 ? 'good' : grew ? 'warn' : 'info';
+  return {
+    text: `${SIM}${notice} ${who}, ${d.periodo}: ${int(d.fichasComDefeito)} fichas com defeito (${d.variacao} contra ${d.periodoAnterior}) em ${int(d.familias)} famílias. ${families}${out.length ? ` ${cap(out.join('; '))}.` : ''}${next}`,
+    tone,
+  };
 }

@@ -46,7 +46,8 @@ export function tidyIaText(text: string): string {
   return text
     .replace(/\bp90\s+(?:de\s+)?(\d[\d.]*(?:,\d+)?\s?(?:min|h)\b)/gi, '9 em cada 10 em até $1')
     .replace(/(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?\s?min(?:utos)?\b/g, (_, int: string, dec?: string) => formatHm(parseBr(`${int}${dec ?? ''}`)))
-    .replace(/(\d{1,3}(?:\.\d{3})+|\d+)(?:(,\d+)\s?h(?:oras)?|\s(?:h|horas))(?![\wÀ-ÿ])/g, (_, int: string, dec?: string) => formatHours(parseBr(`${int}${dec ?? ''}`)))
+    // "20,6 h/dia por carro" é taxa, não duração: fica como o cartão escreve (o "/" barra a troca).
+    .replace(/(\d{1,3}(?:\.\d{3})+|\d+)(?:(,\d+)\s?h(?:oras)?|\s(?:h|horas))(?![\wÀ-ÿ/])/g, (_, int: string, dec?: string) => formatHours(parseBr(`${int}${dec ?? ''}`)))
     .replace(/(^|[\s(])-(?=\d)/g, `$1${MINUS}`)
     .replace(/\bvs\./g, 'vs')
     .replace(/\bp\.\s?p\.(?=\s+[A-ZÀ-Ý])/g, 'pp.')

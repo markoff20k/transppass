@@ -5,7 +5,7 @@ const LOT_NAME: Record<string, string> = { '80': 'AR9', '81': 'E8' };
 const lotName = (lot: string | null) => (lot ? (LOT_NAME[lot] ?? lot) : null);
 
 /** O recorte da frota em texto, como a tela mostra: "E8 · Diesel · Padron 13 m". */
-function fleetText(g: FleetGroupFilter | null): string | null {
+export function fleetText(g: Pick<FleetGroupFilter, 'lots' | 'technologies' | 'classes' | 'makeModels'> | null): string | null {
   if (!g) return null;
   const parts = [
     g.lots?.join(', '),
@@ -19,6 +19,8 @@ function fleetText(g: FleetGroupFilter | null): string | null {
 const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 /** "2026-12" → "dezembro". */
 const monthName = (key: string) => MONTHS_PT[Number(key.slice(5, 7)) - 1] ?? key;
+/** "2026-07" → "jul/2026", como o cartão escreve o período. */
+const monthShort = (key: string) => `${monthName(key).slice(0, 3)}/${key.slice(0, 4)}`;
 
 /**
  * As herdadas são de um mês: as que chegaram a ele sem serviço (no período de vários meses, ao
@@ -27,10 +29,15 @@ const monthName = (key: string) => MONTHS_PT[Number(key.slice(5, 7)) - 1] ?? key
 function carriedFacts(b: PreventiveBurndown): { mes: string; total: number; feitas: number; emAberto: number; texto: string } {
   const k = b.kpis;
   const mes = monthName(b.fromMonth ?? b.month);
+  // Período de vários meses: o número vale para o período inteiro (o cartão diz "feitas no período"),
+  // não para o primeiro mês; as herdadas são as de antes dele.
+  const range = !!b.fromMonth && b.fromMonth !== b.month;
+  const where = range ? `no período (${monthShort(b.fromMonth ?? b.month)} a ${monthShort(b.month)})` : `em ${mes}`;
+  const origin = range ? `de antes de ${mes}` : 'de meses anteriores';
   const texto =
     k.carried === 0
-      ? `em ${mes}, nenhuma herdada de meses anteriores`
-      : `em ${mes}, ${k.carriedOpen} ${k.carriedOpen === 1 ? 'segue' : 'seguem'} em aberto das ${k.carried} herdadas de meses anteriores`;
+      ? `${where}, nenhuma herdada ${origin}`
+      : `${where}, ${k.carriedOpen} ${k.carriedOpen === 1 ? 'segue' : 'seguem'} em aberto das ${k.carried} herdadas ${origin}`;
   return { mes, total: k.carried, feitas: k.carriedExecuted, emAberto: k.carriedOpen, texto };
 }
 
@@ -70,6 +77,9 @@ export interface PreventiveFacts {
   situacaoDaMeta: SituacaoDaMeta | null;
   planejadas: number;
   executadas: number;
+  /** Das executadas, as feitas dentro da tolerância e as feitas depois dela. */
+  executadasNoPrazo: number;
+  executadasComAtraso: number;
   vencidas: number;
   aVencer: number;
   /** Mês em curso: o denominador e o numerador da aderência até hoje. */
@@ -106,6 +116,8 @@ export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
     situacaoDaMeta: tone ? SITUACAO[tone] : null,
     planejadas: k.planned,
     executadas: k.executed,
+    executadasNoPrazo: k.executedOnTime,
+    executadasComAtraso: k.executedLate,
     vencidas: k.overdue,
     aVencer: k.pending,
     ...(b.closed ? {} : { jaVenceram: k.dueToDate, executadasDasQueJaVenceram: k.executedToDate }),

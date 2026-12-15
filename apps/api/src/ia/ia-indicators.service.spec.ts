@@ -39,7 +39,7 @@ function build(provider: ConstructorParameters<typeof IaIndicatorsService>[1]) {
     goal: jest.fn().mockResolvedValue(90),
     build: jest.fn(async (q: { month: string; lot?: string; package?: string }) => ({ ...burndownData, month: q.month, filter: { lot: q.lot ?? null, package: q.package ?? null } })),
   };
-  const svc = new IaIndicatorsService(widgets as never, provider, {} as never, {} as never, {} as never, burndown as never, {} as never, {} as never, {} as never);
+  const svc = new IaIndicatorsService(widgets as never, provider, {} as never, {} as never, {} as never, burndown as never, {} as never, {} as never, {} as never, {} as never);
   return { svc, widgets, burndown };
 }
 
@@ -141,14 +141,14 @@ describe('IaIndicatorsService.section', () => {
     const { svc } = build(new FakeProvider());
     const r = await svc.section(input({ preventiveBurndown: { month: '2026-12' } }));
     const pb = r.items.find((i) => i.kind === 'preventiveBurndown');
-    expect(pb).toMatchObject({ tone: 'warn', title: 'Preventivas: aderência 80% até hoje (meta 90%)' });
+    expect(pb).toMatchObject({ tone: 'warn', title: 'Preventivas: aderência 80,0% até hoje (meta 90%)' });
     expect(pb?.text).toContain('18 de 40');
   });
 
   it('com o provedor simulado e recorte no cartão, o título diz o lote e o pacote', async () => {
     const { svc } = build(new FakeProvider());
     const r = await svc.section(input({ preventiveBurndown: { month: '2026-12', lot: '81', package: 'Revisão A' } }));
-    expect(r.items.find((i) => i.kind === 'preventiveBurndown')?.title).toBe('Preventivas (lote E8, Revisão A): aderência 80% até hoje (meta 90%)');
+    expect(r.items.find((i) => i.kind === 'preventiveBurndown')?.title).toBe('Preventivas (lote E8, Revisão A): aderência 80,0% até hoje (meta 90%)');
   });
 
   it('falha ao montar o burndown não vira leitura pela metade', async () => {

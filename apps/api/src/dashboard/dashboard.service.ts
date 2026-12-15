@@ -685,7 +685,9 @@ export class DashboardService {
     // Um carro sem quebra no período não recua até a última quebra dele: o ranking fica vazio
     // ("Sem dados para este período"), como o número da frente.
     const km = await this.kmWindow(reqFrom, reqTo);
-    const window = q.vehicleId ? { ...km, fellBack: false } : await this.fallbackWindow(km.from, km.to, group?.ids);
+    // Carro ou recorte sem quebra no período mostra o período pedido vazio, nunca a última quebra
+    // dele (regra de 14/12/2026: só a remessa que não chegou, medida na frota, faz o período recuar).
+    const window = q.vehicleId || group ? { ...km, fellBack: false } : await this.fallbackWindow(km.from, km.to);
     const { from, to } = window;
     const fellBack = km.fellBack || window.fellBack;
     // A mesma régua de comparação do número da frente (WidgetsService): período encurtado para

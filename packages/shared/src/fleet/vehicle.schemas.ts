@@ -115,7 +115,7 @@ export const VEHICLE_STATUS_LABELS: Record<VehicleStatus, string> = {
   IN_LINE: 'Em linha',
   AWAITING_TRIAGE: 'Aguardando triagem',
   FIELD_SERVICE: 'Socorro em campo',
-  AWAITING_MAINTENANCE: 'Na fila',
+  AWAITING_MAINTENANCE: 'Fila da oficina',
   IN_MAINTENANCE: 'Em manutenção',
   AWAITING_PART: 'Bacalhau',
   IN_INSPECTION: 'Em inspeção',

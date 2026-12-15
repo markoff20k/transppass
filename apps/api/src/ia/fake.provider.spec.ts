@@ -144,7 +144,7 @@ describe('FakeProvider', () => {
     expect(pb.tone).toBe('bad');
     expect(pb.title).toBe('Preventivas: aderência 62,5% até hoje (meta 90%)');
     expect(pb.text).toContain('18 de 40');
-    expect(pb.text).toContain('9 vencidas');
+    expect(pb.text).toContain('9 atrasadas');
     expect(pb.text).toContain('3 herdadas em aberto');
     expect(pb.text).not.toContain('undefined');
     expect(parsed.summary).toContain('2 cartões');
@@ -168,7 +168,7 @@ describe('FakeProvider', () => {
 
   it('a frase do dia cita as preventivas quando estão abaixo da meta ou com janela vencida', async () => {
     const s = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', vencidas: 9, herdadasEmAberto: 3, proximos7dias: 6 } });
-    expect(s).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 vencidas.');
+    expect(s).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 atrasadas.');
     expect(s.length).toBeLessThanOrEqual(360);
   });
 

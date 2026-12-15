@@ -17,6 +17,6 @@ import { TrafficService } from './traffic.service';
   controllers: [DashboardController],
   providers: [DashboardService, NoticesService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService, RainService, TrafficService],
   // A frase do dia da ia.Transppass lê a mesma foto da garagem que o Dashboard mostra.
-  exports: [DashboardService, WidgetsService, ImpactService, PreventiveBurndownService],
+  exports: [DashboardService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService],
 })
 export class DashboardModule {}

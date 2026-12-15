@@ -1,8 +1,8 @@
-import { Fragment, useRef, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Minus, X } from 'lucide-react';
-import { FOUND_DEFECTS_SCOPES, type DashboardWidgetPref, type FoundDefectFamily, type FoundDefects, type FoundDefectsScope, type WidgetPeriod } from '@app/shared';
+import { FOUND_DEFECTS_SCOPES, type DashboardWidgetPref, type FoundDefectFamily, type FoundDefects, type FoundDefectsScope, type IaFoundDefectsReadingBody, type WidgetPeriod } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { formatDelta } from '@/lib/figures';
@@ -17,7 +17,10 @@ import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { CarCode } from '@/components/ui/car-code';
-import { groupQuery, normalizeGroup, type FleetGroup } from '@/lib/fleet-group';
+import { groupLabel, groupQuery, normalizeGroup, type FleetGroup } from '@/lib/fleet-group';
+import { useIa } from '@/features/ia/ia.context';
+import { CardIaButton, CardReadingPanel } from './indicators-reading';
+import { burndownGroupParams } from './preventive-burndown-group';
 import { WidgetFleetPicker } from './fleet-picker';
 import { ChartLoading, NoSeries } from './chart-cards';
 import { WidgetPeriodPicker, resolveWidgetPeriod } from './widgets';
@@ -68,7 +71,8 @@ function deltaOf(current: number, previous: number): { kind: DeltaKind; change: 
  * tabela em que cada família abre os itens juntados (posição, troca, plural)
  * e os carros que mais repetem. Escopo (todas as fichas ou só as quebras
  * A/S/T) e lote 80/81 recortam a conta; período do cartão como em todo
- * indicador. Endpoint próprio (/dashboard/found-defects); fora da leitura da IA.
+ * indicador. Endpoint próprio (/dashboard/found-defects); fora da leitura da seção, mas com a
+ * leitura da ia.Transppass do próprio cartão (o robô), com o mesmo período, escopo e recorte.
  */
 export function FoundDefectsCard({
   pref,
@@ -112,6 +116,11 @@ export function FoundDefectsCard({
   });
   const d = query.data;
   const stale = query.isPlaceholderData;
+  // A leitura da ia.Transppass vai com os mesmos parâmetros da consulta acima; trocou um deles, ela troca junto.
+  const iaOn = useIa().status?.enabled ?? false;
+  const [iaOpen, setIaOpen] = useState(false);
+  const iaBody: IaFoundDefectsReadingBody = { from, to, scope, ...burndownGroupParams(group) };
+  const iaScope = [b.scopes[scope], group ? t.dash.widgets.ia.cut.replace('{g}', groupLabel(group)) : t.dash.widgets.ia.fleet].join(' · ');
   const shownFrom = d && !stale ? (d.used?.from ?? from) : from;
   const shownTo = d && !stale ? (d.used?.to ?? to) : to;
   // Recuou para um dia sem nenhuma ficha com defeito: não há variação a mostrar (seria −100%).
@@ -193,6 +202,7 @@ export function FoundDefectsCard({
             onApplyGroupAll(g);
           }}
         />
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
       </div>
 
       <div className="ind-card__headline pbd__kpis fdf__kpis">
@@ -225,6 +235,16 @@ export function FoundDefectsCard({
       </div>
 
       <div className={`ind-card__chart fdf__body${seen ? '' : ' is-unseen'}`} ref={bodyRef}>
+        {iaOn && iaOpen && (
+          <CardReadingPanel
+            label={meta.label}
+            path="/ia/indicators/card/found-defects"
+            queryKey={['ia', 'card', 'foundDefects', from, to, scope, gq]}
+            body={iaBody}
+            question={t.dash.widgets.ia.question.replace('{k}', meta.label).replace('{p}', rangeLabel(from, to)).replace('{s}', iaScope)}
+            onClose={() => setIaOpen(false)}
+          />
+        )}
         {/* A dica e os filtros só com família na tabela: sobre a área vazia não há o que tocar. */}
         {families.length > 0 && (
           <div className="fdf__tools">

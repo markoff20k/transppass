@@ -33,6 +33,7 @@ function build(overrides: Partial<Record<string, unknown>> = {}) {
     {} as never,
     {} as never,
     (overrides.burndown ?? burndown) as never,
+    (overrides.widgets ?? {}) as never,
   );
   return { svc, board, metrics, prisma, burndown };
 }

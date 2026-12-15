@@ -307,7 +307,8 @@ export const WIDGET_LARGE_KINDS: readonly WidgetKind[] = ['mkbf', 'availability'
 /**
  * Cartões do painel com endpoint próprio, fora de /dashboard/widget: o burndown
  * das preventivas e os defeitos constatados por família. A leitura da IA recebe
- * o mês do burndown à parte (iaIndicatorsInputSchema); os defeitos ainda não entram nela.
+ * o mês do burndown à parte (iaIndicatorsInputSchema); os defeitos ainda não entram nela. Cada um
+ * dos dois tem a sua leitura de cartão (iaBurndownReadingInputSchema, iaFoundDefectsReadingInputSchema).
  */
 export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown', 'foundDefects'] as const;
 export const INDICATOR_KINDS = [...WIDGET_KINDS, ...INDICATOR_EXTRA_KINDS] as const;
@@ -836,11 +837,15 @@ export type IaWidgetRef = z.infer<typeof iaWidgetRefSchema>;
 
 export const iaIndicatorsInputSchema = z
   .object({
-    widgets: z.array(iaWidgetRefSchema).max(24),
-    /** O cartão das preventivas (burndown) tem endpoint próprio: vão o mês e o recorte que estão na tela. */
+    /**
+     * Cada cartão como está na tela: o recorte da frota (listas em texto, como na URL do cartão) e,
+     * no modo Comparar, o par (os mesmos de COMPARE_PAIRS, escritos aqui porque o par vem abaixo).
+     */
+    widgets: z.array(iaWidgetRefSchema.extend({ ...fleetGroupShape, compare: z.enum(['tech', 'lot']).optional() })).max(24),
+    /** O cartão das preventivas (burndown) tem endpoint próprio: vão o período (mês ou meses) e o recorte que estão na tela. */
     preventiveBurndown: z
       // O recorte da frota vai como na URL do cartão (listas em texto: "E8,AR9").
-      .object({ month: burndownMonthSchema, lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(), package: burndownPackageSchema.optional(), ...fleetGroupShape })
+      .object({ month: burndownMonthSchema, fromMonth: burndownMonthSchema.optional(), lot: z.enum(PREVENTIVE_BURNDOWN_LOTS).optional(), package: burndownPackageSchema.optional(), ...fleetGroupShape })
       .optional(),
     /** Redige de novo, mesmo havendo leitura recente para estes cartões. */
     force: z.boolean().default(false),
@@ -850,8 +855,33 @@ export type IaIndicatorsInput = z.infer<typeof iaIndicatorsInputSchema>;
 /** O corpo como a tela manda (o recorte da frota em texto, antes da validação). */
 export type IaIndicatorsBody = z.input<typeof iaIndicatorsInputSchema>;
 
-export const iaWidgetReadingInputSchema = iaWidgetRefSchema.extend({ force: z.boolean().default(false) });
+/** Meta do MKBF da frota, em km entre quebras (a linha de meta dos cartões e da leitura). */
+export const MKBF_TARGET_KM = 4000;
+
+/** Os cartões que têm o modo Comparar: dois lados da frota no lugar do número único. */
+export const COMPARE_WIDGET_KINDS: readonly WidgetKind[] = ['availability', 'mkbf', 'breakdowns'];
+/** Os pares do modo Comparar: Diesel × Elétrico (tecnologia) ou E8 × AR9 (lote). */
+export const COMPARE_PAIRS = ['tech', 'lot'] as const;
+export type ComparePairKey = (typeof COMPARE_PAIRS)[number];
+/** Cada par: a dimensão do recorte que ele troca e os dois lados, na ordem em que a tela mostra. */
+export const COMPARE_PAIR_SIDES: Record<ComparePairKey, { dim: 'technologies' | 'lots'; sides: readonly [{ label: string; value: string }, { label: string; value: string }] }> = {
+  tech: { dim: 'technologies', sides: [{ label: 'Diesel', value: 'DIESEL' }, { label: 'Elétrico', value: 'EBUS' }] },
+  lot: { dim: 'lots', sides: [{ label: 'E8', value: 'E8' }, { label: 'AR9', value: 'AR9' }] },
+};
+
+/**
+ * A leitura de um cartão de /dashboard/widget como ele está na tela: o período, e o escopo que o
+ * número mede: um carro (`vehicleId`), um recorte da frota (as listas do filtro de grupo, como na
+ * URL do cartão) ou a frota inteira; com `compare`, o modo Comparar com o par escolhido.
+ */
+export const iaWidgetReadingInputSchema = iaWidgetRefSchema.extend({
+  ...fleetGroupShape,
+  compare: z.enum(COMPARE_PAIRS).optional(),
+  force: z.boolean().default(false),
+});
 export type IaWidgetReadingInput = z.infer<typeof iaWidgetReadingInputSchema>;
+/** O corpo como a tela manda (o recorte da frota em texto, antes da validação). */
+export type IaWidgetReadingBody = z.input<typeof iaWidgetReadingInputSchema>;
 
 export type IaTone = 'good' | 'bad' | 'warn' | 'info';
 
@@ -1348,6 +1378,19 @@ export const foundDefectsQuerySchema = z.object({
   ...fleetGroupShape,
 });
 export type FoundDefectsQuery = z.infer<typeof foundDefectsQuerySchema>;
+
+/**
+ * Leitura da ia.Transppass do cartão das preventivas: os mesmos parâmetros da consulta do cartão
+ * (mês, primeiro mês do período, pacote e recorte da frota), com o mês obrigatório.
+ */
+export const iaBurndownReadingInputSchema = preventiveBurndownQuerySchema.extend({ month: burndownMonthSchema, force: z.boolean().default(false) });
+export type IaBurndownReadingInput = z.infer<typeof iaBurndownReadingInputSchema>;
+export type IaBurndownReadingBody = z.input<typeof iaBurndownReadingInputSchema>;
+
+/** Leitura da ia.Transppass do cartão dos defeitos constatados: os mesmos parâmetros da consulta do cartão. */
+export const iaFoundDefectsReadingInputSchema = foundDefectsQuerySchema.extend({ force: z.boolean().default(false) });
+export type IaFoundDefectsReadingInput = z.infer<typeof iaFoundDefectsReadingInputSchema>;
+export type IaFoundDefectsReadingBody = z.input<typeof iaFoundDefectsReadingInputSchema>;
 
 /** Um defeito: as variantes do mesmo item (posição, troca, plural) somadas. */
 export interface FoundDefectItem {

@@ -8858,3 +8858,41 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
   .spark__line, .spark__area, .spark__dot { animation: none; }
   .is-unseen .fdf__bar i, .is-unseen .fdf__item-bar i { clip-path: none; }
 }
+
+/* Atalho da ia.Transppass na borda direita (prévia aprovada em 14/12/2026): aba grafite inteira à
+   mostra; ao passar o mouse ou com foco, abre para a esquerda com "Perguntar à ia.Transppass". */
+.ia-edge {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  z-index: 60;
+  width: 40px;
+  height: 148px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px 0 0 12px;
+  background: var(--tp-graphite-800, #2b2c2b);
+  color: #ffffff;
+  box-shadow: -4px 6px 16px rgb(35 36 35 / 0.18);
+  overflow: hidden;
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: width 0.26s cubic-bezier(0.2, 0.7, 0.2, 1), height 0.26s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.26s ease, background 0.2s ease;
+}
+.ia-edge:hover, .ia-edge:focus-visible { width: 252px; height: 56px; background: var(--tp-graphite-900, #232423); box-shadow: -10px 10px 28px rgb(35 36 35 / 0.28); }
+.ia-edge:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; }
+.ia-edge__v, .ia-edge__h { position: absolute; inset: 0; display: flex; align-items: center; }
+.ia-edge__v { flex-direction: column; justify-content: center; gap: 12px; transition: opacity 0.14s ease; }
+.ia-edge__h { gap: 12px; padding: 0 16px; white-space: nowrap; opacity: 0; transform: translateX(8px); transition: opacity 0.18s ease 0.08s, transform 0.22s ease 0.08s; pointer-events: none; }
+.ia-edge:hover .ia-edge__v, .ia-edge:focus-visible .ia-edge__v { opacity: 0; }
+.ia-edge:hover .ia-edge__h, .ia-edge:focus-visible .ia-edge__h { opacity: 1; transform: none; }
+.ia-edge__mark { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: var(--color-brand); color: var(--tp-graphite-900, #232423); font-family: var(--tp-font-display); font-weight: 700; font-size: 14px; line-height: 1; }
+.ia-edge__mark--lg { width: 30px; height: 30px; border-radius: 8px; font-size: 16px; }
+.ia-edge__name { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: #ffffff; }
+.ia-edge__text { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }
+.ia-edge__title { font-size: 14px; font-weight: 600; color: #ffffff; }
+.ia-edge__sub { font-size: 12px; color: var(--tp-graphite-300, #b5b8b4); }
+@media (max-width: 760px) { .ia-edge { display: none; } }
+@media print { .ia-edge { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ia-edge, .ia-edge__v, .ia-edge__h { transition: none; } }

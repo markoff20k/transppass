@@ -6,6 +6,7 @@ import {
   UserRole,
   preventiveAdherenceTone,
   type DashboardWidgetPref,
+  type IaBurndownReadingBody,
   type PreventiveBurndown,
   type PreventiveBurndownSlice,
   type WidgetPeriod,
@@ -18,7 +19,9 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { InfoTip } from '@/components/ui/info-tip';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
-import { useFleetGroupState, type FleetGroup } from '@/lib/fleet-group';
+import { groupLabel, useFleetGroupState, type FleetGroup } from '@/lib/fleet-group';
+import { useIa } from '@/features/ia/ia.context';
+import { CardIaButton, CardReadingPanel } from './indicators-reading';
 import { BURNDOWN_GROUP_PREF, burndownGroupKey, burndownGroupParams } from './preventive-burndown-group';
 import { AdherenceHistory, PreventiveBurndownChart, PreventiveMonthsChart } from '@/components/charts/charts';
 import { ChartLoading, NoSeries } from './chart-cards';
@@ -113,11 +116,17 @@ export function PreventiveBurndownCard({
   const tone = d && k ? preventiveAdherenceTone(k.adherenceToDate, d.goal) : null;
   const canEditGoal = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM || user?.role === UserRole.GESTAO;
   const [drawer, setDrawer] = useState<PreventiveBurndownDrawerView | null>(null);
+  // A leitura da ia.Transppass lê o cartão como ele está: o período, o recorte da frota e o pacote, com os
+  // mesmos parâmetros da consulta acima. A chave começa por ['ia', 'indicators']: mudou a meta, ela é refeita.
+  const iaOn = useIa().status?.enabled ?? false;
+  const [iaOpen, setIaOpen] = useState(false);
+  const iaBody: IaBurndownReadingBody = { month, ...(range ? { fromMonth } : {}), ...burndownGroupParams(group), ...(pkg ? { package: pkg } : {}) };
+  const iaScope = [group ? t.dash.widgets.ia.cut.replace('{g}', groupLabel(group)) : t.dash.widgets.ia.fleet, pkg].filter(Boolean).join(' · ');
   const dueLine = !k
     ? ''
     : k.dueToDate === 0
-      ? closed ? b.noneDueMonth : b.noneDue
-      : (closed ? b.dueMonth : b.dueToDate).replace('{a}', num(k.executedToDate)).replace('{b}', num(k.dueToDate));
+      ? closed ? (range ? b.noneDuePeriod : b.noneDueMonth) : b.noneDue
+      : (closed ? (range ? b.duePeriod : b.dueMonth) : b.dueToDate).replace('{a}', num(k.executedToDate)).replace('{b}', num(k.dueToDate));
 
   const chartRef = useRef<HTMLDivElement>(null);
   const seen = useSeen(chartRef);
@@ -152,6 +161,7 @@ export function PreventiveBurndownCard({
             <option key={p} value={p}>{p}</option>
           ))}
         </select>
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
       </div>
 
       <div className="ind-card__headline pbd__kpis">
@@ -166,7 +176,7 @@ export function PreventiveBurndownCard({
         </div>
         {/* O ponto do rótulo segue a meta: verde na meta, âmbar até 10 pontos abaixo, vermelho além disso. */}
         <div className={`pbd__kpi${tone ? ` is-${tone}` : ''}`}>
-          <span className="tp-kpi__label" title={b.goalHint}>{closed ? b.adherenceMonth : b.adherenceToDate}</span>
+          <span className="tp-kpi__label" title={b.goalHint}>{closed ? (range ? b.adherencePeriod : b.adherenceMonth) : b.adherenceToDate}</span>
           {k ? <strong>{pct(k.adherenceToDate)}</strong> : <span className="skeleton pbd__sk" />}
           {k && <small title={k.onTimeRateToDate === null ? undefined : b.onTime.replace('{v}', pct(k.onTimeRateToDate))}>{dueLine}</small>}
           {d && <AdherenceGoal goal={d.goal} canEdit={canEditGoal} />}
@@ -178,6 +188,16 @@ export function PreventiveBurndownCard({
       </div>
 
       <div className="ind-card__chart" ref={chartRef}>
+        {iaOn && iaOpen && (
+          <CardReadingPanel
+            label={meta.label}
+            path="/ia/indicators/card/preventive-burndown"
+            queryKey={['ia', 'indicators', 'card', 'preventiveBurndown', fromMonth, month, burndownGroupKey(group), pkg]}
+            body={iaBody}
+            question={t.dash.widgets.ia.question.replace('{k}', meta.label).replace('{p}', shownMonth).replace('{s}', iaScope)}
+            onClose={() => setIaOpen(false)}
+          />
+        )}
         {/* A troca de visão fica fora do véu: dá para mudar de aba enquanto o recorte novo carrega. */}
         <div className="pbd__tools">
           <span className="tp-segmented pbd__view" role="radiogroup" aria-label={b.viewLabel}>

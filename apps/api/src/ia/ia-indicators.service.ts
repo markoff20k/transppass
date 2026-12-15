@@ -21,10 +21,21 @@ import {
   percentShares,
   criticalityLabel,
   type WidgetKind,
+  COMPARE_PAIR_SIDES,
+  COMPARE_WIDGET_KINDS,
+  MKBF_TARGET_KM,
+  WIDGET_KINDS_WITHOUT_GROUP,
+  type ComparePairKey,
+  type FleetGroupFilter,
+  type FoundDefects,
+  type IaBurndownReadingInput,
+  type IaFoundDefectsReadingInput,
+  type PreventiveBurndown,
 } from '@app/shared';
 import { WidgetsService } from '../dashboard/widgets.service';
 import { ImpactService } from '../dashboard/impact.service';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
+import { FoundDefectsService } from '../dashboard/found-defects.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
@@ -32,14 +43,14 @@ import { SchedulingService } from '../scheduling/scheduling.service';
 import { QueueService } from '../queue/queue.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
-import { burndownFacts } from './preventive-facts';
+import { burndownFacts, fleetText } from './preventive-facts';
 
 const TONE = z.enum(['good', 'bad', 'warn', 'info']);
 const sectionSchema = z.object({
   summary: z.string().trim().min(10).max(600),
   items: z.array(z.object({ kind: z.string(), tone: TONE, title: z.string().trim().min(3).max(140), text: z.string().trim().min(3).max(400) })).min(1).max(6),
 });
-const cardSchema = z.object({ text: z.string().trim().min(10).max(500), tone: TONE });
+const cardSchema = z.object({ text: z.string().trim().min(10).max(800), tone: TONE });
 const pageSchema = z.object({
   summary: z.string().trim().min(10).max(700),
   items: z.array(z.object({ tone: TONE, title: z.string().trim().min(3).max(140), text: z.string().trim().min(3).max(420) })).min(1).max(6),
@@ -70,7 +81,7 @@ const LABELS: Record<WidgetKind, string> = {
   topFailures: 'Maiores falhas',
 };
 
-const SYSTEM = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema.
+const SYSTEM = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema. A exceção é o cartão com "semQuebraNoPeriodo": ele rodou sem quebrar (o MKBF não tem divisão a fazer), e isso é um resultado bom, com os km rodados, nunca falta de dado.
 Formato: responda só com o JSON pedido, válido. Dentro dos textos nunca use aspas duplas; para destacar um termo use aspas simples ('assim').`;
 
 /**
@@ -99,6 +110,7 @@ export class IaIndicatorsService {
     private readonly scheduling: SchedulingService,
     private readonly queue: QueueService,
     private readonly vehicles: VehiclesService,
+    private readonly foundDefects: FoundDefectsService,
   ) {}
 
   /**
@@ -466,19 +478,20 @@ Regras:
     const cut = input.preventiveBurndown ?? null;
     // O recorte da frota entra na chave já validado (listas), na forma em que o cartão o pediu.
     const fleet = cut ? createHash('sha1').update(JSON.stringify([cut.lots, cut.technologies, cut.classes, cut.makeModels])).digest('hex').slice(0, 12) : '';
-    const key = `section:${hash(refs)}${cut ? `:pb:${cut.month}:${cut.lot ?? ''}:${fleet}:${await this.burndown.goal()}:${cut.package ?? ''}` : ''}`;
+    const key = `section:${hash(refs)}${cut ? `:pb:${cut.fromMonth ?? ''}:${cut.month}:${cut.lot ?? ''}:${fleet}:${await this.burndown.goal()}:${cut.package ?? ''}` : ''}`;
     return this.cached(key, input.force, async (provider) => {
-      const [cards, b] = await Promise.all([Promise.all(refs.map((r) => this.snapshot(r))), cut ? this.burndown.build(cut) : null]);
+      // Cada cartão como a leitura dele o lê: a frota, o recorte, o carro ou os dois lados do Comparar.
+      const [cards, b] = await Promise.all([Promise.all(refs.map((r) => this.sectionCard(r))), cut ? this.burndown.build(cut) : null]);
       // Pacote sem janela neste mês: o cartão volta para todos os pacotes, e a leitura é a de todos, como ele mostra.
       if (b && cut?.package && !b.packages.includes(cut.package)) return this.section({ ...input, preventiveBurndown: { ...cut, package: undefined } });
       // Os mesmos fatos que a ferramenta do agente devolve.
-      const pb = b ? { kind: 'preventiveBurndown' as const, ...burndownFacts(b) } : null;
+      const pb = b ? { kind: 'preventiveBurndown' as const, ...burndownFacts(b), ...(b.range ? { periodoDeVariosMeses: `${monthShort(b.fromMonth)} a ${monthShort(b.month)}` } : {}) } : null;
       const data = pb ? [...cards, pb] : cards;
       // Com um ou dois cartões na tela (só o burndown, por exemplo) não há três assuntos para pedir.
       const count = data.length < 3 ? 'Um item por cartão, do mais importante para o menos.' : 'De 3 a 6 itens, do mais importante para o menos.';
       const pbRule = pb
         ? `
-- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "herdadas" venceram em meses anteriores e ficam fora da aderência do mês: cite à parte, sem somar, sempre com o mês delas, como vem em "herdadas.texto" (ex.: "em dezembro, 74 seguem em aberto das 121 herdadas"). Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
+- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "vencidas" é o que o cartão mostra como 'Atrasadas': escreva 'atrasadas', nunca 'vencidas' (no cartão, 'vencidas' são as janelas que já venceram, "jaVenceram"). "herdadas" venceram antes do período e ficam fora da aderência: cite à parte, sem somar, como vem em "herdadas.texto" (ex.: "em dezembro, 74 seguem em aberto das 121 herdadas"; no período de vários meses o texto já diz o período). Com "periodoDeVariosMeses", os números somam os meses do período: diga o período como vem nele. Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
             pb.recorte
               ? `
 - O cartão "preventiveBurndown" está com recorte na tela ("recorte": o lote, a parte da frota em "frota" e/ou o pacote escolhidos): os números dele valem só para esse recorte. Diga no título do item de que parte da frota e/ou pacote eles são, com o que vem em "recorte", e não os apresente como da frota toda. "lotes" e "pioresPacotes" seguem sendo do mês inteiro, de todos os lotes e pacotes.`
@@ -492,7 +505,9 @@ Regras:
 - ${count} Um item por cartão relevante; pule cartões sem nada a dizer.
 - Use a variação contra o período anterior ("previous") e a série para apontar picos, quedas e o dia atípico.
 - Cartões com "neverHadData" (sem dado em data nenhuma): no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
-- Cartão sem "neverHadData" e com "value" nulo: no período escolhido não há dados; diga só isso (sem dados para este período), nunca que o indicador não tem registro no sistema.
+- Cartão sem "neverHadData" e com "value" nulo: no período escolhido não há dados; diga só isso (sem dados para este período), nunca que o indicador não tem registro no sistema. Exceção: com "semQuebraNoPeriodo", rodou sem quebrar (diga os km rodados, tom good).
+- "scope" diz de quem é o número (frota inteira, recorte da frota ou carro pelo prefixo): diga no título do item quando não for a frota inteira; nunca apresente o número de um recorte ou de um carro como o da frota. Quando vier "noCartao", copie os números como estão escritos nele.
+- Cartão com "modo" está no modo Comparar: leia os dois lados ("lados"), começando por "comparacaoNoCartao", com os números exatamente como estão escritos; diga o recorte quando vier "recorteNosDoisLados". Cartão com "fixo" não compara (o recorte fixa um lado): no máximo um item info, ou pule.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".
 - Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.
 - Cartão com "chuvaForteNoPico": o sistema cruzou as viagens perdidas com a chuva no horário de pico e achou dias com perdidas bem acima do normal do mês. Diga que essa parte tem causa externa provável (a rua, não a manutenção), com os dias e os números do texto, em tom info. Não invente outro dia nem outra causa.
@@ -512,14 +527,29 @@ Regras:
     }) as Promise<IaIndicatorsReading>;
   }
 
+  /**
+   * A leitura de um cartão de /dashboard/widget como ele está na tela: a frota inteira, um recorte
+   * da frota, um carro ou o modo Comparar (os dois lados). Os números são os do cartão (a mesma
+   * consulta, com os mesmos parâmetros); a ia.Transppass só redige. Vale uma hora por combinação.
+   */
   card(input: IaWidgetReadingInput): Promise<IaWidgetReading> {
-    const ref: IaWidgetRef = { kind: input.kind, from: input.from, to: input.to, ...(input.vehicleId ? { vehicleId: input.vehicleId } : {}) };
-    const key = `card:${hash([ref])}`;
+    const { ref, group, byLine, compare } = scopeOf(input);
+    const key = `card:${hash([ref])}:${groupKey(group)}:${compare ?? ''}${byLine ? ':linha' : ''}`;
     return this.cached(key, input.force, async (provider) => {
-      const data = await this.snapshot(ref);
-      const prompt = `Leia o cartão de indicador abaixo (JSON) e escreva o que esse número está dizendo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "2 ou 3 frases, até 320 caracteres: o número, a comparação com o período anterior, o que a série mostra (pico, queda, dia atípico) e, se houver, onde olhar", "tone": "good|bad|warn|info"}
+      if (compare) return this.compareCard(provider, ref, group, compare);
+      const data = {
+        ...(await this.snapshot(ref, group)),
+        ...(byLine ? { avisoDoEscopo: BY_LINE_NOTICE } : {}),
+      };
+      const prompt = `Leia o cartão de indicador abaixo (JSON) e escreva o que esse número está dizendo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "2 ou 3 frases, até 360 caracteres: de quem é o número, o número, a comparação com o período anterior, a meta quando houver, o que a série mostra (pico, queda, dia atípico) e, se houver, onde olhar", "tone": "good|bad|warn|info"}
 
-Se o cartão trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a forma de lançar as quebras mudou e o número não é comparável com o outro trecho; use os números e o mês do texto; nunca trate como melhora ou piora da frota.
+"scope" diz de quem é o número: a frota inteira, um recorte da frota (com o nome e quantos carros ele tem) ou um carro (pelo prefixo). Diga isso na primeira frase, como vem em "scope"; nunca apresente o número de um recorte ou de um carro como o da frota. Carro, só pelo prefixo; nunca pela placa.
+"noCartao" traz o número, o anterior, a variação, a meta e, na disponibilidade, as horas por carro por dia escritos como o cartão mostra: copie esses textos exatamente (mesmas casas, mesmo sinal, mesma unidade); não reescreva o número de outro jeito. Na disponibilidade, cite as horas por carro por dia e a meta delas ("horasPorCarroDia", "metaHorasPorCarroDia").
+Se trouxer "semQuebraNoPeriodo", o carro (ou o recorte) rodou sem quebrar: diga que rodou os km de "semQuebraNoPeriodo.kmRodados" sem quebra no período, em tom good. Isso é um resultado, não falta de dado: nunca diga 'sem dados para este período' nesse caso.
+Se trouxer "meta", diga se o número está na meta ou abaixo dela, como vem em "situacaoDaMeta".
+"tone": com meta, good na meta e sem piora contra o período anterior, bad abaixo da meta e sem melhora, warn quando a meta e a variação apontam para lados opostos; sem meta, good ou bad pela variação (lembre "higherIsBetter"); info sem comparação.
+Se trouxer "avisoDoEscopo", diga que o número é o da frota inteira e por quê.
+Se trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a forma de lançar as quebras mudou e o número não é comparável com o outro trecho; use os números e o mês do texto; nunca trate como melhora ou piora da frota.
 Se trouxer "chuvaForteNoPico", diga que parte das perdidas tem causa externa provável (chuva forte no horário de pico, a rua e não a manutenção), com os dias e números do texto.
 Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do diesel tem causa externa provável (trânsito pesado no horário de pico, a rua e não a manutenção), com os números do texto.
 
@@ -530,9 +560,137 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
     }) as Promise<IaWidgetReading>;
   }
 
-  /** O cartão como a tela o vê, enxuto para o prompt. */
-  private async snapshot(ref: IaWidgetRef) {
-    const w: DashboardWidget = await this.widgets.build({ kind: ref.kind, from: ref.from, to: ref.to, ...(ref.vehicleId ? { vehicleId: ref.vehicleId } : {}) });
+  /** O modo Comparar: os dois lados, com os mesmos números dos blocos do cartão e a mesma frase de comparação. */
+  private async compareCard(provider: IaProvider, ref: IaWidgetRef, group: FleetGroupFilter | null, pair: ComparePairKey): Promise<IaWidgetReading> {
+    const facts = await this.compareFacts(ref, group, pair);
+    // O recorte já fixa um dos lados: o cartão não compara, e a leitura diz o mesmo, sem pedir redação.
+    if ('fixo' in facts) {
+      return { text: `O recorte do cartão já fixa ${facts.fixo}: não há dois lados para comparar. Escolha o outro par no Comparar ou tire esse filtro do recorte.`, tone: 'info', generatedAt: new Date().toISOString() };
+    }
+    const prompt = `Leia o cartão abaixo (JSON). Ele está no modo Comparar: o mesmo indicador em dois lados da frota, lado a lado. Escreva a leitura dos DOIS lados. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 480 caracteres", "tone": "good|bad|warn|info"}
+
+Regras:
+- Comece pela comparação de "comparacaoNoCartao" (quem ficou melhor e por quanto), com os mesmos números e as mesmas palavras de diferença; "melhor" diz qual lado está melhor neste indicador.
+- Depois, cada lado: o valor (como está em "valor"), a variação contra o período anterior ("variacao") e, quando houver, a meta ("meta") e a situação ("situacaoDaMeta").
+- Copie os números exatamente como estão escritos nos dados. Não faça conta nova.
+- Quando vier "recorteNosDoisLados", diga que os dois lados são desse recorte da frota.
+- Lado com "semDados": diga 'sem dados para este período' para ele, sem tratar como zero.
+- Lado com "semQuebraNoPeriodo": rodou sem quebrar; diga os km rodados ("kmRodados"), sem quebra no período. É resultado bom, não falta de dado.
+- Lado com "avisoDoPeriodo": diga até que dia há dado.
+- Quando vier "nota", respeite: nas quebras a comparação é por carro.
+- "tone": good com os dois lados na meta; bad com os dois abaixo e sem melhora; warn com só um na meta, ou com os dois abaixo mas os dois melhorando; sem meta, good ou bad pela variação do lado pior, info sem variação.
+
+<comparacao>${JSON.stringify(facts)}</comparacao>`;
+    const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind} (Comparar)`);
+    if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+    return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() };
+  }
+
+  /**
+   * Os dois lados do Comparar, pela mesma regra do cartão: cada lado é a consulta do cartão com o
+   * recorte do lado (o recorte do cartão, com a dimensão do par trocada pelo lado). Quando o
+   * recorte já fixa a dimensão do par num lado só, não há comparação (`fixo`).
+   */
+  private async compareFacts(ref: IaWidgetRef, group: FleetGroupFilter | null, pair: ComparePairKey) {
+    const { dim, sides } = COMPARE_PAIR_SIDES[pair];
+    const cur = (group?.[dim] ?? []) as string[];
+    if (cur.length > 0 && !sides.every((s) => cur.includes(s.value))) {
+      return { fixo: `${dim === 'technologies' ? 'a tecnologia' : 'o lote'} (${cur.map((v) => fleetText({ [dim]: [v] }) ?? v).join(', ')})` };
+    }
+    const rest = groupOf({ ...(group ?? {}), [dim]: undefined });
+    const [wa, wb] = await Promise.all(
+      sides.map((s) => this.widgets.build({ kind: ref.kind, from: ref.from, to: ref.to, ...(rest ?? {}), [dim]: [s.value] } as Parameters<WidgetsService['build']>[0])),
+    );
+    const a = { ...sides[0], word: sideWord(pair, sides[0].label) };
+    const b = { ...sides[1], word: sideWord(pair, sides[1].label) };
+    return {
+      indicador: LABELS[ref.kind],
+      modo: `Comparar: ${a.label} × ${b.label}`,
+      ...(rest ? { recorteNosDoisLados: fleetText(rest) } : {}),
+      comparacaoNoCartao: compareSentence(ref.kind, a, b, wa as WidgetLike, wb as WidgetLike),
+      melhor: betterSide(ref.kind, a.label, b.label, wa as WidgetLike, wb as WidgetLike),
+      ...(ref.kind === 'breakdowns' ? { nota: 'Nas quebras a comparação é por carro (quebras do lado ÷ carros do lado): os dois lados têm frotas de tamanhos diferentes.' } : {}),
+      lados: [compareSide(ref.kind, a.label, wa as WidgetLike), compareSide(ref.kind, b.label, wb as WidgetLike)],
+    };
+  }
+
+  /**
+   * A leitura do cartão das preventivas (planejadas × executadas) como ele está na tela: o período
+   * (um mês ou vários), o pacote e o recorte da frota. Os números são os da mesma consulta do
+   * cartão; a chave leva a meta, que decide a situação. Pacote sem janela no período: o cartão
+   * volta para todos os pacotes, e a leitura também.
+   */
+  async burndownCard(input: IaBurndownReadingInput): Promise<IaWidgetReading> {
+    const { force, ...asked } = input;
+    const group = groupOf(asked);
+    const goal = await this.burndown.goal();
+    const key = `card:pb:${asked.fromMonth ?? ''}:${asked.month}:${asked.lot ?? ''}:${groupKey(group)}:${goal}:${asked.package ?? ''}`;
+    return this.cached(key, force, async (provider) => {
+      let b = await this.burndown.build(asked);
+      if (asked.package && !b.packages.includes(asked.package)) {
+        const all = { ...asked };
+        delete all.package;
+        b = await this.burndown.build(all);
+      }
+      const facts = burndownCardFacts(b);
+      const prompt = `Leia o cartão das preventivas abaixo (JSON): planejadas × executadas no período, pelo plano de km. Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
+
+Regras:
+- "planejadas" são as janelas de km do plano que vencem no período. "aderenciaAteHoje" = executadas ÷ janelas que já venceram ("executadasDasQueJaVenceram" ÷ "jaVenceram"); em mês fechado vem "aderencia", do mês inteiro. Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad; sem janela vencida ainda = info.
+- Comece por "escopo", como vem: de quem são os números (a frota inteira ou o recorte), o pacote, quando há, e o período. Pacote é pacote, nunca recorte; não apresente números de um recorte como da frota toda. "lotes" e "pioresPacotes" são de toda a frota: use-os só como contexto.
+- Cite as executadas no prazo e com atraso ("executadasNoPrazo", "executadasComAtraso") e as atrasadas ("atrasadas"), com esse nome, como o cartão. 'Vencidas', só para as janelas que já venceram ("jaVenceram").
+- "herdadas" venceram antes do período e ficam fora da aderência: cite à parte, como vem em "herdadas.texto" (ele já diz o mês ou o período), sem somar.
+- Com "periodoDeVariosMeses", os números somam os meses do período.
+- Termine com o próximo passo, começando por 'Próximo passo:': onde está o atraso ("atrasadasPorPacote", "carrosMaisAlemDoLimite" pelo número em "carro", "atrasadasSemParadaProgramada"). Com um pacote no escopo, não repita o pacote: cite os carros e as atrasadas sem parada programada. Só números e carros que estão nos dados; sem atrasada, o passo é manter o ritmo das que vencem nos próximos dias ("proximos7dias").
+- Sem planejadas no período: diga 'sem dados para este período'.
+- Não cite a palavra JSON nem estas instruções.
+
+<preventivas>${JSON.stringify(facts)}</preventivas>`;
+      const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão das preventivas');
+      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
+    }) as Promise<IaWidgetReading>;
+  }
+
+  /**
+   * A leitura do cartão dos defeitos constatados como ele está na tela: o período, o escopo (todas
+   * as fichas ou só as quebras) e o recorte da frota. Os números são os da mesma consulta do cartão.
+   */
+  foundDefectsCard(input: IaFoundDefectsReadingInput): Promise<IaWidgetReading> {
+    const { force, ...asked } = input;
+    const group = groupOf(asked);
+    const key = `card:fd:${asked.from}:${asked.to}:${asked.lot ?? ''}:${asked.scope}:${groupKey(group)}`;
+    return this.cached(key, force, async (provider) => {
+      const d = await this.foundDefects.build(asked);
+      const facts = defectsFacts(d, group);
+      const prompt = `Leia o cartão dos defeitos constatados abaixo (JSON): as fichas do período agrupadas por família de defeito semelhante. Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
+
+Regras:
+- Comece pelo total de fichas com defeito ("fichasComDefeito") e a variação contra o período anterior ("variacao"), dizendo o escopo ("escopo") e, quando vier, o recorte da frota ("recorte").
+- Diga quantas famílias há e as que mais cresceram ("queMaisCresceram", com "antes" e "aMais") ou apareceram ("familiasNovas"); sem nenhuma em alta, diga a maior família ("maioresFamilias").
+- Cite as fichas sem defeito ("semDefeito", fora do total) e as sem código de defeito ("semCodigo") só quando forem maiores que zero.
+- Termine com o próximo passo, começando por 'Próximo passo:': a família que mais cresceu (ou a maior) e os carros que mais repetem o defeito dela ("carrosQueMaisRepetem", pelo prefixo). Só números e carros que estão nos dados.
+- "tone": bad quando o total subiu 5% ou mais, good quando caiu 5% ou mais, warn quando estável mas com família em alta, info nos outros casos.
+- Copie os números como estão escritos. Sem ficha com defeito no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga até que dia há dado.
+- Não cite a palavra JSON nem estas instruções.
+
+<defeitos>${JSON.stringify(facts)}</defeitos>`;
+      const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão dos defeitos');
+      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
+    }) as Promise<IaWidgetReading>;
+  }
+
+  /** Um cartão na leitura da seção, lido como a leitura do próprio cartão o lê (frota, recorte, carro ou Comparar). */
+  private async sectionCard(r: SectionRef) {
+    const { ref, group, byLine, compare } = scopeOf(r);
+    if (compare) return { kind: ref.kind, ...(await this.compareFacts(ref, group, compare)) };
+    return { ...(await this.snapshot(ref, group)), ...(byLine ? { avisoDoEscopo: BY_LINE_NOTICE } : {}) };
+  }
+
+  /** O cartão como a tela o vê, enxuto para o prompt; `group` é o recorte da frota, quando há. */
+  private async snapshot(ref: IaWidgetRef, group: FleetGroupFilter | null = null) {
+    const w: DashboardWidget = await this.widgets.build({ kind: ref.kind, from: ref.from, to: ref.to, ...(ref.vehicleId ? { vehicleId: ref.vehicleId } : (group ?? {})) });
     const points = (w.series?.points ?? []).filter((p) => p.value !== null);
     // O carro vai pelo prefixo do CCO. Indicador de tempo vai já escrito no formato do sistema ("184h24"),
     // com a variação pronta: o valor cru em minutos virava "11.064 min por OS" na leitura.
@@ -540,6 +698,17 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
     const time = w.unit === 'minutes';
     const shown = (n: number | null) => (n === null ? null : time ? formatDuration(n) : n);
     const changePct = time && w.value !== null && w.previous !== null && w.previous !== 0 ? Math.round(((w.value - w.previous) / w.previous) * 1000) / 10 : undefined;
+    // A meta que o cartão mostra: a do MKBF é fixa; a da disponibilidade vem da API, ponderada pelo escopo.
+    const target = w.kind === 'mkbf' ? (w.value !== null ? MKBF_TARGET_KM : null) : (w.target ?? null);
+    const scope = w.vehicleCode
+      ? `carro ${car?.ccoPrefix ?? w.vehicleCode}`
+      : group
+        ? `recorte da frota: ${fleetText(group)}${w.scope ? ` (${w.scope.vehicles} de ${w.scope.fleet} carros da frota)` : ''}`
+        : 'frota inteira';
+    // Rodou sem quebrar: o MKBF fica sem divisão (valor nulo), mas o cartão mostra os km rodados. É
+    // resultado, não falta de dado. Os km vêm do detalhe que o próprio WidgetsService escreve.
+    const kmRun = noBreakKm(w.kind, w);
+    const delta = w.value !== null && w.previous !== null && w.previous !== 0 ? ((w.value - w.previous) / Math.abs(w.previous)) * 100 : null;
     return {
       kind: w.kind,
       indicator: LABELS[w.kind],
@@ -553,14 +722,29 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
       // Fato pronto do sistema: dias de chuva forte no pico com perdidas bem acima do normal do mês.
       ...(w.weatherNotes?.length ? { chuvaForteNoPico: w.weatherNotes } : {}),
       ...(w.trafficNotes?.length ? { transitoPesadoNoPico: w.trafficNotes } : {}),
-      scope: w.vehicleCode ? `carro ${car?.ccoPrefix ?? w.vehicleCode}` : 'frota',
+      scope,
       value: shown(w.value),
       previous: shown(w.previous),
       ...(changePct !== undefined ? { changePct } : {}),
       higherIsBetter: w.higherIsBetter,
       // Meta e horas por carro da disponibilidade: o número que a leitura compara.
-      ...(w.target != null ? { meta: w.target } : {}),
+      ...(target !== null ? { meta: target, situacaoDaMeta: w.value === null ? null : w.value >= target ? 'na meta' : 'abaixo da meta' } : {}),
       ...(w.hoursPerCar != null ? { horasPorCarroDia: w.hoursPerCar, metaHorasPorCarroDia: w.targetHoursPerCar ?? null } : {}),
+      ...(kmRun ? { semQuebraNoPeriodo: { kmRodados: `${kmRun} km` } } : {}),
+      // Os números escritos como o cartão mostra (formatValue e formatDelta da tela): a leitura copia estes.
+      ...(w.value !== null
+        ? {
+            noCartao: {
+              valor: valueText(w.unit, w.value),
+              anterior: w.previous === null ? null : valueText(w.unit, w.previous),
+              variacao: delta === null ? 'sem período anterior para comparar' : Math.abs(delta) < 0.05 ? '0,0% (estável)' : fmtDelta(delta),
+              ...(target !== null ? { meta: w.kind === 'mkbf' ? `${int(target)} km` : pctShort(target) } : {}),
+              ...(w.hoursPerCar != null
+                ? { horasPorCarroDia: `≈ ${dec(w.hoursPerCar, 1)} h/dia por carro`, ...(w.targetHoursPerCar != null ? { metaHorasPorCarroDia: targetHoursText(w.targetHoursPerCar) } : {}) }
+                : {}),
+            },
+          }
+        : {}),
       detail: w.detail,
       series: w.series ? { bucket: w.series.bucket, points: points.slice(-40).map((p) => [p.key, time ? formatDuration(p.value as number) : Math.round((p.value as number) * 100) / 100]) } : null,
     };
@@ -714,16 +898,296 @@ function mkbfFacts(m: MkbfImpact) {
   };
 }
 
+/** O recorte da frota que veio no pedido (listas já validadas); nulo = a frota inteira. */
+function groupOf(q: FleetGroupFilter): FleetGroupFilter | null {
+  const g: FleetGroupFilter = {
+    ...(q.lots?.length ? { lots: q.lots } : {}),
+    ...(q.technologies?.length ? { technologies: q.technologies } : {}),
+    ...(q.classes?.length ? { classes: q.classes } : {}),
+    ...(q.makeModels?.length ? { makeModels: q.makeModels } : {}),
+  };
+  return Object.keys(g).length ? g : null;
+}
+
+/** Um cartão como a leitura da seção o recebe: o período, o escopo e, quando há, o recorte e o par do Comparar. */
+type SectionRef = IaIndicatorsInput['widgets'][number];
+
+const BY_LINE_NOTICE = 'O indicador é medido por linha, não por carro: o número é o da frota inteira, mesmo com o recorte escolhido no cartão.';
+
+/**
+ * O que o cartão mede, pela mesma regra dele: um carro vence o recorte e o Comparar; indicador
+ * medido por linha volta para a frota inteira (e avisa); o Comparar só nos cartões que têm o modo.
+ */
+function scopeOf(input: IaWidgetRef & FleetGroupFilter & { compare?: ComparePairKey }) {
+  const ref: IaWidgetRef = { kind: input.kind, from: input.from, to: input.to, ...(input.vehicleId ? { vehicleId: input.vehicleId } : {}) };
+  const asked = input.vehicleId ? null : groupOf(input);
+  const byLine = !!asked && WIDGET_KINDS_WITHOUT_GROUP.includes(input.kind);
+  const group = byLine ? null : asked;
+  const compare = !input.vehicleId && input.compare && COMPARE_WIDGET_KINDS.includes(input.kind) ? input.compare : null;
+  return { ref, group, byLine, compare };
+}
+
+/** O número na unidade do cartão, como a tela escreve (formatValue): "3.890 km", "92,4%", "2,31 km/l". */
+function valueText(unit: DashboardWidget['unit'], v: number): string {
+  switch (unit) {
+    case 'km':
+      return `${int(v)} km`;
+    case 'count':
+      return int(v);
+    case 'pct':
+      return `${dec(v, 1)}%`;
+    case 'minutes':
+      return formatDuration(Math.round(v));
+    case 'kml':
+      return `${dec(v, 2)} km/l`;
+    case 'kwhkm':
+      return `${dec(v, 2)} kWh/km`;
+  }
+}
+
+/**
+ * A meta de horas por carro por dia: 20 h no diesel e 18 h no elétrico; na frota mista ou num recorte
+ * misto ela vem ponderada pela quantidade de carros de cada tecnologia, e o texto diz isso.
+ */
+function targetHoursText(h: number): string {
+  const text = `${h.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h/dia`;
+  return h === 20 || h === 18 ? text : `${text} (ponderada: 20 h/dia no diesel, 18 h/dia no elétrico)`;
+}
+
+/** A meta em %, como o selo do cartão: "86,6%" ou "85%" (uma casa só quando tem). */
+const pctShort = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+
+/** O recorte na chave da leitura guardada. */
+function groupKey(g: FleetGroupFilter | null): string {
+  return g ? createHash('sha1').update(JSON.stringify([g.lots, g.technologies, g.classes, g.makeModels])).digest('hex').slice(0, 12) : '';
+}
+
+const MINUS = '−';
+/** Variação com sinal, como o cartão escreve: "+3,2%", "−12%", "0,0%". */
+function fmtDelta(value: number): string {
+  const abs = Math.abs(value);
+  const digits = abs < 9.95 ? 1 : 0;
+  const text = abs.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  if (Number(text.replace(/\./g, '').replace(',', '.')) === 0) return '0,0%';
+  return `${value > 0 ? '+' : MINUS}${text}%`;
+}
+
+type WidgetLike = DashboardWidget;
+type CompareSideName = { label: string; word: string };
+
+/** Como o lado entra na frase: "o diesel", "o elétrico", "o E8". */
+const sideWord = (pair: ComparePairKey, label: string) => `o ${pair === 'tech' ? label.toLowerCase() : label}`;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Quebras se comparam por carro (quebras do lado ÷ carros do lado); os outros, pelo número do cartão. */
+function perCarOf(v: number | null | undefined, w: WidgetLike): number | null {
+  const cars = w.scope?.vehicles;
+  return v === null || v === undefined || !cars ? null : v / cars;
+}
+function compared(kind: WidgetKind, w: WidgetLike): number | null {
+  return kind === 'breakdowns' ? perCarOf(w.value, w) : w.value;
+}
+/** O valor como o bloco mostra: a diferença sai dele, para a conta da frase fechar com o que se lê. */
+const shownCompared = (kind: WidgetKind, v: number) => (kind === 'availability' ? Math.round(v * 10) / 10 : kind === 'breakdowns' ? Math.round(v * 100) / 100 : v);
+const tied = (kind: WidgetKind, diff: number) => (kind === 'availability' ? Math.abs(diff) < 0.05 : kind === 'mkbf' ? Math.round(Math.abs(diff)) === 0 : Math.abs(diff) < 0.005);
+
+/** O valor do lado escrito como o bloco do cartão mostra. */
+function sideValueText(kind: WidgetKind, v: number): string {
+  if (kind === 'availability') return `${dec(v, 1)}%`;
+  if (kind === 'mkbf') return `${int(v)} km`;
+  return `${dec(v, 2)} ${v < 2 ? 'quebra' : 'quebras'} por carro`;
+}
+
+/** A mesma frase que o cartão escreve abaixo dos dois blocos: quem ficou acima e por quanto, e como cada um está contra a meta. */
+function compareSentence(kind: WidgetKind, a: CompareSideName, b: CompareSideName, wa: WidgetLike, wb: WidgetLike): string {
+  const va = compared(kind, wa);
+  const vb = compared(kind, wb);
+  const none = (side: CompareSideName, w: WidgetLike) => (noBreakKm(kind, w) ? `${side.label}: sem quebra no período (${noBreakKm(kind, w)} km rodados)` : `${side.label}: sem dados para este período`);
+  if (va === null && vb === null) return noBreakKm(kind, wa) || noBreakKm(kind, wb) ? `${none(a, wa)}; ${none(b, wb)}.` : 'Sem dados para este período nos dois lados.';
+  if (va === null) return `${none(a, wa)}.`;
+  if (vb === null) return `${none(b, wb)}.`;
+  const diff = shownCompared(kind, vb) - shownCompared(kind, va);
+  const [hi, lo, vHi, vLo] = diff >= 0 ? [b, a, vb, va] : [a, b, va, vb];
+  const pct = vLo !== 0 ? fmtDelta(((vHi - vLo) / Math.abs(vLo)) * 100) : null;
+  const parts: string[] = [];
+  if (tied(kind, diff)) {
+    parts.push(kind === 'breakdowns' ? `${a.label} e ${b.word.slice(2)} tiveram as mesmas quebras por carro no período` : `${a.label} e ${b.word.slice(2)} empataram no período`);
+  } else if (kind === 'availability') {
+    const pts = dec(Math.abs(diff), 1);
+    parts.push(`${cap(hi.word)} ficou ${pts} ${pts === '1,0' ? 'ponto' : 'pontos'} acima d${lo.word} no período`);
+  } else if (kind === 'mkbf') {
+    parts.push(`${cap(hi.word)} ficou ${int(Math.abs(diff))} km acima d${lo.word} no período${pct ? ` (${pct})` : ''}`);
+  } else {
+    const n = Math.abs(diff);
+    parts.push(`${cap(hi.word)} teve ${dec(n, 2)} ${n < 2 ? 'quebra' : 'quebras'} por carro a mais que ${lo.word} no período${pct ? ` (${pct})` : ''}`);
+  }
+  const ta = sideTarget(kind, wa);
+  const tb = sideTarget(kind, wb);
+  if (ta !== null && tb !== null && wa.value !== null && wb.value !== null) {
+    const okA = wa.value >= ta;
+    const okB = wb.value >= tb;
+    parts.push(okA && okB ? 'os dois acima da meta' : !okA && !okB ? 'os dois abaixo da meta' : `só ${okA ? a.word : b.word} acima da meta`);
+  }
+  return `${parts.join('; ')}.`;
+}
+
+/** MKBF sem quebra: os km rodados ("2.525"), lidos do detalhe que o WidgetsService escreve; nulo nos outros casos. */
+function noBreakKm(kind: WidgetKind, w: WidgetLike): string | null {
+  return kind === 'mkbf' && w.value === null ? (w.detail?.match(/^Sem quebra no período · ([\d.]+) km rodados/)?.[1] ?? null) : null;
+}
+
+/** O lado melhor neste indicador (nas quebras, o de menos quebras por carro); "empate" ou nulo sem dado. */
+function betterSide(kind: WidgetKind, a: string, b: string, wa: WidgetLike, wb: WidgetLike): string | null {
+  const va = compared(kind, wa);
+  const vb = compared(kind, wb);
+  if (va === null || vb === null) return null;
+  const diff = shownCompared(kind, vb) - shownCompared(kind, va);
+  if (tied(kind, diff)) return 'empate';
+  return diff > 0 === (kind !== 'breakdowns') ? b : a;
+}
+
+/** A meta do lado: a do MKBF é fixa; a da disponibilidade vem da API para o recorte do lado; quebras não têm. */
+function sideTarget(kind: WidgetKind, w: WidgetLike): number | null {
+  if (w.value === null) return null;
+  if (kind === 'mkbf') return MKBF_TARGET_KM;
+  if (kind === 'availability') return w.target ?? null;
+  return null;
+}
+
+/** Um lado do Comparar com os números do bloco do cartão, já escritos. */
+function compareSide(kind: WidgetKind, label: string, w: WidgetLike) {
+  const cars = w.scope?.vehicles ?? null;
+  const base = { lado: label, ...(cars !== null ? { carros: cars } : {}), ...periodOf({ requested: { from: w.from, to: w.to }, used: w.used, fellBack: w.fellBack }) };
+  const now = compared(kind, w);
+  if (now === null) {
+    // MKBF sem quebra no lado: rodou sem quebrar, não é falta de dado.
+    const kmRun = noBreakKm(kind, w);
+    return kmRun ? { ...base, semQuebraNoPeriodo: { kmRodados: `${kmRun} km` } } : { ...base, semDados: true as const };
+  }
+  const before = kind === 'breakdowns' ? perCarOf(w.previous, w) : w.previous;
+  const target = sideTarget(kind, w);
+  return {
+    ...base,
+    valor: sideValueText(kind, now),
+    ...(kind === 'breakdowns' ? { quebras: w.value } : {}),
+    anterior: before === null ? null : sideValueText(kind, before),
+    variacao: before === null || before === 0 ? 'sem período anterior para comparar' : fmtDelta(((now - before) / Math.abs(before)) * 100),
+    ...(target !== null && w.value !== null
+      ? { meta: kind === 'mkbf' ? `${int(target)} km` : `${target.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, situacaoDaMeta: w.value >= target ? 'na meta' : 'abaixo da meta' }
+      : {}),
+    ...(kind === 'availability' && w.hoursPerCar != null
+      ? { horasPorCarroDia: `≈ ${dec(w.hoursPerCar, 1)} h/dia por carro`, ...(w.targetHoursPerCar != null ? { metaHorasPorCarroDia: `${w.targetHoursPerCar.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h/dia` } : {}) }
+      : {}),
+  };
+}
+
+const MONTHS_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+/** "2026-11" → "nov/2026", como o cartão escreve. */
+const monthShort = (key: string) => `${MONTHS_SHORT[Number(key.slice(5, 7)) - 1] ?? key.slice(5, 7)}/${key.slice(0, 4)}`;
+
+/**
+ * O cartão das preventivas na leitura do cartão: os fatos do burndown (os mesmos da leitura da
+ * seção e do agente) e, para o próximo passo, onde estão as vencidas do período no recorte pedido.
+ */
+export function burndownCardFacts(b: PreventiveBurndown) {
+  // As atrasadas do período (as herdadas vêm à parte, em "herdadas"), no recorte pedido.
+  const overdue = b.items.filter((i) => i.status === 'overdue' && !i.carried);
+  const byPackage = new Map<string, number>();
+  for (const i of overdue) byPackage.set(i.packageName, (byPackage.get(i.packageName) ?? 0) + 1);
+  // O cartão chama de "Atrasadas" o que os fatos comuns chamam de "vencidas" (lá, "vencidas" são as
+  // janelas que já venceram): aqui vai com o nome do cartão, para a leitura não trocar as palavras.
+  const { vencidas, ...facts } = burndownFacts(b);
+  const periodo = b.range ? `${monthShort(b.fromMonth)} a ${monthShort(b.month)}` : monthShort(b.month);
+  // De quem são os números, como o cartão está: a frota (ou o recorte), o pacote e o período, sempre com o mês.
+  const who = [facts.recorte?.frota ? `recorte ${facts.recorte.frota}` : null, facts.recorte?.lote ? `lote ${facts.recorte.lote}` : null].filter(Boolean).join(' · ') || 'frota inteira';
+  const escopo = [who, facts.recorte?.pacote ? `pacote ${facts.recorte.pacote}` : null, periodo].filter(Boolean).join(' · ');
+  return {
+    ...facts,
+    escopo,
+    periodo,
+    atrasadas: vencidas,
+    ...(b.range ? { periodoDeVariosMeses: periodo } : {}),
+    // Com um pacote escolhido, o cartão já é só dele: a lista por pacote não diria nada.
+    atrasadasPorPacote: b.filter.package
+      ? []
+      : [...byPackage.entries()]
+          .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'pt-BR', { numeric: true }))
+          .slice(0, 3)
+          .map(([pacote, atrasadas]) => ({ pacote, atrasadas })),
+    atrasadasSemParadaProgramada: overdue.filter((i) => !i.scheduleId).length,
+    carrosComAtrasada: new Set(overdue.map((i) => i.vehicleId)).size,
+  };
+}
+
+const LOT_NAME: Record<string, string> = { '80': 'AR9', '81': 'E8' };
+
+/**
+ * O cartão dos defeitos constatados em fatos para a ia.Transppass: o total contra o período
+ * anterior, as famílias (as maiores, as que mais cresceram, as novas), as fichas fora do total e
+ * os carros que mais repetem. Tudo como o cartão mostra; a IA só redige.
+ */
+export function defectsFacts(d: FoundDefects, group: FleetGroupFilter | null) {
+  const pctOf = (share: number) => `${dec(share * 100, 1)}%`;
+  const change = (cur: number, prev: number) => (prev === 0 ? (cur > 0 ? 'novo: nenhuma ficha no período anterior' : 'estável') : fmtDelta(((cur - prev) / prev) * 100));
+  const car = (v: { ccoPrefix: string | null; code: string; count: number }) => `${v.ccoPrefix ?? v.code} (${v.count} ${v.count === 1 ? 'ficha' : 'fichas'})`;
+  const examined = d.total + d.notDefect.count;
+  const span = (w: { from: string; to: string }) => (w.from === w.to ? br(w.from) : `${br(w.from)} a ${br(w.to)}`);
+  const recorte = [d.lot ? `lote ${LOT_NAME[d.lot] ?? d.lot}` : null, fleetText(group)].filter(Boolean).join(' · ');
+  const family = (f: FoundDefects['families'][number]) => ({
+    familia: f.label,
+    fichas: f.count,
+    parteDoTotal: pctOf(f.share),
+    carros: f.vehicles,
+    antes: f.previous,
+    variacao: change(f.count, f.previous),
+    ...(f.replaced > 0 ? { trocas: f.replaced } : {}),
+    carrosQueMaisRepetem: f.topVehicles.slice(0, 3).map(car),
+  });
+  const grew = d.families
+    .filter((f) => f.previous > 0 && f.count > f.previous && (f.count - f.previous) / f.previous >= 0.05)
+    .sort((x, y) => y.count - y.previous - (x.count - x.previous) || y.count - x.count)
+    .slice(0, 3);
+  const fresh = d.families.filter((f) => f.previous === 0 && f.count > 0).slice(0, 3);
+  return {
+    indicador: 'Defeitos constatados nas fichas, agrupados por família de defeito semelhante',
+    escopo: d.scope === 'breakdowns' ? 'só as quebras (fichas A, S e T)' : 'todas as fichas com defeito constatado',
+    ...(recorte ? { recorte, ...(d.fleetScope ? { carrosNoRecorte: `${d.fleetScope.vehicles} de ${d.fleetScope.fleet} carros da frota` } : {}) } : {}),
+    ...periodOf({ requested: d.requested, used: d.used, fellBack: d.fellBack }),
+    periodoAnterior: span(d.previousRange),
+    fichasComDefeito: d.total,
+    fichasComDefeitoAntes: d.previousTotal,
+    variacao: change(d.total, d.previousTotal),
+    carrosComDefeito: d.vehicles,
+    ...(d.vehicles > 0 ? { fichasPorCarro: dec(d.total / d.vehicles, 1) } : {}),
+    familias: d.families.length,
+    maioresFamilias: d.families.slice(0, 4).map(family),
+    queMaisCresceram: grew.map((f) => ({ ...family(f), aMais: f.count - f.previous })),
+    familiasNovas: fresh.map(family),
+    semDefeito: {
+      fichas: d.notDefect.count,
+      parteDoExaminado: examined > 0 ? pctOf(d.notDefect.count / examined) : '0%',
+      motivos: d.notDefect.items.slice(0, 3).map((i) => `${i.label} (${i.count})`),
+    },
+    semCodigo: d.unclassified,
+  };
+}
+
 /** Mesma combinação de cartões, mesma chave: a ordem dos cartões na tela não muda a leitura. */
-function dedupe(refs: IaWidgetRef[]): IaWidgetRef[] {
-  const seen = new Map<string, IaWidgetRef>();
-  for (const r of refs) seen.set(`${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''}`, r);
+function dedupe(refs: SectionRef[]): SectionRef[] {
+  const seen = new Map<string, SectionRef>();
+  for (const r of refs) seen.set(refKey(r), r);
   return [...seen.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, r]) => r);
 }
 
-function hash(refs: IaWidgetRef[]): string {
+/** O cartão na chave: período, carro e, como ele mede, o recorte e o par do Comparar. */
+function refKey(r: IaWidgetRef & Partial<SectionRef>): string {
+  const { group, compare } = scopeOf(r);
+  return `${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''}|${groupKey(group)}|${compare ?? ''}`;
+}
+
+function hash(refs: (IaWidgetRef & Partial<SectionRef>)[]): string {
   const h = createHash('sha1');
-  for (const r of refs) h.update(`${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''};`);
+  for (const r of refs) h.update(`${refKey(r)};`);
   return h.digest('hex').slice(0, 16);
 }
 

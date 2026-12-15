@@ -98,6 +98,6 @@ describe('IaReadingsService.generate (frase do dia)', () => {
     const burndown = { build: jest.fn().mockResolvedValue(burndownData) };
     const svc = new IaReadingsService({ aiReading: { upsert } } as never, {} as never, config as never, new FakeProvider(), dashboard as never, burndown as never);
     const r = await svc.generate('day', '2026-12-10');
-    expect(r.summary).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 vencidas.');
+    expect(r.summary).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 atrasadas.');
   });
 });

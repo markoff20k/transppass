@@ -330,7 +330,11 @@ export class WidgetsService {
     // tipo de cartão). Sem dado nenhum no período (remessa que ainda não chegou), a janela
     // inteira recua para terminar nesse dia, com o mesmo tamanho; com dado só em parte, a
     // janela termina nele. Dia sem remessa nunca vira zero no número nem no gráfico.
-    const last = await this.lastDataDay(q.kind, addDaysIso(q.to, 1), v, q.from);
+    // REGRA (14/12/2026): o período mostrado é sempre o pedido; só encurta ou recua quando a
+    // REMESSA do período ainda não chegou, medida na frota inteira — nunca pelo último evento do
+    // carro ou do recorte. Período com dado e sem evento (carro que não quebrou em março) mostra
+    // esse período, com "sem quebra", e nunca outro período no lugar.
+    const last = await this.lastDataDay(q.kind, addDaysIso(q.to, 1), undefined, q.from);
     if (last && last < q.from) {
       used = { from: addDaysIso(last, -(days - 1)), to: last };
       fellBack = true;
@@ -338,17 +342,7 @@ export class WidgetsService {
       used = { from: q.from, to: last };
       fellBack = true;
     }
-    let [current, previous] = await window(used.from, used.to);
-    // Ainda sem valor (ex.: MKBF num dia com km mas sem quebra): recua para o dia mais
-    // recente com dado antes do pedido, mantendo o tamanho da janela.
-    if (current.value === null && !fellBack) {
-      const prior = await this.lastDataDay(q.kind, q.from, v);
-      if (prior) {
-        used = { from: addDaysIso(prior, -(days - 1)), to: prior };
-        [current, previous] = await window(used.from, used.to);
-        fellBack = true;
-      }
-    }
+    const [current, previous] = await window(used.from, used.to);
     // "Nunca teve registro" só quando o indicador não tem dado em dia nenhum, nem depois do
     // período. Período anterior ao começo dos dados (ex.: set/2025 com remessa a partir de 2026)
     // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
@@ -959,7 +953,9 @@ export class WidgetsService {
             buckets.map((b) => {
               const m = down.get(b.key);
               const n = nBreaks.get(b.key) ?? 0;
-              return m !== undefined && n > 0 ? { key: b.key, value: Math.round(m / n), aux: { quebras: n } } : { key: b.key, value: null };
+              // Minutos e quebras do ponto vão sempre (também no dia sem quebra): a linha acumulada da tela
+              // soma os dois e termina no número do cartão (minutos parados ÷ quebras do período).
+              return m !== undefined && n > 0 ? { key: b.key, value: Math.round(m / n), aux: { quebras: n, minutos: Math.round(m) } } : { key: b.key, value: null, ...(m ? { aux: { quebras: 0, minutos: Math.round(m) } } : {}) };
             }),
           );
         }
@@ -979,7 +975,7 @@ export class WidgetsService {
           buckets.map((b) => {
             const a = acc.get(b.key);
             if (kind === 'woReleased') return { key: b.key, value: a?.n ?? 0 };
-            return a ? { key: b.key, value: Math.round(a.minutes / a.n), aux: { workOrders: a.n } } : { key: b.key, value: null };
+            return a ? { key: b.key, value: Math.round(a.minutes / a.n), aux: { workOrders: a.n, minutos: Math.round(a.minutes) } } : { key: b.key, value: null };
           }),
         );
       }

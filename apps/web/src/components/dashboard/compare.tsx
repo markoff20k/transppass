@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, GitCompareArrows, Minus }
 import type { DashboardWidget, WidgetKind, WidgetSeries, WidgetUnit } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
+import { cumulativeMkbf } from '@/lib/mkbf-series';
 import { formatDelta } from '@/lib/figures';
 import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
@@ -301,25 +302,6 @@ export function CompareBlocks({ c }: { c: CompareData }) {
       </div>
     </>
   );
-}
-
-/**
- * MKBF acumulado no período, ponto a ponto: km somados ÷ quebras somadas até o dia (aux da série).
- * O MKBF de um dia só pula de zero a dezenas de milhares e some no dia sem quebra; o acumulado é o
- * que o cartão normal desenha e termina no número do cartão. Antes da primeira quebra, sem ponto.
- */
-function cumulativeMkbf(series: WidgetSeries | null): WidgetSeries | null {
-  if (!series || !series.points.some((p) => p.aux && 'km' in p.aux && 'failures' in p.aux)) return series;
-  let km = 0;
-  let failures = 0;
-  return {
-    ...series,
-    points: series.points.map((p) => {
-      km += p.aux?.km ?? 0;
-      failures += p.aux?.failures ?? 0;
-      return { ...p, value: failures > 0 ? Math.round(km / failures) : null };
-    }),
-  };
 }
 
 /**

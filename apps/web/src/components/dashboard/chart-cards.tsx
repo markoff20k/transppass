@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { DOWNTIME_CAUSE_LABELS, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type DowntimeCause, type MkbfSeries, type MkbfSeriesPoint, type WidgetSeries } from '@app/shared';
+import { DOWNTIME_CAUSE_LABELS, MKBF_TARGET_KM, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type DowntimeCause, type MkbfSeries, type MkbfSeriesPoint, type WidgetSeries } from '@app/shared';
+import { cumulativeMkbf } from '@/lib/mkbf-series';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { rangeLabel, shiftDays, todayIso } from '@/lib/period';
@@ -23,7 +24,7 @@ import { DowntimeCarsDrawer } from './downtime-cars';
 import { MkbfEvents } from './mkbf-events';
 
 /** Meta de MKBF do cliente. A da Disponibilidade operacional vem da API (ver availability-goal.ts). */
-export const MKBF_TARGET = 4000;
+export const MKBF_TARGET = MKBF_TARGET_KM;
 
 /** Primeiro carregamento, sem gráfico anterior para pôr sob o véu: o loader da marca no lugar do gráfico. */
 export const ChartLoading = () => (
@@ -156,13 +157,16 @@ export function MkbfBody({ from, to, through, vehicleId, series }: { from: strin
   // Piores dias: os três com mais quebras (só faz sentido no eixo por dia, com a frota inteira).
   // Enquanto o gráfico for o do período anterior (sob o véu), os atalhos dele saem junto.
   const worst = !vehicleId && !query.isPlaceholderData && s?.bucket === 'day' ?[...s.points].filter((p) => p.unscheduledReturns > 0).sort((a, b) => b.unscheduledReturns - a.unscheduledReturns).slice(0, 3) : [];
+  // Um carro só: o MKBF do dia só existe nos dias com quebra (km ÷ 0 nos outros), então a linha
+  // é o acumulado do período, como no gráfico da frota; o último ponto é o número do cartão.
+  const carSeries = series && series.bucket !== 'month' ? cumulativeMkbf(series) : series;
   const chart = vehicleId ? (
     // Um carro sem nenhuma quebra no período: o MKBF não tem ponto (km ÷ 0); a frase diz por quê.
-    series && series.points.every((p) => p.value === null) ? (
+    carSeries && carSeries.points.every((p) => p.value === null) ? (
       <NoSeries text={t.dash.widgets.noBreakdown} />
-    ) : series ? (
+    ) : carSeries ? (
       // Um carro só: o eixo de km no mesmo formato do gráfico da frota ("2.000").
-      <WidgetSeriesChart series={series} unit="km" target={MKBF_TARGET} label={t.dash.mkbf} format={(v) => formatValue(v, 'km') ?? ''} kmFull />
+      <WidgetSeriesChart series={carSeries} unit="km" target={MKBF_TARGET} label={carSeries.bucket === 'month' ? t.dash.mkbf : t.dash.widgets.mkbfCumulative} format={(v) => formatValue(v, 'km') ?? ''} kmFull />
     ) : (
       <NoSeries />
     )

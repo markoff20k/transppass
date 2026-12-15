@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, RefreshCw, X } from 'lucide-react';
-import type { DashboardWidgetPref, IaIndicatorsBody, IaIndicatorsReading, IaTone, IaWidgetReading, IaWidgetRef, IndicatorKind, WidgetKind } from '@app/shared';
+import { COMPARE_WIDGET_KINDS, type DashboardWidgetPref, type IaIndicatorsBody, type IaIndicatorsReading, type IaTone, type IaWidgetReading, type IaWidgetReadingBody, type IaWidgetRef, type IndicatorKind, type WidgetKind } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
@@ -10,12 +10,18 @@ import { useIa } from '@/features/ia/ia.context';
 import { IaBot, IaName } from '@/features/ia/ia-mark';
 import { resolveWidgetPeriod } from './widgets';
 import { useIaText } from './day-reading';
+import { groupLabel, normalizeGroup, type FleetGroup } from '@/lib/fleet-group';
+import { burndownGroupKey, burndownGroupParams } from './preventive-burndown-group';
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const HOUR = 60 * 60_000;
 
 /** Cartão que a ia.Transppass lê pelo período: os servidos por /dashboard/widget (o burndown vai à parte, pelo mês). */
 type ReadablePref = DashboardWidgetPref & { kind: WidgetKind };
+/** O cartão com o recorte da frota e o modo Comparar que ele guarda, como a seção o mostra. */
+export type SectionPref = ReadablePref & { group?: FleetGroup | null; compare?: { on: boolean; pair: ComparePairRef } | null };
+/** O cartão na leitura da seção: o período, o carro e, como ele mede, o recorte e o par do Comparar. */
+type SectionRef = IaIndicatorsBody['widgets'][number];
 
 /** O cartão das preventivas como está na tela: o mês e o recorte (frota e pacote) que ele mostra, como vai no corpo. */
 export type BurndownRef = NonNullable<IaIndicatorsBody['preventiveBurndown']>;
@@ -24,6 +30,14 @@ export type BurndownRef = NonNullable<IaIndicatorsBody['preventiveBurndown']>;
 export function refOf(pref: ReadablePref): IaWidgetRef {
   const { from, to } = resolveWidgetPeriod(pref.period);
   return { kind: pref.kind, from, to, ...(pref.vehicleId ? { vehicleId: pref.vehicleId } : {}) };
+}
+
+/** O cartão como a leitura dele o lê: um carro vence o recorte e o Comparar (a API aplica o resto da regra). */
+function sectionRefOf(pref: SectionPref): SectionRef {
+  const ref = refOf(pref);
+  if (ref.vehicleId) return ref;
+  const pair = pref.compare?.on && COMPARE_WIDGET_KINDS.includes(pref.kind) ? pref.compare.pair : null;
+  return { ...ref, ...burndownGroupParams(normalizeGroup(pref.group ?? null)), ...(pair ? { compare: pair } : {}) };
 }
 
 /**
@@ -35,20 +49,20 @@ export function refOf(pref: ReadablePref): IaWidgetRef {
  * mesmo quando é o único na tela: mudou o lote ou o pacote, a leitura muda junto.
  * Começa recolhida, como toda leitura da ia.Transppass; recolhida, nem é pedida.
  */
-export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: ReadablePref[]; burndown?: BurndownRef; onPick: (kind: IndicatorKind) => void }) {
+export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: SectionPref[]; burndown?: BurndownRef; onPick: (kind: IndicatorKind) => void }) {
   const { t } = useI18n();
   const { status } = useIa();
   const queryClient = useQueryClient();
   const iaText = useIaText();
   const enabled = (status?.enabled ?? false) && (widgets.length > 0 || !!burndown);
   const [collapsed, setCollapsed] = useUiPref<boolean>('collapsed.ia.indicators', true);
-  const refs = useMemo(() => widgets.map(refOf), [widgets]);
+  const refs = useMemo(() => widgets.map(sectionRefOf), [widgets]);
   // O pacote é texto livre: vai por último na assinatura.
   const burndownSignature = burndown
-    ? `|pb:${burndown.month}|${burndown.lot ?? ''}|${[burndown.lots, burndown.technologies, burndown.classes, burndown.makeModels].map((v) => v ?? '').join('/')}|${burndown.package ?? ''}`
+    ? `|pb:${burndown.fromMonth ?? ''}|${burndown.month}|${burndown.lot ?? ''}|${[burndown.lots, burndown.technologies, burndown.classes, burndown.makeModels].map((v) => v ?? '').join('/')}|${burndown.package ?? ''}`
     : '';
   const signature = useMemo(
-    () => `${refs.map((r) => `${r.kind}|${r.from}|${r.to}|${r.vehicleId ?? ''}`).sort().join(';')}${burndownSignature}`,
+    () => `${refs.map((r) => JSON.stringify([r.kind, r.from, r.to, r.vehicleId ?? '', r.lots ?? '', r.technologies ?? '', r.classes ?? '', r.makeModels ?? '', r.compare ?? ''])).sort().join(';')}${burndownSignature}`,
     [refs, burndownSignature],
   );
   const queryKey = ['ia', 'indicators', signature];
@@ -131,33 +145,69 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Read
   );
 }
 
-const TONE_LABEL: Record<IaTone, string> = { good: 'melhorou', bad: 'piorou', warn: 'atenção', info: 'contexto' };
+// Palavras neutras: o tom vem da meta ou da variação, conforme o cartão; "melhorou"/"piorou" contradiziam
+// o cartão quando os dois lados do Comparar subiam abaixo da meta, ou nas preventivas, sem período anterior.
+const TONE_LABEL: Record<IaTone, string> = { good: 'favorável', bad: 'desfavorável', warn: 'atenção', info: 'contexto' };
+
+/** O par do modo Comparar, como o cartão guarda e a API lê. */
+export type ComparePairRef = 'tech' | 'lot';
+const PAIR_LABEL: Record<ComparePairRef, string> = { tech: 'Diesel × Elétrico', lot: 'E8 × AR9' };
 
 /**
- * A leitura de um cartão, sob demanda: abre sobre o gráfico (o cartão não muda
- * de altura), com o que o número está dizendo e a porta para aprofundar no
- * painel da ia.Transppass com a pergunta já montada.
+ * A leitura de um cartão de /dashboard/widget como ele está na tela: o período e o escopo que o
+ * número mede (a frota inteira, um recorte da frota, um carro) ou, no modo Comparar, os dois lados.
+ * Vai à API com os mesmos parâmetros da consulta do cartão; trocou um deles, a leitura troca junto.
  */
-export function CardReading({ pref, label, onClose }: { pref: ReadablePref; label: string; onClose: () => void }) {
+export function CardReading({ pref, label, group, compare, onClose }: { pref: ReadablePref; label: string; group: FleetGroup | null; compare: ComparePairRef | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const ref = refOf(pref);
+  const cut = ref.vehicleId ? null : normalizeGroup(group);
+  const pair = ref.vehicleId ? null : compare;
+  const body: IaWidgetReadingBody = { ...ref, ...burndownGroupParams(cut), ...(pair ? { compare: pair } : {}) };
+  const scope = pair
+    ? t.dash.widgets.ia.comparing.replace('{p}', PAIR_LABEL[pair])
+    : pref.vehicleId
+      ? t.dash.widgets.ia.oneCar
+      : cut
+        ? t.dash.widgets.ia.cut.replace('{g}', groupLabel(cut))
+        : t.dash.widgets.ia.fleet;
+  return (
+    <CardReadingPanel
+      label={label}
+      path="/ia/indicators/card"
+      queryKey={['ia', 'card', ref.kind, ref.from, ref.to, ref.vehicleId ?? '', burndownGroupKey(cut), pair ?? '']}
+      body={body}
+      question={t.dash.widgets.ia.question.replace('{k}', label).replace('{p}', rangeLabel(ref.from, ref.to)).replace('{s}', scope)}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * A leitura de um cartão, sob demanda: abre sobre o gráfico (o cartão não muda de altura), com o
+ * que o número está dizendo e a porta para aprofundar no painel da ia.Transppass com a pergunta já
+ * montada. Serve a todo cartão: cada um manda a rota e o corpo com os parâmetros da sua consulta,
+ * e a chave da memória leva todos eles. Enquanto redige, o robô se mexe e o texto dá lugar às linhas
+ * de carregamento.
+ */
+export function CardReadingPanel({ label, path, queryKey, body, question, onClose }: { label: string; path: string; queryKey: readonly unknown[]; body: object; question: string; onClose: () => void }) {
   const { t } = useI18n();
   const { ask } = useIa();
   const iaText = useIaText();
   const queryClient = useQueryClient();
-  const ref = refOf(pref);
-  const queryKey = ['ia', 'card', ref.kind, ref.from, ref.to, ref.vehicleId ?? ''];
   const query = useQuery({
     queryKey,
-    queryFn: () => api.post<IaWidgetReading>('/ia/indicators/card', ref),
+    queryFn: () => api.post<IaWidgetReading>(path, body),
     staleTime: HOUR,
     retry: false,
   });
+  // A redação nova pertence aos parâmetros em que foi pedida: se o cartão mudar no meio, ela não cai no novo.
   const redo = useMutation({
-    mutationFn: (v: { queryKey: typeof queryKey; ref: typeof ref }) => api.post<IaWidgetReading>('/ia/indicators/card', { ...v.ref, force: true }),
+    mutationFn: (v: { queryKey: readonly unknown[]; body: object }) => api.post<IaWidgetReading>(path, { ...v.body, force: true }),
     onSuccess: (data, v) => queryClient.setQueryData(v.queryKey, data),
   });
   const busy = query.isFetching || redo.isPending;
   const r = query.data;
-  const question = t.dash.widgets.ia.question.replace('{k}', label).replace('{p}', rangeLabel(ref.from, ref.to)).replace('{s}', pref.vehicleId ? t.dash.widgets.ia.oneCar : t.dash.widgets.ia.fleet);
   // Esc fecha o painel, como os outros painéis do cartão (seletor de frota, de período).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -168,11 +218,11 @@ export function CardReading({ pref, label, onClose }: { pref: ReadablePref; labe
   }, [onClose]);
 
   return (
-    <div className={`ind-card-ia${r ? ` is-${r.tone}` : ''}`} role="dialog" aria-label={`${t.dash.widgets.ia.cardTitle}: ${label}`}>
+    <div className={`ind-card-ia${r ? ` is-${r.tone}` : ''}`} role="dialog" aria-label={`${t.dash.widgets.ia.cardTitle}: ${label}`} aria-busy={busy}>
       <div className="ind-card-ia__head">
         <IaBot size={24} live={busy} />
         <span className="ind-card-ia__label"><IaName /> {busy ? t.dash.widgets.ia.reading : r ? `· ${TONE_LABEL[r.tone]}` : ''}</span>
-        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" disabled={busy} onClick={() => redo.mutate({ queryKey, ref })} aria-label={t.dash.widgets.ia.redo} title={t.dash.widgets.ia.redo}>
+        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" disabled={busy} onClick={() => redo.mutate({ queryKey, body })} aria-label={t.dash.widgets.ia.redo} title={t.dash.widgets.ia.redo}>
           <RefreshCw size={14} aria-hidden />
         </button>
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" onClick={onClose} aria-label={t.dash.widgets.ia.close} title={t.dash.widgets.ia.close}>
@@ -196,5 +246,15 @@ export function CardReading({ pref, label, onClose }: { pref: ReadablePref; labe
         </button>
       </div>
     </div>
+  );
+}
+
+/** O botão do robô no cabeçalho do cartão: abre e fecha a leitura da ia.Transppass. */
+export function CardIaButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className={`tp-btn tp-btn--ghost tp-btn--sm widget__ia${open ? ' is-on' : ''}`} onClick={onToggle} aria-pressed={open} aria-label={t.dash.widgets.ia.cardButton} title={t.dash.widgets.ia.cardButton}>
+      <IaBot size={20} />
+    </button>
   );
 }

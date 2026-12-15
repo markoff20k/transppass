@@ -7,6 +7,7 @@ import { Sidebar } from './sidebar';
 import { Header } from './header';
 import { IaProvider, useIa } from '@/features/ia/ia.context';
 import { IaPanel } from '@/features/ia/ia-panel';
+import { IaEdgeTab } from '@/features/ia/ia-edge-tab';
 import { PageHeaderContext, createPageHeaderActionsStore, usePageHeaderActions, type PageHeaderSpec } from './page-header.context';
 import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
@@ -177,6 +178,7 @@ function ShellInner() {
           </main>
         </div>
         <IaPanel />
+        <IaEdgeTab />
         <Toaster />
       </div>
     </PageHeaderContext.Provider>

@@ -2211,6 +2211,8 @@ const AUX_LABELS: Record<string, string> = {
   planned: 'Programadas',
   lost: 'Perdidas',
   workOrders: 'OS',
+  quebras: 'Quebras',
+  minutos: 'Minutos parados',
   total: 'Socorros',
   triages: 'Triagens',
   inspections: 'Inspeções',

@@ -9,7 +9,13 @@ import {
   PREVENTIVE_BURNDOWN_LOTS,
   preventiveBurndownQuerySchema,
   queueQuerySchema,
+  VEHICLE_CLASS_LABELS,
   workOrderQuerySchema,
+  type DashboardWidget,
+  type FleetFacetVehicle,
+  type FleetGroupFilter,
+  type VehicleClass,
+  type WidgetQuery,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetricsService } from '../metrics/metrics.service';
@@ -24,6 +30,8 @@ import { IN_SHOP_STATUSES } from '../common/vehicle-status';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { PendingService } from '../pending/pending.service';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
+import { WidgetsService } from '../dashboard/widgets.service';
+import { fleetFacets } from '../dashboard/fleet-group';
 import { burndownFacts } from './preventive-facts';
 
 /**
@@ -53,6 +61,59 @@ const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const range = (from: string, to: string) => (from === to ? fmtDay(from) : `${fmtDay(from)} a ${fmtDay(to)}`);
 const round = (v: number | null | undefined, d = 1) => (v === null || v === undefined ? null : Math.round(v * 10 ** d) / 10 ** d);
 
+// --- ranking_grupos: um indicador do Dashboard grupo a grupo da frota ---
+export const RANKING_INDICATORS = ['disponibilidade', 'mkbf', 'quebras'] as const;
+export const RANKING_DIMENSIONS = ['modelo', 'classe', 'lote', 'tecnologia'] as const;
+type RankingIndicator = (typeof RANKING_INDICATORS)[number];
+type RankingDimension = (typeof RANKING_DIMENSIONS)[number];
+const RANKING_KIND = { disponibilidade: 'availability', mkbf: 'mkbf', quebras: 'breakdowns' } as const;
+const RANKING_TITLE: Record<RankingIndicator, string> = { disponibilidade: 'Disponibilidade', mkbf: 'MKBF', quebras: 'Quebras' };
+/** Teto de grupos na resposta e grupo pequeno demais para conclusão forte. */
+export const RANKING_MAX_GROUPS = 25;
+export const RANKING_SMALL_GROUP = 5;
+const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/** "nov/2026" quando o intervalo é um mês inteiro; senão "01/11 a 15/11". */
+function periodLabel(from: string, to: string): string {
+  const [y, m] = from.split('-').map(Number) as [number, number];
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (from.endsWith('-01') && to === `${from.slice(0, 8)}${String(lastDay).padStart(2, '0')}`) return `${MONTHS_PT[m - 1]}/${y}`;
+  return range(from, to);
+}
+
+/** O valor do carro na dimensão (o mesmo texto do cadastro que o filtro de frota usa) e o nome legível. */
+function groupOf(v: FleetFacetVehicle, por: RankingDimension): { key: string; label: string; filter: FleetGroupFilter } | null {
+  switch (por) {
+    case 'lote':
+      return v.lot ? { key: v.lot, label: v.lot, filter: { lots: [v.lot] } } : null;
+    case 'tecnologia':
+      return { key: v.technology, label: v.technology === 'EBUS' ? 'Elétrico' : 'Diesel', filter: { technologies: [v.technology] } };
+    case 'classe':
+      return v.vehicleClass ? { key: v.vehicleClass, label: VEHICLE_CLASS_LABELS[v.vehicleClass as VehicleClass] ?? v.vehicleClass, filter: { classes: [v.vehicleClass] } } : null;
+    case 'modelo': {
+      if (!v.manufacturer && !v.model) return null;
+      const manufacturer = v.manufacturer ?? '';
+      const model = v.model ?? '';
+      return { key: `${manufacturer}::${model}`, label: [manufacturer, model].filter(Boolean).join(' '), filter: { makeModels: [{ manufacturer, model }] } };
+    }
+  }
+}
+
+/** Mapa de concorrência curta: os grupos rodam a mesma conta do cartão, alguns por vez. */
+async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      out[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 @Injectable()
 export class IaToolsService {
   readonly tools: IaToolDef[];
@@ -69,6 +130,7 @@ export class IaToolsService {
     private readonly scheduling: SchedulingService,
     private readonly pending: PendingService,
     private readonly burndown: PreventiveBurndownService,
+    private readonly widgets: WidgetsService,
   ) {
     this.tools = [
       this.tool({
@@ -216,6 +278,26 @@ export class IaToolsService {
         inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'AAAA-MM-DD' }, to: { type: 'string', description: 'AAAA-MM-DD' } }, required: ['from', 'to'], additionalProperties: false },
         label: (i) => `Tempo de resposta das equipes de ${range(String(i.from), String(i.to))}`,
         run: (i) => this.responseTimes(String(i.from), String(i.to)),
+      }),
+      this.tool({
+        name: 'ranking_grupos',
+        description:
+          'Um indicador do Dashboard grupo a grupo da frota, do melhor para o pior: disponibilidade operacional (% + horas/dia por carro + meta do grupo), MKBF (km ÷ quebras) ou quebras (total e por carro), por modelo (fabricante + modelo), classe, lote (E8, AR9) ou tecnologia (Diesel, Elétrico). Mesma conta e mesmo recorte do filtro de frota dos cartões. Use para "qual modelo/classe/lote/tecnologia tem a melhor/pior disponibilidade, MKBF ou mais quebras". Grupo com poucos carros vem marcado (poucosCarros): não tire conclusão forte dele.',
+        schema: z.object({ indicador: z.enum(RANKING_INDICATORS), por: z.enum(RANKING_DIMENSIONS), de: day, ate: day }).refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            indicador: { type: 'string', enum: [...RANKING_INDICATORS], description: 'disponibilidade, mkbf ou quebras' },
+            por: { type: 'string', enum: [...RANKING_DIMENSIONS], description: 'modelo, classe, lote ou tecnologia' },
+            de: { type: 'string', description: 'AAAA-MM-DD' },
+            ate: { type: 'string', description: 'AAAA-MM-DD' },
+          },
+          required: ['indicador', 'por', 'de', 'ate'],
+          additionalProperties: false,
+        },
+        label: (i) =>
+          `${RANKING_TITLE[i.indicador as RankingIndicator] ?? 'Indicador'} por ${String(i.por ?? 'grupo')}${typeof i.de === 'string' && typeof i.ate === 'string' && ISO_DAY.test(i.de) && ISO_DAY.test(i.ate) ? ` · ${periodLabel(i.de, i.ate)}` : ''}`,
+        run: (i) => this.groupRanking(i.indicador as RankingIndicator, i.por as RankingDimension, String(i.de), String(i.ate)),
       }),
     ];
   }
@@ -475,6 +557,67 @@ export class IaToolsService {
     const facts = burndownFacts(b);
     // Pacote que não existe no mês devolve tudo zerado: melhor dizer quais existem do que parecer "sem preventiva".
     return i.pacote && !b.packages.includes(String(i.pacote)) ? { ...facts, aviso: 'Pacote sem janela neste mês', pacotesDoMes: b.packages } : facts;
+  }
+
+  /**
+   * ranking_grupos: o cartão do Dashboard (/dashboard/widget) com o filtro de frota de cada grupo,
+   * um grupo por vez. A conta e o período usado são os do cartão; km e quebras do MKBF vêm da mesma
+   * consulta que o cartão faz, no período que ele usou.
+   */
+  private async groupRanking(indicador: RankingIndicator, por: RankingDimension, de: string, ate: string) {
+    const facets = await fleetFacets(this.prisma);
+    const groups = new Map<string, { label: string; filter: FleetGroupFilter; ids: string[] }>();
+    let withoutValue = 0;
+    for (const v of facets) {
+      const g = groupOf(v, por);
+      if (!g) {
+        withoutValue += 1;
+        continue;
+      }
+      const cur = groups.get(g.key) ?? { label: g.label, filter: g.filter, ids: [] };
+      cur.ids.push(v.id);
+      groups.set(g.key, cur);
+    }
+    // Teto de tamanho: os maiores grupos primeiro; os de fora são citados no total.
+    const all = [...groups.values()].sort((a, b) => b.ids.length - a.ids.length || a.label.localeCompare(b.label, 'pt-BR'));
+    const picked = all.slice(0, RANKING_MAX_GROUPS);
+    const kind = RANKING_KIND[indicador];
+    const rows = await mapLimited(picked, 4, async (g) => {
+      const w = await this.widgets.build({ kind, from: de, to: ate, ...g.filter } as WidgetQuery);
+      const carros = w.scope?.vehicles ?? g.ids.length;
+      const base = { grupo: g.label, carros, ...(carros < RANKING_SMALL_GROUP ? { poucosCarros: true as const } : {}) };
+      if (indicador === 'disponibilidade') {
+        return { w, base, sortValue: w.value, out: { ...base, disponibilidadePct: round(w.value), horasDiaPorCarro: w.hoursPerCar ?? null, metaPct: w.target ?? null, metaHorasDiaPorCarro: w.targetHoursPerCar ?? null } };
+      }
+      // A mesma consulta do cartão (metrics.mkbf), no período que ele usou: km e quebras do número.
+      const [y1, m1, d1] = w.used.from.split('-').map(Number) as [number, number, number];
+      const [y2, m2, d2] = w.used.to.split('-').map(Number) as [number, number, number];
+      const r = w.value === null && indicador === 'quebras' ? null : await this.metrics.mkbf(new Date(y1, m1 - 1, d1), new Date(y2, m2 - 1, d2, 23, 59, 59, 999), g.ids);
+      if (indicador === 'mkbf') {
+        // Sem quebra no período o cartão fica sem número: o grupo vai para o fim, mas marcado, para a IA não ler como pior.
+        const semQuebra = w.value === null && !!r && r.kmTraveled > 0 && r.unscheduledReturns === 0;
+        return { w, base, sortValue: w.value, out: { ...base, mkbfKm: w.value === null ? null : Math.round(w.value), km: r ? Math.round(r.kmTraveled) : null, quebras: r?.unscheduledReturns ?? null, ...(semQuebra ? { semQuebra: true as const } : {}) } };
+      }
+      const perCar = w.value === null || carros === 0 ? null : round(w.value / carros, 2);
+      // Menos quebra por carro é melhor: o sinal invertido põe o melhor em cima na mesma ordenação.
+      return { w, base, sortValue: perCar === null ? null : -perCar, out: { ...base, quebras: w.value, quebrasPorCarro: perCar, km: r ? Math.round(r.kmTraveled) : null } };
+    });
+    rows.sort((a, b) => (a.sortValue === null ? 1 : 0) - (b.sortValue === null ? 1 : 0) || (b.sortValue ?? 0) - (a.sortValue ?? 0) || b.base.carros - a.base.carros);
+    const first = rows[0]?.w;
+    const small = rows.filter((r) => r.base.carros < RANKING_SMALL_GROUP).map((r) => r.base.grupo);
+    return {
+      indicador,
+      por,
+      ordem: indicador === 'quebras' ? 'menos quebras por carro primeiro' : 'maior valor primeiro (melhor → pior)',
+      periodo: { pedido: { de, ate }, usado: first ? { de: first.used.from, ate: first.used.to } : { de, ate }, encurtado: first?.fellBack ?? false },
+      frota: facets.length,
+      // Grupo cujo cartão usou outro período (remessa dele chegou em outro dia) leva o próprio período.
+      grupos: rows.map((r) => (first && (r.w.used.from !== first.used.from || r.w.used.to !== first.used.to) ? { ...r.out, periodoUsado: { de: r.w.used.from, ate: r.w.used.to } } : r.out)),
+      ...(all.length > picked.length ? { gruposForaDaLista: all.length - picked.length } : {}),
+      ...(withoutValue ? { carrosSemCadastroNaDimensao: withoutValue } : {}),
+      ...(small.length ? { nota: `Grupos com menos de ${RANKING_SMALL_GROUP} carros (${small.join(', ')}): número instável, não tire conclusão forte deles.` } : {}),
+      ...(indicador === 'disponibilidade' ? { metaNota: 'A meta de cada grupo (metaPct e metaHorasDiaPorCarro) segue a tecnologia dos carros dele: compare o grupo com a própria meta, não só a % entre grupos.' } : {}),
+    };
   }
 
   private async preventives(limit: number) {
