@@ -43,3 +43,22 @@ describe('Pendência do recebimento a confirmar', () => {
     expect(item).toMatchObject({ kind: 'material', href: '/estoque' });
   });
 });
+
+describe('Pendência do pedido feito na triagem (preso à falha, sem OS)', () => {
+  const early = { ...base, workOrder: null, event: { code: 'EV-2026-000310', vehicle: { code: '10002' } } };
+
+  it('com saldo: o almoxarifado separa; ninguém confirma recebimento antes da OS', async () => {
+    const [item] = await build({ ...early, blocksTask: false });
+    expect(item).toMatchObject({
+      kind: 'material',
+      title: 'Carro 10002: separar Filtro de ar motor',
+      detail: 'FIL-AR-01 · 2 un · falha EV-2026-000310, OS ainda não aberta',
+      vehicleCode: '10002',
+      href: '/estoque',
+    });
+  });
+
+  it('já separado: nada a fazer até a OS abrir (não pede entrega)', async () => {
+    expect(await build({ ...early, blocksTask: true, status: 'SEPARATED', separatedAt: new Date() })).toEqual([]);
+  });
+});

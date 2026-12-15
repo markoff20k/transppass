@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   DowntimeCause,
+  EventStatus,
   MaterialRequestStatus,
   PoolComponentStatus,
   QueueStatus,
@@ -37,6 +38,8 @@ import { DowntimeService } from '../common/downtime.service';
 import { holderOf, linkGroupOf } from '../common/linked-work-order';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { NotificationsService } from '../common/notifications.service';
+import { createEventTask } from '../work-orders/event-task';
+import { createMaterialRequestInTx } from './material-request';
 
 /**
  * E5 — materiais, pool e ferramentas (RF-23 a RF-28).
@@ -57,54 +60,15 @@ export class MaterialsService {
 
   /** RF-23 — início da cadeia solicitado → separado → entregue. */
   async request(input: RequestMaterialInput, actorId: string): Promise<MaterialRequestRow> {
-    const task = await this.prisma.workOrderTask.findUnique({
-      where: { id: input.workOrderTaskId },
-      include: { workOrder: { include: { vehicle: { select: { code: true } } } } },
-    });
-    if (!task) throw new NotFoundException('Sub-OS não encontrada');
-    if (task.workOrder.status === WorkOrderStatus.RELEASED) {
-      throw new BadRequestException('A OS já foi liberada');
-    }
-    if (task.workOrder.status === WorkOrderStatus.CANCELLED) {
-      throw new BadRequestException('A OS foi cancelada');
-    }
-
-    const material = await this.prisma.material.findUnique({ where: { id: input.materialId } });
-    if (!material?.isActive) throw new BadRequestException('Material inválido ou desativado');
-
     const created = await this.prisma.$transaction(async (tx) => {
-      // Com saldo no almoxarifado o serviço não espera: a peça fica "a retirar".
-      // O saldo livre desconta o que outros pedidos em aberto já reservaram.
-      const held = await tx.materialRequest.aggregate({
-        where: {
-          materialId: input.materialId,
-          status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] },
-        },
-        _sum: { quantity: true },
+      const target = input.eventId ? await this.eventTarget(tx, input.eventId) : await this.taskTarget(tx, input.workOrderTaskId!);
+      return createMaterialRequestInTx(tx, {
+        materialId: input.materialId,
+        quantity: input.quantity,
+        blocksTask: input.blocksTask,
+        ...target,
+        actorId,
       });
-      const available = Number(material.stockQty) - Number(held._sum.quantity ?? 0);
-      const blocksTask = input.blocksTask === true || available < input.quantity;
-
-      const request = await tx.materialRequest.create({
-        data: {
-          workOrderId: task.workOrderId,
-          workOrderTaskId: task.id,
-          materialId: input.materialId,
-          quantity: input.quantity,
-          blocksTask,
-          requestedById: actorId,
-        },
-      });
-
-      if (blocksTask) {
-        await tx.workOrderTask.update({
-          where: { id: task.id },
-          data: { status: TaskStatus.BLOCKED_BY_MATERIAL },
-        });
-      }
-
-      // O Almoxarifado fica sabendo pela pendência "Material a separar" (PendingService).
-      return request;
     });
 
     await this.audit.write({
@@ -112,10 +76,64 @@ export class MaterialsService {
       action: 'material.request',
       entity: 'MaterialRequest',
       entityId: created.id,
-      after: { materialId: input.materialId, quantity: input.quantity, blocksTask: created.blocksTask },
+      after: { materialId: input.materialId, quantity: input.quantity, blocksTask: created.blocksTask, eventId: input.eventId ?? null },
     });
 
     return this.findOne(created.id);
+  }
+
+  /** Pedido da oficina: a sub-OS precisa estar numa OS ainda aberta. */
+  private async taskTarget(tx: Prisma.TransactionClient, workOrderTaskId: string) {
+    const task = await tx.workOrderTask.findUnique({
+      where: { id: workOrderTaskId },
+      include: { workOrder: { select: { id: true, status: true } } },
+    });
+    if (!task) throw new NotFoundException('Sub-OS não encontrada');
+    if (task.workOrder.status === WorkOrderStatus.RELEASED) throw new BadRequestException('A OS já foi liberada');
+    if (task.workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('A OS foi cancelada');
+    return { workOrderId: task.workOrderId, workOrderTaskId: task.id };
+  }
+
+  /**
+   * Pedido pela falha (triagem): sem OS, o pedido fica preso à falha e passa para a OS
+   * quando ela abrir; com a OS já aberta, vai direto para o serviço aberto dela.
+   */
+  private async eventTarget(tx: Prisma.TransactionClient, eventId: string) {
+    // Trava a falha até gravar o pedido: o desfecho do socorro (que fecha a falha ou abre a OS)
+    // espera, e depois enxerga o pedido para cancelar ou passar para a OS. Nunca fica órfão.
+    await tx.$queryRaw`SELECT id FROM failure_events WHERE id = ${eventId}::uuid FOR UPDATE`;
+    const event = await tx.failureEvent.findUnique({
+      where: { id: eventId },
+      select: {
+        id: true,
+        status: true,
+        isImported: true,
+        triage: { select: { id: true } },
+        workOrder: { select: { id: true, status: true, techClosedAt: true, tasks: { select: { id: true, code: true, status: true }, orderBy: { code: 'asc' } } } },
+      },
+    });
+    if (!event) throw new NotFoundException('Falha não encontrada');
+    const wo = event.workOrder;
+    if (!wo) {
+      if (event.isImported || event.status === EventStatus.CLOSED || event.status === EventStatus.CANCELLED) {
+        throw new BadRequestException('A falha já foi encerrada: não recebe pedido de peça');
+      }
+      // Antes da triagem o carro da falha ainda pode ser corrigido: a peça se pede na própria triagem.
+      if (!event.triage) throw new BadRequestException('A peça desta falha se pede na triagem');
+      return { workOrderId: null, workOrderTaskId: null, eventId };
+    }
+    if (wo.status === WorkOrderStatus.RELEASED) throw new BadRequestException('A OS desta falha já foi liberada');
+    if (wo.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('A OS desta falha foi cancelada');
+    if (wo.techClosedAt) throw new BadRequestException('A OS desta falha já foi encerrada tecnicamente');
+    const isOpen = (t: { status: TaskStatus }) => t.status !== TaskStatus.CANCELLED && !TASK_STATUSES_SETTLED.includes(t.status);
+    let task = wo.tasks.find((t) => t.code === 'S01' && isOpen(t)) ?? wo.tasks.find(isOpen);
+    if (!task && !wo.tasks.some((t) => t.status !== TaskStatus.CANCELLED)) {
+      // A OS da falha ainda sem serviço: o serviço da falha nasce aqui, como na Garagem.
+      await createEventTask(tx, wo.id);
+      task = (await tx.workOrderTask.findMany({ where: { workOrderId: wo.id }, select: { id: true, code: true, status: true } })).find(isOpen);
+    }
+    if (!task) throw new BadRequestException('A OS desta falha não tem serviço aberto para receber a peça');
+    return { workOrderId: wo.id, workOrderTaskId: task.id, eventId };
   }
 
   async separate(
@@ -193,9 +211,15 @@ export class MaterialsService {
       await this.restoreExecutionClock(tx, request.workOrderId);
 
       // O carro pelo prefixo do CCO, como no resto da tela.
-      const car = request.workOrder?.vehicle.ccoPrefix ?? request.workOrder?.vehicle.code ?? '—';
-      const title = `Peça chegou para a ${request.workOrder?.code ?? 'OS'} do carro ${car}`;
-      const body = `${request.material.code} — ${request.material.description} (${Number(request.quantity)}). O Almoxarifado entrega na valeta; o serviço pode seguir.`;
+      const vehicle = request.workOrder?.vehicle ?? request.event?.vehicle;
+      const car = vehicle?.ccoPrefix ?? vehicle?.code ?? '—';
+      const part = `${request.material.code} — ${request.material.description} (${Number(request.quantity)}).`;
+      const title = request.workOrder
+        ? `Peça chegou para a ${request.workOrder.code} do carro ${car}`
+        : `Peça chegou para a falha ${request.event?.code ?? ''} do carro ${car}`;
+      const body = request.workOrder
+        ? `${part} O Almoxarifado entrega na valeta; o serviço pode seguir.`
+        : `${part} Fica separada até a OS da falha abrir.`;
       await this.notifications.notifyMany(tx, [
         { role: UserRole.MANUTENCAO, title, body, entity: 'MaterialRequest', entityId: id },
         { role: UserRole.PCM, title, body, entity: 'MaterialRequest', entityId: id },
@@ -207,7 +231,7 @@ export class MaterialsService {
       action: 'material.arrived',
       entity: 'MaterialRequest',
       entityId: id,
-      after: { quantity: Number(request.quantity), workOrderId: request.workOrderId },
+      after: { quantity: Number(request.quantity), workOrderId: request.workOrderId, eventId: request.eventId },
     });
 
     return this.findOne(id);
@@ -224,6 +248,7 @@ export class MaterialsService {
     actorId: string,
   ): Promise<MaterialRequestRow> {
     const request = await this.requirePending(id);
+    if (!request.workOrderId) throw new BadRequestException('A peça é entregue quando a OS da falha abrir');
     if (!request.blocksTask && !isAwaitingWithdrawal(request)) {
       throw new BadRequestException('Este material não está a retirar');
     }
@@ -244,6 +269,7 @@ export class MaterialsService {
     actorId: string,
   ): Promise<MaterialRequestRow> {
     const request = await this.requirePending(id);
+    if (!request.workOrderId) throw new BadRequestException('A peça é entregue quando a OS da falha abrir');
     if (request.blocksTask) {
       throw new BadRequestException('Este material segura o serviço: o Almoxarifado entrega na valeta');
     }
@@ -381,12 +407,15 @@ export class MaterialsService {
       }
 
       // O carro pelo prefixo do CCO, como no resto da tela.
-      const car = request.workOrder?.vehicle.ccoPrefix ?? request.workOrder?.vehicle.code ?? '—';
+      const vehicle = request.workOrder?.vehicle ?? request.event?.vehicle;
+      const car = vehicle?.ccoPrefix ?? vehicle?.code ?? '—';
       await this.notifications.notify(tx, {
         role: UserRole.PCM,
-        title: awaitingEntry
-          ? `Peça em falta para a OS ${request.workOrder?.code ?? '—'} do carro ${car}`
-          : `Carro ${car} em bacalhau: aguardando peça`,
+        title: !request.workOrder
+          ? `Peça em falta para a falha ${request.event?.code ?? '—'} do carro ${car}`
+          : awaitingEntry
+            ? `Peça em falta para a OS ${request.workOrder.code} do carro ${car}`
+            : `Carro ${car} em bacalhau: aguardando peça`,
         body: `${reason.description}. Prazo previsto: ${input.expectedAt.toLocaleDateString('pt-BR')}.`,
         entity: 'MaterialRequest',
         entityId: id,
@@ -417,7 +446,8 @@ export class MaterialsService {
         materialRequest: {
           include: {
             material: true,
-            workOrder: { include: { vehicle: { select: { code: true } } } },
+            workOrder: { include: { vehicle: { select: { code: true, ccoPrefix: true } } } },
+            event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
           },
         },
       },
@@ -430,10 +460,13 @@ export class MaterialsService {
           data: { escalatedAt: now },
         });
 
-        const vehicleCode = waiting.materialRequest.workOrder?.vehicle.code ?? '—';
+        const mr = waiting.materialRequest;
+        const vehicle = mr.workOrder?.vehicle ?? mr.event?.vehicle;
+        const vehicleCode = vehicle?.ccoPrefix ?? vehicle?.code ?? '—';
         const body =
-          `${waiting.materialRequest.material.code} — ${waiting.materialRequest.material.description}. ` +
-          `Prazo era ${waiting.expectedAt.toLocaleDateString('pt-BR')} (${waiting.reasonCode.description}).`;
+          `${mr.material.code} — ${mr.material.description}. ` +
+          `Prazo era ${waiting.expectedAt.toLocaleDateString('pt-BR')} (${waiting.reasonCode.description}).` +
+          (!mr.workOrder && mr.event ? ` Falha ${mr.event.code}, OS ainda não aberta.` : '');
 
         // O Almoxarifado já tem a pendência "Peça com prazo vencido"; o PCM recebe o escalonamento.
         await this.notifications.notify(tx, {
@@ -680,6 +713,7 @@ export class MaterialsService {
     const where: Prisma.MaterialRequestWhereInput = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.workOrderId ? { workOrderId: query.workOrderId } : {}),
+      ...(query.eventId ? { eventId: query.eventId } : {}),
       ...(query.onlyPending ? { status: { in: [...MATERIAL_STATUSES_BLOCKING] } } : {}),
     };
 
@@ -740,6 +774,7 @@ export class MaterialsService {
         material: true,
         partWaiting: true,
         workOrder: { include: { vehicle: { select: { code: true, ccoPrefix: true } } } },
+        event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
       },
     });
     if (!request) throw new NotFoundException('Solicitação não encontrada');
@@ -824,6 +859,7 @@ const materialInclude = {
   partWaiting: { include: { reasonCode: true } },
   workOrder: { include: { vehicle: { select: { code: true } } } },
   workOrderTask: { select: { description: true, code: true, technician: { select: { name: true } } } },
+  event: { select: { code: true, vehicle: { select: { code: true } } } },
 } satisfies Prisma.MaterialRequestInclude;
 
 type RequestWithRelations = Prisma.MaterialRequestGetPayload<{ include: typeof materialInclude }>;
@@ -854,7 +890,9 @@ function toRequestRow(
     workOrderTaskId: r.workOrderTaskId,
     taskDescription: r.workOrderTask?.description ?? null,
     taskNumber: r.workOrder && r.workOrderTask ? subOsNumber(r.workOrder.code, r.workOrderTask.code) : null,
-    vehicleCode: r.workOrder?.vehicle.code ?? null,
+    vehicleCode: r.workOrder?.vehicle.code ?? r.event?.vehicle.code ?? null,
+    eventId: r.eventId,
+    eventCode: r.event?.code ?? null,
     requestedAt: r.requestedAt.toISOString(),
     requestedByName: names.get(r.requestedById) ?? null,
     technicianName: r.workOrderTask?.technician?.name ?? null,

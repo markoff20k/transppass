@@ -3,7 +3,7 @@
  * solicitado, cancelada) fica no selo suave; os estados que pedem o olho (em
  * execução, parada por peça, nos portões, liberada) ganham preenchimento sólido.
  */
-import { isAwaitingWithdrawal, type MaterialRequestStatus, type PreventiveBurndownStatus, type PreventiveRangeBand, type TaskStatus, type WorkOrderStatus } from '@app/shared';
+import { isAwaitingWithdrawal, isAwaitingWorkOrder, type MaterialRequestStatus, type PreventiveBurndownStatus, type PreventiveRangeBand, type TaskStatus, type WorkOrderStatus } from '@app/shared';
 
 /** Serviço da OS: em execução e em inspeção em azul, Bacalhau em âmbar (o mesmo de "Aguardando peça"), reprovado em vermelho. */
 export function taskStatusTone(status: TaskStatus | string): string {
@@ -65,8 +65,12 @@ export function workOrderStatusTone(status: WorkOrderStatus | string): string {
   }
 }
 
-/** Tom do pedido de material: o "a retirar" (pedido com saldo) lê como informativo, não como espera. */
-export function materialRequestTone(r: { status: MaterialRequestStatus; blocksTask: boolean }): string {
+/**
+ * Tom do pedido de material: o "a retirar" (pedido com saldo) lê como informativo, não como espera;
+ * o da triagem que aguarda a OS da falha, espera (cinza).
+ */
+export function materialRequestTone(r: { status: MaterialRequestStatus; blocksTask: boolean; workOrderId?: string | null; eventId?: string | null }): string {
+  if (isAwaitingWorkOrder(r)) return r.status === 'SEPARATED' ? '' : materialRequestStatusTone(r.status);
   return isAwaitingWithdrawal(r) ? 'tp-badge--info' : materialRequestStatusTone(r.status);
 }
 

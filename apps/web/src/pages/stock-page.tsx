@@ -545,8 +545,9 @@ function RequestDrawer({
         const path = (v as { path?: string } | undefined)?.path;
         if (path === 'deliver') return 'Material entregue na valeta';
         if (path === 'separate') return 'Material separado';
-        if (path === 'arrived') return 'Chegada registrada: entregue na valeta para liberar o serviço';
-        if (path === 'wait-for-part') return 'Pedido aguardando peça: o serviço fica parado';
+        // Pedido da triagem sem OS: não há valeta nem serviço ainda; a peça espera a OS da falha.
+        if (path === 'arrived') return request?.workOrderId ? 'Chegada registrada: entregue na valeta para liberar o serviço' : 'Chegada registrada: a peça fica separada até a OS da falha abrir';
+        if (path === 'wait-for-part') return request?.workOrderId ? 'Pedido aguardando peça: o serviço fica parado' : 'Pedido aguardando peça: a OS da falha abre aguardando esta peça';
         return 'Solicitação atualizada';
       },
     },
@@ -586,7 +587,8 @@ function RequestDrawer({
     !missing &&
     (request.status === MaterialRequestStatus.REQUESTED ||
       request.status === MaterialRequestStatus.WAITING_PART);
-  const canDeliver = !withdrawal && request.status === MaterialRequestStatus.SEPARATED;
+  // Pedido da triagem ainda sem OS: separa e reserva, mas a entrega espera a OS da falha abrir.
+  const canDeliver = !withdrawal && request.status === MaterialRequestStatus.SEPARATED && Boolean(request.workOrderId);
   const canWait = request.status !== MaterialRequestStatus.WAITING_PART;
 
   return (
@@ -595,7 +597,7 @@ function RequestDrawer({
       onClose={close}
       eyebrow={withdrawal ? 'Material a retirar' : 'Solicitação de material'}
       title={`${request.materialCode} — ${request.materialDescription}`}
-      description={`Carro ${request.vehicleCode ? carLabel(request.vehicleCode) : '—'} · ${request.taskNumber ?? request.workOrderCode ?? 'sem OS'}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
+      description={`Carro ${request.vehicleCode ? carLabel(request.vehicleCode) : '—'} · ${request.taskNumber ?? request.workOrderCode ?? (request.eventCode ? `falha ${request.eventCode} · a OS ainda não abriu` : 'sem OS')}${request.taskDescription ? ` · ${request.taskDescription}` : ''}`}
       footer={
         mode === 'view' ? (
           <>
@@ -712,6 +714,13 @@ function RequestDrawer({
           </div>
         )}
       </dl>
+
+      {!request.workOrderId && request.eventId && mode === 'view' && (
+        <div className="tp-alert tp-alert--info">
+          Pedido feito na triagem: a peça fica separada e reservada, e é entregue quando a OS da falha abrir.{' '}
+          <Link to={`/eventos?evento=${request.eventId}`}>Abrir a falha {request.eventCode}</Link>
+        </div>
+      )}
 
       {withdrawal && mode === 'view' && (
         <div className="tp-alert tp-alert--info">

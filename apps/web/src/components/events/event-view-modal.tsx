@@ -12,14 +12,16 @@ import {
   TRIAGE_DESTINATION_LABELS,
   TriageDestination,
   WORK_ORDER_STATUS_LABELS,
+  materialRequestLabel,
   subsystemByCode,
   systemByCode,
   type FailureEventSummary,
+  type MaterialRequestRow,
   type WorkOrderDetail,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
-import { formatDuration, formatMinutes } from '@/lib/format';
-import { workOrderStatusTone } from '@/lib/tones';
+import { formatDuration, formatMinutes, formatNumber } from '@/lib/format';
+import { materialRequestTone, workOrderStatusTone } from '@/lib/tones';
 import { Modal } from '@/components/ui/modal';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { CarCode, useCarInfo } from '@/components/ui/car-code';
@@ -139,6 +141,11 @@ function EventBody({
   workOrderLoading: boolean;
 }) {
   const carInfo = useCarInfo();
+  // Peças pedidas na triagem: ficam com a falha até a OS abrir e depois passam para ela.
+  const parts = useQuery({
+    queryKey: ['materials', 'requests', 'event', event.id],
+    queryFn: () => api.get<MaterialRequestRow[]>(`/materials/requests?eventId=${event.id}`),
+  });
   const subsystem = subsystemByCode(event.subsystemCode);
   const system = subsystem ? systemByCode(subsystem.systemCode) : null;
   const field = event.fieldService;
@@ -239,6 +246,28 @@ function EventBody({
           </Fact>
         )}
       </Section>
+
+      {(parts.data?.length ?? 0) > 0 && (
+        <Section title="Peças pedidas na triagem">
+          {parts.data!.map((r) => (
+            <Fact key={r.id} label={`${formatNumber(r.quantity)} × ${r.materialCode}`} full>
+              <span className="evview__part">
+                <span>{r.materialDescription}</span>
+                <span className={`tp-badge tp-badge--status ${materialRequestTone(r)}`}>{materialRequestLabel(r)}</span>
+              </span>
+              <span className="evview__note">
+                {r.workOrderId
+                  ? `passou para a ${r.taskNumber ?? r.workOrderCode}`
+                  : r.status === 'CANCELLED'
+                    ? 'cancelada: a falha se encerrou sem OS'
+                    : r.blocksTask && r.status !== 'SEPARATED'
+                      ? 'sem saldo: a OS da falha abre aguardando esta peça'
+                      : 'fica com a falha e passa para a OS quando ela abrir'}
+              </span>
+            </Fact>
+          ))}
+        </Section>
+      )}
 
       {field && (
         <Section title={`Atendimento na rua · ${FIELD_SERVICE_KIND_LABELS[field.kind]}`}>

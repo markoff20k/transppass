@@ -37,6 +37,7 @@ import {
   type GaragePartInput,
   type GaragePartResult,
   type GaragePartSuggestion,
+  type TriagePartSuggestions,
   type GarageReleaseBlocker,
   type GarageReleaseCheck,
   type GarageReleaseInput,
@@ -844,9 +845,55 @@ export class GarageService {
       select: { event: { select: { ccoDefect: true, subsystemCode: true } } },
     });
     if (!workOrder) throw new NotFoundException('OS não encontrada');
-    const event = workOrder.event;
-    if (!event) return [];
+    return workOrder.event ? this.suggestionsFor(workOrder.event) : [];
+  }
 
+  /**
+   * Triagem: as mesmas sugestões, a partir da falha (ainda sem OS), e o kit corretivo
+   * do catálogo para a falha, com o saldo livre de cada item.
+   */
+  async eventPartSuggestions(eventId: string): Promise<TriagePartSuggestions> {
+    const event = await this.prisma.failureEvent.findUnique({
+      where: { id: eventId },
+      select: {
+        ccoDefect: true,
+        subsystemCode: true,
+        catalogItem: {
+          select: {
+            correctiveKits: { where: { isActive: true }, orderBy: { version: 'desc' }, take: 1, select: { name: true, items: { select: { materialId: true, quantity: true, material: { select: { code: true, description: true, unit: true, stockQty: true, isActive: true } } } } } },
+          },
+        },
+      },
+    });
+    if (!event) throw new NotFoundException('Falha não encontrada');
+    const suggestions = await this.suggestionsFor(event);
+    const kit = event.catalogItem?.correctiveKits[0];
+    if (!kit) return { suggestions, kit: null };
+    const items = kit.items.filter((i) => i.material.isActive);
+    const held = await this.prisma.materialRequest.groupBy({
+      by: ['materialId'],
+      where: { materialId: { in: items.map((i) => i.materialId) }, status: { in: PART_REQUESTED } },
+      _sum: { quantity: true },
+    });
+    const heldBy = new Map(held.map((h) => [h.materialId, Number(h._sum.quantity ?? 0)]));
+    return {
+      suggestions,
+      kit: {
+        name: kit.name,
+        items: items.map((i) => ({
+          materialId: i.materialId,
+          code: i.material.code,
+          description: i.material.description,
+          unit: i.material.unit,
+          quantity: Number(i.quantity),
+          availableQty: Math.max(0, Number(i.material.stockQty) - (heldBy.get(i.materialId) ?? 0)),
+        })),
+      },
+    };
+  }
+
+  /** As peças mais aplicadas para o defeito do CCO; sem histórico, as do subsistema e depois as do sistema. */
+  private async suggestionsFor(event: { ccoDefect: string | null; subsystemCode: string | null }): Promise<GaragePartSuggestion[]> {
     let used = event.ccoDefect ? await this.mostApplied('ccoDefect', event.ccoDefect) : [];
     if (!used.length && event.subsystemCode) used = await this.mostApplied('subsystemCode', event.subsystemCode);
     // Subsistema sem ficha no histórico: vale o sistema inteiro (as três primeiras posições do código).

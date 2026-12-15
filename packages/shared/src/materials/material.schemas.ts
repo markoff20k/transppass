@@ -42,15 +42,29 @@ export function isRequestBlocking(r: { status: MaterialRequestStatus; blocksTask
   return r.blocksTask && MATERIAL_STATUSES_BLOCKING.includes(r.status);
 }
 
+/**
+ * Pedido feito na triagem que ainda não tem OS: está preso à falha. Separa e reserva saldo,
+ * mas só é entregue (ou retirado) depois que a OS da falha abre e o pedido passa para ela.
+ */
+export function isAwaitingWorkOrder(r: { workOrderId?: string | null; eventId?: string | null; status: MaterialRequestStatus }): boolean {
+  return !r.workOrderId && Boolean(r.eventId) && MATERIAL_STATUSES_BLOCKING.includes(r.status);
+}
+
 /** Pedida com saldo e ainda não retirada: o serviço já pode seguir, falta confirmar a retirada. */
-export function isAwaitingWithdrawal(r: { status: MaterialRequestStatus; blocksTask: boolean }): boolean {
+export function isAwaitingWithdrawal(r: { status: MaterialRequestStatus; blocksTask: boolean; workOrderId?: string | null; eventId?: string | null }): boolean {
+  if (isAwaitingWorkOrder(r)) return false;
   return !r.blocksTask && (r.status === MaterialRequestStatus.REQUESTED || r.status === MaterialRequestStatus.SEPARATED);
 }
 
-/** Nome do estado para a tela: a que não segura o serviço aparece como "A retirar". */
-export function materialRequestLabel(r: { status: MaterialRequestStatus; blocksTask: boolean }): string {
+/** Nome do estado para a tela: a que não segura o serviço aparece como "A retirar"; a da triagem sem OS, "Aguarda a OS". */
+export function materialRequestLabel(r: { status: MaterialRequestStatus; blocksTask: boolean; workOrderId?: string | null; eventId?: string | null }): string {
+  if (isAwaitingWorkOrder(r) && r.status === MaterialRequestStatus.SEPARATED) return 'Aguarda a OS';
+  if (isAwaitingWorkOrder(r)) return MATERIAL_REQUEST_STATUS_LABELS[r.status];
   return isAwaitingWithdrawal(r) ? 'A retirar' : MATERIAL_REQUEST_STATUS_LABELS[r.status];
 }
+
+/** Quem pode pedir material: a oficina e o PCM (este também na triagem, antes de a OS abrir). */
+export const MATERIAL_REQUEST_ROLES = ['ADMIN', 'PCM', 'MANUTENCAO', 'MECANICO'] as const;
 
 export const PoolComponentStatus = {
   IN_STOCK: 'IN_STOCK',
@@ -68,15 +82,29 @@ export const POOL_STATUS_LABELS: Record<PoolComponentStatus, string> = {
   SCRAPPED: 'Sucateado',
 };
 
-export const requestMaterialSchema = z.object({
-  workOrderTaskId: z.string().uuid(),
+export const requestMaterialSchema = z
+  .object({
+    /** Pedido da oficina: a sub-OS que precisa da peça. */
+    workOrderTaskId: z.string().uuid().optional(),
+    /** Pedido da triagem: a falha. Sem OS aberta, o pedido fica preso a ela até a OS abrir. */
+    eventId: z.string().uuid().optional(),
+    materialId: z.string().uuid('Selecione o material'),
+    quantity: z.coerce.number().positive('Quantidade deve ser maior que zero'),
+    /**
+     * Força o bloqueio da sub-OS até a entrega (RF-18). Sem ele, quem decide é o
+     * saldo: com saldo o serviço segue e a peça fica "a retirar"; sem, bloqueia.
+     */
+    blocksTask: z.boolean().optional(),
+  })
+  .refine((v) => Boolean(v.workOrderTaskId) !== Boolean(v.eventId), {
+    message: 'Informe a tarefa da OS ou a falha',
+    path: ['workOrderTaskId'],
+  });
+
+/** Uma peça pedida na triagem: material e quantidade. */
+export const triageMaterialSchema = z.object({
   materialId: z.string().uuid('Selecione o material'),
   quantity: z.coerce.number().positive('Quantidade deve ser maior que zero'),
-  /**
-   * Força o bloqueio da sub-OS até a entrega (RF-18). Sem ele, quem decide é o
-   * saldo: com saldo o serviço segue e a peça fica "a retirar"; sem, bloqueia.
-   */
-  blocksTask: z.boolean().optional(),
 });
 
 export const separateMaterialSchema = z.object({
@@ -104,6 +132,8 @@ export const waitForPartSchema = z.object({
 export const materialQuerySchema = z.object({
   status: z.nativeEnum(MaterialRequestStatus).optional(),
   workOrderId: z.string().uuid().optional(),
+  /** Os pedidos de uma falha (feitos na triagem), com ou sem OS. */
+  eventId: z.string().uuid().optional(),
   /** Fila única do Estoque: tudo que ainda não foi entregue. */
   onlyPending: z.coerce.boolean().default(false),
 });
@@ -129,6 +159,7 @@ export const loanToolSchema = z.object({
 });
 
 export type RequestMaterialInput = z.infer<typeof requestMaterialSchema>;
+export type TriageMaterialInput = z.infer<typeof triageMaterialSchema>;
 export type SeparateMaterialInput = z.infer<typeof separateMaterialSchema>;
 export type DeliverMaterialInput = z.infer<typeof deliverMaterialSchema>;
 export type ConfirmReceiptInput = z.infer<typeof confirmReceiptSchema>;
@@ -161,7 +192,11 @@ export interface MaterialRequestRow {
   /** Número da sub-OS que pediu: "OS-2026-000006/01". */
   taskNumber: string | null;
   taskDescription: string | null;
+  /** No pedido preso à falha (sem OS), o carro vem da falha. */
   vehicleCode: string | null;
+  /** A falha em que o pedido nasceu (triagem). Sem OS, é a referência do pedido. */
+  eventId: string | null;
+  eventCode: string | null;
   requestedAt: string;
   requestedByName: string | null;
   /** O mecânico do serviço que pediu a peça: a primeira sugestão de quem recebe no balcão. */

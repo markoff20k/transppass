@@ -11,6 +11,8 @@ import {
   FieldServiceKind,
 } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
+import { attachEventMaterials, cancelEventMaterials, createMaterialRequestInTx, type AttachedMaterials } from '../materials/material-request';
+import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import {
   DEFAULT_FIELD_REPAIR_MINUTES,
   EVENT_BACKDATE_MAX_DAYS,
@@ -489,8 +491,16 @@ export class EventsService {
 
     const now = new Date();
     const slaSeconds = Math.round((now.getTime() - event.reportedAt.getTime()) / 1000);
+    const requested: { id: string; materialId: string; quantity: number; blocksTask: boolean }[] = [];
+    let attached: AttachedMaterials | null = null;
 
     await this.prisma.$transaction(async (tx) => {
+      // As peças pedidas na triagem nascem presas à falha; a OS que a decisão abrir recebe todas.
+      for (const m of input.materials ?? []) {
+        const created = await createMaterialRequestInTx(tx, { materialId: m.materialId, quantity: m.quantity, eventId, actorId });
+        requested.push({ id: created.id, materialId: m.materialId, quantity: m.quantity, blocksTask: created.blocksTask });
+      }
+
       await tx.triage.create({
         data: {
           eventId,
@@ -529,7 +539,7 @@ export class EventsService {
           break;
 
         case TriageDestination.RECALL:
-          await this.recallToGarage(tx, {
+          attached = await this.recallToGarage(tx, {
             eventId,
             vehicleId: event.vehicleId,
             isSafety: flags.isSafety,
@@ -560,8 +570,9 @@ export class EventsService {
               createdById: actorId,
             },
           });
-          // A ficha chega à oficina com o serviço da falha já registrado (S01).
+          // A ficha chega à oficina com o serviço da falha já registrado (S01), com as peças da triagem.
           await createEventTask(tx, signalled.id);
+          attached = await attachEventMaterials(tx, signalled.id);
           await tx.vehicle.update({
             where: { id: event.vehicleId },
             data: { status: VehicleStatus.IN_LINE },
@@ -576,7 +587,13 @@ export class EventsService {
       action: 'event.triage',
       entity: 'FailureEvent',
       entityId: eventId,
-      after: { destination: input.destination, slaSeconds, failureCode, flags },
+      after: {
+        destination: input.destination,
+        slaSeconds,
+        failureCode,
+        flags,
+        ...(requested.length ? { materials: requested, attachedTo: (attached as AttachedMaterials | null)?.workOrderTaskId ?? null } : {}),
+      },
       reason: input.note,
     });
 
@@ -599,7 +616,7 @@ export class EventsService {
       /** Veio pelo socorro/PAM: entra na fila acima do corretivo comum. */
       fromFieldService?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<AttachedMaterials> {
     const now = new Date();
     const minutes = input.estimatedRepairMinutes ?? 180;
 
@@ -644,6 +661,16 @@ export class EventsService {
       where: { id: input.vehicleId },
       data: { status: VehicleStatus.AWAITING_MAINTENANCE },
     });
+
+    // As peças pedidas na triagem passam para a OS (serviço S01). A que o Almoxarifado já deu
+    // como em falta faz a OS nascer aguardando peça, como a entrada na garagem com peça faltando.
+    const attached = await attachEventMaterials(tx, workOrder.id);
+    if (attached.waitingPart) {
+      await tx.workOrder.update({ where: { id: workOrder.id }, data: { status: WorkOrderStatus.WAITING_PART } });
+      await this.downtime.switchCause(tx, workOrder.id, DowntimeCause.MATERIAL);
+      await syncVehicleWithWorkOrder(tx, workOrder.id);
+    }
+    return attached;
   }
 
   // --- Socorro em campo (RF-04) ---------------------------------------------
@@ -800,6 +827,8 @@ export class EventsService {
     }
 
     const now = new Date();
+    let cancelledRequests: string[] = [];
+    let attachedRequests: string[] = [];
 
     await this.prisma.$transaction(async (tx) => {
       await tx.fieldService.update({
@@ -831,6 +860,8 @@ export class EventsService {
           where: { id: eventId },
           data: { status: EventStatus.CLOSED, closedAt: now },
         });
+        // Resolvido na rua: as peças pedidas na triagem não vão para OS nenhuma.
+        cancelledRequests = await cancelEventMaterials(tx, eventId, now);
         await tx.vehicle.update({
           where: { id: event.vehicleId },
           data: { status: VehicleStatus.IN_LINE },
@@ -840,6 +871,7 @@ export class EventsService {
           where: { id: eventId },
           data: { status: EventStatus.CANCELLED, isUnscheduledReturn: false, closedAt: now },
         });
+        cancelledRequests = await cancelEventMaterials(tx, eventId, now);
         await tx.vehicle.update({
           where: { id: event.vehicleId },
           data: { status: VehicleStatus.IN_LINE },
@@ -850,7 +882,7 @@ export class EventsService {
           where: { id: eventId },
           data: { isSafety: flags.isSafety, isFastTrack: flags.isFastTrack },
         });
-        await this.recallToGarage(tx, {
+        const attached = await this.recallToGarage(tx, {
           eventId,
           vehicleId: event.vehicleId,
           isSafety: flags.isSafety,
@@ -859,6 +891,7 @@ export class EventsService {
           actorId,
           fromFieldService: true,
         });
+        attachedRequests = attached.ids;
       }
 
       // RF-32 — realimentação do catálogo pelas constatações. A taxa de campo
@@ -888,6 +921,8 @@ export class EventsService {
         outcome: input.outcome,
         confirmedCatalogItemId: input.confirmedCatalogItemId,
         confirmedFailureCode,
+        ...(cancelledRequests.length ? { cancelledRequests } : {}),
+        ...(attachedRequests.length ? { attachedRequests } : {}),
       },
     });
 

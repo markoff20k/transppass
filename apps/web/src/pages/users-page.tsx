@@ -280,7 +280,7 @@ export function UsersPage() {
 
 const ROLE_HINTS: Record<UserRole, string> = {
   ADMIN: 'Tudo, inclusive contas e cadastros.',
-  PCM: 'Triagem, fila, preventiva, catálogo e indicadores.',
+  PCM: 'Triagem (com pedido de peça), fila, preventiva, catálogo e indicadores.',
   CCO: 'Registra eventos e abre demandas do plantão.',
   PLANTAO: 'Reservas e janelas de reposição.',
   SOCORRO: 'Apontamento do socorro em campo.',

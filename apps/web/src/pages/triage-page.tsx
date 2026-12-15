@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   FAST_TRACK_ENABLED,
   EVENT_ORIGIN_LABELS,
@@ -10,6 +10,8 @@ import {
   FieldServiceKind,
   FIELD_SERVICE_KIND_HINTS,
   type FailureEventSummary,
+  type MaterialOption,
+  type TriagePartSuggestions,
   type Paginated,
   type ReasonCode,
   type TriageInput,
@@ -31,6 +33,7 @@ import { useTableFilters } from '@/lib/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { FailureFlags } from '@/components/ui/failure-flags';
 import { EventFormDrawer } from './events-page';
+import { SearchSelect } from '@/components/ui/search-select';
 
 /**
  * RF-03 — fila de triagem com os três destinos e SLA medido.
@@ -165,6 +168,8 @@ export function TriagePage() {
       </section>
 
       <TriageDrawer
+        // Uma falha, um painel: as peças e escolhas de uma triagem nunca passam para a próxima.
+        key={selected?.id ?? 'none'}
         event={selected}
         onClose={() => setSelected(null)}
         onEdit={() => {
@@ -177,6 +182,8 @@ export function TriagePage() {
           void queryClient.invalidateQueries({ queryKey: ['queue'] });
           void queryClient.invalidateQueries({ queryKey: ['fleet-panel'] });
           void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          // Peças pedidas na triagem: saldo livre, fila do Almoxarifado e a ficha da falha.
+          void queryClient.invalidateQueries({ queryKey: ['materials'] });
         }}
       />
 
@@ -225,6 +232,25 @@ function TriageDrawer({
   const [reasonCodeId, setReasonCodeId] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Peças que o PCM já pede na triagem: nascem presas à falha e passam para a OS quando ela abrir.
+  const [parts, setParts] = useState<{ materialId: string; quantity: string }[]>([]);
+  const qtyOf = (q: string) => Number(q.replace(',', '.'));
+  const catalog = useQuery({ queryKey: ['materials', 'catalog'], queryFn: () => api.get<MaterialOption[]>('/materials/catalog'), enabled: Boolean(event) && parts.length > 0 });
+  // Ponto de partida pela falha: as peças mais aplicadas no mesmo defeito e o kit do catálogo.
+  const hints = useQuery({
+    queryKey: ['materials', 'triage-suggestions', event?.id],
+    queryFn: () => api.get<TriagePartSuggestions>(`/garage/events/${event?.id}/part-suggestions`),
+    enabled: Boolean(event),
+  });
+  /** Põe a peça na lista; se já está, soma a quantidade. */
+  const addPart = (materialId: string, quantity = 1) =>
+    setParts((rows) => {
+      const at = rows.findIndex((r) => r.materialId === materialId);
+      if (at >= 0) return rows.map((r, j) => (j === at ? { ...r, quantity: String(qtyOf(r.quantity) + quantity) } : r));
+      const blank = rows.findIndex((r) => !r.materialId);
+      if (blank >= 0) return rows.map((r, j) => (j === blank ? { materialId, quantity: String(quantity) } : r));
+      return [...rows, { materialId, quantity: String(quantity) }];
+    });
 
   const reasons = useQuery({
     queryKey: ['reason-codes', ReasonCodeList.EVENT_DEFERRAL],
@@ -233,7 +259,12 @@ function TriageDrawer({
   });
 
   const mutation = useMutation({
-    meta: { success: 'Triagem decidida' },
+    meta: {
+      success: (_d: unknown, body: unknown) => {
+        const n = (body as TriageInput | undefined)?.materials?.length ?? 0;
+        return n ? `Triagem decidida · ${n === 1 ? '1 peça pedida' : `${n} peças pedidas`} ao Almoxarifado` : 'Triagem decidida';
+      },
+    },
     mutationFn: (body: TriageInput) => api.post<FailureEventSummary>(`/events/${event?.id}/triage`, body),
     onSuccess: () => {
       setError(null);
@@ -245,6 +276,9 @@ function TriageDrawer({
   const req = useRequired([
     { id: 'tr-search', label: 'O que aconteceu', ok: !reclassify || Boolean(code.subsystemCode && code.failureModeCode) },
     { id: 'tr-reason', label: 'Motivo do deferimento', ok: destination !== TriageDestination.DEFER || Boolean(reasonCodeId) },
+    // Peça é opcional; a linha aberta precisa de material e quantidade, sem repetir a mesma peça.
+    ...parts.map((r, i) => ({ id: `tr-mat-${i}`, label: 'Peça', ok: Boolean(r.materialId) && parts.findIndex((o) => o.materialId === r.materialId) === i })),
+    ...parts.map((r, i) => ({ id: `tr-qty-${i}`, label: 'Quantidade da peça', ok: qtyOf(r.quantity) > 0 })),
   ]);
   const carLabel = useCarLabel();
 
@@ -276,7 +310,14 @@ function TriageDrawer({
             disabled={!req.complete || mutation.isPending}
             onClick={() => {
               setError(null);
-              mutation.mutate({ destination, fieldKind, reasonCodeId: reasonCodeId || undefined, note: note || undefined, ...(reclassify ? toCodeFields(code) : {}) });
+              mutation.mutate({
+                destination,
+                fieldKind,
+                reasonCodeId: reasonCodeId || undefined,
+                note: note || undefined,
+                ...(reclassify ? toCodeFields(code) : {}),
+                ...(parts.length ? { materials: parts.map((r) => ({ materialId: r.materialId, quantity: qtyOf(r.quantity) })) } : {}),
+              });
             }}
           >
             {mutation.isPending ? 'Registrando…' : 'Confirmar destino'}
@@ -355,15 +396,15 @@ function TriageDrawer({
       </dl>
 
       <div className="tp-stack">
+        {/* A falha em si, sem título: o que aconteceu e os avisos dela na mesma linha. */}
         <div className="tp-row" style={{ justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0 }}>Código da falha</h3>
+          {event.failureCode ? (
+            <p className="fcode__summary" style={{ margin: 0 }}>{event.failureLabel} <code className="tp-code">{event.failureCode}</code></p>
+          ) : (
+            <p className="tp-muted" style={{ margin: 0 }}>Registrado sem código composto.</p>
+          )}
           {event.failureCode && <FlagBadges flags={event.flags} />}
         </div>
-        {event.failureCode ? (
-          <p className="fcode__summary">{event.failureLabel} <code className="tp-code">{event.failureCode}</code></p>
-        ) : (
-          <p className="tp-muted">Registrado sem código composto.</p>
-        )}
         <label className="tp-check">
           <input type="checkbox" checked={reclassify} onChange={(e) => { setReclassify(e.target.checked); if (e.target.checked && event.failureModeCode && event.subsystemCode) setCode({ failureModeCode: event.failureModeCode, subsystemCode: event.subsystemCode, position: event.position ?? '' }); }} />
           Reclassificar na triagem
@@ -412,6 +453,101 @@ function TriageDrawer({
           <span className="tp-help">O evento vira backlog do carro e entra na próxima parada preventiva.</span>
         </div>
       )}
+
+      <div className="tp-stack field-materials">
+        <h3>Peças para a oficina</h3>
+        <span className="tp-help">
+          {destination === TriageDestination.FIELD
+            ? 'Ficam com a falha. Se o carro vier para a garagem, passam para a OS; resolvido na rua, o pedido é cancelado.'
+            : 'O Almoxarifado já começa a separar. As peças entram no serviço da falha na OS que abre agora.'}
+        </span>
+        {hints.data?.kit && hints.data.kit.items.length > 0 && (
+          <div className="tri-kit">
+            <span>
+              <b>Kit da falha</b> · {hints.data.kit.name} · {hints.data.kit.items.length === 1 ? '1 item' : `${hints.data.kit.items.length} itens`}
+            </span>
+            <button
+              type="button"
+              className="tp-btn tp-btn--secondary tp-btn--sm"
+              title={hints.data.kit.items.map((i) => `${i.code} ${i.description} × ${i.quantity.toLocaleString('pt-BR')} ${i.unit}`).join('\n')}
+              onClick={() => setParts((rows) => {
+                // Itens do kit entram uma vez: o que já está na lista fica como o PCM deixou.
+                const kept = rows.filter((r) => r.materialId);
+                const fresh = hints.data!.kit!.items.filter((i) => !kept.some((r) => r.materialId === i.materialId)).map((i) => ({ materialId: i.materialId, quantity: String(i.quantity) }));
+                return [...kept, ...fresh];
+              })}
+            >
+              Pedir o kit
+            </button>
+          </div>
+        )}
+        {(hints.data?.suggestions.length ?? 0) > 0 && (
+          <div className="tri-sugg">
+            <span className="tp-help">Mais usadas nesta falha (histórico da oficina)</span>
+            <div className="tri-sugg__list">
+              {hints.data!.suggestions.slice(0, 6).map((s) => {
+                const added = parts.some((r) => r.materialId === s.materialId);
+                return (
+                  <button key={s.materialId} type="button" className="tri-sugg__opt" disabled={added} onClick={() => addPart(s.materialId)} title={`${s.code} — ${s.description}`}>
+                    <span className="tri-sugg__name">{s.description}</span>
+                    <span className="tri-sugg__meta">
+                      {added ? 'na lista' : `usada ${s.timesUsed}× · ${s.availableQty > 0 ? `saldo ${s.availableQty.toLocaleString('pt-BR')} ${s.unit}` : 'sem saldo'}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {parts.map((r, i) => {
+          const picked = catalog.data?.find((o) => o.id === r.materialId) ?? null;
+          const qty = qtyOf(r.quantity);
+          const free = picked ? (picked.availableQty ?? picked.stockQty) : 0;
+          const repeated = Boolean(r.materialId) && parts.findIndex((o) => o.materialId === r.materialId) !== i;
+          return (
+            <div key={i} className="tp-stack tp-stack--tight">
+              <div className="field-materials__row field-materials__row--taskmat">
+                <div {...req.mark(`tr-mat-${i}`)}>
+                  <SearchSelect
+                    id={`tr-mat-${i}`}
+                    value={r.materialId}
+                    onChange={(id) => setParts((rows) => rows.map((o, j) => (j === i ? { ...o, materialId: id } : o)))}
+                    placeholder="Código, descrição ou referência"
+                    options={(catalog.data ?? []).map((o) => ({ id: o.id, label: `${o.code} — ${o.description}`, hint: [o.manufacturerRef, `saldo ${o.stockQty.toLocaleString('pt-BR')} ${o.unit}`].filter(Boolean).join(' · '), keywords: o.manufacturerRef ?? undefined }))}
+                  />
+                </div>
+                <div {...req.mark(`tr-qty-${i}`)}>
+                  <input
+                    id={`tr-qty-${i}`}
+                    className="tp-input"
+                    inputMode="decimal"
+                    aria-label="Quantidade"
+                    placeholder={picked ? picked.unit : 'qtd'}
+                    value={r.quantity}
+                    onChange={(e) => setParts((rows) => rows.map((o, j) => (j === i ? { ...o, quantity: e.target.value } : o)))}
+                  />
+                </div>
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" aria-label="Remover a peça" title="Remover a peça" onClick={() => setParts((rows) => rows.filter((_, j) => j !== i))}>
+                  <Trash2 size={14} aria-hidden />
+                </button>
+              </div>
+              {repeated ? (
+                <span className="tp-error">Esta peça já está na lista: some as quantidades numa linha só.</span>
+              ) : (
+                picked && (
+                  <span className="tp-help">
+                    Saldo livre {free.toLocaleString('pt-BR')} {picked.unit} ·{' '}
+                    {qty > 0 && free >= qty ? 'fica separada para a OS' : 'sem saldo suficiente: o serviço da falha aguarda a peça'}
+                  </span>
+                )
+              )}
+            </div>
+          );
+        })}
+        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" style={{ justifySelf: 'start' }} onClick={() => setParts((rows) => [...rows, { materialId: '', quantity: '1' }])}>
+          <Plus size={14} aria-hidden /> Pedir peça
+        </button>
+      </div>
 
       <div className="tp-field">
         <label className="tp-label" htmlFor="tr-note">Observação</label>

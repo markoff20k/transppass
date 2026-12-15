@@ -83,6 +83,8 @@ function build(scene: Scene = {}) {
         Promise.resolve(where.workOrderId === TARGET_ID ? (scene.targetMissingParts ?? 0) : (scene.missingParts ?? 0)),
       ),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      // Peças pedidas na triagem que passam para a OS ao iniciar: nenhuma nestes cenários.
+      findMany: jest.fn().mockResolvedValue([]),
     },
     partWaiting: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     workOrderTask: {

@@ -18,6 +18,7 @@ import {
   type GaragePartInput,
   type GaragePartResult,
   type GaragePartSuggestion,
+  type TriagePartSuggestions,
   type GarageReleaseCheck,
   type GarageReleaseInput,
   type GarageReleaseResult,
@@ -64,6 +65,12 @@ export class GarageController {
   @Get('sheet')
   sheet(@Query(new ZodValidationPipe(garageSheetQuerySchema)) query: GarageSheetQuery): Promise<GarageSheet> {
     return this.garage.sheet(query.from && query.to ? { from: query.from, to: query.to } : undefined);
+  }
+
+  /** Triagem: peças sugeridas pela falha (histórico do mesmo defeito) e o kit corretivo do catálogo. */
+  @Get('events/:eventId/part-suggestions')
+  eventPartSuggestions(@Param('eventId', ParseUUIDPipe) eventId: string): Promise<TriagePartSuggestions> {
+    return this.garage.eventPartSuggestions(eventId);
   }
 
   @Get(':workOrderId/part-suggestions')

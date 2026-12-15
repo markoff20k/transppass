@@ -50,6 +50,8 @@ import { MaintenanceHistoryService } from './maintenance-history.service';
 
 /** Quem põe a mão no carro: mecânico, manutenção e o administrador. */
 const SHOP_FLOOR = [UserRole.ADMIN, UserRole.MANUTENCAO, UserRole.MECANICO] as const;
+/** Quem pede material (o kit da falha também é pedido de material): a oficina e o PCM. */
+const MATERIAL_REQUESTERS = [UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO, UserRole.MECANICO] as const;
 
 @ApiTags('ordens de serviço')
 @ApiBearerAuth()
@@ -334,6 +336,7 @@ export class WorkOrdersController {
 
   /** Kaizen 2 — solicita ao Estoque o kit corretivo da falha, item a item, para a sub-OS. */
   @Post('tasks/:id/request-kit')
+  @Roles(...MATERIAL_REQUESTERS)
   requestKit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<WorkOrderDetail> {
     return this.workOrders.requestCorrectiveKit(id, actorId);
   }

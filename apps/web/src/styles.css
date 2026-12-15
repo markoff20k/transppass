@@ -7859,6 +7859,8 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .evview .tp-facts div { align-content: start; }
 .evview__aside { margin-left: 6px; }
 .evview__code { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-2); }
+/* Peça pedida na triagem: a descrição e o selo do estado na mesma linha. */
+.evview__part { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .evview__note { display: block; margin-top: 2px; font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
 .evview__text { white-space: pre-wrap; }
 .evview__timeline { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -8899,3 +8901,13 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 @media (max-width: 760px) { .ia-edge { display: none; } }
 @media print { .ia-edge { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ia-edge, .ia-edge__v, .ia-edge__h { transition: none; } }
+
+/* Triagem: kit da falha e peças mais usadas, para pedir com um toque. */
+.tri-kit { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface-muted, var(--color-surface)); font-size: var(--tp-text-sm); }
+.tri-sugg { display: grid; gap: 6px; }
+.tri-sugg__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+button.tri-sugg__opt { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; min-height: 0; padding: 8px 10px; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; cursor: pointer; }
+button.tri-sugg__opt:hover:not(:disabled) { background: var(--color-surface-hover); border-color: var(--color-border-strong); }
+button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
+.tri-sugg__name { font-size: var(--tp-text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tri-sugg__meta { font-size: var(--tp-text-xs); color: var(--color-text-secondary); }

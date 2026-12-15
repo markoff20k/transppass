@@ -335,6 +335,18 @@ export interface GaragePartSuggestion {
   timesUsed: number;
 }
 
+/**
+ * O que a triagem oferece para pedir: as peças mais aplicadas no histórico para a mesma
+ * falha (ponto de partida, não diagnóstico) e o kit corretivo cadastrado no catálogo.
+ */
+export interface TriagePartSuggestions {
+  suggestions: GaragePartSuggestion[];
+  kit: {
+    name: string;
+    items: { materialId: string; code: string; description: string; unit: string; quantity: number; availableQty: number }[];
+  } | null;
+}
+
 // --- Painel da liberação -----------------------------------------------------------------
 
 export interface GarageCauseOption {

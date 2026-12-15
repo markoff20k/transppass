@@ -25,9 +25,9 @@ import { MATERIAL_QUEUE_KEY } from './material-queue-key';
 
 
 /** Os grupos da fila: são os contadores do topo, a legenda das placas e o filtro. */
-type Group = 'separate' | 'deliver' | 'waiting' | 'withdraw';
+type Group = 'separate' | 'deliver' | 'waiting' | 'withdraw' | 'awaitOs';
 type Tone = 'PENDENTE' | 'SERVICO' | 'BACALHAU' | 'late';
-type Kind = 'separate' | 'deliver' | 'noStock' | 'waiting' | 'withdraw';
+type Kind = 'separate' | 'deliver' | 'noStock' | 'waiting' | 'withdraw' | 'awaitOs';
 
 interface Situation {
   kind: Kind;
@@ -44,6 +44,8 @@ function situationOf(r: MaterialRequestRow): Situation {
       : { kind: 'waiting', group: 'waiting', tone: 'BACALHAU', label: 'Aguardando peça' };
   }
   if (isAwaitingWithdrawal(r)) return { kind: 'withdraw', group: 'withdraw', tone: 'PENDENTE', label: 'A retirar' };
+  // Pedido da triagem já separado: a entrega espera a OS da falha abrir.
+  if (r.status === MaterialRequestStatus.SEPARATED && !r.workOrderId) return { kind: 'awaitOs', group: 'awaitOs', tone: 'PENDENTE', label: 'Aguarda a OS' };
   if (r.status === MaterialRequestStatus.SEPARATED) return { kind: 'deliver', group: 'deliver', tone: 'SERVICO', label: 'A entregar' };
   // Pedido que segura o serviço e o saldo livre não cobre: falta a peça, ainda sem prazo informado.
   if (r.availableQty < r.quantity) return { kind: 'noStock', group: 'waiting', tone: 'BACALHAU', label: 'Sem saldo' };
@@ -110,7 +112,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
 
   const all = useMemo(() => (query.data?.rows ?? []).map((r) => ({ r, s: situationOf(r) })), [query.data]);
   const counts = useMemo(() => {
-    const c: Record<Group, number> = { separate: 0, deliver: 0, waiting: 0, withdraw: 0 };
+    const c: Record<Group, number> = { separate: 0, deliver: 0, waiting: 0, withdraw: 0, awaitOs: 0 };
     for (const x of all) c[x.s.group] += 1;
     return c;
   }, [all]);
@@ -182,6 +184,8 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         return arrivedBtn(true);
       case 'deliver':
         return deliverBtn;
+      case 'awaitOs':
+        return <span className="sq-wait">Entrega quando a OS abrir</span>;
       case 'withdraw':
         return (
           <>
@@ -195,7 +199,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   const sub = (r: MaterialRequestRow, s: Situation) => {
     const serial = r.isSerialized ? ' · peça com série' : '';
     if (s.kind === 'waiting') return <span className="sq-sub">{r.materialCode} · {r.partWaiting?.reasonDescription}{serial}</span>;
-    if (s.kind === 'deliver') return <span className="sq-sub">{r.materialCode} · separada às {r.separatedAt ? time(r.separatedAt) : '—'}{serial}</span>;
+    if (s.kind === 'deliver' || s.kind === 'awaitOs') return <span className="sq-sub">{r.materialCode} · separada às {r.separatedAt ? time(r.separatedAt) : '—'}{serial}</span>;
     return (
       <span className="sq-sub">
         {r.materialCode} · <span className={r.stockQty < r.quantity ? 'sq-warn' : undefined}>saldo {formatNumber(r.stockQty)}</span>
@@ -288,8 +292,10 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                     <tr className={isOpen ? 'is-open' : undefined}>
                       <td className="sq-car">
                         {r.vehicleCode ? <CarCode code={r.vehicleCode} /> : '—'}
-                        {/* A sub-OS que pediu: "OS-2026-000006/01". */}
-                        <span className="sq-sub">{r.taskNumber ?? r.workOrderCode}</span>
+                        {/* A sub-OS que pediu: "OS-2026-000006/01"; o pedido da triagem ainda sem OS cita a falha. */}
+                        <span className="sq-sub" title={!r.workOrderCode && r.eventCode ? `Falha ${r.eventCode}: pedido na triagem, a OS ainda não abriu` : undefined}>
+                          {r.taskNumber ?? r.workOrderCode ?? r.eventCode}
+                        </span>
                       </td>
                       <td className="sq-part">
                         <b title={r.materialDescription}>{r.materialDescription}</b>

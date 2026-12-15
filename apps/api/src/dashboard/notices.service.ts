@@ -301,12 +301,20 @@ export class NoticesService {
         expectedAt: true,
         escalatedAt: true,
         reasonCode: { select: { description: true } },
-        materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, vehicle: { select: { code: true, ccoPrefix: true } } } } } },
+        materialRequest: {
+          select: {
+            material: { select: { code: true, description: true } },
+            workOrder: { select: { id: true, code: true, status: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
+            event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
+          },
+        },
       },
     });
     return rows.map((p) => {
       const lateH = (now.getTime() - p.expectedAt.getTime()) / HOUR_MS;
       const wo = p.materialRequest.workOrder;
+      // Pedido da triagem ainda sem OS: o carro está na rua, o aviso não fala em parada.
+      const ev = !wo ? p.materialRequest.event : null;
       const part = short(p.materialRequest.material.description, 44) ?? p.materialRequest.material.code;
       return {
         id: `part:${p.id}`,
@@ -314,14 +322,15 @@ export class NoticesService {
         kind: 'parts',
         area: 'Almoxarifado',
         // OS aguardando entrada: a peça falta, mas o carro segue rodando; o aviso não fala em parada.
-        title:
-          wo && wo.status === WorkOrderStatus.AWAITING_ENTRY
+        title: ev
+          ? `Peça em falta para a falha ${ev.code} do carro ${carLabel(ev.vehicle)}: ${part}, com prazo vencido ${since(p.expectedAt, now)}`
+          : wo && wo.status === WorkOrderStatus.AWAITING_ENTRY
             ? `Peça em falta para a ${wo.code} do carro ${carLabel(wo.vehicle)}: ${part}, com prazo vencido ${since(p.expectedAt, now)}`
             : `${part}${wo ? ` do carro ${carLabel(wo.vehicle)}` : ''} com prazo vencido ${since(p.expectedAt, now)}${wo ? `, ${wo.code} parada` : ''}`,
         text: `Motivo da espera: ${lower(p.reasonCode.description)}. ${p.escalatedAt ? `Escalonada ao PCM ${since(p.escalatedAt, now)}.` : 'Ainda não escalonada.'}`,
         to: wo ? `/os/${wo.id}` : '/estoque',
         at: p.expectedAt.toISOString(),
-        vehicleCode: wo?.vehicle.code ?? null,
+        vehicleCode: wo?.vehicle.code ?? ev?.vehicle.code ?? null,
       } satisfies DashboardNotice;
     });
   }

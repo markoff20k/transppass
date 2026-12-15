@@ -63,6 +63,7 @@ import { reasonOf } from '../common/work-order-reason';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { HOLDING_FIRST, isManualWorkOrder, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
+import { attachEventMaterials } from '../materials/material-request';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
 
 /** OS viva: a que segura o carro na garagem e a que só sinaliza o serviço e aguarda a entrada. */
@@ -632,6 +633,8 @@ export class WorkOrdersService {
     }
     await this.prisma.$transaction(async (tx) => {
       await createEventTask(tx, workOrder.id);
+      // Peças da triagem que passaram para a OS antes de ela ter serviço ganham o S01 agora.
+      await attachEventMaterials(tx, workOrder.id);
       await this.startExecution(tx, workOrder.id, workOrder.vehicleId);
     });
     await this.audit.write({
@@ -735,7 +738,12 @@ export class WorkOrdersService {
     if (workOrder.status === WorkOrderStatus.TECH_CLOSED) {
       throw new BadRequestException('A OS já foi encerrada tecnicamente');
     }
-    const created = await this.prisma.$transaction((tx) => createEventTask(tx, workOrderId));
+    const created = await this.prisma.$transaction(async (tx) => {
+      const made = await createEventTask(tx, workOrderId);
+      // Peças da triagem que passaram para a OS antes de ela ter serviço ganham o S01 agora.
+      if (made) await attachEventMaterials(tx, workOrderId);
+      return made;
+    });
     if (!created) throw new BadRequestException('A OS não tem evento ou já tem serviço registrado');
     await this.audit.write({ actorId, action: 'task.createFromEvent', entity: 'WorkOrder', entityId: workOrderId });
     return this.findOne(workOrderId);

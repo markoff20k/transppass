@@ -57,7 +57,13 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
   const pager = usePager('estoque-falta', filters.rows.length, filters.resetKey);
 
   const arrive = useMutation({
-    meta: { success: (d: unknown) => `Chegada registrada${(d as MaterialRequestRow).workOrderCode ? ` para a ${(d as MaterialRequestRow).workOrderCode}` : ''}: entregue na valeta para liberar o serviço` },
+    meta: {
+      success: (d: unknown) => {
+        const r = d as MaterialRequestRow;
+        if (!r.workOrderCode && r.eventCode) return `Chegada registrada para a falha ${r.eventCode}: a peça fica separada até a OS abrir`;
+        return `Chegada registrada${r.workOrderCode ? ` para a ${r.workOrderCode}` : ''}: entregue na valeta para liberar o serviço`;
+      },
+    },
     mutationFn: (r: MaterialRequestRow) => api.post<MaterialRequestRow>(`/materials/requests/${r.id}/arrived`),
     onSuccess: () => {
       for (const key of [['materials'], ['work-order'], ['work-orders'], ['queue'], ['pending']]) void qc.invalidateQueries({ queryKey: key });
@@ -113,8 +119,14 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
                 >
                   <td className="is-strong">{r.vehicleCode ? <CarCode code={r.vehicleCode} /> : '—'}</td>
                   <td>
-                    {r.taskNumber ?? r.workOrderCode ? <span className="tp-ref">{r.taskNumber ?? r.workOrderCode}</span> : '—'}
-                    {r.workOrderType && <span className="mat-sub">{WORK_ORDER_TYPE_LABELS[r.workOrderType]}</span>}
+                    {r.taskNumber ?? r.workOrderCode ? (
+                      <span className="tp-ref">{r.taskNumber ?? r.workOrderCode}</span>
+                    ) : r.eventCode ? (
+                      <span className="tp-ref">Falha {r.eventCode}</span>
+                    ) : (
+                      '—'
+                    )}
+                    {r.workOrderType ? <span className="mat-sub">{WORK_ORDER_TYPE_LABELS[r.workOrderType]}</span> : r.eventCode && <span className="mat-sub">sem OS</span>}
                   </td>
                   <td>
                     {r.materialCode} — {r.materialDescription}

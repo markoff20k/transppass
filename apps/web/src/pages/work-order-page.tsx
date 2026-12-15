@@ -24,6 +24,7 @@ import {
   materialRequestLabel,
   subsystemByCode,
   type FoundDefectOptions,
+  MATERIAL_REQUEST_ROLES,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes, toLocalInput } from '@/lib/format';
@@ -845,7 +846,7 @@ function TaskCard({
             ) : (
               <span className="tp-muted">nenhum pedido</span>
             )}
-            {editable && (
+            {editable && (MATERIAL_REQUEST_ROLES as readonly string[]).includes(user?.role ?? '') && (
               <span className="wo-sheet__acts">
                 {kitPending && (
                   <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" disabled={busy} onClick={onRequestKit} title={eventKit?.items.map((i) => `${i.materialCode} ${i.materialDescription} × ${i.quantity} ${i.unit}`).join('\n')}>

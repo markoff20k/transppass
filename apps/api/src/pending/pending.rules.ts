@@ -243,15 +243,53 @@ export class PendingRules {
     const [requests, parts] = await Promise.all([
       this.prisma.materialRequest.findMany({
         where: { status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] }, OR: [{ workOrderId: null }, { workOrder: { status: OPEN_WO } }, { blocksTask: false }] },
-        select: { id: true, status: true, blocksTask: true, quantity: true, requestedAt: true, separatedAt: true, material: { select: { code: true, description: true, unit: true } }, workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } } },
+        select: { id: true, status: true, blocksTask: true, quantity: true, requestedAt: true, separatedAt: true, material: { select: { code: true, description: true, unit: true } }, workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } }, event: { select: { code: true, vehicle: { select: { code: true } } } } },
       }),
       this.prisma.partWaiting.findMany({
         where: { resolvedAt: null, expectedAt: { lt: now } },
-        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } } } } } },
+        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } } }, event: { select: { code: true, vehicle: { select: { code: true } } } } } } },
       }),
     ]);
-    const out: DerivedPending[] = requests.map((r) => {
+    const out: DerivedPending[] = [];
+    for (const r of requests) {
       const separated = r.status === MaterialRequestStatus.SEPARATED;
+      // Pedido da triagem, ainda preso à falha: o Almoxarifado separa; a entrega espera a OS abrir.
+      if (!r.workOrder && r.event) {
+        if (separated) continue;
+        out.push({
+          key: `material:${r.id}`,
+          kind: 'material',
+          title: `Carro ${r.event.vehicle.code}: separar ${short(r.material.description, 60)}`,
+          detail: `${r.material.code} · ${Number(r.quantity).toLocaleString('pt-BR')} ${r.material.unit} · falha ${r.event.code}, OS ainda não aberta`,
+          vehicleCode: r.event.vehicle.code,
+          href: '/estoque',
+          entity: 'MaterialRequest',
+          entityId: r.id,
+          since: r.requestedAt,
+        });
+        continue;
+      }
+      out.push(requestPending(r, separated));
+    }
+    for (const p of parts) {
+      const wo = p.materialRequest.workOrder;
+      const ev = !wo ? p.materialRequest.event : null;
+      const vehicleCode = wo?.vehicle.code ?? ev?.vehicle.code ?? null;
+      out.push({
+        key: `part:${p.id}`,
+        kind: 'part',
+        title: `${vehicleCode ? `Carro ${vehicleCode}: ` : ''}peça com prazo vencido`,
+        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ev ? ` · falha ${ev.code}, OS ainda não aberta` : ''}`,
+        vehicleCode,
+        href: '/estoque',
+        entity: 'PartWaiting',
+        entityId: p.id,
+        since: p.expectedAt,
+      });
+    }
+    return out;
+
+    function requestPending(r: (typeof requests)[number], separated: boolean): DerivedPending {
       const car = r.workOrder ? `Carro ${r.workOrder.vehicle.code}: ` : '';
       if (!r.blocksTask) {
         return {
@@ -278,22 +316,7 @@ export class PendingRules {
         entityId: r.id,
         since: separated ? (r.separatedAt ?? r.requestedAt) : r.requestedAt,
       };
-    });
-    for (const p of parts) {
-      const wo = p.materialRequest.workOrder;
-      out.push({
-        key: `part:${p.id}`,
-        kind: 'part',
-        title: `${wo ? `Carro ${wo.vehicle.code}: ` : ''}peça com prazo vencido`,
-        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ''}`,
-        vehicleCode: wo?.vehicle.code ?? null,
-        href: '/estoque',
-        entity: 'PartWaiting',
-        entityId: p.id,
-        since: p.expectedAt,
-      });
     }
-    return out;
   }
 
   /** Kit da parada preventiva ainda não separado, a partir de 3 dias antes da data. */

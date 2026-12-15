@@ -328,11 +328,28 @@ export const triageSchema = z
     note: z.string().trim().max(255).optional(),
     /** Confirmação da falha, quando o PCM reclassifica o que o CCO registrou. */
     catalogItemId: z.string().uuid().optional(),
+    /**
+     * Peças pedidas já na triagem. Nascem presas à falha e passam para a OS quando ela abre
+     * (na hora, em Oficina e Segue na linha; no reboque, quando o atendimento na rua não resolve).
+     */
+    materials: z
+      .array(
+        z.object({
+          materialId: z.string().uuid('Selecione o material'),
+          quantity: z.coerce.number().positive('Quantidade deve ser maior que zero'),
+        }),
+      )
+      .max(10, 'No máximo 10 peças por triagem')
+      .optional(),
     ...failureCodeInput,
   })
   .refine((v) => v.destination !== TriageDestination.DEFER || Boolean(v.reasonCodeId), {
     message: 'Deferir exige código de motivo',
     path: ['reasonCodeId'],
+  })
+  .refine((v) => new Set((v.materials ?? []).map((m) => m.materialId)).size === (v.materials ?? []).length, {
+    message: 'A mesma peça aparece duas vezes: some as quantidades numa linha só',
+    path: ['materials'],
   })
   .superRefine(positionRefinement('subsystemCode', 'position'));
 

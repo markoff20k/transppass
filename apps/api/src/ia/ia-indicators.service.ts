@@ -416,7 +416,7 @@ Regras:
       this.materials.listPool(),
       this.prisma.materialRequest.findMany({
         where: { status: { in: ['REQUESTED', 'SEPARATED', 'WAITING_PART'] } },
-        select: { status: true, requestedAt: true, quantity: true, material: { select: { code: true, description: true } }, workOrder: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } } },
+        select: { status: true, requestedAt: true, quantity: true, material: { select: { code: true, description: true } }, workOrder: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } }, event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } } },
         orderBy: { requestedAt: 'asc' },
       }),
     ]);
@@ -451,14 +451,18 @@ Regras:
       reorder: {
         itemsAtOrBelowPoint: kanban.length,
         outOfStock: kanban.filter((k) => k.stockQty <= 0).length,
-        note: 'O sistema não registra pedido de compra ao fornecedor; bayRequestsWaiting conta solicitações das valetas (mecânicos) que esperam o material, não compras.',
+        note: 'O sistema não registra pedido de compra ao fornecedor; bayRequestsWaiting conta solicitações da oficina e da triagem (PCM) que esperam o material, não compras.',
         withBayRequestsWaiting: kanban.filter((k) => k.pendingRequests > 0).length,
         mostCritical: [...kanban].sort((a, b) => a.stockQty / Math.max(1, a.reorderPoint) - b.stockQty / Math.max(1, b.reorderPoint)).slice(0, 8).map((k) => ({ code: k.code, material: k.description, stock: k.stockQty, reorderPoint: k.reorderPoint, supplier: k.supplierName, supplierSlaDays: k.supplierSlaDays, abc: k.abcClass, bayRequestsWaiting: k.pendingRequests })),
       },
       requestsFromBays: {
         pending: requests.length,
         byStatus: Object.entries(requests.reduce<Record<string, number>>((a, r) => ({ ...a, [r.status]: (a[r.status] ?? 0) + 1 }), {})).map(([status, n]) => ({ status, n })),
-        oldest: requests.slice(0, 5).map((r) => ({ material: `${r.material.code} ${r.material.description}`, os: r.workOrder?.code ?? null, car: r.workOrder?.vehicle.ccoPrefix ?? r.workOrder?.vehicle.code ?? null, waitingFor: formatDuration((now.getTime() - r.requestedAt.getTime()) / 60_000), status: r.status })),
+        // Pedido da triagem sem OS: carro ainda na rua (não conta como parado), referência é a falha.
+        oldest: requests.slice(0, 5).map((r) => {
+          const vehicle = r.workOrder?.vehicle ?? r.event?.vehicle;
+          return { material: `${r.material.code} ${r.material.description}`, os: r.workOrder?.code ?? null, failure: !r.workOrder ? (r.event?.code ?? null) : null, car: vehicle?.ccoPrefix ?? vehicle?.code ?? null, waitingFor: formatDuration((now.getTime() - r.requestedAt.getTime()) / 60_000), status: r.status };
+        }),
       },
       tools: {
         total: tools.length,

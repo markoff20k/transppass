@@ -35,6 +35,8 @@ import { MaterialsService } from './materials.service';
 
 const STOCK = [UserRole.ADMIN, UserRole.ESTOQUE] as const;
 const SHOP_FLOOR = [UserRole.ADMIN, UserRole.MANUTENCAO, UserRole.MECANICO] as const;
+/** Quem pede material: a oficina e o PCM, este também na triagem (MATERIAL_REQUEST_ROLES no shared). */
+const REQUESTERS = [UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO, UserRole.MECANICO] as const;
 
 @ApiTags('materiais')
 @ApiBearerAuth()
@@ -68,7 +70,7 @@ export class MaterialsController {
   }
 
   @Post('requests')
-  @Roles(...SHOP_FLOOR)
+  @Roles(...REQUESTERS)
   request(
     @Body(new ZodValidationPipe(requestMaterialSchema)) body: RequestMaterialInput,
     @CurrentUser('sub') actorId: string,
