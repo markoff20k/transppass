@@ -7078,6 +7078,9 @@ input.tp-input[type="datetime-local"] { height: 36px; padding-top: 0; padding-bo
 .dtc__chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--tp-text-xs); cursor: pointer; }
 .dtc__chip span { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .dtc__chip.is-active { border-color: var(--color-brand); color: var(--color-brand); }
+/* Hover dos filtros: fundo claro e borda mais firme, como o ind-chip; a regra global de button escurecia o fundo e apagava o texto. */
+button.dtc__chip:hover:not(:disabled) { background: var(--color-surface-hover); border-color: var(--color-border-strong); color: var(--color-text); }
+button.dtc__chip.is-active:hover:not(:disabled) { border-color: var(--color-brand); color: var(--color-brand); }
 .dtc__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tp-space-3); }
 .dtc__summary--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .avc__reserve { font-size: var(--tp-text-xs); }

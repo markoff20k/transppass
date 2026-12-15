@@ -16,6 +16,7 @@ import { formatNumber } from '@/lib/format';
 import { shiftDays } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import { formatHours } from './downtime-cars';
+import { formatDayLoss } from '@/lib/availability-day';
 import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 
 const STATE_LABELS: Record<AvailabilityCarState, string> = {
@@ -54,6 +55,7 @@ function carDetail(r: AvailabilityCars['cars'][number]): { main: string; note: s
 const shownHours = (minutes: number) => (minutes < 600 ? Math.round(minutes / 6) / 10 : Math.round(minutes / 60));
 
 /** Percentual com uma casa: a diferença entre um dia e outro está depois da vírgula. */
+
 export function formatRate(rate: number | null): string {
   if (rate === null) return '—';
   return `${(rate * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -243,7 +245,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { da
                     <th>Detalhe</th>
                     <th className="is-num">
                       <button type="button" className={`dtc__sort${sortBy === 'hours' ? ' is-active' : ''}`} onClick={() => setSortBy('hours')}>
-                        Horas indisponíveis
+                        Indisponível no dia
                       </button>
                     </th>
                   </tr>
@@ -277,7 +279,8 @@ export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { da
                               <span className="dtc__bar" aria-hidden>
                                 <i style={{ width: `${r.baseMinutes ? Math.min(100, Math.max(2, (r.minutes / r.baseMinutes) * 100)) : 0}%` }} />
                               </span>
-                              <b>{formatHours(r.minutes)}</b>
+                              {/* Dia inteiro perdido (retido o dia todo): "1 dia", nunca as horas exigidas ("23h20"). */}
+                              <b>{formatDayLoss(r)}</b>
                             </span>
                           ) : r.state === 'PLANNED' ? (
                             <span className="tp-muted">{formatHours(r.plannedMinutes)} de preventiva apuradas</span>

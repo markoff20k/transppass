@@ -397,7 +397,8 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
     group: c.group,
     bar: max > 0 ? c.minutes / max : 0,
     meta: [availabilityMeta(c, d)],
-    value: formatHours(c.minutes),
+    // Parado o período todo: a perda é o dia inteiro, contada em dias e não em horas.
+    value: c.group === 'ALL' && c.retainedDays > 0 ? count(c.retainedDays, 'dia', 'dias') : formatHours(c.minutes),
     unit: `${dec(shownPoints(c.share), 2)} pp`,
   }));
 

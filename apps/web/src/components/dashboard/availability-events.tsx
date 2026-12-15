@@ -6,6 +6,7 @@ import { api } from '@/lib/api-client';
 import { shiftDays } from '@/lib/period';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatHours } from './downtime-cars';
+import { formatDayLoss, wholeDay } from '@/lib/availability-day';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 type Car = AvailabilityCars['cars'][number];
@@ -120,7 +121,7 @@ export function AvailabilityEvents({
           <span>
             <i className="ave__dot ave__dot--retained" aria-hidden />
             <b>{retained}</b> {retained === 1 ? 'retido na saída' : 'retidos na saída'}
-            {slot === null && <span className="tp-muted"> · {formatHours(retainedMinutes)}</span>}
+            {slot === null && !events.every((c) => c.state !== 'RETAINED' || wholeDay(c)) && <span className="tp-muted"> · {formatHours(retainedMinutes)}</span>}
           </span>
         )}
         {partial > 0 && (
@@ -140,7 +141,7 @@ export function AvailabilityEvents({
               <span className="ave__bar" aria-hidden>
                 <i className={`ave__seg--${c.state === 'RETAINED' ? 'retained' : 'partial'}`} style={{ width: `${Math.max(4, (c.minutes / longest) * 100)}%` }} />
               </span>
-              <b>{formatHours(c.minutes)}</b>
+              <b>{formatDayLoss(c)}</b>
             </>
           );
           return (
