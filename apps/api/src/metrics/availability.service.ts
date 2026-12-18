@@ -73,7 +73,7 @@ export interface AvailabilitySummary {
   target: number | null;
   /** Horas disponíveis por carro por dia, na média do período. Nulo sem dado. */
   hoursPerCar: number | null;
-  /** Horas por carro por dia que a meta pede (20 h no diesel, 18 h no elétrico, ponderadas). Nulo sem dado. */
+  /** Horas por carro por dia que a meta pede (93% das horas exigidas de cada tecnologia, ponderadas). Nulo sem dado. */
   targetHoursPerCar: number | null;
   /** Frota apta na saída: carros aptos às 4h ÷ frota, na média dos dias. Nulo sem dado. */
   ready: number | null;
@@ -853,7 +853,7 @@ export function calcDay(
     baseMinutes += baseOf(v);
     plannedMinutes += plannedOf.get(v) ?? 0;
     if (!measured(v)) reserveMinutes += reserve;
-    targetMinutes += availabilityTargetMinutes(tech) * share;
+    targetMinutes += availabilityTargetMinutes(tech, dim) * share;
     // A meta em % fica sobre a base de referência (com a média de 7 h/mês): não muda com a preventiva.
     targetRateSum += availabilityTargetRate(tech, dim) * share;
   }

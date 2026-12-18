@@ -26,6 +26,8 @@ import {
   type MetricHistoryPoint,
   type MetricKey,
   type DayCount,
+  type MaintenanceCostBucket,
+  type MaintenanceCostPoint,
   type MkbfSeriesPoint,
   type PreventiveBurndownMonth,
   type PreventiveBurndownPoint,
@@ -967,7 +969,7 @@ export function AvailabilityByDayChart({
     onPick: events ? (r) => tip.pinAt(r.key) : onPickDay ? (r) => onPickDay(r.key) : undefined,
   });
   const rows = zoom.visible;
-  // A meta vem da API com uma casa (20 h/dia sobre as horas exigidas dá 86,6%, não 87%).
+  // A meta vem da API (93% das horas exigidas); com casa decimal quando houver.
   const targetPct = Math.round(target * 1000) / 10;
   const targetText = `${targetPct.toLocaleString('pt-BR')}%`;
   const minPct = rows.length ? Math.min(...rows.map((r) => r.pct)) : 0;
@@ -1108,7 +1110,7 @@ export function AvailabilityByHourChart({
   const worst = todays.length
     ? todays.reduce((a, b) => ((b.today as number) < (a.today as number) ? b : a))
     : null;
-  // A meta vem da API com uma casa (20 h/dia sobre as horas exigidas dá 86,6%, não 87%).
+  // A meta vem da API (93% das horas exigidas); com casa decimal quando houver.
   const targetPct = Math.round(target * 1000) / 10;
   const targetText = `${targetPct.toLocaleString('pt-BR')}%`;
   // Janela do eixo: do que couber abaixo da meta e do pior ponto até 100%.
@@ -1689,6 +1691,85 @@ export function PreventiveMonthsChart({
               }}
             />
           </Bar>
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// --- Custo de manutenção (peças) -----------------------------------------------
+
+/** "R$ 383.177": o valor inteiro, para a dica. */
+const reaisFull = (v: number) => `R$ ${Math.round(v).toLocaleString('pt-BR')}`;
+/** Eixo do custo sem o "R$": "1,2 mi", "800 mil", "950". */
+function reaisAxis(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1e6) return `${(v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`;
+  if (abs >= 1e3) return `${(v / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`;
+  return Math.round(v).toLocaleString('pt-BR');
+}
+
+/**
+ * Custo das peças do período, preventiva × corretiva, em barras empilhadas por dia, semana ou mês
+ * (o eixo vem da API). A preventiva fica embaixo, em azul; a corretiva em cima, em grafite.
+ */
+export function MaintenanceCostChart({
+  points,
+  bucket,
+  labels,
+}: {
+  points: MaintenanceCostPoint[];
+  bucket: MaintenanceCostBucket;
+  labels: { months: readonly string[]; preventive: string; corrective: string; total: string; share: string; weekOf: string };
+}) {
+  const rows = points.map((p) => ({
+    ...p,
+    total: p.preventive + p.corrective,
+    label: bucket === 'month' ? `${labels.months[Number(p.key.slice(5, 7)) - 1] ?? p.key.slice(5, 7)}/${p.key.slice(2, 4)}` : `${p.key.slice(8, 10)}/${p.key.slice(5, 7)}`,
+  }));
+  const ax = niceAxis(0, Math.max(1, ...rows.map((r) => r.total)), { fromZero: true });
+  const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
+  const pct = (v: number) => {
+    const n = v * 100;
+    const digits = n < 9.95 ? 1 : 0;
+    return `${n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  };
+  return (
+    <div className="chart chart--fill">
+      <Legend
+        oneLine
+        items={[
+          { kind: 'bar', color: 'var(--chart-3)', label: labels.preventive },
+          { kind: 'bar', color: 'var(--chart-2)', label: labels.corrective },
+        ]}
+      />
+      <ResponsiveContainer>
+        <ComposedChart data={rows} margin={{ top: 12, right: 8, left: 0, bottom: 0 }} barCategoryGap={rows.length > 20 ? '18%' : '28%'} {...touch}>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} minTickGap={8} />
+          <YAxis axisLine={false} tickLine={false} width={52} domain={[ax.lo, ax.hi]} ticks={ax.ticks} tickFormatter={(v: number) => reaisAxis(v)} />
+          <Tooltip
+            cursor={{ fill: 'var(--color-surface-hover)' }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]!.payload as (typeof rows)[number];
+              const span = p.from === p.to ? `${p.from.slice(8, 10)}/${p.from.slice(5, 7)}` : `${p.from.slice(8, 10)}/${p.from.slice(5, 7)} a ${p.to.slice(8, 10)}/${p.to.slice(5, 7)}`;
+              const title = bucket === 'month' ? p.label : bucket === 'week' ? labels.weekOf.replace('{d}', span) : p.label;
+              return (
+                <Tip
+                  title={title}
+                  rows={[
+                    { label: labels.preventive, value: reaisFull(p.preventive), color: 'var(--chart-3)' },
+                    { label: labels.corrective, value: reaisFull(p.corrective), color: 'var(--chart-2)' },
+                    { label: labels.total, value: reaisFull(p.total) },
+                    { label: labels.share, value: p.total > 0 ? pct(p.preventive / p.total) : '—' },
+                  ]}
+                />
+              );
+            }}
+          />
+          <Bar dataKey="preventive" stackId="cost" fill="var(--chart-3)" maxBarSize={34} {...CHART_ANIM} />
+          <Bar dataKey="corrective" stackId="cost" fill="var(--chart-2)" radius={[4, 4, 0, 0]} maxBarSize={34} {...CHART_ANIM} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>

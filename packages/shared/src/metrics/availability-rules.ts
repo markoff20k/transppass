@@ -18,10 +18,9 @@ import type { VehicleTechnology } from '../fleet/vehicle.schemas.js';
  * só a reserva do dia em que não há como apurar: dia sem dado de operação recebido em que o carro
  * também não teve OS preventiva no sistema (ex.: os dias depois da última remessa).
  *
- * A meta vem em horas por dia: ~20 h no diesel e ~18 h no elétrico (a afinar). Em percentual, é a
- * meta em horas ÷ a base de referência da tecnologia (24 h − abastecimento − limpeza − a média de
- * 7 h/mês), que não muda com a preventiva apurada; a meta de um conjunto de carros é a média
- * ponderada pelos carros-dia de cada tecnologia.
+ * A meta é 93% das horas exigidas, a mesma para diesel e elétrico (definida pelo cliente em
+ * 16/12/2026; antes eram 20 h/dia no diesel e 18 h/dia no elétrico). Em horas, é 93% da base de
+ * referência da tecnologia (24 h − abastecimento − limpeza − a média de 7 h/mês).
  *
  * Todos os números da regra moram aqui; API e tela leem daqui.
  */
@@ -43,8 +42,8 @@ export const AVAILABILITY_RULES = {
    * daquele dia parado é perda. A OS preventiva do sistema (e a encaixada) segue com a hora real.
    */
   estimatedPreventiveDayMin: 7 * 60,
-  /** Horas disponíveis por carro e por dia que a Transppass espera. */
-  targetHoursPerDay: { DIESEL: 20, EBUS: 18 } satisfies Record<VehicleTechnology, number>,
+  /** Meta: parte das horas exigidas em que o carro deve estar disponível (diesel e elétrico). */
+  targetRate: 0.93,
 } as const;
 
 /** Tecnologia desconhecida conta como diesel. */
@@ -84,17 +83,17 @@ export function availabilityBaseMinutes(tech: VehicleTechnology | null | undefin
   return availabilityDayMinutes(tech) - availabilityPlannedReserveMinutes(daysInMonth);
 }
 
-/** Minutos disponíveis que se espera de um carro num dia inteiro (a meta em horas). */
-export function availabilityTargetMinutes(tech: VehicleTechnology | null | undefined): number {
-  return AVAILABILITY_RULES.targetHoursPerDay[techOf(tech)] * 60;
+/** Minutos disponíveis que se espera de um carro num dia inteiro: a meta sobre a base de referência. */
+export function availabilityTargetMinutes(tech: VehicleTechnology | null | undefined, daysInMonth: number): number {
+  return availabilityTargetRate(tech, daysInMonth) * availabilityBaseMinutes(tech, daysInMonth);
 }
 
 /**
- * A meta da tecnologia em fração da base de referência (20 h ÷ 23,1 h ≈ 0,866 no diesel num mês de
- * 30 dias). Não depende da preventiva apurada: a meta em % fica a mesma, faça o carro 3 h ou 10 h.
+ * A meta em fração das horas exigidas: 93%, igual nas duas tecnologias. Não depende da preventiva
+ * apurada. Os parâmetros ficam para a meta poder voltar a variar por tecnologia ou mês.
  */
-export function availabilityTargetRate(tech: VehicleTechnology | null | undefined, daysInMonth: number): number {
-  return availabilityTargetMinutes(tech) / availabilityBaseMinutes(tech, daysInMonth);
+export function availabilityTargetRate(_tech: VehicleTechnology | null | undefined, _daysInMonth: number): number {
+  return AVAILABILITY_RULES.targetRate;
 }
 
 /**

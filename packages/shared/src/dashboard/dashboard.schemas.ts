@@ -306,15 +306,16 @@ export const WIDGET_LARGE_KINDS: readonly WidgetKind[] = ['mkbf', 'availability'
 
 /**
  * Cartões do painel com endpoint próprio, fora de /dashboard/widget: o burndown
- * das preventivas e os defeitos constatados por família. A leitura da IA recebe
+ * das preventivas, os defeitos constatados por família e o custo de manutenção (peças, preventiva ×
+ * corretiva) e os carros críticos (ranking e concentração, critical-cars.schemas.ts). A leitura da IA recebe
  * o mês do burndown à parte (iaIndicatorsInputSchema); os defeitos ainda não entram nela. Cada um
  * dos dois tem a sua leitura de cartão (iaBurndownReadingInputSchema, iaFoundDefectsReadingInputSchema).
  */
-export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown', 'foundDefects'] as const;
+export const INDICATOR_EXTRA_KINDS = ['preventiveBurndown', 'foundDefects', 'maintenanceCost', 'criticalCars'] as const;
 export const INDICATOR_KINDS = [...WIDGET_KINDS, ...INDICATOR_EXTRA_KINDS] as const;
 export type IndicatorKind = (typeof INDICATOR_KINDS)[number];
 /** Cartões grandes da seção Indicadores: dois por linha, nunca misturados com os pequenos. */
-export const INDICATOR_LARGE_KINDS: readonly IndicatorKind[] = [...WIDGET_LARGE_KINDS, 'preventiveBurndown', 'foundDefects'];
+export const INDICATOR_LARGE_KINDS: readonly IndicatorKind[] = [...WIDGET_LARGE_KINDS, 'preventiveBurndown', 'foundDefects', 'maintenanceCost', 'criticalCars'];
 export const isWidgetKind = (kind: IndicatorKind): kind is WidgetKind => (WIDGET_KINDS as readonly string[]).includes(kind);
 
 /** Lotes da frota no recorte das preventivas (começo do prefixo do CCO). */
@@ -1451,3 +1452,108 @@ export interface FoundDefects {
   /** Só com filtro de grupo: o tamanho do grupo e o da frota. */
   fleetScope?: WidgetScope;
 }
+
+// ---------------------------------------------------------------------------
+// Custo de manutenção: o custo das peças aplicadas nas fichas, preventiva × corretiva
+// (conta em apps/api/src/dashboard/maintenance-cost.ts). Não há mão de obra nos dados.
+// ---------------------------------------------------------------------------
+
+export const maintenanceCostQuerySchema = z.object({
+  /** Dias civis (AAAA-MM-DD), inclusivos, no fuso de São Paulo. */
+  from: z.string().regex(ISO_DAY).refine(isRealDay, 'Dia inexistente'),
+  to: z.string().regex(ISO_DAY).refine(isRealDay, 'Dia inexistente'),
+  /** Um carro só; com ele, o filtro de grupo é ignorado (a mesma regra dos indicadores). */
+  vehicleId: z.string().uuid().optional(),
+  /** O mesmo filtro de grupo dos indicadores. */
+  ...fleetGroupShape,
+});
+export type MaintenanceCostQuery = z.infer<typeof maintenanceCostQuerySchema>;
+
+/** Leitura da ia.Transppass do cartão do custo de manutenção: os mesmos parâmetros da consulta do cartão. */
+export const iaMaintenanceCostReadingInputSchema = maintenanceCostQuerySchema.extend({ force: z.boolean().default(false) });
+export type IaMaintenanceCostReadingInput = z.infer<typeof iaMaintenanceCostReadingInputSchema>;
+export type IaMaintenanceCostReadingBody = z.input<typeof iaMaintenanceCostReadingInputSchema>;
+
+/** Eixo do gráfico do custo: por dia (até 2 semanas), por semana (até ~2 meses) ou por mês. */
+export type MaintenanceCostBucket = 'day' | 'week' | 'month';
+
+export interface MaintenanceCostPoint {
+  /** Dia (AAAA-MM-DD), começo da semana (AAAA-MM-DD: a segunda-feira ou o 1º dia do período) ou mês (AAAA-MM). */
+  key: string;
+  /** Os dias que o ponto cobre, recortados no período. */
+  from: string;
+  to: string;
+  preventive: number;
+  corrective: number;
+}
+
+/** Um grupo de peça (a classe do material) no custo da corretiva. */
+export interface MaintenanceCostClass {
+  key: string;
+  label: string;
+  cost: number;
+  /** Parte do custo da corretiva (0 a 1). */
+  share: number;
+}
+
+export interface MaintenanceCostSide {
+  /** Reais. */
+  cost: number;
+  /** Reais por km rodado; nulo sem km no período. */
+  perKm: number | null;
+}
+
+export interface MaintenanceCost {
+  preventive: MaintenanceCostSide;
+  corrective: MaintenanceCostSide;
+  total: number;
+  /** Parte da preventiva no custo total (0 a 1); nula sem custo no período. */
+  preventiveShare: number | null;
+  /** Km rodados no período do custo por km (a mesma fonte do MKBF), no mesmo recorte. */
+  km: number;
+  /**
+   * Último dia do custo por km: a remessa de km costuma chegar depois da de peças, então o custo
+   * por km para no último dia com km da frota (custo e km do mesmo intervalo). Nulo sem km no período.
+   */
+  perKmThrough: string | null;
+  previous: { preventive: number; corrective: number; total: number; preventiveShare: number | null };
+  /** Variação da parte da preventiva em pontos percentuais (12,5 = +12,5 pp); nula sem custo num dos dois períodos. */
+  shareDelta: number | null;
+  bucket: MaintenanceCostBucket;
+  series: MaintenanceCostPoint[];
+  /** Os grupos de peça com mais custo na corretiva (até 5), do maior para o menor. */
+  topCorrective: MaintenanceCostClass[];
+  previousRange: { from: string; to: string };
+  requested: { from: string; to: string };
+  used: { from: string; to: string };
+  /** O período foi encurtado: a remessa da frota inteira só chegou até `used.to`. */
+  fellBack: boolean;
+  /** Último dia com peça aplicada na frota inteira (nulo sem nenhuma). */
+  dataThrough: string | null;
+  /** Só com um carro: o carro da conta. */
+  vehicle?: { id: string; code: string; ccoPrefix: string | null } | null;
+  /** Só com filtro de grupo: o tamanho do grupo e o da frota. */
+  fleetScope?: WidgetScope;
+}
+
+/** Reais curtos, no padrão brasileiro: "R$ 5,4 mi", "R$ 812 mil", "R$ 8,5 mil", "R$ 950". */
+export function formatReaisShort(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '−' : '';
+  const n = (v: number, digits: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  // Arredonda antes de escolher a unidade: 999.960 vira "R$ 1,0 mi", nunca "R$ 1.000 mil".
+  if (abs >= 999_950) return `${sign}R$ ${n(abs / 1e6, abs >= 99_950_000 ? 0 : 1)} mi`;
+  if (abs >= 9_999.5) return `${sign}R$ ${n(abs / 1e3, 0)} mil`;
+  if (abs >= 999.5) return `${sign}R$ ${n(abs / 1e3, 1)} mil`;
+  return `${sign}R$ ${n(abs, 0)}`;
+}
+
+/** Parte (0 a 1) em %, como o cartão escreve: uma casa abaixo de 10% ("4,0%"), inteiro a partir de 10% ("18%"). */
+export function formatSharePct(share: number): string {
+  const v = share * 100;
+  const digits = Math.abs(v) < 9.95 ? 1 : 0;
+  return `${v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+}
+
+/** Reais por km, com centavos: "R$ 0,45/km". */
+export const formatReaisPerKm = (value: number): string => `R$ ${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/km`;

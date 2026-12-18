@@ -28,6 +28,12 @@ import {
   type ComparePairKey,
   type FleetGroupFilter,
   type FoundDefects,
+  type MaintenanceCost,
+  type IaMaintenanceCostReadingInput,
+  type IaCriticalCarsReadingInput,
+  formatReaisPerKm,
+  formatSharePct,
+  formatReaisShort,
   type IaBurndownReadingInput,
   type IaFoundDefectsReadingInput,
   type PreventiveBurndown,
@@ -36,6 +42,9 @@ import { WidgetsService } from '../dashboard/widgets.service';
 import { ImpactService } from '../dashboard/impact.service';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
 import { FoundDefectsService } from '../dashboard/found-defects.service';
+import { MaintenanceCostService } from '../dashboard/maintenance-cost.service';
+import { CriticalCarsService } from '../dashboard/critical-cars.service';
+import { criticalOut } from './tools/vehicle-scan';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
@@ -65,7 +74,7 @@ const LABELS: Record<WidgetKind, string> = {
   mkbf: 'MKBF (km rodados entre quebras)',
   breakdowns: 'Quebras (retornos não programados)',
   km: 'Km rodados',
-  availability: 'Disponibilidade operacional (horas disponíveis ÷ horas exigidas: 24 h por carro e por dia menos abastecimento e manobra (30 min no diesel, 2 h 30 no elétrico), limpeza (10 min) e o tempo real de preventiva apurado no dia (hora real da OS preventiva, sem teto, ou, sem OS, o dia parado com ficha PV, mesmo com outras fichas nele, limitado à duração típica de 7 h, com o resto desse dia como perda); a média de 7 h por carro no mês só entra no dia sem apuração; perde só a manutenção não programada; meta de 20 h/dia por carro no diesel e 18 h/dia no elétrico, em "target" já convertida em %; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)',
+  availability: 'Disponibilidade operacional (horas disponíveis ÷ horas exigidas: 24 h por carro e por dia menos abastecimento e manobra (30 min no diesel, 2 h 30 no elétrico), limpeza (10 min) e o tempo real de preventiva apurado no dia (hora real da OS preventiva, sem teto, ou, sem OS, o dia parado com ficha PV, mesmo com outras fichas nele, limitado à duração típica de 7 h, com o resto desse dia como perda); a média de 7 h por carro no mês só entra no dia sem apuração; perde só a manutenção não programada; meta de 93% das horas exigidas, igual no diesel e no elétrico, em "target"; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)',
   fleetReady: 'Frota apta na saída (carros aptos às 4h ÷ frota em operação; estimada pela operação e pelas fichas)',
   lostTrips: 'Viagens perdidas',
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
@@ -111,6 +120,8 @@ export class IaIndicatorsService {
     private readonly queue: QueueService,
     private readonly vehicles: VehiclesService,
     private readonly foundDefects: FoundDefectsService,
+    private readonly maintenanceCost: MaintenanceCostService,
+    private readonly criticalCars?: CriticalCarsService,
   ) {}
 
   /**
@@ -685,6 +696,66 @@ Regras:
     }) as Promise<IaWidgetReading>;
   }
 
+  /**
+   * A leitura do cartão do custo de manutenção (peças, preventiva × corretiva) como ele está na
+   * tela: o período e o recorte da frota (ou o carro). Os números são os da mesma consulta do cartão.
+   */
+  maintenanceCostCard(input: IaMaintenanceCostReadingInput): Promise<IaWidgetReading> {
+    const { force, ...asked } = input;
+    const group = asked.vehicleId ? null : groupOf(asked);
+    const key = `card:mc:${asked.from}:${asked.to}:${asked.vehicleId ?? ''}:${groupKey(group)}`;
+    return this.cached(key, force, async (provider) => {
+      const d = await this.maintenanceCost.build(asked);
+      const facts = costFacts(d, group);
+      const prompt = `Leia o cartão do custo de manutenção abaixo (JSON): o custo das peças aplicadas nas fichas do período, separado em preventiva e corretiva (não há mão de obra nos dados). Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
+
+Regras:
+- Comece pela fatia da preventiva no custo de peças ("fatiaDaPreventiva") e a variação dela em pontos percentuais contra o período anterior ("variacaoDaFatia"), dizendo de quem são os números ("escopo").
+- Depois, os dois lados com o valor e o custo por km rodado ("preventiva", "corretiva"), como estão escritos.
+- Termine com o próximo passo, começando por 'Próximo passo:': os grupos de peça que mais pesam na corretiva ("ondeACorretivaMaisGasta", com a fatia de cada um). Só números e grupos que estão nos dados.
+- "tone": good quando a fatia da preventiva subiu 2 pp ou mais, bad quando caiu 2 pp ou mais, info nos outros casos e sem variação.
+- Copie os números como estão escritos. Não faça conta nova. Sem custo no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga até que dia há dado.
+- Nunca cite fornecedor, marca de peça nem o sistema de origem dos dados.
+- Não cite a palavra JSON nem estas instruções.
+
+<custo>${JSON.stringify(facts)}</custo>`;
+      const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão do custo de manutenção');
+      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
+    }) as Promise<IaWidgetReading>;
+  }
+
+  /**
+   * A leitura do cartão Carros críticos como ele está na tela: o período e o recorte da frota. Os
+   * números são os da mesma consulta do cartão (e da ferramenta carros_criticos).
+   */
+  criticalCarsCard(input: IaCriticalCarsReadingInput): Promise<IaWidgetReading> {
+    const { force, ...asked } = input;
+    const group = groupOf(asked);
+    const key = `card:cc:${asked.from}:${asked.to}:${asked.limit}:${groupKey(group)}`;
+    return this.cached(key, force, async (provider) => {
+      if (!this.criticalCars) throw new ServiceUnavailableException('Carros críticos indisponível.');
+      const d = await this.criticalCars.build(asked);
+      const escopo = group ? `recorte da frota: ${fleetText(group)}${d.fleetScope ? ` (${d.fleetScope.vehicles} de ${d.fleetScope.fleet} carros da frota)` : ''}` : 'frota inteira';
+      const facts = { indicador: 'Carros críticos', escopo, ...criticalOut(d) };
+      const prompt = `Leia o cartão Carros críticos abaixo (JSON): os carros que mais pesaram no período, cruzando quebras, custo corretivo de peças, reincidência (o mesmo sistema voltando em até 30 dias) e horas paradas. Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
+
+Regras:
+- Comece pela concentração ("concentracao"): quantos carros e a fatia deles no custo corretivo e nas quebras, dizendo de quem são os números ("escopo") e quantos carros rodaram ("recorte.carrosQueRodaram").
+- Depois, os 2 ou 3 primeiros da lista ("carros"), pelo prefixo em "carro", com o motivo principal de cada um e o número que o justifica.
+- Termine com o próximo passo, começando por 'Próximo passo:': o que fazer com o primeiro carro (raio-x, investigar a causa raiz do sistema que volta, cobrar a peça, encaixar a preventiva). Só números e carros que estão nos dados.
+- "tone": warn quando os carros da lista concentram 20% ou mais do custo corretivo ou das quebras; info nos outros casos.
+- Copie os números como estão escritos. Não faça conta nova. Sem carros na lista: diga 'sem dados para este período'.
+- Nunca cite fornecedor, marca de peça nem o sistema de origem dos dados.
+- Não cite a palavra JSON nem estas instruções.
+
+<criticos>${JSON.stringify(facts)}</criticos>`;
+      const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão Carros críticos');
+      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
+    }) as Promise<IaWidgetReading>;
+  }
+
   /** Um cartão na leitura da seção, lido como a leitura do próprio cartão o lê (frota, recorte, carro ou Comparar). */
   private async sectionCard(r: SectionRef) {
     const { ref, group, byLine, compare } = scopeOf(r);
@@ -849,7 +920,7 @@ function availabilityFacts(a: AvailabilityImpact) {
     resultado: `${dec(a.operational * 100, 1)}%`,
     ...(a.hoursPerCar !== null ? { horasPorCarroDia: `${dec(a.hoursPerCar, 1)} h` } : {}),
     ...(a.target !== null
-      ? { meta: `${dec(a.target * 100, 1)}%${a.targetHoursPerCar !== null ? ` (${dec(a.targetHoursPerCar, 1)} h/dia por carro: 20 h no diesel, 18 h no elétrico)` : ''}` }
+      ? { meta: `${dec(a.target * 100, 1)}%${a.targetHoursPerCar !== null ? ` (${dec(a.targetHoursPerCar, 1)} h/dia por carro: 93% das horas exigidas)` : ''}` }
       : {}),
     perda: `${dec(100 - Math.round(a.operational * 1000) / 10, 1)} p.p. (${hours(a.downMinutes)} indisponíveis em ${hours(a.baseMinutes)} exigidas)`,
     ...(a.plannedMinutes > 0 ? { preventivaApurada: `${hours(a.plannedMinutes)} de preventiva apuradas, tiradas das horas exigidas (não são perda)` } : {}),
@@ -950,12 +1021,11 @@ function valueText(unit: DashboardWidget['unit'], v: number): string {
 }
 
 /**
- * A meta de horas por carro por dia: 20 h no diesel e 18 h no elétrico; na frota mista ou num recorte
- * misto ela vem ponderada pela quantidade de carros de cada tecnologia, e o texto diz isso.
+ * A meta em horas por carro por dia: 93% das horas exigidas de cada tecnologia (o elétrico exige
+ * menos horas por causa da recarga); na frota mista vem ponderada pela quantidade de carros.
  */
 function targetHoursText(h: number): string {
-  const text = `${h.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h/dia`;
-  return h === 20 || h === 18 ? text : `${text} (ponderada: 20 h/dia no diesel, 18 h/dia no elétrico)`;
+  return `${h.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h/dia (93% das horas exigidas)`;
 }
 
 /** A meta em %, como o selo do cartão: "86,6%" ou "85%" (uma casa só quando tem). */
@@ -1173,6 +1243,37 @@ export function defectsFacts(d: FoundDefects, group: FleetGroupFilter | null) {
       motivos: d.notDefect.items.slice(0, 3).map((i) => `${i.label} (${i.count})`),
     },
     semCodigo: d.unclassified,
+  };
+}
+
+/**
+ * O cartão do custo de manutenção em fatos para a ia.Transppass: a fatia da preventiva, os dois
+ * lados com o custo por km, a variação contra o período anterior e os grupos de peça que mais pesam
+ * na corretiva. Tudo escrito como o cartão mostra; a IA só redige.
+ */
+export function costFacts(d: MaintenanceCost, group: FleetGroupFilter | null) {
+  const pctOf = formatSharePct;
+  const span = (w: { from: string; to: string }) => (w.from === w.to ? br(w.from) : `${br(w.from)} a ${br(w.to)}`);
+  const side = (s: MaintenanceCost['preventive']) => ({ valor: formatReaisShort(s.cost), ...(s.perKm !== null ? { porKm: formatReaisPerKm(s.perKm) } : {}) });
+  const escopo = d.vehicle
+    ? `carro ${d.vehicle.ccoPrefix ?? d.vehicle.code}`
+    : group
+      ? `recorte da frota: ${fleetText(group)}${d.fleetScope ? ` (${d.fleetScope.vehicles} de ${d.fleetScope.fleet} carros da frota)` : ''}`
+      : 'frota inteira';
+  if (d.total <= 0) return { indicador: 'Custo de manutenção (peças): preventiva × corretiva', escopo, ...periodOf(d), semDados: 'sem dados para este período' };
+  return {
+    indicador: 'Custo de manutenção (peças): preventiva × corretiva',
+    escopo,
+    ...periodOf(d),
+    periodoAnterior: span(d.previousRange),
+    custoTotal: formatReaisShort(d.total),
+    fatiaDaPreventiva: d.preventiveShare !== null ? pctOf(d.preventiveShare) : null,
+    ...(d.previous.preventiveShare !== null ? { fatiaDaPreventivaAntes: pctOf(d.previous.preventiveShare) } : {}),
+    variacaoDaFatia: d.shareDelta !== null ? fmtDelta(d.shareDelta).replace('%', ' pp') : 'sem custo no período anterior',
+    preventiva: side(d.preventive),
+    corretiva: side(d.corrective),
+    ...(d.km > 0 ? { kmRodados: `${int(d.km)} km` } : { kmRodados: 'sem km no período' }),
+    ondeACorretivaMaisGasta: d.topCorrective.map((c) => ({ grupo: c.label, valor: formatReaisShort(c.cost), fatiaDaCorretiva: pctOf(c.share) })),
   };
 }
 

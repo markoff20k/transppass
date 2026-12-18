@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Droplets, Plus } from 'lucide-react';
 import {
@@ -20,7 +20,7 @@ import { api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { workOrderStatusTone } from '@/lib/tones';
 import { PageReading } from '@/features/ia/page-reading';
-import { useUiPref } from '@/features/auth/use-ui-pref';
+import { useUiPref, useUiState } from '@/features/auth/use-ui-pref';
 import { WidgetPeriodPicker, resolveWidgetPeriod } from '@/components/dashboard/widgets';
 import { eventStatusTone } from '@/components/events/event-status-tone';
 import { useAuth } from '@/features/auth/use-auth';
@@ -37,6 +37,7 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { VehicleScanTab } from '@/components/fleet/vehicle-scan';
 import { availabilityHoursPerCar, availabilityTargetRate, formatHoursPerDay } from '@/components/dashboard/availability-goal';
 
 type RecordSortKey = 'openedAt' | 'externalOs' | 'kind' | 'partsCost' | 'mechanicReg';
@@ -44,15 +45,32 @@ type LineSortKey = 'line' | 'days' | 'kmInLine' | 'kmIdle' | 'trips';
 type EventSortKey = 'reportedAt' | 'failureCode' | 'status';
 type WoSortKey = 'code' | 'type' | 'openedAt' | 'releasedAt' | 'status';
 
+type VehicleTab = 'geral' | 'raio-x';
+
 const woTypeLabel = (type: string) => (type === 'PREVENTIVE' ? 'preventiva' : type === 'CORRECTIVE' ? 'corretiva' : type.toLowerCase());
 
 /**
  * A página do carro: o veículo como produto. Render grande com a ficha ao
  * lado, o que a manutenção precisa saber hoje (próxima preventiva, vida dos
- * componentes, OS aberta), o km dos últimos 30 dias e o histórico recente.
+ * componentes, OS aberta), o km dos últimos 30 dias e o histórico recente. A aba Raio-x (aberta
+ * também pelo cartão Carros críticos, com ?aba=raio-x&de=&ate=) compara o carro com o grupo e a
+ * frota e lista os alertas para decidir a ação.
  */
 export function VehiclePage() {
   const { id = '' } = useParams();
+  // Aba da ficha: a da URL (o cartão Carros críticos abre direto no Raio-x) ou a salva na conta.
+  const [params, setParams] = useSearchParams();
+  const [savedTab, setSavedTab] = useUiState<VehicleTab>('carro.aba', 'geral');
+  const urlTab = params.get('aba');
+  const tab: VehicleTab = urlTab === 'raio-x' || urlTab === 'geral' ? urlTab : savedTab === 'raio-x' ? 'raio-x' : 'geral';
+  const pickTab = (next: VehicleTab) => {
+    setSavedTab(next);
+    if (urlTab !== null) {
+      const qs = new URLSearchParams(params);
+      qs.set('aba', next);
+      setParams(qs, { replace: true });
+    }
+  };
   const q = useQuery({ queryKey: ['vehicle', 'overview', id], queryFn: () => api.get<VehicleOverview>(`/vehicles/${id}/overview`), enabled: Boolean(id), refetchInterval: 30_000 });
   const o = q.data;
   const v = o?.vehicle;
@@ -216,6 +234,18 @@ export function VehiclePage() {
         </div>
       </section>
 
+      <span className="tp-segmented vpage__tabs" role="tablist" aria-label="Visão da ficha do carro">
+        {([['geral', 'Visão geral'], ['raio-x', 'Raio-x']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tp-segmented__item${tab === k ? ' is-active' : ''}`} onClick={() => pickTab(k)}>
+            {label}
+          </button>
+        ))}
+      </span>
+
+      {tab === 'raio-x' ? (
+        <VehicleScanTab vehicleId={v.id} />
+      ) : (
+      <>
       <div className="tp-kpi-row vpage__kpis">
         <div className={`tp-kpi${s.availability === null ? '' : s.availability >= availabilityTargetRate(s) ? ' tp-kpi--good' : ' tp-kpi--warn'}`}>
           <span className="tp-kpi__label">Disponibilidade · 30 dias</span>
@@ -399,6 +429,8 @@ export function VehiclePage() {
           )}
         </section>
       </div>
+      </>
+      )}
       <NewWorkOrderDrawer
         open={creating}
         vehicle={{ id: v.id, code: v.code, plate: v.plate, model: v.model }}

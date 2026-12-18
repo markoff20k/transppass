@@ -31,6 +31,16 @@ import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { PendingService } from '../pending/pending.service';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
 import { WidgetsService } from '../dashboard/widgets.service';
+import { MaintenanceCostService } from '../dashboard/maintenance-cost.service';
+import { costFacts } from './ia-indicators.service';
+import { AvailabilityService } from '../metrics/availability.service';
+import { FoundDefectsService } from '../dashboard/found-defects.service';
+import { ImpactService } from '../dashboard/impact.service';
+import { MaterialsService } from '../materials/materials.service';
+import { CriticalCarsService } from '../dashboard/critical-cars.service';
+import { buildVehicleScanTools } from './tools/vehicle-scan';
+import { buildStockTools } from './tools/stock';
+import { buildDiagnosisTools } from './tools/diagnosis';
 import { fleetFacets } from '../dashboard/fleet-group';
 import { burndownFacts } from './preventive-facts';
 
@@ -131,6 +141,12 @@ export class IaToolsService {
     private readonly pending: PendingService,
     private readonly burndown: PreventiveBurndownService,
     private readonly widgets: WidgetsService,
+    private readonly maintenanceCost?: MaintenanceCostService,
+    private readonly availability?: AvailabilityService,
+    private readonly foundDefects?: FoundDefectsService,
+    private readonly impact?: ImpactService,
+    private readonly materials?: MaterialsService,
+    private readonly criticalCars?: CriticalCarsService,
   ) {
     this.tools = [
       this.tool({
@@ -280,6 +296,29 @@ export class IaToolsService {
         run: (i) => this.responseTimes(String(i.from), String(i.to)),
       }),
       this.tool({
+        name: 'custo_manutencao',
+        description:
+          'Custo de manutenção em PEÇAS (o cartão "Custo de manutenção" do Dashboard): quanto se gastou em peças aplicadas nas fichas da preventiva (ficha com item de KM LIM > 0) e da corretiva (todas as outras fichas) num intervalo, a fatia da preventiva no custo, a variação contra o período anterior de mesmo tamanho, o custo por km rodado de cada lado e os grupos de peça em que a corretiva mais gasta. Mão de obra não entra (não há esse dado). Pode recortar por um carro, por lote (E8, AR9) ou por tecnologia (Diesel, Elétrico). Use para "quanto gastamos em material/peças na preventiva (ou corretiva)", "custo de manutenção", "preventiva x corretiva em reais", "custo por km". Em mês fechado use o primeiro e o último dia do mês.',
+        schema: z
+          .object({ de: day, ate: day, carro: z.string().trim().min(1).max(16).optional(), lote: z.enum(['E8', 'AR9']).optional(), tecnologia: z.enum(['DIESEL', 'EBUS']).optional() })
+          .refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] }),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            de: { type: 'string', description: 'AAAA-MM-DD' },
+            ate: { type: 'string', description: 'AAAA-MM-DD' },
+            carro: { type: 'string', description: 'Prefixo ou código do carro (ex.: 81759 ou 759); sem ele, a frota ou o recorte' },
+            lote: { type: 'string', enum: ['E8', 'AR9'], description: 'Só os carros do lote' },
+            tecnologia: { type: 'string', enum: ['DIESEL', 'EBUS'], description: 'Só diesel ou só elétricos' },
+          },
+          required: ['de', 'ate'],
+          additionalProperties: false,
+        },
+        label: (i) =>
+          `Custo de manutenção (peças)${typeof i.de === 'string' && typeof i.ate === 'string' && ISO_DAY.test(i.de) && ISO_DAY.test(i.ate) ? ` · ${periodLabel(i.de, i.ate)}` : ''}${i.carro ? ` · carro ${String(i.carro)}` : i.lote ? ` · ${String(i.lote)}` : i.tecnologia ? ` · ${i.tecnologia === 'EBUS' ? 'elétricos' : 'diesel'}` : ''}`,
+        run: (i) => this.maintenanceCostOf(i),
+      }),
+      this.tool({
         name: 'ranking_grupos',
         description:
           'Um indicador do Dashboard grupo a grupo da frota, do melhor para o pior: disponibilidade operacional (% + horas/dia por carro + meta do grupo), MKBF (km ÷ quebras) ou quebras (total e por carro), por modelo (fabricante + modelo), classe, lote (E8, AR9) ou tecnologia (Diesel, Elétrico). Mesma conta e mesmo recorte do filtro de frota dos cartões. Use para "qual modelo/classe/lote/tecnologia tem a melhor/pior disponibilidade, MKBF ou mais quebras". Grupo com poucos carros vem marcado (poucosCarros): não tire conclusão forte dele.',
@@ -298,6 +337,23 @@ export class IaToolsService {
         label: (i) =>
           `${RANKING_TITLE[i.indicador as RankingIndicator] ?? 'Indicador'} por ${String(i.por ?? 'grupo')}${typeof i.de === 'string' && typeof i.ate === 'string' && ISO_DAY.test(i.de) && ISO_DAY.test(i.ate) ? ` · ${periodLabel(i.de, i.ate)}` : ''}`,
         run: (i) => this.groupRanking(i.indicador as RankingIndicator, i.por as RankingDimension, String(i.de), String(i.ate)),
+      }),
+      // Varredura do carro e carros críticos; estoque e consumo de peças; diagnóstico, defeitos e impacto.
+      ...buildVehicleScanTools({
+        prisma: this.prisma,
+        vehicles: this.vehicles,
+        metrics: this.metrics,
+        maintenanceCost: this.maintenanceCost as MaintenanceCostService,
+        findVehicle: (c) => this.findVehicle(c),
+        availability: this.availability,
+        criticalCars: this.criticalCars,
+      }),
+      ...buildStockTools({ prisma: this.prisma, materials: this.materials as MaterialsService, findVehicle: (c) => this.findVehicle(c) }),
+      ...buildDiagnosisTools({
+        prisma: this.prisma,
+        foundDefects: this.foundDefects as FoundDefectsService,
+        impact: this.impact as ImpactService,
+        findVehicle: (c) => this.findVehicle(c),
       }),
     ];
   }
@@ -388,12 +444,30 @@ export class IaToolsService {
     };
   }
 
+  /** O mesmo número do cartão Custo de manutenção, no recorte pedido. */
+  private async maintenanceCostOf(i: Record<string, unknown>) {
+    if (!this.maintenanceCost) throw new Error('Custo de manutenção indisponível');
+    let vehicleId: string | undefined;
+    if (typeof i.carro === 'string') {
+      const v = await this.findVehicle(i.carro);
+      if (!v) return { erro: `Carro ${i.carro} não encontrado na frota` };
+      vehicleId = v.id;
+    }
+    const group: FleetGroupFilter = {
+      ...(typeof i.lote === 'string' ? { lots: [i.lote] } : {}),
+      ...(i.tecnologia === 'DIESEL' || i.tecnologia === 'EBUS' ? { technologies: [i.tecnologia] } : {}),
+    };
+    const hasGroup = !vehicleId && Object.keys(group).length > 0;
+    const d = await this.maintenanceCost.build({ from: String(i.de), to: String(i.ate), ...(vehicleId ? { vehicleId } : {}), ...(hasGroup ? group : {}) });
+    return costFacts(d, hasGroup ? group : null);
+  }
+
   private async findVehicle(code: string) {
     const c = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     return this.prisma.vehicle.findFirst({
-      where: { OR: [{ code: { equals: c, mode: 'insensitive' } }, { plate: { equals: c, mode: 'insensitive' } }, { code: { endsWith: c } }] },
+      where: { OR: [{ ccoPrefix: c }, { code: { equals: c, mode: 'insensitive' } }, { plate: { equals: c, mode: 'insensitive' } }, { code: { endsWith: c } }] },
       orderBy: { code: 'asc' },
-      select: { id: true, code: true, plate: true },
+      select: { id: true, code: true, plate: true, ccoPrefix: true },
     });
   }
 

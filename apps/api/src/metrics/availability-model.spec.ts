@@ -7,6 +7,7 @@ import {
   availabilityDayMinutes,
   availabilityGroupTarget,
   availabilityPlannedReserveMinutes,
+  availabilityTargetMinutes,
   availabilityTargetRate,
   daysInMonthOf,
 } from '@app/shared';
@@ -64,9 +65,12 @@ describe('regra da disponibilidade (Transppass)', () => {
     expect(availabilityBaseMinutes('DIESEL', 31)).toBeGreaterThan(availabilityBaseMinutes('DIESEL', 30));
   });
 
-  it('meta: 20 h no diesel e 18 h no elétrico, em % da base da tecnologia', () => {
-    expect(availabilityTargetRate('DIESEL', 30) * 100).toBeCloseTo(86.6, 1);
-    expect(availabilityTargetRate('EBUS', 30) * 100).toBeCloseTo(85.3, 1);
+  it('meta: 93% das horas exigidas, igual no diesel e no elétrico (cliente, 16/12/2026)', () => {
+    expect(availabilityTargetRate('DIESEL', 30)).toBe(0.93);
+    expect(availabilityTargetRate('EBUS', 31)).toBe(0.93);
+    // Em horas, 93% da base de referência da tecnologia.
+    expect(availabilityTargetMinutes('DIESEL', 30)).toBeCloseTo(0.93 * availabilityBaseMinutes('DIESEL', 30), 10);
+    expect(availabilityTargetMinutes('EBUS', 30)).toBeCloseTo(0.93 * availabilityBaseMinutes('EBUS', 30), 10);
   });
 
   it('meta de um recorte: média ponderada pela quantidade de carros de cada tecnologia', () => {
@@ -313,7 +317,7 @@ describe('preventiva: o tempo real apurado sai da base do carro', () => {
     const lots = summarizeAvailability([toDay(calcDay(DAY, model, new Set(), [preventive(6, 20)], NOW) as NonNullable<ReturnType<typeof calcDay>>)]);
     expect(lots.target).toBeCloseTo(none.target as number, 12);
     expect(lots.target).toBeCloseTo(availabilityTargetRate('DIESEL', 30), 12);
-    expect(lots.targetHoursPerCar).toBeCloseTo(20, 12);
+    expect(lots.targetHoursPerCar).toBeCloseTo((0.93 * availabilityBaseMinutes('DIESEL', 30)) / 60, 10);
   });
 });
 
@@ -385,7 +389,7 @@ describe('resumo: meta ponderada e horas por carro', () => {
     const base = 16 * DIESEL_DAY + 5 * EBUS_DAY;
     expect(s.operational).toBeCloseTo(1 - DIESEL_DAY / base, 10);
     expect(s.hoursPerCar).toBeCloseTo((base - DIESEL_DAY) / 60 / 21, 10);
-    expect(s.targetHoursPerCar).toBeCloseTo((16 * 20 + 5 * 18) / 21, 10);
+    expect(s.targetHoursPerCar).toBeCloseTo((16 * availabilityTargetMinutes('DIESEL', 30) + 5 * availabilityTargetMinutes('EBUS', 30)) / 60 / 21, 10);
   });
 });
 

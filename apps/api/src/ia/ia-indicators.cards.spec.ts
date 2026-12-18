@@ -1,7 +1,7 @@
 import 'reflect-metadata';
-import { iaBurndownReadingInputSchema, iaFoundDefectsReadingInputSchema, iaIndicatorsInputSchema, iaWidgetReadingInputSchema } from '@app/shared';
+import { iaBurndownReadingInputSchema, iaFoundDefectsReadingInputSchema, iaIndicatorsInputSchema, iaMaintenanceCostReadingInputSchema, iaWidgetReadingInputSchema } from '@app/shared';
 import { FakeProvider } from './fake.provider';
-import { IaIndicatorsService, burndownCardFacts, defectsFacts } from './ia-indicators.service';
+import { IaIndicatorsService, burndownCardFacts, costFacts, defectsFacts } from './ia-indicators.service';
 
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 const period = { from: '2026-12-01', to: '2026-12-10' };
@@ -73,6 +73,31 @@ function defectsOf(over: Record<string, unknown> = {}) {
   };
 }
 
+/** O custo de manutenção como o serviço devolve. */
+function costOf(over: Record<string, unknown> = {}) {
+  return {
+    preventive: { cost: 1_200_000, perKm: 0.4 },
+    corrective: { cost: 5_400_000, perKm: 1.8 },
+    total: 6_600_000,
+    preventiveShare: 1_200_000 / 6_600_000,
+    km: 3_000_000,
+    previous: { preventive: 1_000_000, corrective: 6_000_000, total: 7_000_000, preventiveShare: 1 / 7 },
+    shareDelta: (1_200_000 / 6_600_000 - 1 / 7) * 100,
+    bucket: 'day',
+    series: [],
+    topCorrective: [
+      { key: 'MOTOR', label: 'Motor', cost: 1_500_000, share: 1_500_000 / 5_400_000 },
+      { key: 'ELETRICA', label: 'Elétrica', cost: 900_000, share: 900_000 / 5_400_000 },
+    ],
+    previousRange: { from: '2026-11-21', to: '2026-11-30' },
+    requested: period,
+    used: period,
+    fellBack: false,
+    dataThrough: '2026-12-10',
+    ...over,
+  };
+}
+
 function scripted() {
   const prompts: string[] = [];
   const provider = {
@@ -95,8 +120,9 @@ function build(provider: ConstructorParameters<typeof IaIndicatorsService>[1]) {
     build: jest.fn(async (q: { month: string; fromMonth?: string; package?: string }) => burndownOf({ month: q.month, fromMonth: q.fromMonth ?? q.month, range: !!q.fromMonth && q.fromMonth !== q.month, filter: { lot: null, package: q.package ?? null, group: null } })),
   };
   const foundDefects = { build: jest.fn(async () => defectsOf()) };
-  const svc = new IaIndicatorsService(widgets as never, provider, prisma as never, {} as never, {} as never, burndown as never, {} as never, {} as never, {} as never, foundDefects as never);
-  return { svc, widgets, burndown, foundDefects };
+  const maintenanceCost = { build: jest.fn(async (): Promise<ReturnType<typeof costOf>> => costOf()) };
+  const svc = new IaIndicatorsService(widgets as never, provider, prisma as never, {} as never, {} as never, burndown as never, {} as never, {} as never, {} as never, foundDefects as never, maintenanceCost as never);
+  return { svc, widgets, burndown, foundDefects, maintenanceCost };
 }
 
 const tagged = (tag: string, prompt: string) => JSON.parse(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(prompt)![1]!) as Record<string, unknown>;
@@ -329,6 +355,59 @@ describe('IaIndicatorsService.foundDefectsCard', () => {
   });
 });
 
+describe('IaIndicatorsService.maintenanceCostCard', () => {
+  it('lê o custo com os mesmos parâmetros do cartão: fatia da preventiva, variação em pp, R$/km e os grupos da corretiva', async () => {
+    const { provider, prompts } = scripted();
+    const { svc, maintenanceCost } = build(provider);
+    await svc.maintenanceCostCard(iaMaintenanceCostReadingInputSchema.parse({ ...period, lots: 'E8' }));
+    expect(maintenanceCost.build).toHaveBeenCalledWith({ ...period, lots: ['E8'] });
+    const f = tagged('custo', prompts[0]!);
+    expect(f).toMatchObject({
+      escopo: 'recorte da frota: E8',
+      custoTotal: 'R$ 6,6 mi',
+      fatiaDaPreventiva: '18%',
+      fatiaDaPreventivaAntes: '14%',
+      variacaoDaFatia: '+3,9 pp',
+      preventiva: { valor: 'R$ 1,2 mi', porKm: 'R$ 0,40/km' },
+      corretiva: { valor: 'R$ 5,4 mi', porKm: 'R$ 1,80/km' },
+    });
+    expect(f.ondeACorretivaMaisGasta).toEqual([
+      { grupo: 'Motor', valor: 'R$ 1,5 mi', fatiaDaCorretiva: '28%' },
+      { grupo: 'Elétrica', valor: 'R$ 900 mil', fatiaDaCorretiva: '17%' },
+    ]);
+    expect(prompts[0]).toContain("'Próximo passo:'");
+    expect(prompts[0]).toContain('Nunca cite fornecedor');
+  });
+
+  it('o carro e o recorte entram na chave da leitura guardada', async () => {
+    const { provider } = scripted();
+    const { svc } = build(provider);
+    const read = (body: Record<string, unknown>) => svc.maintenanceCostCard(iaMaintenanceCostReadingInputSchema.parse({ ...period, ...body }));
+    await read({});
+    await read({});
+    await read({ lots: 'AR9' });
+    await read({ vehicleId: '7c6f0b1e-58a5-4a39-9d52-3c2b8f7b0a11' });
+    expect(provider.complete).toHaveBeenCalledTimes(3);
+  });
+
+  it('período sem custo: os fatos e o simulado dizem "sem dados para este período"', async () => {
+    const { svc, maintenanceCost } = build(new FakeProvider());
+    const empty = costOf({ total: 0, preventive: { cost: 0, perKm: 0 }, corrective: { cost: 0, perKm: 0 }, preventiveShare: null, shareDelta: null, topCorrective: [] });
+    maintenanceCost.build.mockResolvedValueOnce(empty);
+    const r = await svc.maintenanceCostCard(iaMaintenanceCostReadingInputSchema.parse(period));
+    expect(r.text).toContain('sem dados para este período');
+    expect(costFacts(empty as never, null)).toMatchObject({ escopo: 'frota inteira', semDados: 'sem dados para este período' });
+  });
+
+  it('com o provedor simulado, a frase traz a fatia, a variação e os grupos', async () => {
+    const { svc } = build(new FakeProvider());
+    const r = await svc.maintenanceCostCard(iaMaintenanceCostReadingInputSchema.parse(period));
+    expect(r.tone).toBe('good');
+    expect(r.text).toContain('18% do custo de peças foi para a preventiva (+3,9 pp');
+    expect(r.text).toContain('Próximo passo: olhar Motor (28%), Elétrica (17%).');
+  });
+});
+
 describe('IaIndicatorsService.card com o provedor simulado', () => {
   it('copia os números como o cartão escreve: milhar com ponto, variação com sinal e uma casa abaixo de 10%', async () => {
     const { svc } = build(new FakeProvider());
@@ -339,10 +418,10 @@ describe('IaIndicatorsService.card com o provedor simulado', () => {
 
   it('disponibilidade: o número com %, as horas por carro por dia e a meta delas', async () => {
     const { svc, widgets } = build(new FakeProvider());
-    widgets.build.mockResolvedValueOnce(widgetOf({ kind: 'availability', unit: 'pct', value: 90.42, previous: 90.04, target: 86.6, hoursPerCar: 20.6, targetHoursPerCar: 20 }) as never);
+    widgets.build.mockResolvedValueOnce(widgetOf({ kind: 'availability', unit: 'pct', value: 90.42, previous: 90.04, target: 93, hoursPerCar: 21.6, targetHoursPerCar: 21.5 }) as never);
     const r = await svc.card(cardInput({ kind: 'availability' }));
-    expect(r.text).toContain('Disponibilidade operacional em 90,4%, +0,4% contra o período anterior (90,0%). Em horas: ≈ 20,6 h/dia por carro, meta 20 h/dia.');
-    expect(r.text).toContain('Na meta (meta 86,6%).');
+    expect(r.text).toContain('Disponibilidade operacional em 90,4%, +0,4% contra o período anterior (90,0%). Em horas: ≈ 21,6 h/dia por carro, meta 21,5 h/dia (93% das horas exigidas).');
+    expect(r.text).toContain('(meta 93%)');
   });
 
   it('variação nula sai como o traço neutro do cartão (0,0%), nunca -0%', async () => {

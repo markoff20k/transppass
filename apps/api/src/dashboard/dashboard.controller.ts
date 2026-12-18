@@ -5,6 +5,8 @@ import {
   availabilityDaysQuerySchema,
   topFailuresQuerySchema,
   foundDefectsQuerySchema,
+  maintenanceCostQuerySchema,
+  criticalCarsQuerySchema,
   availabilityHoursQuerySchema,
   dashboardQuerySchema,
   impactQuerySchema,
@@ -28,6 +30,10 @@ import {
   type TopFailuresQuery,
   type FoundDefects,
   type FoundDefectsQuery,
+  type MaintenanceCost,
+  type MaintenanceCostQuery,
+  type CriticalCars,
+  type CriticalCarsQuery,
   type AvailabilityDaysQuery,
   type AvailabilityHours,
   type AvailabilityHoursQuery,
@@ -54,6 +60,8 @@ import { WidgetsService } from './widgets.service';
 import { ImpactService } from './impact.service';
 import { PreventiveBurndownService } from './preventive-burndown.service';
 import { FoundDefectsService } from './found-defects.service';
+import { MaintenanceCostService } from './maintenance-cost.service';
+import { CriticalCarsService } from './critical-cars.service';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -67,6 +75,8 @@ export class DashboardController {
     private readonly impact: ImpactService,
     private readonly preventiveBurndownService: PreventiveBurndownService,
     private readonly foundDefectsService: FoundDefectsService,
+    private readonly maintenanceCostService: MaintenanceCostService,
+    private readonly criticalCarsService: CriticalCarsService,
   ) {}
 
   /** A foto da garagem numa chamada so — tela inicial apos o login. */
@@ -107,6 +117,18 @@ export class DashboardController {
   @Get('found-defects')
   foundDefects(@Query(new ZodValidationPipe(foundDefectsQuerySchema)) query: FoundDefectsQuery): Promise<FoundDefects> {
     return this.foundDefectsService.build(query);
+  }
+
+  /** Custo das peças do período, preventiva × corretiva, com o custo por km (cartão "Custo de manutenção"). */
+  @Get('maintenance-cost')
+  maintenanceCost(@Query(new ZodValidationPipe(maintenanceCostQuerySchema)) query: MaintenanceCostQuery): Promise<MaintenanceCost> {
+    return this.maintenanceCostService.build(query);
+  }
+
+  /** Os carros que mais pesam no período (quebras, custo corretivo, reincidência, horas paradas) e quanto concentram da frota (cartão "Carros críticos"). */
+  @Get('critical-cars')
+  criticalCars(@Query(new ZodValidationPipe(criticalCarsQuerySchema)) query: CriticalCarsQuery): Promise<CriticalCars> {
+    return this.criticalCarsService.build(query);
   }
 
   /** Últimos 6 eventos de um intervalo, recuando ao último dia com evento (card "Últimos eventos"). */

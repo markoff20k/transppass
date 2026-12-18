@@ -7885,6 +7885,37 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
   .evview__timeline li > span:last-child { grid-column: 2; }
 }
 
+/* ---- Custo de manutenção: peças, preventiva × corretiva (cartão grande dos Indicadores) ---- */
+.mcost .widget__filters { align-items: center; }
+.ind-card.mcost { container: mcost / inline-size; }
+.ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); }
+/* O texto de apoio com a mesma altura do cartão vizinho (duas linhas), para os gráficos começarem juntos. */
+.mcost__kpis .pbd__kpi small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: calc(2 * 1.3em); overflow-wrap: anywhere; }
+/* O ponto de cada lado é a cor da série no gráfico (legenda dos números). */
+.pbd__kpi.mcost__side--prev { --kpi-color: var(--chart-3); }
+.pbd__kpi.mcost__side--corr { --kpi-color: var(--chart-2); }
+/* Gráfico à esquerda, grupos da corretiva à direita; um embaixo do outro no cartão estreito. */
+.mcost__grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(176px, 1fr); gap: 12px 20px; flex: 1; min-height: 0; }
+.mcost__grid > .chart { min-width: 0; }
+.mcost__top { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.mcost__top-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.mcost__top-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name num' 'bar bar'; align-items: baseline; gap: 4px 8px; padding: 7px 0; border-bottom: var(--tp-border-thin) solid var(--color-border-subtle); font-size: var(--tp-text-xs); }
+.mcost__top-item:last-child { border-bottom: 0; }
+.mcost__top-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.mcost__top-num { grid-area: num; display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mcost__top-num em { min-width: 3.2em; font-style: normal; text-align: right; color: var(--color-text-muted); }
+.mcost__top-bar { grid-area: bar; position: relative; display: block; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--color-text-muted) 14%, transparent); overflow: hidden; }
+.mcost__top-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--chart-2); transition: width var(--tp-duration-slow) var(--tp-ease); }
+.mcost__foot { gap: 4px 14px; justify-content: space-between; }
+.mcost__foot.is-stale { opacity: 0.5; }
+@container mcost (max-width: 560px) {
+  .mcost__grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mcost__kpis .pbd__kpi strong { font-size: 21px; }
+}
+
 /* ---- Defeitos constatados por família (cartão grande dos Indicadores) ------------ */
 .fdf .widget__filters { align-items: center; }
 /* Quatro números do mesmo tamanho; o texto de apoio tem sempre duas linhas (o nome longo da família quebra em vez de cortar). */
@@ -8911,3 +8942,122 @@ button.tri-sugg__opt:hover:not(:disabled) { background: var(--color-surface-hove
 button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
 .tri-sugg__name { font-size: var(--tp-text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tri-sugg__meta { font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+
+/* ---- Carros críticos: os carros que mais pesam e quanto concentram (cartão grande dos Indicadores) ---- */
+.crit .widget__filters { align-items: center; }
+.ind-card.crit { container: crit / inline-size; }
+.crit__view .tp-segmented__item { min-height: 26px; padding: 0 10px; font-size: var(--tp-text-xs); }
+.crit__lead { flex-wrap: nowrap; align-items: center; gap: 14px; margin-top: 6px; }
+.crit__count { flex: none; font-family: var(--tp-font-display); font-size: clamp(34px, 2.8vw, 44px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.crit__lead-text { min-width: 0; font-size: var(--tp-text-sm); line-height: 1.4; color: var(--color-text-secondary); text-wrap: pretty; }
+.crit__lead-text b { color: var(--color-text); font-variant-numeric: tabular-nums; }
+.crit__body { min-height: 280px; }
+.crit__body > .refresh-veil, .crit__body > div { min-width: 0; }
+/* Resumo: as quatro fatias em 2 × 2, e os 5 que mais pesam embaixo. */
+.crit__summary { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.crit__bars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; }
+.crit__bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'label value' 'track track'; align-items: baseline; gap: 6px 8px; min-width: 0; font-size: var(--tp-text-xs); }
+.crit__bar-label { grid-area: label; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
+.crit__bar-value { grid-area: value; font-variant-numeric: tabular-nums; color: var(--color-text); }
+.crit__bar-track { grid-area: track; position: relative; display: block; height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--color-text-muted) 14%, transparent); overflow: hidden; }
+.crit__bar-track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--color-text-secondary); transition: width var(--tp-duration-slow) var(--tp-ease); }
+.crit__five { display: grid; gap: 2px; min-width: 0; }
+.crit__five-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.crit__five-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; border-top: var(--tp-border-thin) solid var(--color-border-subtle); border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.crit__five-row:hover { background: var(--color-surface-hover); }
+.crit__five-row:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.crit__car { font-size: var(--tp-text-sm); }
+.crit__why { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+.crit__tag { flex: none; }
+/* Ranking: a tabela dos 10; o critério entre os piores da frota em negrito. */
+.crit__table-wrap { min-width: 0; }
+.crit__table { width: 100%; font-size: var(--tp-text-xs); }
+/* Colunas fixas: o motivo fica com a sobra da largura e corta com reticências (o texto inteiro no title). */
+.tp-table.crit__table { table-layout: fixed; }
+.crit__table th.crit__pos { width: 30px; }
+.crit__table th.crit__col-car { width: 150px; }
+.crit__table th.crit__col-n { width: 64px; }
+.crit__table th.crit__col-cost { width: 76px; }
+.tp-table.crit__table th.is-num, .tp-table.crit__table td.is-num { padding-left: 4px; }
+.crit__table th { white-space: nowrap; }
+.crit__table td.is-num { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.crit__table td.is-num.is-top { color: var(--color-text); font-weight: 700; }
+.tp-table.crit__table { --tp-cell-y: 6px; }
+.crit__table .crit__pos { padding-right: 4px; }
+.crit__row { cursor: pointer; }
+.crit__row:hover td { background: var(--color-surface-hover); }
+.crit__table td.crit__col-why { overflow: hidden; }
+.crit__car-btn { display: inline-flex; min-height: 0; height: auto; line-height: 1.3; padding: 0; border: 0; background: transparent; color: var(--color-text); font: inherit; font-size: var(--tp-text-sm); cursor: pointer; }
+.crit__car-btn:hover .car-code, .crit__car-btn:focus-visible .car-code { text-decoration: underline; text-underline-offset: 3px; }
+.crit__car-btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: var(--tp-radius-sm); }
+.tp-table.crit__table td.crit__carcell { white-space: nowrap; }
+.tp-table.crit__table td.crit__col-why { white-space: nowrap; }
+.crit__grp { margin-left: 8px; font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
+.crit__sub { display: block; font-size: var(--tp-text-2xs); color: var(--color-text-muted); white-space: nowrap; }
+.crit__sub-why { display: none; }
+.crit__foot { gap: 4px 14px; justify-content: space-between; }
+.crit__foot.is-stale { opacity: 0.5; }
+/* Cartão estreito (celular): as fatias uma embaixo da outra, o motivo sob o carro e o selo some da linha dos 5. */
+@container crit (max-width: 560px) {
+  .crit__bars { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .crit__table td.crit__col-why, .crit__table th.crit__col-why { display: none; }
+  .crit__grp { display: none; }
+  /* No celular a tabela corre de lado (o motivo vai sob o carro): números sem aperto. */
+  .tp-table.crit__table { table-layout: auto; min-width: 480px; }
+  .crit__table th.crit__col-car, .crit__table th.crit__col-n, .crit__table th.crit__col-cost { width: auto; }
+  .crit__sub-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 190px; overflow: hidden; white-space: normal; line-height: 1.3; margin-top: 2px; }
+  .crit__five-row { grid-template-columns: 56px minmax(0, 1fr); row-gap: 4px; }
+  .crit__five-row .crit__tag { grid-column: 2; justify-self: start; }
+  .crit__why { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+
+/* ---- Ficha do carro: abas Visão geral | Raio-x e a aba Raio-x ---- */
+.vpage__tabs { justify-self: start; }
+.vpage__tabs .tp-segmented__item { min-width: 120px; justify-content: center; }
+.vscan { display: grid; gap: var(--tp-space-4); min-width: 0; }
+.tp-card.vscan__head { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--tp-space-3); flex-wrap: wrap; padding-block: var(--tp-space-4); }
+.vscan__title { display: grid; gap: 2px; flex: 1 1 320px; min-width: 0; }
+.vscan__title h3 { margin: 0; font-size: var(--tp-text-md); }
+.vscan__tools { display: flex; align-items: center; gap: var(--tp-space-2); flex-wrap: wrap; }
+.vscan__ask { display: inline-flex; align-items: center; gap: 6px; }
+.vscan__ask svg { flex: none; max-width: none; }
+.vscan__body { display: grid; gap: var(--tp-space-4); min-width: 0; }
+.vscan__nodata { margin: 0; }
+.vscan__kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vscan__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tp-space-4); align-items: stretch; }
+.vscan__card { min-width: 0; }
+.vscan__empty { margin: 0; font-size: var(--tp-text-sm); }
+.vscan__alerts { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.vscan__alerts li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 0; border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
+.vscan__alerts li:first-child { border-top: 0; padding-top: 0; }
+.vscan__alert-text { min-width: 0; font-size: var(--tp-text-sm); line-height: 1.4; }
+.vscan__facts { display: grid; gap: 0; margin: 0; }
+.vscan__facts > div { display: grid; grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.6fr); gap: 4px 12px; padding: 8px 0; border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
+.vscan__facts > div:first-child { border-top: 0; padding-top: 0; }
+.vscan__facts dt { font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+.vscan__facts dd { margin: 0; min-width: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.vscan__sub { display: block; margin-top: 2px; font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
+.vscan__reqs { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.vscan__next { margin: var(--tp-space-3) 0 0; padding: 10px 12px; border-radius: var(--tp-radius-md); background: var(--color-surface-hover); font-size: var(--tp-text-sm); line-height: 1.4; }
+.vscan__breaks { display: grid; margin: 0; padding: 0; list-style: none; }
+.vscan__breaks li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: var(--tp-border-thin) solid var(--color-border-subtle); font-size: var(--tp-text-sm); }
+.vscan__breaks li:first-child { border-top: 0; padding-top: 0; }
+.vscan__breaks li.vscan__more { display: block; font-size: var(--tp-text-xs); }
+.vscan__day { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.vscan__break { min-width: 0; line-height: 1.4; }
+.vscan__break b { font-weight: var(--tp-weight-semibold); }
+.vscan__foot { margin: var(--tp-space-2) 0 0; font-size: var(--tp-text-2xs); }
+@media (max-width: 1100px) {
+  .vscan__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vscan__grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .vpage__tabs { justify-self: stretch; display: flex; }
+  .vpage__tabs .tp-segmented__item { flex: 1; min-width: 0; }
+  .tp-card.vscan__head { align-items: stretch; }
+  .vscan__tools { width: 100%; }
+  .vscan__ask { flex: 1; justify-content: center; }
+  .vscan__facts > div { grid-template-columns: minmax(0, 1fr); }
+  .vscan__alerts li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .vscan__alerts li .tp-badge { justify-self: start; }
+}

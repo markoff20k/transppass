@@ -185,6 +185,10 @@ export class FakeProvider implements IaProvider {
     if (prev) return { text: JSON.stringify(burndownReading(JSON.parse(prev[1] as string) as FakeBurndownCard)), usage };
     const defects = req.prompt.match(/<defeitos>([\s\S]*?)<\/defeitos>/);
     if (defects) return { text: JSON.stringify(defectsReading(JSON.parse(defects[1] as string) as FakeDefects)), usage };
+    const cost = req.prompt.match(/<custo>([\s\S]*?)<\/custo>/);
+    if (cost) return { text: JSON.stringify(costReading(JSON.parse(cost[1] as string) as FakeCost)), usage };
+    const crit = req.prompt.match(/<criticos>([\s\S]*?)<\/criticos>/);
+    if (crit) return { text: JSON.stringify(criticalReading(JSON.parse(crit[1] as string) as FakeCritical)), usage };
     const card = req.prompt.match(/<cartao>([\s\S]*?)<\/cartao>/);
     if (card) {
       const c = JSON.parse(card[1] as string) as FakeCard;
@@ -699,6 +703,34 @@ function burndownReading(b: FakeBurndownCard): { text: string; tone: Tone } {
   return { text: `${SIM} ${who}: ${head}; ${done}.${carried} ${next}`, tone: rate === null ? 'info' : metaTone(b.situacaoDaMeta) };
 }
 
+/** O cartão do custo de manutenção como o serviço manda (costFacts): só o que a frase de teste usa. */
+interface FakeCost {
+  escopo: string;
+  periodo: string;
+  avisoDoPeriodo?: string;
+  semDados?: string;
+  fatiaDaPreventiva?: string | null;
+  variacaoDaFatia?: string;
+  periodoAnterior?: string;
+  preventiva?: { valor: string; porKm?: string };
+  corretiva?: { valor: string; porKm?: string };
+  ondeACorretivaMaisGasta?: { grupo: string; fatiaDaCorretiva: string }[];
+}
+function costReading(d: FakeCost): { text: string; tone: Tone } {
+  const who = cap(d.escopo);
+  if (d.semDados || !d.preventiva || !d.corretiva) return { text: `${SIM} ${who}: sem dados para este período.`, tone: 'info' };
+  const notice = d.avisoDoPeriodo ? ` ${cap(d.avisoDoPeriodo)}.` : '';
+  const side = (name: string, s: { valor: string; porKm?: string }) => `${name} ${s.valor}${s.porKm ? ` (${s.porKm})` : ''}`;
+  const top = (d.ondeACorretivaMaisGasta ?? []).slice(0, 3).map((c) => `${c.grupo} (${c.fatiaDaCorretiva})`);
+  const delta = d.variacaoDaFatia ?? '';
+  const pts = Number(delta.replace('−', '-').replace(' pp', '').replace(',', '.'));
+  const tone: Tone = Number.isFinite(pts) && pts >= 2 ? 'good' : Number.isFinite(pts) && pts <= -2 ? 'bad' : 'info';
+  return {
+    text: `${SIM}${notice} ${who}, ${d.periodo}: ${d.fatiaDaPreventiva ?? '—'} do custo de peças foi para a preventiva (${delta} contra ${d.periodoAnterior ?? 'o período anterior'}). ${side('Preventiva', d.preventiva)}; ${side('corretiva', d.corretiva)}.${top.length ? ` Próximo passo: olhar ${top.join(', ')}.` : ''}`,
+    tone,
+  };
+}
+
 /** O cartão dos defeitos como o serviço manda (defectsFacts): só o que a frase de teste usa. */
 interface FakeDefectFamily {
   familia: string;
@@ -743,5 +775,25 @@ function defectsReading(d: FakeDefects): { text: string; tone: Tone } {
   return {
     text: `${SIM}${notice} ${who}, ${d.periodo}: ${int(d.fichasComDefeito)} fichas com defeito (${d.variacao} contra ${d.periodoAnterior}) em ${int(d.familias)} famílias. ${families}${out.length ? ` ${cap(out.join('; '))}.` : ''}${next}`,
     tone,
+  };
+}
+
+/** O cartão Carros críticos como o serviço manda (criticalOut): só o que a frase de teste usa. */
+interface FakeCritical {
+  escopo: string;
+  aviso?: string;
+  recorte?: { carrosQueRodaram: number };
+  concentracao?: { carros: number; fatiaDoCustoCorretivo: string | null; fatiaDasQuebras: string | null };
+  carros?: { carro: string; motivoPrincipal: string; quebras: number; custoCorretivo: string }[];
+}
+
+function criticalReading(d: FakeCritical): { text: string; tone: Tone } {
+  const who = cap(d.escopo);
+  if (d.aviso || !d.concentracao || !d.carros?.length) return { text: `${SIM} ${who}: sem dados para este período.`, tone: 'info' };
+  const c = d.concentracao;
+  const first = d.carros.slice(0, 2).map((x) => `${x.carro} (${x.motivoPrincipal}: ${x.quebras} quebras, ${x.custoCorretivo})`);
+  return {
+    text: `${SIM} ${who}: ${c.carros} carros concentram ${c.fatiaDoCustoCorretivo ?? '—'} do custo corretivo de peças e ${c.fatiaDasQuebras ?? '—'} das quebras (${d.recorte?.carrosQueRodaram ?? 0} carros rodaram). Lideram ${first.join(' e ')}. Próximo passo: abrir o raio-x do ${d.carros[0]?.carro}.`,
+    tone: 'info',
   };
 }

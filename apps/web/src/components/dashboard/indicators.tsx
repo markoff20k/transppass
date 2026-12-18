@@ -46,6 +46,9 @@ import { ImpactModal } from './impact-modal';
 import { PreventiveBurndownCard } from './preventive-burndown';
 import { BURNDOWN_GROUP_PREF, burndownGroupKey, burndownGroupParams } from './preventive-burndown-group';
 import { FoundDefectsCard } from './found-defects';
+import { MaintenanceCostCard } from './maintenance-cost';
+import { CriticalCarsCard } from './critical-cars';
+import { CRITICAL_GROUP_PREF, CRITICAL_VIEW_PREF } from './critical-cars-prefs';
 import { useIa } from '@/features/ia/ia.context';
 
 /** A preferência de um cartão, com o recorte da frota (lote, tecnologia, classe, modelo) quando há. */
@@ -60,6 +63,9 @@ const DEFAULT_INDICATORS: IndicatorPref[] = [
   { id: 'w-availability', kind: 'availability', period: { preset: 'today' } },
   { id: 'w-preventiveBurndown', kind: 'preventiveBurndown', period: { preset: 'thisMonth' } },
   { id: 'w-foundDefects', kind: 'foundDefects', period: { preset: 'last30' } },
+  { id: 'w-maintenanceCost', kind: 'maintenanceCost', period: { preset: 'last30' } },
+  // Ao lado do Custo de manutenção, formando par com ele: quem gasta e quebra mais.
+  { id: 'w-criticalCars', kind: 'criticalCars', period: { preset: 'lastMonth' } },
   { id: 'w-breakdowns', kind: 'breakdowns', period: { preset: 'last30' } },
   { id: 'w-lostTrips', kind: 'lostTrips', period: { preset: 'thisMonth' } },
   { id: 'w-downtime', kind: 'downtime', period: { preset: 'last30' } },
@@ -70,10 +76,11 @@ const DEFAULT_INDICATORS: IndicatorPref[] = [
 
 /**
  * Indicadores que chegaram depois de a pessoa já ter montado o painel: entram
- * uma vez no fim do grupo deles (e ficam anotados em "dash.indicators.introduced");
+ * uma vez logo depois do vizinho que têm no painel padrão (Carros críticos ao lado do Custo de
+ * manutenção) ou, sem ele, no fim do grupo deles (e ficam anotados em "dash.indicators.introduced");
  * quem tirar depois não vê de novo. Novo indicador do padrão entra aqui também.
  */
-const INTRODUCED_KINDS: IndicatorKind[] = ['preventiveBurndown', 'foundDefects'];
+const INTRODUCED_KINDS: IndicatorKind[] = ['preventiveBurndown', 'foundDefects', 'maintenanceCost', 'criticalCars'];
 const NONE_INTRODUCED: IndicatorKind[] = [];
 
 /**
@@ -130,7 +137,7 @@ function useBurndownCut(month: string | undefined, fromMonth: string | undefined
  *
  * Tudo é widget e todo widget tem gráfico: número, variação contra o período
  * igual logo antes, meta quando há, e a série do período no mesmo cartão.
- * MKBF, Disponibilidade, Preventivas e Defeitos constatados são os cartões
+ * MKBF, Disponibilidade, Preventivas, Defeitos constatados, Custo de manutenção e Carros críticos são os cartões
  * grandes, sempre no topo, dois por linha; os demais vêm abaixo, três por linha — nunca se misturam
  * tamanhos numa mesma linha. Período e escopo por cartão, "aplicar a todos"
  * como atalho, e a lista fica salva na conta.
@@ -160,8 +167,17 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     setWidgets((list) => {
       const add = pending.filter((k) => !list.some((w) => w.kind === k));
       if (add.length === 0) return list;
-      const fresh = add.map((kind) => DEFAULT_INDICATORS.find((d) => d.kind === kind) ?? { id: kind, kind, period: defaultPeriod(kind) });
-      return [...list, ...fresh];
+      const next = [...list];
+      for (const kind of add) {
+        const fresh = DEFAULT_INDICATORS.find((d) => d.kind === kind) ?? { id: kind, kind, period: defaultPeriod(kind) };
+        // O vizinho de antes no painel padrão, quando a pessoa ainda o tem: o novo entra logo depois dele.
+        const at = DEFAULT_INDICATORS.findIndex((d) => d.kind === kind);
+        const before = at > 0 ? DEFAULT_INDICATORS[at - 1]?.kind : undefined;
+        const anchor = before ? next.findIndex((w) => w.kind === before) : -1;
+        if (anchor >= 0) next.splice(anchor + 1, 0, fresh);
+        else next.push(fresh);
+      }
+      return next;
     });
     setIntroduced([...introduced, ...pending]);
   }, [userId, introduced, setWidgets, setIntroduced]);
@@ -188,6 +204,10 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   const [, setDefectsLot] = useUiState<string>('dash.foundDefects.lot', '');
   const [, setDefectsGroup] = useUiState<FleetGroup | null>('dash.foundDefects.group', null);
   const [, setDefectsOpen] = useUiState<string[]>('dash.foundDefects.open', []);
+  const [, setCostGroup] = useUiState<FleetGroup | null>('dash.maintenanceCost.group', null);
+  const [, setCostVehicle] = useUiState<string | null>('dash.maintenanceCost.vehicle', null);
+  const [, setCriticalGroup] = useUiState<FleetGroup | null>(CRITICAL_GROUP_PREF, null);
+  const [, setCriticalView] = useUiState<string>(CRITICAL_VIEW_PREF, 'summary');
   const [, setFlowCollapsed] = useUiPref<boolean>('collapsed.dash.flow', false);
   const [, setKpisCollapsed] = useUiPref<boolean>('collapsed.dash.kpis', false);
   const [, setRecentCollapsed] = useUiPref<boolean>('collapsed.dash.recent', false);
@@ -202,6 +222,10 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
     setDefectsLot('');
     setDefectsGroup(null);
     setDefectsOpen([]);
+    setCostGroup(null);
+    setCostVehicle(null);
+    setCriticalGroup(null);
+    setCriticalView('summary');
     setFlowCollapsed(false);
     setKpisCollapsed(false);
     setRecentCollapsed(false);
@@ -215,10 +239,13 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
   // O mesmo recorte da frota em todos os cartões de /dashboard/widget (os de endpoint próprio têm o seu filtro).
   const applyGroupAll = (group: FleetGroup | null) => {
     setWidgets((list) => list.map((w) => (isWidgetKind(w.kind) ? { ...w, vehicleId: null, group } : w)));
-    // O cartão das preventivas e o dos defeitos guardam o recorte deles à parte: acompanham.
+    // Os cartões das preventivas, dos defeitos e do custo guardam o recorte deles à parte: acompanham.
     setBurndownGroup(group);
     setDefectsGroup(group);
     setDefectsLot('');
+    setCostGroup(group);
+    setCostVehicle(null);
+    setCriticalGroup(group);
     toast.success(group ? t.dash.widgets.scope.appliedAll : t.dash.widgets.scope.clearedAll);
   };
 
@@ -255,6 +282,10 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
         <PreventiveBurndownCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} />
       ) : w.kind === 'foundDefects' ? (
         <FoundDefectsCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} onApplyGroupAll={applyGroupAll} />
+      ) : w.kind === 'maintenanceCost' ? (
+        <MaintenanceCostCard pref={w} grip={grip} vehicles={vehicles} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} onApplyGroupAll={applyGroupAll} />
+      ) : w.kind === 'criticalCars' ? (
+        <CriticalCarsCard pref={w} grip={grip} onPeriod={(period) => update(w.id, { period })} onRemove={() => remove(w.id)} onApplyGroupAll={applyGroupAll} />
       ) : null,
   });
   const [allPeriod, setAllPeriod] = useState<WidgetPeriod>({ preset: 'last30' });
@@ -587,7 +618,7 @@ function IndicatorCard({
   // Abaixo de 0,05% a variação aparece como "0,0%": traço neutro, sem seta.
   const deltaFlat = delta !== null && Math.abs(delta) < 0.05;
   const deltaTone = delta === null || deltaFlat ? 'neutral' : delta > 0 === (w?.higherIsBetter ?? true) ? 'good' : 'danger';
-  // Disponibilidade operacional: a meta vem da API (20 h/dia no diesel, 18 h/dia no elétrico, sobre as horas exigidas, ponderada pelo recorte).
+  // Disponibilidade operacional: a meta vem da API (93% das horas exigidas, diesel e elétrico).
   const target = pref.kind === 'mkbf' ? MKBF_TARGET : pref.kind === 'availability' ? availabilityTargetPct(w) : null;
   const targetTone = target !== null && w?.value !== null && w?.value !== undefined ? (w.value >= target ? 'good' : 'danger') : 'neutral';
   // O corpo segue o período PEDIDO assim que a pessoa troca (para o véu aparecer na hora em todo

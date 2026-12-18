@@ -16,8 +16,12 @@ import {
   iaWidgetReadingInputSchema,
   iaBurndownReadingInputSchema,
   iaFoundDefectsReadingInputSchema,
+  iaMaintenanceCostReadingInputSchema,
+  iaCriticalCarsReadingInputSchema,
   type IaBurndownReadingInput,
   type IaFoundDefectsReadingInput,
+  type IaMaintenanceCostReadingInput,
+  type IaCriticalCarsReadingInput,
   type IaIndicatorsInput,
   type IaIndicatorsReading,
   type IaWidgetReading,
@@ -146,6 +150,20 @@ export class IaController {
   @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Defeitos constatados, com o período, o escopo e o recorte do cartão (vale por uma hora)' })
   foundDefectsCardReading(@Body(new ZodValidationPipe(iaFoundDefectsReadingInputSchema)) body: IaFoundDefectsReadingInput): Promise<IaWidgetReading> {
     return this.indicators.foundDefectsCard(body);
+  }
+
+  @Post('indicators/card/maintenance-cost')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Custo de manutenção (peças, preventiva × corretiva), com o período e o recorte do cartão (vale por uma hora)' })
+  maintenanceCostCardReading(@Body(new ZodValidationPipe(iaMaintenanceCostReadingInputSchema)) body: IaMaintenanceCostReadingInput): Promise<IaWidgetReading> {
+    return this.indicators.maintenanceCostCard(body);
+  }
+
+  @Post('indicators/card/critical-cars')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Carros críticos, com o período e o recorte do cartão (vale por uma hora)' })
+  criticalCarsCardReading(@Body(new ZodValidationPipe(iaCriticalCarsReadingInputSchema)) body: IaCriticalCarsReadingInput): Promise<IaWidgetReading> {
+    return this.indicators.criticalCarsCard(body);
   }
 
   @Post('indicators/impact')

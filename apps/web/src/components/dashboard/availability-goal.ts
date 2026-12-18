@@ -2,9 +2,8 @@
  * Meta e horas por carro da Disponibilidade operacional, como a API manda.
  *
  * Regra do cliente: cada carro deve estar disponível 24 h por dia menos os descontos
- * (abastecimento e manobra, limpeza e serviços programados); a meta é 20 h/dia no diesel
- * e 18 h/dia no elétrico, convertida em % sobre a base de cada tecnologia e ponderada pela
- * quantidade de carros do recorte. A conta é da API: a tela só lê `target` (meta; na ficha do
+ * (abastecimento e manobra, limpeza e serviços programados); a meta é 93% dessas horas
+ * exigidas, igual no diesel e no elétrico (desde 16/12/2026). A conta é da API: a tela só lê `target` (meta; na ficha do
  * carro, `availabilityTarget`) e `hoursPerCar` (média de horas disponíveis por carro por dia; na
  * ficha, `hoursPerDay`) e nunca refaz o cálculo.
  *
@@ -12,7 +11,7 @@
  */
 
 /** Referência enquanto a resposta não traz a meta (respostas antigas, carro só). */
-export const AVAILABILITY_TARGET_FALLBACK = 85;
+export const AVAILABILITY_TARGET_FALLBACK = 93;
 
 /** O que a tela lê da resposta; os campos são opcionais porque nem toda resposta os traz. */
 type GoalSource = { target?: number | null; availabilityTarget?: number | null; hoursPerCar?: number | null; hoursPerDay?: number | null } | null | undefined;
