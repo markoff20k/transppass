@@ -2062,3 +2062,51 @@ model IntegrationBatch {
   @@index([receivedAt])
   @@map("integration_batches")
 }
+
+/// Ações recomendadas pela ia.Transppass (tela Preventiva). O sistema acha os candidatos e calcula o
+/// ganho pelos dados dos últimos 90 dias; a IA só prioriza e redige. Recalculadas a cada 2 h; nada
+/// é executado sem a confirmação de uma pessoa. Tabela nova, sem relação obrigatória: o db push
+/// do deploy só acrescenta.
+model RecommendedAction {
+  id            String    @id @default(uuid()) @db.Uuid
+  /// Tipo + alvo (ex.: INSPECT:<carro>:<sistema>): a mesma ação recalculada atualiza a linha.
+  key           String    @unique @db.VarChar(200)
+  /// SEIZE, ADVANCE, INSPECT, CAMPAIGN ou PARTS
+  kind          String    @db.VarChar(12)
+  /// OPEN, DONE, DISMISSED ou EXPIRED
+  status        String    @default("OPEN") @db.VarChar(12)
+  rank          Int       @default(0)
+  title         String    @db.VarChar(200)
+  reason        String    @db.VarChar(400)
+  /// Carros, pacote, sistema, peças: o que o painel mostra e o que a confirmação dispara.
+  payload       Json
+  /// Quebras evitáveis, MKBF e custo por mês (estimativa pelos 90 dias).
+  gain          Json
+  /// ia (redigida pela ia.Transppass) ou rules (texto das regras)
+  writtenBy     String    @default("rules") @db.VarChar(8)
+  generatedAt   DateTime  @default(now())
+  decidedAt     DateTime?
+  decidedById   String?   @db.Uuid
+  dismissReason String?   @db.VarChar(300)
+  /// O que a confirmação criou (OS, parada, aviso), com o caminho para abrir.
+  result        Json?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, rank])
+  @@map("recommended_actions")
+}
+
+/// Cada rodada da análise das ações recomendadas: a base da conta (MKBF e custo da frota nos 90 dias).
+model RecommendedActionRun {
+  id        String   @id @default(uuid()) @db.Uuid
+  at        DateTime @default(now())
+  /// De, até, km, quebras, MKBF e custo corretivo por mês da frota no período da conta.
+  baseline  Json
+  /// Quantas ações abertas a rodada deixou e quem redigiu (ia ou rules).
+  actions   Int      @default(0)
+  writtenBy String   @default("rules") @db.VarChar(8)
+
+  @@index([at])
+  @@map("recommended_action_runs")
+}

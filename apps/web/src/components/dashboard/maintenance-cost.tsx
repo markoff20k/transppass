@@ -35,7 +35,8 @@ const VEHICLE_PREF = 'dash.maintenanceCost.vehicle';
 
 /**
  * Cartão grande "Custo de manutenção": o custo das peças aplicadas nas fichas do período,
- * preventiva × corretiva (não há mão de obra nos dados). O número principal é a fatia da
+ * preventiva, On-Condition (pneu e recapagem trocados pelo estado) e corretiva (não há mão de obra
+ * nos dados). O número principal é a fatia da
  * preventiva no custo, com a variação em pontos percentuais; embaixo, o valor e o custo por km de
  * cada lado, o gráfico empilhado (por dia, semana ou mês) e os grupos de peça que mais pesam na
  * corretiva. Endpoint próprio (/dashboard/maintenance-cost), com a leitura da ia.Transppass do
@@ -151,6 +152,11 @@ export function MaintenanceCostCard({
           {d ? <strong>{empty ? '—' : formatReaisShort(d.preventive.cost)}</strong> : <span className="skeleton pbd__sk" />}
           {d && !empty && <small title={kmTitle}>{perKm(d.preventive.perKm)}</small>}
         </div>
+        <div className="pbd__kpi mcost__side mcost__side--cond">
+          <span className="tp-kpi__label" title={b.onConditionHint}>{b.onCondition}</span>
+          {d ? <strong>{empty ? '—' : formatReaisShort(d.onCondition.cost)}</strong> : <span className="skeleton pbd__sk" />}
+          {d && !empty && <small title={kmTitle}>{perKm(d.onCondition.perKm)}</small>}
+        </div>
         <div className="pbd__kpi mcost__side mcost__side--corr">
           <span className="tp-kpi__label">{b.corrective}</span>
           {d ? <strong>{empty ? '—' : formatReaisShort(d.corrective.cost)}</strong> : <span className="skeleton pbd__sk" />}
@@ -181,7 +187,7 @@ export function MaintenanceCostCard({
               <MaintenanceCostChart
                 points={d.series}
                 bucket={d.bucket}
-                labels={{ months: t.dash.widgets.burndown.months, preventive: b.preventive, corrective: b.corrective, total: b.total, share: b.share, weekOf: b.weekOf }}
+                labels={{ months: t.dash.widgets.burndown.months, preventive: b.preventive, onCondition: b.onCondition, corrective: b.corrective, total: b.total, share: b.share, weekOf: b.weekOf }}
               />
               <section className="mcost__top" aria-label={b.topTitle}>
                 <span className="ind-card__foot-label" title={b.topHint}>{b.topTitle}</span>

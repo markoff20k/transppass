@@ -476,7 +476,7 @@ export class EventsService {
     // rodando: deferir para a parada programada e resolver em campo.
     if (flags.isSafety && input.destination === TriageDestination.DEFER) {
       throw new BadRequestException(
-        `Falha de segurança (${failureName}) não pode ser deferida para a parada programada`,
+        `Falha de segurança (${failureName}) não pode seguir na linha: o carro precisa de atendimento agora`,
       );
     }
 

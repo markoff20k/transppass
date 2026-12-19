@@ -87,7 +87,7 @@ await doc.pdf({
   displayHeaderFooter: true,
   headerTemplate: '<div></div>',
   footerTemplate: `<div style="width:100%;font-family:Barlow,'Segoe UI',sans-serif;font-size:7.5pt;color:#6b6c6b;padding:0 15mm;display:flex;justify-content:space-between;align-items:center;">
-    <span>Transppass · Módulo PCM · Roteiro de Validação Operacional · v1.0 · 29/10/2026</span>
+    <span>Transppass · Módulo PCM · Roteiro de Validação Operacional · v2.1 · 19/12/2026</span>
     <span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>`,
   margin: { top: '16mm', right: '15mm', bottom: '18mm', left: '15mm' },
 });

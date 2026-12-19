@@ -10,12 +10,13 @@ const at = (day: string, hour = 10) => new Date(`${day}T${String(hour).padStart(
 const cost = (corrective: number, perKm: number | null, over: Partial<MaintenanceCost> = {}): MaintenanceCost =>
   ({
     preventive: { cost: 1_000, perKm: perKm === null ? null : 0.1 },
+    onCondition: { cost: 0, perKm: perKm === null ? null : 0 },
     corrective: { cost: corrective, perKm },
     total: corrective + 1_000,
     preventiveShare: 0.1,
     km: 10_000,
     perKmThrough: '2026-11-30',
-    previous: { preventive: 0, corrective: 0, total: 0, preventiveShare: null },
+    previous: { preventive: 0, onCondition: 0, corrective: 0, total: 0, preventiveShare: null },
     shareDelta: null,
     bucket: 'month',
     series: [],

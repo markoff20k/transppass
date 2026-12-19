@@ -119,7 +119,7 @@ export class DashboardController {
     return this.foundDefectsService.build(query);
   }
 
-  /** Custo das peças do período, preventiva × corretiva, com o custo por km (cartão "Custo de manutenção"). */
+  /** Custo das peças do período, preventiva × On-Condition × corretiva, com o custo por km (cartão "Custo de manutenção"). */
   @Get('maintenance-cost')
   maintenanceCost(@Query(new ZodValidationPipe(maintenanceCostQuerySchema)) query: MaintenanceCostQuery): Promise<MaintenanceCost> {
     return this.maintenanceCostService.build(query);

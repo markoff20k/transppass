@@ -21,6 +21,7 @@ import type { VehiclesService } from '../vehicles/vehicles.service';
 import type { MetricsService } from '../metrics/metrics.service';
 import type { AvailabilityService } from '../metrics/availability.service';
 import type { MaintenanceCostService } from './maintenance-cost.service';
+import { costSideSql } from './maintenance-cost-sql';
 import { classifyFoundDefect, FOUND_DEFECT_FAMILIES, type FoundDefectFamilyKey } from './found-defects';
 import { FLEET_UNIVERSE, fleetGroupOf, fleetGroupWhere } from './fleet-group';
 import { lastKmDay } from './km-through';
@@ -359,8 +360,8 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
     }),
     deps.prisma.$queryRaw<{ vehicleId: string; corrective: number; preventive: number }[]>`
       SELECT r."vehicleId" AS "vehicleId",
-             coalesce(sum(m."totalCost") FILTER (WHERE NOT r."isPreventive"), 0)::float AS corrective,
-             coalesce(sum(m."totalCost") FILTER (WHERE r."isPreventive"), 0)::float AS preventive
+             coalesce(sum(m."totalCost") FILTER (WHERE (${costSideSql}) = 'corrective'), 0)::float AS corrective,
+             coalesce(sum(m."totalCost") FILTER (WHERE (${costSideSql}) = 'preventive'), 0)::float AS preventive
       FROM maintenance_record_materials m
       JOIN maintenance_records r ON r.id = m."recordId"
       JOIN vehicles v ON v.id = r."vehicleId"
@@ -700,7 +701,7 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
       used: car.used,
       fellBack: car.fellBack,
       dataThrough: car.dataThrough,
-      car: { preventive: car.preventive.cost, corrective: car.corrective.cost, total: car.total, correctivePerKm: car.corrective.perKm, preventivePerKm: car.preventive.perKm, km: Math.round(car.km) },
+      car: { preventive: car.preventive.cost, onCondition: car.onCondition.cost, corrective: car.corrective.cost, total: car.total, correctivePerKm: car.corrective.perKm, preventivePerKm: car.preventive.perKm, km: Math.round(car.km) },
       group: { corrective: costGroup.corrective.cost, correctivePerKm: costGroup.corrective.perKm, correctivePerCar: groupRunning > 0 ? costGroup.corrective.cost / groupRunning : null },
       fleet: { corrective: costFleet.corrective.cost, correctivePerKm: costFleet.corrective.perKm, correctivePerCar: fleetRunning > 0 ? costFleet.corrective.cost / fleetRunning : null },
       topCorrective: car.topCorrective.slice(0, 5).map((c) => ({ label: c.label, cost: c.cost })),

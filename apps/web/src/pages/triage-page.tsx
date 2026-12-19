@@ -450,7 +450,7 @@ function TriageDrawer({
               </option>
             ))}
           </select>
-          <span className="tp-help">O evento vira backlog do carro e entra na próxima parada preventiva.</span>
+          <span className="tp-help">O carro segue rodando e a ficha abre na Garagem em Operação (caixinha O), sem contar o carro como parado. Quando ele recolher, o Líder desmarca a caixinha O e o serviço entra na fila.</span>
         </div>
       )}
 

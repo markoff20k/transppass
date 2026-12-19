@@ -1,7 +1,8 @@
-import { formatReaisPerKm, formatReaisShort, INDICATOR_LARGE_KINDS, maintenanceCostQuerySchema } from '@app/shared';
+import { formatReaisPerKm, formatReaisShort, INDICATOR_LARGE_KINDS, maintenanceCostQuerySchema, maintenanceCostSide, type MaintenanceCostSideKey } from '@app/shared';
 import { computeMaintenanceCost, costBucket, costBuckets, costClassLabel, costPeriod, type CostDayRow, type MaintenanceCostInput } from './maintenance-cost';
 
-const day = (d: string, preventive: boolean, cost: number): CostDayRow => ({ day: d, preventive, cost });
+/** `true` = preventiva, `false` = corretiva (os testes de antes do On-Condition), ou o lado pelo nome. */
+const day = (d: string, side: boolean | MaintenanceCostSideKey, cost: number): CostDayRow => ({ day: d, side: side === true ? 'preventive' : side === false ? 'corrective' : side, cost });
 
 function compute(over: Partial<MaintenanceCostInput> = {}) {
   return computeMaintenanceCost({
@@ -174,15 +175,54 @@ describe('costBucket e costBuckets: por dia, por semana ou por mês', () => {
     });
     expect(r.bucket).toBe('month');
     expect(r.series).toEqual([
-      { key: '2026-01', from: '2026-01-01', to: '2026-01-31', preventive: 10, corrective: 20 },
-      { key: '2026-02', from: '2026-02-01', to: '2026-02-28', preventive: 0, corrective: 0 },
-      { key: '2026-03', from: '2026-03-01', to: '2026-03-31', preventive: 1, corrective: 5 },
+      { key: '2026-01', from: '2026-01-01', to: '2026-01-31', preventive: 10, onCondition: 0, corrective: 20 },
+      { key: '2026-02', from: '2026-02-01', to: '2026-02-28', preventive: 0, onCondition: 0, corrective: 0 },
+      { key: '2026-03', from: '2026-03-01', to: '2026-03-31', preventive: 1, onCondition: 0, corrective: 5 },
     ]);
   });
   it('período de um dia: um ponto só, por dia', () => {
     const r = compute({ requested: { from: '2026-11-10', to: '2026-11-10' }, current: [day('2026-11-10', true, 7)] });
     expect(r.bucket).toBe('day');
-    expect(r.series).toEqual([{ key: '2026-11-10', from: '2026-11-10', to: '2026-11-10', preventive: 7, corrective: 0 }]);
+    expect(r.series).toEqual([{ key: '2026-11-10', from: '2026-11-10', to: '2026-11-10', preventive: 7, onCondition: 0, corrective: 0 }]);
+  });
+});
+
+describe('On-Condition: pneu e recapagem trocados pelo estado', () => {
+  it('pneu e recapagem fora de ficha de quebra são On-Condition, também em ficha preventiva', () => {
+    expect(maintenanceCostSide({ className: 'PNEU', recordKind: 'G', isPreventive: false })).toBe('onCondition');
+    expect(maintenanceCostSide({ className: ' recapagem ', recordKind: 'R', isPreventive: false })).toBe('onCondition');
+    expect(maintenanceCostSide({ className: 'PNEU', recordKind: 'PV', isPreventive: true })).toBe('onCondition');
+  });
+  it('em ficha de quebra (A, S, T) o pneu segue a regra de sempre: estourou, é corretiva', () => {
+    for (const k of ['A', 'S', 'T']) expect(maintenanceCostSide({ className: 'PNEU', recordKind: k, isPreventive: false })).toBe('corrective');
+    expect(maintenanceCostSide({ className: 'RECAPAGEM', recordKind: 'S', isPreventive: true })).toBe('preventive');
+  });
+  it('as outras classes não mudam; insumo de pneu recondicionado não entra', () => {
+    expect(maintenanceCostSide({ className: 'MOTOR', recordKind: 'G', isPreventive: false })).toBe('corrective');
+    expect(maintenanceCostSide({ className: 'FREIO', recordKind: 'G', isPreventive: true })).toBe('preventive');
+    expect(maintenanceCostSide({ className: 'INSUMOS PNEUMATICOS RECON', recordKind: 'G', isPreventive: false })).toBe('corrective');
+    expect(maintenanceCostSide({ className: null, recordKind: null, isPreventive: false })).toBe('corrective');
+  });
+  it('o cartão soma o terceiro lado à parte: fora da corretiva e fora da fatia da preventiva', () => {
+    const r = compute({
+      requested: { from: '2026-11-01', to: '2026-11-30' },
+      current: [day('2026-11-03', true, 1000), day('2026-11-03', 'onCondition', 2000), day('2026-11-04', false, 7000)],
+      previous: [day('2026-10-03', 'onCondition', 500), day('2026-10-03', false, 500)],
+      km: 10_000,
+    });
+    expect(r.preventive.cost).toBe(1000);
+    expect(r.onCondition.cost).toBe(2000);
+    expect(r.corrective.cost).toBe(7000);
+    expect(r.total).toBe(10_000);
+    expect(r.preventiveShare).toBeCloseTo(0.1, 10);
+    expect(r.onCondition.perKm).toBeCloseTo(0.2, 10);
+    expect(r.previous).toMatchObject({ preventive: 0, onCondition: 500, corrective: 500, total: 1000 });
+    expect(r.series.find((p) => p.from <= '2026-11-03' && p.to >= '2026-11-03')).toMatchObject({ preventive: 1000, onCondition: 2000, corrective: 7000 });
+  });
+  it('o SQL usa a mesma lista de classes e de fichas de quebra', async () => {
+    const { costSideSql } = await import('./maintenance-cost-sql');
+    expect(costSideSql.values).toEqual(['PNEU', 'RECAPAGEM', 'A', 'S', 'T']);
+    expect(costSideSql.sql).toContain(`THEN 'onCondition'`);
   });
 });
 
@@ -223,8 +263,8 @@ describe('MaintenanceCostService: a remessa é a da frota inteira, também no ca
         const sql = strings.join('?');
         calls.push({ sql, values });
         if (sql.includes('max(m."appliedAt")')) return [{ d: '2026-11-20' }];
-        if (sql.includes('NOT r."isPreventive"')) return [{ className: 'MOTOR', cost: 80 }];
-        return [{ day: '2026-11-10', preventive: true, cost: 20 }, { day: '2026-11-10', preventive: false, cost: 80 }];
+        if (sql.includes("= 'corrective'")) return [{ className: 'MOTOR', cost: 80 }];
+        return [{ day: '2026-11-10', side: 'preventive', cost: 20 }, { day: '2026-11-10', side: 'corrective', cost: 80 }];
       }),
     };
     const metrics = { mkbf: jest.fn().mockResolvedValue({ kmTraveled: 1000 }) };

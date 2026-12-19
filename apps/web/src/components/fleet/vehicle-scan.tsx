@@ -324,6 +324,7 @@ function CostAndPreventive({ s }: { s: VehicleScan }) {
       <dl className="vscan__facts vscan__facts--kv">
         <div><dt>Custo corretivo de peças</dt><dd>{formatReaisShort(c.car.corrective)}</dd></div>
         <div><dt>Custo preventivo de peças</dt><dd>{formatReaisShort(c.car.preventive)}</dd></div>
+        <div><dt title="Pneu e recapagem trocados pelo estado, fora de ficha de quebra">Custo On-Condition de peças</dt><dd>{formatReaisShort(c.car.onCondition)}</dd></div>
         <div><dt>Custo por km (corretivo)</dt><dd>{perKm(c.car.correctivePerKm)} · grupo {c.group.correctivePerKm === null ? '—' : formatReaisPerKm(c.group.correctivePerKm).replace('/km', '')}</dd></div>
         <div><dt>Taxa de reincidência</dt><dd>{r.rate === null ? '—' : pct1(r.rate)} · grupo {r.groupRate === null ? '—' : pct1(r.groupRate)}</dd></div>
         <div>

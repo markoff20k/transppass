@@ -154,7 +154,7 @@ export class IaController {
 
   @Post('indicators/card/maintenance-cost')
   @HttpCode(200)
-  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Custo de manutenção (peças, preventiva × corretiva), com o período e o recorte do cartão (vale por uma hora)' })
+  @ApiOperation({ summary: 'A leitura da ia.Transppass sobre o cartão Custo de manutenção (peças, preventiva × On-Condition × corretiva), com o período e o recorte do cartão (vale por uma hora)' })
   maintenanceCostCardReading(@Body(new ZodValidationPipe(iaMaintenanceCostReadingInputSchema)) body: IaMaintenanceCostReadingInput): Promise<IaWidgetReading> {
     return this.indicators.maintenanceCostCard(body);
   }

@@ -697,7 +697,7 @@ Regras:
   }
 
   /**
-   * A leitura do cartão do custo de manutenção (peças, preventiva × corretiva) como ele está na
+   * A leitura do cartão do custo de manutenção (peças, preventiva × On-Condition × corretiva) como ele está na
    * tela: o período e o recorte da frota (ou o carro). Os números são os da mesma consulta do cartão.
    */
   maintenanceCostCard(input: IaMaintenanceCostReadingInput): Promise<IaWidgetReading> {
@@ -1247,8 +1247,8 @@ export function defectsFacts(d: FoundDefects, group: FleetGroupFilter | null) {
 }
 
 /**
- * O cartão do custo de manutenção em fatos para a ia.Transppass: a fatia da preventiva, os dois
- * lados com o custo por km, a variação contra o período anterior e os grupos de peça que mais pesam
+ * O cartão do custo de manutenção em fatos para a ia.Transppass: a fatia da preventiva, os três
+ * lados (preventiva, On-Condition, corretiva) com o custo por km, a variação contra o período anterior e os grupos de peça que mais pesam
  * na corretiva. Tudo escrito como o cartão mostra; a IA só redige.
  */
 export function costFacts(d: MaintenanceCost, group: FleetGroupFilter | null) {
@@ -1260,9 +1260,9 @@ export function costFacts(d: MaintenanceCost, group: FleetGroupFilter | null) {
     : group
       ? `recorte da frota: ${fleetText(group)}${d.fleetScope ? ` (${d.fleetScope.vehicles} de ${d.fleetScope.fleet} carros da frota)` : ''}`
       : 'frota inteira';
-  if (d.total <= 0) return { indicador: 'Custo de manutenção (peças): preventiva × corretiva', escopo, ...periodOf(d), semDados: 'sem dados para este período' };
+  if (d.total <= 0) return { indicador: 'Custo de manutenção (peças): preventiva × On-Condition × corretiva', escopo, ...periodOf(d), semDados: 'sem dados para este período' };
   return {
-    indicador: 'Custo de manutenção (peças): preventiva × corretiva',
+    indicador: 'Custo de manutenção (peças): preventiva × On-Condition × corretiva',
     escopo,
     ...periodOf(d),
     periodoAnterior: span(d.previousRange),
@@ -1271,6 +1271,7 @@ export function costFacts(d: MaintenanceCost, group: FleetGroupFilter | null) {
     ...(d.previous.preventiveShare !== null ? { fatiaDaPreventivaAntes: pctOf(d.previous.preventiveShare) } : {}),
     variacaoDaFatia: d.shareDelta !== null ? fmtDelta(d.shareDelta).replace('%', ' pp') : 'sem custo no período anterior',
     preventiva: side(d.preventive),
+    onCondition: { ...side(d.onCondition), oQueE: 'pneu e recapagem trocados pelo estado, fora de ficha de quebra (pneu que estourou segue corretiva)' },
     corretiva: side(d.corrective),
     ...(d.km > 0 ? { kmRodados: `${int(d.km)} km` } : { kmRodados: 'sem km no período' }),
     ondeACorretivaMaisGasta: d.topCorrective.map((c) => ({ grupo: c.label, valor: formatReaisShort(c.cost), fatiaDaCorretiva: pctOf(c.share) })),

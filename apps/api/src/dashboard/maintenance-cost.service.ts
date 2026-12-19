@@ -1,11 +1,12 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 import { Prisma } from '@prisma/client';
-import type { MaintenanceCost, MaintenanceCostQuery } from '@app/shared';
+import type { MaintenanceCost, MaintenanceCostQuery, MaintenanceCostSideKey } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { LiveService } from '../live/live.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { brtDay, brtStart, dayNum, dayOf } from './preventive-burndown';
+import { costSideSql } from './maintenance-cost-sql';
 import { computeMaintenanceCost, costPeriod, type CostClassRow, type CostDayRow } from './maintenance-cost';
 import { previousRangeOf } from './previous-range';
 import { fleetGroupOf, resolveFleetGroup } from './fleet-group';
@@ -18,7 +19,7 @@ const TTL_MS = 60_000;
 const RELATED_AREAS = new Set(['integracao', 'vehicles']);
 
 /**
- * Custo de manutenção (peças) por período, preventiva × corretiva (cartão do Dashboard).
+ * Custo de manutenção (peças) por período, preventiva × On-Condition × corretiva (cartão do Dashboard).
  *
  * As peças são as linhas de `maintenance_record_materials` ligadas a uma ficha; o carro é o da
  * ficha, e só a frota entra (guincho e carro de treinamento ficam fora, como no MKBF). O dia é o
@@ -125,14 +126,14 @@ export class MaintenanceCostService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async byDay(from: string, to: string, scope: VehicleScope | undefined): Promise<CostDayRow[]> {
-    const rows = await this.prisma.$queryRaw<{ day: string; preventive: boolean; cost: number }[]>`
-      SELECT to_char(m."appliedAt" - interval '3 hours', 'YYYY-MM-DD') AS day, r."isPreventive" AS preventive, coalesce(sum(m."totalCost"), 0)::float AS cost
+    const rows = await this.prisma.$queryRaw<{ day: string; side: MaintenanceCostSideKey; cost: number }[]>`
+      SELECT to_char(m."appliedAt" - interval '3 hours', 'YYYY-MM-DD') AS day, ${costSideSql} AS side, coalesce(sum(m."totalCost"), 0)::float AS cost
       FROM maintenance_record_materials m
       JOIN maintenance_records r ON r.id = m."recordId"
       JOIN vehicles v ON v.id = r."vehicleId"
       WHERE v.application = 'FROTA' AND ${this.rangeSql(from, to)} ${this.scopeSql(scope)}
       GROUP BY 1, 2`;
-    return rows.map((r) => ({ day: r.day, preventive: r.preventive, cost: Number(r.cost) }));
+    return rows.map((r) => ({ day: r.day, side: r.side, cost: Number(r.cost) }));
   }
 
   private async byClass(from: string, to: string, scope: VehicleScope | undefined): Promise<CostClassRow[]> {
@@ -141,7 +142,7 @@ export class MaintenanceCostService implements OnModuleInit, OnModuleDestroy {
       FROM maintenance_record_materials m
       JOIN maintenance_records r ON r.id = m."recordId"
       JOIN vehicles v ON v.id = r."vehicleId"
-      WHERE v.application = 'FROTA' AND NOT r."isPreventive" AND ${this.rangeSql(from, to)} ${this.scopeSql(scope)}
+      WHERE v.application = 'FROTA' AND (${costSideSql}) = 'corrective' AND ${this.rangeSql(from, to)} ${this.scopeSql(scope)}
       GROUP BY 1`;
     return rows.map((r) => ({ className: r.className, cost: Number(r.cost) }));
   }

@@ -43,6 +43,8 @@ import { buildStockTools } from './tools/stock';
 import { buildDiagnosisTools } from './tools/diagnosis';
 import { fleetFacets } from '../dashboard/fleet-group';
 import { burndownFacts } from './preventive-facts';
+import { RecommendedActionsService } from './actions/recommended-actions.service';
+import { RECOMMENDED_ACTION_KIND_LABELS, formatReaisShort as reaisShort } from '@app/shared';
 
 /**
  * As ferramentas do agente: só leitura, cada uma um recorte compacto dos
@@ -147,6 +149,7 @@ export class IaToolsService {
     private readonly impact?: ImpactService,
     private readonly materials?: MaterialsService,
     private readonly criticalCars?: CriticalCarsService,
+    private readonly actions?: RecommendedActionsService,
   ) {
     this.tools = [
       this.tool({
@@ -298,7 +301,7 @@ export class IaToolsService {
       this.tool({
         name: 'custo_manutencao',
         description:
-          'Custo de manutenção em PEÇAS (o cartão "Custo de manutenção" do Dashboard): quanto se gastou em peças aplicadas nas fichas da preventiva (ficha com item de KM LIM > 0) e da corretiva (todas as outras fichas) num intervalo, a fatia da preventiva no custo, a variação contra o período anterior de mesmo tamanho, o custo por km rodado de cada lado e os grupos de peça em que a corretiva mais gasta. Mão de obra não entra (não há esse dado). Pode recortar por um carro, por lote (E8, AR9) ou por tecnologia (Diesel, Elétrico). Use para "quanto gastamos em material/peças na preventiva (ou corretiva)", "custo de manutenção", "preventiva x corretiva em reais", "custo por km". Em mês fechado use o primeiro e o último dia do mês.',
+          'Custo de manutenção em PEÇAS (o cartão "Custo de manutenção" do Dashboard): quanto se gastou em peças aplicadas nas fichas, em três lados: On-Condition (pneu e recapagem trocados pelo estado, fora de ficha de quebra A, S ou T), preventiva (as outras peças de ficha com item de KM LIM > 0) e corretiva (as outras peças de todas as outras fichas), num intervalo, a fatia da preventiva no custo, a variação contra o período anterior de mesmo tamanho, o custo por km rodado de cada lado e os grupos de peça em que a corretiva mais gasta. Mão de obra não entra (não há esse dado). Pode recortar por um carro, por lote (E8, AR9) ou por tecnologia (Diesel, Elétrico). Use para "quanto gastamos em material/peças na preventiva (ou corretiva)", "custo de manutenção", "preventiva x corretiva em reais", "custo por km". Em mês fechado use o primeiro e o último dia do mês.',
         schema: z
           .object({ de: day, ate: day, carro: z.string().trim().min(1).max(16).optional(), lote: z.enum(['E8', 'AR9']).optional(), tecnologia: z.enum(['DIESEL', 'EBUS']).optional() })
           .refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] }),
@@ -337,6 +340,15 @@ export class IaToolsService {
         label: (i) =>
           `${RANKING_TITLE[i.indicador as RankingIndicator] ?? 'Indicador'} por ${String(i.por ?? 'grupo')}${typeof i.de === 'string' && typeof i.ate === 'string' && ISO_DAY.test(i.de) && ISO_DAY.test(i.ate) ? ` · ${periodLabel(i.de, i.ate)}` : ''}`,
         run: (i) => this.groupRanking(i.indicador as RankingIndicator, i.por as RankingDimension, String(i.de), String(i.ate)),
+      }),
+      this.tool({
+        name: 'acoes_recomendadas',
+        description:
+          'As ações recomendadas da tela Preventiva (cartão "Ações recomendadas"): o que o PCM deveria fazer agora para subir o MKBF e baixar o custo da corretiva, cada uma com o motivo em números, os carros, o ganho estimado (MKBF da frota e custo de peças de corretiva por mês, pelos últimos 90 dias) e o botão que dispara o fluxo; mais o ganho somado se fizer todas e as feitas ou dispensadas na semana. A análise roda a cada 2 h. Use para "o que eu faço agora?", "o que aumenta o MKBF?", "que ação reduz a corretiva?", "o que a IA recomenda?". A ação se confirma na tela Preventiva: você não executa nada.',
+        schema: z.object({}),
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        label: () => 'Ações recomendadas',
+        run: () => this.recommendedActions(),
       }),
       // Varredura do carro e carros críticos; estoque e consumo de peças; diagnóstico, defeitos e impacto.
       ...buildVehicleScanTools({
@@ -445,6 +457,36 @@ export class IaToolsService {
   }
 
   /** O mesmo número do cartão Custo de manutenção, no recorte pedido. */
+  /** As ações recomendadas como a tela Preventiva mostra: os mesmos números, para a IA só redigir. */
+  private async recommendedActions() {
+    if (!this.actions) throw new Error('Ações recomendadas indisponíveis');
+    const d = await this.actions.list();
+    if (d.status === 'never') return { aviso: 'A primeira análise das ações ainda não rodou; ela roda a cada 2 horas ou pelo botão Atualizar do cartão Ações recomendadas, na tela Preventiva.' };
+    const km = (n: number) => `${n.toLocaleString('pt-BR')} km`;
+    const br = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+    return {
+      onde: 'tela Preventiva, cartão Ações recomendadas (cada ação tem um botão que abre a confirmação)',
+      analiseDe: d.generatedAt,
+      proximaAnalise: d.nextAt,
+      baseDaConta: d.baseline ? { periodo: `${br(d.baseline.from)} a ${br(d.baseline.to)}`, mkbfDaFrota: d.baseline.mkbf === null ? null : km(d.baseline.mkbf), quebras: d.baseline.breakdowns, corretivaPorMes: reaisShort(d.baseline.correctiveMonth) } : null,
+      seFizerTodas: d.summary
+        ? { acoes: d.summary.actions, quebrasEvitaveis: d.summary.breakdowns, mkbfDaFrota: d.summary.mkbfAfter === null ? null : `+${km(d.summary.mkbfGain)} (para ${km(d.summary.mkbfAfter)})`, corretivaPorMes: `−${reaisShort(d.summary.costMonth)}` }
+        : null,
+      acoes: d.items.map((a) => ({
+        tipo: RECOMMENDED_ACTION_KIND_LABELS[a.kind],
+        titulo: a.title,
+        motivo: a.reason,
+        botao: a.button,
+        ganho: a.gain.mkbfGain > 0 || a.gain.costMonth > 0 ? { mkbfDaFrota: `+${km(a.gain.mkbfGain)}`, corretivaPorMes: `−${reaisShort(a.gain.costMonth)}`, quebrasEvitaveis90d: a.gain.breakdowns } : { observacao: a.gain.note },
+        carros: a.vehicles.slice(0, 12).map((v) => ({ carro: v.ccoPrefix ?? v.code, porque: v.note, ...(v.blocked ? { ficaDeFora: v.blocked } : {}) })),
+        ...(a.vehicles.length > 12 ? { maisCarros: a.vehicles.length - 12 } : {}),
+      })),
+      ...(d.items.length ? {} : { semAcao: 'Nenhuma ação pendente agora pelos dados dos últimos 90 dias.' }),
+      decididasNaSemana: d.recent.map((a) => ({ titulo: a.title, situacao: a.status === 'DONE' ? 'feita' : 'dispensada', por: a.decidedByName, ...(a.dismissReason ? { motivo: a.dismissReason } : {}) })),
+      regra: 'Ganho estimado pelo que aconteceu nos últimos 90 dias: inspeções pelas quebras que voltaram no mesmo sistema; preventivas pelo quanto os carros quebram e gastam acima da média da frota no mesmo km; peça antecipada não promete quebra, evita atrasar as preventivas.',
+    };
+  }
+
   private async maintenanceCostOf(i: Record<string, unknown>) {
     if (!this.maintenanceCost) throw new Error('Custo de manutenção indisponível');
     let vehicleId: string | undefined;

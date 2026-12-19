@@ -263,7 +263,7 @@ export function EventsPage() {
             <div className="tp-kpi">
               <span className="tp-kpi__label">Deferidos</span>
               <strong className="tp-kpi__value">{deferred}</strong>
-              <span className="tp-kpi__note">esperam a próxima parada preventiva</span>
+              <span className="tp-kpi__note">seguem rodando, com a ficha aberta na Garagem</span>
             </div>
           </div>
 

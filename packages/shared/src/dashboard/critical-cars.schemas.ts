@@ -212,7 +212,8 @@ export interface VehicleScan extends ScanPeriod {
     used: { from: string; to: string };
     fellBack: boolean;
     dataThrough: string | null;
-    car: { preventive: number; corrective: number; total: number; correctivePerKm: number | null; preventivePerKm: number | null; km: number };
+    /** On-Condition: pneu e recapagem trocados pelo estado, fora de ficha de quebra (`ON_CONDITION_CLASSES`). */
+    car: { preventive: number; onCondition: number; corrective: number; total: number; correctivePerKm: number | null; preventivePerKm: number | null; km: number };
     group: { corrective: number; correctivePerKm: number | null; correctivePerCar: number | null };
     fleet: { corrective: number; correctivePerKm: number | null; correctivePerCar: number | null };
     topCorrective: { label: string; cost: number }[];

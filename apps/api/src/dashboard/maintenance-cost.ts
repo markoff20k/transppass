@@ -1,11 +1,13 @@
-import type { MaintenanceCost, MaintenanceCostBucket, MaintenanceCostClass, MaintenanceCostPoint, WidgetScope } from '@app/shared';
+import type { MaintenanceCost, MaintenanceCostBucket, MaintenanceCostClass, MaintenanceCostPoint, MaintenanceCostSideKey, WidgetScope } from '@app/shared';
 import { previousRangeOf } from './previous-range';
 
 /**
- * Custo de manutenção (peças) por período, preventiva × corretiva, sem banco.
+ * Custo de manutenção (peças) por período, preventiva × On-Condition × corretiva, sem banco.
  *
- * Preventiva = peça aplicada em ficha preventiva (`isPreventive`: ficha com item de KM LIM > 0);
- * corretiva = peça de qualquer outra ficha (decisão do cliente: "preventiva × todo o resto"). Peça
+ * On-Condition = peça das classes de `ON_CONDITION_CLASSES` (pneu, recapagem) fora de ficha de
+ * quebra (A, S, T): troca pelo estado, sem falha (decisão do cliente em 19/12/2026).
+ * Preventiva = as outras peças de ficha preventiva (`isPreventive`: ficha com item de KM LIM > 0);
+ * corretiva = as outras peças de qualquer outra ficha ("preventiva × todo o resto"). Peça
  * sem ficha fica fora (o serviço não passa essas linhas). Não há mão de obra nos dados: é o custo
  * das peças.
  */
@@ -27,7 +29,7 @@ export const spanDays = (from: string, to: string) => dayNum(to) - dayNum(from) 
 /** Custo de um dia (dia civil de São Paulo) num dos lados. */
 export interface CostDayRow {
   day: string;
-  preventive: boolean;
+  side: MaintenanceCostSideKey;
   cost: number;
 }
 
@@ -138,20 +140,22 @@ export interface MaintenanceCostInput {
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
-const sumSide = (rows: CostDayRow[], preventive: boolean) => rows.reduce((s, r) => (r.preventive === preventive ? s + r.cost : s), 0);
+const sumSide = (rows: CostDayRow[], side: MaintenanceCostSideKey) => rows.reduce((s, r) => (r.side === side ? s + r.cost : s), 0);
 
 export function computeMaintenanceCost(input: MaintenanceCostInput): MaintenanceCost {
   const { used, fellBack } = costPeriod(input.requested, input.dataThrough);
   const previousRange = previousRangeOf(input.requested, used);
   // Só os dias do período usado (quem chama já filtra; aqui garante a conta).
   const inUsed = input.current.filter((r) => r.day >= used.from && r.day <= used.to);
-  const preventive = round2(sumSide(inUsed, true));
-  const corrective = round2(sumSide(inUsed, false));
-  const total = round2(preventive + corrective);
+  const preventive = round2(sumSide(inUsed, 'preventive'));
+  const onCondition = round2(sumSide(inUsed, 'onCondition'));
+  const corrective = round2(sumSide(inUsed, 'corrective'));
+  const total = round2(preventive + onCondition + corrective);
   const inPrev = input.previous.filter((r) => r.day >= previousRange.from && r.day <= previousRange.to);
-  const prevPreventive = round2(sumSide(inPrev, true));
-  const prevCorrective = round2(sumSide(inPrev, false));
-  const prevTotal = round2(prevPreventive + prevCorrective);
+  const prevPreventive = round2(sumSide(inPrev, 'preventive'));
+  const prevOnCondition = round2(sumSide(inPrev, 'onCondition'));
+  const prevCorrective = round2(sumSide(inPrev, 'corrective'));
+  const prevTotal = round2(prevPreventive + prevOnCondition + prevCorrective);
   const share = total > 0 ? preventive / total : null;
   const prevShare = prevTotal > 0 ? prevPreventive / prevTotal : null;
   const km = Math.max(0, input.km);
@@ -159,20 +163,20 @@ export function computeMaintenanceCost(input: MaintenanceCostInput): Maintenance
   const kmTo = input.kmThrough === undefined ? used.to : input.kmThrough !== null && input.kmThrough < used.to ? input.kmThrough : input.kmThrough === null ? null : used.to;
   const withKm = kmTo !== null && kmTo >= used.from ? inUsed.filter((r) => r.day <= kmTo) : [];
   const perKmThrough = km > 0 && kmTo !== null && kmTo >= used.from ? kmTo : null;
-  const perKm = (preventiveSide: boolean) => (perKmThrough ? round2(sumSide(withKm, preventiveSide)) / km : null);
+  const perKm = (side: MaintenanceCostSideKey) => (perKmThrough ? round2(sumSide(withKm, side)) / km : null);
 
   const bucket = costBucket(used.from, used.to);
   const axis = costBuckets(used.from, used.to, bucket);
-  const series: MaintenanceCostPoint[] = axis.map((b) => ({ ...b, preventive: 0, corrective: 0 }));
+  const series: MaintenanceCostPoint[] = axis.map((b) => ({ ...b, preventive: 0, onCondition: 0, corrective: 0 }));
   for (const r of inUsed) {
     // Os pontos estão em ordem: o primeiro cujo fim alcança o dia.
     const p = series.find((s) => r.day >= s.from && r.day <= s.to);
     if (!p) continue;
-    if (r.preventive) p.preventive += r.cost;
-    else p.corrective += r.cost;
+    p[r.side] += r.cost;
   }
   for (const p of series) {
     p.preventive = round2(p.preventive);
+    p.onCondition = round2(p.onCondition);
     p.corrective = round2(p.corrective);
   }
 
@@ -191,13 +195,14 @@ export function computeMaintenanceCost(input: MaintenanceCostInput): Maintenance
     .slice(0, COST_TOP_CLASSES);
 
   return {
-    preventive: { cost: preventive, perKm: perKm(true) },
-    corrective: { cost: corrective, perKm: perKm(false) },
+    preventive: { cost: preventive, perKm: perKm('preventive') },
+    onCondition: { cost: onCondition, perKm: perKm('onCondition') },
+    corrective: { cost: corrective, perKm: perKm('corrective') },
     total,
     preventiveShare: share,
     km,
     perKmThrough,
-    previous: { preventive: prevPreventive, corrective: prevCorrective, total: prevTotal, preventiveShare: prevShare },
+    previous: { preventive: prevPreventive, onCondition: prevOnCondition, corrective: prevCorrective, total: prevTotal, preventiveShare: prevShare },
     shareDelta: share !== null && prevShare !== null ? (share - prevShare) * 100 : null,
     bucket,
     series,

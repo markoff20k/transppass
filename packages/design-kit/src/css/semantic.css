@@ -214,6 +214,7 @@
   --chart-4: var(--tp-green-600);
   --chart-5: var(--tp-amber-500);
   --chart-6: var(--tp-violet-600);
+  --chart-7: var(--tp-cyan-600);
   --chart-grid: var(--tp-graphite-100);
   --chart-axis: var(--tp-graphite-400);
 
@@ -380,6 +381,7 @@
     --chart-4: var(--tp-green-400);
     --chart-5: var(--tp-amber-400);
     --chart-6: var(--tp-violet-400);
+    --chart-7: var(--tp-cyan-400);
     --chart-grid: var(--tp-graphite-800);
     --chart-axis: var(--tp-graphite-500);
 
@@ -529,6 +531,7 @@
   --chart-4: var(--tp-green-400);
   --chart-5: var(--tp-amber-400);
   --chart-6: var(--tp-violet-400);
+  --chart-7: var(--tp-cyan-400);
   --chart-grid: var(--tp-graphite-800);
   --chart-axis: var(--tp-graphite-500);
 

@@ -141,9 +141,26 @@ APP_URL=https://transppass.online
 
 e reinicie a API: `docker compose -f docker-compose.prod.yml up -d api`.
 
+## ia.Transppass (opcional)
+
+Sem chave, o robô do cabeçalho aparece desligado e o resto do sistema funciona igual. Para ligar, acrescente ao `.env`:
+
+```
+ANTHROPIC_API_KEY=...            # chave do provedor de IA
+IA_MODEL=claude-opus-5-5         # opcional; é o padrão
+IA_READING_HOUR=3                # hora da leitura noturna do mês nos Indicadores
+```
+
+e reinicie a API: `docker compose -f docker-compose.prod.yml up -d api`.
+
+- Para usar o modelo mais capaz, troque para `IA_MODEL=claude-fable-5-2`. Ele exige a retenção de dados padrão da conta do provedor (30 dias); numa conta com retenção zero a chamada é recusada. Nesse caso, volte para `claude-opus-5-5`.
+- Se o modelo recusar uma pergunta, o servidor do provedor tenta de novo com outro modelo (fallback). Isso já vem ligado e não precisa de configuração.
+- Cada resposta tem prazo de 2 minutos e até 16 mil tokens.
+- O nome do modelo e do fornecedor nunca aparece na tela.
+
 ## Rotinas automáticas
 
-A API roda sozinha, sem configuração: a cada 5 min marca janelas de reposição estouradas; a cada hora recalcula a projeção de km e escalona peças com prazo vencido; às 02:10 grava o snapshot mensal dos indicadores. Os endpoints de disparo manual continuam existindo.
+A API roda sozinha, sem configuração: a cada 5 min marca janelas de reposição estouradas; a cada hora recalcula a projeção de km e escalona peças com prazo vencido; às 02:10 grava o snapshot mensal dos indicadores; a cada 2 h (aos 5 minutos das horas pares) refaz a análise das ações recomendadas da Preventiva. Os endpoints de disparo manual continuam existindo.
 
 Também sobem com a API: a cada minuto, a reclassificação de PAM aberto há mais de 30 minutos como Socorro; a cada 30 min, a leitura de lentidão da CET (tabela `traffic_readings`; `TRAFFIC_DISABLED=true` desliga); a chuva da última hora e do dia vem da Open-Meteo (cache de 10 min, gravada em `rain_days`). As duas são usadas no letreiro e nas notas dos cartões de viagens perdidas e consumo diesel. O front guarda os arquivos das versões anteriores no volume `web_assets`, então quem está com a tela aberta durante um deploy não precisa apertar F5.
 
@@ -187,6 +204,51 @@ WHERE table_name IN ('work_orders','cleanings','work_order_tasks')
 ```
 
 As OS abertas antes da atualização continuam funcionando e terminam do jeito antigo (preventiva como serviço da corretiva, limpeza registrada na própria OS); só as novas nascem como OS ligadas. Nenhum indicador muda por causa disso (teste de não regressão na seção 5.3 do roteiro de validação).
+
+### Nota das versões de 14 a 18/12/2026 (peça na triagem, disponibilidade, custo e Carros críticos) — `db:push` automático
+
+Uma mudança no banco, aditiva:
+
+| Tabela | Mudança |
+| --- | --- |
+| `material_requests` | coluna nova `eventId` (uuid, **nula**), com índice e chave estrangeira para `failure_events`. Guarda a peça pedida pelo PCM na triagem: o pedido nasce preso à falha e passa para a OS quando ela abre |
+
+A coluna é nula e não tem restrição de unicidade, então o `db push` da subida da API aplica a mudança sem aviso de perda de dados. O deploy é o de sempre (backup antes, `build api web`, `up -d`, conferir no log "Your database is now in sync"). Para conferir no banco:
+
+```sql
+SELECT column_name, is_nullable FROM information_schema.columns
+WHERE table_name = 'material_requests' AND column_name = 'eventId';
+```
+
+Também entram nessas versões, sem mudança no banco:
+
+- a disponibilidade operacional pela diretriz da Transppass: 24 h menos abastecimento e manobra, limpeza e a preventiva apurada. A meta passa a ser 93% das horas exigidas;
+- o modo Comparar e o filtro por grupo da frota;
+- os cartões Custo de manutenção e Carros críticos;
+- a aba Raio-x na página do carro;
+- as novas consultas da ia.Transppass.
+
+O Histórico mensal guarda fotos dos meses passados. A rotina das 02:10 regrava só o mês corrente e o anterior; os meses mais antigos continuam com a foto já gravada. Para conferir um número, use o cartão: ele calcula na hora.
+
+### Nota da versão de 19/12/2026 (Ações recomendadas e On-Condition) — `db:push` automático
+
+Duas tabelas novas, sem relação com as que existem:
+
+| Tabela | Para quê |
+| --- | --- |
+| `recommended_actions` | As ações recomendadas da Preventiva: tipo, texto, carros, ganho, situação (aberta, feita, dispensada, expirada), quem decidiu e o que a confirmação criou |
+| `recommended_action_runs` | Cada rodada da análise (a cada 2 h): a base da conta (MKBF e custo da frota nos 90 dias) |
+
+Como são tabelas novas, o `db push` da subida da API cria as duas sem aviso de perda de dados. O deploy é o de sempre (backup antes, `build api web`, `up -d`, conferir no log "Your database is now in sync"). A primeira análise roda uns 30 segundos depois da subida; no log aparece `[Ações recomendadas] N ação(ões) aberta(s)`. Para conferir no banco:
+
+```sql
+SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'recommended_action%';
+SELECT status, count(*) FROM recommended_actions GROUP BY 1;
+```
+
+Também entra, sem mudança no banco, a categoria **On-Condition** no custo de manutenção: pneu e recapagem trocados pelo estado, fora de ficha de quebra, saem da corretiva.
+
+Variável opcional: `ACTIONS_DISABLED=true` desliga a análise automática (o botão Atualizar continua rodando na hora).
 
 ## Levar o banco da máquina de desenvolvimento para o servidor
 

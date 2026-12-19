@@ -18,6 +18,8 @@ import { IaIndicatorsService } from './ia-indicators.service';
 import { IA_PROVIDER, type IaProvider } from './ia-provider';
 import { AnthropicProvider } from './anthropic.provider';
 import { FakeProvider } from './fake.provider';
+import { RecommendedActionsService } from './actions/recommended-actions.service';
+import { RecommendedActionsController } from './actions/recommended-actions.controller';
 
 /**
  * ia.Transppass — o agente de PCM. O provedor vem do ambiente: com
@@ -27,12 +29,13 @@ import { FakeProvider } from './fake.provider';
  */
 @Module({
   imports: [MetricsModule, ConsumptionModule, QueueModule, WorkOrdersModule, EventsModule, VehiclesModule, SchedulingModule, DashboardModule, MaterialsModule, PendingModule],
-  controllers: [IaController],
+  controllers: [IaController, RecommendedActionsController],
   providers: [
     IaToolsService,
     IaService,
     IaReadingsService,
     IaIndicatorsService,
+    RecommendedActionsService,
     {
       provide: IA_PROVIDER,
       inject: [ConfigService],

@@ -1454,7 +1454,7 @@ export interface FoundDefects {
 }
 
 // ---------------------------------------------------------------------------
-// Custo de manutenção: o custo das peças aplicadas nas fichas, preventiva × corretiva
+// Custo de manutenção: o custo das peças aplicadas nas fichas, preventiva × On-Condition × corretiva
 // (conta em apps/api/src/dashboard/maintenance-cost.ts). Não há mão de obra nos dados.
 // ---------------------------------------------------------------------------
 
@@ -1477,6 +1477,27 @@ export type IaMaintenanceCostReadingBody = z.input<typeof iaMaintenanceCostReadi
 /** Eixo do gráfico do custo: por dia (até 2 semanas), por semana (até ~2 meses) ou por mês. */
 export type MaintenanceCostBucket = 'day' | 'week' | 'month';
 
+/**
+ * On-Condition: peça trocada pelo estado (desgaste), fora do plano por km e sem quebra. Entram as
+ * classes de material desta lista (como vêm no cadastro, sem acento, em maiúsculas), em qualquer
+ * ficha que não seja de quebra (A, S ou T); na ficha de quebra a peça segue a regra de sempre
+ * (pneu que estourou é corretiva). Decisão do cliente em 19/12/2026: por enquanto, pneu e recapagem.
+ */
+export const ON_CONDITION_CLASSES = ['PNEU', 'RECAPAGEM'] as const;
+/** Fichas de quebra (retorno não programado): nelas a peça On-Condition volta à regra de sempre. */
+export const BREAKDOWN_RECORD_KINDS = ['A', 'S', 'T'] as const;
+
+/** O lado do custo de uma peça aplicada. */
+export type MaintenanceCostSideKey = 'preventive' | 'onCondition' | 'corrective';
+
+/** O lado de uma peça: a mesma regra do SQL dos serviços (`costSideSql`). */
+export function maintenanceCostSide(row: { className: string | null | undefined; recordKind: string | null | undefined; isPreventive: boolean }): MaintenanceCostSideKey {
+  const cls = (row.className ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const breakdown = (BREAKDOWN_RECORD_KINDS as readonly string[]).includes((row.recordKind ?? '').trim().toUpperCase());
+  if (!breakdown && (ON_CONDITION_CLASSES as readonly string[]).includes(cls)) return 'onCondition';
+  return row.isPreventive ? 'preventive' : 'corrective';
+}
+
 export interface MaintenanceCostPoint {
   /** Dia (AAAA-MM-DD), começo da semana (AAAA-MM-DD: a segunda-feira ou o 1º dia do período) ou mês (AAAA-MM). */
   key: string;
@@ -1484,6 +1505,7 @@ export interface MaintenanceCostPoint {
   from: string;
   to: string;
   preventive: number;
+  onCondition: number;
   corrective: number;
 }
 
@@ -1505,7 +1527,10 @@ export interface MaintenanceCostSide {
 
 export interface MaintenanceCost {
   preventive: MaintenanceCostSide;
+  /** Peças trocadas pelo estado, fora do plano e sem quebra (`ON_CONDITION_CLASSES`). */
+  onCondition: MaintenanceCostSide;
   corrective: MaintenanceCostSide;
+  /** Preventiva + On-Condition + corretiva. */
   total: number;
   /** Parte da preventiva no custo total (0 a 1); nula sem custo no período. */
   preventiveShare: number | null;
@@ -1516,7 +1541,7 @@ export interface MaintenanceCost {
    * por km para no último dia com km da frota (custo e km do mesmo intervalo). Nulo sem km no período.
    */
   perKmThrough: string | null;
-  previous: { preventive: number; corrective: number; total: number; preventiveShare: number | null };
+  previous: { preventive: number; onCondition: number; corrective: number; total: number; preventiveShare: number | null };
   /** Variação da parte da preventiva em pontos percentuais (12,5 = +12,5 pp); nula sem custo num dos dois períodos. */
   shareDelta: number | null;
   bucket: MaintenanceCostBucket;

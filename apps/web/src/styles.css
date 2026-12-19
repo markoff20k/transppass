@@ -7888,11 +7888,12 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 /* ---- Custo de manutenção: peças, preventiva × corretiva (cartão grande dos Indicadores) ---- */
 .mcost .widget__filters { align-items: center; }
 .ind-card.mcost { container: mcost / inline-size; }
-.ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); }
+.ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: minmax(0, 1.1fr) repeat(3, minmax(0, 1fr)); }
 /* O texto de apoio com a mesma altura do cartão vizinho (duas linhas), para os gráficos começarem juntos. */
 .mcost__kpis .pbd__kpi small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: calc(2 * 1.3em); overflow-wrap: anywhere; }
 /* O ponto de cada lado é a cor da série no gráfico (legenda dos números). */
 .pbd__kpi.mcost__side--prev { --kpi-color: var(--chart-3); }
+.pbd__kpi.mcost__side--cond { --kpi-color: var(--chart-7); }
 .pbd__kpi.mcost__side--corr { --kpi-color: var(--chart-2); }
 /* Gráfico à esquerda, grupos da corretiva à direita; um embaixo do outro no cartão estreito. */
 .mcost__grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(176px, 1fr); gap: 12px 20px; flex: 1; min-height: 0; }
@@ -7912,7 +7913,7 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
   .mcost__grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
-  .ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mcost__kpis .pbd__kpi strong { font-size: 21px; }
 }
 
@@ -9060,4 +9061,189 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
   .vscan__facts > div { grid-template-columns: minmax(0, 1fr); }
   .vscan__alerts li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .vscan__alerts li .tp-badge { justify-self: start; }
+}
+
+/* ---- Ações recomendadas (Preventiva): a ia.Transppass sugere, a pessoa confirma ---------- */
+.ract__head { flex-wrap: wrap; gap: 12px 16px; }
+.ract__title { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 320px; }
+/* O cabeçalho dos cartões põe o primeiro bloco em grade: aqui o robô fica ao lado do título. */
+.ccard.ract .ccard__head > .ract__title { display: flex; align-items: center; gap: 12px; }
+.ract__title > div { display: grid; gap: 2px; min-width: 0; }
+.ract__title h3 { margin: 0; }
+.ract__bot { display: inline-flex; flex: none; }
+.ract__tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.ract__when { font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: nowrap; }
+.ract .is-spinning { animation: tp-spin 1s linear infinite; }
+.ract__body { display: grid; gap: 16px; }
+/* Ícones em botão de tamanho fixo: a regra global de svg não pode espremê-los. */
+.ract svg, .ract-panel svg, .ract-feature svg { flex: none; max-width: none; }
+
+/* O ganho somado das ações abertas. */
+.ract__summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; padding: 14px 18px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); }
+.ract__summary-lead { flex: 1 1 200px; font-size: var(--tp-text-md); font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.ract__summary-item { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.ract__summary-item > span { font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.ract__summary-item strong { font-size: var(--tp-text-xl); font-weight: 800; line-height: 1.1; color: var(--color-success-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ract__summary-item small { font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+
+/* Peças comuns às três formas. */
+.ract__icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); color: var(--color-text-secondary); }
+.ract__icon--sm { width: 32px; height: 32px; }
+.ract__kind { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); }
+.ract__name { font-size: var(--tp-text-md); font-weight: 700; line-height: 1.3; color: var(--color-text); text-wrap: balance; }
+.ract__why { font-size: var(--tp-text-sm); line-height: 1.45; color: var(--color-text-secondary); }
+.ract__gain { display: grid; gap: 2px; }
+.ract__gain > span { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.ract__gain strong { font-size: 17px; font-weight: 700; color: var(--color-success-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ract__note { font-size: var(--tp-text-sm); line-height: 1.4; color: var(--color-text-secondary); }
+.ract__go { min-height: 44px; white-space: nowrap; }
+.ract__dismiss { width: 40px; height: 40px; min-height: 40px; padding: 0; flex: none; }
+.ract__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 12px; border-top: var(--tp-border-thin) solid var(--color-border-subtle); font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+
+/* Nenhuma ação: a situação e o próximo passo, sem área vazia. */
+.ract__empty { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 18px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); }
+.ract__empty > div { flex: 1 1 260px; min-width: 0; }
+.ract__empty strong { font-size: var(--tp-text-md); color: var(--color-text); }
+.ract__empty p { margin: 2px 0 0; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.ract__empty-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: var(--tp-radius-md); background: var(--color-success-soft); color: var(--color-success-text); }
+
+/* A — Lista: o ganho e o botão alinhados em colunas, linha a linha. */
+.ract-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.ract-list__row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 250px 210px 40px; align-items: center; gap: 16px; padding: 16px 0; border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
+.ract-list__row:first-child { border-top: 0; padding-top: 4px; }
+.ract-list__text { display: grid; gap: 3px; min-width: 0; }
+.ract-list__gains { display: flex; align-items: center; gap: 20px; }
+.ract-list__gains .ract__gain:first-child { min-width: 92px; }
+.ract-list__row .ract__go { width: 100%; }
+
+/* B — Destaque: a ação de maior ganho num bloco escuro, as outras ao lado. */
+.ract-feature { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+.ract-hero { --hero-bg: var(--tp-graphite-900); --hero-tile: var(--tp-graphite-800); --hero-soft: var(--tp-graphite-700); display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: var(--tp-radius-lg); background: var(--hero-bg); color: var(--tp-graphite-50); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .ract-hero { --hero-bg: var(--tp-graphite-800); --hero-tile: var(--tp-graphite-700); --hero-soft: var(--tp-graphite-600); }
+}
+:root[data-theme='dark'] .ract-hero { --hero-bg: var(--tp-graphite-800); --hero-tile: var(--tp-graphite-700); --hero-soft: var(--tp-graphite-600); }
+.ract-hero__eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--tp-orange-300); }
+.ract-hero__title { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.2; color: #ffffff; text-wrap: balance; }
+.ract-hero__why { margin: 0; font-size: 15px; line-height: 1.5; color: var(--tp-graphite-200); }
+.ract-hero .car-code__lot, .ract-hero .car-code__num { color: #ffffff; }
+.ract-hero__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.ract-hero__tile { display: grid; gap: 2px; padding: 14px 16px; border-radius: var(--tp-radius-md); background: var(--hero-tile); }
+.ract-hero__tile span { font-size: var(--tp-text-sm); color: var(--tp-graphite-300); }
+.ract-hero__tile strong { font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--tp-green-300); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ract-hero__tile small { font-size: var(--tp-text-sm); color: var(--tp-graphite-200); }
+.ract-hero__note { margin: 0; padding: 12px 14px; border-radius: var(--tp-radius-md); background: var(--hero-tile); font-size: 15px; color: var(--tp-graphite-100); }
+.ract-hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: auto; }
+.ract-hero__go { min-height: 48px; padding: 0 24px; font-size: var(--tp-text-md); }
+.ract-hero__later { min-height: 48px; padding: 0 18px; border: 0; background: var(--hero-soft); color: var(--tp-graphite-50); }
+.ract-hero__later:hover { background: var(--tp-graphite-600); color: #ffffff; }
+.ract-feature__rest { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ract-feature__rest-title { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); }
+.ract-feature__item { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 14px; white-space: normal; border: 0; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; transition: background var(--tp-duration-fast) var(--tp-ease); }
+.ract-feature__item:hover { background: var(--color-surface-hover); }
+.ract-feature__item:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.ract-feature__item > svg:last-child { color: var(--color-text-muted); }
+.ract-feature__item-text { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.ract-feature__item-text strong { font-size: 15px; font-weight: 700; line-height: 1.3; }
+.ract-feature__item-gain { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-success-text); }
+
+/* C — Cartões: um por ação, todos da mesma altura, o ganho sempre no mesmo lugar. */
+.ract-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ract-cards__card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 18px; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); background: var(--color-surface); }
+.ract-cards__kind { display: inline-flex; align-items: center; gap: 8px; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); }
+.ract-cards__title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; color: var(--color-text); text-wrap: balance; }
+.ract-cards__why { margin: 0; font-size: var(--tp-text-sm); line-height: 1.45; color: var(--color-text-secondary); }
+.ract-cards__impact { display: grid; align-content: center; gap: 10px; min-height: 76px; margin-top: auto; padding: 12px 14px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); }
+.ract-cards__line { display: grid; grid-template-columns: 62px auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.ract-cards__line > span:first-child { font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.ract-cards__line strong { justify-self: end; font-size: 16px; font-weight: 800; color: var(--color-success-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ract-cards__bars { display: inline-flex; gap: 3px; }
+.ract-cards__bars i { width: 12px; height: 8px; border-radius: 2px; background: var(--color-border); }
+.ract-cards__bars i.is-on { background: var(--color-success); }
+.ract-cards__note { margin: 0; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.ract-cards__actions { display: flex; gap: 8px; }
+.ract-cards__actions .tp-btn--primary { flex: 1; min-height: 44px; }
+.ract-cards__more { display: flex; justify-content: center; }
+
+/* Decididas na semana. */
+.ract-recent { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.ract-recent li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 0; border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
+.ract-recent__text { display: grid; gap: 2px; min-width: 0; }
+.ract-recent__text strong { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.ract-recent__text small { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
+.ract-recent__links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--tp-text-xs); }
+
+/* O painel da ação (diálogo central). */
+.ract-panel { display: grid; gap: 18px; }
+.ract-panel__block h5 { margin: 0 0 8px; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); }
+.ract-panel__block p, .ract-panel__lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--color-text); }
+.ract-panel__tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ract-panel__tile { display: grid; gap: 2px; padding: 14px 16px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); }
+.ract-panel__tile span, .ract-panel__tile small { font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.ract-panel__tile strong { font-size: 24px; font-weight: 800; line-height: 1.15; color: var(--color-success-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ract-panel__note { margin: 0; padding: 12px 14px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); font-size: 15px; color: var(--color-text); }
+.ract-panel__cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 8px; max-height: 300px; padding: 2px; overflow: auto; }
+.ract-panel__cars:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: var(--tp-radius-md); }
+.ract-panel__car { display: flex; align-items: flex-start; gap: 10px; min-height: 48px; padding: 10px 12px; border: 1.5px solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); cursor: pointer; transition: border-color var(--tp-duration-fast) var(--tp-ease); }
+.ract-panel__car:hover { border-color: var(--color-border-strong); }
+.ract-panel__car.is-on { border-color: var(--color-text); }
+.ract-panel__car.is-blocked { border-style: dashed; cursor: not-allowed; opacity: 0.65; }
+.ract-panel__car input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--color-text); }
+.ract-panel__car-text { display: grid; gap: 2px; min-width: 0; }
+.ract-panel__car-text strong { font-size: 15px; font-weight: 700; color: var(--color-text); }
+.ract-panel__car-text small { font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-muted); }
+.ract-panel__block[data-missing='true'] .ract-panel__car:not(.is-blocked) { border-color: var(--color-danger); }
+.ract-panel__day { max-width: 240px; }
+.ract-panel__steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ract-panel__steps li { display: flex; gap: 12px; font-size: 15px; line-height: 1.45; color: var(--color-text); }
+.ract-panel__steps li > span:first-child { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--color-surface-sunken); font-size: var(--tp-text-sm); font-weight: 700; color: var(--color-text-secondary); }
+.ract-panel__how { margin: 0; font-size: var(--tp-text-sm); line-height: 1.45; color: var(--color-text-muted); }
+.ract-panel__parts { max-height: 260px; overflow: auto; }
+.ract-panel__spacer { flex: 1; }
+.ract-panel__reasons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ract-panel__reason { min-height: 40px; border: var(--tp-border-thin) solid var(--color-border); background: var(--color-surface); color: var(--color-text); }
+.ract-panel__reason.is-active { border-color: var(--color-text); background: var(--color-text); color: var(--color-surface); }
+.ract-panel__done { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ract-panel__done li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.ract-panel__done li > svg { color: var(--color-success); }
+.ract-panel__skipped { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--tp-radius-md); background: var(--color-warning-soft); font-size: var(--tp-text-sm); color: var(--color-text); }
+.ract-panel__skipped ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
+.ract-modal .tp-modal__foot { flex-wrap: wrap; }
+
+@media (max-width: 1200px) {
+  .ract-list__row { grid-template-columns: 44px minmax(0, 1fr) 210px 40px; }
+  .ract-list__gains { grid-column: 2; grid-row: 2; }
+  .ract-list__row .ract__go { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  .ract-list__row .ract__dismiss { grid-column: 4; grid-row: 1 / span 2; }
+  .ract-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .ract-feature { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .ract__tools { width: 100%; }
+  .ract__tools .tp-segmented { flex: 1; display: flex; }
+  .ract__tools .tp-segmented__item { flex: 1; }
+  .ract__when { order: 3; width: 100%; }
+  .ract-list__row { gap: 12px; }
+  .ract-list__text { grid-row: 1; }
+  .ract-list__row .ract__dismiss { grid-row: 1; align-self: start; }
+  .ract-list__gains { grid-column: 1 / -1; grid-row: 2; }
+  .ract-list__row .ract__go { grid-column: 1 / -1; grid-row: 3; }
+  .ract-cards { grid-template-columns: minmax(0, 1fr); }
+  .ract-hero { padding: 18px; }
+  .ract-hero__title { font-size: 21px; }
+  .ract-hero__tile strong { font-size: 24px; }
+  .ract-hero__go, .ract-hero__later { flex: 1; }
+  .ract-panel__tiles { grid-template-columns: minmax(0, 1fr); }
+  /* No celular: os dois botões principais lado a lado e o Dispensar embaixo, na largura toda. */
+  .ract-modal .tp-modal__foot > .tp-btn { flex: 1 1 auto; }
+  .ract-modal .ract-panel__spacer { display: none; }
+  .ract-panel__dismiss { order: 4; flex-basis: 100% !important; }
+  .ract-panel__cars { max-height: 240px; }
+  /* A lista sem o ícone: o texto ganha a largura. */
+  .ract-list__row .ract__icon { display: none; }
+  .ract-list__row { grid-template-columns: minmax(0, 1fr) 40px; }
+  .ract-list__text { grid-column: 1; }
+  .ract-list__row .ract__dismiss { grid-column: 2; }
 }

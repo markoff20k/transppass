@@ -1710,8 +1710,9 @@ function reaisAxis(v: number): string {
 }
 
 /**
- * Custo das peças do período, preventiva × corretiva, em barras empilhadas por dia, semana ou mês
- * (o eixo vem da API). A preventiva fica embaixo, em azul; a corretiva em cima, em grafite.
+ * Custo das peças do período, preventiva, On-Condition e corretiva, em barras empilhadas por dia,
+ * semana ou mês (o eixo vem da API). A preventiva fica embaixo, em azul; a On-Condition (pneu e
+ * recapagem trocados pelo estado) no meio, em ciano; a corretiva em cima, em grafite.
  */
 export function MaintenanceCostChart({
   points,
@@ -1720,11 +1721,11 @@ export function MaintenanceCostChart({
 }: {
   points: MaintenanceCostPoint[];
   bucket: MaintenanceCostBucket;
-  labels: { months: readonly string[]; preventive: string; corrective: string; total: string; share: string; weekOf: string };
+  labels: { months: readonly string[]; preventive: string; onCondition: string; corrective: string; total: string; share: string; weekOf: string };
 }) {
   const rows = points.map((p) => ({
     ...p,
-    total: p.preventive + p.corrective,
+    total: p.preventive + p.onCondition + p.corrective,
     label: bucket === 'month' ? `${labels.months[Number(p.key.slice(5, 7)) - 1] ?? p.key.slice(5, 7)}/${p.key.slice(2, 4)}` : `${p.key.slice(8, 10)}/${p.key.slice(5, 7)}`,
   }));
   const ax = niceAxis(0, Math.max(1, ...rows.map((r) => r.total)), { fromZero: true });
@@ -1740,6 +1741,7 @@ export function MaintenanceCostChart({
         oneLine
         items={[
           { kind: 'bar', color: 'var(--chart-3)', label: labels.preventive },
+          { kind: 'bar', color: 'var(--chart-7)', label: labels.onCondition },
           { kind: 'bar', color: 'var(--chart-2)', label: labels.corrective },
         ]}
       />
@@ -1760,6 +1762,7 @@ export function MaintenanceCostChart({
                   title={title}
                   rows={[
                     { label: labels.preventive, value: reaisFull(p.preventive), color: 'var(--chart-3)' },
+                    { label: labels.onCondition, value: reaisFull(p.onCondition), color: 'var(--chart-7)' },
                     { label: labels.corrective, value: reaisFull(p.corrective), color: 'var(--chart-2)' },
                     { label: labels.total, value: reaisFull(p.total) },
                     { label: labels.share, value: p.total > 0 ? pct(p.preventive / p.total) : '—' },
@@ -1769,6 +1772,7 @@ export function MaintenanceCostChart({
             }}
           />
           <Bar dataKey="preventive" stackId="cost" fill="var(--chart-3)" maxBarSize={34} {...CHART_ANIM} />
+          <Bar dataKey="onCondition" stackId="cost" fill="var(--chart-7)" maxBarSize={34} {...CHART_ANIM} />
           <Bar dataKey="corrective" stackId="cost" fill="var(--chart-2)" radius={[4, 4, 0, 0]} maxBarSize={34} {...CHART_ANIM} />
         </ComposedChart>
       </ResponsiveContainer>

@@ -81,19 +81,68 @@ O robô no cabeçalho abre a **ia.Transppass** (apelido Tipê): um agente que re
 
 **Fase 2**: a leitura do mês dos Indicadores ("IA da Transppass - Insights") pode ser redigida pelo modelo a partir dos números do quadro e da leitura de regras (`ai_readings`): toda noite na hora `IA_READING_HOUR` para o mês corrente, ou na hora pelo botão "Redigir agora" (ADMIN, PCM, GESTÃO). Sem leitura redigida, a tela mostra a leitura de regras; o cartão diz quem escreveu.
 
+**Analista de PCM** (dezembro de 2026). Além das consultas acima, o agente tem estas ferramentas:
+
+- `raio_x_carro`: full scan de um carro;
+- `carros_criticos`: ranking por custo corretivo, quebras, horas paradas e reincidência;
+- `almoxarifado` e `consumo_pecas`: saldo, ponto de pedido, pedidos abertos e consumo;
+- `diagnostico_falha` e `defeitos_constatados`: alegado × constatado e peças mais usadas;
+- `impacto_disponibilidade`: quais carros mais pesaram;
+- `custo_manutencao`: preventiva, On-Condition e corretiva;
+- `acoes_recomendadas`: as ações do cartão da Preventiva (abaixo), com o mesmo ganho.
+
+Também há o ranking por grupo da frota. As instruções pedem que o agente cruze as fontes (custo, quebras, eventos, estoque, preventiva) e proponha ações, com até 6 consultas por pergunta.
+
+As ferramentas usam a mesma conta das telas: `apps/api/src/dashboard/critical-cars.ts`, `maintenance-cost.ts` e `apps/api/src/ia/tools/`. O verso dos cartões grandes (Disponibilidade, MKBF, Preventivas, Defeitos) traz a leitura do cartão.
+
+### Ações recomendadas (Preventiva)
+
+O cartão **Ações recomendadas**, no topo da Preventiva, diz o que o PCM deveria fazer agora para subir o MKBF e baixar o custo da corretiva. Cada ação traz o motivo em números, o ganho estimado (MKBF da frota e custo de peças de corretiva por mês) e um botão. O botão abre a confirmação, e a confirmação dispara o fluxo de sempre em nome de quem confirmou:
+
+| Ação | Quando aparece | O que a confirmação faz |
+| --- | --- | --- |
+| Encaixar preventiva | Carros parados na oficina com a preventiva na faixa | "Encaixar preventiva" em cada carro marcado (`POST /scheduling/seize`) |
+| Preventiva antecipada | Carros com 3 quebras ou mais em 90 dias, acima da frota no mesmo km, e a janela a até 3.000 km | Parada programada no dia escolhido (`POST /scheduling`) |
+| Inspeção dirigida | O mesmo sistema quebrando de novo no carro (2 voltas ou mais) | OS avulsa de inspeção, em "Aguarda atuação" (`POST /work-orders`) |
+| Inspeção em grupo | O sistema quebra no modelo 1,5 vez ou mais que na frota, em 3 carros ou mais | Uma OS avulsa de inspeção por carro marcado |
+| Peça antecipada | Peças do kit sem saldo para as preventivas dos próximos 7 dias | Aviso no sininho do time do Almoxarifado, com as peças e as quantidades |
+
+O sistema acha as ações e calcula o ganho pelos últimos 90 dias (`apps/api/src/ia/actions/recommend.ts`). Inspeções valem as quebras que voltaram no mesmo sistema; preventivas valem o quanto o carro quebra e gasta acima da média da frota no mesmo km; a peça antecipada não promete quebra. A ia.Transppass só reescreve título e motivo: o texto dela entra se cada número já estiver nos fatos, senão fica o texto das regras. A análise roda a cada 2 h (aos 5 minutos das horas pares), ao subir a API se a última tiver mais de 2 h, e no botão Atualizar. Mostra até 6 ações, no máximo 2 do mesmo tipo; a feita ou dispensada não volta por 30 dias (a peça, por 7). Qualquer perfil confirma, por enquanto. Os três visuais (Lista, Destaque e Cartões) ficam lado a lado no seletor do cartão até o cliente escolher um. Tabelas `recommended_actions` e `recommended_action_runs`; rotas `GET /actions`, `POST /actions/refresh`, `POST /actions/:id/confirm` e `POST /actions/:id/dismiss`. `ACTIONS_DISABLED=true` desliga a análise automática.
+
+Quando o modelo recusa uma pergunta, o servidor do provedor tenta de novo com outro modelo (fallback `default`). Na tela aparece só "A ia.Transppass não pode responder a esta pergunta. Tente perguntar de outro jeito.".
+
 Configuração no `.env`: `ANTHROPIC_API_KEY` (chave do provedor de IA) liga o agente com o modelo `IA_MODEL` (padrão definido em `apps/api/src/ia`; o nome do modelo e do fornecedor nunca aparece na tela); `IA_PROVIDER=fake` liga um provedor simulado, sem chave e sem custo, que exercita toda a pipeline com respostas de mentira (desenvolvimento e QA); sem nenhum dos dois o agente aparece desligado. Rotas: `GET /api/ia/status`, `GET|POST /api/ia/conversations`, `POST /api/ia/conversations/:id/messages` (SSE), `GET|POST|DELETE /api/ia/readings/month/:AAAA-MM`. Testes: `npm test -w @app/api` (provedor simulado, ferramentas, loop de resposta, leitura do mês).
 
 ## Interface
 
-Shell com **sidebar recolhível** (trilho de 72px no desktop, gaveta abaixo de 1024px), **header** com atalhos de idioma, tema, contraste, notificações e perfil, e **subheader** controlado por cada tela. A tela inicial é o **dashboard**, em duas seções: **Agora** (fluxo da garagem com o Bacalhau, cartões MKBF do mês, Na fila e OS abertas que viram, letreiro de avisos com chuva e trânsito, a frota carro a carro) e **Indicadores** (cartões com período e escopo próprios, gráficos animados, dicas que se fixam com um clique e abrem os carros, análise de impacto por carro). As fórmulas estão na seção 5 do roteiro de validação.
+Shell com **sidebar recolhível** (trilho de 72px no desktop, gaveta abaixo de 1024px), **header** com atalhos de idioma, tema, contraste, notificações e perfil, e **subheader** controlado por cada tela. A tela inicial é o **dashboard**, em duas seções: **Agora** (fluxo da garagem com o Bacalhau, cartões MKBF do mês, Na fila e OS abertas que viram, letreiro de avisos com chuva e trânsito, a frota carro a carro) e **Indicadores** (cartões com período e escopo próprios, gráficos animados, dicas que se fixam com um clique e abrem os carros, análise de impacto por carro). Mais recursos dos Indicadores:
+
+- **Filtro por grupo da frota** (lote, tecnologia, classe, fabricante/modelo, carro; botão "Toda a frota"), que vale em todas as telas.
+- **Modo Comparar** (Diesel × Elétrico, E8 × AR9) nos cartões Disponibilidade, MKBF e Quebras.
+- **Custo de manutenção** (peças): preventiva, On-Condition (pneu e recapagem trocados pelo estado, fora de ficha de quebra) e corretiva, com a fatia da preventiva, R$/km até o último dia com km e os grupos de peça da corretiva.
+- **Carros críticos**, em Resumo e Ranking: os 10 carros que mais pesam em custo corretivo, quebras, horas paradas e reincidência. O clique abre o Raio-x do carro.
+
+A **disponibilidade operacional** segue a diretriz da Transppass (dezembro de 2026). A base é 24 h por carro, menos:
+
+- abastecimento e manobra: 30 min no diesel, 2 h 30 no elétrico;
+- limpeza: 10 min;
+- a preventiva apurada.
+
+A meta é 93% das horas exigidas. Todos os números da regra ficam em `packages/shared/src/metrics/availability-rules.ts`. As fórmulas estão na seção 5 do roteiro de validação, e o método está em `docs/disponibilidade/metodo.html`.
 
 O elemento de assinatura é o **render do ônibus** (`BusRender`): o carro da Transppass como um produto em estúdio, vista lateral com volumes, vidro com reflexo, rodas com aro e sombra no chão, na pintura da frota de São Paulo. A carroceria muda com a classe da Escala (Básico 12M, Padron 13M, ePadron 13M/15M, Articulado 18M, Biarticulado 23M e os elétricos com baterias no teto e tomada de recarga). O estado nunca pinta a carroceria: vira um instrumento, um por estado — asfalto e rodas correndo em linha, pisca-alerta âmbar quando espera, elevador com luz de trabalho na manutenção, lanterna vermelha piscando aguardando peça, scanner azul na inspeção, brilho e bolhas na lavagem, giroflex no socorro, luz de prontidão no pátio e cinza apagado fora de operação. Com `prefers-reduced-motion` nada se move e o chip do card continua dizendo o estado.
 
-O **Painel da frota** mostra cada carro num card com o render, o chip de estado, a barra até a próxima preventiva, km, média e o motorista ou a OS aberta. O card abre a **página do carro** (`/frota/:id`): disponibilidade, km, retornos e MKBF dos últimos 30 dias, o render grande com a ficha ao lado, o que vence primeiro (preventiva e vida dos componentes), km por dia e o histórico de ocorrências e OS.
+O **Painel da frota** mostra cada carro num card com o render, o chip de estado, a barra até a próxima preventiva, km, média e o motorista ou a OS aberta. O card abre a **página do carro** (`/frota/:id`): disponibilidade, km, retornos e MKBF dos últimos 30 dias, o render grande com a ficha ao lado, o que vence primeiro (preventiva e vida dos componentes), km por dia e o histórico de ocorrências e OS. A aba **Raio-x** (`?aba=raio-x`, `GET /vehicles/:id/scan`) faz o full scan do carro no período:
+
+- KPIs contra o grupo e a frota;
+- alertas e a situação agora, com o próximo passo;
+- quebras, custo, reincidência (o mesmo sistema de novo em até 30 dias) e preventiva.
+
+A **Triagem** deixa o PCM pedir peça já na decisão, com o kit da falha, as peças mais usadas no mesmo defeito e busca livre. O pedido nasce preso à falha (`material_requests.eventId`) e passa para a OS quando ela abre. Antes disso, o Almoxarifado separa e reserva, mas só entrega com OS. Se a falha fecha sem OS, o pedido é cancelado e o saldo volta.
 
 As **ordens de serviço** abrem em **Quadro** ou **Tabela** (escolha salva na conta): KPIs (OS abertas, em execução, aguardando peça, prazo estourado, relógio acumulado) contados só sobre a OS que segura o carro, "Ações pendentes da oficina" no topo, filtro por tipo (Corretiva, Preventiva, Limpeza), selo "Estourada" e, na Tabela, o mesmo botão de período do Dashboard (padrão: últimos 30 dias) com as OS importadas do sistema legado (selo "Sistema legado", só consulta). A **página da OS** mostra a faixa do carro, os serviços (S01…) e o painel do próximo passo; uma OS ligada diz "Ligada à OS-x" e a de origem lista as "OS ligadas".
 
-A **Garagem** (menu "Garagem / Fila", `/fila`) é a planilha da oficina: uma linha por ficha aberta, caixinhas **O** (carro na rua com a ficha aberta), **A** (aguardando peça, sem travar), **B** (Bacalhau, carro parado por peça) e **L** (liberação), serviços da ficha na própria linha (as tarefas da preventiva encaixada aparecem como P01, P02…), "Iniciar serviço", "Concluir", "Confirmar recebimento" da peça a retirar e liberação pela caixinha L. Toda ação é confirmada com a senha de um Líder (qualquer conta ativa de Manutenção ou Administrador; `POST /auth/confirm`, token de 120 s) e fica registrada no nome dele. Período e filtros por coluna (com as fichas do sistema legado em datas passadas), **Modo TV** (`/fila/tv`, segue os filtros da planilha) e a aba **Mecânicos** (alocação, TV em `/fila/mecanicos/tv`). Código em `apps/api/src/garage` e `apps/web/src/components/queue/garage-sheet.tsx`.
+A **Garagem** (menu "Garagem / Fila", `/fila`) é a planilha da oficina: uma linha por ficha aberta, caixinhas **O** (carro na rua com a ficha aberta), **A** (aguardando peça, sem travar), **B** (Bacalhau, carro parado por peça) e **L** (liberação), serviços da ficha na própria linha (as tarefas da preventiva encaixada aparecem como P01, P02…), "Iniciar serviço", "Concluir", "Confirmar recebimento" da peça a retirar e liberação pela caixinha L. Toda ação é confirmada com a senha de um Líder (qualquer conta ativa de Manutenção ou Administrador; `POST /auth/confirm`, token de 120 s) e fica registrada no nome dele. Período e filtros por coluna (com as fichas do sistema legado em datas passadas), **Modo TV** (`/fila/tv`, segue os filtros da planilha) e a aba **Mecânicos** (alocação, TV em `/fila/mecanicos/tv`). Almoxarifado e Limpeza também têm a fila de trabalho na TV (`/estoque/tv`, `/limpeza/tv`), com as ações na própria linha. O passo a passo para o cliente está em `docs/fluxos-os/fluxos.html` (PDF: `node tools/fluxos-os.mjs`). Código em `apps/api/src/garage` e `apps/web/src/components/queue/garage-sheet.tsx`.
 
 **OS ligadas** (`work_orders.originWorkOrderId`): a limpeza que nasce no encerramento técnico é uma OS própria do tipo Limpeza, e "Encaixar preventiva" abre uma OS Preventiva ligada à corretiva que segura o carro. A OS ligada não tem relógio (o tempo corre na OS de origem), não conta como segundo carro parado, fica fora de todas as contagens de OS e sai junto com a origem, na mesma hora. Regras em `apps/api/src/common/linked-work-order.ts` e `manual-work-order.ts`; OS abertas antes da mudança terminam do jeito antigo.
 

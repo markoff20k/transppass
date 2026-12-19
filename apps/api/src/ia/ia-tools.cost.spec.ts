@@ -6,12 +6,13 @@ import { IaToolsService } from './ia-tools.service';
 const card = (over: Partial<MaintenanceCost> = {}): MaintenanceCost =>
   ({
     preventive: { cost: 383_177.13, perKm: 0.162 },
+    onCondition: { cost: 0, perKm: 0 },
     corrective: { cost: 2_279_724.35, perKm: 0.964 },
     total: 2_662_901.48,
     preventiveShare: 0.1439,
     km: 2_365_932,
     perKmThrough: '2026-11-30',
-    previous: { preventive: 550_241.91, corrective: 2_172_288.76, total: 2_722_530.67, preventiveShare: 0.2021 },
+    previous: { preventive: 550_241.91, onCondition: 0, corrective: 2_172_288.76, total: 2_722_530.67, preventiveShare: 0.2021 },
     shareDelta: -5.8,
     bucket: 'week',
     series: [],

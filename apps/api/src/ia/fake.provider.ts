@@ -187,6 +187,12 @@ export class FakeProvider implements IaProvider {
     if (defects) return { text: JSON.stringify(defectsReading(JSON.parse(defects[1] as string) as FakeDefects)), usage };
     const cost = req.prompt.match(/<custo>([\s\S]*?)<\/custo>/);
     if (cost) return { text: JSON.stringify(costReading(JSON.parse(cost[1] as string) as FakeCost)), usage };
+    // Ações recomendadas: devolve o texto das regras (já conferido), como a IA real devolveria redigido.
+    const acoes = req.prompt.match(/<acoes>([\s\S]*?)<\/acoes>/);
+    if (acoes) {
+      const list = JSON.parse(acoes[1] as string) as { key: string; tituloAtual: string; motivoAtual: string }[];
+      return { text: JSON.stringify({ acoes: list.map((x) => ({ key: x.key, titulo: x.tituloAtual, motivo: x.motivoAtual })) }), usage };
+    }
     const crit = req.prompt.match(/<criticos>([\s\S]*?)<\/criticos>/);
     if (crit) return { text: JSON.stringify(criticalReading(JSON.parse(crit[1] as string) as FakeCritical)), usage };
     const card = req.prompt.match(/<cartao>([\s\S]*?)<\/cartao>/);
@@ -298,6 +304,8 @@ function pickTool(
   const car =
     s.match(/\b(?:carro|prefixo|ônibus|onibus|veículo|veiculo)\s*(\d{3,5})\b/) ??
     s.match(/\b(\d{3,5})\b/);
+  // "O que eu faço agora?": as ações recomendadas da Preventiva.
+  if (/recomend|o que (?:eu )?(?:fa[cç]o|fazer)|qual a[cç][aã]o|que a[cç][oõ]es/.test(s) && has('acoes_recomendadas')) return { name: 'acoes_recomendadas', input: {} };
   if (/consumo|diesel|km\/l|litros|kwh|rendimento/.test(s) && has('consumo_frota')) {
     return {
       name: 'consumo_frota',

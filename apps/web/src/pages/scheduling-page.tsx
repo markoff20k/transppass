@@ -33,6 +33,7 @@ import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
 import { PageReading } from '@/features/ia/page-reading';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
+import { RecommendedActionsCard } from '@/components/scheduling/recommended-actions';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -154,6 +155,9 @@ export function SchedulingPage() {
           <span className="tp-kpi__note">separação em D-1</span>
         </div>
       </div>
+
+      {/* O que fazer agora para subir o MKBF e baixar a corretiva: ações da ia.Transppass, com o ganho de cada uma. */}
+      <RecommendedActionsCard />
 
       <PageReading page="preventive" subject="a preventiva" />
 

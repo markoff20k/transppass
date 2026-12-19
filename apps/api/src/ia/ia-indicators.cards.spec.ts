@@ -77,11 +77,12 @@ function defectsOf(over: Record<string, unknown> = {}) {
 function costOf(over: Record<string, unknown> = {}) {
   return {
     preventive: { cost: 1_200_000, perKm: 0.4 },
+    onCondition: { cost: 0, perKm: 0 },
     corrective: { cost: 5_400_000, perKm: 1.8 },
     total: 6_600_000,
     preventiveShare: 1_200_000 / 6_600_000,
     km: 3_000_000,
-    previous: { preventive: 1_000_000, corrective: 6_000_000, total: 7_000_000, preventiveShare: 1 / 7 },
+    previous: { preventive: 1_000_000, onCondition: 0, corrective: 6_000_000, total: 7_000_000, preventiveShare: 1 / 7 },
     shareDelta: (1_200_000 / 6_600_000 - 1 / 7) * 100,
     bucket: 'day',
     series: [],
@@ -392,7 +393,7 @@ describe('IaIndicatorsService.maintenanceCostCard', () => {
 
   it('período sem custo: os fatos e o simulado dizem "sem dados para este período"', async () => {
     const { svc, maintenanceCost } = build(new FakeProvider());
-    const empty = costOf({ total: 0, preventive: { cost: 0, perKm: 0 }, corrective: { cost: 0, perKm: 0 }, preventiveShare: null, shareDelta: null, topCorrective: [] });
+    const empty = costOf({ total: 0, preventive: { cost: 0, perKm: 0 }, onCondition: { cost: 0, perKm: 0 }, corrective: { cost: 0, perKm: 0 }, preventiveShare: null, shareDelta: null, topCorrective: [] });
     maintenanceCost.build.mockResolvedValueOnce(empty);
     const r = await svc.maintenanceCostCard(iaMaintenanceCostReadingInputSchema.parse(period));
     expect(r.text).toContain('sem dados para este período');
