@@ -31,6 +31,11 @@ export interface IaCompleteRequest {
 export interface IaCompleteResult {
   text: string;
   usage: IaUsage;
+  /**
+   * A resposta parou no teto de tokens (o raciocínio do modelo conta nesse teto): o texto pode
+   * ter vindo cortado ou nem ter vindo. Ausente no provedor simulado, que nunca corta.
+   */
+  truncated?: boolean;
 }
 
 export interface IaProvider {

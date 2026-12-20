@@ -7,3 +7,5 @@ node_modules
 tools/qa-shots
 tools/QA-RESULTADO.json
 *.md
+# Aplicativo de abastecimento (Android): fora das imagens do servidor
+mobile

@@ -16,6 +16,7 @@ import {
 import {
   CONSUMPTION_FLAG_LABELS,
   ConsumptionFlag,
+  FUEL_APP_SOURCE,
   VehicleTechnology,
   type ConsumptionFleet,
   type ConsumptionQualityCar,
@@ -37,6 +38,7 @@ import { SortTh, useSortState } from '@/components/ui/sort-th';
 import { PeriodControl } from '@/components/ui/period-control';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { FuelShiftsCard } from '@/components/consumption/fuel-shifts-card';
 import { BackRows, FlipKpi, KpiAi, pctChange } from '@/components/ui/flip-kpi';
 import {
   comparisonOf,
@@ -498,6 +500,9 @@ export function ConsumptionPage() {
           </div>
         </CollapsibleCard>
 
+        {/* Turnos da bomba (aplicativo de abastecimento): o encerrante contra a soma dos carros. */}
+        {energy === VehicleTechnology.DIESEL && <FuelShiftsCard from={from} to={to} />}
+
         {empty ? (
           <section className="tp-card">
             <div className="tp-table__empty cons-empty">
@@ -953,7 +958,9 @@ export function ConsumptionPage() {
             Fonte do consumo:{' '}
             {data.source === 'sintético'
               ? 'dados sintéticos de desenvolvimento (a planilha real ainda não foi carregada)'
-              : `planilha ${data.source}`}{' '}
+              : data.source === FUEL_APP_SOURCE
+                ? 'aplicativo de abastecimento'
+                : `planilha ${data.source}`}{' '}
             · km do odômetro diário.
           </p>
         )}

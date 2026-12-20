@@ -4,6 +4,7 @@ import { Prisma, type User } from '@prisma/client';
 import {
   paginate,
   type ChangePasswordInput,
+  type SetPinInput,
   type CreateUserInput,
   type Paginated,
   type PublicUser,
@@ -229,6 +230,36 @@ export class UsersService {
     await this.audit.write({ actorId: id, action: user.mustChangePassword ? 'user.first-access' : 'user.password', entity: 'User', entityId: id });
   }
 
+  /**
+   * Cadastrar ou trocar o próprio PIN de confirmação. Pede a senha atual, como a troca de senha:
+   * o PIN assina ações no nome da pessoa (Garagem, abastecimento).
+   */
+  async setPin(id: string, input: SetPinInput): Promise<PublicUser> {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+    if (!(await argon2.verify(user.passwordHash, input.currentPassword))) {
+      throw new BadRequestException('Senha atual incorreta');
+    }
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: { pinHash: await argon2.hash(input.pin, { type: argon2.argon2id }), pinSetAt: new Date() },
+    });
+    // PIN novo: as chaves do aplicativo de abastecimento cifradas com o PIN antigo deixam de valer.
+    await this.prisma.fuelDeviceKey.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await this.audit.write({ actorId: id, action: user.pinHash ? 'user.pin' : 'user.pin.first', entity: 'User', entityId: id });
+    return toPublicUser(updated);
+  }
+
+  /** O administrador zera o PIN de alguém (esqueceu ou vazou): a pessoa cadastra outro em Meu perfil. */
+  async resetPin(id: string, actorId: string): Promise<PublicUser> {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+    const updated = await this.prisma.user.update({ where: { id }, data: { pinHash: null, pinSetAt: null } });
+    await this.prisma.fuelDeviceKey.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await this.audit.write({ actorId, action: 'user.pin.reset', entity: 'User', entityId: id });
+    return toPublicUser(updated);
+  }
+
   async list(query: UserQuery): Promise<Paginated<PublicUser>> {
     const where: Prisma.UserWhereInput = {
       ...(query.onlyActive ? { isActive: true } : {}),
@@ -292,6 +323,8 @@ export function toPublicUser(user: User): PublicUser {
     preferences: parsePreferences(user.preferences),
     isActive: user.isActive,
     mustChangePassword: user.mustChangePassword,
+    hasPin: !!user.pinHash,
+    pinSetAt: user.pinSetAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }

@@ -250,6 +250,42 @@ Também entra, sem mudança no banco, a categoria **On-Condition** no custo de m
 
 Variável opcional: `ACTIONS_DISABLED=true` desliga a análise automática (o botão Atualizar continua rodando na hora).
 
+**PIN do Líder (no lugar da senha).** A tabela `users` ganha duas colunas nulas, `pinHash` e `pinSetAt`, criadas pelo `db push` sem aviso. A partir desta versão as ações da Garagem pedem o **PIN do Líder**, não mais a senha. **Antes de liberar a Garagem para a oficina, cada Líder (Manutenção e administradores que confirmam) precisa cadastrar o PIN** em Meu perfil › PIN de confirmação (4 a 6 números, com a senha atual). Quem não cadastrou vê na Garagem o aviso de onde cadastrar. O administrador zera o PIN de alguém em Cadastros › Usuários. Para conferir quem já cadastrou:
+
+```sql
+SELECT name, role, "pinSetAt" FROM users WHERE "isActive" AND role IN ('MANUTENCAO', 'ADMIN') ORDER BY "pinSetAt" NULLS FIRST, name;
+```
+
+### Nota da versão de 19/12/2026 (aplicativo de abastecimento) — `db:push` automático
+
+**Banco.** O `db push` da subida aplica três tabelas novas e um valor novo no tipo de perfil, todos sem aviso de perda de dados:
+
+| Mudança | Para quê |
+| --- | --- |
+| `UserRole` ganha `ABASTECEDOR` | O perfil de quem usa o aplicativo da bomba |
+| `fuel_device_keys` | A chave de cada abastecedor em cada celular: o PIN abre a chave, e a chave assina os registros |
+| `fuel_shifts` | Turnos da bomba: encerrante na abertura e no fechamento, a soma dos carros e a diferença |
+| `fuel_records` | Cada abastecimento: carro, hodômetro, litros, o que o celular leu nas fotos e o caminho das fotos |
+
+**Fotos.** As fotos ficam no volume novo `fuel_photos`, montado em `/data/fuel` no contêiner da API (`FUEL_PHOTO_DIR`, já no `docker-compose.prod.yml`). O `up -d` cria o volume sozinho. Cada abastecimento leva três fotos de uns 150 KB; inclua o volume no backup do servidor.
+
+**Bombas.** Se a garagem não tiver três bombas, ponha `FUEL_PUMPS` no `.env` com os números delas, separados por vírgula (padrão `1,2,3`).
+
+**Consumo.** O consumo diário que chega pelo aplicativo vira a fonte oficial: a integração (`/api/integracao`) passa a ignorar os dias de carro que já vieram da bomba e conta esses dias como "ignorados" no resumo da remessa.
+
+**APK.** O aplicativo não vai no deploy do servidor. O APK é gerado à parte (`mobile/abastecimento`, `npm run apk`) e instalado nos celulares da bomba. Ele já aponta para `https://transppass.online/api`. Nada muda no CORS: as chamadas do app saem pelo Android.
+
+**Antes de entregar os celulares:**
+1. Em Cadastros › Usuários, crie cada abastecedor com o perfil **Abastecedor**.
+2. Cada um entra uma vez no app com e-mail e senha: troca a senha provisória e cria o PIN ali mesmo.
+
+Para conferir:
+
+```sql
+SELECT pump, "openedAt", "closedAt", "pumpLiters", "recordsLiters", "divergencePct" FROM fuel_shifts ORDER BY "openedAt" DESC LIMIT 10;
+SELECT name, "pinSetAt" FROM users WHERE role = 'ABASTECEDOR' ORDER BY name;
+```
+
 ## Levar o banco da máquina de desenvolvimento para o servidor
 
 O código vai pelo git; o banco não. Para o servidor ficar igual ao local (frota real, km, fichas, OS, movimento da garagem), o banco local viaja no repositório como `deploy/banco-transppass.sql.gz.enc`: um `pg_dump` em SQL puro, gzip, cifrado com AES-256 porque leva placa, chassi, RENAVAM e nome de motorista. A senha fica fora do git.

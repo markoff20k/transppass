@@ -57,5 +57,12 @@ describe('AnthropicProvider: toda chamada pede a reserva em caso de recusa', () 
     const r = await provider.complete({ system: 's', prompt: 'p', maxTokens: 500 });
     expect(((stream.mock.calls[0] as unknown[])[0] as Record<string, unknown>).fallbacks).toBe('default');
     expect(r.text).toBe('parte 1 parte 2');
+    expect(r.truncated).toBe(false);
+  });
+
+  it('complete: parada no teto de tokens (raciocínio sem texto) volta marcada como cortada', async () => {
+    const { provider } = withClient({ content: [thinking()], stop_reason: 'max_tokens' });
+    const r = await provider.complete({ system: 's', prompt: 'p', maxTokens: 600 });
+    expect(r).toMatchObject({ text: '', truncated: true });
   });
 });

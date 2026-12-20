@@ -32,6 +32,10 @@ export const envSchema = z.object({
   IA_MODEL: z.string().default('claude-opus-5-5'),
   /** Hora (0–23) em que a leitura do mês é redigida pelo modelo, todo dia. */
   IA_READING_HOUR: z.coerce.number().int().min(0).max(23).default(3),
+  /** Aplicativo de abastecimento: pasta das fotos (em produção, um volume próprio). */
+  FUEL_PHOTO_DIR: z.string().optional(),
+  /** Bombas de diesel da garagem, separadas por vírgula. */
+  FUEL_PUMPS: z.string().default('1,2,3'),
 });
 
 export type Env = z.infer<typeof envSchema>;

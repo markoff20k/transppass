@@ -145,10 +145,10 @@ describe('Garagem: a confirmação do Líder vale para toda ação', () => {
     for (const fn of actions(b)) expect(fn).not.toHaveBeenCalled();
   });
 
-  it('token expirado: pede a senha de novo', async () => {
+  it('token expirado: pede o PIN de novo', async () => {
     const b = build();
     await expect(start(b, await sign({ sub: LEADER, role: UserRole.MANUTENCAO, purpose: GARAGE_CONFIRM_PURPOSE, by: SESSION }, -5))).rejects.toThrow(
-      'A confirmação expirou. Digite a senha do Líder de novo.',
+      'A confirmação expirou. Digite o PIN do Líder de novo.',
     );
     for (const fn of actions(b)) expect(fn).not.toHaveBeenCalled();
   });

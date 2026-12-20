@@ -28,6 +28,7 @@ const ROLE_LABEL: Record<UserRole, string> = {
   ESTOQUE: 'Almoxarifado',
   LIMPEZA: 'Limpeza',
   GESTAO: 'Gestão',
+  ABASTECEDOR: 'Abastecimento',
 };
 const RANK: Record<string, number> = { critical: 0, warning: 1, info: 2, good: 3 };
 

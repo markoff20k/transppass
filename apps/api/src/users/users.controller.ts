@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   createUserSchema,
@@ -49,6 +49,12 @@ export class UsersController {
   @Post(':id/reset-link')
   resetLink(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<PasswordResetLink> {
     return this.auth.createResetLink(id, actorId);
+  }
+
+  /** Zera o PIN de confirmação: a pessoa cadastra outro em Meu perfil. */
+  @Delete(':id/pin')
+  resetPin(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<PublicUser> {
+    return this.users.resetPin(id, actorId);
   }
 
   @Patch(':id')

@@ -25,7 +25,7 @@ interface Props {
 
 /**
  * Painéis da Garagem: um diálogo central por ação, sem sair da planilha. Cada um pede só o
- * que falta e a senha do Líder; depois de confirmar, a planilha e as telas ligadas se atualizam.
+ * que falta e o PIN do Líder; depois de confirmar, a planilha e as telas ligadas se atualizam.
  */
 export function GaragePanels({ action, onClose, onSwitch }: Props) {
   if (!action) return null;

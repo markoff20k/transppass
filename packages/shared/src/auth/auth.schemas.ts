@@ -13,6 +13,32 @@ export const passwordSchema = z
   .min(8, 'A senha deve ter no mínimo 8 caracteres')
   .max(128, 'A senha deve ter no máximo 128 caracteres');
 
+/** PIN de confirmação: 4 a 6 dígitos, sem todos iguais e sem sequência (1234, 654321). */
+export const PIN_MIN_LENGTH = 4;
+export const PIN_MAX_LENGTH = 6;
+
+/** PIN fácil de adivinhar: todos os dígitos iguais ou em sequência, subindo ou descendo. */
+export function isWeakPin(pin: string): boolean {
+  if (/^(\d)\1+$/.test(pin)) return true;
+  const d = pin.split('').map(Number);
+  const step = (k: number) => d.every((v, i) => i === 0 || v === (d[i - 1]! + k + 10) % 10);
+  return step(1) || step(-1);
+}
+
+export const pinSchema = z
+  .string({ required_error: 'Informe o PIN' })
+  .regex(new RegExp(`^\\d{${PIN_MIN_LENGTH},${PIN_MAX_LENGTH}}$`), `O PIN tem de ${PIN_MIN_LENGTH} a ${PIN_MAX_LENGTH} números`);
+
+/** Cadastrar ou trocar o próprio PIN: pede a senha atual, como a troca de senha. */
+export const setPinSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Informe a senha atual'),
+    pin: pinSchema.refine((p) => !isWeakPin(p), 'PIN fácil demais: evite números repetidos ou em sequência'),
+    confirmPin: z.string(),
+  })
+  .refine((v) => v.pin === v.confirmPin, { message: 'Os dois PINs não são iguais', path: ['confirmPin'] });
+export type SetPinInput = z.infer<typeof setPinSchema>;
+
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Informe a senha'),
@@ -35,6 +61,8 @@ export const UserRole = {
   ESTOQUE: 'ESTOQUE',
   LIMPEZA: 'LIMPEZA',
   GESTAO: 'GESTAO',
+  /** Registra o abastecimento na bomba pelo aplicativo do celular; no sistema web só vê o próprio perfil. */
+  ABASTECEDOR: 'ABASTECEDOR',
 } as const;
 
 export type UserRole = (typeof UserRole)[keyof typeof UserRole];
@@ -53,6 +81,7 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
   ESTOQUE: 'Estoque',
   LIMPEZA: 'Limpeza',
   GESTAO: 'Gestão',
+  ABASTECEDOR: 'Abastecedor',
 };
 
 /** Onde os avisos rápidos (toasts) aparecem na tela. */
@@ -104,6 +133,9 @@ export const publicUserSchema = z.object({
   isActive: z.boolean(),
   /** Senha provisória: a pessoa precisa definir a sua antes de usar o sistema. */
   mustChangePassword: z.boolean(),
+  /** Já cadastrou o PIN de confirmação, e quando. */
+  hasPin: z.boolean(),
+  pinSetAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
 });
 

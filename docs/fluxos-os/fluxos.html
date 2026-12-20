@@ -109,7 +109,7 @@
   </div>
   <span class="eyebrow">Diagrama 1</span>
   <h1>Do evento à liberação do carro</h1>
-  <p class="lead">Na oficina, o Líder registra tudo pela Garagem, nas caixinhas <span class="box">O</span> <span class="box">A</span> <span class="box">B</span> <span class="box">L</span>, com a senha de um Líder. O carro conta como parado da abertura da OS (passo 4) até a liberação (passo 10), menos o tempo em que roda na rua.</p>
+  <p class="lead">Na oficina, o Líder registra tudo pela Garagem, nas caixinhas <span class="box">O</span> <span class="box">A</span> <span class="box">B</span> <span class="box">L</span>, com o PIN de um Líder. O carro conta como parado da abertura da OS (passo 4) até a liberação (passo 10), menos o tempo em que roda na rua.</p>
 
   <div class="flow" style="margin-top:2mm">
     <!-- 1 -->
@@ -180,14 +180,14 @@
     <li><span class="n">4</span><div><span class="t">A OS abre com o serviço da falha</span><span class="where">(automático)</span>
       <p>A OS nasce com o S01, já com as peças da triagem, e o relógio começa. Na Garagem a ficha aparece como Pendente. Se uma peça pedida não tem saldo, a ficha já nasce em Bacalhau.</p></div></li>
     <li><span class="n">5</span><div><span class="t">Iniciar o serviço</span><span class="where">(Garagem · Líder)</span>
-      <p>"Iniciar serviço" na linha da ficha: escolha o mecânico e confirme com a senha do Líder; os serviços pendentes começam com ele. A impressora da linha imprime a ficha que o mecânico leva para a valeta. Para um serviço só: clique na linha ("Serviços da ficha") e "Iniciar".</p></div></li>
+      <p>"Iniciar serviço" na linha da ficha: escolha o mecânico e confirme com o PIN do Líder; os serviços pendentes começam com ele. A impressora da linha imprime a ficha que o mecânico leva para a valeta. Para um serviço só: clique na linha ("Serviços da ficha") e "Iniciar".</p></div></li>
     <li><span class="n">6</span><div><span class="t">Peça</span><span class="where">(Garagem · Líder pede; Almoxarifado entrega)</span>
       <ul>
         <li><b>Caixinha A, "Falta peça":</b> escolha a peça e a quantidade. Com saldo, o serviço segue e a peça fica "a retirar": o mecânico retira, e o Líder confirma no ícone da linha ("Confirmar recebimento"). O saldo baixa nessa confirmação.</li>
         <li><b>Caixinha B, "Carro parado por falta de peça":</b> sem saldo, o carro vira Bacalhau. Quando o Almoxarifado entrega, a caixinha desmarca sozinha e o serviço volta a andar.</li>
       </ul></div></li>
     <li><span class="n">7</span><div><span class="t">Concluir o serviço</span><span class="where">(Garagem · Líder, quando o mecânico avisa)</span>
-      <p>Em "Serviços da ficha", "Concluir": no S01 escolha o defeito constatado (os mais vistos ou "Outro"). Tarefa de preventiva pede só a senha.</p></div></li>
+      <p>Em "Serviços da ficha", "Concluir": no S01 escolha o defeito constatado (os mais vistos ou "Outro"). Tarefa de preventiva pede só o PIN.</p></div></li>
     <li><span class="n">8</span><div><span class="t">Encerrar e inspecionar pela caixinha L</span><span class="where">(Garagem · Líder)</span>
       <p>No painel "Liberar o carro": marque cada corretiva como Concluída, confirme o defeito constatado e grave a inspeção (Aprovado, ou Reprovado com o motivo, que volta para retrabalho). Aprovado: "Enviar para a limpeza". Se algo impede, o painel mostra "O que falta" e "Quem resolve". O Inspetor também pode inspecionar pela página da OS.</p></div></li>
     <li><span class="n">9</span><div><span class="t">Limpeza</span><span class="where">(menu Limpeza · Limpeza)</span>
@@ -202,7 +202,7 @@
 <section class="page">
   <span class="eyebrow">Diagrama 2</span>
   <h1>A Garagem: status e caixinhas O A B L</h1>
-  <p class="lead">Menu "Garagem / Fila". Uma linha por ficha aberta, nos nomes que a oficina já usa. O Líder muda o status marcando a caixinha; cada caixinha abre um painel só e pede a senha do Líder.</p>
+  <p class="lead">Menu "Garagem / Fila". Uma linha por ficha aberta, nos nomes que a oficina já usa. O Líder muda o status marcando a caixinha; cada caixinha abre um painel só e pede o PIN do Líder.</p>
 
   <h2>Os seis status</h2>
   <div class="states">
@@ -246,15 +246,15 @@
   <span class="eyebrow">Diagrama 2 · descrição</span>
   <h1>Como o Líder usa a Garagem</h1>
 
-  <h2>Senha do Líder</h2>
-  <p>Todo painel termina com "Líder: <i>nome</i>" e o campo "Senha do Líder". Líder é qualquer conta ativa de Manutenção ou Administrador. Na troca de turno, use "Alterar" e escolha o próprio nome, sem sair do sistema. A ação fica registrada no nome do Líder que digitou a senha, não de quem está logado.</p>
+  <h2>PIN do Líder</h2>
+  <p>Todo painel termina com "Líder: <i>nome</i>" e o campo "PIN do Líder". Líder é qualquer conta ativa de Manutenção ou Administrador. Na troca de turno, use "Alterar" e escolha o próprio nome, sem sair do sistema. A ação fica registrada no nome do Líder que digitou o PIN, não de quem está logado.</p>
   <table>
     <thead><tr><th style="width:62mm">Mensagem</th><th>Quando aparece</th></tr></thead>
     <tbody>
-      <tr><td>"Senha incorreta. Confira e tente de novo."</td><td>Senha errada. O que foi preenchido no painel não se perde.</td></tr>
+      <tr><td>"PIN incorreto. Confira e tente de novo."</td><td>PIN errado. O que foi preenchido no painel não se perde.</td></tr>
       <tr><td>"Muitas tentativas. Aguarde alguns minutos."</td><td>Cinco erros em 5 minutos.</td></tr>
-      <tr><td>"Este Líder ainda está com a senha provisória…"</td><td>O Líder precisa trocar a senha antes de confirmar ações.</td></tr>
-      <tr><td>"A confirmação expirou. Digite a senha do Líder de novo."</td><td>A confirmação vale 2 minutos.</td></tr>
+      <tr><td>"<i>Nome</i> ainda não cadastrou o PIN…"</td><td>O Líder cadastra o PIN em Meu perfil, no item PIN de confirmação (4 a 6 números, com a senha atual).</td></tr>
+      <tr><td>"A confirmação expirou. Digite o PIN do Líder de novo."</td><td>A confirmação vale 2 minutos.</td></tr>
     </tbody>
   </table>
 
@@ -323,9 +323,9 @@
       <tr><td>Registrar evento</td><td>Eventos</td><td>CCO, PCM, Manutenção, Inspetor, Limpeza</td></tr>
       <tr><td>Triagem e pedido de peça na triagem</td><td>Triagem</td><td>PCM</td></tr>
       <tr><td>Despachar e acompanhar PAM ou Socorro</td><td>Socorro</td><td>Socorro, PCM (o CCO também despacha)</td></tr>
-      <tr><td>Iniciar e concluir serviço, pedir peça, confirmar recebimento, carro na rua (O)</td><td>Garagem, com a senha do Líder</td><td>Líder (Manutenção). PCM e Plantão abrem os painéis, mas precisam da senha de um Líder</td></tr>
+      <tr><td>Iniciar e concluir serviço, pedir peça, confirmar recebimento, carro na rua (O)</td><td>Garagem, com o PIN do Líder</td><td>Líder (Manutenção). PCM e Plantão abrem os painéis, mas precisam do PIN de um Líder</td></tr>
       <tr><td>Separar, informar falta e entregar peça</td><td>Almoxarifado ou /estoque/tv</td><td>Estoque</td></tr>
-      <tr><td>Encerrar e inspecionar pela caixinha L</td><td>Garagem, com a senha do Líder</td><td>Líder (Manutenção)</td></tr>
+      <tr><td>Encerrar e inspecionar pela caixinha L</td><td>Garagem, com o PIN do Líder</td><td>Líder (Manutenção)</td></tr>
       <tr><td>Inspeção pela página da OS</td><td>Ordens de serviço</td><td>Inspetor</td></tr>
       <tr><td>Limpeza e registro de avaria</td><td>Limpeza ou /limpeza/tv</td><td>Limpeza, Manutenção</td></tr>
       <tr><td>Decidir a avaria</td><td>Ordens de serviço</td><td>Manutenção</td></tr>
@@ -338,7 +338,7 @@
 
   <h2>O que mudou desde a versão de 07/12/2026</h2>
   <ul>
-    <li>A oficina registra tudo pela Garagem: o Líder marca as caixinhas O A B L e confirma com a senha. O mecânico não usa o sistema; ele recebe a ficha impressa.</li>
+    <li>A oficina registra tudo pela Garagem: o Líder marca as caixinhas O A B L e confirma com o PIN. O mecânico não usa o sistema; ele recebe a ficha impressa.</li>
     <li>Encerramento técnico e inspeção ficaram no painel da caixinha L. O Inspetor continua podendo inspecionar pela OS.</li>
     <li>O PCM pede peça já na triagem; o pedido passa para a OS quando ela abre.</li>
     <li>"Segue na linha" abre a ficha na Garagem em Operação, e o carro pode sair para rodar com a ficha aberta (caixinha O) sem contar como parado.</li>

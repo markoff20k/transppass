@@ -29,3 +29,5 @@ deploy/*.dump
 apps/api/prisma/data-full/
 docs/guia-mkbf/shots/
 docs/guia-apresentacao/shots/
+# Fotos do aplicativo de abastecimento gravadas pela API em desenvolvimento
+apps/api/storage/

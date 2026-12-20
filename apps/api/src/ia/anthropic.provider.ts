@@ -78,7 +78,13 @@ export class AnthropicProvider implements IaProvider {
       .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
       .map((b) => b.text)
       .join('');
-    return { text, usage: usageOf(message.usage) };
+    // O raciocínio (sempre ligado nesses modelos) gasta do mesmo teto de max_tokens que o texto:
+    // com teto curto, a resposta sai cortada no meio ou só com raciocínio, sem texto nenhum.
+    const truncated = message.stop_reason === 'max_tokens';
+    if (truncated) {
+      this.log.warn(`leitura parou no teto de ${req.maxTokens} tokens (${message.usage.output_tokens} gerados, ${text.length ? `${text.length} caracteres de texto` : 'sem texto'})`);
+    }
+    return { text, usage: usageOf(message.usage), truncated };
   }
 }
 

@@ -23,7 +23,15 @@ const readingSchema = z.object({
   insights: z.array(insightSchema).min(1).max(8),
 });
 /** A frase do dia: só o parágrafo, curto o bastante para caber numa linha do Dashboard. */
-const dayReadingSchema = z.object({ summary: z.string().trim().min(10).max(360) });
+const DAY_SUMMARY_MAX = 360;
+const dayReadingSchema = z.object({ summary: z.string().trim().min(10).max(DAY_SUMMARY_MAX) });
+/**
+ * Teto de tokens da frase do dia. O raciocínio do modelo (sempre ligado) gasta deste mesmo teto
+ * antes do texto: com 600, a resposta vinha cortada no meio do JSON ou só com raciocínio, vazia.
+ * O texto em si é curto; o teto é folga para o raciocínio, não convite para escrever mais.
+ */
+const DAY_MAX_TOKENS = 4000;
+const DAY_RETRY_MAX_TOKENS = 8000;
 
 /**
  * Fase 2: a leitura do mês redigida pela ia.Transppass.
@@ -199,22 +207,24 @@ Regras:
     const started = Date.now();
     let out: Awaited<ReturnType<IaProvider['complete']>>;
     try {
-      out = await provider.complete({ system, prompt, maxTokens: 600 });
+      out = await provider.complete({ system, prompt, maxTokens: DAY_MAX_TOKENS });
     } catch (err) {
       this.log.warn(`frase do dia ${key} falhou: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`);
       throw new ServiceUnavailableException(`Não foi possível redigir a leitura do dia: ${describeProviderError(err)}.`);
     }
     let parsed = parseDayReading(out.text);
-    // Fora do formato (texto longo demais, aspas quebrando o JSON, texto em volta): pede de novo uma vez,
-    // dizendo o que veio errado, como as outras leituras; só então desiste. O aviso diz o porquê.
+    // Fora do formato (aspas quebrando o JSON, resposta cortada ou vazia): pede de novo uma vez, dizendo
+    // o que veio errado, como as outras leituras; só então desiste. O aviso diz o porquê. Texto longo
+    // demais não volta: a frase é encurtada no fim de uma frase (parseDayReading).
     if (!parsed) {
-      const why = dayReadingProblem(out.text);
+      const why = dayReadingProblem(out.text, out.truncated);
       this.log.warn(`frase do dia ${key}: resposta fora do formato (${why}); pedindo de novo · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
       try {
         out = await provider.complete({
           system,
           prompt: `${prompt}\n\nSua resposta anterior não veio no formato pedido (${why}). Responda de novo SOMENTE com {"summary": "..."}: 1 ou 2 frases, até 240 caracteres, sem aspas duplas dentro do texto.`,
-          maxTokens: 600,
+          // Cortada no teto: o raciocínio gastou o que havia; a 2ª vez vai com folga maior.
+          maxTokens: out.truncated ? DAY_RETRY_MAX_TOKENS : DAY_MAX_TOKENS,
         });
       } catch (err) {
         this.log.warn(`frase do dia ${key} falhou na 2ª tentativa: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`);
@@ -222,7 +232,7 @@ Regras:
       }
       parsed = parseDayReading(out.text);
       if (!parsed) {
-        this.log.warn(`frase do dia ${key}: 2ª resposta fora do formato (${dayReadingProblem(out.text)}) · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
+        this.log.warn(`frase do dia ${key}: 2ª resposta fora do formato (${dayReadingProblem(out.text, out.truncated)}) · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
         throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura do dia no formato esperado.');
       }
     }
@@ -278,40 +288,82 @@ export function parseReading(text: string): z.infer<typeof readingSchema> | null
   return parseJson(text, readingSchema);
 }
 
+/**
+ * A frase do dia da resposta. Texto completo, mas acima do limite, não é descartado: é encurtado
+ * no fim da última frase que cabe (shortenDaySummary). Resposta cortada no meio do JSON não serve:
+ * o texto ficaria pela metade.
+ */
 export function parseDayReading(text: string): z.infer<typeof dayReadingSchema> | null {
-  return parseJson(text, dayReadingSchema);
+  const obj = extractJson(text);
+  const s = (obj as { summary?: unknown } | null)?.summary;
+  if (typeof s !== 'string') return null;
+  const parsed = dayReadingSchema.safeParse({ summary: shortenDaySummary(s) });
+  return parsed.success ? parsed.data : null;
 }
 
-/** Por que a frase do dia não passou: JSON quebrado, sem "summary", curta ou longa demais. */
-export function dayReadingProblem(text: string): string {
-  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+/**
+ * Encurta a frase do dia até o limite sem cortar no meio: fica com as frases inteiras que cabem;
+ * se nem a primeira couber, corta na última palavra e fecha com reticências. "2.342 km" e "27,1%"
+ * não quebram a frase (o ponto só fecha frase quando vem seguido de espaço).
+ */
+export function shortenDaySummary(text: string, max = DAY_SUMMARY_MAX): string {
+  const s = text.trim().replace(/\s+/g, ' ');
+  if (s.length <= max) return s;
+  const sentences = s.split(/(?<=[.!?;])\s+/);
+  let out = '';
+  for (const sentence of sentences) {
+    const next = out ? `${out} ${sentence}` : sentence;
+    if (next.length > max) break;
+    out = next;
+  }
+  if (out) return out.replace(/;$/, '.');
+  const cut = s.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, '')}…`;
+}
+
+/** Por que a frase do dia não passou: vazia, cortada no teto de tokens, JSON quebrado, sem "summary", curta demais. */
+export function dayReadingProblem(text: string, truncated = false): string {
+  const cleaned = stripFence(text);
+  if (!cleaned) return truncated ? 'resposta vazia: o raciocínio gastou todo o limite de tokens' : 'resposta vazia';
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
-  if (start < 0 || end <= start) return 'sem JSON na resposta';
-  let obj: unknown;
-  try {
-    obj = JSON.parse(cleaned.slice(start, end + 1));
-  } catch {
-    return 'JSON inválido (aspas ou texto cortado)';
-  }
+  if (start < 0) return truncated ? 'resposta cortada no limite de tokens, sem JSON' : 'sem JSON na resposta';
+  if (end <= start) return truncated ? 'resposta cortada no limite de tokens, antes de fechar o JSON' : 'JSON incompleto (sem o fechamento)';
+  const obj = extractJson(cleaned);
+  if (!obj) return 'JSON inválido (aspas ou texto cortado)';
   const s = (obj as { summary?: unknown }).summary;
   if (typeof s !== 'string') return 'sem o campo "summary"';
   const n = s.trim().length;
-  return n < 10 ? `texto curto demais (${n} caracteres)` : n > 360 ? `texto longo demais (${n} caracteres; o limite é 360)` : 'formato inesperado';
+  return n < 10 ? `texto curto demais (${n} caracteres)` : 'formato inesperado';
+}
+
+const stripFence = (text: string) => text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+
+/**
+ * O objeto JSON da resposta, mesmo vindo em cerca de código ou com texto em volta (inclusive
+ * texto com chaves antes do JSON): tenta de cada "{" até o último "}".
+ */
+function extractJson(text: string): unknown {
+  const cleaned = stripFence(text);
+  const end = cleaned.lastIndexOf('}');
+  for (let start = cleaned.indexOf('{'); start >= 0 && start < end; start = cleaned.indexOf('{', start + 1)) {
+    try {
+      const obj: unknown = JSON.parse(cleaned.slice(start, end + 1));
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+    } catch {
+      // tenta a próxima chave
+    }
+  }
+  return null;
 }
 
 /** O JSON da resposta, mesmo vindo em cerca de código ou com texto em volta. */
 function parseJson<T extends z.ZodTypeAny>(text: string, schema: T): z.infer<T> | null {
-  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    const parsed = schema.safeParse(JSON.parse(cleaned.slice(start, end + 1)));
-    return parsed.success ? (parsed.data as z.infer<T>) : null;
-  } catch {
-    return null;
-  }
+  const obj = extractJson(text);
+  if (obj === null) return null;
+  const parsed = schema.safeParse(obj);
+  return parsed.success ? (parsed.data as z.infer<T>) : null;
 }
 
 function toReading(r: { kind: string; key: string; summary: string; insights: unknown; model: string; usage: unknown; generatedAt: Date }): IaReading {

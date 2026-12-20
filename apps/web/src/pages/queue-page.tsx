@@ -80,7 +80,7 @@ export function QueuePage() {
     title: 'Garagem',
     description:
       view === 'planilha'
-        ? 'As fichas abertas na oficina. Marque a caixinha para mudar o status do carro; toda ação é confirmada com a senha do Líder.'
+        ? 'As fichas abertas na oficina. Marque a caixinha para mudar o status do carro; toda ação é confirmada com o PIN do Líder.'
         : 'Ordem automática por criticidade. Arraste o cartão para mudar a posição; toda mudança fica no histórico.',
     actions: (
       <>

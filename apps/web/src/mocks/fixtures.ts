@@ -33,6 +33,8 @@ export const baseMockUser = {
   avatarUrl: null,
   preferences: { shortcuts: [], notifications: true, notificationSound: true, mutedKinds: [], toastPosition: 'bottom-right' as const, panelLayout: 'side' as const, ticker: true, ui: {} },
   mustChangePassword: false,
+  hasPin: false,
+  pinSetAt: null,
   isActive: true,
   createdAt: new Date('2026-01-01T00:00:00Z').toISOString(),
 };
@@ -44,6 +46,8 @@ const baseUser = {
   avatarUrl: null,
   preferences: { shortcuts: [], notifications: true, notificationSound: true, mutedKinds: [], toastPosition: 'bottom-right' as const, panelLayout: 'side' as const, ticker: true, ui: {} },
   mustChangePassword: false,
+  hasPin: false,
+  pinSetAt: null,
   isActive: true,
   createdAt: new Date('2026-01-01T00:00:00Z').toISOString(),
 };

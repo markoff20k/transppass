@@ -13,7 +13,7 @@ const TABS: { key: GarageTab; label: string; description: string; tv: string }[]
   {
     key: 'garagem',
     label: 'Garagem',
-    description: 'As fichas abertas na oficina. Marque a caixinha para mudar o status do carro; toda ação é confirmada com a senha do Líder.',
+    description: 'As fichas abertas na oficina. Marque a caixinha para mudar o status do carro; toda ação é confirmada com o PIN do Líder.',
     tv: '/fila/tv',
   },
   {

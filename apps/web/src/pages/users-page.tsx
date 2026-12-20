@@ -290,6 +290,7 @@ const ROLE_HINTS: Record<UserRole, string> = {
   ESTOQUE: 'Fila de materiais, pool, kits e ferramentas.',
   LIMPEZA: 'Checklist de limpeza e avarias.',
   GESTAO: 'Só leitura de indicadores.',
+  ABASTECEDOR: 'Registra o abastecimento no aplicativo do celular, com o PIN.',
 };
 
 /**
@@ -366,6 +367,19 @@ function UserDrawer({
   });
 
   const isSelf = editing?.id === me?.id;
+  const drawerClient = useQueryClient();
+  // PIN de confirmação: o administrador só zera (a pessoa cadastra o novo em Meu perfil).
+  const [pinCleared, setPinCleared] = useState(false);
+  const pinMutation = useMutation({
+    meta: { success: 'PIN zerado: a pessoa cadastra outro em Meu perfil' },
+    mutationFn: () => api.delete<PublicUser>(`/users/${editing?.id}/pin`),
+    onSuccess: () => {
+      setPinCleared(true);
+      void drawerClient.invalidateQueries({ queryKey: ['users'] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível zerar o PIN'),
+  });
+  const hasPin = !!editing?.hasPin && !pinCleared;
   const [resetLink, setResetLink] = useState<PasswordResetLink | null>(null);
   const [copied, setCopied] = useState(false);
   const resetMutation = useMutation({
@@ -380,6 +394,7 @@ function UserDrawer({
   });
   useEffect(() => {
     setResetLink(null);
+    setPinCleared(false);
     setCopied(false);
   }, [mode]);
   const pending = create.isPending || update.isPending;
@@ -573,6 +588,26 @@ function UserDrawer({
                 é.
               </span>
             )}
+          </div>
+        )}
+
+        {editing && (editing.role === UserRole.MANUTENCAO || editing.role === UserRole.ADMIN || editing.hasPin) && (
+          <div className="reset-link">
+            <div className="reset-link__head">
+              <span className="tp-label">
+                <KeyRound size={14} /> PIN de confirmação
+              </span>
+              {hasPin && (
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" disabled={pinMutation.isPending} onClick={() => pinMutation.mutate()}>
+                  {pinMutation.isPending ? 'Zerando…' : 'Zerar PIN'}
+                </button>
+              )}
+            </div>
+            <span className="tp-help">
+              {hasPin
+                ? `Cadastrado${editing.pinSetAt && !pinCleared ? ` em ${formatDate(editing.pinSetAt)}` : ''}. Zere se a pessoa esqueceu ou se outra pessoa viu: ela cadastra outro em Meu perfil.`
+                : 'Ainda não cadastrado. A pessoa cadastra em Meu perfil; sem ele, não confirma as ações da Garagem.'}
+            </span>
           </div>
         )}
 

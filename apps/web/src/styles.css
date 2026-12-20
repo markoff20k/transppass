@@ -9203,6 +9203,9 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
 .ract-panel__reasons { display: flex; flex-wrap: wrap; gap: 8px; }
 .ract-panel__reason { min-height: 40px; border: var(--tp-border-thin) solid var(--color-border); background: var(--color-surface); color: var(--color-text); }
 .ract-panel__reason.is-active { border-color: var(--color-text); background: var(--color-text); color: var(--color-surface); }
+/* O hover do botão global escurece o fundo: aqui o motivo só acende a borda e mantém o texto legível. */
+.ract-panel__reason.tp-btn:hover:not(:disabled) { border-color: var(--color-text); background: var(--color-surface-hover); color: var(--color-text); }
+.ract-panel__reason.is-active.tp-btn:hover:not(:disabled) { background: var(--color-text); color: var(--color-surface); }
 .ract-panel__done { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .ract-panel__done li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .ract-panel__done li > svg { color: var(--color-success); }
@@ -9246,4 +9249,53 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
   .ract-list__row { grid-template-columns: minmax(0, 1fr) 40px; }
   .ract-list__text { grid-column: 1; }
   .ract-list__row .ract__dismiss { grid-column: 2; }
+}
+
+/* ---- PIN de confirmação (Meu perfil) ---------------------------------------------------- */
+.account__pin-state { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--tp-radius-md); background: var(--color-warning-soft); font-size: var(--tp-text-sm); color: var(--color-text); }
+.account__pin-state.is-set { background: var(--color-success-soft); }
+input.tp-input.account__pin { font-size: 20px; letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
+/* ---- Consumo: turnos da bomba (aplicativo de abastecimento) ---- */
+.fuel-shifts__loading { display: grid; place-items: center; min-height: 160px; }
+.fuel-shifts__totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--tp-space-3); margin: 0 0 var(--tp-space-4); }
+.fuel-shifts__totals > div { padding: var(--tp-space-3) var(--tp-space-4); border-radius: var(--tp-radius-md); background: var(--color-surface-sunken, var(--color-bg)); }
+.fuel-shifts__totals dt { font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+.fuel-shifts__totals dd { margin: 2px 0 0; font-size: var(--tp-text-lg); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-text); }
+.fuel-shifts__totals > div.is-alert { background: var(--color-warning-soft); }
+.fuel-shifts__totals > div.is-alert dd { color: var(--color-warning-text); }
+.fuel-shifts__filters { margin-bottom: var(--tp-space-3); }
+.fuel-shifts__table tr.is-clickable { cursor: pointer; }
+.fuel-shifts__table tr.is-clickable:hover td { background: var(--color-surface-hover); }
+.fuel-shifts__when { display: grid; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fuel-shifts__when span { font-size: var(--tp-text-xs); }
+.fuel-shifts__diff { color: var(--color-warning-text); font-weight: 700; }
+.fuel-shift { display: grid; gap: var(--tp-space-4); }
+.fuel-shift__check { padding: var(--tp-space-4); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); }
+.fuel-shift__check.is-divergent { border-color: var(--color-warning-border); background: var(--color-warning-soft); }
+.fuel-shift__check header { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-3); margin-bottom: var(--tp-space-3); }
+.fuel-shift__check h4 { margin: 0; font-size: var(--tp-text-md); }
+.fuel-shift__check dl { display: grid; gap: var(--tp-space-2); margin: 0; }
+.fuel-shift__check dl > div { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-3); font-size: var(--tp-text-sm); }
+.fuel-shift__check dt { color: var(--color-text-secondary); }
+.fuel-shift__check dd { display: inline-flex; align-items: center; gap: var(--tp-space-2); margin: 0; font-variant-numeric: tabular-nums; color: var(--color-text); }
+.fuel-shift__check .fuel-shift__total { padding-top: var(--tp-space-2); border-top: var(--tp-border-thin) solid var(--color-border); font-weight: 700; }
+.fuel-shift__check .fuel-shift__total dt { color: var(--color-text); }
+.fuel-shift__check p { margin: var(--tp-space-3) 0 0; font-size: var(--tp-text-xs); }
+.fuel-shift__car { display: grid; gap: 2px; }
+.fuel-shift__car .tp-muted { font-size: var(--tp-text-xs); }
+.fuel-shift__fixed { display: flex; justify-content: flex-end; align-items: center; gap: 4px; font-size: var(--tp-text-2xs); color: var(--color-text-secondary); }
+button.fuel-shift__photo { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-sm); background: var(--color-surface); color: var(--color-text-secondary); cursor: pointer; }
+button.fuel-shift__photo:hover { border-color: var(--color-text); color: var(--color-text); background: var(--color-surface-hover); }
+button.fuel-shift__photo svg { flex: none; width: 14px; height: 14px; max-width: none; }
+.fuel-shift__back { justify-self: start; }
+.fuel-shift__photo-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--tp-space-3); font-size: var(--tp-text-md); }
+.fuel-photos--one { grid-template-columns: minmax(0, 420px); }
+.fuel-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--tp-space-4); }
+.fuel-photo { display: grid; gap: var(--tp-space-2); margin: 0; }
+.fuel-photo__frame { display: grid; place-items: center; aspect-ratio: 3 / 4; max-width: 100%; overflow: hidden; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken, var(--color-bg)); }
+.fuel-photo__frame img { width: 100%; height: 100%; object-fit: contain; }
+.fuel-photo figcaption { display: grid; gap: 2px; font-size: var(--tp-text-sm); }
+.fuel-photo__note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+@media (max-width: 720px) {
+  .fuel-shifts__totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

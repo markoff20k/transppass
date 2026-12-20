@@ -26,13 +26,15 @@ export const GARAGE_CONFIRM_TTL_SECONDS = 120;
 
 export const confirmLeaderSchema = z.object({
   userId: z.string({ required_error: 'Escolha o Líder' }).uuid({ message: 'Escolha o Líder' }),
-  password: z.string({ required_error: 'Informe a senha do Líder' }).min(1, 'Informe a senha do Líder').max(128),
+  pin: z.string({ required_error: 'Informe o PIN do Líder' }).regex(/^\d{1,12}$/, 'O PIN só tem números'),
 });
 export type ConfirmLeaderInput = z.infer<typeof confirmLeaderSchema>;
 
 export interface GarageLeader {
   id: string;
   name: string;
+  /** Já cadastrou o PIN: sem ele, o Líder não confirma (cadastra em Meu perfil). */
+  hasPin: boolean;
 }
 
 export interface ConfirmLeaderResponse {

@@ -23,6 +23,7 @@ import {
   type VehicleRow,
   type WorkOrderRow,
 } from './integration.schemas';
+import { FUEL_APP_SOURCE } from '@app/shared';
 import {
   APPLICATION_BY_STATUS,
   BREAKDOWN_FICHA_GROUP,
@@ -407,7 +408,17 @@ export class IntegrationService {
 
       const consumption = batch.validate('consumo', body.consumo, consumptionRow, (r) => r.carro);
       if (consumption) {
-        const rows = known('consumo', consumption.count, consumption.ok);
+        const all = known('consumo', consumption.count, consumption.ok);
+        // O aplicativo de abastecimento é a fonte oficial: o dia que já veio da bomba não é sobrescrito.
+        const fromApp = new Set(
+          (
+            await this.prisma.consumptionReading.findMany({
+              where: { source: FUEL_APP_SOURCE, date: { in: [...new Set(all.map(({ row }) => row.data))].map(dbDate) } },
+              select: { vehicleId: true, date: true },
+            })
+          ).map((r) => `${r.vehicleId}|${r.date.toISOString().slice(0, 10)}`),
+        );
+        const rows = all.filter(({ row }) => !fromApp.has(`${vehicles.get(padCar(row.carro))!.id}|${dbDate(row.data).toISOString().slice(0, 10)}`));
         for (let i = 0; i < rows.length; i += 200) {
           await this.prisma.$transaction(
             rows.slice(i, i + 200).map(({ row }) => {
@@ -422,6 +433,7 @@ export class IntegrationService {
           );
         }
         consumption.count.aceitos += rows.length;
+        consumption.count.ignorados += all.length - rows.length;
       }
     });
   }

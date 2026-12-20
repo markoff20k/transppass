@@ -4,12 +4,14 @@ import type { Request } from 'express';
 import {
   accountActivityQuerySchema,
   changePasswordSchema,
+  setPinSchema,
   updatePreferencesSchema,
   updateProfileSchema,
   type AccountActivity,
   type AccountActivityQuery,
   type AccountSummary,
   type ChangePasswordInput,
+  type SetPinInput,
   type PublicUser,
   type UpdatePreferencesInput,
   type UpdateProfileInput,
@@ -65,6 +67,15 @@ export class ProfileController {
     @Query(new ZodValidationPipe(accountActivityQuerySchema)) query: AccountActivityQuery,
   ): Promise<AccountActivity[]> {
     return this.users.activity(userId, query);
+  }
+
+  /** O PIN de confirmação (Garagem, abastecimento): 4 a 6 números, com a senha atual. */
+  @Post('pin')
+  setPin(
+    @CurrentUser('sub') userId: string,
+    @Body(new ZodValidationPipe(setPinSchema)) body: SetPinInput,
+  ): Promise<PublicUser> {
+    return this.users.setPin(userId, body);
   }
 
   /** Também é a porta do primeiro acesso: com senha provisória, é a única escrita permitida. */

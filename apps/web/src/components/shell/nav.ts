@@ -134,6 +134,8 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** Os itens que o perfil pode ver, na ordem do menu. */
 export function navItemsFor(role: UserRole | undefined): NavItem[] {
+  // O abastecedor trabalha no aplicativo do celular; no navegador fica só o perfil.
+  if (role === UserRole.ABASTECEDOR) return [];
   return NAV_GROUPS.flatMap((g) => g.items).filter((i) => !i.paused && (!i.roles || (role !== undefined && i.roles.includes(role))));
 }
 

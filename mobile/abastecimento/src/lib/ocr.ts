@@ -1,0 +1,116 @@
+import type { FuelVehicle } from '@app/shared';
+
+/**
+ * Do texto que o celular leu na foto para o número que interessa. O leitor devolve as
+ * linhas com a altura de cada uma (letra grande = número pintado no carro, dígito do
+ * visor); aqui ficam só as regras, sem câmera, para poderem ser testadas.
+ *
+ * Nada aqui é decisão final: o abastecedor confere e corrige antes de registrar.
+ */
+
+export interface OcrLine {
+  text: string;
+  /** Altura da linha na foto, em pixels: quanto maior, mais provável ser o número procurado. */
+  height: number;
+}
+
+/** Números de uma linha. "812.450" é milhar; "148,6" e "812450.3" têm decimal. */
+export function numbersIn(text: string): { value: number; digits: string; decimal: boolean }[] {
+  const out: { value: number; digits: string; decimal: boolean }[] = [];
+  // Letras que o leitor confunde com dígitos no meio de um número (O→0, I/l→1, S→5, B→8).
+  const fixed = text.replace(/(?<=\d)[Oo](?=\d)|(?<=\d)[Il|](?=\d)/g, (c) => (c === 'O' || c === 'o' ? '0' : '1'));
+  const re = /\d+(?:[.\s]\d{3})*(?:[,.]\d{1,2})?/g;
+  for (const m of fixed.matchAll(re)) {
+    const tok = m[0];
+    const dec = /[,.](\d{1,2})$/.exec(tok);
+    const intPart = (dec ? tok.slice(0, -dec[0].length) : tok).replace(/[.\s]/g, '');
+    if (!intPart) continue;
+    const value = Number(`${intPart}${dec ? `.${dec[1]}` : ''}`);
+    if (Number.isFinite(value)) out.push({ value, digits: intPart, decimal: Boolean(dec) });
+  }
+  return out;
+}
+
+/** O carro: o prefixo do CCO (81759) ou o número da frota (759) pintado na lateral, na frente ou no letreiro. */
+export function pickVehicle(lines: OcrLine[], vehicles: FuelVehicle[]): { vehicle: FuelVehicle | null; read: string | null } {
+  const byPrefix = new Map(vehicles.filter((v) => v.ccoPrefix).map((v) => [v.ccoPrefix!, v]));
+  const byCode = new Map(vehicles.map((v) => [v.code.replace(/^0+/, ''), v]));
+  let best: { vehicle: FuelVehicle; score: number; read: string } | null = null;
+  let firstRead: string | null = null;
+  for (const line of lines) {
+    // Dígitos separados por espaço no adesivo ("81 759") contam como um número só.
+    const joined = line.text.replace(/(?<=\d)[\s.-](?=\d)/g, '');
+    for (const m of joined.matchAll(/\d{3,6}/g)) {
+      const d = m[0];
+      firstRead ??= d;
+      let v = byPrefix.get(d);
+      let score = 3;
+      if (!v) {
+        v = byCode.get(d.replace(/^0+/, ''));
+        score = 2;
+      }
+      if (!v && d.length >= 4) {
+        // Leitura com um dígito a mais ou a menos na frente: o fim bate com o número do carro.
+        v = byCode.get(d.slice(-3));
+        score = 1;
+      }
+      if (!v) continue;
+      const s = score * 1000 + line.height;
+      if (!best || s > best.score) best = { vehicle: v, score: s, read: d };
+    }
+  }
+  return best ? { vehicle: best.vehicle, read: best.read } : { vehicle: null, read: firstRead };
+}
+
+/**
+ * O hodômetro. Com o último km conhecido, vale o número logo acima dele (até 5.000 km
+ * depois); sem ele, o número maior da foto com pelo menos 4 dígitos.
+ */
+export function pickOdometer(lines: OcrLine[], lastKm: number | null): { km: number | null; plausible: boolean } {
+  const cands: { km: number; height: number }[] = [];
+  for (const line of lines) {
+    if (/l\/h|rpm|°|ºc|bar\b/i.test(line.text)) continue;
+    for (const n of numbersIn(line.text)) {
+      // A casa decimal do hodômetro (812450,3) fica de fora: o km é inteiro.
+      const km = Math.trunc(n.value);
+      if (n.digits.length >= 4 && n.digits.length <= 7) cands.push({ km, height: line.height });
+    }
+  }
+  if (cands.length === 0) return { km: null, plausible: false };
+  if (lastKm != null) {
+    const near = cands
+      .filter((c) => c.km >= lastKm - 50 && c.km <= lastKm + 5_000)
+      .sort((a, b) => Math.abs(a.km - lastKm) - Math.abs(b.km - lastKm));
+    if (near[0]) return { km: near[0].km, plausible: true };
+  }
+  const big = [...cands].sort((a, b) => b.height - a.height || b.km - a.km)[0]!;
+  return { km: big.km, plausible: lastKm == null };
+}
+
+/**
+ * Os litros no visor da bomba. O visor mostra também o preço e o total em reais: a linha
+ * com "litro" (ou a de baixo dela) ganha; a com "R$" ou "preço" perde. Sem ponto decimal
+ * (o visor de segmentos às vezes some com ele), tenta ÷10 e ÷100.
+ */
+export function pickLiters(lines: OcrLine[], typical: number | null): number | null {
+  const cands: { value: number; score: number }[] = [];
+  lines.forEach((line, i) => {
+    const label = `${lines[i - 1]?.text ?? ''} ${line.text}`;
+    const litersLabel = /litro|\bl\b|\blts?\b|volume/i.test(label);
+    const moneyLabel = /r\$|pre[çc]o|total|valor|\/l/i.test(line.text);
+    for (const n of numbersIn(line.text)) {
+      const options = n.decimal ? [n.value] : [n.value, n.value / 10, n.value / 100];
+      for (const v of options) {
+        if (v < 5 || v > 800) continue;
+        let score = line.height;
+        if (litersLabel) score += 400;
+        if (moneyLabel) score -= 600;
+        if (n.decimal || v !== n.value) score += 50;
+        if (typical) score -= Math.min(300, (Math.abs(v - typical) / typical) * 300);
+        cands.push({ value: Math.round(v * 100) / 100, score });
+      }
+    }
+  });
+  if (cands.length === 0) return null;
+  return cands.sort((a, b) => b.score - a.score)[0]!.value;
+}

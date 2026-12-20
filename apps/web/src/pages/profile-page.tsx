@@ -24,7 +24,11 @@ import {
   TOAST_POSITIONS,
   USER_ROLE_LABELS,
   changePasswordSchema,
+  PIN_MAX_LENGTH,
+  PIN_MIN_LENGTH,
+  setPinSchema,
   updateProfileSchema,
+  UserRole,
   type AccountActivity,
   type AccountActivityCategory,
   type AccountSummary,
@@ -32,8 +36,8 @@ import {
   type PublicUser,
   type ToastPosition,
   type UpdatePreferencesInput,
+  type SetPinInput,
   type UpdateProfileInput,
-  type UserRole,
 } from '@app/shared';
 import { disablePush, enablePush, pushState, type PushState } from '@/features/alerts/push';
 import { toast } from '@/lib/toast';
@@ -76,6 +80,7 @@ export function ProfilePage() {
       <div className="tp-grid-2">
         <PreferencesCard user={user} onSaved={updateUser} />
         <PasswordCard />
+        {PIN_ROLES.includes(user.role) && <PinCard user={user} onSaved={updateUser} />}
       </div>
       <AlertsCard user={user} onSaved={updateUser} />
       <ActivityCard />
@@ -570,6 +575,95 @@ function PasswordCard() {
           {started && <MissingHint req={req} />}
           <button type="submit" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending}>
             {mutation.isPending ? t.profile.saving : t.profile.changePassword}
+          </button>
+        </div>
+      </form>
+    </CollapsibleCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/** Quem confirma ações com o PIN: o Líder da Garagem (Manutenção), o abastecedor e o administrador. */
+const PIN_ROLES: string[] = [UserRole.MANUTENCAO, UserRole.ABASTECEDOR, UserRole.ADMIN];
+
+/**
+ * PIN de confirmação: 4 a 6 números que assinam as ações da Garagem no nome da pessoa (no lugar
+ * da senha, desde 19/12/2026). Cadastrar ou trocar pede a senha atual; o administrador zera.
+ */
+function PinCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser) => void }) {
+  const [pin, setPin] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [current, setCurrent] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const fueler = user.role === UserRole.ABASTECEDOR;
+  const pinUse = fueler ? 'Confirma cada abastecimento no aplicativo.' : 'Confirma as ações da Garagem no seu nome.';
+  const pinBlocked = fueler ? 'entra no aplicativo de abastecimento' : 'confirma as ações da Garagem';
+  const started = Boolean(pin || confirm || current);
+  const req = useRequired([
+    { id: 'pin-new', label: 'novo PIN', ok: pin.length >= PIN_MIN_LENGTH },
+    { id: 'pin-confirm', label: 'repetir o PIN', ok: confirm.length >= PIN_MIN_LENGTH },
+    { id: 'pin-current', label: 'senha atual', ok: current.trim().length > 0 },
+  ]);
+  const mutation = useMutation({
+    meta: { success: user.hasPin ? 'PIN trocado' : 'PIN cadastrado' },
+    mutationFn: (input: SetPinInput) => api.post<PublicUser>('/users/me/pin', input),
+    onSuccess: (u) => {
+      onSaved(u);
+      setPin('');
+      setConfirm('');
+      setCurrent('');
+      setError(null);
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o PIN.'),
+  });
+  const digits = (v: string) => v.replace(/\D/g, '').slice(0, PIN_MAX_LENGTH);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const parsed = setPinSchema.safeParse({ currentPassword: current, pin, confirmPin: confirm });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'PIN inválido');
+      return;
+    }
+    mutation.mutate(parsed.data);
+  }
+  const mark = (id: string) => (started ? req.mark(id) : {});
+
+  return (
+    <CollapsibleCard
+      id="perfil.pin"
+      className="tp-card"
+      headClassName="tp-card__head"
+      label="PIN de confirmação"
+      head={<CardHead title="PIN de confirmação" hint={`${pinUse} De ${PIN_MIN_LENGTH} a ${PIN_MAX_LENGTH} números.`} />}
+    >
+      <form className="account__form" onSubmit={submit}>
+        <p className={`account__pin-state${user.hasPin ? ' is-set' : ''}`}>
+          {user.hasPin
+            ? `PIN cadastrado${user.pinSetAt ? ` em ${formatDate(user.pinSetAt)}` : ''}. Para trocar, preencha abaixo.`
+            : `Você ainda não tem PIN: sem ele, não ${pinBlocked}.`}
+        </p>
+        <div className="account__fields account__fields--stack">
+          <div className="tp-field" {...mark('pin-new')}>
+            <label className="tp-label" htmlFor="pin-new">{user.hasPin ? 'Novo PIN' : 'PIN'}</label>
+            <input id="pin-new" className="tp-input account__pin" type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_MAX_LENGTH} value={pin} onChange={(e) => setPin(digits(e.target.value))} />
+          </div>
+          <div className="tp-field" {...mark('pin-confirm')}>
+            <label className="tp-label" htmlFor="pin-confirm">Repita o PIN</label>
+            <input id="pin-confirm" className="tp-input account__pin" type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_MAX_LENGTH} value={confirm} onChange={(e) => setConfirm(digits(e.target.value))} />
+          </div>
+          <div className="tp-field" {...mark('pin-current')}>
+            <label className="tp-label" htmlFor="pin-current">Senha atual</label>
+            <input id="pin-current" className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          </div>
+        </div>
+        <p className="tp-help">Evite números repetidos ou em sequência (1111, 1234).</p>
+        {error && <p className="tp-error">{error}</p>}
+        <div className="account__foot">
+          {started && <MissingHint req={req} />}
+          <button type="submit" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending}>
+            {mutation.isPending ? 'Salvando…' : user.hasPin ? 'Trocar PIN' : 'Cadastrar PIN'}
           </button>
         </div>
       </form>

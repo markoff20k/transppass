@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, LockKeyhole } from 'lucide-react';
-import { UserRole } from '@app/shared';
+import { PIN_MAX_LENGTH, UserRole } from '@app/shared';
 import type { ConfirmLeaderResponse, GarageLeader } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { useAuth } from '@/features/auth/use-auth';
@@ -11,7 +11,7 @@ import { CONFIRM_TOO_MANY_ATTEMPTS, GARAGE_INVALIDATES, garagePost, isConfirmErr
 const PASS_ID = 'gp-pass';
 
 interface Options<R> {
-  /** Os outros obrigatórios do painel (a senha entra sozinha, por último). */
+  /** Os outros obrigatórios do painel (o PIN entra sozinho, por último). */
   fields?: RequiredField[];
   /** A ação, já com o token de confirmação do Líder. */
   run: (confirmToken: string) => Promise<R>;
@@ -26,11 +26,11 @@ export interface LeaderConfirm {
   pickLeader: (id: string) => void;
   password: string;
   setPassword: (v: string) => void;
-  /** Erro da senha (incorreta, muitas tentativas, confirmação expirada): um aviso só, no campo. */
+  /** Erro do PIN (incorreto, muitas tentativas, confirmação expirada): um aviso só, no campo. */
   passError: string | null;
   /** Erro da ação em si (regra de negócio), mostrado acima do rodapé. */
   actionError: string | null;
-  /** O que falta, para o rodapé; vazio até a primeira tentativa ou a saída do campo da senha. */
+  /** O que falta, para o rodapé; vazio até a primeira tentativa ou a saída do campo do PIN. */
   missing: RequiredField[];
   /** Atributo do bloco obrigatório: só marca depois da primeira tentativa. */
   mark: (id: string) => { 'data-missing'?: 'true' };
@@ -41,9 +41,10 @@ export interface LeaderConfirm {
 }
 
 /**
- * Confirmação com a senha do Líder: POST /auth/confirm devolve um token curto e, com ele,
- * a ação é enviada. Quem assina é o Líder escolhido, não quem está com a sessão aberta.
- * Senha incorreta não desfaz nada do que foi marcado: o campo é limpo e volta a ter o foco.
+ * Confirmação com o PIN do Líder (no lugar da senha desde 19/12/2026): POST /auth/confirm
+ * devolve um token curto e, com ele, a ação é enviada. Quem assina é o Líder escolhido, não
+ * quem está com a sessão aberta. PIN incorreto não desfaz nada do que foi marcado: o campo é
+ * limpo e volta a ter o foco. O estado ainda se chama `password` para não mexer nos painéis.
  */
 export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Options<R>): LeaderConfirm {
   const { user } = useAuth();
@@ -63,7 +64,7 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
 
   // Quem está logado, se for Líder; senão o primeiro da lista.
   const self: GarageLeader | null =
-    user && (user.role === UserRole.MANUTENCAO || user.role === UserRole.ADMIN) ? { id: user.id, name: user.name } : null;
+    user && (user.role === UserRole.MANUTENCAO || user.role === UserRole.ADMIN) ? { id: user.id, name: user.name, hasPin: user.hasPin } : null;
   const leader = leaders.find((l) => l.id === leaderId) ?? (leaderId === null ? self ?? leaders[0] ?? null : null);
 
   const focusPassword = () => requestAnimationFrame(() => document.getElementById(PASS_ID)?.focus());
@@ -71,7 +72,7 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
   const mutation = useMutation({
     meta: { success: (data: unknown) => success(data as R), silentError: true },
     mutationFn: async () => {
-      const confirmed = await garagePost<ConfirmLeaderResponse>('/auth/confirm', { userId: leader?.id, password }).catch((err: unknown) => {
+      const confirmed = await garagePost<ConfirmLeaderResponse>('/auth/confirm', { userId: leader?.id, pin: password }).catch((err: unknown) => {
         // O limite geral de requisições responde sem o código da confirmação: vale o mesmo aviso, no campo.
         const body = err instanceof ApiError ? err.body : null;
         if (body && body.statusCode === 429 && !String(body.code).startsWith('CONFIRM_')) {
@@ -110,7 +111,7 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
   const all: RequiredField[] = [
     ...fields,
     ...(leader ? [] : [{ id: 'gp-leader', label: 'Líder', ok: false }]),
-    { id: PASS_ID, label: 'Senha do Líder', ok: password.length > 0 },
+    { id: PASS_ID, label: 'PIN do Líder', ok: password.length > 0 },
   ];
   const complete = all.every((f) => f.ok);
 
@@ -120,7 +121,7 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
     if (othersOk) focusPassword();
   }, [othersOk]);
 
-  // Com o erro da senha no campo, o rodapé não repete "Falta preencher: Senha do Líder".
+  // Com o erro do PIN no campo, o rodapé não repete "Falta preencher: PIN do Líder".
   const missing = touched ? all.filter((f) => !f.ok && !(f.id === PASS_ID && passError)) : [];
 
   return {
@@ -134,6 +135,8 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
     },
     password,
     setPassword: (v) => {
+      // Só números, no máximo o tamanho do PIN.
+      v = v.replace(/\D/g, '').slice(0, PIN_MAX_LENGTH);
       setPasswordValue(v);
       if (v) {
         setPassError(null);
@@ -168,7 +171,7 @@ function focusField(id: string) {
   el.focus({ preventScroll: true });
 }
 
-/** Bloco comum dos painéis: "Líder: fulano · Alterar" e o campo "Senha do Líder". */
+/** Bloco comum dos painéis: "Líder: fulano · Alterar" e o campo "PIN do Líder". */
 export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
   const [choosing, setChoosing] = useState(false);
   const [show, setShow] = useState(false);
@@ -215,7 +218,7 @@ export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
 
       <div className="tp-field gp-pass" data-error={c.passError ? 'true' : undefined} {...c.mark(PASS_ID)}>
         <label className="tp-label gp-label" htmlFor={PASS_ID}>
-          Senha do Líder
+          PIN do Líder
         </label>
         <div className="gp-pass__control">
           <LockKeyhole size={20} className="gp-pass__icon" aria-hidden />
@@ -224,6 +227,8 @@ export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
             id={PASS_ID}
             className="tp-input tp-input--touch"
             type={show ? 'text' : 'password'}
+            inputMode="numeric"
+            maxLength={PIN_MAX_LENGTH}
             autoComplete="off"
             value={c.password}
             readOnly={c.pending}
@@ -245,13 +250,17 @@ export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
               }
             }}
           />
-          <button type="button" className="gp-pass__eye" onClick={() => setShow((s) => !s)} aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}>
+          <button type="button" className="gp-pass__eye" onClick={() => setShow((s) => !s)} aria-label={show ? 'Ocultar PIN' : 'Mostrar PIN'}>
             {show ? <EyeOff size={20} /> : <Eye size={20} />}
           </button>
         </div>
         {c.passError ? (
           <p id="gp-pass-help" className="gp-pass__error" role="alert">
             {c.passError}
+          </p>
+        ) : c.leader && !c.leader.hasPin ? (
+          <p id="gp-pass-help" className="gp-pass__error" role="alert">
+            {c.leader.name} ainda não cadastrou o PIN. Ele cadastra em Meu perfil, no item PIN de confirmação.
           </p>
         ) : (
           <p id="gp-pass-help" className="gp-hint">

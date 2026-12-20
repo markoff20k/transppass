@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { FakeProvider } from './fake.provider';
-import { IaReadingsService, parseReading } from './ia-readings.service';
+import { dayReadingProblem, IaReadingsService, parseDayReading, parseReading, shortenDaySummary } from './ia-readings.service';
 
 const valid = { summary: 'O mês fechou com MKBF abaixo da média, puxado pelas quebras de mecânica.', insights: [{ kind: 'mkbf', tone: 'bad', date: null, title: 'MKBF 3.193 km, piorou 21,4%', text: '1.366.513 km ÷ 428 quebras.' }] };
 
@@ -99,5 +99,99 @@ describe('IaReadingsService.generate (frase do dia)', () => {
     const svc = new IaReadingsService({ aiReading: { upsert } } as never, {} as never, config as never, new FakeProvider(), dashboard as never, burndown as never);
     const r = await svc.generate('day', '2026-12-10');
     expect(r.summary).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 atrasadas.');
+  });
+});
+
+describe('frase do dia: resposta cortada, vazia ou longa', () => {
+  const long = 'Cinco carros parados, as 4 OS abertas estouradas (80017 com 191 h de atraso) e preventivas em 27,1% contra meta de 90%, com 153 vencidas. MKBF de dezembro em 2.342 km, 1.575 km abaixo de novembro, com dado até 18/12. Fila com dois carros esperando há mais de 32h15 e um socorro na rua desde a manhã, ainda sem retorno da equipe de campo nem previsão de chegada do guincho à garagem.';
+
+  it('texto completo mas longo é encurtado no fim de uma frase, sem cortar "2.342 km"', () => {
+    const r = parseDayReading(JSON.stringify({ summary: long }));
+    expect(r).not.toBeNull();
+    expect(long.length).toBeGreaterThan(360);
+    expect(r!.summary.length).toBeLessThanOrEqual(360);
+    expect(r!.summary).toBe(long.slice(0, long.indexOf('18/12.') + 6));
+    expect(r!.summary).toContain('2.342 km');
+  });
+
+  it('uma frase só, longa demais, corta na palavra e fecha com reticências', () => {
+    const s = shortenDaySummary(`Carros ${'parados na garagem '.repeat(30)}fim`, 120);
+    expect(s.length).toBeLessThanOrEqual(120);
+    expect(s.endsWith('…')).toBe(true);
+    expect(s).not.toMatch(/\s…$/);
+  });
+
+  it('extrai o JSON com texto e chaves em volta', () => {
+    expect(parseDayReading('Leitura {de agora}: {"summary": "Garagem sem carro parado."} pronto')?.summary).toBe('Garagem sem carro parado.');
+  });
+
+  it('JSON cortado no meio não vira frase pela metade; o porquê diz que foi o limite', () => {
+    const cut = `{"summary": "${long.slice(0, 200)}`;
+    expect(parseDayReading(cut)).toBeNull();
+    expect(dayReadingProblem(cut, true)).toBe('resposta cortada no limite de tokens, antes de fechar o JSON');
+    expect(dayReadingProblem(cut)).toBe('JSON incompleto (sem o fechamento)');
+  });
+
+  it('resposta vazia diz se foi o raciocínio que gastou o limite', () => {
+    expect(parseDayReading('')).toBeNull();
+    expect(dayReadingProblem('', true)).toBe('resposta vazia: o raciocínio gastou todo o limite de tokens');
+    expect(dayReadingProblem('  ')).toBe('resposta vazia');
+  });
+
+  describe('generate', () => {
+    const config = { get: () => 3 };
+    const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+    const dash = {
+      fleet: { total: 200, available: 180, availabilityRate: 0.9, availabilityDelta: 0, byStatus: { IN_LINE: 180, IN_MAINTENANCE: 20 } },
+      queue: { waiting: 0, inService: 0, oldestWaitingHours: null },
+      workOrders: { open: 0, overdue: 0, releasedToday: 0 },
+      backs: { workOrders: { byStage: {}, mostOverdue: null } },
+      materials: {},
+      mkbf: { month: {}, previousMonth: {} },
+      dataThrough: '2026-12-18',
+      alerts: [],
+    };
+    const dashboard = { build: jest.fn().mockResolvedValue(dash) };
+    const burndown = { build: jest.fn().mockRejectedValue(new Error('fora')) };
+    const upsert = jest.fn(async ({ create }: { create: Record<string, unknown> }) => ({ kind: 'day', key: '2026-12-19', summary: create.summary, insights: [], model: 'm', usage: null, generatedAt: new Date() }));
+    const withAnswers = (answers: { text: string; truncated?: boolean }[]) => {
+      const calls: { prompt: string; maxTokens: number }[] = [];
+      const provider = {
+        kind: 'anthropic' as const,
+        model: 'm',
+        turn: jest.fn(),
+        complete: jest.fn(async (req: { prompt: string; maxTokens: number }) => {
+          calls.push(req);
+          return { ...answers[Math.min(calls.length - 1, answers.length - 1)]!, usage };
+        }),
+      };
+      const svc = new IaReadingsService({ aiReading: { upsert } } as never, {} as never, config as never, provider, dashboard as never, burndown as never);
+      return { svc, calls };
+    };
+
+    beforeEach(() => upsert.mockClear());
+
+    it('pede com folga para o raciocínio; cortada no limite, pede de novo com folga maior e grava', async () => {
+      const { svc, calls } = withAnswers([{ text: `{"summary": "${long.slice(0, 200)}`, truncated: true }, { text: '{"summary": "Cinco carros parados e 4 OS estouradas."}' }]);
+      const r = await svc.generate('day', '2026-12-19');
+      expect(r.summary).toBe('Cinco carros parados e 4 OS estouradas.');
+      expect(calls.map((c) => c.maxTokens)).toEqual([4000, 8000]);
+      expect(calls[1]!.prompt).toContain('resposta cortada no limite de tokens');
+      expect(upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('texto longo grava encurtado, sem gastar uma 2ª chamada', async () => {
+      const { svc, calls } = withAnswers([{ text: JSON.stringify({ summary: long }) }]);
+      const r = await svc.generate('day', '2026-12-19');
+      expect(calls).toHaveLength(1);
+      expect(r.summary.length).toBeLessThanOrEqual(360);
+    });
+
+    it('cortada e depois vazia: desiste sem gravar', async () => {
+      const { svc, calls } = withAnswers([{ text: '{"summary": "Cinco carros', truncated: true }, { text: '', truncated: true }]);
+      await expect(svc.generate('day', '2026-12-19')).rejects.toThrow('formato esperado');
+      expect(calls).toHaveLength(2);
+      expect(upsert).not.toHaveBeenCalled();
+    });
   });
 });

@@ -177,6 +177,18 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   return payload as T;
 }
 
+/** Arquivo protegido (foto do abastecimento): mesma sessão e mesmo refresh, a resposta vem como Blob. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const send = () => {
+    const accessToken = tokenStorage.get()?.accessToken;
+    return request(path, { headers: { 'X-Client-Id': CLIENT_ID, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) } });
+  };
+  let res = await send();
+  if (res.status === 401 && (await refreshTokens())) res = await send();
+  if (!res.ok) throw serverError(path, res.status);
+  return res.blob();
+}
+
 export const api = {
   get: <T>(path: string, o?: RequestOptions) => apiFetch<T>(path, { ...o, method: 'GET' }),
   post: <T>(path: string, body?: unknown, o?: RequestOptions) =>

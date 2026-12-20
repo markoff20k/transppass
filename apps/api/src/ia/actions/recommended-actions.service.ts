@@ -450,7 +450,9 @@ Regras:
 - Responda só com JSON: {"acoes":[{"key":"...","titulo":"...","motivo":"..."}]}, uma por ação, com a mesma key.`;
     const prompt = `<acoes>${JSON.stringify(facts)}</acoes>`;
     try {
-      const res = await this.provider.complete({ system, prompt, maxTokens: 2000 });
+      // O raciocínio do modelo gasta do mesmo teto: com pouco, a resposta sai cortada e fica o texto das regras.
+      const res = await this.provider.complete({ system, prompt, maxTokens: 8000 });
+      if (res.truncated) this.log.warn('redação das ações parou no teto de tokens; fica o texto das regras');
       const raw = res.text.slice(res.text.indexOf('{'), res.text.lastIndexOf('}') + 1);
       const parsed = writtenSchema.safeParse(JSON.parse(raw));
       if (!parsed.success) return out;

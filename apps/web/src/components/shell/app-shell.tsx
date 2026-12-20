@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { EventStatus, type CleaningQueue, type Paginated, type FailureEventSummary, type WorkOrderSummary } from '@app/shared';
 import { api } from '@/lib/api-client';
@@ -174,7 +174,8 @@ function ShellInner() {
             </div>
           )}
           <main className="content__body">
-            <Outlet />
+            {/* O abastecedor trabalha no aplicativo do celular: no navegador, só o próprio perfil (senha e PIN). */}
+            {me?.role === 'ABASTECEDOR' && location.pathname !== '/perfil' ? <Navigate to="/perfil" replace /> : <Outlet />}
           </main>
         </div>
         <IaPanel />

@@ -60,7 +60,7 @@ import { GaragePanels } from '@/components/garage/garage-panels';
  *
  * Planilha (visão padrão da Manutenção): a linha já vem pronta de GET /garage/sheet, com o
  * status da oficina, as caixinhas e o próximo passo. Clicar numa caixinha ou em "Iniciar
- * serviço" só escolhe a ação; o painel (GaragePanels) pede o que falta e a senha do Líder.
+ * serviço" só escolhe a ação; o painel (GaragePanels) pede o que falta e o PIN do Líder.
  *
  * Status da oficina:
  *  - PENDENTE: ficha aberta, ninguém começou;

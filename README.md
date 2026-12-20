@@ -23,6 +23,8 @@ O schema Prisma cobre **os oito épicos**; todas as telas do MVP existem em `app
 apps/
   api/          NestJS + Prisma + JWT       → deploy independente
   web/          React 19 + Vite + TS        → deploy independente
+mobile/
+  abastecimento/ app Android (Capacitor)    → APK da bomba de diesel, fora dos workspaces
 packages/
   shared/       schemas Zod + tipos         → único ponto de acoplamento
   design-kit/   tokens, temas, componentes  → sistema visual
@@ -113,6 +115,28 @@ Quando o modelo recusa uma pergunta, o servidor do provedor tenta de novo com ou
 
 Configuração no `.env`: `ANTHROPIC_API_KEY` (chave do provedor de IA) liga o agente com o modelo `IA_MODEL` (padrão definido em `apps/api/src/ia`; o nome do modelo e do fornecedor nunca aparece na tela); `IA_PROVIDER=fake` liga um provedor simulado, sem chave e sem custo, que exercita toda a pipeline com respostas de mentira (desenvolvimento e QA); sem nenhum dos dois o agente aparece desligado. Rotas: `GET /api/ia/status`, `GET|POST /api/ia/conversations`, `POST /api/ia/conversations/:id/messages` (SSE), `GET|POST|DELETE /api/ia/readings/month/:AAAA-MM`. Testes: `npm test -w @app/api` (provedor simulado, ferramentas, loop de resposta, leitura do mês).
 
+## Aplicativo de abastecimento
+
+APK Android para o celular da bomba de diesel (`mobile/abastecimento`; como gerar e instalar, no [README do app](mobile/abastecimento/README.md)). O abastecedor:
+
+1. abre o turno com o encerrante;
+2. registra cada carro com três fotos (ônibus, hodômetro e visor da bomba), que o celular lê sozinho;
+3. fecha o turno com o encerrante.
+
+Cada registro é confirmado com o PIN. Sem sinal, tudo fica numa fila no celular e sobe depois. Os envios vão assinados com a chave que o PIN libera no aparelho, então o servidor confere quem registrou mesmo sem sessão válida.
+
+- **Fonte oficial do consumo.** O registro do app é o dado oficial: a soma do dia de cada carro vira a linha de consumo daquele dia (fonte "Aplicativo"), e a remessa da integração deixa de sobrescrever esse dia.
+- **Conferência da bomba.** No fechamento, o encerrante é comparado com a soma dos carros. Acima de **0,5%**, o PCM recebe o aviso, que abre o turno em **Consumo › Turnos da bomba**: encerrantes, carros, litros, quem digitou no lugar da leitura e as fotos.
+- **Perfil Abastecedor.** No sistema web, o abastecedor vê só Meu perfil (senha e PIN).
+- **Tabelas:** `fuel_device_keys`, `fuel_shifts` e `fuel_records`.
+- **Rotas:**
+  - `GET /fuel/setup` e `POST /fuel/device-keys`, para o celular, com login;
+  - `POST /fuel/sync/shifts`, `/fuel/sync/shifts/close` e `/fuel/sync/records`, assinadas, sem login;
+  - `GET /fuel/shifts`, `/fuel/shifts/:id` e `/fuel/photos/:tipo/:id`, para a leitura do PCM.
+- **Configuração:**
+  - `FUEL_PUMPS` (bombas, padrão `1,2,3`);
+  - `FUEL_PHOTO_DIR` (pasta das fotos; em produção, o volume `fuel_photos`).
+
 ## Interface
 
 Shell com **sidebar recolhível** (trilho de 72px no desktop, gaveta abaixo de 1024px), **header** com atalhos de idioma, tema, contraste, notificações e perfil, e **subheader** controlado por cada tela. A tela inicial é o **dashboard**, em duas seções: **Agora** (fluxo da garagem com o Bacalhau, cartões MKBF do mês, Na fila e OS abertas que viram, letreiro de avisos com chuva e trânsito, a frota carro a carro) e **Indicadores** (cartões com período e escopo próprios, gráficos animados, dicas que se fixam com um clique e abrem os carros, análise de impacto por carro). Mais recursos dos Indicadores:
@@ -142,7 +166,7 @@ A **Triagem** deixa o PCM pedir peça já na decisão, com o kit da falha, as pe
 
 As **ordens de serviço** abrem em **Quadro** ou **Tabela** (escolha salva na conta): KPIs (OS abertas, em execução, aguardando peça, prazo estourado, relógio acumulado) contados só sobre a OS que segura o carro, "Ações pendentes da oficina" no topo, filtro por tipo (Corretiva, Preventiva, Limpeza), selo "Estourada" e, na Tabela, o mesmo botão de período do Dashboard (padrão: últimos 30 dias) com as OS importadas do sistema legado (selo "Sistema legado", só consulta). A **página da OS** mostra a faixa do carro, os serviços (S01…) e o painel do próximo passo; uma OS ligada diz "Ligada à OS-x" e a de origem lista as "OS ligadas".
 
-A **Garagem** (menu "Garagem / Fila", `/fila`) é a planilha da oficina: uma linha por ficha aberta, caixinhas **O** (carro na rua com a ficha aberta), **A** (aguardando peça, sem travar), **B** (Bacalhau, carro parado por peça) e **L** (liberação), serviços da ficha na própria linha (as tarefas da preventiva encaixada aparecem como P01, P02…), "Iniciar serviço", "Concluir", "Confirmar recebimento" da peça a retirar e liberação pela caixinha L. Toda ação é confirmada com a senha de um Líder (qualquer conta ativa de Manutenção ou Administrador; `POST /auth/confirm`, token de 120 s) e fica registrada no nome dele. Período e filtros por coluna (com as fichas do sistema legado em datas passadas), **Modo TV** (`/fila/tv`, segue os filtros da planilha) e a aba **Mecânicos** (alocação, TV em `/fila/mecanicos/tv`). Almoxarifado e Limpeza também têm a fila de trabalho na TV (`/estoque/tv`, `/limpeza/tv`), com as ações na própria linha. O passo a passo para o cliente está em `docs/fluxos-os/fluxos.html` (PDF: `node tools/fluxos-os.mjs`). Código em `apps/api/src/garage` e `apps/web/src/components/queue/garage-sheet.tsx`.
+A **Garagem** (menu "Garagem / Fila", `/fila`) é a planilha da oficina: uma linha por ficha aberta, caixinhas **O** (carro na rua com a ficha aberta), **A** (aguardando peça, sem travar), **B** (Bacalhau, carro parado por peça) e **L** (liberação), serviços da ficha na própria linha (as tarefas da preventiva encaixada aparecem como P01, P02…), "Iniciar serviço", "Concluir", "Confirmar recebimento" da peça a retirar e liberação pela caixinha L. Toda ação é confirmada com o PIN de um Líder (qualquer conta ativa de Manutenção ou Administrador, com o PIN cadastrado em Meu perfil; `POST /auth/confirm`, token de 120 s) e fica registrada no nome dele. O PIN tem de 4 a 6 números, sem repetição nem sequência; cadastrar pede a senha atual (`POST /users/me/pin`) e o administrador zera (`DELETE /users/:id/pin`). Erros: 5 em 5 minutos por aparelho e 15 em 30 minutos somados travam a confirmação. Período e filtros por coluna (com as fichas do sistema legado em datas passadas), **Modo TV** (`/fila/tv`, segue os filtros da planilha) e a aba **Mecânicos** (alocação, TV em `/fila/mecanicos/tv`). Almoxarifado e Limpeza também têm a fila de trabalho na TV (`/estoque/tv`, `/limpeza/tv`), com as ações na própria linha. O passo a passo para o cliente está em `docs/fluxos-os/fluxos.html` (PDF: `node tools/fluxos-os.mjs`). Código em `apps/api/src/garage` e `apps/web/src/components/queue/garage-sheet.tsx`.
 
 **OS ligadas** (`work_orders.originWorkOrderId`): a limpeza que nasce no encerramento técnico é uma OS própria do tipo Limpeza, e "Encaixar preventiva" abre uma OS Preventiva ligada à corretiva que segura o carro. A OS ligada não tem relógio (o tempo corre na OS de origem), não conta como segundo carro parado, fica fora de todas as contagens de OS e sai junto com a origem, na mesma hora. Regras em `apps/api/src/common/linked-work-order.ts` e `manual-work-order.ts`; OS abertas antes da mudança terminam do jeito antigo.
 

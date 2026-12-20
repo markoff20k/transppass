@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Chave de assinatura do APK: guardar fora do git (cofre da empresa). Sem ela, não dá para atualizar o app nos celulares.
+keystore/
+*.apk
+*.aab

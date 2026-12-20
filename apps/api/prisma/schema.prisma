@@ -32,6 +32,7 @@ enum UserRole {
   ESTOQUE
   LIMPEZA
   GESTAO
+  ABASTECEDOR
 }
 
 model User {
@@ -50,6 +51,10 @@ model User {
   isActive           Boolean  @default(true)
   /// Senha provisória (conta criada pelo administrador ou importada): a pessoa precisa definir a sua no primeiro acesso.
   mustChangePassword Boolean  @default(false) @map("must_change_password")
+  /// PIN de confirmação (4 a 6 dígitos), com hash como a senha: o Líder confirma as ações da
+  /// Garagem e o abastecedor confirma cada abastecimento com ele. Nulo até a pessoa cadastrar.
+  pinHash            String?
+  pinSetAt           DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -58,6 +63,10 @@ model User {
   resetTokens       PasswordResetToken[]
   aiConversations   AiConversation[]
   pushSubscriptions PushSubscription[]
+  fuelDeviceKeys    FuelDeviceKey[]
+  fuelShiftsOpened  FuelShift[]          @relation("FuelShiftOpenedBy")
+  fuelShiftsClosed  FuelShift[]          @relation("FuelShiftClosedBy")
+  fuelRecords       FuelRecord[]
 
   @@index([role])
   @@map("users")
@@ -333,6 +342,87 @@ model ConsumptionReading {
   @@map("consumption_readings")
 }
 
+/// Aplicativo de abastecimento: a chave de um abastecedor num celular. O celular guarda a
+/// chave cifrada com o PIN da pessoa e assina cada registro com ela; aqui a assinatura é
+/// conferida. Trocar ou zerar o PIN revoga as chaves (o que foi assinado antes continua valendo).
+model FuelDeviceKey {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  /// Segredo do HMAC (base64, 32 bytes).
+  secret      String    @db.VarChar(64)
+  deviceLabel String?   @db.VarChar(80)
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("fuel_device_keys")
+}
+
+/// Turno de uma bomba: encerrante na abertura e no fechamento. A diferença do encerrante é o
+/// que a bomba entregou; comparada com a soma dos carros, acima de 0,5% o PCM é avisado.
+model FuelShift {
+  id            String    @id @default(uuid()) @db.Uuid
+  /// Gerado no celular: o reenvio do mesmo turno não duplica.
+  clientId      String    @unique @db.Uuid
+  pump          String    @db.VarChar(16)
+  openedById    String    @db.Uuid
+  closedById    String?   @db.Uuid
+  openedAt      DateTime
+  closedAt      DateTime?
+  openMeter     Decimal   @db.Decimal(12, 2)
+  closeMeter    Decimal?  @db.Decimal(12, 2)
+  openPhoto     String?   @db.VarChar(160)
+  closePhoto    String?   @db.VarChar(160)
+  /// Fechamento menos abertura.
+  pumpLiters    Decimal?  @db.Decimal(10, 2)
+  /// Soma dos abastecimentos do turno.
+  recordsLiters Decimal?  @db.Decimal(10, 2)
+  /// (bomba − carros) ÷ bomba, em %.
+  divergencePct Decimal?  @db.Decimal(7, 3)
+  createdAt     DateTime  @default(now())
+
+  openedBy User         @relation("FuelShiftOpenedBy", fields: [openedById], references: [id])
+  closedBy User?        @relation("FuelShiftClosedBy", fields: [closedById], references: [id])
+  records  FuelRecord[]
+
+  @@index([openedAt])
+  @@index([pump, openedAt])
+  @@map("fuel_shifts")
+}
+
+/// Um abastecimento na bomba, registrado pelo aplicativo: é o dado oficial de consumo. A soma
+/// do dia de cada carro vira a linha de ConsumptionReading (fonte "Aplicativo").
+model FuelRecord {
+  id            String   @id @default(uuid()) @db.Uuid
+  clientId      String   @unique @db.Uuid
+  shiftId       String   @db.Uuid
+  userId        String   @db.Uuid
+  vehicleId     String   @db.Uuid
+  recordedAt    DateTime
+  odometerKm    Int?
+  liters        Decimal  @db.Decimal(8, 2)
+  /// O que o celular leu nas fotos, para ver o que a pessoa corrigiu.
+  ocrVehicle    String?  @db.VarChar(24)
+  ocrOdometer   String?  @db.VarChar(24)
+  ocrLiters     String?  @db.VarChar(24)
+  busPhoto      String?  @db.VarChar(160)
+  odometerPhoto String?  @db.VarChar(160)
+  pumpPhoto     String?  @db.VarChar(160)
+  createdAt     DateTime @default(now())
+
+  shift   FuelShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id])
+  vehicle Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, recordedAt])
+  @@index([shiftId])
+  @@index([recordedAt])
+  @@map("fuel_records")
+}
+
 model Garage {
   id       String  @id @default(uuid()) @db.Uuid
   code     String  @unique @db.VarChar(16)
@@ -425,6 +515,7 @@ model Vehicle {
   replacementDemands    ReplacementDemand[]
   poolComponents        PoolComponent[]
   dailyChecks           DailyCheck[]
+  fuelRecords           FuelRecord[]
   components            VehicleComponent[]
   maintenanceRecords    MaintenanceRecord[]
   lineDays              VehicleLineDay[]
