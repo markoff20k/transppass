@@ -12,6 +12,7 @@ export * from './events/event.schemas.js';
 export * from './queue/queue.schemas.js';
 export * from './queue/office-status.js';
 export * from './garage/garage.schemas.js';
+export * from './garage/advice.schemas.js';
 export * from './work-orders/work-order.schemas.js';
 export * from './work-orders/work-order-stage.js';
 export * from './materials/material.schemas.js';

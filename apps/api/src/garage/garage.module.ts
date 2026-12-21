@@ -10,5 +10,6 @@ import { GarageService } from './garage.service';
   imports: [AuthModule, QueueModule, MaterialsModule, WorkOrdersModule],
   controllers: [GarageController],
   providers: [GarageService],
+  exports: [GarageService],
 })
 export class GarageModule {}

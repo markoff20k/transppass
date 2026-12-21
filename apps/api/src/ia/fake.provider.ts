@@ -188,6 +188,12 @@ export class FakeProvider implements IaProvider {
     const cost = req.prompt.match(/<custo>([\s\S]*?)<\/custo>/);
     if (cost) return { text: JSON.stringify(costReading(JSON.parse(cost[1] as string) as FakeCost)), usage };
     // Ações recomendadas: devolve o texto das regras (já conferido), como a IA real devolveria redigido.
+    // Plano do dia da oficina: devolve a frase do sistema, marcada como teste.
+    const plano = req.prompt.match(/<plano-do-dia>([\s\S]*?)<\/plano-do-dia>/);
+    if (plano) {
+      const f = JSON.parse(plano[1] as string) as { fraseAtual: string };
+      return { text: JSON.stringify({ frase: `Leitura de teste: ${f.fraseAtual}` }), usage };
+    }
     const acoes = req.prompt.match(/<acoes>([\s\S]*?)<\/acoes>/);
     if (acoes) {
       const list = JSON.parse(acoes[1] as string) as { key: string; tituloAtual: string; motivoAtual: string }[];

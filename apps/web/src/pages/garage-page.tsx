@@ -6,6 +6,7 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
 import { GarageSheet } from '@/components/queue/garage-sheet';
 import { MechanicsSheet } from '@/components/garage/mechanics-sheet';
+import { DayPlanCard, RepeatFailuresCard } from '@/components/garage/workshop-advice';
 
 type GarageTab = 'garagem' | 'mecanicos';
 
@@ -80,9 +81,13 @@ export function GaragePage() {
     <div className="gx-body">
       {tab.key === 'garagem' ? (
         <>
+          {/* O plano do dia: os carros que voltam à rua hoje, em ordem, com a meta de horário. */}
+          <DayPlanCard />
           {/* Carro na oficina com a preventiva na tolerância: a hora de encaixar é antes de o serviço acabar. */}
           <PreventiveJoinSection place="fila" hideEmpty />
           <GarageSheet mode="planilha" />
+          {/* A mesma falha voltando no mesmo carro: o serviço anterior não resolveu. */}
+          <RepeatFailuresCard />
         </>
       ) : (
         <MechanicsSheet />

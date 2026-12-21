@@ -53,6 +53,8 @@ import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { FilterEmpty } from '@/components/ui/table-filters';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { GaragePanels } from '@/components/garage/garage-panels';
+import { RepeatChip } from '@/components/garage/workshop-advice';
+import { useRepeatsByVehicle } from '@/components/garage/use-repeats';
 
 /**
  * Garagem no padrão da tela que a oficina já usa: os mesmos status, as mesmas cores e as
@@ -1079,6 +1081,7 @@ function SheetLine({
   onAction: (kind: GarageAction['kind'], taskId?: string) => void;
 }) {
   const compact = useCompact();
+  const repeats = useRepeatsByVehicle();
   if (r.historical) return <HistoryLine row={r} open={open} onToggle={onToggle} />;
   const closed = r.status === 'ENCERRADA';
   const detail = r.failure.detail;
@@ -1160,6 +1163,8 @@ function SheetLine({
         )}
         <span title={failTitle}>
           {r.isSafety && <ShieldAlert className="gs-fail__safe" size={14} aria-label="Falha de segurança" />}
+          {/* A mesma falha voltando no carro: antes do nome da falha, para nunca sumir no corte do texto. */}
+          {!closed && <RepeatChip chains={repeats.get(r.vehicleId)} />}
           <b>{r.failure.title}</b>
           {detail ? ` · ${detail}` : ''}
         </span>

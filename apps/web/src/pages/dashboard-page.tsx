@@ -29,6 +29,7 @@ import { KpiAi } from '@/components/ui/flip-kpi';
 import { monthName, rangeLabel, todayIso } from '@/lib/period';
 import { RingGauge, Sparkline } from '@/components/charts/charts';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { BreakdownRiskCard } from '@/components/dashboard/breakdown-risk-card';
 
 /**
  * Dashboard — a tela que abre depois do login.
@@ -370,6 +371,7 @@ export function DashboardPage() {
             },
             { key: 'recent', render: (grip) => <RecentNow grip={grip} /> },
             { key: 'fleet', render: (grip) => <FleetNow vehicles={data.vehicles} grip={grip} /> },
+            { key: 'risk', render: (grip) => <BreakdownRiskCard grip={grip} /> },
           ]}
         />
         )}

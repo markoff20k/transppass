@@ -10,6 +10,9 @@ import { SchedulingModule } from '../scheduling/scheduling.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { MaterialsModule } from '../materials/materials.module';
 import { PendingModule } from '../pending/pending.module';
+import { GarageModule } from '../garage/garage.module';
+import { WorkshopAdviceService } from '../garage/advice/workshop-advice.service';
+import { WorkshopAdviceController } from '../garage/advice/workshop-advice.controller';
 import { IaController } from './ia.controller';
 import { IaService } from './ia.service';
 import { IaToolsService } from './ia-tools.service';
@@ -28,14 +31,17 @@ import { RecommendedActionsController } from './actions/recommended-actions.cont
  * sem nenhum dos dois o agente fica desligado e a API diz isso no status.
  */
 @Module({
-  imports: [MetricsModule, ConsumptionModule, QueueModule, WorkOrdersModule, EventsModule, VehiclesModule, SchedulingModule, DashboardModule, MaterialsModule, PendingModule],
-  controllers: [IaController, RecommendedActionsController],
+  imports: [MetricsModule, ConsumptionModule, QueueModule, WorkOrdersModule, EventsModule, VehiclesModule, SchedulingModule, DashboardModule, MaterialsModule, PendingModule, GarageModule],
+  controllers: [IaController, RecommendedActionsController, WorkshopAdviceController],
   providers: [
     IaToolsService,
     IaService,
     IaReadingsService,
     IaIndicatorsService,
     RecommendedActionsService,
+    // Apoio à oficina (Plano do dia, Serviço que não resolveu, Carros em risco): mora na Garagem,
+    // mas fica aqui porque a frase do plano é da ia.Transppass (o provedor é deste módulo).
+    WorkshopAdviceService,
     {
       provide: IA_PROVIDER,
       inject: [ConfigService],

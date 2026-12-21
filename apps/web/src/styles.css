@@ -9299,3 +9299,138 @@ button.fuel-shift__photo svg { flex: none; width: 14px; height: 14px; max-width:
 @media (max-width: 720px) {
   .fuel-shifts__totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ==========================================================================
+   Apoio à oficina (Garagem): Plano de hoje, Serviços que não resolveram, Carros em risco
+   ========================================================================== */
+.wa-head { flex-wrap: wrap; gap: 12px 16px; }
+.wa-title { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 320px; }
+/* O cabeçalho dos cartões põe o primeiro bloco em grade: aqui o ícone fica ao lado do título. */
+.ccard.wa-plan .ccard__head > .wa-title, .ccard.wa-repeats .ccard__head > .wa-title { display: flex; align-items: center; gap: 12px; }
+.wa-title > div { display: grid; gap: 2px; min-width: 0; }
+.wa-title h3 { margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wa-bot { display: inline-flex; flex: none; }
+.wa-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; border-radius: var(--tp-radius-md); background: var(--color-pending-soft); color: var(--color-pending-text); }
+.wa-count { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); background: var(--color-surface-sunken); border-radius: 6px; padding: 2px 8px; }
+.wa-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.wa-plan .is-spinning { animation: tp-spin 1s linear infinite; }
+.wa-row__risk svg { margin-top: 1px; }
+.wa-plan svg, .wa-repeats svg, .wa-alert svg, .wa-again svg, .wa-riskcard svg, .wa-risklist svg { flex: none; max-width: none; }
+.wa-loading { display: flex; justify-content: center; padding: var(--tp-space-5) 0; }
+.wa-body { display: grid; gap: var(--tp-space-4); min-width: 0; }
+
+.wa-say { display: grid; gap: 4px; padding: 12px 14px; border-radius: var(--tp-radius-lg); background: var(--color-surface-sunken); }
+.wa-say p { margin: 0; font-size: var(--tp-text-base); line-height: 1.45; color: var(--color-text); max-width: 90ch; }
+.wa-say small { color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+
+.wa-progress { display: flex; align-items: center; gap: 12px; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.wa-bar { flex: 1; height: 10px; border-radius: 999px; background: var(--color-border); overflow: hidden; }
+.wa-bar i { display: block; height: 100%; border-radius: 999px; background: var(--color-success-solid); transition: width .4s ease; }
+
+.wa-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.wa-row { display: grid; grid-template-columns: 22px 84px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--color-border-subtle); }
+.wa-row:first-child { border-top: 0; }
+.wa-row__n { font-weight: 700; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.wa-row__car { font-family: var(--tp-font-display); font-size: var(--tp-text-base); color: var(--color-text); text-decoration: none; white-space: nowrap; }
+.wa-row__car:hover { text-decoration: underline; }
+.wa-row__what { display: grid; gap: 2px; min-width: 0; }
+.wa-row__what > b { font-weight: var(--tp-weight-semibold); }
+.wa-row__what > span { color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+.wa-row__goal { color: var(--color-text-muted); }
+.wa-row__risk { display: inline-flex; align-items: flex-start; gap: 5px; line-height: 1.35; color: var(--color-warning-text); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); }
+.wa-row.is-done .wa-row__what > b, .wa-row.is-done .wa-row__car { color: var(--color-text-muted); }
+
+.wa-status { display: inline-flex; align-items: center; justify-content: center; width: 7.75rem; height: 28px; padding: 0 8px; box-sizing: border-box; border-radius: var(--tp-radius-md); background: var(--c, var(--color-waiting)); color: var(--on, var(--color-on-waiting)); font-size: var(--tp-text-xs); font-weight: 700; white-space: nowrap; text-decoration: none; }
+.wa-status[data-s='PENDENTE'] { --c: var(--color-waiting); --on: var(--color-on-waiting); }
+.wa-status[data-s='SERVICO'] { --c: var(--color-info-solid); --on: var(--color-on-solid); }
+.wa-status[data-s='AGUARDANDO'] { --c: var(--color-state-awaiting); --on: var(--color-on-state-awaiting); }
+.wa-status[data-s='OPERACAO'] { --c: var(--color-state-operation); --on: var(--color-on-state-operation); }
+.wa-status[data-s='BACALHAU'] { --c: var(--color-warning-solid); --on: var(--color-on-solid); }
+.wa-status[data-s='ENCERRADA'] { --c: var(--color-success-solid); --on: var(--color-on-solid); }
+
+.wa-slots { display: grid; gap: 4px; }
+.wa-slot { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--color-border-subtle); }
+.wa-slot:first-child { border-top: 0; padding-top: 0; }
+.wa-slot header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.wa-slot header span { color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+.wa-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.wa-chip { display: grid; align-content: start; gap: 1px; min-width: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); color: var(--color-text); text-decoration: none; }
+.wa-chip:hover { border-color: var(--color-border-strong); background: var(--color-surface-hover); }
+.wa-chip b { display: inline-flex; align-items: center; gap: 6px; font-family: var(--tp-font-display); }
+.wa-chip b svg { color: var(--color-warning-text); }
+.wa-chip span { font-size: var(--tp-text-sm); }
+.wa-chip small { color: var(--color-text-secondary); font-size: var(--tp-text-xs); }
+.wa-chip.is-done { background: var(--color-success-soft); border-color: var(--color-success-border); }
+
+.wa-risk { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--tp-radius-lg); border: 1px solid var(--color-border); }
+.wa-risk header { display: grid; gap: 2px; }
+.wa-risk header span { color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+.wa-risk ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.wa-risk li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--color-border-subtle); }
+.wa-risk li:first-child { border-top: 0; }
+.wa-risk__car { font-family: var(--tp-font-display); color: var(--color-text); text-decoration: none; }
+.wa-risk__why { display: grid; gap: 4px; min-width: 0; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.wa-risk__where { font-size: var(--tp-text-sm); color: var(--color-text-secondary); white-space: nowrap; }
+.wa-meter { display: block; height: 8px; border-radius: 999px; background: var(--color-border); overflow: hidden; max-width: 320px; }
+.wa-meter i { display: block; height: 100%; border-radius: 999px; background: var(--color-warning-solid); }
+.wa-foot { color: var(--color-text-muted); font-size: var(--tp-text-xs); }
+
+/* Selo da planilha: a mesma falha voltando no carro. */
+.wa-again { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: var(--color-pending-soft); color: var(--color-pending-text); font-size: var(--tp-text-xs); font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+
+.wa-tl { display: flex; align-items: flex-end; flex-wrap: wrap; row-gap: 6px; }
+.wa-tl__p { display: grid; justify-items: center; gap: 3px; min-width: 42px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.wa-tl__p i { width: 12px; height: 12px; border-radius: 999px; background: var(--color-pending-solid); }
+.wa-tl__gap { position: relative; flex: 0 1 44px; min-width: 22px; height: 2px; margin-bottom: 21px; background: var(--color-border-strong); }
+.wa-tl__gap span { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 10px; color: var(--color-text-muted); white-space: nowrap; }
+
+.wa-tls { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: var(--tp-text-sm); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.wa-tls__dots { display: inline-flex; gap: 4px; }
+.wa-tls__dots i { width: 9px; height: 9px; border-radius: 999px; background: var(--color-pending-solid); }
+.wa-chain { display: grid; gap: 12px; }
+.wa-eps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.wa-eps li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--color-border-subtle); }
+.wa-eps li:first-child { border-top: 0; }
+.wa-eps__d { font-weight: 700; font-variant-numeric: tabular-nums; }
+.wa-eps li div { display: grid; gap: 2px; min-width: 0; }
+.wa-eps li span { color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+.wa-eps li small { color: var(--color-text-muted); font-size: var(--tp-text-xs); }
+.wa-fix { margin: 0; padding: 10px 12px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); font-size: var(--tp-text-sm); line-height: 1.45; }
+.wa-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.wa-alert { display: grid; gap: 14px; padding: 14px 16px; border-radius: var(--tp-radius-lg); background: var(--color-warning-soft); border: 1px solid var(--color-warning-border); }
+.wa-alert__one { display: grid; gap: 10px; }
+.wa-alert__one + .wa-alert__one { padding-top: 12px; border-top: 1px solid var(--color-warning-border); }
+.wa-alert__t { display: inline-flex; align-items: center; gap: 6px; color: var(--color-warning-text); font-size: var(--tp-text-base); }
+.wa-alert .wa-fix { background: color-mix(in srgb, var(--color-surface) 70%, transparent); }
+.wa-alert--compact { margin-bottom: var(--tp-space-3); padding: 12px 14px; }
+.wa-alert--compact .wa-eps li { padding: 6px 0; }
+
+.wa-summary { margin: 0; color: var(--color-text-secondary); font-size: var(--tp-text-sm); max-width: 90ch; }
+.wa-summary b { color: var(--color-text); }
+.wa-table td { vertical-align: middle; }
+.wa-link { font: inherit; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--color-text); font-family: var(--tp-font-display); cursor: pointer; }
+.wa-link:hover { background: none; color: var(--color-text); text-decoration: underline; }
+.wa-model { display: block; font-size: var(--tp-text-xs); }
+
+.wa-riskcard { padding: var(--tp-space-4) var(--tp-space-5) var(--tp-space-5); min-width: 0; }
+.wa-riskcard__body { display: grid; gap: 12px; }
+.wa-models { display: flex; flex-wrap: wrap; gap: 8px; }
+.wa-model-chip { display: grid; gap: 0; min-width: 120px; padding: 8px 12px; border-radius: var(--tp-radius-md); border: 1px solid var(--color-border); background: var(--color-surface); }
+.wa-model-chip b { font-family: var(--tp-font-display); font-size: var(--tp-text-lg); }
+.wa-model-chip span { color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+.wa-risklist { display: grid; margin: 0 0 var(--tp-space-4); padding: 0; list-style: none; }
+.wa-risklist li { display: grid; grid-template-columns: 22px 110px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--color-border-subtle); }
+.wa-risklist li:first-child { border-top: 0; }
+.wa-risklist__n { color: var(--color-text-muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.wa-risklist__car { display: grid; color: var(--color-text); text-decoration: none; font-family: var(--tp-font-display); }
+.wa-risklist__car small { font-family: var(--tp-font-body, inherit); color: var(--color-text-muted); font-size: var(--tp-text-xs); }
+.wa-risklist__road { width: 7.75rem; text-align: center; color: var(--color-text-secondary); font-size: var(--tp-text-sm); }
+
+@media (max-width: 720px) {
+  .wa-row { grid-template-columns: 18px 72px minmax(0, 1fr); }
+  .wa-row > .wa-status { grid-column: 3; justify-self: start; }
+  .wa-risk li, .wa-risklist li { grid-template-columns: 72px minmax(0, 1fr); }
+  .wa-risklist li { grid-template-columns: 18px 80px minmax(0, 1fr); }
+  .wa-risk__where, .wa-risklist li > :last-child { grid-column: 2 / -1; justify-self: start; }
+}

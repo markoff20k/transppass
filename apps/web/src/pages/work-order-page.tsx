@@ -41,6 +41,7 @@ import { materialRequestTone, taskStatusTone, workOrderStatusTone } from '@/lib/
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
+import { RepeatAlert } from '@/components/garage/workshop-advice';
 
 type Panel =
   | { kind: 'closed' }
@@ -413,6 +414,9 @@ export function WorkOrderPage() {
           )}
         </div>
       </section>
+
+      {/* A mesma falha voltando no carro: o aviso aparece na OS aberta, antes do serviço. */}
+      {!data.releasedAt && !cancelled && <RepeatAlert vehicleId={data.vehicleId} />}
 
       <div className="wo-layout">
         <div className="tp-stack">

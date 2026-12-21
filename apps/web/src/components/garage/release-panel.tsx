@@ -7,6 +7,7 @@ import type { RequiredField } from '@/lib/required';
 import { garagePost } from './garage-api';
 import { ConfirmFooter, LeaderConfirmBlock, useLeaderConfirm } from './leader-confirm';
 import { CloseFooter, Loading, PanelShell, Seg } from './panel-kit';
+import { RepeatAlert } from './workshop-advice';
 
 type Inspection = 'APPROVED' | 'REJECTED';
 const OTHER = '__outro__';
@@ -108,6 +109,8 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
 
   return (
     <PanelShell row={row} letter="L" title="Liberar o carro" width={660} still onClose={onClose} footer={<ConfirmFooter c={c} label={label} onCancel={onClose} />}>
+      {/* A mesma falha voltando: o Líder vê antes de soltar o carro. Não trava a liberação. */}
+      <RepeatAlert vehicleId={row.vehicleId} compact />
       {check.ready && <p className="gp-text">Serviços concluídos, inspeção aprovada e limpeza feita. Falta só a confirmação do Líder.</p>}
 
       {toConclude.length > 0 && (
