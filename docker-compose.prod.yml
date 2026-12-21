@@ -8,6 +8,9 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: transppass-db
+    # Memória compartilhada do Postgres: o padrão do Docker (64 MB) estoura quando as contas
+    # grandes do Dashboard rodam em paralelo ("could not resize shared memory segment").
+    shm_size: 512mb
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-transppass}
