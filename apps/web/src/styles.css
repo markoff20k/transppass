@@ -8909,44 +8909,41 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
 .account__pin-state { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--tp-radius-md); background: var(--color-warning-soft); font-size: var(--tp-text-sm); color: var(--color-text); }
 .account__pin-state.is-set { background: var(--color-success-soft); }
 input.tp-input.account__pin { font-size: 20px; letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
-/* ---- Consumo: turnos da bomba (aplicativo de abastecimento) ---- */
-.fuel-shifts__loading { display: grid; place-items: center; min-height: 160px; }
-.fuel-shifts__kpis { margin: 0 0 var(--tp-space-4); }
-.fuel-shifts__filters { margin-bottom: var(--tp-space-3); }
-.fuel-shifts__table tr.is-clickable { cursor: pointer; }
-.fuel-shifts__table tr.is-clickable:hover td { background: var(--color-surface-hover); }
-.fuel-shifts__when { display: grid; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.fuel-shifts__when span { font-size: var(--tp-text-xs); }
-.fuel-shifts__diff { color: var(--color-warning-text); font-weight: 700; }
-.fuel-shift { display: grid; gap: var(--tp-space-4); }
-.fuel-shift__check { padding: var(--tp-space-4); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); }
-.fuel-shift__check.is-divergent { border-color: var(--color-warning-border); background: var(--color-warning-soft); }
-.fuel-shift__check header { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-3); margin-bottom: var(--tp-space-3); }
-.fuel-shift__check h4 { margin: 0; font-size: var(--tp-text-md); }
-.fuel-shift__check dl { display: grid; gap: var(--tp-space-2); margin: 0; }
-.fuel-shift__check dl > div { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-3); font-size: var(--tp-text-sm); }
-.fuel-shift__check dt { color: var(--color-text-secondary); }
-.fuel-shift__check dd { display: inline-flex; align-items: center; gap: var(--tp-space-2); margin: 0; font-variant-numeric: tabular-nums; color: var(--color-text); }
-.fuel-shift__check .fuel-shift__total { padding-top: var(--tp-space-2); border-top: var(--tp-border-thin) solid var(--color-border); font-weight: 700; }
-.fuel-shift__check .fuel-shift__total dt { color: var(--color-text); }
-.fuel-shift__check p { margin: var(--tp-space-3) 0 0; font-size: var(--tp-text-xs); }
-.fuel-shift__car { display: grid; gap: 2px; }
-.fuel-shift__car .tp-muted { font-size: var(--tp-text-xs); }
-.fuel-shift__fixed { display: flex; justify-content: flex-end; align-items: center; gap: 4px; font-size: var(--tp-text-2xs); color: var(--color-text-secondary); }
-button.fuel-shift__photo { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-sm); background: var(--color-surface); color: var(--color-text-secondary); cursor: pointer; }
-button.fuel-shift__photo:hover { border-color: var(--color-text); color: var(--color-text); background: var(--color-surface-hover); }
-button.fuel-shift__photo svg { flex: none; width: 14px; height: 14px; max-width: none; }
-.fuel-shift__back { justify-self: start; }
-.fuel-shift__photo-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--tp-space-3); font-size: var(--tp-text-md); }
-.fuel-shift__math { margin: 0; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
-.fuel-shift__math b { color: var(--color-text); }
-.fuel-photos--one { grid-template-columns: minmax(0, 420px); }
-.fuel-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--tp-space-4); }
-.fuel-photos--four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--tp-space-3); }
+/* ---- Consumo: abastecimentos do aplicativo ---- */
+.fuel-records__loading { display: grid; place-items: center; min-height: 160px; }
+.fuel-records__kpis { margin: 0 0 var(--tp-space-4); }
+.fuel-records__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-2) var(--tp-space-3); min-height: 28px; margin-bottom: var(--tp-space-3); }
+.fuel-records__legend { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+.fuel-records__legend svg, .fuel-records__typed svg { flex: none; }
+.fuel-records__two { display: grid; gap: 2px; }
+.fuel-records__two .tp-muted { font-size: var(--tp-text-xs); }
+.fuel-records__two { white-space: nowrap; }
+.fuel-records .cons-empty span { max-width: none; }
+.fuel-records__car { display: inline-flex; align-items: center; gap: 6px; }
+.fuel-records__typed { display: inline-flex; align-items: center; margin-right: 6px; vertical-align: -2px; color: var(--color-text-secondary); }
+.fuel-records__car .fuel-records__typed { margin-right: 0; }
+.fuel-records__table td.is-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fuel-records__table th, .fuel-records__table td { padding-left: var(--tp-space-3); padding-right: var(--tp-space-3); }
+/* Tela de 1280 px: as oito colunas cabem sem rolar de lado. */
+@media (max-width: 1440px) {
+  .fuel-records__table th, .fuel-records__table td { padding-left: var(--tp-space-2); padding-right: var(--tp-space-2); }
+  .fuel-records__table th:first-child, .fuel-records__table td:first-child { padding-left: var(--tp-space-3); }
+  .fuel-records__table th:last-child, .fuel-records__table td:last-child { padding-right: var(--tp-space-3); }
+}
+.fuel-records__table td.fuel-records__liters { font-weight: 700; color: var(--color-text); }
+/* O nome de quem abasteceu fica numa linha só; se a coluna apertar, termina em reticências (o nome inteiro está no title). */
+.fuel-records__table td.fuel-records__who { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fuel-record { display: grid; gap: var(--tp-space-4); }
+.fuel-record__math { margin: 0; padding: var(--tp-space-3) var(--tp-space-4); border-radius: var(--tp-radius-md); background: var(--color-surface-sunken, var(--color-bg)); font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
+.fuel-record__math b { margin-left: 2px; font-size: var(--tp-text-md); color: var(--color-text); }
+.fuel-photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--tp-space-3); }
 .fuel-photo { display: grid; align-content: start; gap: var(--tp-space-2); margin: 0; }
 .fuel-photo__frame { display: grid; place-items: center; aspect-ratio: 3 / 4; max-width: 100%; overflow: hidden; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken, var(--color-bg)); }
 .fuel-photo__frame img { width: 100%; height: 100%; object-fit: contain; }
+.fuel-photo__none { display: grid; justify-items: center; gap: var(--tp-space-2); font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .fuel-photo figcaption { display: grid; gap: 2px; font-size: var(--tp-text-sm); }
+.fuel-photo__label { font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
+.fuel-photo figcaption b { font-variant-numeric: tabular-nums; }
 .fuel-photo__note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
 
 /* ==========================================================================

@@ -2,7 +2,8 @@ import { Preferences } from '@capacitor/preferences';
 
 /**
  * Armazenamento do celular. Preferences guarda o que é pequeno (pessoas do aparelho,
- * turno aberto, lista de carros); a fila de envios, com as fotos, fica no IndexedDB.
+ * abastecimentos de hoje, lista de carros); a fila de envios e o abastecimento em andamento, com
+ * as fotos, ficam no IndexedDB.
  */
 export async function readJson<T>(key: string, fallback: T): Promise<T> {
   try {
@@ -19,27 +20,33 @@ export async function writeJson(key: string, value: unknown): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// IndexedDB: a fila
+// IndexedDB: a fila e o abastecimento em andamento
 
 const DB = 'abastecimento';
 const STORE = 'fila';
+/** Uma linha só (id "atual"): o carro que está na bomba, para o aplicativo retomar se fechar. */
+const DRAFT = 'rascunho';
+const DRAFT_ID = 'atual';
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
+    // Versão 2: entrou o rascunho. A fila da versão 1 fica como está, com o que já tinha.
+    const req = indexedDB.open(DB, 2);
     req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
+      for (const name of [STORE, DRAFT]) {
+        if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
-    const req = run(t.objectStore(STORE));
+    const t = db.transaction(store, mode);
+    const req = run(t.objectStore(store));
     t.oncomplete = () => {
       db.close();
       resolve(req.result);
@@ -55,4 +62,12 @@ export const idb = {
   all: <T>() => tx<T[]>('readonly', (s) => s.getAll() as IDBRequest<T[]>),
   put: (value: unknown) => tx('readwrite', (s) => s.put(value)),
   delete: (id: string) => tx('readwrite', (s) => s.delete(id)),
+};
+
+/** O abastecimento em andamento. Falha de armazenamento não trava a tela: só não há o que retomar. */
+export const draftStore = {
+  load: <T>() =>
+    tx<({ id: string } & T) | undefined>('readonly', (s) => s.get(DRAFT_ID) as IDBRequest<({ id: string } & T) | undefined>, DRAFT).catch(() => undefined),
+  save: (value: object) => tx('readwrite', (s) => s.put({ ...value, id: DRAFT_ID }), DRAFT).then(() => undefined, () => undefined),
+  clear: () => tx('readwrite', (s) => s.delete(DRAFT_ID), DRAFT).then(() => undefined, () => undefined),
 };

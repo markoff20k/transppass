@@ -20,6 +20,7 @@ import {
   fuelDeviceKeyRequestSchema,
   fuelPhotoReadSchema,
   fuelRecordSchema,
+  fuelRecordsQuerySchema,
   fuelShiftCloseSchema,
   fuelShiftOpenSchema,
   fuelShiftsQuerySchema,
@@ -28,6 +29,8 @@ import {
   type FuelPhotoReadInput,
   type FuelPhotoReadResult,
   type FuelRecordInput,
+  type FuelRecordList,
+  type FuelRecordsQuery,
   type FuelSetup,
   type FuelShiftCloseInput,
   type FuelShiftCloseResult,
@@ -59,7 +62,7 @@ export class FuelController {
     private readonly reader: FuelPhotoReader,
   ) {}
 
-  /** Carros, bombas e últimos encerrantes: o celular guarda para trabalhar sem sinal. */
+  /** Carros (e, para os aplicativos antigos, bombas e encerrantes): o celular guarda para trabalhar sem sinal. */
   @Get('setup')
   @Roles(UserRole.ABASTECEDOR, UserRole.ADMIN)
   setup(): Promise<FuelSetup> {
@@ -90,6 +93,14 @@ export class FuelController {
     return this.reader.read(body);
   }
 
+  /** Abastecimentos do aplicativo no período, com ou sem turno (Consumo › Abastecimentos do aplicativo). */
+  @Get('records')
+  @Roles(...READERS)
+  records(@Query(new ZodValidationPipe(fuelRecordsQuerySchema)) query: FuelRecordsQuery): Promise<FuelRecordList> {
+    return this.fuel.records(query);
+  }
+
+  /** Turnos dos aplicativos 1.0.0 e 1.1.0: ficam para o histórico. */
   @Get('shifts')
   @Roles(...READERS)
   shifts(@Query(new ZodValidationPipe(fuelShiftsQuerySchema)) query: FuelShiftsQuery): Promise<FuelShiftList> {

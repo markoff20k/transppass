@@ -1,6 +1,6 @@
 {
   "name": "transppass-abastecimento",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Aplicativo de abastecimento da Transppass (Android, Capacitor)",
   "type": "module",
@@ -19,7 +19,9 @@
     "@capacitor/core": "^7.6.11",
     "@capacitor/network": "^7.0.4",
     "@capacitor/preferences": "^7.0.4",
+    "@capacitor/splash-screen": "^7.0.5",
     "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
     "lucide-react": "^0.468.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

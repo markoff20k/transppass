@@ -4,12 +4,14 @@ import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from '../auth/auth.schemas.js';
 /**
  * Aplicativo de abastecimento (celular na bomba de diesel).
  *
- * O abastecedor abre o turno anotando o encerrante da bomba, registra cada carro com
- * as fotos do ônibus, do hodômetro e do visor da bomba (no início e no fim do
- * abastecimento) e fecha o turno com o encerrante de novo. Os litros do carro são a
- * leitura do fim menos a do início. A diferença do encerrante, comparada com a soma dos
- * carros, passa de 0,5% → o PCM é avisado. O registro do aplicativo é o dado oficial de
- * consumo.
+ * O abastecedor registra cada carro com as fotos do ônibus, do hodômetro e do visor da
+ * bomba (no início e no fim do abastecimento). Os litros do carro são a leitura do fim
+ * menos a do início. Cada abastecimento vale sozinho, e o registro do aplicativo é o dado
+ * oficial de consumo.
+ *
+ * Desde o aplicativo 1.2.0 (22/12/2026) não há turno: ninguém abre nem fecha a bomba, nem
+ * anota o encerrante. Os esquemas de turno continuam aqui só para os aplicativos 1.0.0 e
+ * 1.1.0, que ainda mandam a abertura, o fechamento e o turno em cada registro.
  *
  * Sem sinal na bomba, tudo fica na fila do celular e sobe depois. Por isso cada envio
  * vai assinado (HMAC) com a chave que o celular recebeu ao confirmar o PIN da pessoa:
@@ -112,7 +114,11 @@ export type FuelShiftCloseInput = z.infer<typeof fuelShiftCloseSchema>;
 
 export const fuelRecordSchema = z.object({
   clientId: z.string().uuid(),
-  shiftClientId: z.string().uuid(),
+  /**
+   * Turno da bomba. Desde o aplicativo 1.2.0 não há mais turno (decisão do cliente em 22/12/2026):
+   * o abastecimento vai sozinho, sem este campo. Os aplicativos 1.0.0 e 1.1.0 ainda o mandam.
+   */
+  shiftClientId: z.string().uuid().optional(),
   keyId: z.string().uuid(),
   signature,
   recordedAt: isoDateTime,
@@ -177,10 +183,11 @@ export function fuelShiftCloseText(v: Pick<FuelShiftCloseInput, 'clientId' | 'cl
 }
 
 export function fuelRecordText(
-  v: Pick<FuelRecordInput, 'clientId' | 'shiftClientId' | 'vehicleId' | 'recordedAt' | 'odometerKm' | 'liters'> &
-    Partial<Pick<FuelRecordInput, 'pumpStart' | 'pumpEnd'>>,
+  v: Pick<FuelRecordInput, 'clientId' | 'vehicleId' | 'recordedAt' | 'odometerKm' | 'liters'> &
+    Partial<Pick<FuelRecordInput, 'shiftClientId' | 'pumpStart' | 'pumpEnd'>>,
 ): string {
-  const parts = ['record', v.clientId, v.shiftClientId, v.vehicleId, v.recordedAt, v.odometerKm ?? '', v.liters.toFixed(2)];
+  // Sem turno (aplicativo 1.2.0), a posição do turno fica vazia; com turno, o texto é o de antes.
+  const parts = ['record', v.clientId, v.shiftClientId ?? '', v.vehicleId, v.recordedAt, v.odometerKm ?? '', v.liters.toFixed(2)];
   // As leituras da bomba entram no fim, e só quando vieram: o envio sem elas (aplicativo
   // 1.0.0, ou fila gravada no celular antes da atualização) continua com o texto de antes.
   if (v.pumpStart != null || v.pumpEnd != null) parts.push(v.pumpStart?.toFixed(2) ?? '', v.pumpEnd?.toFixed(2) ?? '');
@@ -262,6 +269,19 @@ export interface FuelRecordRow {
   /** O que a pessoa corrigiu em relação à leitura da foto. `liters` é a leitura do fim. */
   corrected: { vehicle: boolean; odometer: boolean; liters: boolean; pumpStart: boolean };
   photos: { bus: boolean; odometer: boolean; pump: boolean; pumpStart: boolean };
+}
+
+/** Abastecimentos do aplicativo num período, com ou sem turno (tela Consumo › Abastecimentos do aplicativo). */
+export const fuelRecordsQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD'),
+});
+export type FuelRecordsQuery = z.infer<typeof fuelRecordsQuerySchema>;
+
+export interface FuelRecordList {
+  /** Do mais recente para o mais antigo. */
+  records: FuelRecordRow[];
+  totals: { liters: number; records: number; vehicles: number };
 }
 
 export interface FuelShiftDetail extends FuelShiftRow {

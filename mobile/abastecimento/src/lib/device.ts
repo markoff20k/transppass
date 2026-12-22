@@ -15,28 +15,6 @@ export interface DeviceUser {
   tokens: Tokens | null;
 }
 
-export interface ShiftRecord {
-  clientId: string;
-  vehicleId: string;
-  vehicleLabel: string;
-  /** Número da frota (sem o prefixo do CCO), para o lote sair em negrito. */
-  vehicleCode?: string;
-  liters: number;
-  odometerKm: number | null;
-  at: string;
-  by: string;
-}
-
-/** O turno aberto neste celular. */
-export interface LocalShift {
-  clientId: string;
-  pump: string;
-  openedAt: string;
-  openMeter: number;
-  openedBy: string;
-  records: ShiftRecord[];
-}
-
 export interface CachedSetup {
   data: FuelSetup;
   at: string;
@@ -46,8 +24,6 @@ export const loadUsers = () => readJson<DeviceUser[]>('users', []);
 export const saveUsers = (u: DeviceUser[]) => writeJson('users', u);
 export const loadCurrent = () => readJson<string | null>('current', null);
 export const saveCurrent = (id: string | null) => writeJson('current', id);
-export const loadShift = () => readJson<LocalShift | null>('shift', null);
-export const saveShift = (s: LocalShift | null) => writeJson('shift', s);
 export const loadSetup = () => readJson<CachedSetup | null>('setup', null);
 export const saveSetup = (s: CachedSetup | null) => writeJson('setup', s);
 
@@ -84,7 +60,7 @@ export async function signWithPin(user: DeviceUser, pin: string, text: string): 
   return { ok: true, signature: await hmac(secret, text) };
 }
 
-/** Baixa carros e bombas de novo, com a sessão de quem está no celular (silencioso sem sinal). */
+/** Baixa a lista de carros de novo, com a sessão de quem está no celular (silencioso sem sinal). */
 export async function refreshSetup(user: DeviceUser | null): Promise<CachedSetup | null> {
   if (!user?.tokens) return null;
   const data = await authed<FuelSetup>('/fuel/setup', user.tokens, async (tokens) => {

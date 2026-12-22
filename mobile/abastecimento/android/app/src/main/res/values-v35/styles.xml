@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 15: o aplicativo continua entre as barras do sistema (sem desenhar por baixo
+         delas), para a cor do chassi valer na barra de status e na de navegação. -->
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/chassis</item>
+        <item name="colorPrimaryDark">@color/chassis</item>
+        <item name="colorAccent">@color/ink_soft</item>
+        <item name="android:windowBackground">@color/chassis</item>
+        <item name="android:statusBarColor">@color/chassis</item>
+        <item name="android:navigationBarColor">@color/chassis</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

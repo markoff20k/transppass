@@ -3,11 +3,16 @@ import { ApiError, call } from './api';
 import { idb } from './storage';
 
 /**
- * A fila do celular. Tudo o que o abastecedor registra entra aqui primeiro (com as fotos)
- * e sobe na ordem em que foi feito: abertura do turno, abastecimentos, fechamento. Sem
- * sinal, espera; o servidor não duplica o que já recebeu (cada envio tem o seu id).
+ * A fila do celular. Cada abastecimento entra aqui primeiro (com as fotos) e sobe na ordem
+ * em que foi feito. Sem sinal, espera; o servidor não duplica o que já recebeu (cada envio
+ * tem o seu id).
+ *
+ * Fila que veio do aplicativo 1.1.0: os envios antigos (abertura e fechamento da bomba, e
+ * abastecimentos com `shiftClientId` no corpo) continuam subindo como foram gravados e
+ * assinados, na mesma ordem. Nada neles é reescrito.
  */
 
+/** `record` é o abastecimento. `open` e `close` só existem em fila gravada pelo aplicativo 1.1.0. */
 export type QueueKind = 'open' | 'record' | 'close';
 
 export interface QueueItem {
@@ -15,8 +20,8 @@ export interface QueueItem {
   kind: QueueKind;
   path: string;
   body: Record<string, unknown>;
-  /** Turno a que o envio pertence. */
-  shift: string;
+  /** Só em envio gravado pelo aplicativo 1.1.0: o grupo (a abertura) de que ele depende. */
+  shift?: string;
   /** Texto curto para a lista ("Carro 81759 · 148,6 L"). */
   label: string;
   createdAt: number;
@@ -70,6 +75,14 @@ export async function dismiss(id: string): Promise<void> {
   await refreshCounts();
 }
 
+/** Textos da fila antiga (aplicativo 1.1.0). O aplicativo não fala mais de abrir e fechar a bomba. */
+const LEGACY_ORPHAN = 'Registro da versão anterior do aplicativo, sem o envio de que ele dependia.';
+const LEGACY_WAITING = 'Um envio da versão anterior do aplicativo ainda não subiu.';
+const LEGACY_REFUSED = 'Envio da versão anterior do aplicativo recusado pelo servidor.';
+
+/** Motivo que a pessoa lê. O do servidor vale, menos quando fala do que o aplicativo não tem mais. */
+const reason = (item: QueueItem, message: string): string => ((item.shift != null || item.kind !== 'record') && /turno|encerrante/i.test(message) ? LEGACY_REFUSED : message);
+
 let running: Promise<void> | null = null;
 
 export function syncNow(): Promise<void> {
@@ -83,15 +96,15 @@ async function run(): Promise<void> {
   emit({ syncing: true });
   try {
     const all = await items();
-    const blockedShifts = new Set<string>();
+    // Só para a fila antiga: abertura recusada segura os envios que dependiam dela.
+    const blocked = new Set<string>();
     for (const item of all) {
       if (item.status !== 'pending') {
-        if (item.kind === 'open') blockedShifts.add(item.shift);
+        if (item.kind === 'open' && item.shift) blocked.add(item.shift);
         continue;
       }
-      // A abertura deste turno foi recusada: o resto do turno não tem onde entrar.
-      if (blockedShifts.has(item.shift)) {
-        await idb.put({ ...item, status: 'rejected', error: 'A abertura deste turno foi recusada pelo servidor.' });
+      if (item.shift && blocked.has(item.shift)) {
+        await idb.put({ ...item, status: 'rejected', error: 'O servidor recusou o envio anterior, de que este dependia.' });
         continue;
       }
       try {
@@ -104,13 +117,20 @@ async function run(): Promise<void> {
           break;
         }
         if (err instanceof ApiError && err.code === 'FUEL_SHIFT_PENDING') {
-          // A abertura ainda não subiu (está antes na fila ou em outro envio): tenta depois.
-          emit({ lastError: err.message });
-          break;
+          // Fila antiga: o servidor ainda não tem o envio de que este depende. Só espera se esse
+          // envio está na fila deste celular; sem ele, nada mais vai chegar, e esperar seguraria
+          // para sempre os abastecimentos novos que vêm depois.
+          const opener = item.shift != null && (await items()).some((i) => i.kind === 'open' && i.shift === item.shift && i.status === 'pending');
+          if (opener) {
+            emit({ lastError: LEGACY_WAITING });
+            break;
+          }
+          await idb.put({ ...item, status: 'rejected', error: LEGACY_ORPHAN });
+          continue;
         }
-        const message = err instanceof ApiError ? err.message : 'Envio recusado.';
+        const message = err instanceof ApiError ? reason(item, err.message) : 'Envio recusado.';
         await idb.put({ ...item, status: 'rejected', error: message });
-        if (item.kind === 'open') blockedShifts.add(item.shift);
+        if (item.kind === 'open' && item.shift) blocked.add(item.shift);
       }
     }
   } finally {

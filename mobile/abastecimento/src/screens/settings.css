@@ -1,0 +1,38 @@
+/*
+ * Ajustes: fila de envio, lista de carros, servidor e abastecedores do celular.
+ * Só o que as peças de ui.tsx não trazem prontas. Cores sempre pelas variáveis do tema.
+ */
+
+/* Linha de ajuste: texto à esquerda, tecla (ou cadeado) à direita. */
+.st-row { display: flex; align-items: center; gap: var(--s-3); }
+.st-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-break { overflow-wrap: anywhere; }
+.st-lock { flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: var(--r); color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken); }
+
+/* Situação em uma linha: ponto de luz, frase e o complemento. */
+.st-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px var(--s-2); }
+.st-line > * { line-height: 1.35; }
+.st-line .state { align-items: flex-start; }
+.st-line .state .led { margin-top: 6px; }
+
+/* Fila de envio */
+.st-queue { display: flex; flex-direction: column; gap: var(--s-3); }
+.st-queue--after { padding-top: var(--s-3); box-shadow: inset 0 1px 0 var(--line); }
+.st-channel { display: block; }
+
+/* Registro recusado: o motivo vem logo abaixo do aviso. */
+.st-reject { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: var(--s-3) 0; }
+.st-reject:first-child { padding-top: 0; }
+.st-reject:last-child { padding-bottom: 0; }
+.st-reject .t-head, .st-reject .t-lead { overflow-wrap: anywhere; }
+.st-reject .btn { margin-top: var(--s-1); }
+
+/* Abastecedores */
+.st-people { gap: var(--s-1); padding-bottom: 6px; }
+/* Toda linha com a mesma altura: esfera, nome (até duas linhas, inteiro) e a tecla de tirar. */
+.st-person { display: flex; align-items: center; gap: var(--s-3); height: 72px; }
+.st-person__name { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-1); font-weight: 700; line-height: 1.25; color: var(--ink-1); }
+
+/* Assinatura no pé da tela */
+.st-about { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: auto; padding-top: var(--s-2); font-size: var(--fs-1); color: var(--ink-3); }
+.st-about b { font-weight: 700; color: var(--ink-2); }

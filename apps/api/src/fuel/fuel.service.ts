@@ -26,7 +26,9 @@ import {
   type FuelPhotoKind,
   type FuelPumpState,
   type FuelRecordInput,
+  type FuelRecordList,
   type FuelRecordRow,
+  type FuelRecordsQuery,
   type FuelSetup,
   type FuelShiftCloseInput,
   type FuelShiftCloseResult,
@@ -40,7 +42,6 @@ import {
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
-import { NotificationsService } from '../common/notifications.service';
 import { addDays, isoDay } from '../consumption/consumption.calc';
 import { FuelPhotoStore } from './fuel-photos';
 
@@ -63,7 +64,6 @@ export class FuelService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly notifications: NotificationsService,
     private readonly photos: FuelPhotoStore,
     config: ConfigService,
   ) {
@@ -209,7 +209,7 @@ export class FuelService {
   }
 
   // -------------------------------------------------------------------------
-  // Turno
+  // Turno (só os aplicativos 1.0.0 e 1.1.0; o 1.2.0 não abre nem fecha turno)
 
   async openShift(input: FuelShiftOpenInput): Promise<FuelSyncResult> {
     const existing = await this.prisma.fuelShift.findUnique({ where: { clientId: input.clientId } });
@@ -261,7 +261,9 @@ export class FuelService {
         divergencePct: pct,
       },
     });
-    if (pct != null && Math.abs(pct) > FUEL_TOLERANCE_PCT) await this.warnDivergence(shift.id, shift.pump, who.name, pumpLiters, totals, pct);
+    // A diferença fica gravada no turno. O PCM não é mais avisado: a conferência por turno saiu
+    // do sistema em 22/12/2026, e o aviso levaria a uma tela que não existe mais.
+    if (pct != null && Math.abs(pct) > FUEL_TOLERANCE_PCT) this.log.warn(`Turno ${shift.id} da bomba ${shift.pump}: diferença de ${pct}%`);
     return this.closeResult(shift.id, shift.clientId, false, pumpLiters, totals);
   }
 
@@ -284,39 +286,18 @@ export class FuelService {
     return { liters: Math.round(Number(agg._sum.liters ?? 0) * 100) / 100, count: agg._count };
   }
 
-  private async warnDivergence(
-    shiftId: string,
-    pump: string,
-    who: string,
-    pumpLiters: number,
-    totals: { liters: number; count: number },
-    pct: number,
-  ): Promise<void> {
-    const diff = Math.round((pumpLiters - totals.liters) * 10) / 10;
-    await this.notifications.notify(this.prisma, {
-      role: UserRole.PCM,
-      title: `Bomba ${pump}: diferença de ${pct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% no turno`,
-      body:
-        `O encerrante marcou ${liters(pumpLiters)} L e os ${totals.count} carros somam ${liters(totals.liters)} L ` +
-        `(${diff > 0 ? 'sobra' : 'falta'} de ${liters(Math.abs(diff))} L na conta dos carros). Turno de ${who}. ` +
-        `A tolerância é de ${FUEL_TOLERANCE_PCT.toLocaleString('pt-BR')}%: confira as fotos dos abastecimentos.`,
-      entity: 'FuelShift',
-      entityId: shiftId,
-      severity: 'warning',
-      kind: 'fuel-divergence',
-      href: `/consumo?turno=${shiftId}`,
-    });
-    this.log.warn(`Turno ${shiftId} da bomba ${pump}: divergência de ${pct}%`);
-  }
-
   // -------------------------------------------------------------------------
   // Abastecimento
 
   async record(input: FuelRecordInput): Promise<FuelSyncResult> {
     const existing = await this.prisma.fuelRecord.findUnique({ where: { clientId: input.clientId } });
     if (existing) return { id: existing.id, clientId: existing.clientId, duplicate: true };
-    const shift = await this.prisma.fuelShift.findUnique({ where: { clientId: input.shiftClientId } });
-    if (!shift) throw new ConflictException({ code: 'FUEL_SHIFT_PENDING', message: 'A abertura do turno ainda não chegou.' });
+    // Desde o aplicativo 1.2.0 o abastecimento vale sozinho, sem turno. Os aplicativos 1.0.0 e
+    // 1.1.0 ainda mandam o turno, e para eles nada muda: o registro espera a abertura chegar.
+    const shift = input.shiftClientId ? await this.prisma.fuelShift.findUnique({ where: { clientId: input.shiftClientId } }) : null;
+    if (input.shiftClientId && !shift) {
+      throw new ConflictException({ code: 'FUEL_SHIFT_PENDING', message: 'A abertura do turno ainda não chegou.' });
+    }
     const at = this.when(input.recordedAt);
     const who = await this.signer(input.keyId, fuelRecordText(input), input.signature, at);
     // Com as duas leituras da bomba, os litros têm de ser a do fim menos a do início.
@@ -324,6 +305,9 @@ export class FuelService {
     if (readings) throw new UnprocessableEntityException(readings);
     const vehicle = await this.prisma.vehicle.findUnique({ where: { id: input.vehicleId }, select: { id: true, technology: true } });
     if (!vehicle) throw new NotFoundException('Carro não encontrado');
+    // O consumo do dia é gravado em litros de diesel: registro em carro de outra energia trocaria
+    // a leitura do dia dele. Carro desativado depois do abastecimento continua aceito (fila do celular).
+    if (vehicle.technology !== VehicleTechnology.DIESEL) throw new UnprocessableEntityException('Carro não abastece diesel');
 
     const photo = async (kind: FuelPhotoKind, data?: string) => (data ? this.photos.save(`${input.clientId}-${kind}`, data, at) : null);
     const [busPhoto, odometerPhoto, pumpPhoto, pumpStartPhoto] = await Promise.all([
@@ -337,7 +321,7 @@ export class FuelService {
       created = await this.prisma.fuelRecord.create({
         data: {
           clientId: input.clientId,
-          shiftId: shift.id,
+          shiftId: shift?.id ?? null,
           userId: who.userId,
           vehicleId: vehicle.id,
           recordedAt: at,
@@ -362,9 +346,10 @@ export class FuelService {
       }
       throw err;
     }
+    // O consumo do dia do carro soma todos os abastecimentos dele, com ou sem turno.
     await this.refreshConsumption(vehicle.id, at);
     // Registro que chegou depois do fechamento (fila do celular): refaz a conta do turno.
-    if (shift.closedAt && shift.pumpLiters != null) {
+    if (shift?.closedAt && shift.pumpLiters != null) {
       const totals = await this.totals(shift.id);
       const pct = fuelDivergencePct(Number(shift.pumpLiters), totals.liters);
       await this.prisma.fuelShift.update({ where: { id: shift.id }, data: { recordsLiters: totals.liters, divergencePct: pct } });
@@ -445,38 +430,74 @@ export class FuelService {
     });
     if (!r) throw new NotFoundException('Turno não encontrado');
     const total = r.records.reduce((s, x) => s + Number(x.liters), 0);
-    const records: FuelRecordRow[] = r.records.map((x) => {
-      const digits = (s: string | null) => (s ?? '').replace(/\D/g, '');
-      const read = (s: string) => Number(s.replace(',', '.'));
-      return {
-        id: x.id,
-        recordedAt: x.recordedAt.toISOString(),
-        vehicleId: x.vehicleId,
-        vehicleCode: x.vehicle.code,
-        user: x.user.name,
-        odometerKm: x.odometerKm,
-        liters: Number(x.liters),
-        pumpStart: n(x.pumpStart),
-        pumpEnd: n(x.pumpEnd),
-        corrected: {
-          vehicle: x.ocrVehicle != null && !digits(x.ocrVehicle).endsWith(x.vehicle.code.replace(/\D/g, '')),
-          odometer: x.ocrOdometer != null && digits(x.ocrOdometer) !== String(x.odometerKm ?? ''),
-          // A foto do fim mostra a leitura do fim; no registro antigo (sem início), os litros.
-          liters: x.ocrLiters != null && read(x.ocrLiters) !== Number(x.pumpEnd ?? x.liters),
-          pumpStart: x.ocrPumpStart != null && x.pumpStart != null && read(x.ocrPumpStart) !== Number(x.pumpStart),
-        },
-        photos: {
-          bus: Boolean(x.busPhoto),
-          odometer: Boolean(x.odometerPhoto),
-          pump: Boolean(x.pumpPhoto),
-          pumpStart: Boolean(x.pumpStartPhoto),
-        },
-      };
-    });
+    const records = r.records.map((x) => this.recordRow(x));
     return {
       ...this.row(r, { liters: Math.round(total * 100) / 100, count: r.records.length }),
       photos: { open: Boolean(r.openPhoto), close: Boolean(r.closePhoto) },
       records,
+    };
+  }
+
+  /**
+   * Abastecimentos do aplicativo no período, com ou sem turno, do mais recente para o mais
+   * antigo. É a lista de Consumo › Abastecimentos do aplicativo.
+   */
+  async records(query: FuelRecordsQuery): Promise<FuelRecordList> {
+    const start = new Date(`${query.from}T00:00:00`);
+    const end = new Date(`${addDays(query.to, 1)}T00:00:00`);
+    const rows = await this.prisma.fuelRecord.findMany({
+      where: { recordedAt: { gte: start, lt: end } },
+      orderBy: [{ recordedAt: 'desc' }, { createdAt: 'desc' }],
+      include: { user: { select: { name: true } }, vehicle: { select: { code: true } } },
+    });
+    const records = rows.map((x) => this.recordRow(x));
+    return {
+      records,
+      totals: {
+        liters: Math.round(records.reduce((s, r) => s + r.liters, 0) * 100) / 100,
+        records: records.length,
+        vehicles: new Set(records.map((r) => r.vehicleId)).size,
+      },
+    };
+  }
+
+  private recordRow(
+    x: Prisma.FuelRecordGetPayload<{ include: { user: { select: { name: true } }; vehicle: { select: { code: true } } } }>,
+  ): FuelRecordRow {
+    const digits = (s: string | null) => (s ?? '').replace(/\D/g, '');
+    const read = (s: string) => Number(s.replace(',', '.'));
+    const both = x.pumpStart != null && x.pumpEnd != null;
+    /**
+     * Valor digitado: a leitura da foto existe e é diferente do que ficou, ou a foto não foi
+     * lida (leitura nula) e a pessoa digitou o valor inteiro. Sem leitura, só conta o registro
+     * que tem a foto ou as duas leituras da bomba: o registro antigo, só com os litros, não
+     * guardava a leitura de cada foto e não é marcado por isso.
+     */
+    const typed = (ocr: string | null, photo: string | null, same: (ocr: string) => boolean) =>
+      ocr == null ? Boolean(photo) || both : !same(ocr);
+    return {
+      id: x.id,
+      recordedAt: x.recordedAt.toISOString(),
+      vehicleId: x.vehicleId,
+      vehicleCode: x.vehicle.code,
+      user: x.user.name,
+      odometerKm: x.odometerKm,
+      liters: Number(x.liters),
+      pumpStart: n(x.pumpStart),
+      pumpEnd: n(x.pumpEnd),
+      corrected: {
+        vehicle: typed(x.ocrVehicle, x.busPhoto, (o) => digits(o).endsWith(x.vehicle.code.replace(/\D/g, ''))),
+        odometer: x.odometerKm != null && typed(x.ocrOdometer, x.odometerPhoto, (o) => digits(o) === String(x.odometerKm)),
+        // A foto do fim mostra a leitura do fim; no registro antigo (sem início), os litros.
+        liters: typed(x.ocrLiters, x.pumpPhoto, (o) => read(o) === Number(x.pumpEnd ?? x.liters)),
+        pumpStart: x.pumpStart != null && typed(x.ocrPumpStart, x.pumpStartPhoto, (o) => read(o) === Number(x.pumpStart)),
+      },
+      photos: {
+        bus: Boolean(x.busPhoto),
+        odometer: Boolean(x.odometerPhoto),
+        pump: Boolean(x.pumpPhoto),
+        pumpStart: Boolean(x.pumpStartPhoto),
+      },
     };
   }
 
@@ -504,7 +525,7 @@ export class FuelService {
     };
   }
 
-  /** Foto de um abastecimento ou do encerrante de um turno. */
+  /** Foto de um abastecimento (com ou sem turno) ou do encerrante de um turno antigo. */
   async photo(kind: FuelPhotoKind | 'open' | 'close', id: string): Promise<Buffer> {
     let rel: string | null = null;
     if (kind === 'open' || kind === 'close') {

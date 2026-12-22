@@ -2,23 +2,30 @@
 
 Aplicativo do celular da bomba de diesel. O abastecedor:
 
-1. abre o turno com o encerrante da bomba;
-2. registra cada carro com três fotos: ônibus, hodômetro e visor da bomba;
-3. fecha o turno com o encerrante de novo.
+1. entra uma vez no celular e, a cada dia, toca o próprio nome em "Quem vai abastecer?";
+2. registra cada carro em três passos: foto do ônibus, foto do hodômetro e duas fotos do visor da bomba, uma **antes** e outra **depois** de abastecer;
+3. confere as leituras e confirma com o PIN.
+
+Cada abastecimento vale sozinho: não há abertura nem fechamento, nem escolha de bomba (decisão do cliente em 22/12/2026, versão 1.2.0).
 
 O celular lê o número em cada foto, e a pessoa só confere ou corrige. Cada registro é confirmado com o **PIN** de quem abasteceu.
 
-O registro do aplicativo é o **dado oficial de consumo**: a soma do dia de cada carro vira o consumo daquele dia, e a remessa de dados não sobrescreve mais esse dia. No fechamento, o encerrante é comparado com a soma dos carros. Acima de **0,5%**, o PCM recebe o aviso no sininho e confere o turno, com as fotos, em **Consumo › Turnos da bomba**.
+Os litros do carro são a **leitura do fim menos a do início**. Isso serve aos dois tipos de bomba: se o visor zera a cada abastecimento, o início é 0 e os litros são a leitura do fim; se o visor acumula, vale a diferença. Fim menor que o início não avança. As duas leituras e as duas fotos ficam guardadas no registro.
+
+Entre a foto do início e a do fim o carro fica alguns minutos na bomba. O abastecimento em andamento fica guardado no celular (com as fotos): se o Android fechar o aplicativo nesse meio, ele volta no passo em que parou, desde que não tenham passado 2 horas.
+
+O registro do aplicativo é o **dado oficial de consumo**: a soma do dia de cada carro vira o consumo daquele dia, e a remessa de dados não sobrescreve mais esse dia. O PCM confere os registros, com as fotos, no sistema web, em **Consumo**.
 
 ## Como funciona sem sinal
 
-- **Fila de envio.** Tudo entra primeiro numa fila no celular (IndexedDB, com as fotos) e sobe na ordem em que foi feito: abertura, abastecimentos e fechamento. Sem sinal, a fila espera e tenta de novo quando a rede volta e a cada 20 segundos. O servidor não duplica nada, porque cada envio tem o seu id.
+- **Fila de envio.** Tudo entra primeiro numa fila no celular (IndexedDB, com as fotos) e sobe na ordem em que foi feito. Sem sinal, a fila espera e tenta de novo quando a rede volta e a cada 20 segundos. O servidor não duplica nada, porque cada envio tem o seu id.
 - **PIN no celular.** Na primeira vez em que a pessoa entra no celular, com e-mail, senha e internet, o servidor confere o PIN e entrega uma chave deste aparelho. A chave fica guardada cifrada com o PIN (PBKDF2 → AES-GCM). Daí em diante:
   - cada envio vai assinado com essa chave (HMAC), e o servidor confere a assinatura;
   - quem registrou fica provado mesmo que a sessão tenha expirado ou que outra pessoa esteja no celular;
   - 5 PINs errados seguidos tiram a pessoa do celular, que volta a entrar com a senha;
   - trocar ou zerar o PIN no sistema revoga as chaves; o que foi assinado antes continua valendo.
-- **Lista de carros.** Carros diesel, bombas e últimos encerrantes ficam guardados no celular e se renovam a cada meia hora quando há sinal.
+- **Lista de carros.** Os carros diesel ficam guardados no celular e se renovam a cada meia hora quando há sinal.
+- **Tela inicial do dia.** Mostra os abastecimentos de hoje feitos neste celular (soma dos litros, quantidade de carros diferentes e a lista com "na fila", "enviado" ou "recusado"). A lista fica guardada no celular (`src/lib/today.ts`) e zera quando vira o dia. O registro que o servidor recusou fica marcado na própria lista: continua "recusado" e fora da soma mesmo depois de sair da fila em Ajustes › Tirar da lista. A hora do registro é a da confirmação com o PIN.
 - **Celular compartilhado.** Na tela "Quem vai abastecer?", cada pessoa toca o próprio nome. O PIN é pedido na hora de confirmar.
 
 ## Leitura das fotos
@@ -28,7 +35,9 @@ Quem lê o texto é o ML Kit do Google, com o modelo dentro do APK: funciona sem
 As regras que escolhem o número certo ficam em `src/lib/ocr.ts`, com testes em `src/lib/ocr.test.ts`:
 - **Carro:** procura o prefixo do CCO (81759) ou o número da frota.
 - **Hodômetro:** pega o número logo acima do último km conhecido do carro.
-- **Visor da bomba:** prefere a linha dos litros à do total em reais; se o visor perdeu o ponto decimal, tenta dividir por 10 e por 100.
+- **Visor da bomba (início e fim):** prefere a linha dos litros à do total em reais; se o visor perdeu o ponto decimal, tenta dividir por 10 e por 100. Zero é leitura válida (visor zerado). No início, a pista é o fim do último abastecimento de hoje neste celular; no fim, o início mais os litros típicos do carro, e um número menor que o início perde.
+
+**Segunda leitura (com sinal).** O leitor do celular erra em visor de sete segmentos. Quando há sinal, a mesma foto vai para o servidor (`POST /fuel/read-photo`), que devolve o número lido pela ia.Transppass em até 8 segundos; a foto é usada só para a leitura, não é gravada ali. As duas leituras são comparadas em `src/lib/read-decision.ts` (testes em `read-decision.test.ts`): iguais, confiança alta; só uma leu, vale essa; diferentes, vale a do servidor no visor da bomba, a que faz sentido depois do último km no hodômetro, e a do celular no carro quando ela bate com a lista pelo prefixo inteiro. Sem sinal, com erro ou passado o tempo, vale a leitura do celular. Em todos os casos a pessoa confere o número. As chamadas ficam em `src/lib/remote-read.ts`, e as telas leem as fotos por elas (`readVehiclePhoto`, `readOdometerPhoto` e `readPumpPhoto`); enquanto a leitura não chega, o botão do rodapé fica em "Lendo a foto".
 
 No navegador (desenvolvimento) não há leitura: a foto é escolhida como arquivo e a pessoa digita os números.
 
@@ -47,9 +56,35 @@ O app fica **fora dos workspaces** do monorepo, para que as dependências do And
 cd mobile/abastecimento
 npm install
 npm run dev        # http://localhost:5175, com /api encaminhado para a API em :3100
-npm test           # regras de leitura das fotos
+npm test           # leitura das fotos, fila de envio, lista do dia e atualização vinda da 1.1.0
 npm run typecheck
 ```
+
+## Visual: tema, componentes, abertura e ícone
+
+O aplicativo tem um visual só: a estrutura de painel e peças, no tema escuro.
+
+- **Estrutura de cada tela.** Cabeçalho, um painel afundado com as peças em relevo dentro, e o rodapé preso com o botão de ação (66 px, ao alcance do polegar). Nos passos das fotos, o painel começa com as três esferas (ônibus, hodômetro, bomba) ligadas pelo canal que acende; a esfera da bomba mostra "foto 1 de 2" e "foto 2 de 2". Os números ficam em mostradores com vidro.
+- **Tema** em `src/styles.css`: chassi grafite, painéis afundados, peças em relevo com a luz vindo de cima, teclas com curso (afundam ao toque) e dígitos em Barlow Condensed. Toda cor, sombra, espaçamento, tamanho de letra e raio é variável do `:root`; regra nova não escreve cor solta. Laranja só no botão de ação (texto grafite) e no ponto do logotipo. Cores de estado: execução azul, espera cinza, atenção âmbar, atraso roxo, pronto verde, crítico vermelho.
+- **Componentes** em `src/ui.tsx` (a lista está no topo do arquivo): `Screen`, `TopBar`, `BackKey`, `StatusPill`, `Panel`, `Piece`, `Lens`, `Sphere`, `StepRail`, `Field`, `SecretInput`, `MainAction`, `Button`, `IconButton`, `EditKey`, `Notice`, `State`, `PinSheet`, `PinDisplay`, `PinPad`, `Flash` e `CarName`. O que é de uma tela só fica no CSS dela, em `src/screens/*.css` (prefixos `hm-` da tela inicial, `st-` dos ajustes, `fl-` do abastecimento).
+- **Regras dos campos.**
+  - O obrigatório vazio só fica vermelho depois que a pessoa toca no botão apagado (`tried` no `Field`, `onTry` no `MainAction`).
+  - O botão principal fica apagado até completar, e o rodapé diz "Falta preencher: ..." ou, com erro à vista, "Falta corrigir: ..." (`fix`).
+  - Senha e PIN têm sempre o olho.
+  - Ao sair do campo, o número digitado aparece com os pontos de milhar (`format={asLiters}` ou `format={asKm}`), do jeito que o aplicativo o entendeu.
+  - `editLabel` põe a tecla de corrigir ao lado do mostrador (`EditKey`, o lápis de 56 px: a mesma no carro, no hodômetro, na bomba e na conferência).
+  - O texto do campo encolhe até caber (`useFitText`): número de mostrador e e-mail nunca terminam em reticências.
+- **Botões.** Ação secundária é sempre tecla em relevo (`Button`); o encaixe afundado é só do botão apagado.
+- **Avisos de resultado** ("Registrado", erro): faixa no topo do corpo da tela (`Flash`), que empurra o conteúdo e some sozinha; nada flutua por cima do título ou do mostrador.
+- **Carro em andamento.** O abastecimento pela metade fica guardado no celular. Se o aplicativo fechar com a leitura do início da bomba já feita, ele reabre no passo em que parou; nos outros casos abre na tela inicial, que oferece "Continuar o carro". O carro em andamento vale por até 2 horas. Começar outro carro com a leitura do início guardada pede confirmação.
+- **Medidas.** Alvo de toque com 56 px ou mais, texto de leitura com 16 px ou mais. As telas foram conferidas em 360 x 740, 412 x 915 e 320 x 640; em celular estreito (até 350 px) as linhas da conferência encolhem por `@media`, e os dígitos dos mostradores, por medição.
+- **Fontes** dentro do aplicativo: Barlow (400 a 800) e Barlow Condensed (500, 600 e 700), pelo `@fontsource`, subconjunto latino. Nada vem de fora em tempo de execução.
+- **Abertura.** A janela do Android (`Theme.SplashScreen`, fundo `@color/chassis`, ícone `ic_splash_mark`) mostra o símbolo no centro. `src/boot.tsx` desenha o mesmo quadro, chama `SplashScreen.hide()` e só então anima: o anel acende, "TRANSPPASS" sobe, "Abastecimento" entra com o canal e a versão aparece embaixo. A abertura fica ao menos 0,9 s e some por cima da primeira tela.
+  - O símbolo tem 60 dp de largura nos dois lados: quem mudar um muda o outro (`ic_splash_mark.xml` e `.boot__mark`).
+  - `AppFramePlugin.java` informa onde a área do aplicativo começa na janela, para o símbolo não pular na troca (`src/lib/shell.ts`).
+  - A cor `#171817` aparece em `styles.css` (`--chassis-2`), `index.html`, `capacitor.config.ts` e `res/values/colors.xml`.
+- **Ícone**: o símbolo da Transppass sobre grafite, adaptativo em vetor (`res/drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`). Os PNG de reserva saem de `node scripts/make-icons.mjs`.
+- **Botão voltar do Android** (`src/app.tsx`): fecha a folha do PIN, volta um passo do abastecimento ou da entrada e, de "Quem vai abastecer?", volta à tela inicial (a mesma tela tem a tecla de voltar no cabeçalho); só na tela inicial sai do aplicativo.
 
 ## Gerar o APK
 
@@ -62,8 +97,11 @@ Requisitos:
 npm run apk        # build do app, cap sync e Gradle; o APK sai em release/Transppass-Abastecimento-<versão>.apk
 ```
 
-- O endereço da API vem de `VITE_FUEL_API` no build. O padrão é `https://transppass.online/api`, e dá para trocar em **Ajustes**, no próprio app, quando a fila está vazia e não há turno aberto.
+- O endereço da API vem de `VITE_FUEL_API` no build. O padrão é `https://transppass.online/api`, e dá para trocar em **Ajustes**, no próprio app, quando a fila está vazia.
 - A cada versão nova, suba `version` no `package.json`, e `versionCode` e `versionName` em `android/app/build.gradle`.
+- A versão **1.1.0** (duas fotos da bomba) só deve ir para os celulares **depois** de o servidor estar atualizado: o envio dela leva as duas leituras dentro da assinatura, e um servidor antigo recusaria os registros. O servidor novo continua aceitando o 1.0.0.
+- A versão **1.2.0** (sem abertura nem fechamento) manda o abastecimento sem `shiftClientId`, e o texto assinado leva essa posição vazia (`src/lib/record.ts`). Ela também só deve ir para os celulares **depois** de o servidor aceitar o registro sem esse campo.
+- **Celular que já tinha a 1.1.0.** Ao abrir a 1.2.0, o que a versão antiga guardou da bomba é esquecido (`forgetLegacyShift`, em `src/lib/today.ts`); os carros de hoje passam para a lista do dia; o carro em andamento é retomado; e a fila antiga sobe como foi gravada e assinada, sem reescrever nada (`src/lib/sync.ts`). Envio antigo que o servidor não tem mais como aceitar (a abertura dele não está na fila do celular nem no servidor) fica como recusado, com texto próprio, e os abastecimentos novos sobem sem esperar por ele. Nenhuma tela antiga aparece. Testes em `today.test.ts` e `sync.test.ts`.
 
 **A chave de assinatura (`keystore/abastecimento.jks` e `keystore/abastecimento.properties`) precisa ser guardada num lugar seguro, fora deste computador.** Sem ela, não é possível atualizar o app nos celulares: o Android só aceita a atualização assinada pela mesma chave. Perdida a chave, é preciso desinstalar o app (a fila do celular é perdida junto) e instalar de novo.
 
@@ -73,5 +111,3 @@ npm run apk        # build do app, cap sync e Gradle; o APK sai em release/Trans
 2. Abra o arquivo e permita "instalar apps desta fonte" quando o Android perguntar.
 3. Na primeira abertura, permita a câmera.
 4. Cada abastecedor entra uma vez com e-mail e senha, e cria ou digita o PIN.
-
-Antes de começar a usar, confira o número de bombas da garagem. A API lê a lista em `FUEL_PUMPS` (padrão `1,2,3`).

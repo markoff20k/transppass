@@ -1,26 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Base application theme. -->
-    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
-        <!-- Customize your theme here. -->
-        <item name="colorPrimary">@color/colorPrimary</item>
-        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
-        <item name="colorAccent">@color/colorAccent</item>
+    <!-- Tema do aplicativo: escuro, com as barras do sistema na cor do chassi. -->
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/chassis</item>
+        <item name="colorPrimaryDark">@color/chassis</item>
+        <!-- Cinza claro: alça de seleção de texto e brilho de rolagem do sistema não ficam laranja
+             (laranja é só do botão de ação e do ponto do logotipo). -->
+        <item name="colorAccent">@color/ink_soft</item>
+        <item name="android:windowBackground">@color/chassis</item>
+        <item name="android:statusBarColor">@color/chassis</item>
+        <item name="android:navigationBarColor">@color/chassis</item>
+        <!-- Ícones claros nas duas barras. -->
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <style name="AppTheme.NoActionBar" parent="AppTheme">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
     </style>
 
-
+    <!-- Janela de abertura: grafite liso e o símbolo da Transppass no centro, sem fundo no ícone.
+         O aplicativo assume a tela com o mesmo quadro (src/boot.tsx) e só então a janela sai. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
-        <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_fuel</item>
-        <item name="windowSplashScreenIconBackgroundColor">#F87509</item>
+        <item name="windowSplashScreenBackground">@color/chassis</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
+        <item name="android:statusBarColor">@color/chassis</item>
+        <item name="android:navigationBarColor">@color/chassis</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

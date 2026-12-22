@@ -1,0 +1,162 @@
+/*
+ * Entrada no aplicativo: entrar, criar a senha, criar o PIN, digitar o PIN e quem vai abastecer.
+ * Só o que é destas telas; o material (painel, peça, mostrador, tecla) vem de styles.css.
+ * Nenhuma cor aqui: tudo pelas variáveis do tema.
+ */
+
+/* ---- Entrar: o cabeçalho é o logotipo inteiro, como a abertura recolhida ---- */
+.hero {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  padding: calc(22px + env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 14px max(22px, env(safe-area-inset-left));
+  color: var(--ink-1);
+  background: radial-gradient(120% 90% at 18% 0, var(--key-1) 0, var(--bar-2) 62%);
+  box-shadow: var(--bar-shadow);
+}
+.hero__logo { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; }
+.hero__logo .tp-logo__tag { color: var(--ink-3); }
+.hero .back-key { margin-left: -6px; }
+.hero__app {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 2px solid var(--well);
+  box-shadow: inset 0 1px 0 var(--hl-08);
+}
+.hero__app strong { font: 600 26px / 1 var(--disp); letter-spacing: 0.01em; }
+.hero__app span { font-size: var(--fs-1); font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+
+/* Endereço do servidor: linha discreta, com o toque inteiro de 56 px. */
+.server {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: var(--touch);
+  padding: 0 var(--s-2);
+  border-radius: var(--r);
+  font-size: var(--fs-1);
+  text-align: left;
+  color: var(--ink-3);
+  transition: background var(--tap);
+}
+.server:active { background: var(--hl-06); }
+.server span { flex: 1; min-width: 0; }
+.server b { font-weight: 600; color: var(--ink-1); }
+
+/* Teclado do celular aberto: sobra pouca altura, então o cabeçalho recolhe para uma linha. */
+@media (max-height: 520px) {
+  .hero { padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 8px; }
+  .hero__logo { min-height: 44px; }
+  .hero__logo .tp-logo { zoom: 0.72; }
+  .hero__app { display: none; }
+  .auth-lead { display: none; }
+  .screen:has(.hero) .foot__note:not(.foot__note--missing) { display: none; }
+}
+
+/* ---- PIN: mostrador e teclado com curso ---- */
+.screen__body:has(.entry-screen) { padding-bottom: var(--s-3); }
+/* O conjunto (linhas do PIN e teclado) fica embaixo, perto do polegar, com espaços iguais:
+   12 px entre as linhas e 16 px até o teclado. A altura que sobra vira respiro em volta da frase de cima. */
+.entry-screen { flex: 1; display: flex; flex-direction: column; gap: var(--s-4); }
+.entry-screen > :first-child { margin-top: auto; margin-bottom: auto; }
+.entry-screen__lead { padding: 0 var(--s-2); }
+.entry-screen__error { display: flex; align-items: flex-start; justify-content: center; gap: 6px; padding: 0 var(--s-1); font-size: var(--fs-1); font-weight: 600; line-height: 1.45; color: var(--crit); }
+.entry-screen__error svg { margin-top: 2px; }
+.entry-screen__rows { display: flex; flex-direction: column; gap: var(--s-3); }
+.entry-screen .notice { padding: 10px var(--s-3); }
+.entry-screen .keys { gap: 13px 10px; padding-bottom: 15px; }
+.entry-screen .key { height: 60px; }
+
+.entry { position: relative; }
+.entry.is-now .pin:not(.is-error) { box-shadow: var(--sunken), var(--focus); }
+
+/* Um mostrador só: os pontos no centro, maiores. O recuo à esquerda compensa o olho à direita. */
+.entry--solo .pin { padding-left: calc(var(--touch) + var(--s-1)); }
+.entry--solo .pin__dots { justify-content: center; gap: 16px; }
+.entry--solo .pin__dots i,
+.entry--solo .pin__dots i.is-on { width: 20px; height: 20px; }
+.entry--solo .pin__dots i.is-extra:not(.is-on) { width: 10px; height: 10px; margin: 0 5px; }
+
+/* Duas linhas (PIN novo e repetição): o nome à esquerda, os pontos encostados no olho. */
+.entry--row .pin { height: 60px; padding-left: var(--s-4); gap: var(--s-1); }
+.entry--row .pin__dots { justify-content: flex-end; gap: 11px; }
+.entry--row .pin__dots i,
+.entry--row .pin__dots i.is-on { width: 18px; height: 18px; }
+.entry--row .pin__dots i.is-extra:not(.is-on) { width: 10px; height: 10px; margin: 0 4px; }
+.entry--row .pin__dots.is-shown i { font-size: 27px; }
+.entry__pick {
+  position: absolute;
+  inset: 0 var(--touch) 0 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding-left: var(--s-4);
+  border-radius: var(--r);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.entry.is-now .entry__pick { color: var(--ink-1); }
+
+/* Celular estreito: os pontos encolhem para não encostar no nome da linha, e o mostrador
+   sozinho perde o recuo para o olho caber na tela. */
+@media (max-width: 350px) {
+  .entry--solo .pin { padding-left: var(--s-4); gap: var(--s-2); }
+  .entry--solo .pin__dots { gap: 12px; }
+  .entry--row .pin__dots { gap: 8px; }
+  .entry--row .pin__dots i,
+  .entry--row .pin__dots i.is-on { width: 14px; height: 14px; }
+  .entry--row .pin__dots i.is-extra:not(.is-on) { width: 8px; height: 8px; margin: 0 3px; }
+  .entry--row .pin__dots.is-shown i { font-size: 23px; }
+}
+
+/* Celular alto: as teclas voltam ao tamanho cheio. */
+@media (min-height: 730px) {
+  .entry-screen .keys { gap: 15px 10px; padding-bottom: 17px; }
+  .entry-screen .key { height: 64px; }
+}
+/* Celular baixo: as teclas encolhem até o mínimo de toque para o teclado caber sem rolar. */
+@media (max-height: 700px) {
+  .entry-screen { gap: var(--s-3); }
+  .entry-screen .keys { gap: 10px; padding: 10px var(--s-3) 13px; }
+  .entry-screen .key { height: 56px; }
+  .entry--row .pin { height: 56px; }
+}
+@media (max-height: 640px) {
+  .screen__body:has(.entry-screen) { padding-top: 10px; padding-bottom: var(--s-2); }
+  .entry-screen { gap: var(--s-2); }
+  .entry-screen__rows { gap: 6px; }
+  .entry-screen .keys { gap: 9px 10px; padding: var(--s-2) var(--s-3) var(--s-3); }
+}
+/* Aviso de falha acima das duas linhas: o teclado cede a altura que o aviso ocupa. */
+.entry-screen:has(.notice):has(.entry--row) { gap: var(--s-3); }
+.entry-screen:has(.notice):has(.entry--row) .keys { gap: 10px; padding: 10px var(--s-3) 13px; }
+.entry-screen:has(.notice):has(.entry--row) .key { height: 56px; }
+.entry-screen:has(.notice) .entry--row .pin { height: 56px; }
+
+/* ---- Quem vai abastecer ---- */
+/* A pergunta inteira precisa caber ao lado do indicador de sinal: aqui ele mostra só o estado
+   (a contagem da fila aparece na tela seguinte). */
+.who-status { flex: none; display: flex; }
+.who-status .status em { display: none; }
+.who-status .status--count b { display: inline; }
+/* Celular estreito: fica só o ponto de luz (o nome do estado é lido pelo leitor de tela). */
+@media (max-width: 350px) {
+  .who-status .status b, .who-status .status--count b { display: none; }
+  .who-status .status > span { padding: 0 13px; }
+}
+/* Com voltar e o indicador ao lado, o título fica com o que sobra da largura. */
+.top__row:has(.back-key):has(.who-status) { gap: var(--s-2); }
+/* O painel das pessoas fica embaixo, logo acima de "Entrar com outra pessoa". */
+.who-list { margin-top: auto; }
+.piece.who { gap: 14px; min-height: 84px; padding: 10px 10px 10px 14px; }
+.who__name { font-size: 19px; font-weight: 700; line-height: 1.15; color: var(--ink-1); overflow-wrap: anywhere; }
+/* Até três pessoas: peças maiores, mais fáceis de acertar com o polegar. */
+.who-list--few .piece.who { gap: var(--s-4); min-height: 96px; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); }
+.who-list--few .who__name { font-size: 22px; }

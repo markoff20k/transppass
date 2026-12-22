@@ -38,7 +38,7 @@ import { SortTh, useSortState } from '@/components/ui/sort-th';
 import { PeriodControl } from '@/components/ui/period-control';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { FuelShiftsCard } from '@/components/consumption/fuel-shifts-card';
+import { FuelRecordsCard } from '@/components/consumption/fuel-records-card';
 import { BackRows, FlipKpi, KpiAi, pctChange } from '@/components/ui/flip-kpi';
 import { KpiRing } from '@/components/ui/kpi-console';
 import {
@@ -501,8 +501,8 @@ export function ConsumptionPage() {
           </div>
         </CollapsibleCard>
 
-        {/* Turnos da bomba (aplicativo de abastecimento): o encerrante contra a soma dos carros. */}
-        {energy === VehicleTechnology.DIESEL && <FuelShiftsCard from={from} to={to} />}
+        {/* Abastecimentos do aplicativo: cada carro abastecido no período, com as fotos. */}
+        {energy === VehicleTechnology.DIESEL && <FuelRecordsCard from={from} to={to} />}
 
         {empty ? (
           <section className="tp-card">

@@ -117,22 +117,23 @@ Configuração no `.env`: `ANTHROPIC_API_KEY` (chave do provedor de IA) liga o a
 
 ## Aplicativo de abastecimento
 
-APK Android para o celular da bomba de diesel (`mobile/abastecimento`; como gerar e instalar, no [README do app](mobile/abastecimento/README.md)). O abastecedor:
+APK Android para o celular da bomba de diesel (`mobile/abastecimento`; como gerar e instalar, no [README do app](mobile/abastecimento/README.md)). O abastecedor entra uma vez e, a cada carro:
 
-1. abre o turno com o encerrante;
-2. registra cada carro com as fotos do ônibus, do hodômetro e do visor da bomba (antes e depois de abastecer), que o celular lê sozinho; os litros são a leitura do fim menos a do início;
-3. fecha o turno com o encerrante.
+1. tira a foto do ônibus e a do hodômetro, que o celular lê sozinho;
+2. tira a foto do visor da bomba antes de abastecer e outra depois; os litros são a leitura do fim menos a do início;
+3. confere os dados e confirma com o PIN.
 
-Cada registro é confirmado com o PIN. Sem sinal, tudo fica numa fila no celular e sobe depois. Os envios vão assinados com a chave que o PIN libera no aparelho, então o servidor confere quem registrou mesmo sem sessão válida.
+Cada abastecimento vale sozinho: desde o aplicativo 1.2.0 (22/12/2026) não há abertura nem fechamento de turno, escolha de bomba ou encerrante. Sem sinal, tudo fica numa fila no celular e sobe depois. Os envios vão assinados com a chave que o PIN libera no aparelho, então o servidor confere quem registrou mesmo sem sessão válida.
 
 - **Fonte oficial do consumo.** O registro do app é o dado oficial: a soma do dia de cada carro vira a linha de consumo daquele dia (fonte "Aplicativo"), e a remessa da integração deixa de sobrescrever esse dia.
-- **Conferência da bomba.** No fechamento, o encerrante é comparado com a soma dos carros. Acima de **0,5%**, o PCM recebe o aviso, que abre o turno em **Consumo › Turnos da bomba**: encerrantes, carros, litros, quem digitou no lugar da leitura e as fotos.
+- **Conferência no sistema.** Em **Consumo › Abastecimentos do aplicativo** ficam os abastecimentos do período: data e hora, carro, quem abasteceu, hodômetro, bomba no início, bomba no fim, litros e as quatro fotos, com a marca do que foi digitado no lugar da leitura da foto.
+- **Aplicativos 1.0.0 e 1.1.0.** O servidor continua aceitando o envio com turno desses aplicativos; os turnos antigos ficam só no banco, sem tela.
 - **Perfil Abastecedor.** No sistema web, o abastecedor vê só Meu perfil (senha e PIN).
 - **Tabelas:** `fuel_device_keys`, `fuel_shifts` e `fuel_records`.
 - **Rotas:**
   - `GET /fuel/setup` e `POST /fuel/device-keys`, para o celular, com login;
   - `POST /fuel/sync/shifts`, `/fuel/sync/shifts/close` e `/fuel/sync/records`, assinadas, sem login;
-  - `GET /fuel/shifts`, `/fuel/shifts/:id` e `/fuel/photos/:tipo/:id`, para a leitura do PCM.
+  - `GET /fuel/records?from&to` (abastecimentos do período, com ou sem turno) e `/fuel/photos/:tipo/:id`, para a leitura do PCM; `GET /fuel/shifts` e `/fuel/shifts/:id` seguem respondendo para o histórico dos turnos.
 - **Configuração:**
   - `FUEL_PUMPS` (bombas, padrão `1,2,3`);
   - `FUEL_PHOTO_DIR` (pasta das fotos; em produção, o volume `fuel_photos`).

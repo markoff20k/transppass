@@ -1,0 +1,50 @@
+/*
+ * Tela inicial do dia: um painel só, com as peças dentro. Só o que as peças de ui.tsx não
+ * trazem prontas. Cores sempre pelas variáveis do tema (src/styles.css).
+ */
+
+/* O painel ocupa a altura da tela: a última peça (os carros de hoje) cresce até o rodapé. */
+.panel.hm { flex: 1 0 auto; }
+.panel.hm > .piece:last-child { flex: 1 0 auto; }
+
+.hm-stats { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); }
+.hm-stats .piece { padding-top: 10px; padding-bottom: 10px; }
+.hm-stats .lens__label { margin-bottom: 6px; }
+.hm-count { align-items: center; justify-content: center; gap: 6px; min-width: 92px; }
+
+/* Fila em dia: peça baixa, com o ponto de luz. */
+.piece.hm-sent { gap: 10px; padding: 6px var(--s-3); font-size: var(--fs-1); color: var(--ink-2); }
+.hm-sent strong { font-weight: 700; color: var(--ink-1); white-space: nowrap; }
+.hm-sent span { flex: 1; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Carro em andamento: continuar dele ou, com confirmação, começar outro. */
+.hm-resume { gap: var(--s-2); padding: 10px var(--s-3) var(--s-3); }
+.hm-resume__row { display: flex; align-items: center; gap: var(--s-3); }
+.hm-resume__keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+.hm-resume__keys .btn { padding: 0 var(--s-2); }
+
+.hm-queue { gap: var(--s-3); padding: var(--s-3); }
+.hm-queue__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-1); line-height: 1.35; color: var(--ink-2); }
+.hm-queue__text strong { font-size: var(--fs-2); font-weight: 700; line-height: 1.2; color: var(--ink-1); }
+.hm-queue__text strong.t-crit { color: var(--crit); }
+.hm-queue__text .channel { display: block; margin-top: var(--s-2); }
+.hm-queue .hm-queue__crit { margin: 0 var(--s-1); color: var(--crit); }
+
+.hm-cars { gap: var(--s-1); padding-bottom: 6px; }
+/* Toda linha tem a mesma altura e as mesmas três linhas de texto: prefixo e litros; hora e km (a
+   linha inteira); quem abasteceu e, à direita, o envio. Nada muda de lugar com o tamanho do número. */
+.hm-car { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px var(--s-3); padding: 10px 0; }
+.hm-car > .t-num, .hm-car > .state { justify-self: end; }
+.hm-car__unit { font-weight: 500; color: var(--ink-3); }
+.hm-car__meta { grid-column: 1 / -1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hm-car__by { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-car .state { white-space: nowrap; }
+
+.piece.hm-empty { align-items: center; justify-content: center; gap: var(--s-2); padding: var(--s-5) var(--s-5) var(--s-6); text-align: center; }
+.hm-empty .t-head { margin-top: var(--s-1); text-wrap: balance; }
+.hm-empty .t-muted { text-wrap: balance; }
+/* Celular baixo: a peça vazia fica só com o texto, para a tela caber sem rolar. */
+@media (max-height: 680px) {
+  .piece.hm-empty { padding: var(--s-4); }
+  .hm-empty .sphere { display: none; }
+}

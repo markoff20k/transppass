@@ -336,6 +336,32 @@ SELECT name, "pinSetAt" FROM users WHERE role = 'ABASTECEDOR' ORDER BY name;
 
 **Fotos.** Cada abastecimento passa a levar quatro fotos (ônibus, hodômetro, bomba no início e bomba no fim): o volume `fuel_photos` cresce cerca de um terço mais rápido.
 
+### Nota da versão de 22/12/2026 (aplicativo 1.2.0: abastecimento sem turno) — `db:push` automático
+
+**Banco.** Uma mudança só, sem aviso de perda de dados: a coluna `fuel_records."shiftId"` deixa de ser obrigatória (`ALTER TABLE "fuel_records" ALTER COLUMN "shiftId" DROP NOT NULL`). Nenhuma tabela ou coluna é criada ou apagada; a chave estrangeira para `fuel_shifts` e o índice continuam. Os registros já gravados ficam como estão, com o turno deles.
+
+**O que muda.** O aplicativo 1.2.0 não abre nem fecha turno, não escolhe bomba e não pede encerrante: cada abastecimento sobe sozinho e é gravado com `shiftId` vazio. O servidor continua aceitando os aplicativos 1.0.0 e 1.1.0, que ainda mandam o turno. Os turnos antigos ficam no banco (`fuel_shifts`), sem tela. O aviso de diferença no fechamento do turno deixa de ser enviado ao PCM. `FUEL_PUMPS` só importa para os aplicativos antigos.
+
+**Tela.** Em Consumo, o cartão passa a se chamar **Abastecimentos do aplicativo** e lista os abastecimentos do período (`GET /api/fuel/records?from&to`).
+
+**Ordem.** Suba o servidor (com o `db push`) **antes** de instalar o APK 1.2.0 nos celulares: o servidor antigo exige o turno e recusaria os registros do aplicativo novo.
+
+Para conferir:
+
+```sql
+SELECT is_nullable FROM information_schema.columns WHERE table_name = 'fuel_records' AND column_name = 'shiftId';
+SELECT "recordedAt", liters, "pumpStart", "pumpEnd", "shiftId" FROM fuel_records ORDER BY "recordedAt" DESC LIMIT 10;
+```
+
+**Limpeza única, junto com o `db push`.** O aviso de diferença no fechamento não é mais gerado, mas os que já estiverem no banco continuam no sininho, com um link que hoje abre o Consumo sem o detalhe. Só existem se algum turno de teste fechou com diferença acima de 0,5%. Para apagar (as marcas de leitura saem junto):
+
+```sql
+SELECT count(*) FROM notifications WHERE kind = 'fuel-divergence';
+DELETE FROM notifications WHERE kind = 'fuel-divergence';
+```
+
+**Regras do registro.** O servidor recusa (422, "Carro não abastece diesel") o abastecimento em carro que não é diesel, para o consumo do dia de um elétrico não ser trocado por litros. Carro desativado depois do abastecimento continua aceito. Em Consumo, o lápis marca o valor digitado também quando a foto não foi lida pelo celular.
+
 ## Levar o banco da máquina de desenvolvimento para o servidor
 
 O código vai pelo git; o banco não. Para o servidor ficar igual ao local (frota real, km, fichas, OS, movimento da garagem), o banco local viaja no repositório como `deploy/banco-transppass.sql.gz.enc`: um `pg_dump` em SQL puro, gzip, cifrado com AES-256 porque leva placa, chassi, RENAVAM e nome de motorista. A senha fica fora do git.

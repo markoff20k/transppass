@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- O mesmo grafite da variável chassis-2 de src/styles.css: janela de abertura, fundo da janela,
+         barra de status e barra de navegação. Trocar aqui e lá juntos. -->
+    <color name="chassis">#171817</color>
+    <!-- O mesmo cinza claro da variável ink-2: realce dos controles do sistema (seleção de texto, rolagem). -->
+    <color name="ink_soft">#CDD0CC</color>
+</resources>
