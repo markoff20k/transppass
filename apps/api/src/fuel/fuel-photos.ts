@@ -4,7 +4,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
 /**
- * Fotos do aplicativo de abastecimento (ônibus, hodômetro, visor da bomba, encerrante).
+ * Fotos do aplicativo de abastecimento (ônibus, hodômetro, visor da bomba no início
+ * e no fim do abastecimento, encerrante).
  * Ficam em disco, numa pasta por mês, fora do banco: são muitas e só se abrem para
  * conferir um registro. Em produção a pasta é um volume próprio do contêiner da API.
  */

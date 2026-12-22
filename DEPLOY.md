@@ -319,6 +319,23 @@ SELECT pump, "openedAt", "closedAt", "pumpLiters", "recordsLiters", "divergenceP
 SELECT name, "pinSetAt" FROM users WHERE role = 'ABASTECEDOR' ORDER BY name;
 ```
 
+### Nota da versão de 22/12/2026 (aplicativo 1.1.0: bomba no início e no fim) — `db:push` automático
+
+**Banco.** A tabela `fuel_records` ganha quatro colunas nulas, criadas pelo `db push` sem aviso de perda de dados:
+
+| Coluna | Para quê |
+| --- | --- |
+| `pumpStart` (`numeric(10,2)`) | Leitura do visor da bomba antes de abastecer, conferida pela pessoa |
+| `pumpEnd` (`numeric(10,2)`) | Leitura do visor depois de abastecer |
+| `ocrPumpStart` (`varchar(24)`) | O que o celular leu na foto do início |
+| `pumpStartPhoto` (`varchar(160)`) | Caminho da foto do início |
+
+`liters` continua sendo o total abastecido (agora a leitura do fim menos a do início); `pumpPhoto` e `ocrLiters` são a foto e a leitura do fim. Os registros anteriores ficam com as colunas novas vazias e continuam valendo.
+
+**Ordem.** Suba o servidor **antes** de instalar o APK 1.1.0 nos celulares. O servidor novo aceita os dois aplicativos (o 1.0.0 envia só os litros, com a assinatura de antes). O contrário não vale: o envio do 1.1.0 leva as duas leituras dentro da assinatura, e um servidor antigo recusaria os registros.
+
+**Fotos.** Cada abastecimento passa a levar quatro fotos (ônibus, hodômetro, bomba no início e bomba no fim): o volume `fuel_photos` cresce cerca de um terço mais rápido.
+
 ## Levar o banco da máquina de desenvolvimento para o servidor
 
 O código vai pelo git; o banco não. Para o servidor ficar igual ao local (frota real, km, fichas, OS, movimento da garagem), o banco local viaja no repositório como `deploy/banco-transppass.sql.gz.enc`: um `pg_dump` em SQL puro, gzip, cifrado com AES-256 porque leva placa, chassi, RENAVAM e nome de motorista. A senha fica fora do git.

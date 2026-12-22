@@ -67,6 +67,7 @@ import { RecommendedActionsController } from './actions/recommended-actions.cont
       },
     },
   ],
-  exports: [IaService],
+  // O provedor sai do módulo para a segunda leitura das fotos do abastecimento (FuelModule).
+  exports: [IaService, IA_PROVIDER],
 })
 export class IaModule {}

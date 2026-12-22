@@ -38,6 +38,12 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZo
 const liters = (v: number | null) => (v == null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`);
 /** Encerrante: o totalizador da bomba tem duas casas. */
 const meter = (v: number | null) => (v == null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`);
+/** Leitura do visor da bomba: uma casa, ou duas quando o visor mostra centésimos (a conta fecha à vista). */
+const reading = (v: number | null) => (v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 }));
+/** Registro com as duas leituras (início e fim); o feito antes das duas fotos só tem os litros. */
+const hasReadings = (r: FuelRecordRow): r is FuelRecordRow & { pumpStart: number; pumpEnd: number } => r.pumpStart != null && r.pumpEnd != null;
+/** Litros de um abastecimento: com as duas leituras, nas mesmas casas delas, para a diferença fechar à vista. */
+const recordLiters = (r: FuelRecordRow) => (hasReadings(r) ? `${reading(r.liters)} L` : liters(r.liters));
 const km = (v: number | null) => (v == null ? '—' : `${v.toLocaleString('pt-BR')} km`);
 const pct = (v: number | null) =>
   v == null ? '—' : `${v > 0 ? '+' : ''}${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
@@ -220,15 +226,32 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
             <>
               <div className="fuel-shift__photo-head">
                 <b><CarCode code={photos.vehicleCode} /></b>
-                <span className="tp-muted">{time(photos.recordedAt)} · {photos.user} · {liters(photos.liters)}</span>
+                <span className="tp-muted">{time(photos.recordedAt)} · {photos.user} · {recordLiters(photos)}</span>
               </div>
-              <div className="fuel-photos">
+              {hasReadings(photos) && (
+                <p className="fuel-shift__math">
+                  Bomba: fim {reading(photos.pumpEnd)} − início {reading(photos.pumpStart)} = <b>{reading(photos.liters)} L</b>
+                </p>
+              )}
+              {/* Com as quatro fotos, todas na mesma linha: o início e o fim da bomba ficam lado a lado. */}
+              <div className={`fuel-photos${Object.values(photos.photos).filter(Boolean).length === 4 ? ' fuel-photos--four' : ''}`}>
                 {photos.photos.bus && <FuelPhoto path={`/fuel/photos/bus/${photos.id}`} label="Ônibus" note={photos.corrected.vehicle ? 'carro digitado' : undefined} />}
                 {photos.photos.odometer && (
                   <FuelPhoto path={`/fuel/photos/odometer/${photos.id}`} label={photos.odometerKm == null ? 'Hodômetro · sem km' : `Hodômetro · ${km(photos.odometerKm)}`} note={photos.corrected.odometer ? 'km digitado' : undefined} />
                 )}
+                {photos.photos.pumpStart && (
+                  <FuelPhoto
+                    path={`/fuel/photos/pumpStart/${photos.id}`}
+                    label={`Bomba no início · ${reading(photos.pumpStart)} L`}
+                    note={photos.corrected.pumpStart ? 'leitura digitada' : undefined}
+                  />
+                )}
                 {photos.photos.pump && (
-                  <FuelPhoto path={`/fuel/photos/pump/${photos.id}`} label={`Visor da bomba · ${liters(photos.liters)}`} note={photos.corrected.liters ? 'litros digitados' : undefined} />
+                  <FuelPhoto
+                    path={`/fuel/photos/pump/${photos.id}`}
+                    label={hasReadings(photos) ? `Bomba no fim · ${reading(photos.pumpEnd)} L` : `Visor da bomba · ${liters(photos.liters)}`}
+                    note={photos.corrected.liters ? (hasReadings(photos) ? 'leitura digitada' : 'litros digitados') : undefined}
+                  />
                 )}
               </div>
             </>
@@ -273,7 +296,7 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
               {s.status === 'OPEN'
                 ? 'A conferência sai quando o abastecedor fechar o turno com o encerrante.'
                 : s.status === 'DIVERGENT'
-                  ? `Acima da tolerância de ${FUEL_TOLERANCE_PCT.toLocaleString('pt-BR')}%. Confira as fotos dos abastecimentos abaixo: litros digitados diferentes do visor, carro trocado ou abastecimento sem registro.`
+                  ? `Acima da tolerância de ${FUEL_TOLERANCE_PCT.toLocaleString('pt-BR')}%. Confira as fotos dos abastecimentos abaixo: leitura digitada diferente do visor, carro trocado ou abastecimento sem registro.`
                   : `Dentro da tolerância de ${FUEL_TOLERANCE_PCT.toLocaleString('pt-BR')}%.`}
             </p>
           </section>
@@ -285,6 +308,8 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
                   <th>Hora</th>
                   <th>Carro</th>
                   <th className="is-num">Hodômetro</th>
+                  <th className="is-num">Bomba no início</th>
+                  <th className="is-num">Bomba no fim</th>
                   <th className="is-num">Litros</th>
                   <th>Abastecedor</th>
                   <th aria-label="Fotos" />
@@ -292,10 +317,10 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
               </thead>
               <tbody>
                 {s.records.length === 0 && (
-                  <tr><td colSpan={6} className="tp-muted">Nenhum abastecimento registrado neste turno.</td></tr>
+                  <tr><td colSpan={8} className="tp-muted">Nenhum abastecimento registrado neste turno.</td></tr>
                 )}
                 {s.records.map((r) => {
-                  const fixed = r.corrected.vehicle || r.corrected.odometer || r.corrected.liters;
+                  const fixed = r.corrected.vehicle || r.corrected.odometer || r.corrected.liters || r.corrected.pumpStart;
                   return (
                     <tr key={r.id}>
                       <td>{time(r.recordedAt)}</td>
@@ -306,8 +331,10 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
                         </span>
                       </td>
                       <td className="is-num">{km(r.odometerKm)}</td>
+                      <td className="is-num">{hasReadings(r) ? `${reading(r.pumpStart)} L` : '—'}</td>
+                      <td className="is-num">{hasReadings(r) ? `${reading(r.pumpEnd)} L` : '—'}</td>
                       <td className="is-num">
-                        {liters(r.liters)}
+                        {recordLiters(r)}
                         {fixed && (
                           <span className="fuel-shift__fixed" title={fixedText(r)}>
                             <PencilLine size={13} aria-hidden /> digitado
@@ -316,7 +343,7 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
                       </td>
                       <td>{r.user}</td>
                       <td>
-                        {(r.photos.bus || r.photos.odometer || r.photos.pump) && (
+                        {(r.photos.bus || r.photos.odometer || r.photos.pump || r.photos.pumpStart) && (
                           <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPhotos(r)}>
                             <Camera size={14} aria-hidden /> Fotos
                           </button>
@@ -336,7 +363,12 @@ function ShiftDrawer({ id, onClose }: { id: string | null; onClose: () => void }
 }
 
 function fixedText(r: FuelRecordRow): string {
-  const parts = [r.corrected.vehicle && 'o carro', r.corrected.odometer && 'o hodômetro', r.corrected.liters && 'os litros'].filter(Boolean);
+  const parts = [
+    r.corrected.vehicle && 'o carro',
+    r.corrected.odometer && 'o hodômetro',
+    r.corrected.pumpStart && 'a bomba no início',
+    r.corrected.liters && (hasReadings(r) ? 'a bomba no fim' : 'os litros'),
+  ].filter(Boolean);
   return `O abastecedor digitou ${parts.join(', ')}: a leitura da foto foi corrigida.`;
 }
 

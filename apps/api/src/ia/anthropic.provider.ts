@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Logger } from '@nestjs/common';
 import type { IaUsage } from '@app/shared';
-import type { IaCompleteRequest, IaCompleteResult, IaProvider, IaTurnRequest, IaTurnResult } from './ia-provider';
+import type { IaCompleteRequest, IaCompleteResult, IaImageRequest, IaProvider, IaTurnRequest, IaTurnResult } from './ia-provider';
 
 /** Fallback no servidor: se o modelo recusar a pergunta, o próprio serviço refaz no modelo de reserva. */
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -85,6 +85,44 @@ export class AnthropicProvider implements IaProvider {
       this.log.warn(`leitura parou no teto de ${req.maxTokens} tokens (${message.usage.output_tokens} gerados, ${text.length ? `${text.length} caracteres de texto` : 'sem texto'})`);
     }
     return { text, usage: usageOf(message.usage), truncated };
+  }
+
+  /**
+   * Leitura de uma foto (número do carro, hodômetro, visor da bomba). Resposta curta e no
+   * formato do esquema (saída estruturada); esforço baixo e sem nova tentativa, porque quem
+   * chama está com a pessoa esperando na bomba. Erro e tempo esgotado sobem para quem chamou.
+   */
+  async readImage(req: IaImageRequest): Promise<IaCompleteResult> {
+    const message = await this.client.beta.messages.create(
+      {
+        model: this.model,
+        max_tokens: req.maxTokens,
+        system: req.system,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: req.imageBase64 } },
+              { type: 'text', text: req.prompt },
+            ],
+          },
+        ],
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
+        betas: [FALLBACK_BETA],
+        fallbacks: 'default',
+      },
+      { timeout: req.timeoutMs, maxRetries: 0, signal: req.signal },
+    );
+    this.logFallback(message, 'leitura de foto');
+    if (message.stop_reason === 'refusal') {
+      this.log.warn(`leitura de foto recusada pelo modelo e pela reserva (${message.stop_details?.category ?? 'sem categoria'})`);
+      return { text: '', usage: usageOf(message.usage) };
+    }
+    const text = echoableContent(message.content)
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+      .map((b) => b.text)
+      .join('');
+    return { text, usage: usageOf(message.usage), truncated: message.stop_reason === 'max_tokens' };
   }
 }
 

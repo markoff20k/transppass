@@ -403,14 +403,22 @@ model FuelRecord {
   vehicleId     String   @db.Uuid
   recordedAt    DateTime
   odometerKm    Int?
+  /// Total abastecido: leitura do fim menos a do início, quando há as duas.
   liters        Decimal  @db.Decimal(8, 2)
-  /// O que o celular leu nas fotos, para ver o que a pessoa corrigiu.
+  /// Leituras do visor da bomba antes e depois de abastecer, conferidas pela pessoa.
+  /// Nulas no registro feito antes das duas fotos (só os litros).
+  pumpStart     Decimal? @db.Decimal(10, 2)
+  pumpEnd       Decimal? @db.Decimal(10, 2)
+  /// O que o celular leu nas fotos, para ver o que a pessoa corrigiu. ocrLiters é a
+  /// leitura da foto do fim (pumpPhoto); ocrPumpStart, a da foto do início.
   ocrVehicle    String?  @db.VarChar(24)
   ocrOdometer   String?  @db.VarChar(24)
   ocrLiters     String?  @db.VarChar(24)
+  ocrPumpStart  String?  @db.VarChar(24)
   busPhoto      String?  @db.VarChar(160)
   odometerPhoto String?  @db.VarChar(160)
   pumpPhoto     String?  @db.VarChar(160)
+  pumpStartPhoto String? @db.VarChar(160)
   createdAt     DateTime @default(now())
 
   shift   FuelShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)

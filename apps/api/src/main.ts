@@ -15,7 +15,7 @@ async function bootstrap() {
   // A integração de dados manda remessas grandes (até 20 mil linhas por seção); vem antes
   // do limite geral, e o leitor geral pula o corpo que já foi lido aqui.
   app.use('/api/integracao', json({ limit: '25mb' }));
-  // Aplicativo de abastecimento: cada registro leva até três fotos comprimidas no celular.
+  // Aplicativo de abastecimento: cada registro leva até quatro fotos comprimidas no celular.
   app.use('/api/fuel/sync', json({ limit: '6mb' }));
   // A foto de perfil viaja como data URL (até ~300 KB); o padrão de 100 KB não cabe.
   app.useBodyParser('json', { limit: '2mb' });

@@ -3,6 +3,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type {
   IaCompleteRequest,
   IaCompleteResult,
+  IaImageRequest,
   IaProvider,
   IaTurnRequest,
   IaTurnResult,
@@ -55,6 +56,11 @@ export class FakeProvider implements IaProvider {
       stopReason: 'end_turn',
       usage: { input: 2600, output: 180, cacheRead: 900, cacheWrite: 0 },
     };
+  }
+
+  /** O simulado não enxerga a foto: responde "sem leitura", no formato certo, e vale a leitura do celular. */
+  async readImage(_req: IaImageRequest): Promise<IaCompleteResult> {
+    return { text: JSON.stringify({ value: null, confidence: 'low' }), usage: { input: 1600, output: 20, cacheRead: 0, cacheWrite: 0 } };
   }
 
   async complete(req: IaCompleteRequest): Promise<IaCompleteResult> {

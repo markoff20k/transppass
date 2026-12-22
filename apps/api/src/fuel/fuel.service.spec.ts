@@ -74,6 +74,18 @@ function recordInput(shiftClientId: string, liters: number, extra: Partial<{ odo
   return { ...base, keyId: KEY_ID, signature: sign(fuelRecordText(base)), ocr: { vehicle: '81759', odometer: '812450', liters: String(liters) }, photos: { bus: '/9j/AAAA' } };
 }
 
+/** Envio do aplicativo 1.1.0: as duas leituras da bomba, assinadas junto com os litros. */
+function readingsInput(shiftClientId: string, pumpStart: number, pumpEnd: number, liters: number) {
+  const base = { clientId: randomUUID(), shiftClientId, vehicleId: randomUUID(), recordedAt: now(), odometerKm: 812450, liters, pumpStart, pumpEnd };
+  return {
+    ...base,
+    keyId: KEY_ID,
+    signature: sign(fuelRecordText(base)),
+    ocr: { vehicle: '81759', odometer: '812450', liters: String(pumpEnd), pumpStart: String(pumpStart) },
+    photos: { bus: '/9j/AAAA', pump: '/9j/AAAA', pumpStart: '/9j/AAAA' },
+  };
+}
+
 describe('FuelService', () => {
   it('abre o turno com a assinatura do celular e não duplica no reenvio', async () => {
     const s = setup();
@@ -133,6 +145,99 @@ describe('FuelService', () => {
     const again = await s.service.record(input as any);
     expect(again.duplicate).toBe(true);
     expect(s.records).toHaveLength(1);
+  });
+
+  it('guarda as duas leituras da bomba e as duas fotos; os litros são o fim menos o início', async () => {
+    const s = setup();
+    const shift = await openShift(s);
+    const input = readingsInput(shift.shiftClientId, 1102.1, 1284.6, 182.5);
+    const res = await s.service.record(input as any);
+    expect(res.duplicate).toBe(false);
+    expect(s.records[0]).toMatchObject({
+      liters: 182.5,
+      pumpStart: 1102.1,
+      pumpEnd: 1284.6,
+      ocrLiters: '1284.6',
+      ocrPumpStart: '1102.1',
+      pumpPhoto: `2026-12/${input.clientId}-pump.jpg`,
+      pumpStartPhoto: `2026-12/${input.clientId}-pumpStart.jpg`,
+    });
+    expect(s.consumption[0]).toMatchObject({ update: { amount: 182.5 } });
+  });
+
+  it('visor que zera a cada carro: início 0 e os litros são a leitura do fim', async () => {
+    const s = setup();
+    const shift = await openShift(s);
+    await s.service.record(readingsInput(shift.shiftClientId, 0, 148.62, 148.62) as any);
+    expect(s.records[0]).toMatchObject({ liters: 148.62, pumpStart: 0, pumpEnd: 148.62 });
+  });
+
+  it('recusa fim menor que o início, litros que não fecham com as leituras e leitura pela metade', async () => {
+    const s = setup();
+    const shift = await openShift(s);
+    await expect(s.service.record(readingsInput(shift.shiftClientId, 1284.6, 1102.1, 182.5) as any)).rejects.toThrow(
+      'A leitura do fim é menor que a do início.',
+    );
+    await expect(s.service.record(readingsInput(shift.shiftClientId, 1102.1, 1284.6, 190) as any)).rejects.toThrow(/não conferem/);
+    const half = { clientId: randomUUID(), shiftClientId: shift.shiftClientId, vehicleId: randomUUID(), recordedAt: now(), odometerKm: null, liters: 100, pumpEnd: 100 };
+    await expect(
+      s.service.record({ ...half, keyId: KEY_ID, signature: sign(fuelRecordText(half)), ocr: {}, photos: {} } as any),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(s.records).toHaveLength(0);
+  });
+
+  it('leitura da bomba alterada depois de assinada não passa', async () => {
+    const s = setup();
+    const shift = await openShift(s);
+    const input = readingsInput(shift.shiftClientId, 1102.1, 1284.6, 182.5);
+    await expect(s.service.record({ ...input, pumpStart: 1100.1, pumpEnd: 1282.6 } as any)).rejects.toMatchObject({
+      response: { code: 'FUEL_BAD_SIGNATURE' },
+    });
+  });
+
+  it('envio do aplicativo 1.0.0 (sem leituras) continua valendo, com a assinatura de antes', async () => {
+    const s = setup();
+    const shift = await openShift(s);
+    const base = { clientId: randomUUID(), shiftClientId: shift.shiftClientId, vehicleId: randomUUID(), recordedAt: now(), odometerKm: 812450, liters: 148.6 };
+    // O texto que o 1.0.0 assina, montado à mão: não pode mudar.
+    const text = ['record', base.clientId, base.shiftClientId, base.vehicleId, base.recordedAt, '812450', '148.60'].join('|');
+    expect(fuelRecordText(base)).toBe(text);
+    expect(fuelRecordText({ ...base, pumpStart: null, pumpEnd: undefined })).toBe(text);
+    const res = await s.service.record({ ...base, keyId: KEY_ID, signature: sign(text), ocr: { liters: '148.6' }, photos: { pump: '/9j/AAAA' } } as any);
+    expect(res.duplicate).toBe(false);
+    expect(s.records[0]).toMatchObject({ liters: 148.6, pumpStart: null, pumpEnd: null, ocrPumpStart: null, pumpStartPhoto: null });
+    expect(s.records[0].pumpPhoto).toBe(`2026-12/${base.clientId}-pump.jpg`);
+  });
+
+  it('o turno mostra as leituras e o que foi digitado, e o registro antigo segue sem início', async () => {
+    const s = setup();
+    const shift = await openShift(s);
+    const typed = readingsInput(shift.shiftClientId, 1102.1, 1284.6, 182.5);
+    typed.ocr.pumpStart = '1182.1';
+    await s.service.record(typed as any);
+    await s.service.record(recordInput(shift.shiftClientId, 148.6) as any);
+    s.prisma.fuelShift.findUnique.mockResolvedValueOnce({
+      ...s.shifts.get(shift.id),
+      openedBy: { name: USER.name },
+      closedBy: null,
+      records: s.records.map((r) => ({ ...r, user: { name: USER.name }, vehicle: { code: '759' } })),
+    });
+    const detail = await s.service.shift(shift.id);
+    expect(detail.recordsLiters).toBe(331.1);
+    expect(detail.records[0]).toMatchObject({
+      liters: 182.5,
+      pumpStart: 1102.1,
+      pumpEnd: 1284.6,
+      corrected: { liters: false, pumpStart: true },
+      photos: { pump: true, pumpStart: true },
+    });
+    expect(detail.records[1]).toMatchObject({
+      liters: 148.6,
+      pumpStart: null,
+      pumpEnd: null,
+      corrected: { liters: false, pumpStart: false },
+      photos: { pump: false, pumpStart: false },
+    });
   });
 
   it('fecha o turno dentro da tolerância sem avisar o PCM', async () => {

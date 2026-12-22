@@ -39,11 +39,27 @@ export interface IaCompleteResult {
   truncated?: boolean;
 }
 
+/** Leitura de uma foto: o modelo recebe a imagem e responde no formato do esquema (JSON). */
+export interface IaImageRequest {
+  system: string;
+  prompt: string;
+  /** JPEG em base64, sem o prefixo data:. */
+  imageBase64: string;
+  /** Esquema JSON da resposta (saída estruturada). */
+  schema: Record<string, unknown>;
+  maxTokens: number;
+  /** Tempo máximo da chamada; sem nova tentativa depois dele. */
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
 export interface IaProvider {
   readonly kind: IaProviderKind;
   readonly model: string;
   turn(req: IaTurnRequest): Promise<IaTurnResult>;
   complete(req: IaCompleteRequest): Promise<IaCompleteResult>;
+  /** Opcional: provedor que não lê imagem fica sem o método, e quem chama trata como "sem leitura". */
+  readImage?(req: IaImageRequest): Promise<IaCompleteResult>;
 }
 
 export const IA_PROVIDER = Symbol('IA_PROVIDER');

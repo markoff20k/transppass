@@ -5,9 +5,11 @@ import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from '../auth/auth.schemas.js';
  * Aplicativo de abastecimento (celular na bomba de diesel).
  *
  * O abastecedor abre o turno anotando o encerrante da bomba, registra cada carro com
- * três fotos (ônibus, hodômetro, visor da bomba) e fecha o turno com o encerrante de
- * novo. A diferença do encerrante, comparada com a soma dos carros, passa de 0,5% →
- * o PCM é avisado. O registro do aplicativo é o dado oficial de consumo.
+ * as fotos do ônibus, do hodômetro e do visor da bomba (no início e no fim do
+ * abastecimento) e fecha o turno com o encerrante de novo. Os litros do carro são a
+ * leitura do fim menos a do início. A diferença do encerrante, comparada com a soma dos
+ * carros, passa de 0,5% → o PCM é avisado. O registro do aplicativo é o dado oficial de
+ * consumo.
  *
  * Sem sinal na bomba, tudo fica na fila do celular e sobe depois. Por isso cada envio
  * vai assinado (HMAC) com a chave que o celular recebeu ao confirmar o PIN da pessoa:
@@ -116,16 +118,33 @@ export const fuelRecordSchema = z.object({
   recordedAt: isoDateTime,
   vehicleId: z.string().uuid(),
   odometerKm: z.number().int().nonnegative().max(9_999_999).nullable(),
+  /** Total abastecido. Com as duas leituras da bomba, é a do fim menos a do início. */
   liters: z.number().positive('Informe os litros').max(2_000),
+  /**
+   * Leituras do visor da bomba, conferidas pela pessoa: antes e depois de abastecer.
+   * Visor que zera a cada carro → início 0; visor acumulado → vale a diferença.
+   * O aplicativo 1.0.0 não envia nenhuma das duas (só os litros).
+   */
+  pumpStart: meter.nullable().optional(),
+  pumpEnd: meter.nullable().optional(),
   ocr: z
     .object({
       vehicle: z.string().max(24).nullable().optional(),
       odometer: z.string().max(24).nullable().optional(),
+      /** O que o celular leu na foto do fim (a única foto da bomba no aplicativo 1.0.0). */
       liters: z.string().max(24).nullable().optional(),
+      pumpStart: z.string().max(24).nullable().optional(),
     })
     .default({}),
   photos: z
-    .object({ bus: photoSchema.optional(), odometer: photoSchema.optional(), pump: photoSchema.optional() })
+    .object({
+      bus: photoSchema.optional(),
+      odometer: photoSchema.optional(),
+      /** Visor da bomba no fim do abastecimento. */
+      pump: photoSchema.optional(),
+      /** Visor da bomba antes de abastecer. */
+      pumpStart: photoSchema.optional(),
+    })
     .default({}),
 });
 export type FuelRecordInput = z.infer<typeof fuelRecordSchema>;
@@ -158,9 +177,36 @@ export function fuelShiftCloseText(v: Pick<FuelShiftCloseInput, 'clientId' | 'cl
 }
 
 export function fuelRecordText(
-  v: Pick<FuelRecordInput, 'clientId' | 'shiftClientId' | 'vehicleId' | 'recordedAt' | 'odometerKm' | 'liters'>,
+  v: Pick<FuelRecordInput, 'clientId' | 'shiftClientId' | 'vehicleId' | 'recordedAt' | 'odometerKm' | 'liters'> &
+    Partial<Pick<FuelRecordInput, 'pumpStart' | 'pumpEnd'>>,
 ): string {
-  return ['record', v.clientId, v.shiftClientId, v.vehicleId, v.recordedAt, v.odometerKm ?? '', v.liters.toFixed(2)].join('|');
+  const parts = ['record', v.clientId, v.shiftClientId, v.vehicleId, v.recordedAt, v.odometerKm ?? '', v.liters.toFixed(2)];
+  // As leituras da bomba entram no fim, e só quando vieram: o envio sem elas (aplicativo
+  // 1.0.0, ou fila gravada no celular antes da atualização) continua com o texto de antes.
+  if (v.pumpStart != null || v.pumpEnd != null) parts.push(v.pumpStart?.toFixed(2) ?? '', v.pumpEnd?.toFixed(2) ?? '');
+  return parts.join('|');
+}
+
+/** Centésimos de litro, inteiros: a conta das leituras não depende de como o decimal é guardado. */
+const cents = (v: number): number => Math.round(v * 100);
+
+/** Litros abastecidos pelas duas leituras do visor (fim − início), com duas casas. */
+export function fuelPumpLiters(pumpStart: number, pumpEnd: number): number {
+  return (cents(pumpEnd) - cents(pumpStart)) / 100;
+}
+
+/**
+ * Confere as leituras da bomba de um envio contra os litros. Devolve o motivo da recusa,
+ * ou null quando está certo (inclusive sem leitura nenhuma, como no aplicativo 1.0.0).
+ */
+export function fuelPumpReadingsError(v: Pick<FuelRecordInput, 'liters'> & Partial<Pick<FuelRecordInput, 'pumpStart' | 'pumpEnd'>>): string | null {
+  const start = v.pumpStart ?? null;
+  const end = v.pumpEnd ?? null;
+  if (start == null && end == null) return null;
+  if (start == null || end == null) return 'Faltou uma das leituras da bomba (início e fim).';
+  if (cents(end) < cents(start)) return 'A leitura do fim é menor que a do início.';
+  if (cents(end) - cents(start) !== cents(v.liters)) return 'Os litros não conferem com as leituras da bomba (fim menos início).';
+  return null;
 }
 
 /** Diferença do turno em %: positivo quando a bomba entregou mais que a soma dos carros. */
@@ -208,10 +254,14 @@ export interface FuelRecordRow {
   vehicleCode: string;
   user: string;
   odometerKm: number | null;
+  /** Total abastecido (leitura do fim menos a do início, quando há as duas). */
   liters: number;
-  /** O que a pessoa corrigiu em relação à leitura da foto. */
-  corrected: { vehicle: boolean; odometer: boolean; liters: boolean };
-  photos: { bus: boolean; odometer: boolean; pump: boolean };
+  /** Leituras do visor da bomba. Nulas no registro feito antes das duas fotos (só os litros). */
+  pumpStart: number | null;
+  pumpEnd: number | null;
+  /** O que a pessoa corrigiu em relação à leitura da foto. `liters` é a leitura do fim. */
+  corrected: { vehicle: boolean; odometer: boolean; liters: boolean; pumpStart: boolean };
+  photos: { bus: boolean; odometer: boolean; pump: boolean; pumpStart: boolean };
 }
 
 export interface FuelShiftDetail extends FuelShiftRow {
@@ -219,5 +269,46 @@ export interface FuelShiftDetail extends FuelShiftRow {
   records: FuelRecordRow[];
 }
 
-export const FUEL_PHOTO_KINDS = ['bus', 'odometer', 'pump'] as const;
+/** Fotos de um abastecimento. `pump` é o visor no fim; `pumpStart`, antes de abastecer. */
+export const FUEL_PHOTO_KINDS = ['bus', 'odometer', 'pump', 'pumpStart'] as const;
 export type FuelPhotoKind = (typeof FUEL_PHOTO_KINDS)[number];
+
+// ---------------------------------------------------------------------------
+// Segunda leitura da foto (no servidor)
+
+/**
+ * O que a foto mostra: o número do carro, o hodômetro, o visor de litros da bomba ou o
+ * encerrante (totalizador) da bomba. O celular lê a foto sozinho; com sinal, pede esta
+ * segunda leitura e compara as duas. A foto serve só para a leitura: não é gravada aqui.
+ */
+export const FUEL_READ_KINDS = ['vehicle', 'odometer', 'pump', 'meter'] as const;
+export type FuelReadKind = (typeof FUEL_READ_KINDS)[number];
+
+/** Tempo máximo da segunda leitura, no servidor e no celular. Passou disso, vale a leitura do celular. */
+export const FUEL_READ_TIMEOUT_MS = 8_000;
+
+export const fuelPhotoReadSchema = z.object({
+  kind: z.enum(FUEL_READ_KINDS),
+  photo: photoSchema,
+  hint: z
+    .object({
+      /** Último km conhecido do carro (hodômetro). */
+      lastKm: z.number().int().nonnegative().max(9_999_999).nullish(),
+      /** Leitura esperada no visor ou no encerrante, em litros. */
+      near: meter.nullish(),
+    })
+    .nullish(),
+});
+export type FuelPhotoReadInput = z.infer<typeof fuelPhotoReadSchema>;
+
+export type FuelReadConfidence = 'high' | 'low';
+
+/**
+ * `value`: carro → só os dígitos do número pintado ("81562"); hodômetro → o km inteiro
+ * ("812450"); visor e encerrante → os litros com vírgula decimal ("148,6").
+ * Sem leitura (foto ilegível, tempo esgotado, leitura desligada): `value` nulo e confiança baixa.
+ */
+export interface FuelPhotoReadResult {
+  value: string | null;
+  confidence: FuelReadConfidence;
+}

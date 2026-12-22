@@ -120,7 +120,7 @@ Configuração no `.env`: `ANTHROPIC_API_KEY` (chave do provedor de IA) liga o a
 APK Android para o celular da bomba de diesel (`mobile/abastecimento`; como gerar e instalar, no [README do app](mobile/abastecimento/README.md)). O abastecedor:
 
 1. abre o turno com o encerrante;
-2. registra cada carro com três fotos (ônibus, hodômetro e visor da bomba), que o celular lê sozinho;
+2. registra cada carro com as fotos do ônibus, do hodômetro e do visor da bomba (antes e depois de abastecer), que o celular lê sozinho; os litros são a leitura do fim menos a do início;
 3. fecha o turno com o encerrante.
 
 Cada registro é confirmado com o PIN. Sem sinal, tudo fica numa fila no celular e sobe depois. Os envios vão assinados com a chave que o PIN libera no aparelho, então o servidor confere quem registrou mesmo sem sessão válida.

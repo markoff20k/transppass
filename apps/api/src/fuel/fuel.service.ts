@@ -17,6 +17,7 @@ import {
   FUEL_APP_SOURCE,
   FUEL_TOLERANCE_PCT,
   fuelDivergencePct,
+  fuelPumpReadingsError,
   fuelRecordText,
   fuelShiftCloseText,
   fuelShiftOpenText,
@@ -318,14 +319,18 @@ export class FuelService {
     if (!shift) throw new ConflictException({ code: 'FUEL_SHIFT_PENDING', message: 'A abertura do turno ainda não chegou.' });
     const at = this.when(input.recordedAt);
     const who = await this.signer(input.keyId, fuelRecordText(input), input.signature, at);
+    // Com as duas leituras da bomba, os litros têm de ser a do fim menos a do início.
+    const readings = fuelPumpReadingsError(input);
+    if (readings) throw new UnprocessableEntityException(readings);
     const vehicle = await this.prisma.vehicle.findUnique({ where: { id: input.vehicleId }, select: { id: true, technology: true } });
     if (!vehicle) throw new NotFoundException('Carro não encontrado');
 
     const photo = async (kind: FuelPhotoKind, data?: string) => (data ? this.photos.save(`${input.clientId}-${kind}`, data, at) : null);
-    const [busPhoto, odometerPhoto, pumpPhoto] = await Promise.all([
+    const [busPhoto, odometerPhoto, pumpPhoto, pumpStartPhoto] = await Promise.all([
       photo('bus', input.photos.bus),
       photo('odometer', input.photos.odometer),
       photo('pump', input.photos.pump),
+      photo('pumpStart', input.photos.pumpStart),
     ]);
     let created;
     try {
@@ -338,12 +343,16 @@ export class FuelService {
           recordedAt: at,
           odometerKm: input.odometerKm,
           liters: input.liters,
+          pumpStart: input.pumpStart ?? null,
+          pumpEnd: input.pumpEnd ?? null,
           ocrVehicle: input.ocr.vehicle ?? null,
           ocrOdometer: input.ocr.odometer ?? null,
           ocrLiters: input.ocr.liters ?? null,
+          ocrPumpStart: input.ocr.pumpStart ?? null,
           busPhoto,
           odometerPhoto,
           pumpPhoto,
+          pumpStartPhoto,
         },
       });
     } catch (err) {
@@ -438,6 +447,7 @@ export class FuelService {
     const total = r.records.reduce((s, x) => s + Number(x.liters), 0);
     const records: FuelRecordRow[] = r.records.map((x) => {
       const digits = (s: string | null) => (s ?? '').replace(/\D/g, '');
+      const read = (s: string) => Number(s.replace(',', '.'));
       return {
         id: x.id,
         recordedAt: x.recordedAt.toISOString(),
@@ -446,12 +456,21 @@ export class FuelService {
         user: x.user.name,
         odometerKm: x.odometerKm,
         liters: Number(x.liters),
+        pumpStart: n(x.pumpStart),
+        pumpEnd: n(x.pumpEnd),
         corrected: {
           vehicle: x.ocrVehicle != null && !digits(x.ocrVehicle).endsWith(x.vehicle.code.replace(/\D/g, '')),
           odometer: x.ocrOdometer != null && digits(x.ocrOdometer) !== String(x.odometerKm ?? ''),
-          liters: x.ocrLiters != null && Number(x.ocrLiters.replace(',', '.')) !== Number(x.liters),
+          // A foto do fim mostra a leitura do fim; no registro antigo (sem início), os litros.
+          liters: x.ocrLiters != null && read(x.ocrLiters) !== Number(x.pumpEnd ?? x.liters),
+          pumpStart: x.ocrPumpStart != null && x.pumpStart != null && read(x.ocrPumpStart) !== Number(x.pumpStart),
         },
-        photos: { bus: Boolean(x.busPhoto), odometer: Boolean(x.odometerPhoto), pump: Boolean(x.pumpPhoto) },
+        photos: {
+          bus: Boolean(x.busPhoto),
+          odometer: Boolean(x.odometerPhoto),
+          pump: Boolean(x.pumpPhoto),
+          pumpStart: Boolean(x.pumpStartPhoto),
+        },
       };
     });
     return {
@@ -492,8 +511,17 @@ export class FuelService {
       const s = await this.prisma.fuelShift.findUnique({ where: { id }, select: { openPhoto: true, closePhoto: true } });
       rel = kind === 'open' ? s?.openPhoto ?? null : s?.closePhoto ?? null;
     } else {
-      const r = await this.prisma.fuelRecord.findUnique({ where: { id }, select: { busPhoto: true, odometerPhoto: true, pumpPhoto: true } });
-      rel = kind === 'bus' ? r?.busPhoto ?? null : kind === 'odometer' ? r?.odometerPhoto ?? null : r?.pumpPhoto ?? null;
+      const r = await this.prisma.fuelRecord.findUnique({
+        where: { id },
+        select: { busPhoto: true, odometerPhoto: true, pumpPhoto: true, pumpStartPhoto: true },
+      });
+      const byKind: Record<FuelPhotoKind, string | null | undefined> = {
+        bus: r?.busPhoto,
+        odometer: r?.odometerPhoto,
+        pump: r?.pumpPhoto,
+        pumpStart: r?.pumpStartPhoto,
+      };
+      rel = byKind[kind] ?? null;
     }
     const bytes = rel ? await this.photos.read(rel) : null;
     if (!bytes) throw new NotFoundException('Foto não encontrada');

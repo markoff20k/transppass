@@ -16,13 +16,17 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import {
+  FUEL_PHOTO_KINDS,
   fuelDeviceKeyRequestSchema,
+  fuelPhotoReadSchema,
   fuelRecordSchema,
   fuelShiftCloseSchema,
   fuelShiftOpenSchema,
   fuelShiftsQuerySchema,
   type FuelDeviceKey,
   type FuelDeviceKeyRequest,
+  type FuelPhotoReadInput,
+  type FuelPhotoReadResult,
   type FuelRecordInput,
   type FuelSetup,
   type FuelShiftCloseInput,
@@ -38,10 +42,11 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { FuelPhotoReader } from './fuel-photo-reader.service';
 import { FuelService } from './fuel.service';
 
 const READERS = [UserRole.ADMIN, UserRole.PCM, UserRole.GESTAO, UserRole.MANUTENCAO];
-const PHOTO_KINDS = new Set(['bus', 'odometer', 'pump', 'open', 'close']);
+const PHOTO_KINDS = new Set<string>([...FUEL_PHOTO_KINDS, 'open', 'close']);
 
 /** O aplicativo da bomba (com login) e a leitura do PCM. */
 @ApiTags('abastecimento')
@@ -49,7 +54,10 @@ const PHOTO_KINDS = new Set(['bus', 'odometer', 'pump', 'open', 'close']);
 @Controller('fuel')
 @UseGuards(RolesGuard)
 export class FuelController {
-  constructor(private readonly fuel: FuelService) {}
+  constructor(
+    private readonly fuel: FuelService,
+    private readonly reader: FuelPhotoReader,
+  ) {}
 
   /** Carros, bombas e últimos encerrantes: o celular guarda para trabalhar sem sinal. */
   @Get('setup')
@@ -67,6 +75,19 @@ export class FuelController {
     @Body(new ZodValidationPipe(fuelDeviceKeyRequestSchema)) body: FuelDeviceKeyRequest,
   ): Promise<FuelDeviceKey> {
     return this.fuel.issueDeviceKey(userId, body);
+  }
+
+  /**
+   * Segunda leitura de uma foto (carro, hodômetro, visor, encerrante). Nunca falha para o
+   * celular além da validação: sem leitura, devolve valor nulo e vale o que o celular leu.
+   * A foto não é gravada. Limite: 4 fotos por carro, com folga para "tirar de novo".
+   */
+  @Post('read-photo')
+  @HttpCode(200)
+  @Roles(UserRole.ABASTECEDOR, UserRole.ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  readPhoto(@Body(new ZodValidationPipe(fuelPhotoReadSchema)) body: FuelPhotoReadInput): Promise<FuelPhotoReadResult> {
+    return this.reader.read(body);
   }
 
   @Get('shifts')
