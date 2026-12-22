@@ -22,6 +22,7 @@ import { useFlip } from '@/components/fleet/use-flip';
 import { StageLine } from '@/components/work-orders/stage-line';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { garageLabel } from '@/brand/brand';
+import { AVAILABILITY_TARGET_FALLBACK } from '@/components/dashboard/availability-goal';
 import { useOfficeStatus, useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 
 export function TechIcon({ technology }: { technology: VehicleTechnology }) {
@@ -314,7 +315,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
               <span>Disponibilidade 30 dias</span>
               <b>{availability === null ? '—' : `${availability.toLocaleString('pt-BR')}%`}</b>
             </div>
-            <span className={`fleet-card__bar${availability === null ? '' : availability < 75 ? ' is-over' : availability < 85 ? ' is-near' : ''}`}>
+            <span className={`fleet-card__bar${availability === null ? '' : availability < AVAILABILITY_TARGET_FALLBACK - 10 ? ' is-over' : availability < AVAILABILITY_TARGET_FALLBACK ? ' is-near' : ''}`}>
               <i style={{ width: `${availability === null ? 0 : Math.min(100, Math.round(availability))}%` }} />
             </span>
           </div>

@@ -31,6 +31,7 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BreakdownRiskCard } from '@/components/dashboard/breakdown-risk-card';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { useOfficeStatus } from '@/components/garage/use-office-status';
+import { AVAILABILITY_TARGET_FALLBACK } from '@/components/dashboard/availability-goal';
 
 /**
  * Dashboard — a tela que abre depois do login.
@@ -39,13 +40,12 @@ import { useOfficeStatus } from '@/components/garage/use-office-status';
  * segundos "quantos carros tenho, onde estão os que faltam e o que está preso";
  * o resto da tela explica o porquê com a frota carro a carro e as tendências.
  *
- * Meta de disponibilidade: ARBITRADO em 85% até o PCM fixar o valor (RF-38 fala
- * em meta sem numerá-la). Vale para a cor do anel e para a marca no arco (cartão
- * "Fluxo da garagem agora", components/dashboard/garage-flow). É a meta
- * própria do "Em operação agora" (contagem do instante); a Disponibilidade operacional
- * dos Indicadores usa a meta que vem da API (ver components/dashboard/availability-goal.ts).
+ * Meta de disponibilidade: 93%, a mesma do sistema todo (definida pelo cliente).
+ * Vale para a cor do anel e para a marca no arco do cartão "Fluxo da garagem agora"
+ * (components/dashboard/garage-flow). A Disponibilidade operacional dos Indicadores
+ * lê a meta que vem da API (ver components/dashboard/availability-goal.ts).
  */
-const AVAILABILITY_TARGET = 85;
+const AVAILABILITY_TARGET = AVAILABILITY_TARGET_FALLBACK;
 
 /**
  * Os carros por etapa. O Bacalhau da Garagem / Fila já vem aplicado pela API: o carro com serviço

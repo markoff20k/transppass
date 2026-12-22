@@ -301,7 +301,7 @@ const technicians: TechnicianRow[] = [
 const dailyBoard: DailyBoard = {
   date: new Date().toISOString(),
   mkbf: { last30: 5820, previous30: 5410, kmLast30: 2_250_000, returnsLast30: 386 },
-  availability: { now: 0.92, last7: 0.9, target: 0.85 },
+  availability: { now: 0.92, last7: 0.9, target: 0.93 },
   rework: { rateLast30: 0.06, inspectionsLast30: 120, rejectionsLast30: 7 },
   lostTrips: { yesterday: 1, last7: 4, last30: 11, note: 'janelas de reposição vencidas (RF-29) — proxy até a Operação apurar viagens perdidas' },
   workOrders: { open: 28, overdue: 3, openedYesterday: 14, releasedYesterday: 12, waitingPart: 4, inQueue: 7 },

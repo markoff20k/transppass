@@ -41,6 +41,7 @@ import { ActiveFilters } from '@/components/ui/active-filters';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { AVAILABILITY_TARGET_FALLBACK } from '@/components/dashboard/availability-goal';
 
 type SortKey = 'code' | 'plate' | 'class' | 'technology' | 'status' | 'currentKm' | 'avgDailyKm' | 'projectedKm' | 'reading' | 'kmSource';
 
@@ -51,8 +52,8 @@ interface PanelResponse {
 
 type View = 'grid' | 'table';
 
-/** Meta de disponibilidade — ARBITRADO em 85% até o PCM fixar (RF-38). */
-const AVAILABILITY_TARGET = 85;
+/** Meta de disponibilidade: 93%, a mesma do sistema todo (definida pelo cliente). */
+const AVAILABILITY_TARGET = AVAILABILITY_TARGET_FALLBACK;
 
 function ProjectionTip({ align = 'end' }: { align?: 'start' | 'center' | 'end' }) {
   return (

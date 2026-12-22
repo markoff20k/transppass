@@ -36,7 +36,7 @@ export function availabilityHoursPerCar(src: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
 }
 
-/** "86,6%" ou "85%": a meta com uma casa só quando ela tem. */
+/** "86,6%" ou "93%": a meta com uma casa só quando ela tem. */
 export const formatTargetPct = (pct: number): string => `${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 
 /** "20,4 h/dia". */

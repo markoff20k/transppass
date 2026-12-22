@@ -1031,7 +1031,7 @@ function targetHoursText(h: number): string {
   return `${h.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h/dia (93% das horas exigidas)`;
 }
 
-/** A meta em %, como o selo do cartão: "86,6%" ou "85%" (uma casa só quando tem). */
+/** A meta em %, como o selo do cartão: "86,6%" ou "93%" (uma casa só quando tem). */
 const pctShort = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 
 /** O recorte na chave da leitura guardada. */

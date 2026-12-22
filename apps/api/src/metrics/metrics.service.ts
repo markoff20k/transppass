@@ -19,6 +19,7 @@ import {
   type MkbfResult,
   type CodeAlignment,
   type ProcessAdherence,
+  AVAILABILITY_RULES,
   AVAILABLE_STATUSES,
   describeFailureCode,
   type DailyBoard,
@@ -299,7 +300,7 @@ export class MetricsService {
         kmLast30: mkbf30.kmTraveled,
         returnsLast30: mkbf30.unscheduledReturns,
       },
-      availability: { now: fleet ? available / fleet : 0, last7: avail7, target: 0.85 },
+      availability: { now: fleet ? available / fleet : 0, last7: avail7, target: AVAILABILITY_RULES.targetRate },
       rework: {
         rateLast30: rework.rate,
         inspectionsLast30: rework.inspections,
