@@ -1,5 +1,14 @@
 import { brand } from '@/brand/brand';
 import { CSC_CHEVRON_AT, CSC_CHEVRON_DOWN, CSC_CHEVRON_UP, CSC_TEAL, CSC_TEAL_LIGHT } from '@/brand/csc-symbol';
+
+/**
+ * Pintura do carro a combustão: laranja na Transppass, verde-água escuro da marca na CSC (só em /csc;
+ * o tom escuro separa o diesel do elétrico, que é verde claro).
+ * O elétrico é verde nas duas marcas.
+ */
+const BUS_LIVERY = brand.id === 'csc'
+  ? { top: '#018b80', mid: '#06574f', low: '#07463f', flankFrom: '#06574f', flankTo: '#032925' }
+  : { top: '#ff9a3c', mid: '#f87509', low: '#d35f05', flankFrom: '#dd6407', flankTo: '#9d4703' };
 import { useId, type CSSProperties } from 'react';
 import { VehicleClass, VehicleTechnology, type VehicleStatus } from '@app/shared';
 import { splitCcoPrefix, useCcoPrefixes } from '@/components/ui/car-code';
@@ -153,7 +162,7 @@ function BusView({ vehicleClass, technology, status, painted, width = 320, class
           <stop offset="0.55" stopColor="#f3f3f1" />
           <stop offset="1" stopColor="#d9d9d6" />
         </linearGradient>
-        {/* Pintura: laranja Transppass no diesel, verde no elétrico */}
+        {/* Pintura: cor da marca no diesel (BUS_LIVERY), verde no elétrico */}
         <linearGradient id={`${id}-orange`} x1="0" y1="0" x2="0" y2="1">
           {electric ? (
             <>
@@ -163,9 +172,9 @@ function BusView({ vehicleClass, technology, status, painted, width = 320, class
             </>
           ) : (
             <>
-              <stop offset="0" stopColor="#ff9a3c" />
-              <stop offset="0.5" stopColor="#f87509" />
-              <stop offset="1" stopColor="#d35f05" />
+              <stop offset="0" stopColor={BUS_LIVERY.top} />
+              <stop offset="0.5" stopColor={BUS_LIVERY.mid} />
+              <stop offset="1" stopColor={BUS_LIVERY.low} />
             </>
           )}
         </linearGradient>
@@ -296,7 +305,7 @@ function Body({ id, seg, spec, electric, code }: { id: string; seg: Segment & { 
         {isFront && <rect x={right - 44} y={ROOF_Y} width={44} height={BODY_H} fill={`url(#${id}-orange)`} />}
         {/* Saia: sombra de volume e friso laranja */}
         <rect x={x} y={SKIRT_Y + 6} width={w} height={ROOF_Y + BODY_H - SKIRT_Y - 6} fill="#000" opacity="0.08" />
-        <rect x={x + (isRear ? 16 : 0)} y={SKIRT_Y - 1} width={w - (isRear ? 16 : 0) - (isFront ? 44 : 0)} height={3} fill={electric ? '#1fa37a' : '#f87509'} />
+        <rect x={x + (isRear ? 16 : 0)} y={SKIRT_Y - 1} width={w - (isRear ? 16 : 0) - (isFront ? 44 : 0)} height={3} fill={electric ? '#1fa37a' : BUS_LIVERY.mid} />
         {electric && <rect x={x + (isRear ? 16 : 0)} y={electricStripeY - 3} width={w - (isRear ? 16 : 0) - (isFront ? 44 : 0)} height={2} fill="#8bf0c8" />}
 
         {/* Vidro corrido com reflexo diagonal */}
@@ -442,7 +451,7 @@ function Decals({ x, width, code }: { x: number; width: number; code?: Painted }
   return (
     <g className="busr__decals">
       {code && <text x={x} y={SKIRT_Y - 8} className="busr__prefix"><PaintedPrefix painted={code} /></text>}
-      {/* Letreiro e nome seguem a marca da aba; a pintura do carro é a da frota cadastrada e não muda. */}
+      {/* Letreiro, nome e pintura do diesel seguem a marca da aba. */}
       {showBrand && brand.id === 'csc' && <g transform={`translate(${x + 45.2} ${SKIRT_Y - 14}) scale(0.17)`} fill="none" strokeWidth="9" strokeLinecap="round">
         {CSC_CHEVRON_AT.map((at) => (
           <g key={at} transform={at}><path d={CSC_CHEVRON_DOWN} stroke={CSC_TEAL_LIGHT} /><path d={CSC_CHEVRON_UP} stroke={CSC_TEAL} /></g>

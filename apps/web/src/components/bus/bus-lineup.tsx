@@ -1,4 +1,9 @@
 import { brand } from '@/brand/brand';
+
+/** Pintura da fila do login: laranja na Transppass, verde-água do logotipo na CSC (a cena é escura e pede o tom vivo). */
+const LINEUP_LIVERY = brand.id === 'csc'
+  ? { top: '#2ebcb0', mid: '#01a497', low: '#017066', flankFrom: '#018b80', flankTo: '#06574f' }
+  : { top: '#ff9a3c', mid: '#f0700c', low: '#c95a06', flankFrom: '#dd6407', flankTo: '#9d4703' };
 import type { CSSProperties } from 'react';
 
 /**
@@ -61,13 +66,13 @@ export function BusLineup({ className, title = `Pátio da ${brand.name} ao anoit
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
         <linearGradient id="busl-orange" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ff9a3c" />
-          <stop offset="0.55" stopColor="#f0700c" />
-          <stop offset="1" stopColor="#c95a06" />
+          <stop offset="0" stopColor={LINEUP_LIVERY.top} />
+          <stop offset="0.55" stopColor={LINEUP_LIVERY.mid} />
+          <stop offset="1" stopColor={LINEUP_LIVERY.low} />
         </linearGradient>
         <linearGradient id="busl-orange-flank" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#dd6407" />
-          <stop offset="1" stopColor="#9d4703" />
+          <stop offset="0" stopColor={LINEUP_LIVERY.flankFrom} />
+          <stop offset="1" stopColor={LINEUP_LIVERY.flankTo} />
         </linearGradient>
         <radialGradient id="busl-lens" cx="0.4" cy="0.4" r="0.7">
           <stop offset="0" stopColor="#ffffff" />

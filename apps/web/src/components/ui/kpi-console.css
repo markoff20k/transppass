@@ -335,48 +335,8 @@
     var(--kc-orb-in),
     var(--kc-orb-drop);
 }
-/* 3. a peça principal: lente maior com aro parado. O aro só pulsa no crítico, três vezes, e para. */
-.kc[data-lay='side'] .kc-p[data-lead] .kc-orb {
-  width: calc(58px * var(--k));
-  height: calc(58px * var(--k));
-  font-size: calc(33px * var(--k));
-}
-.kc[data-lay='side'] .kc-p[data-lead] .kc-orb[data-len='3'] {
-  font-size: calc(26px * var(--k));
-}
-.kc-p[data-lead] .kc-orb {
-  box-shadow:
-    var(--kc-orb-in),
-    var(--kc-orb-drop),
-    0 0 0 3px var(--kc-tile-a),
-    0 0 0 4.5px color-mix(in srgb, var(--tone) 46%, transparent);
-}
-.kc-p[data-lead][data-on] .kc-orb {
-  box-shadow:
-    var(--kc-orb-in),
-    var(--kc-orb-drop),
-    0 0 0 3px var(--kc-panel),
-    0 0 0 4.5px color-mix(in srgb, var(--tone) 46%, transparent);
-}
-.kc-p[data-lead][data-t='danger'] .kc-orb::after {
-  content: '';
-  position: absolute;
-  inset: -4.5px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 55%, transparent);
-  opacity: 0;
-  animation: kc-ping 1.5s ease-out 3;
-}
-@keyframes kc-ping {
-  0% {
-    opacity: 0.9;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.32);
-  }
-}
+/* 3. a peça principal: a lente tem o mesmo tamanho das outras, sem aro e sem pulso (pedido do cliente em 22/12/2026:
+   a esfera grande chamava atenção demais). O destaque fica só na largura da peça e no nome. */
 /* valor de medida (km, %, R$, h, texto) e contagem de milhar: número em tinta direto na peça, sem caixa */
 .kc-num {
   display: inline-flex;
@@ -906,9 +866,6 @@
 .kc[data-lay='stack'] .kc-orb[data-len='3'],
 .kc[data-lay='stack'] .kc-so[data-len='3'] {
   font-size: calc(15.5px * var(--k));
-}
-.kc[data-lay='stack'] .kc-p[data-lead] .kc-orb {
-  margin-left: 4px;
 }
 .kc[data-lay='stack'] .kc-fn {
   align-self: center;
