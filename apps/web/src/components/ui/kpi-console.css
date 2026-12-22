@@ -326,6 +326,14 @@
 .kc-so[data-zero] {
   color: var(--kc-muted);
 }
+/* lente com ícone: a peça cujo dado é um momento ou um texto, que vai na leitura */
+.kc-so--icon {
+  color: var(--color-text);
+}
+.kc-so--icon svg {
+  width: calc(20px * var(--k));
+  height: calc(20px * var(--k));
+}
 /* 2. lente acesa: só o que pede atenção (atraso, peça, crítico). Quase plana, sem sombra colorida. */
 .kc-orb {
   position: relative;

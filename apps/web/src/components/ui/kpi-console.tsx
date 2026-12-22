@@ -91,6 +91,12 @@ export interface KpiProps {
   noData?: boolean;
   /** Trechos de um total (só na peça em destaque, com a fileira larga): barra com legenda. */
   distribution?: KpiSlice[];
+  /**
+   * Ícone dentro da lente, no lugar do número: para a peça cujo dado é um momento ou um texto
+   * ("Último login: há 5 minutos"), que vai inteiro na leitura. Passe `value={0}`; ele não aparece.
+   * Texto no lugar do número vira tinta gigante e foge do padrão das outras peças.
+   */
+  icon?: ReactNode;
   /** No lugar do número: para o número que abre lista (BoardList) e outros casos próprios da tela. */
   valueSlot?: ReactNode;
   /** Sem efeito desde que o arranjo deixou de depender do conteúdo; mantida para não quebrar quem já passa. */
@@ -346,7 +352,8 @@ export function Kpi(p: KpiProps) {
   }
 
   let value: ReactNode;
-  if (s.empty) value = <span className="kc-dash" />;
+  if (p.icon) value = <span className="kc-so kc-so--icon" aria-hidden>{p.icon}</span>;
+  else if (s.empty) value = <span className="kc-dash" />;
   else if (p.valueSlot) value = <span className="kc-vslot">{p.valueSlot}</span>;
   else if (s.kind === 'gauge')
     value = (

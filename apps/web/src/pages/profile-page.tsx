@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   Bell,
+  Clock,
   Camera,
   LogIn,
   LogOut,
@@ -270,10 +271,12 @@ function SummaryKpis() {
   const tiles = [
     { value: data?.actionsThisMonth ?? 0, label: t.profile.actionsMonth, note: t.profile.thisMonth },
     { value: data?.eventsThisMonth ?? 0, label: t.profile.eventsMonth, note: t.profile.thisMonth },
+    // Momento, não contagem: o ícone vai na lente e o texto inteiro na leitura, como nas outras peças.
     {
-      value: data?.lastLoginAt ? formatRelative(data.lastLoginAt) : t.profile.never,
+      value: 0,
+      icon: <Clock aria-hidden />,
       label: t.profile.lastLogin,
-      note: data?.lastLoginAt ? formatDateTime(data.lastLoginAt) : undefined,
+      note: data?.lastLoginAt ? `${formatRelative(data.lastLoginAt)} · ${formatDateTime(data.lastLoginAt)}` : t.profile.never,
     },
     { value: data?.activeSessions ?? 0, label: t.profile.sessions, note: 'aparelhos conectados' },
   ];
@@ -281,7 +284,7 @@ function SummaryKpis() {
   return (
     <KpiRow label="Resumo da conta" loading={!data}>
       {tiles.map((tile) => (
-        <Kpi key={tile.label} name={tile.label} value={tile.value} reading={tile.note} />
+        <Kpi key={tile.label} name={tile.label} value={tile.value} icon={'icon' in tile ? tile.icon : undefined} reading={tile.note} />
       ))}
     </KpiRow>
   );
