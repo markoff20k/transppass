@@ -7,7 +7,7 @@
  * carro, `availabilityTarget`) e `hoursPerCar` (média de horas disponíveis por carro por dia; na
  * ficha, `hoursPerDay`) e nunca refaz o cálculo.
  *
- * Não vale para "Em operação agora" nem para "Frota apta na saída", que têm meta própria.
+ * "Em operação agora" e "Frota apta na saída" usam a mesma meta de 93% (AVAILABILITY_TARGET_FALLBACK).
  */
 
 /** Referência enquanto a resposta não traz a meta (respostas antigas, carro só). */
