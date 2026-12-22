@@ -169,7 +169,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
           disabled={disabled}
           placeholder={shown || placeholder}
           value={open ? query : shown}
-          onFocus={() => setOpen(true)}
+          // Abre no clique, ao digitar ou na seta para baixo; só receber o foco não abre (o diálogo
+          // põe o foco no primeiro campo e a grade apareceria sozinha por cima do formulário).
           onClick={() => setOpen(true)}
           onChange={(e) => {
             setQuery(e.target.value);
