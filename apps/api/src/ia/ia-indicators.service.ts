@@ -1263,9 +1263,9 @@ export function costFacts(d: MaintenanceCost, group: FleetGroupFilter | null) {
     : group
       ? `recorte da frota: ${fleetText(group)}${d.fleetScope ? ` (${d.fleetScope.vehicles} de ${d.fleetScope.fleet} carros da frota)` : ''}`
       : 'frota inteira';
-  if (d.total <= 0) return { indicador: 'Custo de manutenção (peças): preventiva × On-Condition × corretiva', escopo, ...periodOf(d), semDados: 'sem dados para este período' };
+  if (d.total <= 0) return { indicador: 'Custo de manutenção (peças): preventiva × pneus × corretiva', escopo, ...periodOf(d), semDados: 'sem dados para este período' };
   return {
-    indicador: 'Custo de manutenção (peças): preventiva × On-Condition × corretiva',
+    indicador: 'Custo de manutenção (peças): preventiva × pneus × corretiva',
     escopo,
     ...periodOf(d),
     periodoAnterior: span(d.previousRange),
@@ -1274,7 +1274,7 @@ export function costFacts(d: MaintenanceCost, group: FleetGroupFilter | null) {
     ...(d.previous.preventiveShare !== null ? { fatiaDaPreventivaAntes: pctOf(d.previous.preventiveShare) } : {}),
     variacaoDaFatia: d.shareDelta !== null ? fmtDelta(d.shareDelta).replace('%', ' pp') : 'sem custo no período anterior',
     preventiva: side(d.preventive),
-    onCondition: { ...side(d.onCondition), oQueE: 'pneu e recapagem trocados pelo estado, fora de ficha de quebra (pneu que estourou segue corretiva)' },
+    pneus: { ...side(d.onCondition), oQueE: 'pneu e recapagem trocados pelo estado, fora de ficha de quebra (pneu que estourou segue corretiva)' },
     corretiva: side(d.corrective),
     ...(d.km > 0 ? { kmRodados: `${int(d.km)} km` } : { kmRodados: 'sem km no período' }),
     ondeACorretivaMaisGasta: d.topCorrective.map((c) => ({ grupo: c.label, valor: formatReaisShort(c.cost), fatiaDaCorretiva: pctOf(c.share) })),

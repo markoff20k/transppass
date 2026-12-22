@@ -141,7 +141,7 @@ export function buildVehicleScanTools(deps: VehicleScanDeps): IaToolDef[] {
     {
       name: 'raio_x_carro',
       description:
-        'Raio-x completo de UM carro (prefixo do CCO, número ou placa) para o PCM decidir o que fazer: situação agora (estado, OS que segura o carro e a etapa, OS aguardando atuação, pedidos de material em aberto, Bacalhau), quebras e MKBF do carro contra o grupo (mesma tecnologia e classe) e a frota, reincidência (o mesmo sistema quebrando de novo em até 30 dias, pelo defeito constatado nas fichas), custo de peças preventiva × On-Condition (pneu, recapagem) × corretiva e R$/km contra o grupo e a frota, disponibilidade e horas paradas, a próxima preventiva (ou vencida) e componentes perto do fim da vida. Traz "alertas": fatos objetivos para você propor ações (corretiva, encaixar preventiva, cobrar peça, investigar causa raiz). Use para "faça um raio-x / full scan do carro X", "o que fazer com o carro X", "por que o carro X quebra tanto", "o carro X está caro?". Sem período, os últimos 90 dias até o último dia com km.',
+        'Raio-x completo de UM carro (prefixo do CCO, número ou placa) para o PCM decidir o que fazer: situação agora (estado, OS que segura o carro e a etapa, OS aguardando atuação, pedidos de material em aberto, Bacalhau), quebras e MKBF do carro contra o grupo (mesma tecnologia e classe) e a frota, reincidência (o mesmo sistema quebrando de novo em até 30 dias, pelo defeito constatado nas fichas), custo de peças preventiva × pneus (pneu, recapagem) × corretiva e R$/km contra o grupo e a frota, disponibilidade e horas paradas, a próxima preventiva (ou vencida) e componentes perto do fim da vida. Traz "alertas": fatos objetivos para você propor ações (corretiva, encaixar preventiva, cobrar peça, investigar causa raiz). Use para "faça um raio-x / full scan do carro X", "o que fazer com o carro X", "por que o carro X quebra tanto", "o carro X está caro?". Sem período, os últimos 90 dias até o último dia com km.',
       schema: vehicleScanSchema,
       inputSchema: {
         type: 'object',
@@ -233,7 +233,7 @@ export function scanOut(s: VehicleScan) {
     periodo: { de: c.used.from, ate: c.used.to, ...(c.fellBack ? { encurtado: true, pecasAte: c.dataThrough } : {}) },
     carro: {
       preventiva: formatReaisShort(c.car.preventive),
-      onCondition: formatReaisShort(c.car.onCondition),
+      pneus: formatReaisShort(c.car.onCondition),
       corretiva: formatReaisShort(c.car.corrective),
       total: formatReaisShort(c.car.total),
       corretivaPorKm: perKm(c.car.correctivePerKm),
