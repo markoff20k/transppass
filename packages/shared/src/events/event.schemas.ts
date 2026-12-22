@@ -288,6 +288,10 @@ export function eventEditScope(
 export const EVENT_SORT_KEYS = ['code', 'vehicleCode', 'failureCode', 'origin', 'status', 'reportedAt'] as const;
 export type EventSort = (typeof EVENT_SORT_KEYS)[number];
 
+/** Recortes dos cartões do topo da tela de Eventos. */
+export const EVENT_ONLY_KEYS = ['awaitingTriage', 'safetyOpen'] as const;
+export type EventOnly = (typeof EVENT_ONLY_KEYS)[number];
+
 export const eventQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   /** Sem `sort`, vale a ordem de sempre (mais recente primeiro; na triagem, o mais antigo). */
@@ -298,6 +302,12 @@ export const eventQuerySchema = z.object({
   vehicleId: z.string().uuid().optional(),
   /** Fila de triagem: só os que ainda esperam decisão. */
   pendingTriage: z.coerce.boolean().optional(),
+  /**
+   * Recorte dos cartões do topo da tela de Eventos, com a mesma conta de `GET /events/summary`:
+   * `awaitingTriage` = registrados ou em triagem; `safetyOpen` = falha de segurança ainda em aberto.
+   * Vence o filtro `status`.
+   */
+  only: z.enum(EVENT_ONLY_KEYS).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   // Filtros por coluna da tabela de eventos (texto = "contém", sem distinguir maiúsculas).

@@ -996,8 +996,11 @@ export class EventsService {
         ],
       });
     }
+    // Recorte dos cartões do topo: a mesma conta do resumo, para a tabela fechar com o número do cartão.
+    if (query.only === 'awaitingTriage') and.push({ status: { in: AWAITING_TRIAGE_STATUSES } });
+    if (query.only === 'safetyOpen') and.push({ id: { in: await this.openSafetyIds() } });
     const where: Prisma.FailureEventWhereInput = {
-      ...(query.status ? { status: query.status } : {}),
+      ...(query.status && !query.only ? { status: query.status } : {}),
       ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}),
       ...(query.origin ? { origin: query.origin } : {}),
       ...(query.code ? { code: contains(query.code) } : {}),
@@ -1041,20 +1044,25 @@ export class EventsService {
   async summary(): Promise<EventsSummary> {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-    const [registeredToday, awaitingTriage, deferred, openRows, rules] = await Promise.all([
+    const [registeredToday, awaitingTriage, deferred, safetyIds] = await Promise.all([
       this.prisma.failureEvent.count({ where: { reportedAt: { gte: startOfToday } } }),
-      this.prisma.failureEvent.count({
-        where: { status: { in: [EventStatus.REGISTERED, EventStatus.IN_TRIAGE] } },
-      }),
+      this.prisma.failureEvent.count({ where: { status: { in: AWAITING_TRIAGE_STATUSES } } }),
       this.prisma.failureEvent.count({ where: { status: EventStatus.DEFERRED } }),
+      this.openSafetyIds(),
+    ]);
+    return { registeredToday, awaitingTriage, safetyOpen: safetyIds.length, deferred };
+  }
+
+  /** Eventos em aberto que são falha de segurança, pela mesma regra do selo da tela (código > catálogo > padrão). */
+  private async openSafetyIds(): Promise<string[]> {
+    const [openRows, rules] = await Promise.all([
       this.prisma.failureEvent.findMany({
         where: { status: { notIn: [EventStatus.CLOSED, EventStatus.CANCELLED] } },
         include: SUMMARY_INCLUDE,
       }),
       this.rules(),
     ]);
-    const safetyOpen = openRows.filter((r) => toSummary(r, rules).flags.isSafety).length;
-    return { registeredToday, awaitingTriage, safetyOpen, deferred };
+    return openRows.filter((r) => toSummary(r, rules).flags.isSafety).map((r) => r.id);
   }
 
   private rules(): Promise<FailureCodeRule[]> {
@@ -1088,6 +1096,9 @@ export class EventsService {
 }
 
 /** O que o resumo do evento carrega; checklists e fila vão para o alcance da edição na tela. */
+/** "Aguardando triagem": registrado ou em triagem, ainda sem decisão (cartão e filtro da tela de Eventos). */
+const AWAITING_TRIAGE_STATUSES = [EventStatus.REGISTERED, EventStatus.IN_TRIAGE];
+
 const SUMMARY_INCLUDE = {
   vehicle: { select: { code: true, plate: true, model: true, lot: true, technology: true } },
   catalogItem: true,

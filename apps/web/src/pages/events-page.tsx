@@ -13,6 +13,7 @@ import {
   eventEditScope,
   type CreateEventInput,
   type UpdateEventInput,
+  type EventOnly,
   type EventsSummary,
   type FailureCatalogItem,
   type FailureEventSummary,
@@ -91,6 +92,8 @@ export function EventsPage() {
   const [from, setFrom] = useUiState<string>('eventos.from', '');
   const [to, setTo] = useUiState<string>('eventos.to', '');
   const [wo, setWo] = useUiState<'' | 'with' | 'without'>('eventos.wo', '');
+  // Recorte ligado pelos cartões do topo (aguardando triagem, segurança em aberto); a API usa a conta do cartão.
+  const [only, setOnly] = useUiState<EventOnly | ''>('eventos.only', '');
   // Recorte da frota (lote, tecnologia, classe, fabricante · modelo), o mesmo painel dos cartões do
   // Dashboard; a API filtra antes de paginar.
   const [group, setGroup] = useFleetGroupState('eventos');
@@ -104,6 +107,7 @@ export function EventsPage() {
     const codigo = searchParams.get('codigo');
     if (!falha && !codigo) return;
     setStatus('');
+    setOnly('');
     setCode('');
     setVehicle('');
     setOrigin('');
@@ -142,12 +146,13 @@ export function EventsPage() {
   const codeByPrefix = useMemo(() => new Map([...prefixes].map(([c, p]) => [p, c])), [prefixes]);
   const failureCodeQ = useDeferredValue(failureCode.trim());
   const failureQ = useDeferredValue(failure.trim());
-  const filterKey = [status, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo, groupQs].join(
+  const filterKey = [status, only, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo, groupQs].join(
     '|',
   );
   const anyFilter = filterKey.replace(/\|/g, '') !== '';
   const clearFilters = () => {
     setStatus('');
+    setOnly('');
     setCode('');
     setVehicle('');
     setFailureCode('');
@@ -159,7 +164,8 @@ export function EventsPage() {
     setGroup(null);
   };
   const qs = new URLSearchParams();
-  if (status) qs.set('status', status);
+  if (only) qs.set('only', only);
+  else if (status) qs.set('status', status);
   if (codeQ) qs.set('code', codeQ);
   // Prefixo do CCO digitado ("81759") vira o número do carro que a API conhece.
   if (vehicleQ) qs.set('vehicle', codeByPrefix.get(vehicleQ) ?? vehicleQ);
@@ -255,7 +261,16 @@ export function EventsPage() {
     setFrom(onlyToday ? '' : todayIso);
     setTo(onlyToday ? '' : todayIso);
   };
-  const onlyDeferred = status === EventStatus.DEFERRED;
+  const onlyDeferred = status === EventStatus.DEFERRED && !only;
+  // Os cartões de triagem e de segurança ligam um recorte próprio; ele e o filtro Estado não convivem.
+  const toggleOnly = (key: EventOnly) => {
+    setStatus('');
+    setOnly(only === key ? '' : key);
+  };
+  const pickStatus = (next: EventStatus | '') => {
+    setOnly('');
+    setStatus(next);
+  };
 
   return (
     <>
@@ -275,7 +290,9 @@ export function EventsPage() {
               name="Aguardando triagem"
               value={summary.data ? awaitingTriage : null}
               reading="SLA de decisão correndo"
-              status={summary.data && awaitingTriage === 0 ? { label: 'Nenhum aguardando', good: true } : undefined}
+              status={summary.data && awaitingTriage === 0 && only !== 'awaitingTriage' ? { label: 'Nenhum aguardando', good: true } : undefined}
+              action={awaitingTriage > 0 || only === 'awaitingTriage' ? { label: 'Ver os que aguardam', short: 'Ver', onClick: () => toggleOnly('awaitingTriage') } : undefined}
+              selected={awaitingTriage > 0 || only === 'awaitingTriage' ? only === 'awaitingTriage' : undefined}
             />
             <Kpi
               name="Segurança em aberto"
@@ -283,14 +300,16 @@ export function EventsPage() {
               tone="danger"
               reading="não voltam à linha"
               readingExtra=" nem podem ser deferidos"
-              status={summary.data && safetyOpen === 0 ? { label: 'Nenhum em aberto', good: true } : undefined}
+              status={summary.data && safetyOpen === 0 && only !== 'safetyOpen' ? { label: 'Nenhum em aberto', good: true } : undefined}
+              action={safetyOpen > 0 || only === 'safetyOpen' ? { label: 'Ver as falhas de segurança', short: 'Ver', onClick: () => toggleOnly('safetyOpen') } : undefined}
+              selected={safetyOpen > 0 || only === 'safetyOpen' ? only === 'safetyOpen' : undefined}
             />
             <Kpi
               name="Deferidos"
               value={summary.data ? deferred : null}
               reading="seguem rodando"
               readingExtra=", com a ficha aberta na Garagem"
-              action={deferred > 0 || onlyDeferred ? { label: 'Ver os deferidos', short: 'Ver', onClick: () => setStatus(onlyDeferred ? '' : EventStatus.DEFERRED) } : undefined}
+              action={deferred > 0 || onlyDeferred ? { label: 'Ver os deferidos', short: 'Ver', onClick: () => pickStatus(onlyDeferred ? '' : EventStatus.DEFERRED) } : undefined}
               selected={deferred > 0 || onlyDeferred ? onlyDeferred : undefined}
             />
           </KpiRow>
@@ -399,7 +418,7 @@ export function EventsPage() {
                         <select
                           className="tp-select"
                           value={status}
-                          onChange={(e) => setStatus(e.target.value as EventStatus | '')}
+                          onChange={(e) => pickStatus(e.target.value as EventStatus | '')}
                           aria-label="Filtrar por estado"
                         >
                           <option value="">Todos</option>
