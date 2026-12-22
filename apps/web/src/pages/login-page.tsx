@@ -6,7 +6,8 @@ import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, TimerOff } fro
 import { loginSchema, type LoginInput } from '@app/shared';
 import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/features/auth/use-auth';
-import { TransppassMark } from '@/components/brand/transppass-logo';
+import { brand } from '@/brand/brand';
+import { BrandMark } from '@/brand/brand-logo';
 import { LoginArt } from '@/components/brand/login-art';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
@@ -92,7 +93,7 @@ export function LoginPage() {
         <form className="login__card" onSubmit={onSubmit} noValidate>
           <div className="login__intro">
             <span className={`login__coin${isSubmitting ? ' is-busy' : ''}`} aria-hidden>
-              <TransppassMark size={30} />
+              <BrandMark size={30} />
             </span>
             <h1 className="login__title">Acessar o Módulo PCM</h1>
             <p className="tp-muted">Entre com o e-mail e a senha da sua conta.</p>
@@ -109,7 +110,7 @@ export function LoginPage() {
                 className="tp-input tp-input--touch"
                 type="email"
                 autoComplete="email"
-                placeholder="nome@transppass.com.br"
+                placeholder={brand.emailExample}
                 aria-invalid={errors.email ? 'true' : undefined}
                 {...register('email')}
               />
@@ -171,7 +172,7 @@ export function LoginPage() {
           </div>
         </form>
 
-        <p className="login__foot tp-muted">Transppass · Transporte de Passageiros · São Paulo</p>
+        <p className="login__foot tp-muted">{brand.footer}</p>
       </section>
     </div>
   );

@@ -18,6 +18,7 @@ import { Pager } from '@/components/ui/pager';
 import { CarCode, useCarInfo } from '@/components/ui/car-code';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { usePager } from '@/lib/pager';
 import { BrandLoader } from '@/components/brand/brand-loader';
 
@@ -97,12 +98,34 @@ export function FuelShiftsCard({ from, to }: { from: string; to: string }) {
         </div>
       ) : (
         <>
-          <dl className="fuel-shifts__totals">
-            <div><dt>Abastecido</dt><dd>{liters(data!.totals.liters)}</dd></div>
-            <div><dt>Abastecimentos</dt><dd>{data!.totals.records.toLocaleString('pt-BR')}</dd></div>
-            <div><dt>Turnos</dt><dd>{data!.totals.shifts.toLocaleString('pt-BR')}</dd></div>
-            <div className={data!.totals.divergent ? 'is-alert' : undefined}><dt>Divergentes</dt><dd>{data!.totals.divergent.toLocaleString('pt-BR')}</dd></div>
-          </dl>
+          {/* "Divergentes" liga e desliga a situação Divergente da lista logo abaixo (a mesma dos botões, salva na conta). */}
+          <KpiRow label="Totais dos turnos da bomba" className="fuel-shifts__kpis">
+            <Kpi name="Abastecido" value={data!.totals.liters == null ? null : liters(data!.totals.liters).replace(/\s*L$/, '')} unit="L" reading="soma dos carros" />
+            <Kpi name="Abastecimentos" value={data!.totals.records} reading="registros no período" />
+            <Kpi name="Turnos" value={data!.totals.shifts} reading="no período" />
+            <Kpi
+              name="Divergentes"
+              value={data!.totals.divergent}
+              tone="warn"
+              reading={`acima de ${FUEL_TOLERANCE_PCT.toLocaleString('pt-BR')}%`}
+              readingExtra=" de diferença"
+              action={
+                data!.totals.divergent > 0 || status === 'DIVERGENT'
+                  ? {
+                      label: data!.totals.divergent === 1 ? 'Ver o turno' : 'Ver os turnos',
+                      short: 'Ver',
+                      onClick: () => {
+                        if (status === 'DIVERGENT') return setStatus('ALL');
+                        filters.clear();
+                        setStatus('DIVERGENT');
+                      },
+                    }
+                  : undefined
+              }
+              selected={data!.totals.divergent > 0 || status === 'DIVERGENT' ? status === 'DIVERGENT' : undefined}
+              status={data!.totals.divergent === 0 && status !== 'DIVERGENT' ? { label: 'Nenhum divergente', good: true } : undefined}
+            />
+          </KpiRow>
           <div className="dtc__filters fuel-shifts__filters" role="group" aria-label="Filtrar por situação">
             <button type="button" className={`dtc__chip${status === 'ALL' ? ' is-active' : ''}`} onClick={() => setStatus('ALL')}>
               Todos <span>{all.length}</span>

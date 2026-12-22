@@ -2,8 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router-dom';
+import { AppErrorBoundary } from '@/components/status/app-error-boundary';
 import { AuthProvider } from '@/features/auth/auth-provider';
 import { ThemeProvider } from '@/features/theme/theme-provider';
+import { UpdateNotice } from '@/components/status/update-notice';
+import { startAppVersionWatch } from '@/lib/app-version';
 import { queryClient } from '@/lib/query-client';
 import { router } from '@/routes';
 // Fontes empacotadas com o app: sem CDN, funcionam com a garagem offline.
@@ -38,17 +41,25 @@ async function bootstrap() {
 
   createRoot(container).render(
     <StrictMode>
-      <ThemeProvider>
-        <I18nProvider>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <RouterProvider router={router} />
-            </AuthProvider>
-          </QueryClientProvider>
-        </I18nProvider>
-      </ThemeProvider>
+      {/* Por fora de tudo: erro que escapa do roteador ainda mostra a tela de erro, não a página em branco. */}
+      <AppErrorBoundary>
+        <ThemeProvider>
+          <I18nProvider>
+            <QueryClientProvider client={queryClient}>
+              <AuthProvider>
+                <RouterProvider router={router} />
+              </AuthProvider>
+              {/* Fora do roteador: o aviso de versão nova aparece em qualquer tela, até no login. */}
+              <UpdateNotice />
+            </QueryClientProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      </AppErrorBoundary>
     </StrictMode>,
   );
+
+  // Tela aberta durante um deploy: descobre a versão nova sem a pessoa recarregar (lib/app-version.ts).
+  startAppVersionWatch({ router, isSaving: () => queryClient.isMutating() > 0 });
 }
 
 void bootstrap();

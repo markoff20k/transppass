@@ -1,5 +1,6 @@
 import type { PushConfig } from '@app/shared';
 import { api } from '@/lib/api-client';
+import { brand } from '@/brand/brand';
 
 export type PushState = 'unsupported' | 'unavailable' | 'denied' | 'off' | 'on';
 
@@ -25,7 +26,9 @@ export async function pushState(): Promise<PushState> {
   const { publicKey } = await api.get<PushConfig>('/notifications/push');
   if (!publicKey) return 'unavailable';
   if (Notification.permission === 'denied') return 'denied';
-  return (await currentSubscription()) ? 'on' : 'off';
+  if (!(await currentSubscription())) return 'off';
+  await rememberBrand().catch(() => undefined);
+  return 'on';
 }
 
 /** Pede a permissão, cadastra o aparelho no servidor e devolve a situação final. */
@@ -38,9 +41,23 @@ export async function enablePush(): Promise<PushState> {
   await navigator.serviceWorker.ready;
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) as BufferSource }));
   const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
+  // O service worker é um só para as duas marcas: fica sabendo de qual delas é este aparelho.
+  await rememberBrand();
   await api.post('/notifications/push/subscribe', { endpoint: json.endpoint, keys: json.keys });
   return 'on';
 }
+
+/**
+ * Guarda a marca deste aparelho onde o service worker lê (Cache Storage): o aviso com o sistema
+ * fechado sai com o nome, o ícone e o endereço da marca em que a pessoa ligou os avisos.
+ */
+async function rememberBrand(): Promise<void> {
+  if (!('caches' in window)) return;
+  const cache = await caches.open(BRAND_CACHE);
+  await cache.put(BRAND_CACHE_KEY, new Response(JSON.stringify({ id: brand.id, basename: brand.basename, system: brand.system, name: brand.name, wordmark: brand.wordmark, ia: brand.ia, icon: brand.icon, badge: brand.badge }), { headers: { 'Content-Type': 'application/json' } }));
+}
+const BRAND_CACHE = 'pcm-brand';
+const BRAND_CACHE_KEY = '/__brand.json';
 
 export async function disablePush(): Promise<PushState> {
   const sub = await currentSubscription();

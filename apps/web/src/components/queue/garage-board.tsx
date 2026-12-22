@@ -15,6 +15,7 @@ import {
 import { api } from '@/lib/api-client';
 import { waitLabel } from '@/features/alerts/alert-time';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Kpi, KpiRow, type KpiTone } from '@/components/ui/kpi-console';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 
 const TZ = 'America/Sao_Paulo';
@@ -63,7 +64,8 @@ export function stageOwner(row: Pick<QueueEntryRow, 'stage' | 'tasks'>, now: num
   if (stage.owner !== 'Mecânico') return { who: stage.owner, what: stage.action };
   // No retrabalho, só quem teve o serviço reprovado: o pendente comum é de outro mecânico.
   const mine = row.tasks.filter((t) => (stage.key === 'REWORK' ? t.isRework : t.status === (stage.key === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'PENDING')));
-  const names = [...new Set(mine.flatMap((t) => (t.technicianName ? [t.technicianName] : [])))];
+  // Cada serviço pode ter vários mecânicos ("Ana, Bruno"): conta pessoas, não textos.
+  const names = [...new Set(mine.flatMap((t) => (t.technicianName ? t.technicianName.split(', ') : [])))];
   const who = names.length === 0 ? stage.owner : names.length <= 2 ? names.join(' e ') : `${names[0]} e mais ${names.length - 1}`;
   if (stage.key !== 'IN_PROGRESS') return { who, what: stage.action };
   const started = mine.flatMap((t) => (t.startedAt ? [new Date(t.startedAt).getTime()] : []));
@@ -116,7 +118,7 @@ export function forecastOf(iso: string, now: number) {
   };
 }
 
-/** Previsão de saída: a hora (com o dia, quando não é hoje) e, embaixo, quanto falta ou há quanto passou. Estourada, em roxo. */
+/** Previsão de saída: a hora (com o dia, quando não é hoje) e, embaixo, quanto falta ou há quanto passou. Vencida, em roxo. */
 export function Forecast({ iso, now }: { iso: string | null; now: number }) {
   if (!iso) return <span className="tp-muted">sem previsão</span>;
   const f = forecastOf(iso, now);
@@ -223,7 +225,7 @@ interface KpiSpec {
   key: string;
   label: string;
   tip: string;
-  tone?: string;
+  tone?: KpiTone;
   value: number;
   title: string;
   empty: string;
@@ -261,7 +263,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
       key: 'service',
       label: 'Em atendimento',
       tip: 'Carros com a OS em atuação na oficina. Ao lado de cada um, a previsão de saída.',
-      tone: 'tp-kpi--info',
+      tone: inService.length ? 'info' : undefined,
       value: inService.length,
       title: 'Em atendimento',
       empty: 'Nenhum carro em atendimento.',
@@ -270,7 +272,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
     {
       key: 'bacalhau',
       label: 'Bacalhau',
-      tone: board?.bacalhau.length ? 'tp-kpi--warn' : '',
+      tone: board?.bacalhau.length ? 'warn' : undefined,
       tip: 'Carros parados à espera de peça: no estado Aguardando peça ou com algum serviço parado por material. A OS aberta à mão não entra, porque o carro segue rodando. Ao lado de cada um, há quanto tempo a OS está aberta.',
       value: board?.bacalhau.length ?? 0,
       title: 'Bacalhau: parados à espera de peça',
@@ -290,7 +292,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
       key: 'released',
       label: 'Liberadas hoje',
       tip: 'OS liberadas desde a meia-noite, da mais recente para a mais antiga (um carro com duas OS liberadas conta duas). Ao lado de cada uma, a hora da liberação.',
-      tone: 'tp-kpi--good',
+      tone: board?.releasedToday.length ? 'good' : undefined,
       value: board?.releasedToday.length ?? 0,
       title: 'OS liberadas hoje',
       empty: 'Nenhuma OS liberada hoje.',
@@ -300,7 +302,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
       key: 'safety',
       label: 'Falhas de segurança',
       tip: 'Carros aguardando valeta com falha de segurança. Eles entram na fila à frente dos de criticidade menor. O cartão fica vermelho quando há pelo menos um.',
-      tone: safety.length ? 'tp-kpi--danger' : '',
+      tone: safety.length ? 'danger' : undefined,
       value: safety.length,
       title: 'Falhas de segurança aguardando valeta',
       empty: 'Nenhum carro com falha de segurança aguardando valeta.',
@@ -309,22 +311,24 @@ export function GarageKpis({ waiting, inService, board, now }: {
   ];
 
   return (
-    <div className="tp-kpi-row garage-kpis">
+    <KpiRow label="Placar da garagem">
       {specs.map((s) => (
-        <div key={s.key} className={`tp-kpi ${s.tone ?? ''}`}>
-          <span className="tp-kpi__label">
-            {s.label}
+        <Kpi
+          key={s.key}
+          name={s.label}
+          tone={s.tone}
+          value={s.value}
+          valueSlot={<BoardList value={String(s.value)} title={s.title} rows={s.rows} empty={s.empty} />}
+          valueSlotWidth={24 + String(s.value).length * 18}
+          tip={
             <InfoTip label={`O que é ${s.label}`} align="start" className="fleet-tip">
               <b>{s.label}</b>
               <span>{s.tip}</span>
             </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">
-            <BoardList value={String(s.value)} title={s.title} rows={s.rows} empty={s.empty} />
-          </strong>
-        </div>
+          }
+        />
       ))}
-    </div>
+    </KpiRow>
   );
 }
 

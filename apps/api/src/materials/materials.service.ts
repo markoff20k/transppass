@@ -40,6 +40,7 @@ import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { NotificationsService } from '../common/notifications.service';
 import { createEventTask } from '../work-orders/event-task';
 import { createMaterialRequestInTx } from './material-request';
+import { loadTechnicianNames, taskTechnicianIds, technicianNamesOf } from '../common/task-technicians';
 
 /**
  * E5 — materiais, pool e ferramentas (RF-23 a RF-28).
@@ -724,8 +725,12 @@ export class MaterialsService {
       include: materialInclude,
     });
 
-    const [held, names] = await Promise.all([this.heldBy(rows.map((r) => r.materialId)), this.requesterNames(rows.map((r) => r.requestedById))]);
-    return rows.map((r) => toRequestRow(r, held, names));
+    const [held, names, techName] = await Promise.all([
+      this.heldBy(rows.map((r) => r.materialId)),
+      this.requesterNames(rows.map((r) => r.requestedById)),
+      loadTechnicianNames(this.prisma, rows.flatMap((r) => (r.workOrderTask ? taskTechnicianIds(r.workOrderTask) : []))),
+    ]);
+    return rows.map((r) => toRequestRow(r, held, names, techName));
   }
 
   /** A fila do balcão: os pedidos em aberto, o mais antigo primeiro, e quantos saíram hoje. */
@@ -753,7 +758,8 @@ export class MaterialsService {
       include: materialInclude,
     });
     if (!row) throw new NotFoundException('Solicitação não encontrada');
-    return toRequestRow(row, await this.heldBy([row.materialId]), await this.requesterNames([row.requestedById]));
+    const techName = await loadTechnicianNames(this.prisma, row.workOrderTask ? taskTechnicianIds(row.workOrderTask) : []);
+    return toRequestRow(row, await this.heldBy([row.materialId]), await this.requesterNames([row.requestedById]), techName);
   }
 
   /** O que cada material tem reservado por pedidos em aberto (a mesma conta do pedido), por pedido. */
@@ -858,7 +864,7 @@ const materialInclude = {
   material: true,
   partWaiting: { include: { reasonCode: true } },
   workOrder: { include: { vehicle: { select: { code: true } } } },
-  workOrderTask: { select: { description: true, code: true, technician: { select: { name: true } } } },
+  workOrderTask: { select: { description: true, code: true, technicianId: true, technicianIds: true, technician: { select: { name: true } } } },
   event: { select: { code: true, vehicle: { select: { code: true } } } },
 } satisfies Prisma.MaterialRequestInclude;
 
@@ -868,6 +874,8 @@ function toRequestRow(
   r: RequestWithRelations,
   held: Map<string, { id: string; quantity: number }[]>,
   names: Map<string, string> = new Map(),
+  /** Os mecânicos do serviço (vários, no mesmo nível). */
+  techName: Map<string, string> = new Map(),
 ): MaterialRequestRow {
   const now = new Date();
   // Livre para este pedido: o saldo menos o que os outros pedidos em aberto reservaram.
@@ -895,7 +903,7 @@ function toRequestRow(
     eventCode: r.event?.code ?? null,
     requestedAt: r.requestedAt.toISOString(),
     requestedByName: names.get(r.requestedById) ?? null,
-    technicianName: r.workOrderTask?.technician?.name ?? null,
+    technicianName: r.workOrderTask ? technicianNamesOf(r.workOrderTask, techName) : null,
     separatedAt: r.separatedAt?.toISOString() ?? null,
     deliveredAt: r.deliveredAt?.toISOString() ?? null,
     receivedByName: r.receivedByName,

@@ -676,19 +676,19 @@ export interface NearToleranceWindow {
   triggerKm: number;
   limitKm: number;
   kmNow: number;
-  /** Km de hoje menos o limite: positivo = já estourou. */
+  /** Km de hoje menos o limite: positivo = já venceu. */
   kmPastLimit: number;
   /** Dia em que o km entrou na faixa de aviso (limite − nearKm). */
   since: string;
 }
 
 /**
- * Carros perto de estourar a tolerância de uma preventiva, vistos do mês de
+ * Carros perto de vencer a tolerância de uma preventiva, vistos do mês de
  * hoje (as mesmas janelas do cartão, sem o corte do histórico: a janela antiga
  * sem serviço segue avisando). Sai da lista quando o serviço casa com a
  * janela, quando o carro passa muito do limite (aí é vencida, não aviso) ou
  * quando entra na faixa da janela seguinte. Um aviso por carro (a janela mais
- * estourada) e só com leitura de km recente.
+ * atrasada) e só com leitura de km recente.
  */
 export function nearToleranceWindows(
   input: Pick<BurndownInput, 'today' | 'vehicles' | 'services'>,

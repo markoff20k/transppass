@@ -1,8 +1,10 @@
+import { brand } from '@/brand/brand';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { MonthControl } from '@/components/ui/month-nav';
 import {
   formatMonth,
   monthDays,
+  previousMonthName,
   monthRange,
   toMonth,
   useReferenceMonth,
@@ -32,6 +34,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { BackRows, FlipKpi, KpiAi, pctChange, shortDay } from '@/components/ui/flip-kpi';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { MonthReading } from '@/components/board/month-reading';
 import { IndicatorBoard } from '@/components/board/indicator-board';
 import { BoardDayDrawer } from '@/components/board/board-day-drawer';
@@ -46,7 +49,7 @@ function KpiSkeleton({ count, two = false }: { count: number; two?: boolean }) {
   return (
     <div className={`tp-kpi-row${two ? ' tp-kpi-row--2' : ''}`} aria-hidden>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="tp-kpi skeleton metrics-skel__kpi" />
+        <div key={i} className="tp-kpi tp-kpi--mat skeleton metrics-skel__kpi" />
       ))}
     </div>
   );
@@ -90,7 +93,7 @@ function PageSkeleton({ monthLabel }: { monthLabel: string }) {
   return (
     <div className="metrics-skel__page" aria-busy="true">
       <SectionSkeleton
-        title="IA da Transppass - Insights"
+        title={`IA da ${brand.name} - Insights`}
         hint="a leitura do mês: o que fugiu do padrão e por quê"
         loader={`Calculando ${monthLabel}`}
       />
@@ -142,6 +145,16 @@ function Delta({
       {flat ? 'igual a' : good ? `melhorou ${pct} vs` : `piorou ${pct} vs`} {label}
     </span>
   );
+}
+
+/**
+ * Uma taxa (0 a 1) como peça com minimedidor: o número é o percentual e o arco é esse mesmo
+ * percentual de 100. Sem taxa (nada para dividir), a peça fica sem dados.
+ */
+function share(rate: number | null): { value: string | null; unit?: string; gauge?: { value: number; total: number } } {
+  if (rate === null) return { value: null };
+  const pc = Number((rate * 100).toFixed(0));
+  return { value: String(pc), unit: '%', gauge: { value: pc, total: 100 } };
 }
 
 // ---- Versos dos cartões: a leitura da ia.Transppass sai do próprio quadro ----
@@ -396,8 +409,7 @@ function ConsumptionKpi({
             label="mês anterior"
           />
           <span className="tp-kpi__note">
-            {data.vehicles} carros com registro · {data.high} acima do grupo · {data.watch} em
-            atenção ·{' '}
+            {data.vehicles} carros · {data.high} acima do grupo · {data.watch} em atenção ·{' '}
             <Link to={href} className="tp-kpi__link">
               carro a carro
             </Link>
@@ -435,7 +447,7 @@ export function MetricsPage() {
     eyebrow: 'Gestão',
     title: 'Indicadores',
     description:
-      'O mês da frota em quatro temas: confiabilidade, operação, consumo e oficina — tudo lido das planilhas da Transppass e do processo, ninguém digita.',
+      `O mês da frota em quatro temas: confiabilidade, operação, consumo e oficina — tudo lido das planilhas da ${brand.name} e do processo, ninguém digita.`,
     actions: <MonthControl />,
   });
 
@@ -499,6 +511,13 @@ export function MetricsPage() {
   const boardFailed = !board && boardQ.isError;
 
   const prevName = board ? formatMonth(toMonth(month.year, month.month - 1)) : 'mês anterior';
+  // Na frente dos cartões a comparação cabe numa linha: só o nome do mês ("vs novembro").
+  const prevShort = board ? previousMonthName(month) : 'mês anterior';
+  // As mesmas médias do verso (dias com leitura), para a segunda linha da frente.
+  const kmDays = board ? filled(board).filter((d) => d.km > 0).length : 0;
+  const kmPerDay = board && kmDays ? Math.round(board.totals.km / kmDays) : null;
+  const boardDays = board ? filled(board).length : 0;
+  const failuresPerDay = board && boardDays ? board.totals.failures / boardDays : null;
   const pct = (v: number | null) =>
     v === null
       ? '—'
@@ -531,8 +550,8 @@ export function MetricsPage() {
       )}
       {boardLoading && (
         <SectionSkeleton
-          title="IA da Transppass - Insights"
-          hint="a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da Transppass (ia.Transppass); clique numa data para abrir o dia"
+          title={`IA da ${brand.name} - Insights`}
+          hint={`a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`}
           loader={`Lendo ${monthLabel}`}
         />
       )}
@@ -576,24 +595,21 @@ export function MetricsPage() {
             <strong className="tp-kpi__value">
               {data.mkbf.mkbf === null ? '—' : `${formatNumber(data.mkbf.mkbf)} km`}
             </strong>
-            {board ? (
-              <Delta current={board.totals.mkbf} previous={board.previous.mkbf} label={prevName} />
-            ) : (
-              data.mkbf.mkbf !== null && (
-                <span className="tp-muted">
-                  {formatNumber(data.mkbf.kmTraveled)} km ÷{' '}
-                  {formatNumber(data.mkbf.unscheduledReturns)} retornos
-                </span>
-              )
+            {board && <Delta current={board.totals.mkbf} previous={board.previous.mkbf} label={prevShort} />}
+            {data.mkbf.mkbf !== null && (
+              <span className="tp-kpi__note">
+                {formatNumber(data.mkbf.kmTraveled)} km ÷ {formatNumber(data.mkbf.unscheduledReturns)} quebras
+              </span>
             )}
           </FlipKpi>
           <FlipKpi label="Km rodados" back={board ? <KmBack board={board} prevName={prevName} /> : undefined}>
             <strong className="tp-kpi__value">{formatNumber(data.mkbf.kmTraveled)}</strong>
             {board && (
               <span className="tp-kpi__note">
-                {formatNumber(board.previous.km)} em {prevName}
+                {formatNumber(board.previous.km)} em {prevShort}
               </span>
             )}
+            {kmPerDay !== null && <span className="tp-kpi__note">média de {formatNumber(kmPerDay)} km por dia</span>}
           </FlipKpi>
           <FlipKpi label="Quebras" back={board ? <FailuresBack board={board} prevName={prevName} /> : undefined}>
             <strong className="tp-kpi__value">{data.mkbf.unscheduledReturns}</strong>
@@ -602,14 +618,24 @@ export function MetricsPage() {
                 current={board.totals.failures}
                 previous={board.previous.failures}
                 lowerIsBetter
-                label={prevName}
+                label={prevShort}
               />
             ) : (
               <span className="tp-kpi__note">retornos não programados</span>
             )}
+            {failuresPerDay !== null && (
+              <span className="tp-kpi__note">
+                média de {failuresPerDay.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por dia
+              </span>
+            )}
           </FlipKpi>
           <FlipKpi label="OS liberadas" back={<WoBack data={data} />}>
             <strong className="tp-kpi__value">{data.workOrdersReleased}</strong>
+            <span className="tp-kpi__note">
+              {data.averageDowntimeMinutes === null
+                ? 'no mês'
+                : `indisponibilidade média de ${formatMinutes(data.averageDowntimeMinutes)}`}
+            </span>
           </FlipKpi>
         </div>
 
@@ -652,7 +678,8 @@ export function MetricsPage() {
               <h3>Operação</h3>
               <span className="chart__hint">
                 frota que saiu e viagens cumpridas, da planilha carro-linha-dia e da planilha de
-                viagens (SPTrans)
+                viagens (SPTrans); a programação de frota é estimada pelos dias comparáveis até a
+                escala chegar
               </span>
             </div>
           }
@@ -663,12 +690,11 @@ export function MetricsPage() {
               <Delta
                 current={board.totals.fleet.pct}
                 previous={board.previous.fleet.pct}
-                label={prevName}
+                label={prevShort}
               />
               <span className="tp-kpi__note">
                 {formatNumber(board.totals.fleet.covered)} de{' '}
-                {formatNumber(board.totals.fleet.programmed ?? 0)} tabelas · programação estimada
-                pelos dias comparáveis até a escala chegar
+                {formatNumber(board.totals.fleet.programmed ?? 0)} tabelas
               </span>
             </FlipKpi>
             <FlipKpi label="Cumprimento de viagens" back={<TripsBack board={board} prevName={prevName} />}>
@@ -676,11 +702,11 @@ export function MetricsPage() {
               <Delta
                 current={board.totals.trips.pct}
                 previous={board.previous.trips.pct}
-                label={prevName}
+                label={prevShort}
               />
               <span className="tp-kpi__note">
                 {formatNumber(board.totals.trips.planned - board.totals.trips.lost)} de{' '}
-                {formatNumber(board.totals.trips.planned)} viagens programadas
+                {formatNumber(board.totals.trips.planned)} viagens
               </span>
             </FlipKpi>
             <FlipKpi label="Viagens perdidas" back={<LostBack board={board} />}>
@@ -689,19 +715,19 @@ export function MetricsPage() {
                 current={board.totals.trips.lost}
                 previous={board.previous.trips.lost}
                 lowerIsBetter
-                label={prevName}
+                label={prevShort}
               />
-              {board.worstLines[0] && (
-                <span className="tp-kpi__note">
-                  linha que mais perdeu: {board.worstLines[0].line},{' '}
-                  {formatNumber(board.worstLines[0].lost)}
-                </span>
-              )}
+              <span className="tp-kpi__note">
+                {board.worstLines[0]
+                  ? `linha ${board.worstLines[0].line} perdeu mais: ${formatNumber(board.worstLines[0].lost)}`
+                  : 'nenhuma linha perdeu viagem'}
+              </span>
             </FlipKpi>
             <FlipKpi label="Carros em operação" back={<VehiclesBack board={board} />}>
               <strong className="tp-kpi__value">{formatNumber(board.totals.fleet.vehicles)}</strong>
+              <span className="tp-kpi__note">no dia de maior operação</span>
               <span className="tp-kpi__note">
-                no dia de maior operação · {formatNumber(board.totals.fleet.scheduled)} escalados
+                {formatNumber(board.totals.fleet.scheduled)} escalados
               </span>
             </FlipKpi>
           </div>
@@ -833,102 +859,63 @@ export function MetricsPage() {
             )}
           </section>
 
-          <div className="tp-split">
-            <section className="metrics-office__block">
-              <h3>SLA de triagem</h3>
-              <p className="tp-muted">
-                Do registro do evento até a decisão do PCM. Os valores-alvo ainda serão pactuados
-                com a Transppass; por ora, só se mede.
-              </p>
-              <div className="tp-kpi-row">
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Triagens</span>
-                  <strong className="tp-kpi__value">{data.triageSla.count}</strong>
-                </div>
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Mediana</span>
-                  <strong className="tp-kpi__value tp-kpi__value--sm">
-                    {data.triageSla.medianSeconds === null
-                      ? '—'
-                      : formatDuration(data.triageSla.medianSeconds)}
-                  </strong>
-                </div>
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">p90</span>
-                  <strong className="tp-kpi__value tp-kpi__value--sm">
-                    {data.triageSla.p90Seconds === null
-                      ? '—'
-                      : formatDuration(data.triageSla.p90Seconds)}
-                  </strong>
-                </div>
-              </div>
-            </section>
+          <section className="metrics-office__block">
+            <h3>SLA de triagem</h3>
+            <p className="tp-muted">
+              {`Do registro do evento até a decisão do PCM. Os valores-alvo ainda serão pactuados com a ${brand.name}; por ora, só se mede.`}
+            </p>
+            <KpiRow label="SLA de triagem">
+              <Kpi name="Triagens" value={data.triageSla.count} reading="decididas pelo PCM no mês" />
+              <Kpi
+                name="Mediana"
+                value={data.triageSla.medianSeconds === null ? null : formatDuration(data.triageSla.medianSeconds)}
+                reading="metade em até esse tempo"
+              />
+              <Kpi
+                name="p90"
+                value={data.triageSla.p90Seconds === null ? null : formatDuration(data.triageSla.p90Seconds)}
+                reading="9 em cada 10 em até esse tempo"
+              />
+            </KpiRow>
+          </section>
 
-            <section className="metrics-office__block">
-              <h3>Resolução em campo e retrabalho</h3>
-              <div className="tp-kpi-row tp-kpi-row--2">
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Resolvido em campo</span>
-                  <strong className="tp-kpi__value">
-                    {data.fieldResolution.rate === null
-                      ? '—'
-                      : `${(data.fieldResolution.rate * 100).toFixed(0)}%`}
-                  </strong>
-                  <span className="tp-muted">
-                    {data.fieldResolution.resolvedInField} de {data.fieldResolution.total} socorros
-                  </span>
-                </div>
-
-                <div
-                  className={`tp-kpi ${(data.internalRework.rate ?? 0) > 0.1 ? 'tp-kpi--warn' : ''}`}
-                >
-                  <span className="tp-kpi__label">Retrabalho interno</span>
-                  <strong className="tp-kpi__value">
-                    {data.internalRework.rate === null
-                      ? '—'
-                      : `${(data.internalRework.rate * 100).toFixed(0)}%`}
-                  </strong>
-                  <span className="tp-muted">
-                    {data.internalRework.rejections} reprovações em{' '}
-                    {data.internalRework.inspections} inspeções
-                  </span>
-                </div>
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Aderência à preventiva</span>
-                  <strong className="tp-kpi__value">
-                    {data.adherence.preventive.rate === null
-                      ? '—'
-                      : `${(data.adherence.preventive.rate * 100).toFixed(0)}%`}
-                  </strong>
-                  <span className="tp-muted">
-                    {data.adherence.preventive.due === 0
-                      ? 'nenhuma parada venceu no mês'
-                      : `${data.adherence.preventive.onTime} de ${data.adherence.preventive.due} paradas no prazo`}
-                  </span>
-                </div>
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Adoção do processo</span>
-                  <strong className="tp-kpi__value">
-                    {data.adherence.adoption.rate === null
-                      ? '—'
-                      : `${(data.adherence.adoption.rate * 100).toFixed(0)}%`}
-                  </strong>
-                  <span className="tp-muted">
-                    {data.adherence.adoption.complete} de {data.adherence.adoption.released} OS com
-                    inspeção e limpeza
-                  </span>
-                </div>
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Indisponibilidade média</span>
-                  <strong className="tp-kpi__value tp-kpi__value--sm">
-                    {data.averageDowntimeMinutes === null
-                      ? '—'
-                      : formatMinutes(data.averageDowntimeMinutes)}
-                  </strong>
-                </div>
-              </div>
-            </section>
-          </div>
+          <section className="metrics-office__block">
+            <h3>Resolução em campo e retrabalho</h3>
+            <KpiRow label="Resolução em campo e retrabalho">
+              <Kpi
+                name="Resolvido em campo"
+                {...share(data.fieldResolution.rate)}
+                reading={data.fieldResolution.rate === null ? undefined : `${data.fieldResolution.resolvedInField} de ${data.fieldResolution.total} socorros`}
+              />
+              <Kpi
+                name="Retrabalho interno"
+                {...share(data.internalRework.rate)}
+                tone={(data.internalRework.rate ?? 0) > 0.1 ? 'warn' : 'neutral'}
+                reading={data.internalRework.rate === null ? undefined : `${data.internalRework.rejections} de ${data.internalRework.inspections} inspeções`}
+                readingExtra=" reprovadas"
+              />
+              <Kpi
+                name="Aderência à preventiva"
+                {...share(data.adherence.preventive.rate)}
+                reading={
+                  data.adherence.preventive.due === 0
+                    ? 'nenhuma parada venceu no mês'
+                    : `${data.adherence.preventive.onTime} de ${data.adherence.preventive.due} paradas no prazo`
+                }
+              />
+              <Kpi
+                name="Adoção do processo"
+                {...share(data.adherence.adoption.rate)}
+                reading={data.adherence.adoption.rate === null ? undefined : `${data.adherence.adoption.complete} de ${data.adherence.adoption.released} OS completas`}
+                readingExtra=" (inspeção e limpeza)"
+              />
+              <Kpi
+                name="Indisponibilidade média"
+                value={data.averageDowntimeMinutes === null ? null : formatMinutes(data.averageDowntimeMinutes)}
+                reading="por OS que parou o carro"
+              />
+            </KpiRow>
+          </section>
 
           <section className="metrics-office__block">
             <h3>Alinhamento origem × diagnóstico</h3>
@@ -943,36 +930,20 @@ export function MetricsPage() {
                 oficina.
               </p>
             ) : (
-              <div className="tp-kpi-row">
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Comparados</span>
-                  <strong className="tp-kpi__value">{data.codeAlignment.compared}</strong>
-                </div>
-                <div
-                  className={`tp-kpi ${(data.codeAlignment.systemRate ?? 1) < 0.8 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}
-                >
-                  <span className="tp-kpi__label">Sistema confere</span>
-                  <strong className="tp-kpi__value">
-                    {data.codeAlignment.systemRate === null
-                      ? '—'
-                      : `${(data.codeAlignment.systemRate * 100).toFixed(0)}%`}
-                  </strong>
-                  <span className="tp-muted">
-                    {data.codeAlignment.systemMatch} de {data.codeAlignment.compared}
-                  </span>
-                </div>
-                <div className="tp-kpi">
-                  <span className="tp-kpi__label">Subsistema confere</span>
-                  <strong className="tp-kpi__value">
-                    {data.codeAlignment.fullRate === null
-                      ? '—'
-                      : `${(data.codeAlignment.fullRate * 100).toFixed(0)}%`}
-                  </strong>
-                  <span className="tp-muted">
-                    {data.codeAlignment.fullMatch} de {data.codeAlignment.compared}
-                  </span>
-                </div>
-              </div>
+              <KpiRow label="Alinhamento origem × diagnóstico">
+                <Kpi name="Comparados" value={data.codeAlignment.compared} reading="eventos com constatação da oficina" />
+                <Kpi
+                  name="Sistema confere"
+                  {...share(data.codeAlignment.systemRate)}
+                  tone={(data.codeAlignment.systemRate ?? 1) < 0.8 ? 'warn' : 'neutral'}
+                  reading={data.codeAlignment.systemRate === null ? undefined : `${data.codeAlignment.systemMatch} de ${data.codeAlignment.compared} eventos`}
+                />
+                <Kpi
+                  name="Subsistema confere"
+                  {...share(data.codeAlignment.fullRate)}
+                  reading={data.codeAlignment.fullRate === null ? undefined : `${data.codeAlignment.fullMatch} de ${data.codeAlignment.compared} eventos`}
+                />
+              </KpiRow>
             )}
           </section>
         </div>

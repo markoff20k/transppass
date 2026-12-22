@@ -10,7 +10,7 @@ export interface PendingRule {
   warnMin: number;
   /** Prazo para resolver (minutos): passou, vira crítico e escala. */
   slaMin: number;
-  /** Quem fica sabendo quando o prazo estoura. */
+  /** Quem fica sabendo quando o prazo vence. */
   escalateTo: UserRole[];
 }
 
@@ -41,7 +41,7 @@ const TIMING: Record<PendingKind, Pick<PendingRule, 'base' | 'warnMin' | 'slaMin
   // O kit entra 3 dias antes da parada; o prazo (dueAt) é a véspera.
   kit: { base: 'info', warnMin: 24 * H, slaMin: 48 * H },
   preventive: { base: 'warning', warnMin: 0, slaMin: 7 * 24 * H },
-  // Perto do limite da tolerância de km; estourou, a regra já abre no crítico (floor).
+  // Perto do limite da tolerância de km; passou dele, a regra já abre no crítico (floor).
   tolerance: { base: 'warning', warnMin: 0, slaMin: 3 * 24 * H },
 };
 

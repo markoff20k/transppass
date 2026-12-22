@@ -39,7 +39,7 @@ import { RecommendedActionsController } from './actions/recommended-actions.cont
     IaReadingsService,
     IaIndicatorsService,
     RecommendedActionsService,
-    // Apoio à oficina (Plano do dia, Serviço que não resolveu, Carros em risco): mora na Garagem,
+    // Apoio à oficina (Plano do dia, Falha reincidente, Carros em risco): mora na Garagem,
     // mas fica aqui porque a frase do plano é da ia.Transppass (o provedor é deste módulo).
     WorkshopAdviceService,
     {

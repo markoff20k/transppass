@@ -18,6 +18,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { taskTechnicianIds } from '../common/task-technicians';
 
 /**
  * Kaizen 15–17 — técnicos de manutenção e inspetores. O cadastro é da
@@ -39,10 +40,16 @@ export class TechniciansService {
       include: {
         specialty: true,
         trainings: { select: { kind: true, validUntil: true } },
-        // Serviço de OS que ainda aguarda a entrada do carro não é carga do técnico: o carro está na rua.
-        _count: { select: { tasks: { where: { status: { in: [TaskStatus.IN_PROGRESS, TaskStatus.PENDING, TaskStatus.BLOCKED_BY_MATERIAL] }, workOrder: { status: { not: WorkOrderStatus.AWAITING_ENTRY } } } } } },
       },
     });
+    // Serviço de OS que ainda aguarda a entrada do carro não é carga do técnico: o carro está na rua.
+    // Serviço com vários mecânicos conta para cada um deles.
+    const open = await this.prisma.workOrderTask.findMany({
+      where: { technicianId: { not: null }, status: { in: [TaskStatus.IN_PROGRESS, TaskStatus.PENDING, TaskStatus.BLOCKED_BY_MATERIAL] }, workOrder: { status: { not: WorkOrderStatus.AWAITING_ENTRY } } },
+      select: { technicianId: true, technicianIds: true },
+    });
+    const openCount = new Map<string, number>();
+    for (const t of open) for (const id of taskTechnicianIds(t)) openCount.set(id, (openCount.get(id) ?? 0) + 1);
     const now = Date.now();
     const soon = now + 30 * 86_400_000;
     return rows.map((t) => ({
@@ -57,7 +64,7 @@ export class TechniciansService {
       isInspector: t.isInspector,
       isActive: t.isActive,
       userId: t.userId,
-      openTasks: t._count.tasks,
+      openTasks: openCount.get(t.id) ?? 0,
       trainings: t.trainings.length,
       trainingsExpiring: t.trainings.filter((x) => x.validUntil && x.validUntil.getTime() < soon).length,
       missingHighVoltage: t.technologies.includes('EBUS') && !t.trainings.some((x) => x.kind === 'ALTA_TENSAO' && (!x.validUntil || x.validUntil.getTime() >= now)),

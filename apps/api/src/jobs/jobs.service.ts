@@ -8,7 +8,7 @@ import { MetricsService } from '../metrics/metrics.service';
 /**
  * As rotinas que o processo precisa sem ninguém apertar botão:
  *
- *  - a cada 5 min   janelas de reposição vencidas viram "estourada" (RF-29)
+ *  - a cada 5 min   janelas de reposição vencidas viram "vencida" (RF-29)
  *  - a cada hora    projeção de km recalculada e degradação marcada (RF-10/RF-14),
  *                   peças com prazo vencido escalonadas (RF-24)
  *  - todo dia 02:10 snapshot dos indicadores do mês corrente e do anterior (E8)
@@ -31,7 +31,7 @@ export class JobsService {
   async expireWindows() {
     await this.run('janelas de reposição', async () => {
       const r = await this.operations.expireWindows();
-      return r.missed ? `${r.missed} estourada(s)` : null;
+      return r.missed ? `${r.missed} vencida(s)` : null;
     });
   }
 

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import type { GarageSheetRow } from '@app/shared';
+import type { PanelSubject } from './panel-subject';
 import { Modal } from '@/components/ui/modal';
 import { CarCode } from '@/components/ui/car-code';
 
@@ -14,12 +15,14 @@ interface ShellProps {
   width?: number;
   /** O painel troca o de "conferindo" no mesmo lugar: entra sem repetir a animação. */
   still?: boolean;
+  /** O que a faixa do carro mostra no lugar do defeito alegado: o serviço da preventiva, por exemplo. */
+  subject?: PanelSubject;
   onClose: () => void;
   children: ReactNode;
 }
 
 /** Moldura comum dos painéis da Garagem: letra da caixinha, título, faixa do carro fixa e rodapé. */
-export function PanelShell({ row, letter, title, footer, width = 560, still, onClose, children }: ShellProps) {
+export function PanelShell({ row, letter, title, footer, width = 560, still, subject, onClose, children }: ShellProps) {
   // O Modal põe o foco no primeiro botão, que aqui seria uma opção: com o anel de foco ela
   // parece já marcada. O foco fica no próprio diálogo; a senha o assume quando só ela falta.
   useEffect(() => {
@@ -46,11 +49,20 @@ export function PanelShell({ row, letter, title, footer, width = 560, still, onC
       <div className="gp-car">
         <CarCode code={row.vehicleCode} />
         <div className="gp-car__txt">
-          <p className="gp-car__k">Defeito alegado</p>
-          <p className="gp-car__v">
-            {row.failure.title}
-            {row.failure.detail && <small> · {row.failure.detail}</small>}
-          </p>
+          {subject ? (
+            <>
+              <p className="gp-car__k">{subject.k}</p>
+              <p className="gp-car__v">{subject.v}</p>
+            </>
+          ) : (
+            <>
+              <p className="gp-car__k">Defeito alegado</p>
+              <p className="gp-car__v">
+                {row.failure.title}
+                {row.failure.detail && <small> · {row.failure.detail}</small>}
+              </p>
+            </>
+          )}
         </div>
       </div>
       {children}
@@ -104,6 +116,30 @@ export function Seg<T extends string>({ id, label, options, value, onChange, lay
           {o.hint && <small className="gp-seg__hint">{o.hint}</small>}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Escolha múltipla dos painéis (mecânicos do serviço): o mesmo desenho do Seg, várias marcadas. */
+export function SegMulti<T extends string>({ id, label, options, value, onChange, layout = 'grid' }: Omit<SegProps<T>, 'value' | 'onChange'> & { value: T[]; onChange: (value: T[]) => void }) {
+  return (
+    <div id={id} tabIndex={id ? -1 : undefined} className={`tp-segmented tp-segmented--neutral gp-seg gp-seg--${layout}`} role="group" aria-label={label}>
+      {options.map((o) => {
+        const on = value.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="checkbox"
+            aria-checked={on}
+            className={`tp-segmented__item${on ? ' is-active' : ''}`}
+            onClick={() => onChange(on ? value.filter((v) => v !== o.value) : [...value, o.value])}
+          >
+            <span className="gp-seg__label">{o.label}</span>
+            {o.hint && <small className="gp-seg__hint">{o.hint}</small>}
+          </button>
+        );
+      })}
     </div>
   );
 }

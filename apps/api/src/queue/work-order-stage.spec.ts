@@ -1,4 +1,4 @@
-import { workOrderStage, type WorkOrderStageInput } from '@app/shared';
+import { vehicleStatusHint, vehicleStatusLabel, workOrderStage, type WorkOrderStageInput } from '@app/shared';
 
 /** OS em execução, sem encerramento técnico nem limpeza: cada teste muda só o que importa. */
 const os = (over: Partial<WorkOrderStageInput> = {}): WorkOrderStageInput => ({
@@ -24,7 +24,7 @@ describe('workOrderStage — em que pé está a OS', () => {
     });
   });
 
-  it('o roxo não é tom de etapa: fica para o prazo estourado', () => {
+  it('o roxo não é tom de etapa: fica para o prazo vencido', () => {
     const cases: WorkOrderStageInput[] = [os(), os({ tasks: [task('PENDING')] }), os({ tasks: [task('BLOCKED_BY_MATERIAL')] }), os({ tasks: [task('APPROVED')] })];
     for (const c of cases) expect(['info', 'warning', 'danger', 'success', 'neutral']).toContain(workOrderStage(c).tone);
   });
@@ -62,5 +62,19 @@ describe('workOrderStage — em que pé está a OS', () => {
     expect(workOrderStage(os({ status: 'AWAITING_ENTRY' }))).toMatchObject({ key: 'AWAITING_ENTRY', detail: 'o carro segue rodando' });
     expect(workOrderStage(os({ releasedAt: new Date(), status: 'RELEASED' }))).toMatchObject({ key: 'RELEASED', owner: null, action: null });
     expect(workOrderStage(os({ status: 'CANCELLED' }))).toMatchObject({ key: 'CANCELLED' });
+  });
+});
+
+describe('selo do carro pronto para liberar', () => {
+  it('limpeza concluída com os serviços aprovados: a OS volta a encerrada e a etapa é "Pronto para liberar"', () => {
+    const stage = workOrderStage(os({ status: 'TECH_CLOSED', techClosedAt: new Date(), cleaningStatus: 'DONE', tasks: [task('APPROVED'), task('APPROVED')] }));
+    expect(stage.key).toBe('READY_TO_RELEASE');
+  });
+
+  it('o carro em inspeção com a OS pronta lê "Pronto para liberar"; sem a marca, segue "Em inspeção"', () => {
+    expect(vehicleStatusLabel({ status: 'IN_INSPECTION', readyToRelease: true })).toBe('Pronto para liberar');
+    expect(vehicleStatusHint({ status: 'IN_INSPECTION', readyToRelease: true })).toMatch(/falta a Manutenção liberar/);
+    expect(vehicleStatusLabel({ status: 'IN_INSPECTION', readyToRelease: false })).toBe('Em inspeção');
+    expect(vehicleStatusLabel({ status: 'IN_INSPECTION' })).toBe('Em inspeção');
   });
 });

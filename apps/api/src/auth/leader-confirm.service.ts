@@ -108,7 +108,7 @@ export class LeaderConfirmService {
         ip: meta.ip,
         userAgent: meta.userAgent,
       });
-      throw new UnauthorizedException({ code: 'CONFIRM_WRONG_PIN', message: 'PIN incorreto. Confira e tente de novo.' });
+      throw new UnauthorizedException({ code: 'CONFIRM_WRONG_PIN', message: 'PIN incorreto. Confira e tente novamente.' });
     }
 
     this.failures.delete(key);

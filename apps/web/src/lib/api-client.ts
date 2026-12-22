@@ -1,4 +1,5 @@
 import { PASSWORD_CHANGE_REQUIRED, isApiErrorBody, type ApiErrorBody } from '@app/shared';
+import { BRAND_HEADER, brand, brandPayload, brandText } from '@/brand/brand';
 import { tokenStorage } from './token-storage';
 
 const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : '/api';
@@ -46,7 +47,11 @@ export const CLIENT_ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto
 
 async function request(path: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(`${BASE_URL}${path}`, init);
+    // Toda chamada diz de qual marca veio (X-Brand): a API redige nomes e links para ela.
+    // `new Headers` aceita objeto, lista de pares ou outra instância: nada do chamador se perde.
+    const headers = new Headers(init.headers);
+    if (!headers.has(BRAND_HEADER)) headers.set(BRAND_HEADER, brand.id);
+    return await fetch(`${BASE_URL}${path}`, { ...init, headers });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw serverError(path, 0);
@@ -59,6 +64,18 @@ function isServerDown(res: Response, payload: unknown): boolean {
   // não deu (ex.: a ia.Transppass não conseguiu redigir): a mensagem dela vale mais que o genérico.
   if (res.status === 502 || res.status === 504) return true;
   return res.status >= 500 && !isApiErrorBody(payload);
+}
+
+/**
+ * Rotas cujo corpo é só texto para ler (IA, sininho, avisos, recomendações): o que foi gravado
+ * antes, ou por rotina sem pedido, sai com o nome da marca desta aba. Cadastro e formulário ficam
+ * de fora de propósito: o que a tela carrega para editar volta para o banco como veio.
+ */
+const BRAND_TEXT_PATHS = /^\/(ia|notifications|live|actions|pendencias|garage\/advice|dashboard\/notices|metrics\/board)(\/|\?|$)/;
+
+/** Corpo de erro da API com a mensagem no nome da marca desta aba (mensagem só é exibida). */
+function brandError(payload: ApiErrorBody): ApiErrorBody {
+  return { ...payload, message: brandText(payload.message) };
 }
 
 type SessionListener = () => void;
@@ -163,7 +180,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     }
     throw new ApiError(
       isApiErrorBody(payload)
-        ? payload
+        ? brandError(payload)
         : {
             statusCode: res.status,
             code: 'UNKNOWN',
@@ -174,7 +191,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     );
   }
 
-  return payload as T;
+  return (BRAND_TEXT_PATHS.test(path) ? brandPayload(payload) : payload) as T;
 }
 
 /** Arquivo protegido (foto do abastecimento): mesma sessão e mesmo refresh, a resposta vem como Blob. */
@@ -236,7 +253,7 @@ export async function apiEventStream<E>(
     if (isServerDown(res, payload)) throw serverError(path, res.status);
     throw new ApiError(
       isApiErrorBody(payload)
-        ? payload
+        ? brandError(payload)
         : { statusCode: res.status, code: 'UNKNOWN', message: 'O servidor respondeu de um jeito inesperado. Tente de novo em instantes.', timestamp: new Date().toISOString(), path },
     );
   }
@@ -256,7 +273,7 @@ export async function apiEventStream<E>(
         const raw = line.slice(5).trim();
         if (!raw) continue;
         try {
-          handlers.onEvent(JSON.parse(raw) as E);
+          handlers.onEvent(brandPayload(JSON.parse(raw) as E));
         } catch {
           /* linha parcial ou comentário: ignora */
         }

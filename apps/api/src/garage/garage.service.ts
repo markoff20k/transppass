@@ -48,6 +48,7 @@ import {
   type GarageSheetCounters,
   type GarageSheetRow,
   type GarageStartServiceInput,
+  type GarageTaskMechanicsInput,
   type OfficeStatus,
   type OfficeStatusInput,
   type WorkOrderDetail,
@@ -57,12 +58,14 @@ import { AuditService } from '../common/audit.service';
 import { DowntimeService } from '../common/downtime.service';
 import { isManualWorkOrder, STOPS_VEHICLE } from '../common/manual-work-order';
 import { linkGroupOf } from '../common/linked-work-order';
+import { FLEET_UNIVERSE } from '../dashboard/fleet-group';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { LeaderConfirmService, type ConfirmedLeader } from '../auth/leader-confirm.service';
 import { QueueService } from '../queue/queue.service';
 import { MaterialsService } from '../materials/materials.service';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { loadFoundDefects } from '../catalog/found-defects';
+import { taskTechnicianIds } from '../common/task-technicians';
 
 export { foundLabel } from '../catalog/found-defects';
 
@@ -155,6 +158,7 @@ const SHEET_SELECT = {
       reopenedCount: true,
       startedAt: true,
       technicianId: true,
+      technicianIds: true,
       confirmedSubsystemCode: true,
       technician: { select: { name: true } },
       inspections: { orderBy: { inspectedAt: 'desc' }, take: 1, select: { inspectorId: true, result: true } },
@@ -217,7 +221,8 @@ export class GarageService {
           : { originWorkOrderId: null, OR: [{ status: { notIn: CLOSED } }, { status: WorkOrderStatus.RELEASED, releasedAt: { gte: start } }] },
         select: SHEET_SELECT,
       }),
-      this.prisma.vehicle.count({ where: { isActive: true } }),
+      // Só a frota (FLEET_UNIVERSE), como no Dashboard: guincho e carro de treinamento ficam fora.
+      this.prisma.vehicle.count({ where: { isActive: true, ...FLEET_UNIVERSE } }),
     ]);
     const { orders: workOrders, linkedCode } = await this.withLinkedPreventive(rootOrders);
 
@@ -229,9 +234,11 @@ export class GarageService {
     // Mecânico do último serviço de cada carro que ainda não começou: uma consulta para todos.
     const toStart = workOrders.filter((wo) => ['PENDENTE', 'AGUARDANDO'].includes(officeStatusOf(statusInput(wo))));
     const lastTechnician = await this.lastTechnicianByVehicle([...new Set(toStart.map((wo) => wo.vehicleId))]);
+    // Os mecânicos de cada serviço (vários, no mesmo nível): os nomes numa consulta só.
+    const techName = await this.technicianNames(workOrders.flatMap((wo) => wo.tasks.flatMap((t) => taskTechnicianIds(t))));
 
     const rows = workOrders
-      .map((wo) => toRow(wo, now, lastTechnician.get(wo.vehicleId) ?? null, inspectorName, linkedCode))
+      .map((wo) => toRow(wo, now, lastTechnician.get(wo.vehicleId) ?? null, inspectorName, linkedCode, techName))
       // Mais antiga primeiro; as encerradas no fim, da mais recente para a mais antiga.
       .sort((a, b) => {
         const closed = Number(a.status === 'ENCERRADA') - Number(b.status === 'ENCERRADA');
@@ -347,6 +354,7 @@ export class GarageService {
           description: true,
           status: true,
           technicianId: true,
+          technicianIds: true,
           startedAt: true,
           finishedAt: true,
           workOrder: { select: { id: true, code: true, vehicle: { select: { code: true } } } },
@@ -356,11 +364,13 @@ export class GarageService {
     ]);
 
     const byTechnician = new Map<string, typeof tasks>();
+    // Serviço com vários mecânicos: conta para cada um deles (todos em serviço, no mesmo nível).
     for (const t of tasks) {
-      if (!t.technicianId) continue;
-      const list = byTechnician.get(t.technicianId) ?? [];
-      list.push(t);
-      byTechnician.set(t.technicianId, list);
+      for (const id of taskTechnicianIds(t)) {
+        const list = byTechnician.get(id) ?? [];
+        list.push(t);
+        byTechnician.set(id, list);
+      }
     }
     const rows = technicians.map((tech) => mechanicRow(tech, byTechnician.get(tech.id) ?? [], todayStart));
     rows.sort((a, b) => Number(a.status === 'LIVRE') - Number(b.status === 'LIVRE') || a.nickname.localeCompare(b.nickname, 'pt-BR'));
@@ -376,6 +386,14 @@ export class GarageService {
       },
       rows,
     };
+  }
+
+  /** Nome de cada mecânico pelo id, para os serviços com vários mecânicos. */
+  private async technicianNames(ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Map();
+    const list = await this.prisma.technician.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
+    return new Map(list.map((t) => [t.id, t.name]));
   }
 
   private async lastTechnicianByVehicle(vehicleIds: string[]): Promise<Map<string, { id: string; name: string }>> {
@@ -412,8 +430,8 @@ export class GarageService {
       throw new BadRequestException('O carro está na rua. Desmarque a caixinha O quando ele voltar.');
     }
 
-    const technician = await this.prisma.technician.findUnique({ where: { id: input.technicianId }, select: { name: true, isActive: true } });
-    if (!technician?.isActive) throw new BadRequestException('Técnico inválido ou inativo');
+    const technicianIds = [...new Set(input.technicianIds?.length ? input.technicianIds : input.technicianId ? [input.technicianId] : [])];
+    const team = await this.activeMechanics(technicianIds);
 
     let tasks = workOrder.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
     if (!tasks.length) {
@@ -436,8 +454,9 @@ export class GarageService {
     }
 
     for (const task of pending) {
-      if (task.technicianId !== input.technicianId) {
-        await this.workOrders.updateTask(task.id, { technicianId: input.technicianId }, leader.id);
+      // Os mecânicos escolhidos, todos no mesmo nível, ficam no serviço (a lista inteira).
+      if (!sameMechanics(taskTechnicianIds(task), technicianIds)) {
+        await this.workOrders.updateTask(task.id, { technicianIds }, leader.id);
       }
       await this.workOrders.startTask(task.id, leader.id);
     }
@@ -447,11 +466,52 @@ export class GarageService {
       action: 'garage.startService',
       entity: 'WorkOrder',
       entityId: workOrderId,
-      after: { technicianId: input.technicianId, tasks: pending.map((t) => t.code), sessionUserId },
+      after: { technicianIds, tasks: pending.map((t) => t.code), sessionUserId },
     });
 
     const what = pending.length === 1 ? 'Serviço iniciado' : `${pending.length} serviços iniciados`;
-    return { workOrderId, message: `${what} com ${nicknameOf(technician.name)}.` };
+    return { workOrderId, message: `${what} com ${namesText(team)}.` };
+  }
+
+  /**
+   * "Mecânicos do serviço" (botão ao lado dos nomes na lista da ficha): a lista inteira de
+   * mecânicos, todos no mesmo nível. Adiciona, tira e substitui de uma vez; vale em qualquer
+   * etapa até a conclusão, inclusive com o serviço em execução. O Líder confirma com o PIN.
+   */
+  async setTaskMechanics(workOrderId: string, input: GarageTaskMechanicsInput, sessionUserId: string): Promise<GarageActionResult> {
+    const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
+    const workOrder = await this.requireOpen(workOrderId);
+    const task = workOrder.tasks.find((t) => t.id === input.taskId);
+    if (!task) throw new BadRequestException('Este serviço não é desta ficha. Confira a lista da ficha.');
+    const technicianIds = [...new Set(input.technicianIds)];
+    const before = taskTechnicianIds(task);
+    // Quem já está no serviço pode ficar mesmo desativado depois; só quem entra agora precisa estar ativo.
+    const team = await this.activeMechanics(technicianIds, before);
+    if (sameMechanics(before, technicianIds)) return { workOrderId, message: `Nada mudou: ${task.displayCode} segue com ${namesText(team)}.` };
+
+    // A regra de "até a conclusão" e a auditoria do serviço ficam na OS (updateTask).
+    await this.workOrders.updateTask(task.id, { technicianIds }, leader.id);
+    await this.audit.write({
+      actorId: leader.id,
+      action: 'garage.taskMechanics',
+      entity: 'WorkOrderTask',
+      entityId: task.id,
+      before: { technicianIds: before },
+      after: { technicianIds, code: task.displayCode, sessionUserId },
+    });
+    return { workOrderId, message: `${task.displayCode} com ${namesText(team)}.` };
+  }
+
+  /**
+   * Os apelidos dos mecânicos pedidos, na ordem pedida. Quem entra agora precisa estar ativo; quem
+   * já estava no serviço (keep) pode ter sido desativado depois e continua valendo.
+   */
+  private async activeMechanics(ids: string[], keep: string[] = []): Promise<string[]> {
+    if (!ids.length) throw new BadRequestException('Escolha o mecânico');
+    const found = await this.prisma.technician.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, isActive: true } });
+    const byId = new Map(found.map((t) => [t.id, t]));
+    if (ids.some((id) => !byId.has(id) || (!byId.get(id)!.isActive && !keep.includes(id)))) throw new BadRequestException('Técnico inválido ou inativo');
+    return ids.map((id) => nicknameOf(byId.get(id)?.name) ?? '');
   }
 
   /**
@@ -1275,19 +1335,37 @@ export class GarageService {
         status: true,
         eventId: true,
         techClosedAt: true,
-        tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true } },
+        tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true, technicianIds: true } },
         // A preventiva encaixada (OS ligada) faz parte da ficha do carro: os serviços dela entram na lista.
         linked: {
           where: { type: WorkOrderType.PREVENTIVE, status: { notIn: CLOSED } },
-          select: { tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true } } },
+          select: { tasks: { orderBy: { code: 'asc' }, select: { id: true, code: true, status: true, technicianId: true, technicianIds: true } } },
         },
       },
     });
     if (!workOrder) throw new NotFoundException('OS não encontrada');
     if (workOrder.status === WorkOrderStatus.RELEASED) throw new BadRequestException('Esta OS já foi liberada');
     if (workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('Esta OS foi cancelada');
-    return { ...workOrder, tasks: [...workOrder.tasks, ...(workOrder.linked ?? []).flatMap((l) => l.tasks)] };
+    // displayCode: como a Garagem mostra o serviço (o da preventiva encaixada é P01, P02…).
+    return {
+      ...workOrder,
+      tasks: [
+        ...workOrder.tasks.map((t) => ({ ...t, displayCode: t.code })),
+        ...(workOrder.linked ?? []).flatMap((l) => l.tasks.map((t) => ({ ...t, displayCode: linkedTaskCode(t.code) }))),
+      ],
+    };
   }
+}
+
+/** Mesmos mecânicos, em qualquer ordem. */
+function sameMechanics(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+/** "André", "André e Bruno", "André, Bruno e Carlos". */
+function namesText(names: string[]): string {
+  const list = names.filter(Boolean);
+  return list.length <= 1 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} e ${list[list.length - 1]}`;
 }
 
 // --- Linha da planilha (funções puras) ---------------------------------------------
@@ -1332,12 +1410,19 @@ export function toRow(
   inspectorName: Map<string, string> = new Map(),
   /** Serviço que veio da preventiva encaixada (OS ligada): o código dessa OS. */
   linkedCode: Map<string, string> = new Map(),
+  /** Nome de cada mecânico pelo id (serviço com vários mecânicos). */
+  techName: Map<string, string> = new Map(),
 ): GarageSheetRow {
   const input = statusInput(wo);
   const status = officeStatusOf(input);
   const stage = officeStageOf(input);
   const tasks = wo.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
   const released = status === 'ENCERRADA';
+  // Os mecânicos de cada serviço, todos no mesmo nível: id e apelido.
+  const mechanicsOf = (t: (typeof tasks)[number]) =>
+    taskTechnicianIds(t)
+      .map((id) => ({ id, name: nicknameOf(techName.get(id) ?? (id === t.technicianId ? t.technician?.name : undefined)) }))
+      .filter((m): m is { id: string; name: string } => !!m.name);
 
   // Na rua, a ficha conta desde que foi sinalizada; na garagem, desde a entrada na fila.
   const signalled = wo.signalledAt && wo.signalledAt < wo.openedAt ? wo.signalledAt : wo.openedAt;
@@ -1382,7 +1467,7 @@ export function toRow(
     startedAt: startedAt?.toISOString() ?? null,
     eta: eta?.toISOString() ?? null,
     lateMinutes,
-    mechanics: [...new Set(tasks.map((t) => nicknameOf(t.technician?.name)).filter((n): n is string => !!n))],
+    mechanics: [...new Set(tasks.flatMap((t) => mechanicsOf(t).map((m) => m.name)))],
     status,
     stage: stage.label,
     stageKey: stage.key,
@@ -1405,7 +1490,8 @@ export function toRow(
       status: t.status,
       isRework: isReworkTask(t),
       technicianId: t.technicianId,
-      technicianName: nicknameOf(t.technician?.name),
+      technicianName: mechanicsOf(t).map((m) => m.name).join(', ') || null,
+      technicians: mechanicsOf(t),
       // Só o serviço da falha (S01) herda o subsistema do evento; os da preventiva não têm defeito a constatar.
       subsystemCode: t.confirmedSubsystemCode ?? (t.code === 'S01' && !linkedCode.has(t.id) ? (wo.event?.subsystemCode ?? null) : null),
       ...(linkedCode.has(t.id) ? { workOrderCode: linkedCode.get(t.id) } : {}),

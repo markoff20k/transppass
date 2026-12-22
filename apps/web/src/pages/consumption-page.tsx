@@ -40,6 +40,7 @@ import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { FuelShiftsCard } from '@/components/consumption/fuel-shifts-card';
 import { BackRows, FlipKpi, KpiAi, pctChange } from '@/components/ui/flip-kpi';
+import { KpiRing } from '@/components/ui/kpi-console';
 import {
   comparisonOf,
   monthPeriod,
@@ -551,10 +552,11 @@ export function ConsumptionPage() {
                   }
                 >
                   <strong className="tp-kpi__value">{formatNumber(cur.km)}</strong>
-                  <span className="tp-kpi__note">dos carros com registro de consumo</span>
+                  <span className="tp-kpi__note">dos carros com registro</span>
+                  <span className="tp-kpi__note">{perCar(cur.km)} km por carro</span>
                 </FlipKpi>
                 <FlipKpi
-                  label={u.amountLong}
+                  label={u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)}
                   back={
                     <>
                       <KpiAi>
@@ -577,6 +579,9 @@ export function ConsumptionPage() {
                   </strong>
                   <span className="tp-kpi__note">
                     {cur.days} {cur.days === 1 ? 'dia' : 'dias'} com registro de {period.days}
+                  </span>
+                  <span className="tp-kpi__note">
+                    {perDay(cur.amount)} {u.amount} por dia
                   </span>
                 </FlipKpi>
                 <FlipKpi
@@ -601,14 +606,17 @@ export function ConsumptionPage() {
                     </>
                   }
                 >
+                  {/* Parte de um total do dado: o anel mostra a mesma fração do número ao lado. */}
                   <strong className="tp-kpi__value">
+                    {data.fleetVehicles > 0 && <KpiRing gauge={{ value: cur.vehicles, total: data.fleetVehicles }} tone={noData > 0 ? 'warn' : 'good'} />}
                     {cur.vehicles} <small className="tp-kpi__of">de {data.fleetVehicles}</small>
                   </strong>
                   <span className="tp-kpi__note">
                     {noData > 0
-                      ? `${noData} rodaram sem nenhum registro`
-                      : 'todos os que rodaram têm registro'}
+                      ? `${noData} ${noData === 1 ? 'rodou' : 'rodaram'} sem registro`
+                      : 'nenhum rodou sem registro'}
                   </span>
+                  <span className="tp-kpi__note">cobertura de {coverage}% da frota</span>
                 </FlipKpi>
                 <FlipKpi
                   className={high > 0 ? 'tp-kpi--warn' : watch > 0 ? '' : 'tp-kpi--good'}
@@ -636,9 +644,8 @@ export function ConsumptionPage() {
                   }
                 >
                   <strong className="tp-kpi__value">{high + watch}</strong>
-                  <span className="tp-kpi__note">
-                    {high} acima do grupo · {watch} em atenção
-                  </span>
+                  <span className="tp-kpi__note">{high} acima do grupo</span>
+                  <span className="tp-kpi__note">{watch} em atenção</span>
                 </FlipKpi>
               </div>
             </CollapsibleCard>

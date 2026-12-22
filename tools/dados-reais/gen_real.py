@@ -73,6 +73,10 @@ codes = {v['code'] for v in frota}
 by_prefix = {v['ccoPrefix']: v['code'] for v in frota if v['ccoPrefix']}
 
 # ---- Km diário ------------------------------------------------------------------------------
+# KM_TO=AAAA-MM-DD (remessa de 21/12/2026): último dia com lançamento completo. Os dias depois dele vieram
+# pela metade (o fim de semana ainda não tinha sido lançado) e ficam fora, para não virarem rodagem baixa.
+KM_TO = os.environ.get('KM_TO') or None
+km_cut = collections.Counter()
 km = {}
 for name, rows in read_sheets(C + 'km.xlsx').items():
     m = re.match(r'(\d{4}) (\d{2})', name)
@@ -85,9 +89,12 @@ for name, rows in read_sheets(C + 'km.xlsx').items():
         for i, day in day_cols:
             v = num(r[i]) if i < len(r) else 0
             if v > 0:
-                km.setdefault(code, {})[f'{year}-{month:02d}-{day:02d}'] = v
+                date = f'{year}-{month:02d}-{day:02d}'
+                if KM_TO and date > KM_TO: km_cut[date] += 1; continue
+                km.setdefault(code, {})[date] = v
 tot = sum(sum(d.values()) for d in km.values()); days = sum(len(d) for d in km.values())
 print('km real: carros', len(km), '· dias', days, '· total', tot)
+if KM_TO: print('  km até', KM_TO, '· dias incompletos deixados de fora (dia: carros lançados):', dict(sorted(km_cut.items())))
 json.dump(km, open(OUT + 'km-real.json', 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, separators=(',', ':'))
 
 # ---- Ocorrências do CCO --------------------------------------------------------------------

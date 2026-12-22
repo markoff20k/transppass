@@ -106,7 +106,7 @@ export class OperationsService {
       await this.notifications.notify(tx, {
         role: UserRole.CCO,
         title: `Linha ${demand.lineCode} coberta`,
-        body: `Carro ${vehicle.code} com ${operator.name}${met ? ' dentro da janela' : ' — janela estourada'}.`,
+        body: `Carro ${vehicle.code} com ${operator.name}${met ? ' dentro da janela' : ' — janela vencida'}.`,
         entity: 'ReplacementDemand',
         entityId: demandId,
       });
@@ -155,7 +155,7 @@ export class OperationsService {
     return this.findDemand(demandId);
   }
 
-  /** Marca como estourada toda demanda aberta cuja janela venceu. Exposto como endpoint (agendador é questão aberta do PRD). */
+  /** Marca como vencida toda demanda aberta cuja janela venceu. Exposto como endpoint (agendador é questão aberta do PRD). */
   async expireWindows(now = new Date()): Promise<{ missed: number }> {
     const r = await this.prisma.replacementDemand.updateMany({
       where: { status: ReplacementDemandStatus.OPEN, windowEndsAt: { lt: now } },

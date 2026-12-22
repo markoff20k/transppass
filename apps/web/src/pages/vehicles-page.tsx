@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,8 +10,8 @@ import {
   KM_SOURCE_LABELS,
   KmSource,
   VEHICLE_CLASS_LABELS,
-  VEHICLE_STATUS_HINTS,
-  VEHICLE_STATUS_LABELS,
+  vehicleStatusHint,
+  vehicleStatusLabel,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
   type CreateVehicleInput,
@@ -27,12 +28,15 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { CarCode } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 
@@ -71,6 +75,8 @@ export function VehiclesPage() {
   });
 
   const all = data?.data ?? [];
+  // Carro na oficina: o selo da Garagem (Pendente, Serviço, Aguardando, Bacalhau) no lugar do estado do carro.
+  const vehicleOffice = useVehicleOfficeStatus();
   const lots = [...new Set(all.map((v) => v.lot).filter((l): l is string => Boolean(l)))].sort();
   const q = search.trim().toLowerCase();
   const rows = all
@@ -93,43 +99,34 @@ export function VehiclesPage() {
     kmSource: (v) => KM_SOURCE_LABELS[v.kmSource],
     offset: (v) => v.odometerOffset,
     currentKm: (v) => v.currentKm,
-    status: (v) => VEHICLE_STATUS_LABELS[v.status],
+    status: (v) => vehicleOffice(v.id, v.status)?.label ?? vehicleStatusLabel(v),
   });
 
   const pager = usePager('veiculos', rows.length, `${search}|${JSON.stringify(group)}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Carros ativos</span>
-          <strong className="tp-kpi__value">{active.length}</strong>
-          <span className="tp-kpi__note">
-            {all.length - active.length > 0
-              ? `${all.length - active.length} desativado(s) fora do painel`
-              : `${active.filter((v) => v.fleetRole === 'RESERVA').length} reservas · ${lots.length} lote(s)`}
-          </span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Diesel</span>
-          <strong className="tp-kpi__value">{diesel}</strong>
-          <span className="tp-kpi__note">km por lançamento manual diário</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">eBUS</span>
-          <strong className="tp-kpi__value">{ebus}</strong>
-          <span className="tp-kpi__note">km por telemetria</span>
-        </div>
-        <div
-          className={`tp-kpi ${telemetry === active.length && active.length > 0 ? 'tp-kpi--good' : ''}`}
-        >
-          <span className="tp-kpi__label">Com telemetria</span>
-          <strong className="tp-kpi__value">
-            {telemetry}
-            <small className="tp-kpi__of"> / {active.length}</small>
-          </strong>
-          <span className="tp-kpi__note">o restante depende da disciplina do lançamento</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores do cadastro da frota" loading={isPending}>
+        <Kpi
+          name="Carros ativos"
+          value={active.length}
+          reading={
+            all.length - active.length > 0
+              ? `${all.length - active.length} ${all.length - active.length === 1 ? 'desativado' : 'desativados'} fora do painel`
+              : `${active.filter((v) => v.fleetRole === 'RESERVA').length} reservas · ${lots.length} ${lots.length === 1 ? 'lote' : 'lotes'}`
+          }
+        />
+        <Kpi name="Diesel" value={diesel} reading="km lançado à mão" readingExtra=", todo dia" />
+        <Kpi name="eBUS" value={ebus} reading="km por telemetria" />
+        <Kpi
+          name="Com telemetria"
+          value={telemetry}
+          unit={`de ${active.length.toLocaleString('pt-BR')}`}
+          tone={telemetry === active.length && active.length > 0 ? 'good' : 'neutral'}
+          gauge={{ value: telemetry, total: active.length }}
+          reading={active.length - telemetry > 0 ? `${(active.length - telemetry).toLocaleString('pt-BR')} por lançamento manual` : 'toda a frota ativa'}
+          readingExtra={active.length - telemetry > 0 ? ' diário' : undefined}
+        />
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">
@@ -187,6 +184,7 @@ export function VehiclesPage() {
               <tbody>
                 {pager.slice(sorted).map((v) => {
                   const family = VEHICLE_STATE_FAMILY[v.status] ?? 'waiting';
+                  const inOffice = vehicleOffice(v.id, v.status);
                   return (
                     <tr
                       key={v.id}
@@ -214,9 +212,13 @@ export function VehiclesPage() {
                       <td className="is-num">{formatNumber(v.odometerOffset)}</td>
                       <td className="is-num">{formatNumber(v.currentKm)}</td>
                       <td>
-                        <span className={`tp-state tp-state--${family}`} title={VEHICLE_STATUS_HINTS[v.status]}>
-                          {VEHICLE_STATUS_LABELS[v.status]}
-                        </span>
+                        {inOffice ? (
+                          <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} />
+                        ) : (
+                          <span className={`tp-state tp-state--${family}`} title={vehicleStatusHint(v)}>
+                            {vehicleStatusLabel(v)}
+                          </span>
+                        )}
                       </td>
                       <td className="is-action">
                         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm">
@@ -387,7 +389,7 @@ function VehicleDrawer({
         <div className="tp-facts" style={{ display: 'grid' }}>
           <div className="tp-field is-full">
             <label className="tp-label" htmlFor="vf-chassis">
-              Modelo do chassi <span className="tp-label__hint">tabela da Transppass</span>
+              Modelo do chassi <span className="tp-label__hint">{`tabela da ${brand.name}`}</span>
             </label>
             <SearchSelect
               id="vf-chassis"

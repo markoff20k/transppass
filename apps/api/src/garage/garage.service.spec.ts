@@ -13,6 +13,7 @@ const CAR = '22222222-2222-4222-8222-222222222222';
 const LEADER = '11111111-1111-4111-8111-111111111111';
 const SESSION = '99999999-9999-4999-8999-999999999999';
 const TECH = '55555555-5555-4555-8555-555555555555';
+const TECH2 = '66666666-6666-4666-8666-666666666666';
 const T1 = '66666666-6666-4666-8666-666666666661';
 const T2 = '66666666-6666-4666-8666-666666666662';
 const MATERIAL = '77777777-7777-4777-8777-777777777777';
@@ -81,7 +82,17 @@ function build(opts: { workOrder?: Row; leader?: Row | null; details?: WorkOrder
     },
     workOrderTask: { findMany: jest.fn().mockResolvedValue([]) },
     vehicle: { update: jest.fn().mockResolvedValue({}), count: jest.fn().mockResolvedValue(200) },
-    technician: { findUnique: jest.fn().mockResolvedValue({ name: 'David Souza', isActive: true }), findMany: jest.fn().mockResolvedValue([]) },
+    technician: {
+      findUnique: jest.fn().mockResolvedValue({ name: 'David Souza', isActive: true }),
+      // Mecânicos ativos pedidos: o David (TECH) e o Bruno (TECH2); a ordem é a do pedido.
+      findMany: jest.fn().mockImplementation((args?: { where?: { id?: { in?: string[] }; isActive?: boolean } }) =>
+        Promise.resolve(
+          (args?.where?.id?.in ?? [])
+            .map((id) => (id === TECH ? { id, name: 'David Souza', userId: null, isActive: true } : id === TECH2 ? { id, name: 'Bruno Lima', userId: null, isActive: true } : null))
+            .filter(Boolean),
+        ),
+      ),
+    },
     maintenanceRecord: { findMany: jest.fn().mockResolvedValue([]) },
     transppassCode: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
     queueEntry: {
@@ -200,8 +211,8 @@ describe('Garagem: iniciar serviço', () => {
     const out = await b.svc.startService(WO, { technicianId: TECH, confirmToken: await tokenOf() }, SESSION);
 
     expect(b.workOrders.updateTask.mock.calls).toEqual([
-      [T1, { technicianId: TECH }, LEADER],
-      [T2, { technicianId: TECH }, LEADER],
+      [T1, { technicianIds: [TECH] }, LEADER],
+      [T2, { technicianIds: [TECH] }, LEADER],
     ]);
     expect(b.workOrders.startTask.mock.calls).toEqual([
       [T1, LEADER],
@@ -230,6 +241,14 @@ describe('Garagem: iniciar serviço', () => {
     expect(b.workOrders.startTask).toHaveBeenCalledWith(T1, LEADER);
   });
 
+  it('vários mecânicos no mesmo serviço: todos ficam no serviço, no mesmo nível', async () => {
+    const b = build({ workOrder: { tasks: [task()] } });
+    const out = await b.svc.startService(WO, { technicianIds: [TECH, TECH2], confirmToken: await tokenOf() }, SESSION);
+    expect(b.workOrders.updateTask.mock.calls).toEqual([[T1, { technicianIds: [TECH, TECH2] }, LEADER]]);
+    expect(b.workOrders.startTask).toHaveBeenCalledWith(T1, LEADER);
+    expect(out.message).toBe('Serviço iniciado com David e Bruno.');
+  });
+
   it('carro na rua: recusa e manda desmarcar a caixinha O', async () => {
     const b = build({ workOrder: { status: WorkOrderStatus.AWAITING_ENTRY } });
     await expect(b.svc.startService(WO, { technicianId: TECH, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow(
@@ -241,7 +260,7 @@ describe('Garagem: iniciar serviço', () => {
   it('recusas: técnico inativo, serviço parado por peça, serviço já andando, ficha liberada', async () => {
     const token = await tokenOf();
     const inactive = build();
-    inactive.prisma.technician.findUnique.mockResolvedValue({ name: 'David', isActive: false });
+    inactive.prisma.technician.findMany.mockResolvedValue([]);
     await expect(inactive.svc.startService(WO, { technicianId: TECH, confirmToken: token }, SESSION)).rejects.toThrow('Técnico inválido ou inativo');
 
     const blocked = build({ workOrder: { tasks: [task({ status: TaskStatus.BLOCKED_BY_MATERIAL })] } });
@@ -817,6 +836,14 @@ describe('Garagem: a linha da planilha', () => {
       ...over,
     }) as never;
 
+  it('a linha e o serviço mostram todos os mecânicos, no mesmo nível', () => {
+    const now = new Date('2026-12-11T12:00:00.000Z');
+    const two = { id: T1, code: 'S01', description: 'x', status: TaskStatus.IN_PROGRESS, reopenedCount: 0, startedAt: new Date('2026-12-11T09:15:00.000Z'), technicianId: TECH, technicianIds: [TECH, TECH2], confirmedSubsystemCode: null, technician: { name: 'David Souza' }, inspections: [] };
+    const row = toRow(wo({ tasks: [two] }), now, null, new Map(), new Map(), new Map([[TECH, 'David Souza'], [TECH2, 'Bruno Lima']]));
+    expect(row.mechanics).toEqual(['David', 'Bruno']);
+    expect(row.tasks[0]).toMatchObject({ technicianName: 'David, Bruno', technicians: [{ id: TECH, name: 'David' }, { id: TECH2, name: 'Bruno' }] });
+  });
+
   it('serviço andando e atrasado: próximo passo é liberar, O travada pelo serviço em andamento', () => {
     const row = toRow(wo(), now, null);
     expect(row).toMatchObject({
@@ -955,6 +982,8 @@ describe('Garagem: a linha da planilha', () => {
     });
     expect(sheet.rows.map((r) => r.workOrderId)).toEqual(['a', 'b', 'c']);
     expect(sheet.counters).toMatchObject({ totalVehicles: 200, open: 2, encerrada: 1 });
+    // Total de carros = a frota do Dashboard (sem guincho e carro de treinamento).
+    expect(b.prisma.vehicle.count).toHaveBeenCalledWith({ where: { isActive: true, application: 'FROTA' } });
     // Ninguém pendente: a consulta do último mecânico nem roda.
     expect(b.prisma.workOrderTask.findMany).not.toHaveBeenCalled();
   });
@@ -1061,3 +1090,53 @@ describe('Garagem: alocação dos mecânicos', () => {
     expect(mechanicRow(tech, [], today)).toMatchObject({ status: 'LIVRE', since: null, today: { done: 0, running: 0, todo: 0 }, tasks: [] });
   });
 });
+
+describe('Garagem: mecânicos do serviço (adiciona, tira, substitui)', () => {
+  it('em execução: troca a lista inteira, em nome do Líder, e audita antes e depois', async () => {
+    const b = build({ workOrder: { tasks: [task({ status: TaskStatus.IN_PROGRESS, technicianId: TECH })] } });
+    const out = await b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH, TECH2], confirmToken: await tokenOf() }, SESSION);
+    expect(b.workOrders.updateTask.mock.calls).toEqual([[T1, { technicianIds: [TECH, TECH2] }, LEADER]]);
+    expect(out).toEqual({ workOrderId: WO, message: 'S01 com David e Bruno.' });
+    expect(b.audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'garage.taskMechanics', before: { technicianIds: [TECH] }, after: expect.objectContaining({ technicianIds: [TECH, TECH2] }) }),
+    );
+  });
+
+  it('substitui: tira um e põe outro', async () => {
+    const b = build({ workOrder: { tasks: [task({ status: TaskStatus.IN_PROGRESS, technicianId: TECH })] } });
+    await b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH2], confirmToken: await tokenOf() }, SESSION);
+    expect(b.workOrders.updateTask).toHaveBeenCalledWith(T1, { technicianIds: [TECH2] }, LEADER);
+  });
+
+  it('mesma lista: não grava nada', async () => {
+    const b = build({ workOrder: { tasks: [task({ technicianId: TECH })] } });
+    const out = await b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH], confirmToken: await tokenOf() }, SESSION);
+    expect(b.workOrders.updateTask).not.toHaveBeenCalled();
+    expect(out.message).toBe('Nada mudou: S01 segue com David.');
+  });
+
+  it('quem já está no serviço e foi desativado depois pode ficar ou sair; inativo novo não entra', async () => {
+    const b = build({ workOrder: { tasks: [task({ status: TaskStatus.IN_PROGRESS, technicianId: TECH })] } });
+    b.prisma.technician.findMany.mockResolvedValue([
+      { id: TECH, name: 'David Souza', userId: null, isActive: false },
+      { id: TECH2, name: 'Bruno Lima', userId: null, isActive: true },
+    ]);
+    const out = await b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH, TECH2], confirmToken: await tokenOf() }, SESSION);
+    expect(out.message).toBe('S01 com David e Bruno.');
+    const other = build({ workOrder: { tasks: [task({ status: TaskStatus.IN_PROGRESS, technicianId: TECH2 })] } });
+    other.prisma.technician.findMany.mockResolvedValue([
+      { id: TECH, name: 'David Souza', userId: null, isActive: false },
+      { id: TECH2, name: 'Bruno Lima', userId: null, isActive: true },
+    ]);
+    await expect(other.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH2, TECH], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Técnico inválido ou inativo');
+  });
+
+  it('recusas: serviço de outra ficha e mecânico inativo', async () => {
+    const b = build({ workOrder: { tasks: [task()] } });
+    await expect(b.svc.setTaskMechanics(WO, { taskId: T2, technicianIds: [TECH], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('não é desta ficha');
+    await expect(b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: ['77777777-7777-4777-8777-777777777777'], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Técnico inválido ou inativo');
+    expect(b.workOrders.updateTask).not.toHaveBeenCalled();
+  });
+});
+
+

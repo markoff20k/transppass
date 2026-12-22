@@ -28,6 +28,7 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
@@ -99,31 +100,42 @@ export function PartsLabPage() {
     inspectedAt: (r) => r.inspectedAt,
   });
   const pager = usePager('laboratorio', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
+  // Os indicadores ligam e desligam o filtro das colunas Resultado e Garantia.
+  const resultFilter = filters.values.result ?? '';
+  const warrantyFilter = filters.values.warranty ?? '';
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">
-            Peças inspecionadas · 90 dias
+      <KpiRow label="Indicadores do laboratório de peças" loading={summary.isPending}>
+        <Kpi
+          name="Peças inspecionadas · 90 dias"
+          tip={
             <InfoTip label="O que é o laboratório" align="start" className="fleet-tip">
               <b>Laboratório de inspeção de peças</b>
               <span>Contramedida do A3: toda peça que falha cedo, chega fora de especificação ou volta em garantia é avaliada e registrada com motivo e desfecho. É daqui que sai a reincidência por fornecedor.</span>
             </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">{s?.inspected90d ?? '—'}</strong>
-          <span className="tp-kpi__note">recebimento, falha prematura e garantia</span>
-        </div>
-        <div className={`tp-kpi ${rate === null ? '' : rate > 0.2 ? 'tp-kpi--danger' : rate > 0.1 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Reprovadas</span>
-          <strong className="tp-kpi__value">{s?.rejected90d ?? '—'}{rate !== null && <small className="tp-kpi__of"> · {(rate * 100).toFixed(0)}%</small>}</strong>
-          <span className="tp-kpi__note">{s?.byReason[0] ? `principal motivo: ${PART_REJECTION_REASONS[s.byReason[0].reason].toLowerCase()}` : 'sem reprovação no período'}</span>
-        </div>
-        <div className={`tp-kpi ${s && s.warrantyOpen ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Garantias em aberto</span>
-          <strong className="tp-kpi__value">{s?.warrantyOpen ?? '—'}</strong>
-          <span className="tp-kpi__note">reclamações aguardando o fornecedor</span>
-        </div>
-      </div>
+          }
+          value={s?.inspected90d}
+          reading="recebimento, falha prematura e garantia"
+        />
+        <Kpi
+          name="Reprovadas"
+          value={s?.rejected90d}
+          unit={s && rate !== null ? `de ${s.inspected90d.toLocaleString('pt-BR')}` : undefined}
+          tone={rate === null ? 'neutral' : rate > 0.2 ? 'danger' : rate > 0.1 ? 'warn' : 'good'}
+          gauge={s && rate !== null ? { value: s.rejected90d, total: s.inspected90d } : undefined}
+          reading={s?.byReason[0] ? `${rate !== null ? `${(rate * 100).toFixed(0)}% · ` : ''}principal motivo: ${PART_REJECTION_REASONS[s.byReason[0].reason].toLowerCase()}` : 'sem reprovação no período'}
+          action={(s && s.rejected90d > 0) || resultFilter === 'reprovada' ? { label: 'Ver as reprovadas', short: 'Ver', onClick: () => (resultFilter === 'reprovada' ? filters.set('result', '') : filters.only('result', 'reprovada')) } : undefined}
+          selected={(s && s.rejected90d > 0) || resultFilter === 'reprovada' ? resultFilter === 'reprovada' : undefined}
+        />
+        <Kpi
+          name="Garantias em aberto"
+          value={s?.warrantyOpen}
+          tone={s && s.warrantyOpen ? 'warn' : 'good'}
+          reading="reclamações aguardando o fornecedor"
+          action={(s && s.warrantyOpen > 0) || warrantyFilter === WARRANTY_CLAIM_LABELS.OPENED ? { label: 'Ver as garantias em aberto', short: 'Ver', onClick: () => (warrantyFilter === WARRANTY_CLAIM_LABELS.OPENED ? filters.set('warranty', '') : filters.only('warranty', WARRANTY_CLAIM_LABELS.OPENED)) } : undefined}
+          selected={(s && s.warrantyOpen > 0) || warrantyFilter === WARRANTY_CLAIM_LABELS.OPENED ? warrantyFilter === WARRANTY_CLAIM_LABELS.OPENED : undefined}
+        />
+      </KpiRow>
 
       <section className="tp-card">
           <div className="tp-card__head"><div><h3>Inspeções</h3><span className="chart__hint">as mais recentes primeiro; a reclamação de garantia evolui aqui</span></div><FilterTools filters={filters}>{formatNumber(rows.length)}</FilterTools></div>

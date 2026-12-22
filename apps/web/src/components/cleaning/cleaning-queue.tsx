@@ -10,8 +10,11 @@ import { useNow } from '@/features/alerts/alert-time';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { CarCode, useCarInfo } from '@/components/ui/car-code';
 import { sinceText } from '@/lib/since';
+import { queueFilterText } from '@/lib/queue-filters';
+import { QueueFilterBar, QueueFilterEmpty, QueueFilterRow } from '@/components/ui/queue-filters';
 import { DamageDrawer } from './damage-drawer';
 import { CLEANING_QUERY_KEY, useCleaningActions } from './use-cleaning-actions';
+import { useCleaningFilters } from './use-cleaning-filters';
 
 type Tone = 'PENDENTE' | 'SERVICO' | 'ENCERRADA';
 const STATS: { status: CleaningStatus; tone: Tone; label: string; tip: string }[] = [
@@ -31,7 +34,7 @@ function shortItem(description: string): string {
  * Limpeza: a fila em linhas, como a Garagem. Uma linha por carro e os itens do contrato em
  * caixinhas de marcar na própria linha: marcar a primeira já inicia a limpeza e, com todas
  * marcadas, "Concluir" acende. É a visão das telas largas e da TV da Limpeza (`tv`); no celular
- * a equipe segue com os cartões.
+ * a equipe segue com os cartões, com a mesma busca e os mesmos filtros (`useCleaningFilters`).
  */
 export function CleaningLines({ tv = false }: { tv?: boolean }) {
   const { user } = useAuth();
@@ -64,7 +67,11 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
   const count = (s: CleaningStatus) => items.filter((i) => i.status === s).length;
   const oldest = items.filter((i) => i.status === 'PENDING').map((i) => i.waitingSince).sort()[0];
   const active = STATS.some((s) => s.status === filter) ? (filter as CleaningStatus) : '';
-  const shown = active ? items.filter((i) => i.status === active) : items;
+  const byStatus = active ? items.filter((i) => i.status === active) : items;
+  // Busca e filtros por coluna, como na Planilha da Garagem; a TV segue o recorte salvo na conta.
+  const q = useCleaningFilters(byStatus);
+  const shown = q.filters.rows;
+  const tvFilter = tv ? queueFilterText(q.filters) : '';
   const span = columns.length + 4;
 
   return (
@@ -112,6 +119,8 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
           </div>
         </div>
 
+        {!tv && <QueueFilterBar q={q} />}
+
         {query.isPending ? (
           <BrandLoader size={44} label="Carregando a limpeza" />
         ) : query.isError && !query.data ? (
@@ -129,9 +138,11 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
                   <th className="sq-c-st">Situação</th>
                   <th className="sq-c-act">Próximo passo</th>
                 </tr>
+                {q.open && !tv && <QueueFilterRow filters={q.filters} spans={{ items: columns.length }} />}
               </thead>
               <tbody>
-                {shown.length === 0 && (
+                <QueueFilterEmpty q={q} base={byStatus.length} colSpan={span} tv={tv}>Nenhum carro com esses filtros.</QueueFilterEmpty>
+                {byStatus.length === 0 && (
                   <tr>
                     <td colSpan={span} className="sq-empty">
                       {active ? (
@@ -157,6 +168,7 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
             <span>
               <b>{shown.length}</b> {shown.length === 1 ? 'carro' : 'carros'}
               {active ? ` · só ${STATS.find((s) => s.status === active)?.label.toLowerCase()}` : ''} · quem espera há mais tempo primeiro
+              {tvFilter && <span className="gs-foot__filters"> · filtrado na tela: {tvFilter}</span>}
             </span>
           </div>
         )}

@@ -7,7 +7,6 @@ import {
   DEMAND_STATUS_LABELS,
   ReplacementDemandStatus,
   VEHICLE_TECHNOLOGY_LABELS,
-  WORK_ORDER_STATUS_LABELS,
   type CreateDemandInput,
   type DemandRow,
   type ExpectedReturnRow,
@@ -15,11 +14,9 @@ import {
   type Paginated,
   type ReserveCandidate,
   type Vehicle,
-  type WorkOrderStatus,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes } from '@/lib/format';
-import { workOrderStatusTone } from '@/lib/tones';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { SearchSelect } from '@/components/ui/search-select';
@@ -30,9 +27,12 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus } from '@/components/garage/use-office-status';
 
 type DemandSort = 'line' | 'vehicle' | 'window' | 'status' | 'reserve' | 'titularReturn';
 type ReturnSort = 'vehicle' | 'workOrder' | 'status' | 'estimate' | 'minutes';
@@ -78,6 +78,8 @@ export function OperationsPage() {
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
+  // Estado com os nomes da Garagem (Pendente, Serviço, Aguardando, Bacalhau): a mesma palavra nas duas telas.
+  const office = useOfficeStatus();
   const rows = demands.data ?? [];
   const open = rows.filter((d) => d.status === ReplacementDemandStatus.OPEN);
   const onStreet = rows.filter((d) => d.assignment && !d.assignment.returnedAt);
@@ -90,12 +92,12 @@ export function OperationsPage() {
     { key: 'window', kind: 'select', label: 'janela', get: windowLabel, options: WINDOW_LABELS, all: 'Todas' },
     { key: 'status', kind: 'select', label: 'estado', get: (d) => DEMAND_STATUS_LABELS[d.status] },
     { key: 'reserve', kind: 'text', label: 'reserva', get: (d) => (d.assignment ? `${d.assignment.vehicleCode} ${carLabel(d.assignment.vehicleCode)} ${d.assignment.operatorName}${d.assignment.returnedAt ? ' recolhida' : ''}` : ''), placeholder: 'Carro, operador' },
-    { key: 'titularReturn', kind: 'text', label: 'retorno do titular', get: (d) => (d.titularReturn ? `${formatDateTime(d.titularReturn.estimatedCompletionAt)} ${WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}` : ''), placeholder: 'dd/mm, estado' },
+    { key: 'titularReturn', kind: 'text', label: 'retorno do titular', get: (d) => (d.titularReturn ? `${formatDateTime(d.titularReturn.estimatedCompletionAt)} ${office(d.titularReturn.workOrderId, d.titularReturn.status).label}` : ''), placeholder: 'dd/mm, estado' },
   ], { car: (d) => d.originVehicleCode });
   const returnFilters = useTableFilters('operacao-retornos', returns.data ?? [], [
     { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
     { key: 'workOrder', kind: 'text', label: 'OS', get: (r) => r.workOrderCode, placeholder: 'OS' },
-    { key: 'status', kind: 'select', label: 'estado', get: (r) => WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus] },
+    { key: 'status', kind: 'select', label: 'estado', get: (r) => office(r.workOrderId, r.status).label },
     { key: 'estimate', kind: 'text', label: 'previsão', get: (r) => formatDateTime(r.estimatedCompletionAt), placeholder: 'dd/mm' },
     { key: 'minutes', kind: 'number', label: 'minutos até o retorno', get: (r) => r.minutesToReturn, placeholder: '<60 min' },
     { key: 'cover', kind: 'select', label: 'cobertura', get: (r) => (r.coveredByDemandId ? COVERED : UNCOVERED), options: [COVERED, UNCOVERED], all: 'Todas' },
@@ -114,34 +116,45 @@ export function OperationsPage() {
   const sortedReturns = useSortedRows(returnFilters.rows, returnsSort, {
     vehicle: (r) => carLabel(r.vehicleCode),
     workOrder: (r) => r.workOrderCode,
-    status: (r) => WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus],
+    status: (r) => office(r.workOrderId, r.status).label,
     estimate: (r) => r.estimatedCompletionAt,
     minutes: (r) => r.minutesToReturn,
   });
   const pager = usePager('operacao-demandas', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   const returnsPager = usePager('operacao-retornos', returnFilters.rows.length, `${returnFilters.resetKey}|${returnsSort.key}:${returnsSort.dir}`);
+  // Os números do topo levam à tabela de demandas: a peça liga o filtro da coluna Estado (salvo na conta); de novo, limpa.
+  const statusFilter = filters.values.status ?? '';
+  const byStatus = (s: ReplacementDemandStatus, n: number) => {
+    const on = statusFilter === DEMAND_STATUS_LABELS[s];
+    if (n === 0 && !on) return {};
+    return {
+      action: { label: n === 1 ? 'Ver a demanda' : `Ver as ${n.toLocaleString('pt-BR')} demandas`, short: 'Ver', onClick: () => (on ? filters.set('status', '') : filters.only('status', DEMAND_STATUS_LABELS[s])) },
+      selected: on,
+    };
+  };
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className={`tp-kpi ${open.length > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Linhas descobertas</span>
-          <strong className="tp-kpi__value">{open.length}</strong>
-          <span className="tp-kpi__note">demandas abertas com janela correndo</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Reservas na rua</span>
-          <strong className="tp-kpi__value">{onStreet.length}</strong>
-        </div>
-        <div className={`tp-kpi ${missed > 0 ? 'tp-kpi--pending' : ''}`}>
-          <span className="tp-kpi__label">Janelas estouradas</span>
-          <strong className="tp-kpi__value">{missed}</strong>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Retornos previstos</span>
-          <strong className="tp-kpi__value">{(returns.data ?? []).length}</strong>
-          <span className="tp-kpi__note">carros com OS aberta</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores do plantão" loading={demands.isPending}>
+        <Kpi
+          name="Linhas descobertas"
+          value={open.length}
+          tone="warn"
+          reading="demandas abertas"
+          readingExtra=" com janela correndo"
+          status={open.length === 0 && !byStatus(ReplacementDemandStatus.OPEN, 0).selected ? { label: 'Nenhuma descoberta', good: true } : undefined}
+          {...byStatus(ReplacementDemandStatus.OPEN, open.length)}
+        />
+        <Kpi name="Reservas na rua" value={onStreet.length} reading="ainda não recolhidas" />
+        <Kpi
+          name="Janelas vencidas"
+          value={missed}
+          tone="pending"
+          reading="sem reserva no prazo"
+          status={missed === 0 && !byStatus(ReplacementDemandStatus.MISSED, 0).selected ? { label: 'Nenhuma vencida', good: true } : undefined}
+          {...byStatus(ReplacementDemandStatus.MISSED, missed)}
+        />
+        <Kpi name="Retornos previstos" value={(returns.data ?? []).length} reading="carros com OS aberta" />
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">
@@ -196,7 +209,7 @@ export function OperationsPage() {
                         {d.titularReturn ? (
                           <span className={d.titularReturn.isOverdue ? 'tp-pending-text' : undefined}>
                             {formatDateTime(d.titularReturn.estimatedCompletionAt)}
-                            <span className="tp-muted"> · {WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}</span>
+                            <span className="tp-muted"> · {office(d.titularReturn.workOrderId, d.titularReturn.status).label}</span>
                           </span>
                         ) : (
                           <span className="tp-muted">—</span>
@@ -239,8 +252,8 @@ export function OperationsPage() {
                   <tr key={r.workOrderId} className={r.isOverdue ? 'is-pending' : undefined}>
                     <td className="is-strong"><CarCode code={r.vehicleCode} /></td>
                     <td><Link to={`/os/${r.workOrderId}`} className="tp-ref">{r.workOrderCode}</Link></td>
-                    {/* Mesma cor de estado da lista de OS: "Aberta" não pode ler como "Em execução". */}
-                    <td><span className={`tp-badge tp-badge--status ${workOrderStatusTone(r.status)}`}>{WORK_ORDER_STATUS_LABELS[r.status as WorkOrderStatus]}</span></td>
+                    {/* O status da Garagem (Serviço, Pendente, Aguardando...), com as mesmas cores da planilha. */}
+                    <td><OfficeStatusBadge of={office(r.workOrderId, r.status)} fallback={r.status} /></td>
                     <td className={r.isOverdue ? 'tp-pending-text' : undefined}>{formatDateTime(r.estimatedCompletionAt)}</td>
                     <td className={`is-num ${r.isOverdue ? 'tp-pending-text' : ''}`}>{r.minutesToReturn < 0 ? `−${formatMinutes(-r.minutesToReturn)}` : formatMinutes(r.minutesToReturn)}</td>
                     <td>
@@ -279,7 +292,7 @@ const COVERED = 'reserva na rua';
 const UNCOVERED = 'sem reserva';
 
 /** Faixas da janela, com os mesmos cortes das cores da linha: o Plantão filtra pelo aperto, não pelo relógio. */
-const WINDOW_LABELS = ['Estourada', 'Menos de 10 min', 'Mais de 10 min', 'Contagem encerrada'] as const;
+const WINDOW_LABELS = ['Vencida', 'Menos de 10 min', 'Mais de 10 min', 'Contagem encerrada'] as const;
 function windowLabel(d: DemandRow): string {
   if (d.status !== ReplacementDemandStatus.OPEN) return WINDOW_LABELS[3];
   const left = Math.round((new Date(d.windowEndsAt).getTime() - Date.now()) / 1000);
@@ -296,7 +309,7 @@ function demandBadge(s: ReplacementDemandStatus): string {
       return 'tp-badge--info';
     case ReplacementDemandStatus.MET:
       return 'tp-badge--success';
-    // Janela estourada pede ação (cobrir a linha), não é crítico: roxo.
+    // Janela vencida pede ação (cobrir a linha), não é crítico: roxo.
     case ReplacementDemandStatus.MISSED:
       return 'tp-badge--pending';
     default:
@@ -304,7 +317,7 @@ function demandBadge(s: ReplacementDemandStatus): string {
   }
 }
 
-/** Janela em contagem: mm:ss, roxo quando estourou. */
+/** Janela em contagem: mm:ss, roxo quando venceu. */
 function Countdown({ seconds }: { seconds: number }) {
   const abs = Math.abs(seconds);
   const mm = String(Math.floor(abs / 60)).padStart(2, '0');
@@ -349,7 +362,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
       onClose={onClose}
       eyebrow="Nova demanda"
       title="Pedir reposição"
-      description="A janela começa a contar agora. Atendida ou estourada, fica registrada."
+      description="A janela começa a contar agora. Atendida ou vencida, fica registrada."
       footer={
         <>
           <MissingHint req={req} />
@@ -385,6 +398,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
 }
 
 function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+  const office = useOfficeStatus();
   const [vehicleId, setVehicleId] = useState('');
   const [operatorId, setOperatorId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -468,8 +482,8 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               <div className="is-full">
                 <dt>Retorno do titular (ao vivo da OS)</dt>
                 <dd className={d.titularReturn.isOverdue ? 'tp-pending-text' : undefined}>
-                  {formatDateTime(d.titularReturn.estimatedCompletionAt)} · <Link to={`/os/${d.titularReturn.workOrderId}`}>{d.titularReturn.workOrderCode}</Link> · {WORK_ORDER_STATUS_LABELS[d.titularReturn.status as WorkOrderStatus]}
-                  {d.titularReturn.isOverdue && ' · previsão estourada'}
+                  {formatDateTime(d.titularReturn.estimatedCompletionAt)} · <Link to={`/os/${d.titularReturn.workOrderId}`}>{d.titularReturn.workOrderCode}</Link> · {office(d.titularReturn.workOrderId, d.titularReturn.status).label}
+                  {d.titularReturn.isOverdue && ' · previsão vencida'}
                 </dd>
               </div>
             )}

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
 import {
   PREVENTIVE_RANGE_BAND_LABELS,
   UserRole,
@@ -12,8 +13,10 @@ import {
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
-import { preventiveRangeTone } from '@/lib/tones';
-import { BAND_RANK, gapText } from '@/lib/preventive-range';
+import { BAND_DOT, BAND_RANK, BANDS_BY_URGENCY, gapText } from '@/lib/preventive-range';
+import { useTableFilters } from '@/lib/table-filters';
+import { ActiveFilters } from '@/components/ui/active-filters';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { useAuth } from '@/features/auth/use-auth';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
@@ -21,6 +24,7 @@ import { BusRender } from '@/components/bus/bus-render';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
+import { RangeBandBadge, RangeBandLegend, RangeBandTip } from '@/components/scheduling/range-band-tip';
 
 const TITLE = 'Preventivas para encaixar';
 
@@ -39,6 +43,14 @@ function progressTip(pg: { done: number; running: number; total: number }): stri
   const todo = Math.max(0, pg.total - pg.done - pg.running);
   return `${pg.done} ${pg.done === 1 ? 'concluída' : 'concluídas'} · ${pg.running} em execução · ${todo} a fazer`;
 }
+
+/** Situações na ordem da lista (vencida primeiro), com a cor do selo do cartão no ponto do filtro. */
+const BANDS = BANDS_BY_URGENCY;
+const WHERE_OPTIONS = ['Em atendimento', 'Aguardando valeta', 'OS em aberto'] as const;
+const STEP_OPTIONS = ['A encaixar', 'Encaixada, não iniciada', 'Encaixada, em andamento'] as const;
+/** Abaixo disso a lista cabe no olho: a barra de filtros só aparece com filtro salvo ligado. */
+const FILTER_MIN = 2;
+const nf = (n: number) => n.toLocaleString('pt-BR');
 
 export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fila' | 'preventiva'; hideEmpty?: boolean }) {
   const { user } = useAuth();
@@ -67,6 +79,51 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
     .filter((r) => r.seizeInto || r.progress)
     .sort((a, b) => BAND_RANK[a.band] - BAND_RANK[b.band] || where(a) - where(b) || a.kmToLimit - b.kmToLimit);
 
+  const orderOf = (r: PreventiveRangeItem) => r.seizeInto ?? { id: r.progress!.workOrderId, code: r.progress!.workOrderCode };
+  const whereText = (r: PreventiveRangeItem) => {
+    const q = byOrder.get(orderOf(r).id);
+    return q?.status === 'IN_SERVICE' ? WHERE_OPTIONS[0] : q ? WHERE_OPTIONS[1] : WHERE_OPTIONS[2];
+  };
+  const stepText = (r: PreventiveRangeItem) =>
+    !r.progress ? STEP_OPTIONS[0] : r.progress.done + r.progress.running > 0 ? STEP_OPTIONS[2] : STEP_OPTIONS[1];
+
+  // Busca, preventiva, onde o carro está, andamento e recorte da frota: salvos na conta, como nas tabelas.
+  // A situação fica nos mesmos valores salvos, fora da conta da lista: os contadores dela somam o que os outros filtros deixaram.
+  const filters = useTableFilters(
+    place === 'fila' ? 'fila.preventiva' : 'preventiva.junto',
+    items,
+    [
+      {
+        key: 'q',
+        kind: 'text',
+        label: 'carro ou OS',
+        get: (r) =>
+          [r.vehicleCode, carLabel(r.vehicleCode), r.ccoPrefix, r.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[r.technology], orderOf(r).code, r.packageName]
+            .filter(Boolean)
+            .join(' '),
+      },
+      { key: 'pkg', kind: 'select', label: 'preventiva', get: (r) => r.packageName, all: 'Todas as preventivas' },
+      { key: 'where', kind: 'select', label: 'onde o carro está', get: whereText, options: WHERE_OPTIONS, all: 'Todos os locais' },
+      { key: 'step', kind: 'select', label: 'andamento', get: stepText, options: STEP_OPTIONS, all: 'Todo andamento' },
+    ],
+    { car: (r) => r.vehicleCode },
+  );
+  const savedBand = filters.values.band;
+  const band = BANDS.find((b) => PREVENTIVE_RANGE_BAND_LABELS[b] === savedBand) ?? null;
+  const pool = filters.rows;
+  const shown = band ? pool.filter((r) => r.band === band) : pool;
+  const filtering = filters.active || band !== null;
+  const showBar = items.length >= FILTER_MIN || filtering;
+  const bandCount = (b: PreventiveRangeItem['band']) => pool.filter((r) => r.band === b).length;
+  // Só entra a situação que existe na lista (ou a ligada, para poder desligar): zero é ruído.
+  const bandTiles = BANDS.filter((b) => bandCount(b) > 0 || b === band);
+  // Lista com um valor só não filtra nada: some, salvo quando ligada.
+  const usefulSelect = (key: string) => {
+    const present = new Set(items.map((r) => (key === 'pkg' ? r.packageName : key === 'where' ? whereText(r) : stepText(r))));
+    return present.size > 1 || Boolean(filters.values[key]);
+  };
+  const selects = filters.cols.filter((c) => c.kind === 'select' && usefulSelect(c.key));
+
   // Na Planilha da Garagem a seção só aparece quando há o que encaixar.
   if (hideEmpty && items.length === 0) return null;
   const urgentId = mostUrgentJoin(items);
@@ -79,7 +136,10 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
       label={TITLE}
       head={
         <div>
-          <h3>{TITLE}</h3>
+          <h3 className="pjoin-title">
+            {TITLE}
+            <RangeBandLegend />
+          </h3>
           <span className="chart__hint">carros na oficina com a preventiva na tolerância</span>
         </div>
       }
@@ -91,9 +151,91 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
       ) : items.length === 0 ? (
         <div className="tp-table__empty">Nenhum carro na oficina com preventiva na tolerância.</div>
       ) : (
+        <>
+        {showBar && (
+          <div className="pjoin-filters" role="search" aria-label="Filtrar as preventivas para encaixar">
+            <div className="pjoin-filters__row">
+              <label className="tp-search pjoin-filters__search">
+                <Search size={15} aria-hidden />
+                <input
+                  className="tp-input"
+                  type="search"
+                  value={filters.values.q ?? ''}
+                  onChange={(e) => filters.set('q', e.target.value)}
+                  placeholder="Buscar carro, modelo ou OS"
+                  aria-label="Buscar pelo carro, modelo ou OS"
+                />
+              </label>
+              {selects.map((col) =>
+                col.kind === 'select' ? (
+                  <select
+                    key={col.key}
+                    className={`tp-select pjoin-filters__select${filters.values[col.key] ? ' is-on' : ''}`}
+                    value={filters.values[col.key] ?? ''}
+                    onChange={(e) => filters.set(col.key, e.target.value)}
+                    aria-label={`Filtrar por ${col.label}`}
+                  >
+                    <option value="">{col.all}</option>
+                    {filters.optionsOf(col.key).map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                ) : null,
+              )}
+              {filters.fleet && <FleetGroupFilter value={filters.fleet.group} onChange={filters.fleet.set} />}
+            </div>
+            <div className="pjoin-filters__row">
+              <span className="tp-segmented fx-legend pjoin-filters__bands" role="group" aria-label="Filtrar pela situação">
+                <button
+                  type="button"
+                  className={`tp-segmented__item${band === null ? ' is-active' : ''}`}
+                  aria-pressed={band === null}
+                  onClick={() => filters.set('band', '')}
+                >
+                  <span>Todas</span>
+                  <b>{nf(pool.length)}</b>
+                </button>
+                {bandTiles.map((b) => {
+                  const active = band === b;
+                  const n = bandCount(b);
+                  const label = PREVENTIVE_RANGE_BAND_LABELS[b];
+                  return (
+                    // A dica da situação abre no hover e no foco do filtro, no lugar do title.
+                    <RangeBandTip key={b} band={b} note={active ? 'Clique de novo para ver todas.' : 'Clique para ver só esta situação.'}>
+                      <button
+                        type="button"
+                        className={`tp-segmented__item${active ? ' is-active' : ''}${n === 0 ? ' is-zero' : ''}`}
+                        aria-pressed={active}
+                        // Tocar de novo na situação ligada volta para todas.
+                        onClick={() => filters.set('band', active ? '' : label)}
+                      >
+                        <i className="fx-dot" style={{ '--sit-bg': BAND_DOT[b] } as CSSProperties} aria-hidden />
+                        <span>{label}</span>
+                        <b>{nf(n)}</b>
+                      </button>
+                    </RangeBandTip>
+                  );
+                })}
+              </span>
+              {filtering && (
+                <ActiveFilters
+                  on
+                  shown={shown.length}
+                  total={items.length}
+                  unit={items.length === 1 ? 'carro' : 'carros'}
+                  onClear={filters.clear}
+                  className="tp-muted pjoin-filters__count"
+                />
+              )}
+            </div>
+          </div>
+        )}
+        {shown.length === 0 ? (
+          <div className="tp-table__empty">Nenhum carro com esses filtros.</div>
+        ) : (
         <div className="queue-cards">
-          {items.map((r) => {
-            const into = r.seizeInto ?? { id: r.progress!.workOrderId, code: r.progress!.workOrderCode };
+          {shown.map((r) => {
+            const into = orderOf(r);
             const q = byOrder.get(into.id);
             const pg = r.progress;
             const info = [r.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[r.technology]].filter(Boolean).join(' · ');
@@ -118,7 +260,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                     <strong><CarCode code={r.vehicleCode} prefix={r.ccoPrefix} /></strong>
                     {info && <span className="tp-muted">{info}</span>}
                   </div>
-                  <span className={`tp-badge tp-badge--status ${preventiveRangeTone(r.band)}`}>{PREVENTIVE_RANGE_BAND_LABELS[r.band]}</span>
+                  <RangeBandBadge band={r.band} align="end" />
                 </header>
 
                 <p className="pjoin__where">
@@ -199,6 +341,8 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
             );
           })}
         </div>
+        )}
+        </>
       )}
       {modal}
     </CollapsibleCard>

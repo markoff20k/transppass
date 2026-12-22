@@ -5,18 +5,24 @@ import { ArrowLeft, Maximize, Minimize, WifiOff } from 'lucide-react';
 import { useLiveUpdates } from '@/lib/live';
 import { useAuth } from '@/features/auth/use-auth';
 import { useNow } from '@/features/alerts/alert-time';
-import { TransppassMark } from '@/components/brand/transppass-logo';
+import { BrandMark } from '@/brand/brand-logo';
 import { clock } from '@/components/queue/garage-board';
 import { RequestQueue } from '@/components/stock/request-queue';
 import { MATERIAL_QUEUE_KEY } from '@/components/stock/material-queue-key';
 import { CleaningLines } from '@/components/cleaning/cleaning-queue';
 import { CLEANING_QUERY_KEY } from '@/components/cleaning/use-cleaning-actions';
+import { FieldQueue } from '@/components/field-service/field-queue';
+import { FIELD_QUEUE_KEY } from '@/components/field-service/field-utils';
+import { TriageQueue } from '@/components/triage/triage-queue';
+import { TRIAGE_QUEUE_KEY } from '@/components/triage/triage-queue-key';
 
 const TZ = 'America/Sao_Paulo';
 
 const VIEWS = {
   almoxarifado: { title: 'Almoxarifado', back: '/estoque', backLabel: 'Voltar ao Almoxarifado', key: MATERIAL_QUEUE_KEY, what: 'a fila' },
   limpeza: { title: 'Limpeza', back: '/limpeza', backLabel: 'Voltar à Limpeza', key: CLEANING_QUERY_KEY, what: 'a fila' },
+  triagem: { title: 'Triagem', back: '/triagem', backLabel: 'Voltar à Triagem', key: TRIAGE_QUEUE_KEY, what: 'a fila' },
+  socorro: { title: 'Atendimento na rua', back: '/socorro', backLabel: 'Voltar ao Socorro', key: FIELD_QUEUE_KEY, what: 'os atendimentos' },
 } as const;
 
 /**
@@ -62,7 +68,7 @@ export function StationTvPage({ view }: { view: keyof typeof VIEWS }) {
   return (
     <div className="garage-tv garage-tv--sheet garage-tv--station">
       <header className="garage-tv__head">
-        <TransppassMark size={40} />
+        <BrandMark size={40} />
         <div className="garage-tv__title">
           <h1>{v.title}</h1>
           <span>{today}</span>
@@ -90,7 +96,10 @@ export function StationTvPage({ view }: { view: keyof typeof VIEWS }) {
         </p>
       )}
 
-      {view === 'almoxarifado' ? <RequestQueue tv /> : <CleaningLines tv />}
+      {view === 'almoxarifado' && <RequestQueue tv />}
+      {view === 'limpeza' && <CleaningLines tv />}
+      {view === 'triagem' && <TriageQueue tv />}
+      {view === 'socorro' && <FieldQueue tv />}
     </div>
   );
 }

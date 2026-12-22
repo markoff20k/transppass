@@ -27,6 +27,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 
@@ -108,10 +109,10 @@ export function ComponentsPage() {
   const pager = usePager('componentes', rows.length, `${kind}|${onlyAttention}|${search}|${lot}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">
-            Componentes rastreados
+      <KpiRow label="Indicadores da vida de componentes" loading={summary.isPending}>
+        <Kpi
+          name="Componentes rastreados"
+          tip={
             <InfoTip label="Como a vida é contada" align="start" className="fleet-tip">
               <b>Vida por km</b>
               <span>
@@ -121,21 +122,24 @@ export function ComponentsPage() {
                 (ASSUMIDAS até a Manutenção fixar por modelo).
               </span>
             </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">{s?.tracked ?? '—'}</strong>
-          <span className="tp-kpi__note">{s ? `${s.byKind.length} tipos na frota ativa` : ''}</span>
-        </div>
-        <div className={`tp-kpi ${s && s.over ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Acima da vida esperada</span>
-          <strong className="tp-kpi__value">{s?.over ?? '—'}</strong>
-          <span className="tp-kpi__note">candidatos a troca preventiva antes da falha</span>
-        </div>
-        <div className={`tp-kpi ${s && s.near ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Perto do fim ({COMPONENT_NEAR_LIFE_PCT}%+)</span>
-          <strong className="tp-kpi__value">{s?.near ?? '—'}</strong>
-          <span className="tp-kpi__note">programar na próxima parada do carro</span>
-        </div>
-      </div>
+          }
+          value={s?.tracked}
+          reading={s ? `${s.byKind.length} tipos na frota ativa` : undefined}
+        />
+        <Kpi
+          name="Acima da vida esperada"
+          value={s?.over}
+          tone={s && s.over ? 'pending' : 'good'}
+          reading="candidatos a troca preventiva"
+          readingExtra=" antes da falha"
+        />
+        <Kpi
+          name={`Perto do fim (${COMPONENT_NEAR_LIFE_PCT}%+)`}
+          value={s?.near}
+          tone={s && s.near ? 'warn' : 'good'}
+          reading="programar na próxima parada do carro"
+        />
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">

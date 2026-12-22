@@ -9,6 +9,8 @@ import {
   garageReleaseSchema,
   garageSheetQuerySchema,
   garageStartServiceSchema,
+  garageTaskMechanicsSchema,
+  type GarageTaskMechanicsInput,
   type GarageActionResult,
   type GarageFinishTaskInput,
   type GarageReceivePartInput,
@@ -91,6 +93,17 @@ export class GarageController {
     @CurrentUser('sub') sessionUserId: string,
   ): Promise<GarageActionResult> {
     return this.garage.startService(workOrderId, body, sessionUserId);
+  }
+
+  /** "Mecânicos do serviço": a lista inteira (adiciona, tira, substitui), com o PIN do Líder. */
+  @Post(':workOrderId/task-mechanics')
+  @HttpCode(HttpStatus.OK)
+  setTaskMechanics(
+    @Param('workOrderId', ParseUUIDPipe) workOrderId: string,
+    @Body(new ZodValidationPipe(garageTaskMechanicsSchema)) body: GarageTaskMechanicsInput,
+    @CurrentUser('sub') sessionUserId: string,
+  ): Promise<GarageActionResult> {
+    return this.garage.setTaskMechanics(workOrderId, body, sessionUserId);
   }
 
   /** "Confirmar recebimento" da peça a retirar, com a senha do Líder. */

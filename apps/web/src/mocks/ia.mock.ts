@@ -1,4 +1,5 @@
 import { HttpResponse, delay, http } from 'msw';
+import { brand } from '@/brand/brand';
 import type { IaConversation, IaConversationDetail, IaMessage, IaStatus, IaStreamEvent } from '@app/shared';
 
 /**
@@ -6,7 +7,7 @@ import type { IaConversation, IaConversationDetail, IaMessage, IaStatus, IaStrea
  * conversas de exemplo e uma resposta em SSE que consulta uma ferramenta e
  * escreve um parágrafo, para o painel ser visto sem API.
  */
-const status: IaStatus = { enabled: true, provider: 'fake', name: 'ia.Transppass' };
+const status: IaStatus = { enabled: true, provider: 'fake', name: brand.ia };
 
 const now = () => new Date().toISOString();
 const conversations = new Map<string, IaConversationDetail>([
@@ -95,7 +96,7 @@ export const iaHandlers = [
   }),
   http.get('*/api/ia/readings/day/today', async () => {
     await delay(400);
-    return HttpResponse.json({ kind: 'day', key: now().slice(0, 10), summary: '13 carros parados: 4 esperando peça e 7 na fila, o mais antigo há 9,5 h; 3 OS estouradas. O MKBF de novembro está em 4.043 km, 0,5% abaixo de outubro, com dados até 18/11.', insights: [], generatedAt: now(), usage: null });
+    return HttpResponse.json({ kind: 'day', key: now().slice(0, 10), summary: '13 carros parados: 4 esperando peça e 7 na fila, o mais antigo há 9,5 h; 3 OS atrasadas. O MKBF de novembro está em 4.043 km, 0,5% abaixo de outubro, com dados até 18/11.', insights: [], generatedAt: now(), usage: null });
   }),
   http.get('*/api/ia/readings/:kind/:key', async () => HttpResponse.json({ statusCode: 404, code: 'NOT_FOUND', message: 'Sem leitura', timestamp: now(), path: '' }, { status: 404 })),
   http.post('*/api/ia/readings/:kind/:key', async ({ params }) => {

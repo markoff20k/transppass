@@ -49,10 +49,12 @@ import { useTheme } from '@/features/theme/use-theme';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useRequired } from '@/lib/required';
+import { SecretInput } from '@/components/ui/secret-input';
 
 /**
  * Configurações da conta — tudo que a própria pessoa administra: perfil e
@@ -260,32 +262,28 @@ function ProfileCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicU
 
 // ---------------------------------------------------------------------------
 
-/** O resumo da conta no topo, nos mesmos cartões de KPI das outras telas. */
+/** O resumo da conta no topo, no mesmo console de indicadores das outras telas. */
 function SummaryKpis() {
   const { t } = useI18n();
   const { data } = useQuery({ queryKey: ['me-summary'], queryFn: () => api.get<AccountSummary>('/users/me/summary') });
 
   const tiles = [
-    { value: data ? data.actionsThisMonth.toLocaleString('pt-BR') : '…', label: t.profile.actionsMonth, note: t.profile.thisMonth },
-    { value: data ? data.eventsThisMonth.toLocaleString('pt-BR') : '…', label: t.profile.eventsMonth, note: t.profile.thisMonth },
+    { value: data?.actionsThisMonth ?? 0, label: t.profile.actionsMonth, note: t.profile.thisMonth },
+    { value: data?.eventsThisMonth ?? 0, label: t.profile.eventsMonth, note: t.profile.thisMonth },
     {
-      value: data ? (data.lastLoginAt ? formatRelative(data.lastLoginAt) : t.profile.never) : '…',
+      value: data?.lastLoginAt ? formatRelative(data.lastLoginAt) : t.profile.never,
       label: t.profile.lastLogin,
-      note: data?.lastLoginAt ? formatDateTime(data.lastLoginAt) : '',
+      note: data?.lastLoginAt ? formatDateTime(data.lastLoginAt) : undefined,
     },
-    { value: data ? data.activeSessions.toLocaleString('pt-BR') : '…', label: t.profile.sessions, note: 'aparelhos com a conta aberta' },
+    { value: data?.activeSessions ?? 0, label: t.profile.sessions, note: 'aparelhos conectados' },
   ];
 
   return (
-    <div className="tp-kpi-row">
+    <KpiRow label="Resumo da conta" loading={!data}>
       {tiles.map((tile) => (
-        <div key={tile.label} className="tp-kpi">
-          <span className="tp-kpi__label">{tile.label}</span>
-          <strong className="tp-kpi__value">{tile.value}</strong>
-          <span className="tp-kpi__note">{tile.note || ' '}</span>
-        </div>
+        <Kpi key={tile.label} name={tile.label} value={tile.value} reading={tile.note} />
       ))}
-    </div>
+    </KpiRow>
   );
 }
 
@@ -445,7 +443,7 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
           <span className="pref__icon"><Volume2 size={16} /></span>
           <div className="pref__text">
             <b>Som no aviso crítico</b>
-            <span>Dois toques curtos quando chega carro na rua, falha de segurança ou prazo estourado.</span>
+            <span>Dois toques curtos quando chega carro na rua, falha de segurança ou prazo vencido.</span>
           </div>
           <button type="button" role="switch" aria-checked={prefs.notificationSound} className={`tp-switch${prefs.notificationSound ? ' is-on' : ''}`} disabled={save.isPending || off} onClick={() => save.mutate({ notificationSound: !prefs.notificationSound })}>
             <i className="tp-switch__knob" />
@@ -558,15 +556,15 @@ function PasswordCard() {
         <div className="account__fields account__fields--stack">
           <div className="tp-field" {...mark('pw-current')}>
             <label className="tp-label" htmlFor="pw-current">{t.profile.currentPassword}</label>
-            <input id="pw-current" className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+            <SecretInput id="pw-current" className="tp-input" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
           </div>
           <div className="tp-field" {...mark('pw-next')}>
             <label className="tp-label" htmlFor="pw-next">{t.profile.newPassword}</label>
-            <input id="pw-next" className="tp-input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
+            <SecretInput id="pw-next" className="tp-input" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
           </div>
           <div className="tp-field" {...mark('pw-confirm')}>
             <label className="tp-label" htmlFor="pw-confirm">{t.profile.confirmPassword}</label>
-            <input id="pw-confirm" className="tp-input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
+            <SecretInput id="pw-confirm" className="tp-input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
           </div>
         </div>
         {error && <p className="tp-error">{error}</p>}
@@ -647,15 +645,15 @@ function PinCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser)
         <div className="account__fields account__fields--stack">
           <div className="tp-field" {...mark('pin-new')}>
             <label className="tp-label" htmlFor="pin-new">{user.hasPin ? 'Novo PIN' : 'PIN'}</label>
-            <input id="pin-new" className="tp-input account__pin" type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_MAX_LENGTH} value={pin} onChange={(e) => setPin(digits(e.target.value))} />
+            <SecretInput what="PIN" id="pin-new" className="tp-input account__pin" inputMode="numeric" autoComplete="off" maxLength={PIN_MAX_LENGTH} value={pin} onChange={(e) => setPin(digits(e.target.value))} />
           </div>
           <div className="tp-field" {...mark('pin-confirm')}>
             <label className="tp-label" htmlFor="pin-confirm">Repita o PIN</label>
-            <input id="pin-confirm" className="tp-input account__pin" type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_MAX_LENGTH} value={confirm} onChange={(e) => setConfirm(digits(e.target.value))} />
+            <SecretInput what="PIN" id="pin-confirm" className="tp-input account__pin" inputMode="numeric" autoComplete="off" maxLength={PIN_MAX_LENGTH} value={confirm} onChange={(e) => setConfirm(digits(e.target.value))} />
           </div>
           <div className="tp-field" {...mark('pin-current')}>
             <label className="tp-label" htmlFor="pin-current">Senha atual</label>
-            <input id="pin-current" className="tp-input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+            <SecretInput id="pin-current" className="tp-input" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
           </div>
         </div>
         <p className="tp-help">Evite números repetidos ou em sequência (1111, 1234).</p>

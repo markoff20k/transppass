@@ -1,6 +1,7 @@
 import { isApiErrorBody } from '@app/shared';
 import { ApiError, CLIENT_ID, api } from '@/lib/api-client';
 import { tokenStorage } from '@/lib/token-storage';
+import { BRAND_HEADER, brand, brandPayload } from '@/brand/brand';
 
 const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : '/api';
 
@@ -30,6 +31,7 @@ export async function garagePost<T>(path: string, body: unknown): Promise<T> {
       method: 'POST',
       headers: {
         'X-Client-Id': CLIENT_ID,
+        [BRAND_HEADER]: brand.id,
         'Content-Type': 'application/json',
         ...(tokenStorage.get()?.accessToken ? { Authorization: `Bearer ${tokenStorage.get()?.accessToken}` } : {}),
       },
@@ -43,7 +45,9 @@ export async function garagePost<T>(path: string, body: unknown): Promise<T> {
     } catch {
       throw failure(path, 0, 'Não foi possível conectar ao servidor. Verifique sua conexão e tente de novo.');
     }
-    return { res, payload: await res.json().catch(() => null) };
+    const payload: unknown = await res.json().catch(() => null);
+    // Mensagem de erro só é exibida: sai com o nome da marca desta aba.
+    return { res, payload: res.ok ? payload : brandPayload(payload) };
   };
 
   let { res, payload } = await attempt();

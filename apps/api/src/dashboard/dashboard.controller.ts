@@ -42,6 +42,7 @@ import {
   type DashboardQuery,
   type DashboardWidget,
   type FleetFacetVehicle,
+  type GarageFlow,
   type MkbfSeries,
   type MkbfSeriesQuery,
   type PreventiveBurndown,
@@ -62,6 +63,7 @@ import { PreventiveBurndownService } from './preventive-burndown.service';
 import { FoundDefectsService } from './found-defects.service';
 import { MaintenanceCostService } from './maintenance-cost.service';
 import { CriticalCarsService } from './critical-cars.service';
+import { GarageFlowService } from './garage-flow.service';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -77,6 +79,7 @@ export class DashboardController {
     private readonly foundDefectsService: FoundDefectsService,
     private readonly maintenanceCostService: MaintenanceCostService,
     private readonly criticalCarsService: CriticalCarsService,
+    private readonly garageFlow: GarageFlowService,
   ) {}
 
   /** A foto da garagem numa chamada so — tela inicial apos o login. */
@@ -85,6 +88,12 @@ export class DashboardController {
     @Query(new ZodValidationPipe(dashboardQuerySchema)) query: DashboardQuery,
   ): Promise<DashboardData> {
     return this.dashboard.build(query);
+  }
+
+  /** Fluxo da garagem agora: os carros fora da rua em cada etapa, os atrasados e o gargalo (mesma frota do anel). */
+  @Get('flow')
+  flow(): Promise<GarageFlow> {
+    return this.garageFlow.build();
   }
 
   /** Letreiro do Dashboard: fatos em andamento (socorro, SLA de OS e peça, fila, reserva, preventiva), uma linha cada. */

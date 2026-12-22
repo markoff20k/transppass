@@ -6,7 +6,7 @@ import type { WorkOrderStageKey } from '../work-orders/work-order-stage.js';
  *
  * - Plano do dia: os carros que a oficina consegue devolver à rua hoje, em ordem e com a meta de
  *   horário, e as horas de operação que voltam com isso;
- * - Serviço que não resolveu: a mesma falha voltando no mesmo carro em até 30 dias;
+ * - Falha reincidente: a mesma falha voltando no mesmo carro em até 30 dias;
  * - Carros em risco: os carros com mais chance de quebrar nos próximos 14 dias, com o acerto da
  *   conta medido no próprio histórico.
  *
@@ -92,7 +92,7 @@ export interface DayPlan {
   riskHitPer20: number | null;
 }
 
-// --- Serviço que não resolveu ----------------------------------------------------------------
+// --- Falha reincidente ----------------------------------------------------------------
 
 /** A mesma falha volta no carro em até tantos dias: o serviço anterior não resolveu. */
 export const REPEAT_WINDOW_DAYS = 30;
@@ -110,6 +110,11 @@ export interface RepeatEpisode {
   actions: string | null;
   /** Peças aplicadas na ficha. */
   parts: string[];
+  /**
+   * Em carros iguais, quantas vezes esse mesmo serviço foi feito nessa falha e em quantas a falha
+   * voltou em até 30 dias. Nulo com menos de REPEAT_RETURN_MIN_CASES casos.
+   */
+  returnRate: { returned: number; of: number } | null;
 }
 
 export interface RepeatChain {
@@ -139,9 +144,32 @@ export interface RepeatFailures {
   summary: { from: string; to: string; breakdowns: number; returns: number; rescueReturns: number };
 }
 
-/** O que resolveu a mesma falha em carros do mesmo modelo. */
+/** Taxa de volta de um serviço: só aparece com tantos casos em carros iguais. */
+export const REPEAT_RETURN_MIN_CASES = 5;
+
+/**
+ * De onde veio a base da resposta, do mais parecido ao mais amplo: carros iguais (mesmo chassi),
+ * mesma família de chassi (O500), mesma tecnologia (diesel ou elétrico) e a frota toda.
+ */
+export const REPEAT_SCOPES = ['MODEL', 'CHASSIS_FAMILY', 'TECHNOLOGY', 'FLEET'] as const;
+export type RepeatScope = (typeof REPEAT_SCOPES)[number];
+
+/** Onde a causa costuma estar: o item constatado na ficha que encerrou a mesma falha em outros carros. */
+export interface RepeatCauses {
+  scope: RepeatScope;
+  /** O nome da base para a frase: o modelo ("O500 U-AC"), a família ("O500"), "a diesel" ou "elétricos"; vazio na frota toda. */
+  scopeLabel: string;
+  /** FIRM: 3 casos ou mais e 15% das vezes. HINT: indício, com 2 casos. */
+  confidence: 'FIRM' | 'HINT';
+  /** Quantas vezes essa falha parou de voltar na base (cadeias encerradas). */
+  of: number;
+  /** Os itens mais frequentes (até 3), com a contagem de cada um. */
+  items: { label: string; cases: number }[];
+}
+
+/** A peça mais aplicada no conserto que encerrou a mesma falha em carros iguais. */
 export interface RepeatFix {
-  /** A peça mais aplicada na ficha que encerrou a cadeia (sem nova volta em 60 dias). */
+  /** A peça, pelo nome de catálogo mais usado (variações de medida e recondicionado contam juntas). */
   part: string;
   /** Em quantas cadeias encerradas a peça apareceu, e de quantas. */
   cases: number;
@@ -149,8 +177,11 @@ export interface RepeatFix {
 }
 
 export interface RepeatChainDetail extends RepeatChain {
+  /** O que já foi feito neste carro, vez a vez. */
   episodes: RepeatEpisode[];
-  /** O que costuma resolver em carros iguais; nulo sem casos suficientes. */
+  /** Onde a causa costuma estar; nulo quando a falha ainda não se encerrou em outro carro da frota. */
+  causes: RepeatCauses | null;
+  /** A peça do conserto que encerrou, em carros iguais; nulo sem casos suficientes. */
   fix: RepeatFix | null;
   /** A peça sugerida já foi aplicada nas tentativas deste carro. */
   fixAlreadyTried: boolean;

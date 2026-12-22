@@ -1,6 +1,8 @@
 import { ChevronDown, GripVertical } from 'lucide-react';
 import { useI18n } from '@/i18n/i18n.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
+// O esqueleto do fluxo usa as medidas do cartão real.
+import '@/components/dashboard/garage-flow/garage-flow.css';
 
 /** Alça e botão de recolher no mesmo lugar dos cartões reais: o cabeçalho não pula quando o dado entra. */
 const Grip = () => (
@@ -17,26 +19,24 @@ const Toggle = () => (
 /**
  * Esqueleto da seção "Agora" do Dashboard enquanto a consulta principal não
  * chega: os cartões com o mesmo vidro, os mesmos títulos e a mesma geometria
- * dos reais (anel, trilho de seis etapas, três números, últimos eventos,
- * grade de carros), com o brilho de carregamento no lugar dos dados. Nada
+ * dos reais (painel do fluxo, três números, últimos eventos, grade de
+ * carros), com o brilho de carregamento no lugar dos dados. Nada
  * muda de lugar quando o dado entra. A seção de indicadores não depende dele
  * e carrega sozinha ao mesmo tempo.
  */
 export function DashboardSkeleton() {
   const { t } = useI18n();
-  // Seis etapas no trilho e o Bacalhau pendurado sob a Oficina, como no fluxo real.
-  const stages = ['triage', 'field', 'queue', 'shop', 'cleaning', 'release'] as const;
   return (
     <div className="dash-skel" aria-busy="true" aria-label={t.dash.loading}>
       {/* Fluxo da garagem agora */}
-      <section className="dash-hero dash-glass dash-skel__card">
-        <div className="ccard__head dash-skel__head">
+      <section className="dash-hero dash-glass gfx-card dash-skel__card">
+        <div className="ccard__head gfx-head dash-skel__head">
           <Grip />
           <div>
             <h3>{t.dash.flowTitle}</h3>
             <span className="chart__hint">{t.dash.flowHint}</span>
           </div>
-          <span className="dash-skel__chips">
+          <span className="dash-skel__chips" style={{ gridArea: 'l', justifySelf: 'end' }}>
             <i className="skel skel--chip" style={{ width: 76 }} />
             <i className="skel skel--chip" style={{ width: 84 }} />
             <i className="skel skel--chip" style={{ width: 104 }} />
@@ -44,44 +44,18 @@ export function DashboardSkeleton() {
           </span>
           <Toggle />
         </div>
-        <div className="dash-hero__grid dash-skel__hero">
-          <div className="dash-gauge">
-            <div className="dash-skel__ring">
-              <span className="dash-skel__ring-inner">
-                <i className="skel skel--bar" style={{ width: 84, height: 30 }} />
-                <i className="skel skel--bar" style={{ width: 96, height: 10 }} />
-              </span>
-            </div>
-            <i className="skel skel--bar" style={{ width: 150, height: 12 }} />
-            <i className="skel skel--bar" style={{ width: 118, height: 10 }} />
+        <div className="gfx-skel">
+          <i className="skel gfx-skel__lead" />
+          <div className="gfx-skel__panel">
+            <BrandLoader size={34} label={t.dash.loading.replace(/…$/, '')} />
           </div>
-          <div className="dash-flow-wrap">
-            <ol className="dash-flow dash-skel__flow" aria-hidden>
-              {stages.map((s) => (
-                <li key={s} className="dash-flow__stage">
-                  <i className="skel dash-skel__node" />
-                  <span className="dash-skel__stage">{t.dash.stages[s]}</span>
-                </li>
+          <div className="gfx-skel__foot">
+            <i className="skel skel--bar" style={{ height: 10, width: '100%' }} />
+            <span>
+              {[0, 1, 2, 3].map((i) => (
+                <i key={i} className="skel skel--bar" style={{ height: 12, width: 72 + (i % 2) * 20 }} />
               ))}
-              <li className="dash-flow__stage dash-flow__stage--branch">
-                <span className="dash-flow__branch">
-                  <span>{t.dash.flowBranch}</span>
-                </span>
-                <i className="skel dash-skel__node" />
-                <span className="dash-skel__stage">{t.dash.stages.part}</span>
-              </li>
-            </ol>
-            <div className="dash-skel__center">
-              <BrandLoader size={34} label={t.dash.loading.replace(/…$/, '')} />
-            </div>
-            <div className="status-summary">
-              <i className="skel skel--bar" style={{ height: 10, width: '100%' }} />
-              <div className="dash-skel__legend">
-                {[0, 1, 2, 3].map((i) => (
-                  <i key={i} className="skel skel--bar" style={{ height: 12, width: 72 + (i % 2) * 20 }} />
-                ))}
-              </div>
-            </div>
+            </span>
           </div>
         </div>
       </section>

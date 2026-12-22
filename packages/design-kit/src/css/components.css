@@ -231,7 +231,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   color: var(--color-danger-text);
 }
 
-/* Texto de "pendente de ação" (atrasada, estourada, vencida): roxo. O vermelho de .tp-error é só para o crítico. */
+/* Texto de "pendente de ação" (atrasada, vencida): roxo. O vermelho de .tp-error é só para o crítico. */
 .tp-pending-text { color: var(--color-pending-text); }
 /* Texto de peça (sem saldo, abaixo do pedido): âmbar, o mesmo de "Aguardando peça". */
 .tp-warning-text { color: var(--color-warning-text); }
@@ -462,13 +462,13 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 
 .tp-badge--success { background: var(--color-success-solid); color: var(--color-on-solid); }
 .tp-badge--warning { background: var(--color-warning-solid); color: var(--color-on-solid); }
-/* Vermelho: só o crítico (segurança, erro, reprovação). Roxo: pendente de ação (atrasada, estourada, vencida). */
+/* Vermelho: só o crítico (segurança, erro, reprovação). Roxo: pendente de ação (atrasada, vencida). */
 .tp-badge--danger { background: var(--color-danger-solid); color: var(--color-on-solid); }
 .tp-badge--pending { background: var(--color-pending-solid); color: var(--color-on-pending); }
 .tp-badge--info { background: var(--color-info-solid); color: var(--color-on-solid); }
 /* Laranja é só botão (13/12/2026): o selo "brand" que sobrou cai no neutro. */
 .tp-badge--brand { background: var(--color-neutral-solid); color: var(--color-on-solid); }
-/* Tolerância da preventiva: escala roxa própria (Oportunidade → No ponto → No limite → Vencida), para
+/* Tolerância da preventiva: escala roxa própria (Próximo ao prazo → Dentro do prazo → Próximo do limite → Vencida), para
    nunca repetir a cor de uma criticidade (Segurança, Socorro, Preventiva, Corretiva) na mesma tela. */
 .tp-badge--tol-opportunity { background: var(--color-tol-opportunity-bg); color: var(--color-tol-opportunity-fg); }
 .tp-badge--tol-due { background: var(--color-tol-due-bg); color: var(--color-tol-due-fg); }
@@ -486,7 +486,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
  * baixo. A cor vem da família (`data-sit`), que também pinta o contador do mesmo grupo,
  * e é a MESMA do selo padrão (.tp-badge, tokens --color-*-solid) para o mesmo estado em
  * qualquer tela: azul anda, cinza espera a vez de alguém, âmbar travou (como "Aguardando
- * peça" da OS), vermelho é retrabalho, verde está pronto. O atraso (`late`) é o roxo de "estourada". Não é botão: sem hover, sem sombra.
+ * peça" da OS), vermelho é retrabalho, verde está pronto. O atraso (`late`) é o roxo de "atrasada". Não é botão: sem hover, sem sombra.
  */
 [data-sit='run'] { --sit-bg: var(--color-info-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-info-soft); --sit-text: var(--color-info-text); }
 [data-sit='wait'] { --sit-bg: var(--color-neutral-solid); --sit-fg: var(--color-on-solid); --sit-soft: var(--color-neutral-soft); --sit-text: var(--color-neutral-text); }

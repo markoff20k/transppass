@@ -1,10 +1,10 @@
+import { currentBrand, iaName } from '../common/brand';
 import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   formatDuration,
   IA_INDICATORS_TTL_MINUTES,
-  IA_NAME,
   type AvailabilityImpact,
   type DashboardWidget,
   type IaImpactInput,
@@ -90,7 +90,8 @@ const LABELS: Record<WidgetKind, string> = {
   topFailures: 'Maiores falhas',
 };
 
-const SYSTEM = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema. A exceção é o cartão com "semQuebraNoPeriodo": ele rodou sem quebrar (o MKBF não tem divisão a fazer), e isso é um resultado bom, com os km rodados, nunca falta de dado.
+/** Instruções de sistema, com o nome da IA e da empresa da marca do pedido. */
+const systemPrompt = () => `Você é a ${iaName()}, agente de PCM ${currentBrand().iaCompany}. Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${iaName()}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema. A exceção é o cartão com "semQuebraNoPeriodo": ele rodou sem quebrar (o MKBF não tem divisão a fazer), e isso é um resultado bom, com os km rodados, nunca falta de dado.
 Formato: responda só com o JSON pedido, válido. Dentro dos textos nunca use aspas duplas; para destacar um termo use aspas simples ('assim').`;
 
 /**
@@ -133,7 +134,7 @@ export class IaIndicatorsService {
     return this.cached(`impact:${input.kind}:${input.from}:${input.to}`, input.force, async (provider) => {
       const q = { from: input.from, to: input.to };
       const facts = input.kind === 'mkbf' ? mkbfFacts(await this.impacts.mkbf(q)) : availabilityFacts(await this.impacts.availability(q));
-      if (!facts) throw new ServiceUnavailableException('Não há dado neste período para a ia.Transppass ler.');
+      if (!facts) throw new ServiceUnavailableException(`Não há dado neste período para a ${iaName()} ler.`);
       const prompt = `Leia a análise de impacto abaixo (JSON): ela abre o indicador do período por carro, e todos os números já estão calculados e escritos como devem aparecer. Escreva a leitura para o gestor de manutenção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
 {"summary": "1 ou 2 frases, até 260 caracteres: o resultado do período e onde a perda se concentra", "items": [{"tone": "good|bad|warn|info", "title": "até 70 caracteres, com o número principal", "text": "1 ou 2 frases, até 220 caracteres"}]}
 
@@ -149,7 +150,7 @@ Regras:
 
 <impacto>${JSON.stringify(facts)}</impacto>`;
       const parsed = await this.completeJson(provider, prompt, 2000, impactSchema, `leitura de impacto ${input.kind}`);
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString() } satisfies IaImpactReading;
     }) as Promise<IaImpactReading>;
   }
@@ -197,7 +198,7 @@ Regras:
 
 <pagina>${JSON.stringify(data)}</pagina>`;
       const parsed = await this.completeJson(provider, prompt, 4000, pageSchema, `leitura da página ${name}`);
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString(), dataThrough: (data as { dataThrough: string | null }).dataThrough } satisfies IaPageReading;
     }) as Promise<IaPageReading>;
   }
@@ -531,7 +532,7 @@ Regras:
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
       const parsed = await this.completeJson(provider, prompt, 4000, sectionSchema, 'leitura dos indicadores');
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       // Só vale item de cartão que está na tela (o burndown, quando foi lido).
       const kinds = new Set<string>([...refs.map((r) => r.kind), ...(pb ? [pb.kind] : [])]);
       return {
@@ -570,7 +571,7 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
 
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -597,7 +598,7 @@ Regras:
 
 <comparacao>${JSON.stringify(facts)}</comparacao>`;
     const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind} (Comparar)`);
-    if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+    if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
     return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() };
   }
 
@@ -662,7 +663,7 @@ Regras:
 
 <preventivas>${JSON.stringify(facts)}</preventivas>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão das preventivas');
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -691,7 +692,7 @@ Regras:
 
 <defeitos>${JSON.stringify(facts)}</defeitos>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão dos defeitos');
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -720,7 +721,7 @@ Regras:
 
 <custo>${JSON.stringify(facts)}</custo>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão do custo de manutenção');
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -751,7 +752,7 @@ Regras:
 
 <criticos>${JSON.stringify(facts)}</criticos>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão Carros críticos');
-      if (!parsed) throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado.');
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -825,8 +826,10 @@ Regras:
     };
   }
 
-  private async cached<T>(key: string, force: boolean, make: (provider: IaProvider) => Promise<T>): Promise<T> {
-    if (!this.provider) throw new ServiceUnavailableException('A ia.Transppass está desligada nesta instalação. Avise o administrador do sistema.');
+  private async cached<T>(baseKey: string, force: boolean, make: (provider: IaProvider) => Promise<T>): Promise<T> {
+    // O texto cita a marca do pedido: cada marca guarda a sua leitura.
+    const key = `${currentBrand().id}|${baseKey}`;
+    if (!this.provider) throw new ServiceUnavailableException(`A ${iaName()} está desligada nesta instalação. Avise o administrador do sistema.`);
     const hit = this.cache.get(key);
     if (!force && hit && Date.now() - hit.at < IA_INDICATORS_TTL_MINUTES * 60_000) return hit.value as T;
     const running = this.inFlight.get(key);
@@ -874,7 +877,7 @@ Sua resposta anterior não era um JSON válido (${r.reason}). Responda de novo S
   private async complete(provider: IaProvider, prompt: string, maxTokens: number, what: string): Promise<string> {
     const started = Date.now();
     try {
-      const out = await provider.complete({ system: SYSTEM, prompt, maxTokens });
+      const out = await provider.complete({ system: systemPrompt(), prompt, maxTokens });
       this.log.log(`${what} redigida (${provider.kind}, ${Math.round((Date.now() - started) / 100) / 10} s)`);
       return out.text;
     } catch (err) {

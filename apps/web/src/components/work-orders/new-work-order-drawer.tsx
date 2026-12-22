@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Info } from 'lucide-react';
 import {
-  WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
   WorkOrderType,
   type Paginated,
@@ -17,6 +16,7 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { SearchSelect, type SearchOption } from '@/components/ui/search-select';
 import { VehiclePicker, type PickerVehicle } from '@/components/ui/vehicle-picker';
+import { useOfficeStatus } from '@/components/garage/use-office-status';
 
 const TYPES = [WorkOrderType.CORRECTIVE, WorkOrderType.PREVENTIVE] as const;
 /** Os limites do serviço digitado, os mesmos da API. */
@@ -43,6 +43,7 @@ export function NewWorkOrderDrawer({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const office = useOfficeStatus();
   const [type, setType] = useState<WorkOrderType>(WorkOrderType.CORRECTIVE);
   const [vehicleId, setVehicleId] = useState(vehicle?.id ?? '');
   const [taskId, setTaskId] = useState('');
@@ -251,7 +252,7 @@ export function NewWorkOrderDrawer({
                   <li key={w.id}>
                     <Link to={`/os/${w.id}`} className="tp-ref" onClick={onClose}>{w.code}</Link>
                     {' · '}
-                    {WORK_ORDER_STATUS_LABELS[w.status]}
+                    {office(w.id, w.status).label}
                     {w.reason ? ` · ${w.reason}` : ''}
                   </li>
                 ))}

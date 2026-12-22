@@ -4,12 +4,14 @@ import { DOWNTIME_CAUSE_LABELS, DowntimeCause, VEHICLE_CLASS_LABELS, VEHICLE_STA
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode } from '@/components/ui/car-code';
-import { TransppassLogo, TransppassMark } from '@/components/brand/transppass-logo';
+import { brand } from '@/brand/brand';
+import { BrandLogo, BrandMark } from '@/brand/brand-logo';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Drawer } from '@/components/ui/drawer';
 import { Modal } from '@/components/ui/modal';
 import { ActionTip, InfoTip } from '@/components/ui/info-tip';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { KpiConsoleDemo } from '@/components/ui/kpi-console-demo';
 import { SituationPlate } from '@/components/queue/situation';
 
 /** As placas de situação da oficina, na ordem das famílias: andando, aguardando, travado, retrabalho, pronto. */
@@ -17,6 +19,10 @@ const PLATE_DEMO: WorkOrderStageKey[] = [
   'IN_PROGRESS', 'IN_CLEANING', 'TO_START', 'AWAITING_TECH_CLOSE', 'AWAITING_INSPECTION', 'AWAITING_CLEANING',
   'NO_TASKS', 'BACALHAU', 'CLEANING_DAMAGE', 'REWORK', 'READY_TO_RELEASE',
 ];
+/** Textos da referência que citam a cor e o logotipo: cada marca descreve a sua. */
+const CSC = brand.id === 'csc';
+const TINT = CSC ? 'verde-água' : 'laranja';
+
 const plateStage = (key: WorkOrderStageKey): WorkOrderStage => ({ key, label: '', detail: null, tone: 'neutral', owner: null, action: null });
 
 /**
@@ -35,7 +41,7 @@ export function DesignKitPage() {
     eyebrow: 'Sistema',
     title: 'Design kit',
     description:
-      'As duas cores vieram do logo da Transppass. Tudo aqui é renderizado com o CSS que a aplicação usa.',
+      `As duas cores vieram do logo da ${brand.name}. Tudo aqui é renderizado com o CSS que a aplicação usa.`,
   });
 
   return (
@@ -44,38 +50,39 @@ export function DesignKitPage() {
       <section className="tp-card">
         <h2>Marca</h2>
         <p className="tp-muted">
-          Extraídas do logo, pixel a pixel: o grafite ocupa 2.631 px do arquivo e o laranja 272 px.
-          Essa proporção é a regra de uso — o grafite estrutura, o laranja pontua.
+          {CSC
+            ? 'O verde-água veio das setas do logotipo do Grupo CSC; o grafite é a estrutura do sistema (menu, cabeçalho e texto). A regra de uso é a proporção: o grafite estrutura, o verde-água pontua.'
+            : 'Extraídas do logo, pixel a pixel: o grafite ocupa 2.631 px do arquivo e o laranja 272 px. Essa proporção é a regra de uso — o grafite estrutura, o laranja pontua.'}
         </p>
         <div className="swatch-grid">
-          <Swatch name="Grafite" hex={BRAND.graphite} note="Monograma e wordmark · 90,6% da área" />
-          <Swatch name="Laranja" hex={BRAND.orange} note="O ponto da figura · 9,4% da área" />
+          <Swatch name="Grafite" hex={BRAND.graphite} note={CSC ? 'Menu, cabeçalho e texto' : 'Monograma e wordmark · 90,6% da área'} />
+          <Swatch name={brand.id === 'csc' ? 'Verde-água' : 'Laranja'} hex={brand.id === 'csc' ? brand.color : BRAND.orange} note={brand.id === 'csc' ? 'As setas do logotipo' : 'O ponto da figura · 9,4% da área'} />
         </div>
 
         <h3>Logo vetorial</h3>
         <p className="tp-muted">
-          Reconstruído da geometria medida no arquivo original. O grafite usa <code>currentColor</code>,
-          então o mesmo desenho funciona sobre qualquer fundo. O laranja é fixo.
+          {CSC ? 'Composição provisória: o nome em texto e as duas setas desenhadas, até o logotipo oficial em vetor ser fornecido.' : 'Reconstruído da geometria medida no arquivo original.'} O grafite usa <code>currentColor</code>,
+          então o mesmo desenho funciona sobre qualquer fundo. O {TINT} é fixo.
         </p>
         <div className="logo-specimens">
           <div className="logo-specimen logo-specimen--light">
-            <TransppassLogo height={48} />
+            <BrandLogo height={48} />
           </div>
           <div className="logo-specimen logo-specimen--dark">
-            <TransppassLogo height={48} />
+            <BrandLogo height={48} />
           </div>
           <div className="logo-specimen logo-specimen--brand">
-            <TransppassMark size={44} />
+            <BrandMark size={44} />
           </div>
         </div>
 
         <div className="tp-alert tp-alert--warning">
-          <strong>A armadilha da marca laranja</strong>
+          <strong>A armadilha da marca {TINT}</strong>
           <p>
-            Branco sobre <code>#f87509</code> dá 2,79:1 — reprova em AA, inclusive no botão primário.
-            Grafite 950 sobre o mesmo laranja dá 6,45:1. Por isso existem três tokens que parecem o
+            Branco sobre <code>{brand.color}</code> dá {CSC ? '3,11:1' : '2,79:1'} — reprova em AA, inclusive no botão primário.{' '}
+            {CSC ? 'Grafite 900' : 'Grafite 950'} sobre o mesmo {TINT} dá {CSC ? '5,01:1' : '6,45:1'}. Por isso existem três tokens que parecem o
             mesmo: <code>--color-brand</code> preenche, <code>--color-brand-text</code> escreve, e{' '}
-            <code>--color-text-on-brand</code> vai sobre o laranja — nunca branco.
+            <code>--color-text-on-brand</code> vai sobre o {TINT} — nunca branco.
           </p>
         </div>
       </section>
@@ -121,7 +128,7 @@ export function DesignKitPage() {
       {/* ---- Escalas ---- */}
       <section className="tp-card">
         <h2>Escalas</h2>
-        <Ramp label="Laranja" prefix="tp-orange" steps={[...SCALE, 950]} anchor={500} />
+        <Ramp label={brand.id === 'csc' ? 'Verde-água' : 'Laranja'} prefix="tp-orange" steps={[...SCALE, 950]} anchor={500} />
         <Ramp label="Grafite" prefix="tp-graphite" steps={[...SCALE, 950]} anchor={700} />
         <Ramp label="Verde" prefix="tp-green" steps={SCALE} />
         <Ramp label="Âmbar" prefix="tp-amber" steps={SCALE} />
@@ -133,7 +140,7 @@ export function DesignKitPage() {
       <section className="tp-card">
         <h2>Tokens semânticos</h2>
         <p className="tp-muted">
-          Nenhum componente conhece "laranja 500"; ele conhece "cor da ação primária". É esta camada
+          Nenhum componente conhece "{TINT} 500"; ele conhece "cor da ação primária". É esta camada
           inteira que troca entre claro e escuro. Troque o tema no header e veja os quadrados mudarem.
         </p>
         <div className="token-grid">
@@ -179,12 +186,7 @@ export function DesignKitPage() {
       <section className="tp-card">
         <h2>Botões</h2>
         <p className="tp-muted">
-          A ação padrão é grafite. O laranja fica para a ação principal da tela — no máximo uma por
-          tela, senão deixa de significar alguma coisa. O amarelo é a oportunidade que pede ação agora
-          (ex.: "Encaixar preventiva"). O texto de todos os botões é o cinza chumbo da Transppass (#333433,
-          o da barra do topo), nunca preto; no tema escuro, secundário e discreto seguem o texto claro.
-          O discreto já tem fundo cinza em repouso; no hover o laranja clareia e o cinza escurece.
-          Botão cuja ação não é óbvia ganha a dica no hover (ActionTip): o que o clique faz, antes de clicar.
+          {`A ação padrão é grafite. O ${TINT} fica para a ação principal da tela — no máximo uma por tela, senão deixa de significar alguma coisa. O amarelo é a oportunidade que pede ação agora (ex.: "Encaixar preventiva"). O texto de todos os botões é o cinza chumbo da ${brand.name} (#333433, o da barra do topo), nunca preto; no tema escuro, secundário e discreto seguem o texto claro. O discreto já tem fundo cinza em repouso; no hover o ${TINT} clareia e o cinza escurece. Botão cuja ação não é óbvia ganha a dica no hover (ActionTip): o que o clique faz, antes de clicar.`}
         </p>
         <div className="tp-btn-group">
           <button type="button" className="tp-btn">Ação padrão</button>
@@ -261,9 +263,7 @@ export function DesignKitPage() {
       <section className="tp-card">
         <h2>Loader da marca</h2>
         <p className="tp-muted">
-          Toda espera do sistema mostra o símbolo da Transppass em movimento: o cometa laranja corre o
-          contorno do P, a esfera respira e solta um halo. Tela cheia no boot e na troca de sessão;
-          compacto dentro de páginas e cards. Com movimento reduzido, fica parado.
+          {`Toda espera do sistema mostra o símbolo da ${brand.name} em movimento: ${CSC ? 'as duas setas acendem em sequência, da esquerda para a direita.' : 'o cometa laranja corre o contorno do P, a esfera respira e solta um halo.'} Tela cheia no boot e na troca de sessão; compacto dentro de páginas e cards. Com movimento reduzido, fica parado.`}
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 'var(--tp-space-4)', alignItems: 'center' }}>
           <BrandLoader size={84} wordmark label="Preparando a garagem" />
@@ -299,7 +299,7 @@ export function DesignKitPage() {
         <h3>Cores de estado</h3>
         <p className="tp-muted">
           Vermelho só para o crítico (segurança, erro, ação destrutiva). Roxo para o que precisa de ação
-          (atrasada, estourada, vencida). Âmbar para o que pede atenção (quase vencendo, no limite).
+          (atrasada, vencida). Âmbar para o que pede atenção (quase vencendo, no limite).
         </p>
         <div className="tp-row">
           <span className="tp-badge tp-badge--danger">Segurança</span>
@@ -308,7 +308,7 @@ export function DesignKitPage() {
         </div>
         <div className="tp-row">
           <span className="tp-error">Falta preencher</span>
-          <span className="tp-pending-text">Previsão estourada</span>
+          <span className="tp-pending-text">Previsão vencida</span>
         </div>
         <h3>Selo em duas linhas</h3>
         <p className="tp-muted">O tipo em cima e a situação embaixo, na cor da situação (OS na fila: tipo e prioridade).</p>
@@ -333,9 +333,9 @@ export function DesignKitPage() {
           (Segurança vermelho, Socorro âmbar, Preventiva azul, Corretiva cinza), que aparece na mesma tela.
         </p>
         <div className="tp-row">
-          <span className="tp-badge tp-badge--status tp-badge--tol-opportunity">Oportunidade</span>
-          <span className="tp-badge tp-badge--status tp-badge--tol-due">No ponto</span>
-          <span className="tp-badge tp-badge--status tp-badge--tol-limit">No limite</span>
+          <span className="tp-badge tp-badge--status tp-badge--tol-opportunity">Próximo ao prazo</span>
+          <span className="tp-badge tp-badge--status tp-badge--tol-due">Dentro do prazo</span>
+          <span className="tp-badge tp-badge--status tp-badge--tol-limit">Próximo do limite</span>
           <span className="tp-badge tp-badge--status tp-badge--tol-overdue">Vencida</span>
         </div>
       </section>
@@ -413,20 +413,14 @@ export function DesignKitPage() {
         }
       >
         <p className="tp-muted">
-          O estado fica salvo na conta. As leituras da ia.Transppass começam recolhidas ("abra para ler") e só
-          são pedidas quando a pessoa abre.
+          {`O estado fica salvo na conta. As leituras da ${brand.ia} começam recolhidas ("abra para ler") e só são pedidas quando a pessoa abre.`}
         </p>
       </CollapsibleCard>
 
       {/* ---- KPI e composição ---- */}
       <section className="tp-card">
         <h2>Indicadores e decomposição</h2>
-        <div className="tp-kpi-row">
-          <div className="tp-kpi"><span className="tp-kpi__label">MKBF</span><strong className="tp-kpi__value">8.420 km</strong></div>
-          <div className="tp-kpi tp-kpi--good"><span className="tp-kpi__label">Disponibilidade</span><strong className="tp-kpi__value">87,4%</strong></div>
-          <div className="tp-kpi tp-kpi--warn"><span className="tp-kpi__label">Km degradado</span><strong className="tp-kpi__value">3</strong><span className="tp-kpi__note">Sem leitura há mais de 2 dias</span></div>
-          <div className="tp-kpi tp-kpi--pending"><span className="tp-kpi__label">Prazos vencidos</span><strong className="tp-kpi__value">2</strong></div>
-        </div>
+        <KpiConsoleDemo />
         <h3>Decomposição da indisponibilidade</h3>
         <div className="tp-bar">
           {BREAKDOWN.map((b) => (
@@ -481,10 +475,10 @@ export function DesignKitPage() {
         <ul className="rules">
           <li><strong>Cor nunca é o único sinal.</strong> Toda linha marcada e todo segmento de barra vêm com texto ou etiqueta.</li>
           <li><strong>Alvo de chão tem 48px.</strong> Socorro, sub-OS, inspeção e limpeza são operados com uma mão e com luva.</li>
-          <li><strong>Foco sempre visível.</strong> Anel laranja de contorno duplo, que funciona nos dois temas. Nunca remover.</li>
+          <li><strong>Foco sempre visível.</strong> Anel {TINT} de contorno duplo, que funciona nos dois temas. Nunca remover.</li>
           <li><strong>Números alinham.</strong> <code>tabular-nums</code> em tabela e KPI — ler km em coluna desalinhada é erro real.</li>
           <li><strong>O escuro não é preto.</strong> Preto puro com texto branco vibra e cansa em turno de 8 horas.</li>
-          <li><strong>Um laranja por tela.</strong> A ação padrão é grafite; o laranja é a ação principal daquela tela.</li>
+          <li><strong>Um {TINT} por tela.</strong> A ação padrão é grafite; o {TINT} é a ação principal daquela tela.</li>
           <li><strong>Responsivo é inegociável.</strong> Sidebar vira gaveta abaixo de 1024px; abaixo de 640px, tudo que é ação vira alvo de largura cheia.</li>
           <li><strong>Texto de botão é cinza chumbo.</strong> #333433 em todos os botões, o mesmo cinza da barra do topo; preto, nunca.</li>
           <li><strong>Painel é sempre centralizado.</strong> Nada de painel encostado na lateral.</li>

@@ -164,7 +164,7 @@ export class FuelService {
     if (!(await argon2.verify(user.pinHash, input.pin))) {
       fails.push(now);
       this.keyFails.set(userId, fails);
-      throw new UnauthorizedException('PIN incorreto. Confira e tente de novo.');
+      throw new UnauthorizedException('PIN incorreto. Confira e tente novamente.');
     }
     this.keyFails.delete(userId);
     const secret = randomBytes(32).toString('base64');

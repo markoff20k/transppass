@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { Bot, Loader2, Sparkles } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { UserRole, type BoardInsight, type IaReading, type ReadingSource } from '@app/shared';
@@ -53,12 +54,12 @@ export function MonthReading({
       id="indicadores.reading"
       defaultCollapsed
       className="tp-card reading"
-      label="ia.Transppass · Insights"
+      label={`${brand.ia} · Insights`}
       head={
         <>
           <div>
             <h3><Bot size={16} aria-hidden /> <IaName /> · Insights</h3>
-            <span className="chart__hint">a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da Transppass (ia.Transppass); clique numa data para abrir o dia</span>
+            <span className="chart__hint">{`a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`}</span>
           </div>
           <span className="reading__head-tools">
             <span className={`reading__source${source === 'ia' ? ' is-ia' : ''}`} title={generatedAt ? formatDateTime(generatedAt) : undefined}>

@@ -10,6 +10,26 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Transppass" />
     <title>Transppass PCM</title>
+    <!-- Marca pelo endereço, antes do primeiro paint: /csc abre o Grupo CSC (mesma regra de src/brand/brand.ts). -->
+    <script>
+      (function () {
+        var p = location.pathname;
+        if (!/^\/csc(\/|$)/i.test(p)) return;
+        // Endereço digitado em outra caixa (/CSC/fila): vira /csc/fila, que é como o roteador casa.
+        if (p.slice(0, 4) !== '/csc') history.replaceState(history.state, '', '/csc' + p.slice(4) + location.search + location.hash);
+        var d = document;
+        d.documentElement.setAttribute('data-brand', 'csc');
+        d.title = 'CSC PCM';
+        var set = function (sel, attr, value) {
+          var el = d.querySelector(sel);
+          if (el) el.setAttribute(attr, value);
+        };
+        set('link[rel="icon"]', 'href', '/favicon-csc.svg');
+        set('link[rel="manifest"]', 'href', '/manifest-csc.webmanifest');
+        set('link[rel="apple-touch-icon"]', 'href', '/icon-csc-192.png');
+        set('meta[name="apple-mobile-web-app-title"]', 'content', 'CSC');
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

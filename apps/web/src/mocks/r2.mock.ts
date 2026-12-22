@@ -303,7 +303,7 @@ const dailyBoard: DailyBoard = {
   mkbf: { last30: 5820, previous30: 5410, kmLast30: 2_250_000, returnsLast30: 386 },
   availability: { now: 0.92, last7: 0.9, target: 0.85 },
   rework: { rateLast30: 0.06, inspectionsLast30: 120, rejectionsLast30: 7 },
-  lostTrips: { yesterday: 1, last7: 4, last30: 11, note: 'janelas de reposição estouradas (RF-29) — proxy até a Operação apurar viagens perdidas' },
+  lostTrips: { yesterday: 1, last7: 4, last30: 11, note: 'janelas de reposição vencidas (RF-29) — proxy até a Operação apurar viagens perdidas' },
   workOrders: { open: 28, overdue: 3, openedYesterday: 14, releasedYesterday: 12, waitingPart: 4, inQueue: 7 },
   events: { yesterday: 13, last7: 92, avgPerDay7: 13.1 },
   dailyChecks: { fleet: 5, checked: 3, nok: 1 },

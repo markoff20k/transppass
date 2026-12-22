@@ -1,3 +1,4 @@
+import { currentBrand } from '../common/brand';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -142,7 +143,7 @@ export class AuthService {
     const link = await this.createResetLink(user.id);
     const sent = await this.mail.send(
       user.email,
-      'Redefinição de senha — Transppass PCM',
+      `Redefinição de senha — ${currentBrand().system}`,
       `Olá, ${user.name}.
 
 Para definir uma nova senha, abra o link abaixo (vale por 1 hora):
@@ -164,11 +165,12 @@ Se não foi você quem pediu, ignore esta mensagem.`,
       this.prisma.passwordResetToken.create({ data: { userId, tokenHash: hashToken(raw), expiresAt } }),
     ]);
     const base = this.config.get<string>('APP_URL') ?? this.config.get<string>('CORS_ORIGIN', 'http://localhost:5173').split(',')[0]!;
-    const url = `${base.replace(/\/$/, '')}/redefinir-senha?token=${raw}`;
+    // O link abre na marca de quem pediu (a tela de login ou o administrador, em /csc ou não).
+    const url = `${base.replace(/\/$/, '')}${currentBrand().basePath}/redefinir-senha?token=${raw}`;
     if (actorId) {
       const emailed = await this.mail.send(
         user.email,
-        'Redefinição de senha — Transppass PCM',
+        `Redefinição de senha — ${currentBrand().system}`,
         `Olá, ${user.name}.
 
 O administrador gerou um link para você definir uma nova senha (vale por 1 hora):

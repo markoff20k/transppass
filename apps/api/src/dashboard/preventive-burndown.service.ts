@@ -127,7 +127,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     });
   }
 
-  /** Carros perto de estourar (ou já além de) a tolerância de uma preventiva — regra do sininho. */
+  /** Carros perto de vencer (ou já além de) a tolerância de uma preventiva — regra do sininho. */
   nearTolerance(now = new Date()): Promise<NearToleranceWindow[]> {
     const today = brtDay(now);
     if (this.near && this.near.key === today && Date.now() - this.near.at < NEAR_TTL_MS) return this.near.value;

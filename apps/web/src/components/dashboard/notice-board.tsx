@@ -21,7 +21,7 @@ const RED_KINDS: ReadonlySet<DashboardNotice['kind']> = new Set(['rescue', 'safe
 type NoticeTone = NoticeSeverity | 'pending';
 
 /**
- * Cor do aviso na tela: o crítico que é só atraso (OS ou peça estourada, triagem
+ * Cor do aviso na tela: o crítico que é só atraso (OS ou peça atrasada, triagem
  * parada, preventiva vencida) vira roxo, "precisa de ação"; o vermelho fica para
  * o que é perigo de fato.
  */

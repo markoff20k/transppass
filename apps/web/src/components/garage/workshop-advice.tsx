@@ -9,6 +9,7 @@ import {
   type DayPlan,
   type DayPlanItem,
   type DayPlanSlot,
+  type RepeatCauses,
   type RepeatChain,
   type RepeatChainDetail,
   type RepeatFailures,
@@ -25,12 +26,13 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { IaBot, IaName } from '@/features/ia/ia-mark';
 import { useTableFilters } from '@/lib/table-filters';
 import { usePager } from '@/lib/pager';
+import { useOfficeStatus } from './use-office-status';
 
 /**
  * Apoio à decisão da oficina, na Garagem:
  *  - Plano de hoje (topo da aba Garagem): os carros que voltam à rua hoje, em duas formas de ver
  *    (Meta do dia e Por horário), com o bloco "Inspecionar antes de soltar" dos carros de risco;
- *  - Serviços que não resolveram: a lista para o PCM, o selo na linha da planilha e o aviso no
+ *  - Falhas reincidentes: a lista para o PCM, o selo na linha da planilha e o aviso no
  *    painel de liberação e na OS.
  * O sistema calcula tudo; a ia.Transppass só redige a frase do plano.
  */
@@ -53,12 +55,24 @@ const PLAN_VIEWS: { id: PlanView; label: string }[] = [
   { id: 'slots', label: 'Por horário' },
 ];
 
-/** O selo de situação da Garagem (mesmas cores da planilha); liberado sai verde. */
+/**
+ * O selo de situação da Garagem: o mesmo nome e a mesma cor da planilha logo abaixo, inclusive a
+ * etapa ("Serv. limpeza"). Enquanto a planilha não carregou, o status que veio com o plano.
+ */
 function PlanStatus({ item }: { item: DayPlanItem }) {
+  const office = useOfficeStatus();
+  const live = office(item.workOrderId, item.status);
+  if (live.fromSheet && live.status) {
+    return (
+      <span className="wa-status" data-s={live.status}>
+        {live.label}
+      </span>
+    );
+  }
   const s = item.releasedAt ? 'ENCERRADA' : item.status;
   return (
     <span className="wa-status" data-s={s}>
-      {item.releasedAt ? 'Liberado' : OFFICE_STATUS_LABELS[s]}
+      {OFFICE_STATUS_LABELS[s]}
     </span>
   );
 }
@@ -254,7 +268,7 @@ function RiskBlock({ plan }: { plan: DayPlan }) {
   );
 }
 
-// --- Serviço que não resolveu -------------------------------------------------------------------
+// --- Falha reincidente -------------------------------------------------------------------
 
 const chainTitle = (c: Pick<RepeatChain, 'times' | 'family' | 'spanDays'>) => `${c.times}ª vez por ${c.family} em ${c.spanDays} ${plural(c.spanDays, 'dia', 'dias')}`;
 
@@ -264,7 +278,7 @@ export function RepeatChip({ chains }: { chains: RepeatChain[] | undefined }) {
   const top = chains[0]!;
   const tip = chains.map(chainTitle).join(' · ');
   return (
-    <span className="wa-again" title={`Serviço que não resolveu: ${tip}`} aria-label={`Serviço que não resolveu: ${tip}`}>
+    <span className="wa-again" title={`Falha reincidente: ${tip}`} aria-label={`Falha reincidente: ${tip}`}>
       <RotateCcw size={12} aria-hidden />
       {top.times}ª vez
     </span>
@@ -308,38 +322,101 @@ function TimelineShort({ days }: { days: string[] }) {
   );
 }
 
-/** O que costuma resolver em carros iguais, em uma frase honesta. */
-function FixText({ c }: { c: RepeatChainDetail }) {
-  if (!c.fix) return <p className="wa-fix">Ainda não há casos suficientes em carros iguais para dizer o que resolve essa falha.</p>;
-  const base = `Em ${c.model ?? 'carros do mesmo modelo'}, das ${c.fix.of} vezes em que essa falha parou de voltar, ${c.fix.cases} tiveram a troca de ${c.fix.part} no último conserto.`;
+/** De onde veio a base, para a frase: "O500 U-AC", "carros da mesma família (O500)", "carros a diesel da frota", "toda a frota". */
+function causePlace(c: RepeatChainDetail, k: RepeatCauses): string {
+  if (k.scope === 'MODEL') return k.scopeLabel || c.model || 'carros iguais';
+  if (k.scope === 'CHASSIS_FAMILY') return `carros da mesma família (${k.scopeLabel})`;
+  if (k.scope === 'TECHNOLOGY') return `carros ${k.scopeLabel} da frota`;
+  return 'toda a frota';
+}
+
+/** A frase que apresenta a lista: diz a base, quantas vezes a falha parou de voltar e, fora dos carros iguais, por que a base é outra. */
+function causeLead(c: RepeatChainDetail, k: RepeatCauses): string {
+  const place = causePlace(c, k);
+  const times = `${k.of} ${plural(k.of, 'vez', 'vezes')} em que essa falha parou de voltar`;
+  if (k.confidence === 'HINT') return `Indício, com poucos casos: nas ${times} em ${place}, a causa estava em:`;
+  if (k.scope === 'MODEL') return `Em ${place}, das ${times}, a causa estava em:`;
+  const few = k.scope === 'CHASSIS_FAMILY' ? (c.model ?? 'carros iguais') : k.scope === 'TECHNOLOGY' ? 'carros iguais' : 'carros parecidos';
+  return `Ainda há poucos casos em ${few}. Em ${place}, das ${times}, a causa estava em:`;
+}
+
+/**
+ * Onde a causa costuma estar: a linha principal do caso. O item constatado na ficha que encerrou a
+ * mesma falha em outros carros, com a contagem; a peça do conserto vem de complemento, quando há.
+ * Sem base nenhuma, diz isso e o próximo passo.
+ */
+function Causes({ c }: { c: RepeatChainDetail }) {
+  const k = c.causes;
+  const top = k ? Math.max(...k.items.map((i) => i.cases)) : 0;
   return (
-    <p className="wa-fix">
-      {base}
-      {c.fixAlreadyTried ? ' Neste carro essa peça já foi trocada sem resolver: vale procurar a causa em volta dela.' : ' Neste carro ela ainda não foi trocada.'}
-    </p>
+    <section className="wa-cause">
+      <header className="wa-cause__head">
+        <h4>Onde a causa costuma estar</h4>
+        {k?.confidence === 'HINT' && <span className="tp-badge">Indício</span>}
+        {k?.scope === 'FLEET' && <span className="tp-badge">Base ampliada</span>}
+      </header>
+      {k ? (
+        <>
+          <p className="wa-cause__lead">{causeLead(c, k)}</p>
+          <ol className="wa-cause__list">
+            {k.items.map((i) => (
+              <li key={i.label}>
+                <b>{i.label}</b>
+                <span className="wa-cause__bar" aria-hidden>
+                  <i style={{ width: `${Math.round((i.cases / top) * 100)}%` }} />
+                </span>
+                <span className="wa-cause__n">
+                  {i.cases} de {k.of}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <p className="wa-cause__lead">
+          Essa falha ainda não parou de voltar em nenhum outro carro da frota no último ano, então não há conserto para comparar. Próximo passo: registrar o diagnóstico na OS antes de repetir um dos
+          serviços abaixo.
+        </p>
+      )}
+      {c.fix && (
+        <p className="wa-cause__part">
+          Peça mais aplicada no conserto que encerrou, em carros iguais: <b>{c.fix.part}</b> ({c.fix.cases} de {c.fix.of}).{' '}
+          {c.fixAlreadyTried ? 'Neste carro ela já foi trocada sem resolver: vale procurar a causa em volta dela.' : 'Neste carro ela ainda não foi trocada.'}
+        </p>
+      )}
+    </section>
   );
 }
 
-/** O detalhe de uma cadeia: linha do tempo, o que foi feito em cada vez e o que costuma resolver. */
+/** O detalhe de um caso: linha do tempo, onde a causa costuma estar e o que já foi feito em cada vez. */
 function ChainDetail({ c, showLinks = true }: { c: RepeatChainDetail; showLinks?: boolean }) {
   return (
     <div className="wa-chain">
       <Timeline days={c.days} />
-      <ol className="wa-eps">
-        {c.episodes.map((e) => (
-          <li key={e.day}>
-            <span className="wa-eps__d">{dm(e.day)}</span>
-            <div>
-              <b>
-                {e.kind} · {e.found}
-              </b>
-              <span>{e.actions ?? 'Sem descrição do serviço na ficha'}</span>
-              {e.parts.length > 0 && <small>Peças: {e.parts.join(', ')}</small>}
-            </div>
-          </li>
-        ))}
-      </ol>
-      <FixText c={c} />
+      {/* A API anterior a esta regra não manda `causes`: o bloco só aparece com o contrato novo. */}
+      {c.causes !== undefined && <Causes c={c} />}
+      <section className="wa-done">
+        <h4>O que já foi feito neste carro</h4>
+        <ol className="wa-eps">
+          {c.episodes.map((e) => (
+            <li key={e.day}>
+              <span className="wa-eps__d">{dm(e.day)}</span>
+              <div>
+                <b>
+                  {e.kind} · {e.found}
+                </b>
+                <span>{e.actions ?? 'Sem descrição do serviço na ficha'}</span>
+                {e.parts.length > 0 && <small>Peças: {e.parts.join(', ')}</small>}
+                {e.returnRate && (
+                  <small className="wa-eps__rate">
+                    Em carros iguais, depois desse serviço a falha voltou em {e.returnRate.returned} de {e.returnRate.of} vezes.
+                  </small>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
       {showLinks && (
         <div className="wa-acts">
           {c.openWorkOrder && (
@@ -408,7 +485,7 @@ export function RepeatFailuresCard() {
       id="garagem.repetidas"
       className="tp-card wa-repeats"
       headClassName="tp-card__head wa-head"
-      label="Serviços que não resolveram"
+      label="Falhas reincidentes"
       defaultCollapsed
       head={
         <div className="wa-title">
@@ -417,7 +494,7 @@ export function RepeatFailuresCard() {
           </span>
           <div>
             <h3>
-              Serviços que não resolveram
+              Falhas reincidentes
               {chains.length > 0 && <span className="wa-count">{chains.length} {plural(chains.length, 'caso', 'casos')}</span>}
             </h3>
             <span className="chart__hint">a mesma falha voltando no mesmo carro em até {REPEAT_WINDOW_DAYS} dias</span>
@@ -522,7 +599,7 @@ function RepeatDrawer({ chain, onClose }: { chain: RepeatChain | null; onClose: 
       open={Boolean(chain)}
       onClose={onClose}
       wide
-      eyebrow="Serviço que não resolveu"
+      eyebrow="Falha reincidente"
       title={chain ? chainTitle(chain) : ''}
       description={chain ? `Carro ${carLabel(chain.vehicleCode)}${chain.model ? ` · ${chain.model}` : ''}` : undefined}
     >

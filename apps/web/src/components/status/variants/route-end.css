@@ -1,0 +1,608 @@
+/* =========================================================================
+   Telas de situação · desenho "Fim da rota" (.st-rota).
+
+   Um cartão largo: à esquerda a situação e o próximo passo; à direita um
+   painel rebaixado com o caminho — o canal sai da origem, passa pela esfera
+   da situação (404, erro, nova versão) e termina no endereço que não existe;
+   os atalhos do perfil saem em ramal, como peças em relevo.
+
+   Só classes com o prefixo .st-rota. Cores e raios por token do design-kit;
+   as tintas do painel derivam de --color-bg / --color-surface. A composição
+   inteira escala em em a partir do tamanho-base da raiz (13 px em 1280x720,
+   18 px de 2100 px para cima): tem tamanho máximo, não cresce com a janela.
+   ========================================================================= */
+
+.st-rota {
+  /* tintas do painel (tema claro) */
+  --st-rota-muted: var(--color-neutral-text);
+  --st-rota-hair: color-mix(in srgb, var(--color-text) 8%, transparent);
+  --st-rota-dash: color-mix(in srgb, var(--color-text) 34%, transparent);
+  --st-rota-panel: color-mix(in srgb, var(--color-bg) 78%, var(--color-surface));
+  --st-rota-panel-2: color-mix(in srgb, var(--color-bg), var(--tp-graphite-900) 3%);
+  --st-rota-sheen: color-mix(in srgb, var(--color-surface) 55%, transparent);
+  --st-rota-groove: color-mix(in srgb, var(--color-bg), var(--tp-graphite-900) 10%);
+  --st-rota-groove-hi: var(--color-surface);
+  --st-rota-tile-a: var(--color-surface);
+  --st-rota-tile-b: color-mix(in srgb, var(--color-surface), var(--color-bg) 30%);
+  --st-rota-glass-a: var(--color-surface);
+  --st-rota-glass-b: color-mix(in srgb, var(--color-bg), var(--tp-graphite-900) 3%);
+  --st-rota-glass-c: color-mix(in srgb, var(--color-bg), var(--tp-graphite-900) 12%);
+
+  /* cores de estado do sistema: espera cinza, erro âmbar, pronto verde */
+  --st-rota-flow: var(--color-text-secondary);
+  --st-rota-wait: var(--tp-graphite-600);
+  --st-rota-on-wait: var(--tp-graphite-50);
+  --st-rota-amber: var(--color-warning);
+  --st-rota-amber-text: var(--color-warning-text);
+  /* nas esferas, um tom abaixo no claro: o sinal branco passa de 4,5:1 também no brilho */
+  --st-rota-amber-lens: var(--tp-amber-700);
+  --st-rota-ready: var(--color-success);
+  --st-rota-ready-lens: var(--tp-green-700);
+  --st-rota-on-ready-lens: var(--color-text-inverse);
+  --st-rota-ready-text: var(--color-success-text);
+  --st-rota-go: var(--color-success);
+
+  /* relevo */
+  --st-rota-lift: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 1px var(--st-rota-hair), 0 1px 2px rgb(20 30 40 / 0.05), 0 12px 24px -12px rgb(20 30 40 / 0.22);
+  --st-rota-hover-sh: 0 18px 30px -14px rgb(20 30 40 / 0.34);
+  --st-rota-card-sh: 0 1px 2px rgb(0 0 0 / 0.03), 0 10px 28px rgb(20 30 40 / 0.07), 0 40px 80px -30px rgb(20 30 40 / 0.18);
+  --st-rota-panel-sh: inset 0 0 0 1px var(--st-rota-hair), inset 0 2px 6px rgb(20 30 40 / 0.07);
+  --st-rota-orb-sh: inset 0 1px 1px rgb(255 255 255 / 0.7), inset 0 -5px 9px rgb(20 30 40 / 0.1), 0 6px 12px -6px rgb(20 30 40 / 0.3);
+  --st-rota-orig-sh: inset 0 1px 1px rgb(255 255 255 / 0.7), inset 0 -4px 7px rgb(20 30 40 / 0.12);
+  --st-rota-lens-ink: 0 1px 1px rgb(0 0 0 / 0.3);
+  --st-rota-glint: 0.9;
+
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 1.6em 2em;
+  font-family: var(--tp-font-sans);
+  font-size: clamp(13px, min(calc(5.4px + 0.6vw), 2vh), 18px);
+  line-height: 1.35;
+  background: radial-gradient(90em 60em at 22% 18%, color-mix(in srgb, var(--color-bg), var(--color-surface) 45%), transparent 70%);
+}
+
+/* Tema escuro: escolhido (data-theme) ou do sistema (sem data-theme). Só as tintas mudam. */
+:root[data-theme='dark'] .st-rota {
+  --st-rota-panel: var(--tp-graphite-950);
+  --st-rota-panel-2: color-mix(in srgb, var(--tp-graphite-950) 80%, var(--tp-graphite-900));
+  --st-rota-sheen: transparent;
+  --st-rota-amber-lens: var(--color-warning);
+  --st-rota-ready-lens: var(--color-success);
+  --st-rota-groove: color-mix(in srgb, var(--tp-graphite-950) 40%, #000);
+  --st-rota-groove-hi: rgb(255 255 255 / 0.12);
+  --st-rota-tile-a: var(--tp-graphite-800);
+  --st-rota-tile-b: color-mix(in srgb, var(--tp-graphite-800), var(--tp-graphite-900) 50%);
+  --st-rota-glass-a: var(--tp-graphite-600);
+  --st-rota-glass-b: var(--tp-graphite-800);
+  --st-rota-glass-c: var(--tp-graphite-900);
+  --st-rota-lift: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 0 0 1px var(--st-rota-hair), 0 14px 28px -12px rgb(0 0 0 / 0.85);
+  --st-rota-hover-sh: 0 18px 30px -12px rgb(0 0 0 / 0.95);
+  --st-rota-card-sh: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 4px rgb(0 0 0 / 0.4), 0 40px 90px -30px rgb(0 0 0 / 0.95);
+  --st-rota-panel-sh: inset 0 0 0 1px rgb(0 0 0 / 0.55), inset 0 3px 9px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.09);
+  --st-rota-orb-sh: inset 0 1px 1px rgb(255 255 255 / 0.2), inset 0 -5px 9px rgb(0 0 0 / 0.35), 0 6px 12px -6px rgb(0 0 0 / 0.8);
+  --st-rota-orig-sh: inset 0 1px 1px rgb(255 255 255 / 0.22), inset 0 -4px 7px rgb(0 0 0 / 0.4);
+  --st-rota-lens-ink: none;
+  --st-rota-glint: 0.75;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .st-rota {
+    --st-rota-panel: var(--tp-graphite-950);
+    --st-rota-panel-2: color-mix(in srgb, var(--tp-graphite-950) 80%, var(--tp-graphite-900));
+    --st-rota-sheen: transparent;
+    --st-rota-amber-lens: var(--color-warning);
+    --st-rota-ready-lens: var(--color-success);
+    --st-rota-groove: color-mix(in srgb, var(--tp-graphite-950) 40%, #000);
+    --st-rota-groove-hi: rgb(255 255 255 / 0.12);
+    --st-rota-tile-a: var(--tp-graphite-800);
+    --st-rota-tile-b: color-mix(in srgb, var(--tp-graphite-800), var(--tp-graphite-900) 50%);
+    --st-rota-glass-a: var(--tp-graphite-600);
+    --st-rota-glass-b: var(--tp-graphite-800);
+    --st-rota-glass-c: var(--tp-graphite-900);
+    --st-rota-lift: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 0 0 1px var(--st-rota-hair), 0 14px 28px -12px rgb(0 0 0 / 0.85);
+    --st-rota-hover-sh: 0 18px 30px -12px rgb(0 0 0 / 0.95);
+    --st-rota-card-sh: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 4px rgb(0 0 0 / 0.4), 0 40px 90px -30px rgb(0 0 0 / 0.95);
+    --st-rota-panel-sh: inset 0 0 0 1px rgb(0 0 0 / 0.55), inset 0 3px 9px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.09);
+    --st-rota-orb-sh: inset 0 1px 1px rgb(255 255 255 / 0.2), inset 0 -5px 9px rgb(0 0 0 / 0.35), 0 6px 12px -6px rgb(0 0 0 / 0.8);
+    --st-rota-orig-sh: inset 0 1px 1px rgb(255 255 255 / 0.22), inset 0 -4px 7px rgb(0 0 0 / 0.4);
+    --st-rota-lens-ink: none;
+    --st-rota-glint: 0.75;
+  }
+}
+
+/* Grupo CSC: a marca é verde-água; o "pronto" fica neutro para a marca não se confundir com um estado. */
+:root[data-brand='csc'] .st-rota {
+  --st-rota-ready: var(--st-rota-flow);
+  --st-rota-ready-lens: var(--st-rota-wait);
+  --st-rota-on-ready-lens: var(--st-rota-on-wait);
+  --st-rota-ready-text: var(--color-text);
+  --st-rota-go: var(--st-rota-flow);
+}
+
+.st-rota *,
+.st-rota *::before,
+.st-rota *::after { box-sizing: border-box; }
+
+.st-rota__card {
+  width: min(86em, 100%);
+  min-width: 0;
+  padding: 1.9em 2.4em 2.6em;
+  background: var(--color-surface);
+  border-radius: var(--tp-radius-xl);
+  box-shadow: var(--st-rota-card-sh);
+}
+
+/* O logotipo do sistema (BrandLogo) na escala da composição: o componente nasce em px fixos
+   (atributos do símbolo e font-size em linha no nome), e aqui ele acompanha o tamanho-base. */
+.st-rota__brand {
+  display: flex;
+  margin: 0 0 1.1em;
+}
+
+.st-rota__brand .tp-logo { gap: 0.66em; }
+.st-rota__brand .tp-logo__mark { width: auto; height: 2.4em; max-width: none; }
+.st-rota__brand .tp-logo--csc .tp-logo__mark { height: 1.7em; }
+.st-rota__brand .tp-logo__text { gap: 0.17em; font-size: 1.2em !important; }
+.st-rota__brand .tp-logo__tag { font-size: max(11px, 0.56em); }
+
+.st-rota__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40em;
+  align-items: center;
+  gap: 3.6em;
+  min-height: 21em;
+}
+
+/* ---- texto: situação e próximo passo (vem primeiro na leitura e no teclado) ---- */
+
+.st-rota__say {
+  min-width: 0;
+  padding-left: 0.2em;
+}
+
+.st-rota__title {
+  margin: 0;
+  font-family: var(--tp-font-display);
+  font-size: 3.3em;
+  font-weight: var(--tp-weight-bold);
+  line-height: 1.02;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+  color: var(--color-text);
+}
+
+.st-rota__text {
+  max-width: 26em;
+  margin: 0.8em 0 0;
+  font-size: 1.16em;
+  line-height: 1.45;
+  text-wrap: pretty;
+  color: var(--color-text-secondary);
+}
+
+.st-rota__lb {
+  font-size: max(12px, 0.76em);
+  font-weight: var(--tp-weight-bold);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--st-rota-muted);
+}
+
+.st-rota__vl {
+  font-size: 1.1em;
+  font-weight: var(--tp-weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+/* código de referência + copiar */
+.st-rota__ref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.4em;
+  max-width: 30em;
+  margin: 1.5em 0 0;
+  padding: 0.8em 0.8em 0.8em 1.1em;
+  background: linear-gradient(180deg, var(--st-rota-panel), var(--st-rota-panel-2));
+  border-radius: var(--tp-radius-lg);
+  box-shadow: var(--st-rota-panel-sh);
+}
+
+.st-rota__ref-item {
+  display: grid;
+  gap: 0.1em;
+  min-width: 0;
+}
+
+.st-rota__ref-item > .st-rota__vl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* O botão de copiar define repouso, hover e foco: a regra global de button escurece o fundo e o halo de foco usa box-shadow. */
+button.st-rota__copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  height: 2.5em;
+  min-height: 0;
+  padding: 0 1em;
+  font-family: inherit;
+  font-size: max(13px, 0.95em);
+  font-weight: var(--tp-weight-bold);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--color-text);
+  background: linear-gradient(180deg, var(--st-rota-tile-a), var(--st-rota-tile-b));
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  box-shadow: var(--st-rota-lift);
+  cursor: pointer;
+  transition: box-shadow var(--tp-duration-fast) var(--tp-ease);
+}
+
+button.st-rota__copy > svg {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  max-width: none;
+}
+
+button.st-rota__copy:hover {
+  color: var(--color-text);
+  background: var(--st-rota-tile-a);
+  box-shadow: var(--st-rota-lift), 0 0 0 1.5px var(--color-text);
+}
+
+button.st-rota__copy:focus-visible {
+  border-radius: var(--tp-radius-md);
+  box-shadow: var(--color-focus-ring), var(--st-rota-lift);
+}
+
+button.st-rota__copy[data-copy='copied'] > svg { color: var(--color-success-text); }
+
+/* botões: os do sistema (tp-btn), na escala da composição */
+.st-rota__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8em;
+  margin: 1.9em 0 0;
+}
+
+.st-rota__btn.tp-btn {
+  min-height: 2.75em;
+  padding: 0 1.3em;
+  font-size: max(14px, 1.04em);
+  font-weight: var(--tp-weight-bold);
+  border-radius: var(--tp-radius-md);
+}
+
+.st-rota__btn.tp-btn > svg {
+  width: 1.15em;
+  height: 1.15em;
+  max-width: none;
+}
+
+/* ---- painel rebaixado com o caminho ---- */
+
+.st-rota__canvas {
+  position: relative;
+  width: 40em;
+  background:
+    radial-gradient(120% 90% at 0% 30%, var(--st-rota-sheen) 0, transparent 46%),
+    linear-gradient(180deg, var(--st-rota-panel), var(--st-rota-panel-2));
+  border-radius: var(--tp-radius-xl);
+  box-shadow: var(--st-rota-panel-sh);
+}
+
+.st-rota__canvas[data-tone='wait'] { --st-rota-c: var(--st-rota-flow); }
+.st-rota__canvas[data-tone='amber'] { --st-rota-c: var(--st-rota-amber); }
+.st-rota__canvas[data-tone='ready'] { --st-rota-c: var(--st-rota-ready); }
+
+.st-rota__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.st-rota__groove,
+.st-rota__groove-hi,
+.st-rota__fluid,
+.st-rota__halo,
+.st-rota__glint,
+.st-rota__chev,
+.st-rota__feed {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.st-rota__groove-hi { stroke: var(--st-rota-groove-hi); stroke-width: 6; transform: translateY(1.2px); }
+.st-rota__groove { stroke: var(--st-rota-groove); stroke-width: 6; }
+.st-rota__halo { stroke: var(--st-rota-c); stroke-width: 10; opacity: 0.16; }
+.st-rota__fluid { stroke: var(--st-rota-c); stroke-width: 3; }
+.st-rota__chev { stroke: var(--st-rota-on-chev, #fff); stroke-width: 1.8; }
+
+.st-rota__feed {
+  stroke: var(--st-rota-go);
+  stroke-width: 3;
+  opacity: 0;
+  transition: opacity var(--tp-duration-normal) var(--tp-ease);
+}
+
+.st-rota__glint {
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-dasharray: 12 168;
+  opacity: var(--st-rota-glint);
+  animation: st-rota-run 3.2s linear infinite;
+}
+
+@keyframes st-rota-run {
+  to { stroke-dashoffset: -180; }
+}
+
+/* o ramal só acende no atalho sob o ponteiro (ou com o foco) */
+.st-rota__canvas:has(.st-rota__slot[data-i='0'] > a:is(:hover, :focus-visible)) .st-rota__feed[data-i='0'],
+.st-rota__canvas:has(.st-rota__slot[data-i='1'] > a:is(:hover, :focus-visible)) .st-rota__feed[data-i='1'],
+.st-rota__canvas:has(.st-rota__slot[data-i='2'] > a:is(:hover, :focus-visible)) .st-rota__feed[data-i='2'],
+.st-rota__canvas:has(.st-rota__slot[data-i='3'] > a:is(:hover, :focus-visible)) .st-rota__feed[data-i='3'] {
+  opacity: 1;
+}
+
+/* rótulos sobre o canal (a posição é em em da composição; o tamanho da letra fica no miolo) */
+.st-rota__tag {
+  position: absolute;
+  margin: 0;
+  transform: translate(0, -100%);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.st-rota__tag > span {
+  font-size: max(13px, 0.84em);
+  font-weight: var(--tp-weight-semibold);
+  color: var(--st-rota-muted);
+  text-shadow: 0 0 3px var(--st-rota-panel), 0 0 3px var(--st-rota-panel), 0 0 6px var(--st-rota-panel);
+}
+
+.st-rota__tag--on > span {
+  font-weight: var(--tp-weight-bold);
+  color: var(--color-text);
+}
+
+/* origem: ponta do canal, plana em relação às peças (não é botão) */
+.st-rota__orig {
+  position: absolute;
+  width: 2.6em;
+  height: 2.6em;
+  margin: -1.3em 0 0 -1.3em;
+  background: radial-gradient(circle at 32% 26%, var(--st-rota-glass-a), var(--st-rota-glass-b) 62%, var(--st-rota-glass-c));
+  border-radius: 50%;
+  box-shadow: 0 0 0 0.22em var(--st-rota-panel), 0 0 0 0.28em var(--st-rota-groove), var(--st-rota-orig-sh);
+}
+
+.st-rota__orig::after {
+  content: '';
+  position: absolute;
+  inset: 36%;
+  background: var(--st-rota-c);
+  border-radius: 50%;
+}
+
+/* lente no canal: o código da situação como dado */
+.st-rota__lens {
+  --st-rota-tone: var(--st-rota-wait);
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 4.2em;
+  height: 4.2em;
+  margin: -2.1em 0 0 -2.1em;
+  color: var(--st-rota-on-wait);
+  text-shadow: var(--st-rota-lens-ink);
+  background: radial-gradient(circle at 30% 16%, color-mix(in srgb, var(--st-rota-tone) 90%, #fff), var(--st-rota-tone) 50%, color-mix(in srgb, var(--st-rota-tone) 80%, #000));
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 0.3em var(--st-rota-panel),
+    0 0 0 0.37em var(--st-rota-groove),
+    inset 0 1px 1px rgb(255 255 255 / 0.5),
+    inset 0 -6px 10px rgb(0 0 0 / 0.22),
+    0 12px 18px -8px color-mix(in srgb, var(--st-rota-tone) 80%, transparent);
+  user-select: none;
+}
+
+.st-rota__canvas[data-tone='wait'] .st-rota__lens { text-shadow: 0 1px 1px rgb(0 0 0 / 0.3); }
+.st-rota__canvas[data-tone='amber'] .st-rota__lens { --st-rota-tone: var(--st-rota-amber-lens); color: var(--color-text-inverse); }
+.st-rota__canvas[data-tone='ready'] .st-rota__lens { --st-rota-tone: var(--st-rota-ready-lens); color: var(--st-rota-on-ready-lens); }
+
+.st-rota__lens > b {
+  font-family: var(--tp-font-display);
+  font-size: 1.75em;
+  font-weight: var(--tp-weight-bold);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-rota__lens > svg {
+  width: 1.8em;
+  height: 1.8em;
+  max-width: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* fim do canal: a peça fantasma (o endereço que não existe) ou a peça plana da situação */
+.st-rota__ghost,
+.st-rota__end {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  gap: 0.2em;
+  min-width: 0;
+  margin: 0;
+  padding: 0.5em 0.9em;
+  border-radius: var(--tp-radius-lg);
+}
+
+.st-rota__ghost {
+  background: repeating-linear-gradient(135deg, transparent 0 0.5em, var(--st-rota-hair) 0.5em 0.56em);
+  border: 1.5px dashed var(--st-rota-dash);
+}
+
+/* o endereço em até 3 linhas, quebrando depois de "/", "?" e "&" (o desenho põe os pontos de quebra e as
+   reticências no meio); quebrar em qualquer letra é só o último recurso. O valor completo fica no title. */
+.st-rota__ghost > .st-rota__vl {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.98em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.st-rota__ghost > .st-rota__vl[data-wrap='any'],
+.st-rota__sb[data-wrap='any'] { word-break: break-all; }
+
+.st-rota__end {
+  background: color-mix(in srgb, var(--st-rota-tile-a) 35%, transparent);
+  box-shadow: inset 0 0 0 1px var(--st-rota-hair);
+}
+
+.st-rota__end > .st-rota__vl { white-space: nowrap; }
+.st-rota__end > .st-rota__vl::first-letter { text-transform: uppercase; }
+.st-rota__canvas[data-tone='amber'] .st-rota__end > .st-rota__vl { color: var(--st-rota-amber-text); }
+.st-rota__canvas[data-tone='ready'] .st-rota__end > .st-rota__vl { color: var(--st-rota-ready-text); }
+
+/* a tela que falhou: até 2 linhas, com o mesmo tratamento do endereço da 404 */
+.st-rota__sb {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: max(13px, 0.9em);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ---- atalhos: peças em relevo no mesmo canal (os caminhos que existem) ---- */
+
+.st-rota__nodes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-rota__slot {
+  position: absolute;
+  width: 14.8em;
+  height: 4em;
+}
+
+.st-rota__node {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  width: 100%;
+  height: 100%;
+  padding: 0 0.8em 0 0.7em;
+  color: var(--color-text);
+  text-decoration: none;
+  background: linear-gradient(180deg, var(--st-rota-tile-a), var(--st-rota-tile-b));
+  border-radius: var(--tp-radius-lg);
+  box-shadow: var(--st-rota-lift);
+  cursor: pointer;
+  transition:
+    transform var(--tp-duration-normal) var(--tp-ease),
+    box-shadow var(--tp-duration-normal) var(--tp-ease);
+}
+
+.st-rota__node:hover {
+  color: var(--color-text);
+  text-decoration: none;
+  transform: translateY(-1px);
+  box-shadow: var(--st-rota-lift), 0 0 0 1.5px color-mix(in srgb, var(--st-rota-go) 70%, transparent), var(--st-rota-hover-sh);
+}
+
+/* o halo de foco do sistema usa box-shadow: aqui ele soma ao relevo da peça */
+.st-rota__node:focus-visible {
+  border-radius: var(--tp-radius-lg);
+  box-shadow: var(--color-focus-ring), var(--st-rota-lift);
+}
+
+.st-rota__orb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.3em;
+  height: 2.3em;
+  color: var(--st-rota-muted);
+  background: radial-gradient(circle at 32% 26%, var(--st-rota-glass-a), var(--st-rota-glass-b) 62%, var(--st-rota-glass-c));
+  border-radius: 50%;
+  box-shadow: var(--st-rota-orb-sh);
+}
+
+.st-rota__orb > svg {
+  width: 1.2em;
+  height: 1.2em;
+  max-width: none;
+}
+
+.st-rota__node:hover .st-rota__orb { color: var(--color-text); }
+
+/* nome da tela: até duas linhas, sem cortar */
+.st-rota__nm {
+  flex: 1;
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: max(13px, 1em);
+  font-weight: var(--tp-weight-bold);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.st-rota__go {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  max-width: none;
+  color: var(--st-rota-muted);
+  transition:
+    transform var(--tp-duration-normal) var(--tp-ease),
+    color var(--tp-duration-normal) var(--tp-ease);
+}
+
+.st-rota__node:hover .st-rota__go {
+  color: var(--color-text);
+  transform: translateX(0.2em);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-rota__glint { display: none; animation: none; }
+  .st-rota__node,
+  .st-rota__go,
+  .st-rota__feed,
+  button.st-rota__copy { transition: none; }
+  .st-rota__node:hover,
+  .st-rota__node:hover .st-rota__go { transform: none; }
+}
+/* Telas de situação · desenho "Fim da rota" — fim */

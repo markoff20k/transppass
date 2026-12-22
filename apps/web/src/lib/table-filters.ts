@@ -33,6 +33,11 @@ export interface TableFilters<T> {
   cols: readonly FilterCol<T>[];
   values: Record<string, string>;
   set: (key: string, value: string) => void;
+  /**
+   * Liga UM filtro e desliga os demais da tabela (com valor vazio, limpa tudo). É o que o indicador do topo
+   * usa: o número dele conta a lista inteira, então somar com um filtro já salvo daria uma lista menor.
+   */
+  only: (key: string, value: string) => void;
   clear: () => void;
   /** Há algum filtro ligado. */
   active: boolean;
@@ -163,6 +168,7 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
       return next;
     });
   const clear = () => setValues(NONE);
+  const only = (key: string, value: string) => setValues(value ? { [key]: value } : NONE);
 
   // Só vale o que é de uma coluna que existe: filtro salvo de coluna retirada não esconde linha.
   const tests = cols.map((c) => rowTest(c, values)).filter((t): t is (row: T) => boolean => t !== null);
@@ -197,6 +203,7 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
     cols,
     values,
     set,
+    only,
     clear,
     active: tests.length > 0,
     rows: filtered,

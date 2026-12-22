@@ -18,6 +18,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { EventsService } from '../events/events.service';
+import { FLEET_UNIVERSE } from '../dashboard/fleet-group';
 import { EventsModule } from '../events/events.module';
 
 const DAY_MS = 86_400_000;
@@ -124,8 +125,9 @@ export class DailyChecksService {
   async summary(date?: string): Promise<DailyCheckSummary> {
     const { from, to, key } = dayBounds(date);
     const [fleet, rows] = await Promise.all([
-      this.prisma.vehicle.count({ where: { isActive: true } }),
-      this.prisma.dailyCheck.findMany({ where: { checkedAt: { gte: from, lt: to } }, select: { vehicleId: true, result: true } }),
+      // Só a frota (FLEET_UNIVERSE), como no Dashboard: guincho e carro de treinamento ficam fora da conta.
+      this.prisma.vehicle.count({ where: { isActive: true, ...FLEET_UNIVERSE } }),
+      this.prisma.dailyCheck.findMany({ where: { checkedAt: { gte: from, lt: to }, vehicle: { isActive: true, ...FLEET_UNIVERSE } }, select: { vehicleId: true, result: true } }),
     ]);
     const vehicles = new Set(rows.map((r) => r.vehicleId));
     const nok = new Set(rows.filter((r) => r.result === 'NOK').map((r) => r.vehicleId)).size;

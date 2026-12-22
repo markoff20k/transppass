@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronDown, Clock3, Info, LayoutGrid, List, Plus, Search, X } from 'lucide-react';
 import {
-  WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
   WorkOrderExecution,
   WorkOrderStatus,
@@ -13,8 +12,9 @@ import {
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes } from '@/lib/format';
-import { workOrderStatusTone } from '@/lib/tones';
 import { useAuth } from '@/features/auth/use-auth';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus, type OfficeStatusOf } from '@/components/garage/use-office-status';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { MaintenancePendingCard } from '@/components/work-orders/maintenance-pending';
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
@@ -24,6 +24,7 @@ import { CarCode, useCarLabel, useCcoPrefixes } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { Pager } from '@/components/ui/pager';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { SortTh, useSortState } from '@/components/ui/sort-th';
@@ -34,65 +35,104 @@ import { PageReading } from '@/features/ia/page-reading';
 import { StageLine } from '@/components/work-orders/stage-line';
 import { shortFailure } from '@/components/queue/garage-board';
 
-/** Filtro virtual: os três portões antes de liberar o carro (RN-04). */
-const RELEASING = 'RELEASING';
-const RELEASING_STATUSES: string[] = [
-  WorkOrderStatus.TECH_CLOSED,
-  WorkOrderStatus.IN_INSPECTION,
-  WorkOrderStatus.IN_CLEANING,
-];
+/**
+ * Filtro de estado com os nomes da oficina, os mesmos da Garagem (21/12/2026). Os da OS aberta
+ * (Pendente, Serviço, liberação, Aguardando, Bacalhau) saem da mesma conta da Garagem e filtram as
+ * OS abertas agora; Operação, Encerrada e Cancelada são uma situação da OS e a API filtra.
+ */
+const STATE_FILTERS = [
+  { key: 'PENDENTE', label: 'Pendente' },
+  { key: 'SERVICO', label: 'Serviço (todas as etapas)' },
+  { key: 'LIBERACAO', label: 'Serviço · liberação (encerrar, inspeção, limpeza, liberar)' },
+  { key: 'AGUARDANDO', label: 'Aguardando (peça pedida)' },
+  { key: 'BACALHAU', label: 'Bacalhau (parado por peça)' },
+  { key: 'OPERACAO', label: 'Operação (aguarda atuação)' },
+  { key: 'ENCERRADA', label: 'Encerrada' },
+  { key: 'CANCELADA', label: 'Cancelada' },
+] as const;
+type StateFilter = (typeof STATE_FILTERS)[number]['key'];
+/** Os estados que só a OS aberta tem: a tabela filtra as OS abertas agora, com a conta da Garagem. */
+const OPEN_FILTERS: readonly string[] = ['PENDENTE', 'SERVICO', 'LIBERACAO', 'AGUARDANDO', 'BACALHAU'];
+/** Os estados que a API filtra pela situação da OS. */
+const API_STATUS: Partial<Record<StateFilter, WorkOrderStatus>> = {
+  OPERACAO: WorkOrderStatus.AWAITING_ENTRY,
+  ENCERRADA: WorkOrderStatus.RELEASED,
+  CANCELADA: WorkOrderStatus.CANCELLED,
+};
+/** Filtro salvo na conta (ou link antigo do Dashboard) com a situação da OS: vira o nome da oficina. */
+const LEGACY_FILTER: Record<string, StateFilter> = {
+  OPEN: 'PENDENTE',
+  IN_PROGRESS: 'SERVICO',
+  WAITING_PART: 'BACALHAU',
+  TECH_CLOSED: 'LIBERACAO',
+  IN_INSPECTION: 'LIBERACAO',
+  IN_CLEANING: 'LIBERACAO',
+  RELEASING: 'LIBERACAO',
+  AWAITING_ENTRY: 'OPERACAO',
+  RELEASED: 'ENCERRADA',
+  CANCELLED: 'CANCELADA',
+};
+const normalizeFilter = (value: string): StateFilter | '' => {
+  if (STATE_FILTERS.some((f) => f.key === value)) return value as StateFilter;
+  return LEGACY_FILTER[value] ?? '';
+};
+
+/** Etapas do Serviço que já são o caminho da liberação (depois do serviço do mecânico). */
+const RELEASE_STEPS = ['Serv. encerrar', 'Serv. inspeção', 'Serv. avaria', 'Serv. limpeza', 'Serv. liberar'];
+const isReleaseStep = (o: OfficeStatusOf) => o.status === 'SERVICO' && RELEASE_STEPS.includes(o.label);
+
+/** O estado da oficina cabe no filtro escolhido? */
+function officeMatches(o: OfficeStatusOf, filter: StateFilter | ''): boolean {
+  if (!filter) return true;
+  if (filter === 'LIBERACAO') return isReleaseStep(o);
+  return o.status === filter;
+}
 
 type View = 'board' | 'table';
-type ColumnKey = 'open' | 'progress' | 'part' | 'release';
+type ColumnKey = 'pendente' | 'servico' | 'peca' | 'liberacao';
 
-/** As quatro colunas do quadro: o caminho da OS da abertura à liberação. */
+/**
+ * As quatro colunas do quadro, com os nomes da Garagem: o caminho da OS da abertura à liberação.
+ * Cada cartão traz o selo exato da Garagem ("Serviço", "Serv. inspeção", "Bacalhau").
+ */
 const COLUMNS: {
   key: ColumnKey;
   title: string;
   hint: string;
-  statuses: string[];
   tone: 'waiting' | 'working' | 'stopped' | 'running';
 }[] = [
-  {
-    key: 'open',
-    title: 'Aberta',
-    hint: 'aguardando o mecânico',
-    statuses: [WorkOrderStatus.OPEN],
-    tone: 'waiting',
-  },
-  {
-    key: 'progress',
-    title: 'Em execução',
-    hint: 'na valeta agora',
-    statuses: [WorkOrderStatus.IN_PROGRESS],
-    tone: 'working',
-  },
-  {
-    key: 'part',
-    title: 'Aguardando peça (Bacalhau)',
-    hint: 'parada pelo Estoque',
-    statuses: [WorkOrderStatus.WAITING_PART],
-    tone: 'stopped',
-  },
-  {
-    key: 'release',
-    title: 'Liberação',
-    hint: 'encerramento, inspeção e limpeza',
-    statuses: RELEASING_STATUSES,
-    // Encerramento, inspeção e limpeza: ainda tem gente no carro, então azul (10/12/2026).
-    tone: 'working',
-  },
+  { key: 'pendente', title: 'Pendente', hint: 'ninguém começou o serviço', tone: 'waiting' },
+  { key: 'servico', title: 'Serviço', hint: 'mecânico trabalhando no carro', tone: 'working' },
+  { key: 'peca', title: 'Aguardando · Bacalhau', hint: 'peça pedida ou carro parado por peça', tone: 'stopped' },
+  // Encerrar, inspeção, limpeza e liberar: ainda é Serviço na Garagem, então azul (10/12/2026).
+  { key: 'liberacao', title: 'Serviço · liberação', hint: 'encerrar, inspeção, limpeza e liberar', tone: 'working' },
 ];
 
-/** AWAITING_ENTRY não está em coluna nenhuma (o carro segue rodando): devolve null e a OS fica na faixa de cima. */
-function columnOf(status: string): ColumnKey | null {
-  return COLUMNS.find((c) => c.statuses.includes(status))?.key ?? null;
+/** Operação (o carro segue rodando) e OS fechada não estão em coluna nenhuma: devolve null. */
+function columnOf(o: OfficeStatusOf): ColumnKey | null {
+  switch (o.status) {
+    case 'PENDENTE':
+      return 'pendente';
+    case 'SERVICO':
+      return isReleaseStep(o) ? 'liberacao' : 'servico';
+    case 'AGUARDANDO':
+    case 'BACALHAU':
+      return 'peca';
+    default:
+      return null;
+  }
 }
 
-function statusToColumn(status: string): ColumnKey | null {
-  if (status === RELEASING) return 'release';
-  return status ? columnOf(status) : null;
+function filterToColumn(filter: StateFilter | ''): ColumnKey | null {
+  if (filter === 'PENDENTE') return 'pendente';
+  if (filter === 'SERVICO') return 'servico';
+  if (filter === 'LIBERACAO') return 'liberacao';
+  if (filter === 'AGUARDANDO' || filter === 'BACALHAU') return 'peca';
+  return null;
 }
+
+/** Ordem do estado na tabela filtrada no navegador (a mesma dos contadores da Garagem). */
+const OFFICE_ORDER = ['PENDENTE', 'SERVICO', 'OPERACAO', 'AGUARDANDO', 'BACALHAU', 'ENCERRADA', 'CANCELADA'];
 
 /** Tipo da OS na lista: a corretiva que recebeu uma preventiva diz as duas (os itens dela são sub-OS). */
 const typeLabel = (row: WorkOrderSummary) => (row.withPreventive ? 'Corretiva + preventiva' : WORK_ORDER_TYPE_LABELS[row.type]);
@@ -145,11 +185,17 @@ function LegacyRow({ row }: { row: WorkOrderSummary }) {
 
 /** Lista das OS-mãe: o quadro da garagem, da abertura à liberação. */
 export function WorkOrdersPage() {
-  // O dashboard chega aqui com ?status=IN_PROGRESS (Oficina) ou ?status=RELEASING (Liberação).
+  // O dashboard chega aqui com ?status=SERVICO (Oficina) ou ?status=LIBERACAO (Liberação); link antigo
+  // com a situação da OS (?status=IN_PROGRESS) vira o nome da oficina.
   // Na URL o parâmetro vence e fica salvo na conta; sem ele, vale o que a pessoa escolheu da última vez.
   const [params, setParams] = useSearchParams();
   const [savedStatus, setSavedStatus] = useUiState<string>('os.status', '');
-  const status = params.has('status') ? (params.get('status') ?? '') : savedStatus;
+  const status = normalizeFilter(params.has('status') ? (params.get('status') ?? '') : savedStatus);
+  // Os estados da OS aberta saem da conta da Garagem: a tabela filtra as OS abertas agora, no navegador.
+  const openFilter = OPEN_FILTERS.includes(status);
+  const apiStatus = status ? API_STATUS[status] : undefined;
+  const office = useOfficeStatus();
+  const officeOf = (r: WorkOrderSummary) => office(r.id, r.status, r.stage?.key);
   const setStatus = (value: string) => {
     setSavedStatus(value);
     const next = new URLSearchParams(params);
@@ -244,21 +290,26 @@ export function WorkOrdersPage() {
     queryKey: ['work-orders', 'list', paging.page, paging.pageSize, range.from, range.to, status, type, term, onlyOverdue, groupQs, sort.key, sort.dir],
     queryFn: () =>
       api.get<Paginated<WorkOrderSummary>>(
-        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}&from=${range.from}&to=${range.to}&legacy=true${status === RELEASING ? '&releasing=true' : status ? `&status=${status}` : ''}${type ? `&type=${type}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${groupQs}`,
+        `/work-orders?page=${paging.page}&perPage=${paging.pageSize}&sort=${sort.key}&dir=${sort.dir}&from=${range.from}&to=${range.to}&legacy=true${apiStatus ? `&status=${apiStatus}` : ''}${type ? `&type=${type}` : ''}${term ? `&search=${encodeURIComponent(term)}` : ''}${onlyOverdue ? '&onlyOverdue=true' : ''}${groupQs}`,
       ),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
-    enabled: view === 'table',
+    enabled: view === 'table' && !openFilter,
   });
-  const isPending = view === 'board' ? openQuery.isPending : listQuery.isPending;
+  const isPending = view === 'board' || openFilter ? openQuery.isPending : listQuery.isPending;
 
   const open = openQuery.data?.data ?? [];
   // Os cartões contam os carros presos: a OS ligada (limpeza do encerramento, preventiva encaixada)
   // é do mesmo carro da OS de origem e fica fora, como quando era parte dela.
   const holding = open.filter((r) => !r.origin);
   const openTotal = (openQuery.data?.meta.total ?? open.length) - (open.length - holding.length);
-  const inProgress = holding.filter((r) => r.status === WorkOrderStatus.IN_PROGRESS).length;
-  const waitingPart = holding.filter((r) => r.status === WorkOrderStatus.WAITING_PART).length;
+  // Os contadores com os nomes e a conta da Garagem: o mesmo número que a planilha mostra.
+  const holdingOffice = holding.map(officeOf);
+  const countOf = (s: string) => holdingOffice.filter((o) => o.status === s).length;
+  const pending = countOf('PENDENTE');
+  const inService = countOf('SERVICO');
+  const awaitingPart = countOf('AGUARDANDO');
+  const bacalhau = countOf('BACALHAU');
   const overdue = holding.filter((r) => r.isOverdue).length;
   const clock = holding.reduce((sum, r) => sum + r.downtimeMinutes, 0);
 
@@ -273,13 +324,36 @@ export function WorkOrdersPage() {
       r.vehiclePlate.toLowerCase().includes(q));
   const matches = (r: WorkOrderSummary) => matchesSearch(r) && (!onlyOverdue || r.isOverdue);
 
-  const rows = listQuery.data?.data ?? [];
-  const pager = pagerOf(paging, listQuery.data?.meta.total ?? 0);
+  // Estado da OS aberta: as OS abertas agora com aquele estado da Garagem, ordenadas e paginadas aqui.
+  const openRows = openFilter
+    ? open
+        .filter((r) => matches(r) && officeMatches(officeOf(r), status))
+        .sort((a, b) => {
+          const sign = sort.dir === 'asc' ? 1 : -1;
+          const cmp = (x: string | number, y: string | number) => (x < y ? -1 : x > y ? 1 : 0);
+          switch (sort.key) {
+            case 'code':
+              return sign * cmp(a.code, b.code);
+            case 'vehicleCode':
+              return sign * cmp(carLabel(a.vehicleCode), carLabel(b.vehicleCode));
+            case 'type':
+              return sign * cmp(typeLabel(a), typeLabel(b));
+            case 'status':
+              return sign * (cmp(OFFICE_ORDER.indexOf(officeOf(a).status ?? ''), OFFICE_ORDER.indexOf(officeOf(b).status ?? '')) || cmp(officeOf(a).label, officeOf(b).label));
+            case 'estimatedCompletionAt':
+              return sign * cmp(a.estimatedCompletionAt ?? '9999', b.estimatedCompletionAt ?? '9999');
+            default:
+              return sign * cmp(a.openedAt, b.openedAt);
+          }
+        })
+    : [];
+  const pager = pagerOf(paging, openFilter ? openRows.length : (listQuery.data?.meta.total ?? 0));
+  const rows = openFilter ? pager.slice(openRows) : (listQuery.data?.data ?? []);
 
   const board = useMemo(() => {
     const byColumn = new Map<ColumnKey, WorkOrderSummary[]>(COLUMNS.map((c) => [c.key, []]));
     for (const r of open.filter(matches)) {
-      const col = columnOf(r.status);
+      const col = columnOf(office(r.id, r.status, r.stage?.key));
       if (col) byColumn.get(col)!.push(r);
     }
     for (const list of byColumn.values())
@@ -289,13 +363,13 @@ export function WorkOrdersPage() {
       );
     return byColumn;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, q, onlyOverdue, inGroup, type, carLabel]);
-  const focus = statusToColumn(status);
+  }, [open, q, onlyOverdue, inGroup, type, carLabel, office]);
+  const focus = filterToColumn(status);
   // Busca e filtros ficam salvos na conta: com eles ligados, o quadro diz o que escondeu, para não
   // parecer que os cartões de cima (que contam todas as OS abertas) estão errados.
   const shown = [...board.values()].reduce((s, l) => s + l.length, 0);
   const filtersOn = Boolean(q) || onlyOverdue || Boolean(status) || Boolean(group) || Boolean(type);
-  const hiddenIn = (col: ColumnKey) => open.filter((r) => columnOf(r.status) === col && !matches(r)).length;
+  const hiddenIn = (col: ColumnKey) => open.filter((r) => columnOf(officeOf(r)) === col && !matches(r)).length;
   const clearFilters = () => {
     setSearch('');
     setGroup(null);
@@ -303,7 +377,7 @@ export function WorkOrdersPage() {
     setOnlyOverdue(false);
     setStatus('');
   };
-  // O cartão "Prazo estourado" conta todas as OS abertas; com "só estouradas" e outro filtro ligado
+  // O cartão "Prazo vencido" conta todas as OS abertas; com "só atrasadas" e outro filtro ligado
   // (tipo, recorte da frota, busca, estado, período), a lista pode mostrar menos. A tela avisa e oferece ver todas.
   const overdueListed = onlyOverdue
     ? view === 'board'
@@ -321,7 +395,7 @@ export function WorkOrdersPage() {
     setPeriod({ preset: 'last30' });
     setOnlyOverdue(true);
   };
-  // A faixa das que aguardam entrada segue a busca, mas não o "só estouradas": sem relógio, nenhuma estoura.
+  // A faixa das que aguardam entrada segue a busca, mas não o "só atrasadas": sem relógio, nenhuma atrasa.
   const awaiting = awaitingQuery.data?.data ?? [];
   const awaitingShown = awaiting.filter(matchesSearch);
   // A faixa traz as 100 mais antigas; o resto fica a um clique, na tabela filtrada (nenhuma lista esconde itens).
@@ -329,33 +403,39 @@ export function WorkOrdersPage() {
 
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">OS abertas</span>
-          <strong className="tp-kpi__value">{openTotal}</strong>
-          <span className="tp-kpi__note">carros presos na garagem</span>
-        </div>
-        <div className={`tp-kpi ${inProgress > 0 ? 'tp-kpi--info' : ''}`}>
-          <span className="tp-kpi__label">Em execução</span>
-          <strong className="tp-kpi__value">{inProgress}</strong>
-          <span className="tp-kpi__note">mecânico na valeta agora</span>
-        </div>
-        <div className={`tp-kpi ${waitingPart > 0 ? 'tp-kpi--warn' : ''}`}>
-          <span className="tp-kpi__label">Aguardando peça (Bacalhau)</span>
-          <strong className="tp-kpi__value">{waitingPart}</strong>
-          <span className="tp-kpi__note">serviço parado pelo estoque</span>
-        </div>
-        <div className={`tp-kpi ${overdue > 0 ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Prazo estourado</span>
-          <strong className="tp-kpi__value">{overdue}</strong>
-          <span className="tp-kpi__note">previsão de conclusão vencida</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Relógio acumulado</span>
-          <strong className="tp-kpi__value">{formatMinutes(clock)}</strong>
-          <span className="tp-kpi__note">indisponibilidade das OS abertas</span>
-        </div>
-      </div>
+      {/* Serviço, Bacalhau e Prazo vencido ligam o filtro que a barra do quadro já tem (estado e "só atrasadas"),
+          salvo na conta; clicar de novo limpa. OS abertas e o relógio não têm lista própria: só informam. */}
+      <KpiRow label="Indicadores das ordens de serviço" loading={openQuery.isPending}>
+        <Kpi name="OS abertas" value={openTotal} reading="carros presos na garagem" />
+        <Kpi
+          name="Serviço"
+          value={inService}
+          tone="info"
+          reading={pending ? `${pending} pendente${pending === 1 ? '' : 's'}` : 'nenhuma pendente'}
+          readingExtra={pending ? ', sem serviço iniciado' : undefined}
+          action={inService > 0 || status === 'SERVICO' ? { label: 'Ver as OS em serviço', short: 'Ver', onClick: () => setStatus(status === 'SERVICO' ? '' : 'SERVICO') } : undefined}
+          selected={inService > 0 || status === 'SERVICO' ? status === 'SERVICO' : undefined}
+        />
+        <Kpi
+          name="Bacalhau"
+          value={bacalhau}
+          tone="warn"
+          reading="parado por peça"
+          readingExtra={awaitingPart ? ` · ${awaitingPart} aguardando` : undefined}
+          action={bacalhau > 0 || status === 'BACALHAU' ? { label: 'Ver as OS paradas por peça', short: 'Ver', onClick: () => setStatus(status === 'BACALHAU' ? '' : 'BACALHAU') } : undefined}
+          selected={bacalhau > 0 || status === 'BACALHAU' ? status === 'BACALHAU' : undefined}
+        />
+        <Kpi
+          name="Prazo vencido"
+          value={overdue}
+          tone="pending"
+          reading="previsão de conclusão vencida"
+          action={overdue > 0 || onlyOverdue ? { label: overdue === 1 ? 'Ver a OS' : `Ver as ${overdue.toLocaleString('pt-BR')} OS`, short: 'Ver', onClick: () => setOnlyOverdue(!onlyOverdue) } : undefined}
+          selected={overdue > 0 || onlyOverdue ? onlyOverdue : undefined}
+          status={overdue === 0 && !onlyOverdue ? { label: 'Nenhuma vencida', good: true } : undefined}
+        />
+        <Kpi name="Relógio acumulado" value={formatMinutes(clock)} reading="indisponibilidade" readingExtra=" das OS abertas" />
+      </KpiRow>
 
       <MaintenancePendingCard />
 
@@ -367,7 +447,7 @@ export function WorkOrdersPage() {
             <h3>{view === 'board' ? 'Quadro da garagem' : 'Ordens de serviço'}</h3>
             <span className="chart__hint">
               {view === 'board'
-                ? 'cada OS anda da esquerda para a direita; as mais antigas e as estouradas ficam no topo'
+                ? 'cada OS anda da esquerda para a direita; as mais antigas e as atrasadas ficam no topo'
                 : 'as OS do sistema e as importadas do sistema legado no período; clique na OS do sistema para abrir as sub-OS, os portões e o relógio'}
             </span>
           </div>
@@ -384,7 +464,8 @@ export function WorkOrdersPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          {view === 'table' && (
+          {/* Estado de OS aberta lista as abertas agora: o período não se aplica e sai da barra. */}
+          {view === 'table' && !openFilter && (
             <WidgetPeriodPicker
               value={period}
               onChange={setPeriod}
@@ -418,10 +499,9 @@ export function WorkOrdersPage() {
             aria-label="Estado"
           >
             <option value="">Todos os estados</option>
-            <option value={RELEASING}>Na liberação (encerrada, inspeção, limpeza)</option>
-            {Object.entries(WORK_ORDER_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+            {STATE_FILTERS.map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.label}
               </option>
             ))}
           </select>
@@ -431,14 +511,16 @@ export function WorkOrdersPage() {
               checked={onlyOverdue}
               onChange={(e) => setOnlyOverdue(e.target.checked)}
             />{' '}
-            só estouradas
+            só atrasadas
           </label>
           <span className="tp-muted tp-toolbar__count">
             {view === 'board'
               ? shown < open.length
                 ? <><b className="wob__filtered">{shown} de {open.length}</b> OS no quadro</>
                 : `${shown} OS no quadro`
-              : `${pager.total.toLocaleString('pt-BR')} OS`}
+              : openFilter
+                ? `${pager.total.toLocaleString('pt-BR')} OS abertas agora`
+                : `${pager.total.toLocaleString('pt-BR')} OS`}
             {filtersOn && (
               <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={clearFilters}>
                 <X size={13} /> Limpar filtros
@@ -451,21 +533,22 @@ export function WorkOrdersPage() {
           <p className="tp-note tp-note--warning" role="status">
             <Info size={14} aria-hidden />
             <span>
-              {overdue === 1 ? 'Há 1 OS' : `Há ${overdue} OS`} com prazo estourado, mas os filtros desta lista
+              {overdue === 1 ? 'Há 1 OS' : `Há ${overdue} OS`} com prazo vencido, mas os filtros desta lista
               escondem {overdueHidden === 1 ? '1' : overdueHidden}.{' '}
               <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={showAllOverdue}>
-                Mostrar todas as estouradas
+                Mostrar todas as atrasadas
               </button>
             </span>
           </p>
         )}
 
-        {awaitingShown.length > 0 && (
-          <section className="wob-await" aria-label="Aguardando atuação">
+        {/* Com outro estado escolhido no filtro, a faixa da Operação sai: a lista mostra só aquele estado. */}
+        {awaitingShown.length > 0 && (!status || status === 'OPERACAO') && (
+          <section className="wob-await" aria-label="Operação · aguarda atuação">
             <header className="wob__head">
               <div className="wob__title">
                 <b>
-                  Aguardando atuação ·{' '}
+                  Operação · aguarda atuação ·{' '}
                   {awaitingShown.length < awaiting.length
                     ? `${awaitingShown.length} de ${awaiting.length}`
                     : awaitingShown.length}
@@ -500,7 +583,7 @@ export function WorkOrdersPage() {
                     type="button"
                     className="tp-btn tp-btn--ghost tp-btn--sm"
                     onClick={() => {
-                      setStatus(WorkOrderStatus.AWAITING_ENTRY);
+                      setStatus('OPERACAO');
                       setView('table');
                     }}
                   >
@@ -546,7 +629,7 @@ export function WorkOrdersPage() {
                       </div>
                     )}
                     {list.map((r) => (
-                      <BoardCard key={r.id} row={r} />
+                      <BoardCard key={r.id} row={r} office={officeOf(r)} />
                     ))}
                   </div>
                 </section>
@@ -573,7 +656,7 @@ export function WorkOrdersPage() {
               <tbody>
                 {rows.map((row) => {
                   const pct = row.taskCount ? Math.round((row.tasksDone / row.taskCount) * 100) : 0;
-                                  // Aguardando entrada: sem relógio nem previsão, então a linha nunca aparece como estourada.
+                                  // Aguardando entrada: sem relógio nem previsão, então a linha nunca aparece como atrasada.
                   const awaitingEntry = row.status === WorkOrderStatus.AWAITING_ENTRY;
                   const late = row.isOverdue && !awaitingEntry;
                   // OS aberta à mão não conta o carro como parado: a coluna mostra só a abertura.
@@ -601,11 +684,7 @@ export function WorkOrdersPage() {
                       </td>
                       <td className="tp-muted">{typeLabel(row)}</td>
                       <td>
-                        <span
-                          className={`tp-badge tp-badge--status ${workOrderStatusTone(row.status)}`}
-                        >
-                          {WORK_ORDER_STATUS_LABELS[row.status]}
-                        </span>
+                        <OfficeStatusBadge of={officeOf(row)} />
                         {row.execution === WorkOrderExecution.THIRD_PARTY && (
                           <span
                             className="tp-badge tp-badge--status tp-badge--warning td-badge-below"
@@ -635,7 +714,7 @@ export function WorkOrdersPage() {
                         {row.estimatedCompletionAt ? formatDateTime(row.estimatedCompletionAt) : '—'}
                         {late && (
                           <span className="tp-badge tp-badge--pending td-badge-below">
-                            Estourada
+                            Atrasada
                           </span>
                         )}
                       </td>
@@ -677,8 +756,8 @@ export function WorkOrdersPage() {
  * Com `awaiting` é o cartão compacto da faixa "Aguardando entrada": o carro segue rodando,
  * então saem o estado, o andamento, o relógio e a previsão, e fica só quando a OS foi sinalizada.
  */
-function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?: boolean }) {
-  // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como estourada.
+function BoardCard({ row, office, awaiting = false }: { row: WorkOrderSummary; office?: OfficeStatusOf; awaiting?: boolean }) {
+  // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como atrasada.
   const late = row.isOverdue && !awaiting;
   const carLabel = useCarLabel();
   return (
@@ -691,11 +770,7 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
           {row.code}
           {row.origin && <small className="wob-card__origin"> · ligada à {row.origin.code}</small>}
         </span>
-        {!awaiting && (
-          <span className={`tp-badge tp-badge--status ${late ? 'tp-badge--pending' : workOrderStatusTone(row.status)}`}>
-            {late ? 'Estourada' : WORK_ORDER_STATUS_LABELS[row.status]}
-          </span>
-        )}
+        {!awaiting && office && <OfficeStatusBadge of={office} />}
       </header>
       <div className="wob-card__car">
         <span className="wob-card__render">
@@ -731,11 +806,21 @@ function BoardCard({ row, awaiting = false }: { row: WorkOrderSummary; awaiting?
             <span className={late && !row.isManual ? 'tp-pending-text' : undefined}>
               <Clock3 size={12} aria-hidden /> {row.isManual ? 'sem relógio' : formatMinutes(row.downtimeMinutes)}
             </span>
-            <span className="tp-muted">
-              {row.estimatedCompletionAt
-                ? `previsão ${formatDateTime(row.estimatedCompletionAt)}`
-                : 'sem previsão'}
-            </span>
+            {/* O selo diz o estado da Garagem; o prazo vencido (roxo) vai no lugar da previsão. */}
+            {late ? (
+              <span
+                className="tp-badge tp-badge--pending wob-card__late"
+                title={row.estimatedCompletionAt ? `Previsão ${formatDateTime(row.estimatedCompletionAt)}` : undefined}
+              >
+                Atrasada
+              </span>
+            ) : (
+              <span className="tp-muted">
+                {row.estimatedCompletionAt
+                  ? `previsão ${formatDateTime(row.estimatedCompletionAt)}`
+                  : 'sem previsão'}
+              </span>
+            )}
           </>
         )}
       </footer>

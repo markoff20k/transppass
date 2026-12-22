@@ -11,7 +11,6 @@ import {
   POSITION_LABELS,
   TRIAGE_DESTINATION_LABELS,
   TriageDestination,
-  WORK_ORDER_STATUS_LABELS,
   materialRequestLabel,
   subsystemByCode,
   systemByCode,
@@ -21,7 +20,9 @@ import {
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDuration, formatMinutes, formatNumber } from '@/lib/format';
-import { materialRequestTone, workOrderStatusTone } from '@/lib/tones';
+import { materialRequestTone } from '@/lib/tones';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus } from '@/components/garage/use-office-status';
 import { Modal } from '@/components/ui/modal';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { CarCode, useCarInfo } from '@/components/ui/car-code';
@@ -76,6 +77,9 @@ export function EventViewModal({
   });
 
   const notFound = isMissing(detail.error);
+  // O evento com OS na planilha da Garagem diz o status da Garagem, o mesmo da lista e de toda tela.
+  const titleOffice = useOfficeStatus();
+  const inOffice = event?.workOrderId ? titleOffice(event.workOrderId, '') : null;
 
   return (
     <Modal
@@ -87,9 +91,13 @@ export function EventViewModal({
         event ? (
           <span className="evview__title">
             <span>{event.code}</span>
-            <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
-              {EVENT_STATUS_LABELS[event.status]}
-            </span>
+            {inOffice?.fromSheet ? (
+              <OfficeStatusBadge of={inOffice} title={event.workOrderCode ?? undefined} />
+            ) : (
+              <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
+                {EVENT_STATUS_LABELS[event.status]}
+              </span>
+            )}
             {event.flags.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
           </span>
         ) : (
@@ -141,6 +149,8 @@ function EventBody({
   workOrderLoading: boolean;
 }) {
   const carInfo = useCarInfo();
+  // Estado da OS com os nomes da Garagem, o mesmo de toda tela.
+  const office = useOfficeStatus();
   // Peças pedidas na triagem: ficam com a falha até a OS abrir e depois passam para ela.
   const parts = useQuery({
     queryKey: ['materials', 'requests', 'event', event.id],
@@ -308,9 +318,7 @@ function EventBody({
             </Fact>
             <Fact label="Estado da OS">
               {workOrder ? (
-                <span className={`tp-badge tp-badge--status ${workOrderStatusTone(workOrder.status)}`}>
-                  {WORK_ORDER_STATUS_LABELS[workOrder.status]}
-                </span>
+                <OfficeStatusBadge of={office(workOrder.id, workOrder.status)} />
               ) : workOrderLoading ? (
                 <span className="tp-muted">carregando…</span>
               ) : (

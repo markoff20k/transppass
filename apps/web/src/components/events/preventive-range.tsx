@@ -10,7 +10,6 @@ import {
   UserRole,
   VEHICLE_STATUS_HINTS,
   VEHICLE_STATUS_LABELS,
-  WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
   type PreventiveRange,
   type PreventiveRangeBand,
@@ -19,11 +18,13 @@ import {
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { gapText } from '@/lib/preventive-range';
-import { preventiveRangeTone } from '@/lib/tones';
 import { useTableFilters } from '@/lib/table-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { usePager } from '@/lib/pager';
 import { describeFilters, type ReportSpec, type ReportTone } from '@/lib/report/report';
 import { useAuth } from '@/features/auth/use-auth';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus, useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { navItemsFor } from '@/components/shell/nav';
 import { familyOf } from '@/components/fleet/fleet-legend.utils';
@@ -36,6 +37,7 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
+import { RangeBandBadge } from '@/components/scheduling/range-band-tip';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 
 type RangeSort = 'car' | 'package' | 'band' | 'km' | 'gap' | 'state';
@@ -58,19 +60,26 @@ function weekEnd(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** "Esta semana": as vencidas e as no limite cuja tolerância acaba até domingo (sem leitura recente, não dá para tirar da conta). */
+/** "Esta semana": as vencidas e as próximas do limite cuja tolerância acaba até domingo (sem leitura recente, não dá para tirar da conta). */
 const inWeek = (r: PreventiveRangeItem, end: string) => r.band === 'overdue' || (r.band === 'limit' && (r.limitDay === null || r.limitDay <= end));
 
 const limitText = (r: PreventiveRangeItem) =>
   `limite ${formatNumber(r.upperKm)} km${r.limitDay ? ` · por volta de ${dayMonth(r.limitDay)}` : ''}`;
 
-const stateText = (r: PreventiveRangeItem) => (r.vehicleStatus ? VEHICLE_STATUS_LABELS[r.vehicleStatus] : null);
+/** O carro agora: na oficina, o nome que a Garagem dá ("Serviço", "Bacalhau"); fora dela, o estado do carro. */
+type VehicleOffice = ReturnType<typeof useVehicleOfficeStatus>;
+const stateText = (r: PreventiveRangeItem, office: VehicleOffice) => office(r.vehicleId, r.vehicleStatus)?.label ?? (r.vehicleStatus ? VEHICLE_STATUS_LABELS[r.vehicleStatus] : null);
 /** Parada preventiva em aberto do carro, com o estado dela: "Parada planejada". */
 const stopText = (r: PreventiveRangeItem) => (r.schedule ? `Parada ${SCHEDULE_STATUS_LABELS[r.schedule.status].toLowerCase()}` : null);
-const orderText = (r: PreventiveRangeItem) =>
-  r.workOrder ? `${r.workOrder.code} · ${WORK_ORDER_TYPE_LABELS[r.workOrder.type]} · ${WORK_ORDER_STATUS_LABELS[r.workOrder.status]}` : null;
-const eventText = (r: PreventiveRangeItem) => (r.event ? `${r.event.code} · ${EVENT_STATUS_LABELS[r.event.status]}` : null);
-const openText = (r: PreventiveRangeItem) => [orderText(r), eventText(r), stopText(r)].filter(Boolean).join(' / ');
+/** O estado da OS com os nomes da Garagem ("Serviço", "Bacalhau"), o mesmo de toda tela. */
+type OfficeLabel = (r: PreventiveRangeItem) => string;
+const orderText = (r: PreventiveRangeItem, state: OfficeLabel) =>
+  r.workOrder ? `${r.workOrder.code} · ${WORK_ORDER_TYPE_LABELS[r.workOrder.type]} · ${state(r)}` : null;
+/** O evento em manutenção de um carro na oficina diz o status da Garagem, não "Em manutenção". */
+const eventState = (r: PreventiveRangeItem, office: VehicleOffice) =>
+  r.event ? ((r.event.status === 'IN_MAINTENANCE' ? office(r.vehicleId, r.vehicleStatus)?.label : null) ?? EVENT_STATUS_LABELS[r.event.status]) : null;
+const eventText = (r: PreventiveRangeItem, office: VehicleOffice) => (r.event ? `${r.event.code} · ${eventState(r, office)}` : null);
+const openText = (r: PreventiveRangeItem, state: OfficeLabel, office: VehicleOffice) => [orderText(r, state), eventText(r, office), stopText(r)].filter(Boolean).join(' / ');
 
 /**
  * Preventivas na tolerância: quem já entrou na tolerância do plano (a de baixo
@@ -84,6 +93,10 @@ const openText = (r: PreventiveRangeItem) => [orderText(r), eventText(r), stopTe
 export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onViewEvent?: (id: string) => void; place?: Place }) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
+  const office = useOfficeStatus();
+  const officeLabel: OfficeLabel = (r) => (r.workOrder ? office(r.workOrder.id, r.workOrder.status).label : '');
+  const vehicleOffice = useVehicleOfficeStatus();
+  const stateOf = (r: PreventiveRangeItem) => stateText(r, vehicleOffice);
   const canOpenOrders = navItemsFor(user?.role).some((i) => i.to === '/os');
   // Encaixar preventiva e programar: só na Preventiva, e só quem a API deixa programar parada (POST /scheduling).
   const canAct = place === 'preventiva' && (user?.role === UserRole.ADMIN || user?.role === UserRole.PCM);
@@ -112,7 +125,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
   const allOption = { key: 'all' as const, label: 'Todas' };
   const shows: { key: Show; label: string; title?: string }[] =
     place === 'preventiva'
-      ? [{ key: 'week', label: 'Esta semana', title: 'Vencidas e no limite com a tolerância acabando até domingo' }, seizeOption, allOption]
+      ? [{ key: 'week', label: 'Esta semana', title: 'Vencidas e próximas do limite com a tolerância acabando até domingo' }, seizeOption, allOption]
       : [allOption, seizeOption];
 
   const carText = (r: PreventiveRangeItem) => r.ccoPrefix ?? carLabel(r.vehicleCode);
@@ -125,8 +138,8 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
       { key: 'band', kind: 'select', label: 'situação', get: (r) => PREVENTIVE_RANGE_BAND_LABELS[r.band], options: PREVENTIVE_RANGE_BANDS.map((k) => PREVENTIVE_RANGE_BAND_LABELS[k]), all: 'Todas' },
       { key: 'km', kind: 'number', label: 'km atual', get: (r) => r.kmNow, placeholder: '>100000' },
       { key: 'gap', kind: 'number', label: 'km até a preventiva', get: (r) => r.kmToTrigger, placeholder: '<500' },
-      { key: 'state', kind: 'select', label: 'carro agora', get: stateText, all: 'Todos' },
-      { key: 'open', kind: 'text', label: 'em aberto', get: openText, placeholder: 'OS, evento, parada' },
+      { key: 'state', kind: 'select', label: 'carro agora', get: stateOf, all: 'Todos' },
+      { key: 'open', kind: 'text', label: 'em aberto', get: (r) => openText(r, officeLabel, vehicleOffice), placeholder: 'OS, evento, parada' },
       ...(canAct ? [{ key: 'action', kind: 'none' as const }] : []),
     ],
     { car: (r) => r.vehicleCode },
@@ -137,7 +150,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     band: (r) => priority.get(r.vehicleId),
     km: (r) => r.kmNow,
     gap: (r) => r.kmToTrigger,
-    state: stateText,
+    state: stateOf,
   });
   const pager = usePager(ui, filters.rows.length, `${filters.resetKey}|${show}|${sort.key}:${sort.dir}`);
 
@@ -150,11 +163,11 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     title: TITLE,
     description: 'Carros que já entraram na tolerância da preventiva por km, e o que está aberto para cada um.',
     author: user?.name,
-    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e no limite até ${dayMonth(end)}`] : []), ...(filters.fleet?.label ? [`recorte: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
+    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e próximas do limite até ${dayMonth(end)}`] : []), ...(filters.fleet?.label ? [`recorte: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
     kpis: [
       { label: STOPPED, value: formatNumber(counts?.seize ?? 0), note: 'na tolerância e já parados ou com OS/evento aberto' },
-      { label: 'Oportunidade', value: formatNumber(counts?.opportunity ?? 0), note: 'entraram na tolerância, antes do ponto' },
-      { label: 'No ponto e no limite', value: formatNumber((counts?.due ?? 0) + (counts?.limit ?? 0)), note: `${formatNumber(counts?.due ?? 0)} no ponto · ${formatNumber(counts?.limit ?? 0)} no limite` },
+      { label: 'Próximo ao prazo', value: formatNumber(counts?.opportunity ?? 0), note: 'entraram na tolerância, antes do ponto' },
+      { label: 'Dentro do prazo e próximo do limite', value: formatNumber((counts?.due ?? 0) + (counts?.limit ?? 0)), note: `${formatNumber(counts?.due ?? 0)} dentro do prazo · ${formatNumber(counts?.limit ?? 0)} próximo do limite` },
       { label: 'Vencidas', value: formatNumber(counts?.overdue ?? 0), note: 'passaram do limite da tolerância' },
     ],
     tableTitle: 'Carros',
@@ -177,8 +190,8 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
       seize: r.seize ? 'Sim' : '',
       km: r.kmNow,
       gap: gapText(r),
-      state: stateText(r),
-      open: openText(r),
+      state: stateOf(r),
+      open: openText(r, officeLabel, vehicleOffice),
     })),
     unit: ['carro', 'carros'],
     fileName: 'preventivas-na-tolerancia',
@@ -273,7 +286,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                 </td>
                 <td>
                   <span className="pvr__band">
-                    <span className={`tp-badge tp-badge--status ${preventiveRangeTone(r.band)}`}>{PREVENTIVE_RANGE_BAND_LABELS[r.band]}</span>
+                    <RangeBandBadge band={r.band} />
                   </span>
                 </td>
                 <td className="is-num">
@@ -289,7 +302,9 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                   <span className="pvr__sub">{limitText(r)}</span>
                 </td>
                 <td>
-                  {r.vehicleStatus ? (
+                  {vehicleOffice(r.vehicleId, r.vehicleStatus) ? (
+                    <OfficeStatusBadge of={vehicleOffice(r.vehicleId, r.vehicleStatus)!} title={vehicleOffice(r.vehicleId, r.vehicleStatus)!.workOrderCode} />
+                  ) : r.vehicleStatus ? (
                     <span className={`tp-state tp-state--${familyOf(r.vehicleStatus)}`} title={VEHICLE_STATUS_HINTS[r.vehicleStatus]}>
                       {VEHICLE_STATUS_LABELS[r.vehicleStatus]}
                     </span>
@@ -302,7 +317,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                     <span className="pvr__open">
                       {canOpenOrders ? <Link to={`/os/${r.workOrder.id}`} className="tp-ref">{r.workOrder.code}</Link> : <span className="tp-ref">{r.workOrder.code}</span>}
                       <span className="pvr__sub">
-                        {WORK_ORDER_TYPE_LABELS[r.workOrder.type]} · {WORK_ORDER_STATUS_LABELS[r.workOrder.status]}
+                        {WORK_ORDER_TYPE_LABELS[r.workOrder.type]} · {office(r.workOrder.id, r.workOrder.status).label}
                       </span>
                     </span>
                   )}
@@ -315,7 +330,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                       ) : (
                         <span className="tp-ref">{r.event.code}</span>
                       )}
-                      <span className="pvr__sub">{EVENT_STATUS_LABELS[r.event.status]}</span>
+                      <span className="pvr__sub">{eventState(r, vehicleOffice)}</span>
                     </span>
                   )}
                   {r.schedule && (
@@ -334,7 +349,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                   {show === 'seize'
                     ? 'Nenhum carro na tolerância está parado agora.'
                     : show === 'week'
-                      ? `Nenhuma preventiva vencida ou no limite até domingo, ${dayMonth(end)}.`
+                      ? `Nenhuma preventiva vencida ou próxima do limite até domingo, ${dayMonth(end)}.`
                       : 'Nenhum carro na tolerância da preventiva.'}
                 </td>
               </tr>
@@ -352,33 +367,70 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     </>
   );
 
+  // Os números do topo levam à lista: "Carro parado" liga a opção de mesmo nome; as situações ligam o
+  // filtro da coluna Situação, com a lista em "Todas" para a contagem bater. Clicar de novo limpa.
+  const bandFilter = filters.values.band ?? '';
+  const byBand = (band: PreventiveRangeBand, n: number) => {
+    const on = bandFilter === PREVENTIVE_RANGE_BAND_LABELS[band];
+    if (n === 0 && !on) return {};
+    return {
+      action: {
+        label: n === 1 ? 'Ver o carro' : `Ver os ${formatNumber(n)} carros`,
+        short: 'Ver',
+        onClick: () => {
+          if (on) {
+            filters.set('band', '');
+            return;
+          }
+          filters.only('band', PREVENTIVE_RANGE_BAND_LABELS[band]);
+          setShow('all');
+        },
+      },
+      selected: on,
+    };
+  };
+  const seizeN = counts?.seize ?? 0;
+  const seizeOn = show === 'seize';
+  // "Carro parado" e as situações não somam: ligar um desliga o outro, e a lista bate com o número da peça.
+  const toggleSeize = () => {
+    if (seizeOn) {
+      setShow('all');
+      return;
+    }
+    filters.clear();
+    setShow('seize');
+  };
+
   return (
     <>
       {place === 'eventos' && (
-        <div className="tp-kpi-row">
-          <div className={`tp-kpi ${counts && counts.seize > 0 ? 'tp-kpi--warn' : ''}`}>
-            <span className="tp-kpi__label">{STOPPED}</span>
-            <strong className="tp-kpi__value">{formatNumber(counts?.seize ?? 0)}</strong>
-            <span className="tp-kpi__note">na tolerância e já parados ou com OS/evento aberto</span>
-          </div>
-          <div className="tp-kpi">
-            <span className="tp-kpi__label">Oportunidade</span>
-            <strong className="tp-kpi__value">{formatNumber(counts?.opportunity ?? 0)}</strong>
-            <span className="tp-kpi__note">entraram na tolerância, antes do ponto</span>
-          </div>
-          <div className={`tp-kpi ${counts && counts.limit > 0 ? 'tp-kpi--warn' : ''}`}>
-            <span className="tp-kpi__label">No ponto e no limite</span>
-            <strong className="tp-kpi__value">{formatNumber((counts?.due ?? 0) + (counts?.limit ?? 0))}</strong>
-            <span className="tp-kpi__note">
-              {formatNumber(counts?.due ?? 0)} no ponto · {formatNumber(counts?.limit ?? 0)} no limite
-            </span>
-          </div>
-          <div className={`tp-kpi ${counts && counts.overdue > 0 ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
-            <span className="tp-kpi__label">Vencidas</span>
-            <strong className="tp-kpi__value">{formatNumber(counts?.overdue ?? 0)}</strong>
-            <span className="tp-kpi__note">passaram do limite da tolerância</span>
-          </div>
-        </div>
+        <KpiRow label="Indicadores das preventivas na tolerância" loading={query.isPending}>
+          <Kpi
+            name={STOPPED}
+            value={seizeN}
+            tone="warn"
+            reading="já parados"
+            readingExtra=" ou com OS/evento aberto"
+            action={seizeN > 0 || seizeOn ? { label: seizeN === 1 ? 'Ver o carro' : `Ver os ${formatNumber(seizeN)} carros`, short: 'Ver', onClick: toggleSeize } : undefined}
+            selected={seizeN > 0 || seizeOn ? seizeOn : undefined}
+          />
+          <Kpi name="Próximo ao prazo" value={counts?.opportunity ?? 0} reading="antes do ponto" readingExtra=", já na tolerância" {...byBand('opportunity', counts?.opportunity ?? 0)} />
+          <Kpi
+            name="Prazo e limite"
+            value={(counts?.due ?? 0) + (counts?.limit ?? 0)}
+            tone={counts && counts.limit > 0 ? 'warn' : 'neutral'}
+            reading={`${formatNumber(counts?.limit ?? 0)} próximo do limite`}
+            readingExtra={` · ${formatNumber(counts?.due ?? 0)} dentro do prazo`}
+          />
+          <Kpi
+            name="Vencidas"
+            value={counts?.overdue ?? 0}
+            tone="pending"
+            reading="passaram do limite" readingExtra=" da tolerância"
+            status={(counts?.overdue ?? 0) === 0 && bandFilter !== PREVENTIVE_RANGE_BAND_LABELS.overdue ? { label: 'Nenhuma vencida', good: true } : undefined}
+            {...byBand('overdue', counts?.overdue ?? 0)}
+          />
+        </KpiRow>
       )}
 
       {place === 'preventiva' ? (

@@ -11,14 +11,19 @@ import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { Kpi, KpiRow, type KpiTone } from '@/components/ui/kpi-console';
 
 type View = 'teams' | 'kinds';
 type Row = ResponseStat & { team?: string };
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 const mins = (v: number | null) => (v === null ? '—' : formatMinutes(v));
-/** Abaixo de 80% no prazo acende atenção; abaixo de 60%, roxo: prazos estourados pedem ação. */
+/** Abaixo de 80% no prazo acende atenção; abaixo de 60%, roxo: prazos vencidos pedem ação. */
 const slaTone = (v: number | null) => (v === null ? '' : v < 0.6 ? 'is-pending' : v < 0.8 ? 'is-warning' : 'is-good');
+/** O mesmo corte, no tom da peça do indicador. */
+const slaKpiTone = (v: number | null): KpiTone => (v === null ? 'neutral' : v < 0.6 ? 'pending' : v < 0.8 ? 'warn' : 'good');
+/** Filtro da coluna Agora que mostra só quem tem espera aberta. */
+const WAITING_NOW = '>0';
 
 /**
  * Tempo de resposta das equipes no mês: das esperas que o sininho registrou (carro
@@ -48,6 +53,9 @@ export function ResponseTimesCard({ month }: { month: ReferenceMonth }) {
   const pager = usePager(`indicadores.resposta.${view}`, filters.rows.length, filters.resetKey);
   const total = q.data?.total;
   const cols = view === 'kinds' ? 9 : 8;
+  // "Esperando agora" liga e desliga o filtro da coluna Agora da tabela logo abaixo (salvo na conta, como os demais).
+  const waitingOn = (filters.values.now ?? '') === WAITING_NOW;
+  const slaPct = total && total.withinSla !== null ? Math.round(total.withinSla * 100) : null;
 
   return (
     <CollapsibleCard
@@ -70,28 +78,39 @@ export function ResponseTimesCard({ month }: { month: ReferenceMonth }) {
       ) : (
         <RefreshVeil active={q.isPlaceholderData} label={`Calculando ${formatMonth(month)}`}>
           <div className="resp">
-            <div className="tp-kpi-row">
-              <div className="tp-kpi">
-                <span className="tp-kpi__label">Esperas resolvidas</span>
-                <strong className="tp-kpi__value">{total.resolved.toLocaleString('pt-BR')}</strong>
-                <span className="tp-kpi__note">{total.opened.toLocaleString('pt-BR')} abriram no mês</span>
-              </div>
-              <div className="tp-kpi">
-                <span className="tp-kpi__label">Mediana da espera</span>
-                <strong className="tp-kpi__value">{mins(total.medianMinutes)}</strong>
-                <span className="tp-kpi__note">média {mins(total.avgMinutes)}</span>
-              </div>
-              <div className="tp-kpi">
-                <span className="tp-kpi__label">Dentro do prazo</span>
-                <strong className={`tp-kpi__value resp__sla ${slaTone(total.withinSla)}`}>{pct(total.withinSla)}</strong>
-                <span className="tp-kpi__note">{total.escalated.toLocaleString('pt-BR')} escaladas</span>
-              </div>
-              <div className="tp-kpi">
-                <span className="tp-kpi__label">Esperando agora</span>
-                <strong className="tp-kpi__value">{total.openNow.toLocaleString('pt-BR')}</strong>
-                <span className={`tp-kpi__note${total.overdueNow ? ' resp__late' : ''}`}>{total.overdueNow ? `${total.overdueNow} fora do prazo` : 'nenhuma fora do prazo'}</span>
-              </div>
-            </div>
+            <KpiRow label="Tempo de resposta das equipes">
+              <Kpi name="Esperas resolvidas" value={total.resolved} reading={`${total.opened.toLocaleString('pt-BR')} abriram no mês`} />
+              <Kpi
+                name="Mediana da espera"
+                value={total.medianMinutes === null ? null : mins(total.medianMinutes)}
+                reading={total.medianMinutes === null ? undefined : `média ${mins(total.avgMinutes)}`}
+              />
+              <Kpi
+                name="Dentro do prazo"
+                value={slaPct === null ? null : String(slaPct)}
+                unit={slaPct === null ? undefined : '%'}
+                tone={slaKpiTone(total.withinSla)}
+                gauge={slaPct === null ? undefined : { value: slaPct, total: 100 }}
+                // A leitura repete a fração do anel; as escaladas são o complemento.
+                reading={slaPct === null ? undefined : `${Math.round(total.withinSla! * total.resolved).toLocaleString('pt-BR')} de ${total.resolved.toLocaleString('pt-BR')} no prazo`}
+                readingExtra={slaPct === null ? undefined : ` · ${total.escalated.toLocaleString('pt-BR')} escaladas`}
+              />
+              <Kpi
+                name="Esperando agora"
+                value={total.openNow}
+                reading={total.overdueNow ? <span className="resp__late">{total.overdueNow.toLocaleString('pt-BR')} fora do prazo</span> : 'nenhuma fora do prazo'}
+                action={
+                  total.openNow > 0 || waitingOn
+                    ? {
+                        label: view === 'teams' ? 'Ver as equipes com espera' : 'Ver os tipos com espera',
+                        short: 'Ver',
+                        onClick: () => (waitingOn ? filters.set('now', '') : filters.only('now', WAITING_NOW)),
+                      }
+                    : undefined
+                }
+                selected={total.openNow > 0 || waitingOn ? waitingOn : undefined}
+              />
+            </KpiRow>
 
             <div className="resp__bar">
               <div className="tp-segmented" role="radiogroup" aria-label="Agrupar por">

@@ -13,12 +13,15 @@ import { useCarLabel } from '@/components/ui/car-code';
 import { useIa } from './ia.context';
 import { useIaChat } from './use-ia-chat';
 import { screenOf, type IaScreen } from './ia-suggestions';
-import { IaName } from './ia-mark';
+import { IaBot, IaName } from './ia-mark';
 import { AnswerBody, parseAnswer, plainAnswer } from './ia-blocks';
 
 /**
- * O painel da ia.Transppass: encosta à direita, abaixo do cabeçalho, e a
- * tela continua utilizável ao lado. Conversas por usuário (a atual fica na
+ * O painel da ia.Transppass: encosta à direita, abaixo do cabeçalho. Onde sobra
+ * largura ele fica ao lado e a tela continua utilizável; onde não sobra (laptop,
+ * menu aberto) ele abre sobreposto, com véu, e fecha no X, no Esc e no clique
+ * fora. Quem decide é o CSS (styles.css, "O painel"): aqui o véu só existe
+ * quando o CSS o mostra. Conversas por usuário (a atual fica na
  * conta), resposta em streaming com as consultas que o agente fez como
  * etapas, perguntas de início conforme a tela aberta (com os números do
  * Dashboard quando eles já estão carregados). Enter envia, Shift+Enter quebra linha.
@@ -34,6 +37,21 @@ export function IaPanel() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+
+  // Sobreposto (o véu está à vista): Esc fecha o painel. Com um diálogo ou gaveta por cima, o Esc é deles.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const scrim = scrimRef.current;
+      if (!scrim || getComputedStyle(scrim).display === 'none') return;
+      if (document.querySelector('.tp-modal-layer, .tp-drawer')) return;
+      setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, setOpen]);
 
   const messages: IaMessage[] = chat.detail.data?.messages ?? [];
   const enabled = status?.enabled ?? false;
@@ -110,11 +128,12 @@ export function IaPanel() {
   const flag = !status ? null : !enabled ? t.ia.off : provider === 'fake' ? t.ia.simulated : null;
 
   return (
+    <>
+    <div ref={scrimRef} className="ia-scrim" onClick={() => setOpen(false)} aria-hidden />
     <aside className={`ia-panel${chat.sending ? ' is-busy' : ''}`} role="complementary" aria-label={t.ia.title} aria-busy={chat.sending}>
       <header className="ia-panel__head">
-        <span className="ia-mark" aria-hidden>
-          ia
-        </span>
+        {/* A marca viva da ia.Transppass, a mesma do botão flutuante; acelera enquanto responde. */}
+        <IaBot size={36} live={chat.sending} />
         <div className="ia-panel__title">
           <IaName />
           <span className="ia-panel__sub">
@@ -248,6 +267,7 @@ export function IaPanel() {
         <p className="ia-panel__note">{t.ia.note}</p>
       </form>
     </aside>
+    </>
   );
 }
 
@@ -284,7 +304,7 @@ const pct1 = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1
 /**
  * Os pontos do Dashboard com os números que a tela já carregou (nada é
  * buscado só para o painel): MKBF do mês contra o anterior, OS com prazo
- * estourado e aderência das preventivas do mês.
+ * vencido e aderência das preventivas do mês.
  */
 function dashboardCards(t: Dictionary, data: DashboardData, burndown: PreventiveBurndown | null, carLabel: (code: string) => string): StartCard[] {
   const s = t.ia.start;

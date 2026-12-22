@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import { BOARD_INDICATORS, BoardIndicator, targetStatus, type BoardDay, type IndicatorTarget, type IndicatorTargetInput, type MetricsBoard } from '@app/shared';
 import { formatNumber } from '@/lib/format';
+import { brand } from '@/brand/brand';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters, type FilterCol } from '@/lib/table-filters';
 
@@ -226,7 +227,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
           </tbody>
         </table>
       </div>
-      <p className="board__foot">Sábado e domingo em cinza; feriado e data especial com ponto laranja sob o dia. Dia sem percentual: tabela especial ou planilha incompleta, explicado no título da célula. Clique num dia para abrir o que aconteceu.</p>
+      <p className="board__foot">Sábado e domingo em cinza; feriado e data especial com {brand.id === 'transppass' ? 'ponto laranja' : 'ponto'} sob o dia. Dia sem percentual: tabela especial ou planilha incompleta, explicado no título da célula. Clique num dia para abrir o que aconteceu.</p>
     </div>
   );
 }

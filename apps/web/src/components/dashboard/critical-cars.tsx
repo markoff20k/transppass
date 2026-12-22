@@ -25,6 +25,7 @@ import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CarCode } from '@/components/ui/car-code';
 import { groupLabel, groupQuery, normalizeGroup, type FleetGroup } from '@/lib/fleet-group';
 import { useIa } from '@/features/ia/ia.context';
+import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { CardIaButton, CardReadingPanel } from './indicators-reading';
 import { burndownGroupParams } from './preventive-burndown-group';
 import { WidgetFleetPicker } from './fleet-picker';
@@ -59,7 +60,7 @@ const text = (template: string, vars: Record<string, string | number>) => templa
 type Dict = ReturnType<typeof useI18n>['t']['dash']['widgets']['criticalCars'];
 
 /** O motivo curto do carro, pelo critério que mais pesa na nota dele. */
-function reasonOf(r: CriticalCarRow, b: Dict, fleetPerKm: number | null): string {
+function reasonOf(r: CriticalCarRow, b: Dict, fleetPerKm: number | null, office: string | null): string {
   const w = b.why;
   const sys = r.systems[0];
   let main: string;
@@ -85,6 +86,8 @@ function reasonOf(r: CriticalCarRow, b: Dict, fleetPerKm: number | null): string
           ? text(w.breakdownsMkbf, { n: r.breakdowns, k: formatNumber(r.mkbf) })
           : text(w.breakdowns, { n: r.breakdowns });
   }
+  // Carro na oficina: o nome que a Garagem dá ("serviço", "bacalhau"), o mesmo de toda tela.
+  if (office) return `${main}; ${text(w.now, { s: office.toLowerCase() })}`;
   return RUNNING.has(r.status) ? main : `${main}; ${text(w.now, { s: (VEHICLE_STATUS_LABELS[r.status] ?? r.status).toLowerCase() })}`;
 }
 
@@ -132,6 +135,7 @@ export function CriticalCarsCard({
   const stale = query.isPlaceholderData;
   const settled = !!d && !stale;
   const iaOn = useIa().status?.enabled ?? false;
+  const officeOf = useVehicleOfficeStatus();
   const [iaOpen, setIaOpen] = useState(false);
   const iaBody: IaCriticalCarsReadingBody = { from, to, ...burndownGroupParams(group) };
   const iaScope = group ? t.dash.widgets.ia.cut.replace('{g}', groupLabel(group)) : t.dash.widgets.ia.fleet;
@@ -254,7 +258,7 @@ export function CriticalCarsCard({
                   <span className="ind-card__foot-label">{b.topFive}</span>
                   <ol className="crit__five-list">
                     {d.ranking.slice(0, 5).map((r) => {
-                      const why = reasonOf(r, b, fleetPerKm);
+                      const why = reasonOf(r, b, fleetPerKm, officeOf(r.vehicleId, r.status)?.label ?? null);
                       return (
                         <li key={r.vehicleId}>
                           <button type="button" className="crit__five-row" onClick={() => open(r)} title={text(b.open, { c: r.ccoPrefix ?? r.code })}>
@@ -284,7 +288,7 @@ export function CriticalCarsCard({
                   </thead>
                   <tbody>
                     {d.ranking.map((r) => {
-                      const why = reasonOf(r, b, fleetPerKm);
+                      const why = reasonOf(r, b, fleetPerKm, officeOf(r.vehicleId, r.status)?.label ?? null);
                       return (
                         <tr key={r.vehicleId} className="crit__row" onClick={() => open(r)}>
                           <td className="is-num crit__pos tp-muted">{r.rank}</td>

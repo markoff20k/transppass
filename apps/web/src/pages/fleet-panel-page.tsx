@@ -11,6 +11,8 @@ import {
   VEHICLE_APPLICATIONS,
   VEHICLE_APPLICATION_LABELS,
   VEHICLE_STATUS_LABELS,
+  vehicleStatusHint,
+  vehicleStatusLabel,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
   type VehicleApplication,
@@ -28,6 +30,9 @@ import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { CarCode, useCarLabel, useCcoPrefixes } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
@@ -162,6 +167,8 @@ export function FleetPanelPage() {
   const searchTerm = useDeferredValue(search.trim());
   const prefixes = useCcoPrefixes();
   const carLabel = useCarLabel();
+  // Carro na oficina: o selo da Garagem (Pendente, Serviço, Aguardando, Bacalhau) no lugar do estado do carro.
+  const vehicleOffice = useVehicleOfficeStatus();
   // A API busca pelo número do carro: quem digita o prefixo do CCO ("81759") busca o 759.
   const searchQ = useMemo(() => {
     for (const [car, pre] of prefixes) if (pre === searchTerm) return car;
@@ -201,7 +208,7 @@ export function FleetPanelPage() {
     plate: (r) => carLabel(r.code),
     class: (r) => (r.vehicleClass ? VEHICLE_CLASS_LABELS[r.vehicleClass] : null),
     technology: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology],
-    status: (r) => VEHICLE_STATUS_LABELS[r.status],
+    status: (r) => vehicleOffice(r.id, r.status)?.label ?? vehicleStatusLabel(r),
     currentKm: (r) => r.currentKm,
     avgDailyKm: (r) => r.avgDailyKm,
     projectedKm: (r) => r.projectedKm,
@@ -226,65 +233,71 @@ export function FleetPanelPage() {
 
   const focus = hovered ?? family;
   const stale = summary.degradedKmCount;
-  // Odômetro atrasado é prazo estourado: roxo em toda tela (o cartão do carro e a Preventiva também).
-  const staleTone = stale === 0 ? 'tp-kpi--good' : 'tp-kpi--pending';
+  const availabilityTone = availabilityPct >= AVAILABILITY_TARGET ? 'good' : availabilityPct >= AVAILABILITY_TARGET - 10 ? 'warn' : 'danger';
 
   const pager = pagerOf(tablePaging, visible.length);
   const gridPager = pagerOf(gridPaging, visible.length);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Frota</span>
-          <strong className="tp-kpi__value">{summary.total}</strong>
-          <span className="tp-kpi__note">
-            {diesel} diesel · {ebus} {ebus === 1 ? 'elétrico' : 'elétricos'}
-          </span>
-        </div>
-        <div className="tp-kpi tp-kpi--good">
-          <span className="tp-kpi__label">Disponíveis</span>
-          <strong className="tp-kpi__value">
-            {summary.available}
-            <small className="tp-kpi__of"> / {summary.total}</small>
-          </strong>
-          <span className="tp-kpi__note">em linha ou prontos no pátio</span>
-        </div>
-        <div
-          className={`tp-kpi ${availabilityPct >= AVAILABILITY_TARGET ? 'tp-kpi--good' : availabilityPct >= AVAILABILITY_TARGET - 10 ? 'tp-kpi--warn' : 'tp-kpi--danger'}`}
-        >
-          <span className="tp-kpi__label">Disponibilidade</span>
-          <strong className="tp-kpi__value">{availabilityPct.toLocaleString('pt-BR')}%</strong>
-          <span className="tp-kpi__note">
-            meta {AVAILABILITY_TARGET}% ·{' '}
-            {availabilityPct >= AVAILABILITY_TARGET
-              ? 'dentro da meta'
-              : `faltam ${(AVAILABILITY_TARGET - availabilityPct).toLocaleString('pt-BR')} pp`}
-          </span>
-        </div>
-        <div className={`tp-kpi ${staleTone}`}>
-          <span className="tp-kpi__label">
-            Odômetro atrasado <ProjectionTip />
-          </span>
-          <strong className="tp-kpi__value">
-            {stale}
-            <small className="tp-kpi__of"> / {summary.total}</small>
-          </strong>
-          <span className="tp-kpi__note">
-            {stale === 0 ? (
-              `todos os carros com km lido nos últimos ${KM_DEGRADATION_DAYS} dias`
+      {/* Disponíveis, Disponibilidade e Odômetro atrasado são parte de um total da própria consulta: medidor.
+          O arco é a fração do número exibido (22 de 24; 91,7% com o traço na meta). */}
+      <KpiRow label="Indicadores da frota" busy={isPlaceholderData}>
+        <Kpi
+          name="Frota"
+          value={summary.total}
+          reading={`${diesel} diesel · ${ebus} ${ebus === 1 ? 'elétrico' : 'elétricos'}`}
+        />
+        <Kpi
+          name="Disponíveis"
+          value={summary.available}
+          unit={`de ${summary.total.toLocaleString('pt-BR')}`}
+          tone="good"
+          gauge={{ value: summary.available, total: summary.total }}
+          reading="em linha ou prontos"
+          readingExtra=" no pátio"
+        />
+        <Kpi
+          name="Disponibilidade"
+          value={availabilityPct.toLocaleString('pt-BR')}
+          unit="%"
+          tone={availabilityTone}
+          gauge={{ value: availabilityPct, goal: AVAILABILITY_TARGET }}
+          reading={`meta ${AVAILABILITY_TARGET}%`}
+          readingExtra={
+            availabilityPct >= AVAILABILITY_TARGET
+              ? ' · dentro da meta'
+              : ` · faltam ${(AVAILABILITY_TARGET - availabilityPct).toLocaleString('pt-BR')} pp`
+          }
+        />
+        {/* Odômetro atrasado é prazo vencido: roxo em toda tela (o cartão do carro e a Preventiva também).
+            A peça liga o mesmo filtro "só odômetro atrasado" da barra, salvo na conta. */}
+        <Kpi
+          name="Odômetro atrasado"
+          tip={<ProjectionTip />}
+          value={stale}
+          unit={`de ${summary.total.toLocaleString('pt-BR')}`}
+          tone="pending"
+          gauge={{ value: stale, total: summary.total }}
+          reading={
+            stale === 0 ? (
+              `km lido nos últimos ${KM_DEGRADATION_DAYS} dias`
             ) : manualStale > 0 ? (
               <>
-                sem leitura há mais de {KM_DEGRADATION_DAYS} dias ·{' '}
-                <Link to="/km" className="tp-kpi__link">
-                  lançar km
-                </Link>
+                sem leitura há mais de {KM_DEGRADATION_DAYS} dias · <Link to="/km">lançar km</Link>
               </>
             ) : (
               `sem leitura há mais de ${KM_DEGRADATION_DAYS} dias`
-            )}
-          </span>
-        </div>
-      </div>
+            )
+          }
+          action={
+            stale > 0 || onlyStale
+              ? { label: stale === 1 ? 'Ver o carro' : `Ver os ${stale.toLocaleString('pt-BR')} carros`, short: 'Ver', onClick: () => setParam('stale', onlyStale ? '' : '1') }
+              : undefined
+          }
+          selected={stale > 0 || onlyStale ? onlyStale : undefined}
+          status={stale === 0 && !onlyStale ? { label: 'Todos em dia', good: true } : undefined}
+        />
+      </KpiRow>
 
       <section className="tp-card dash-fleet">
         <div className="tp-card__head dash-fleet__head">
@@ -416,6 +429,7 @@ export function FleetPanelPage() {
               <tbody>
                 {pager.slice(sortedVisible).map((row) => {
                   const fam = familyOf(row.status);
+                  const inOffice = vehicleOffice(row.id, row.status);
                   const reading = readingOf(row);
                   return (
                     <tr key={row.id}>
@@ -431,9 +445,13 @@ export function FleetPanelPage() {
                         </span>
                       </td>
                       <td>
-                        <span className={`tp-state tp-state--${fam}`} title={VEHICLE_STATUS_HINTS[row.status]}>
-                          {VEHICLE_STATUS_LABELS[row.status]}
-                        </span>
+                        {inOffice ? (
+                          <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} />
+                        ) : (
+                          <span className={`tp-state tp-state--${fam}`} title={vehicleStatusHint(row)}>
+                            {vehicleStatusLabel(row)}
+                          </span>
+                        )}
                       </td>
                       <td className="is-num">{formatNumber(row.currentKm)}</td>
                       <td className="is-num">

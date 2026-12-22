@@ -4,11 +4,10 @@ import { AlertTriangle, ArrowRight, ArrowUpRight, Clock3, Fuel, RefreshCw, Wrenc
 import {
   KmSource,
   VEHICLE_CLASS_LABELS,
-  VEHICLE_STATUS_HINTS,
-  VEHICLE_STATUS_LABELS,
+  vehicleStatusHint,
+  vehicleStatusLabel,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
-  WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
   WorkOrderStatus,
   type FleetPanelRow,
@@ -21,7 +20,9 @@ import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
 import { StageLine } from '@/components/work-orders/stage-line';
-import { workOrderStatusTone } from '@/lib/tones';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { garageLabel } from '@/brand/brand';
+import { useOfficeStatus, useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 
 export function TechIcon({ technology }: { technology: VehicleTechnology }) {
   const label = VEHICLE_TECHNOLOGY_LABELS[technology];
@@ -62,6 +63,8 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
   const fam = familyOf(row.status);
   const reading = readingOf(row);
   const carLabel = useCarLabel();
+  // Carro na oficina: o selo da Garagem (Pendente, Serviço, Aguardando, Bacalhau), o mesmo de toda tela.
+  const inOffice = useVehicleOfficeStatus()(row.id, row.status);
 
   return (
     <article className={`fleet-card fleet-card--${fam}${row.isKmDegraded ? ' is-stale' : ''} ${f.stageClass}`} onKeyDown={f.onKeyDown}>
@@ -74,7 +77,11 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
               <CarCode code={row.code} className="fleet-card__code" />
               <span className="fleet-card__model">{[row.manufacturer, row.model].filter(Boolean).join(' ') || (row.vehicleClass ? VEHICLE_CLASS_LABELS[row.vehicleClass] : '—')}</span>
             </div>
-            <span className={`fleet-chip fleet-chip--${fam}`} title={VEHICLE_STATUS_HINTS[row.status]}>{VEHICLE_STATUS_LABELS[row.status]}</span>
+            {inOffice ? (
+              <OfficeStatusBadge of={inOffice} className="fleet-card__office" title={inOffice.workOrderCode} />
+            ) : (
+              <span className={`fleet-chip fleet-chip--${fam}`} title={vehicleStatusHint(row)}>{vehicleStatusLabel(row)}</span>
+            )}
             <FlipButton code={row.code} flip={f} />
           </header>
           <span className="fleet-card__class">
@@ -95,7 +102,7 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
             <div className="fleet-card__progress-head">
               <span>{row.nextPackageName ? `Preventiva ${row.nextPackageName}` : 'Sem plano preventivo'}</span>
               {row.kmToNextPackage !== null && (
-                <b className={row.kmToNextPackage < 0 ? 'tp-pending-text' : undefined}>{row.kmToNextPackage < 0 ? `estourou ${formatNumber(-row.kmToNextPackage)} km` : `em ${formatNumber(row.kmToNextPackage)} km`}</b>
+                <b className={row.kmToNextPackage < 0 ? 'tp-pending-text' : undefined}>{row.kmToNextPackage < 0 ? `venceu há ${formatNumber(-row.kmToNextPackage)} km` : `em ${formatNumber(row.kmToNextPackage)} km`}</b>
               )}
             </div>
             <span className={`fleet-card__bar${row.kmToNextPackage !== null && row.kmToNextPackage < 0 ? ' is-over' : (row.nextPackageProgress ?? 0) >= 0.85 ? ' is-near' : ''}`}>
@@ -192,6 +199,8 @@ export function BackFoot({ id }: { id: string }) {
  */
 export function MaintenanceBack({ id, enabled, compact = false }: { id: string; enabled: boolean; compact?: boolean }) {
   const query = useQuery({ ...overviewQuery(id), enabled });
+  // Estado da OS com os nomes da Garagem, o mesmo de toda tela.
+  const office = useOfficeStatus();
 
   if (query.isError) {
     return (
@@ -248,9 +257,9 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
                 <StageLine stage={wo.stage} />
               </span>
             ) : (
-              <span className={`tp-badge tp-badge--status ${workOrderStatusTone(wo.status)}`}>{WORK_ORDER_STATUS_LABELS[wo.status as WorkOrderStatus]}</span>
+              <OfficeStatusBadge of={office(wo.id, wo.status)} />
             )}
-            {!compact && <span className="fleet-back__muted">desde {formatDateTime(wo.openedAt)}{o.garageName ? ` · ${o.garageName}` : ''}</span>}
+            {!compact && <span className="fleet-back__muted">desde {formatDateTime(wo.openedAt)}{o.garageName ? ` · ${garageLabel(o.garageName)}` : ''}</span>}
           </>
         ) : (
           <>
@@ -274,7 +283,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
             <Link to={`/os/${a.id}`} className="fleet-back__os" title={a.reason ?? undefined}>
               {a.code} <ArrowUpRight size={13} aria-hidden />
             </Link>
-            <span className="tp-badge tp-badge--status">{WORK_ORDER_STATUS_LABELS[WorkOrderStatus.AWAITING_ENTRY]}</span>
+            <OfficeStatusBadge of={office(a.id, WorkOrderStatus.AWAITING_ENTRY)} />
           </div>
         ))}
       </section>

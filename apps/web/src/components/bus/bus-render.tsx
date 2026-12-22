@@ -1,3 +1,5 @@
+import { brand } from '@/brand/brand';
+import { CSC_CHEVRON_AT, CSC_CHEVRON_DOWN, CSC_CHEVRON_UP, CSC_TEAL, CSC_TEAL_LIGHT } from '@/brand/csc-symbol';
 import { useId, type CSSProperties } from 'react';
 import { VehicleClass, VehicleTechnology, type VehicleStatus } from '@app/shared';
 import { splitCcoPrefix, useCcoPrefixes } from '@/components/ui/car-code';
@@ -312,7 +314,7 @@ function Body({ id, seg, spec, electric, code }: { id: string; seg: Segment & { 
             <path d={`M${right - 28} ${WINDOW_Y} H${right - 10} Q${right - 1} ${WINDOW_Y} ${right - 1} ${WINDOW_Y + 9} V${WINDOW_Y + WINDOW_H + 4} Q${right - 1} ${WINDOW_Y + WINDOW_H + 8} ${right - 6} ${WINDOW_Y + WINDOW_H + 8} H${right - 28} Z`} fill={`url(#${id}-reflect)`} />
             {/* Letreiro de destino */}
             <rect x={right - 27} y={ROOF_Y + 10.5} width={25} height={5} rx={1} fill="#111" />
-            <text x={right - 14.5} y={ROOF_Y + 14.6} className="busr__sign-text" textAnchor="middle">TRANSPPASS</text>
+            <text x={right - 14.5} y={ROOF_Y + 14.6} className="busr__sign-text" textAnchor="middle">{brand.wordmark}</text>
             {/* Faróis e para-choque */}
             <rect x={right - 12} y={ROOF_Y + BODY_H - 16} width={8} height={5} rx={1.5} fill="#fff6d6" stroke="#9c6a2b" strokeWidth="0.5" />
             <rect x={right - 12} y={ROOF_Y + BODY_H - 9.5} width={8} height={3} rx={1} fill="#ffb347" opacity="0.9" className="busr__lamp-amber" />
@@ -440,11 +442,17 @@ function Decals({ x, width, code }: { x: number; width: number; code?: Painted }
   return (
     <g className="busr__decals">
       {code && <text x={x} y={SKIRT_Y - 8} className="busr__prefix"><PaintedPrefix painted={code} /></text>}
-      {showBrand && <g transform={`translate(${x + 46} ${SKIRT_Y - 15}) scale(0.056) translate(-70 -48)`}>
+      {/* Letreiro e nome seguem a marca da aba; a pintura do carro é a da frota cadastrada e não muda. */}
+      {showBrand && brand.id === 'csc' && <g transform={`translate(${x + 45.2} ${SKIRT_Y - 14}) scale(0.17)`} fill="none" strokeWidth="9" strokeLinecap="round">
+        {CSC_CHEVRON_AT.map((at) => (
+          <g key={at} transform={at}><path d={CSC_CHEVRON_DOWN} stroke={CSC_TEAL_LIGHT} /><path d={CSC_CHEVRON_UP} stroke={CSC_TEAL} /></g>
+        ))}
+      </g>}
+      {showBrand && brand.id !== 'csc' && <g transform={`translate(${x + 46} ${SKIRT_Y - 15}) scale(0.056) translate(-70 -48)`}>
         <circle cx="118" cy="72" r="18.5" fill="#f87509" />
         <path fill="#444544" d="M84 95 H170 C184 95 194 106 194 122 V134 C194 152 184 164 168 167 L152 169 Q144 170 146 162 L150 150 H162 C168 150 170 144 170 136 V128 C170 122 166 120 160 120 H130 V208 Q130 215 123 215 H115 Q108 215 108 208 V120 H84 Q76 120 76 112 V103 Q76 95 84 95 Z" />
       </g>}
-      {showBrand && <text x={x + 55} y={SKIRT_Y - 8.5} className="busr__brand">TRANSPPASS</text>}
+      {showBrand && <text x={x + 55} y={SKIRT_Y - 8.5} className="busr__brand">{brand.wordmark}</text>}
       {showSeal && <g transform={`translate(${x + 96} ${SKIRT_Y - 17})`}>
         <rect x="0" y="0" width="34" height="12" rx="1" fill="#fff" stroke="#d8d9d6" strokeWidth="0.4" />
         <path d="M3 2 H9 V7.5 Q6 10 3 7.5 Z" fill="#d61f26" />

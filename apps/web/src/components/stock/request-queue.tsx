@@ -15,12 +15,15 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { useNow } from '@/features/alerts/alert-time';
 import { BrandLoader } from '@/components/brand/brand-loader';
-import { CarCode } from '@/components/ui/car-code';
+import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useRequired } from '@/lib/required';
 import { sinceText } from '@/lib/since';
+import type { FilterCol } from '@/lib/table-filters';
+import { queueFilterText, useQueueFilters } from '@/lib/queue-filters';
+import { QueueFilterBar, QueueFilterEmpty, QueueFilterRow } from '@/components/ui/queue-filters';
 import { MATERIAL_QUEUE_KEY } from './material-queue-key';
 
 
@@ -59,6 +62,9 @@ const STATS: { group: Group; tone: Tone; label: string; tip: string }[] = [
   { group: 'withdraw', tone: 'PENDENTE', label: 'A retirar', tip: 'Peças com saldo que o mecânico retira no balcão' },
 ];
 
+/** As placas na ordem do placar, para o filtro da coluna Situação. */
+const SITUATION_LABELS = ['A separar', 'Sem saldo', 'A entregar', 'Aguardando peça', 'Prazo vencido', 'A retirar', 'Aguarda a OS'];
+
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
@@ -75,6 +81,8 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const now = useNow(30_000);
+  const carLabel = useCarLabel();
+  const carInfo = useCarInfo();
   // Só o Almoxarifado mexe no pedido (a API recusa os outros perfis); os demais acompanham a fila.
   const canAct = user?.role === 'ADMIN' || user?.role === 'ESTOQUE';
   const [filter, setFilter] = useUiState<Group | ''>('estoque.fila.filtro', '');
@@ -118,9 +126,34 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   }, [all]);
   const late = all.filter((x) => x.s.tone === 'late').length;
   const active = STATS.some((s) => s.group === filter) ? (filter as Group) : '';
-  const shown = active ? all.filter((x) => x.s.group === active) : all;
-  const pager = usePager('estoque-fila', shown.length, active);
-  const page = tv ? shown : pager.slice(shown);
+  const byStatus = active ? all.filter((x) => x.s.group === active) : all;
+  // Busca e filtros por coluna, como na Planilha da Garagem; a TV segue o recorte salvo na conta.
+  type Item = (typeof all)[number];
+  const cols: FilterCol<Item>[] = [
+    {
+      key: 'car',
+      kind: 'text',
+      label: 'carro',
+      get: ({ r }) => (r.vehicleCode ? `${carLabel(r.vehicleCode)} ${r.vehicleCode} ${carInfo(r.vehicleCode)}` : '') + ` ${r.taskNumber ?? ''} ${r.workOrderCode ?? ''} ${r.eventCode ?? ''}`,
+      placeholder: 'Prefixo ou OS',
+    },
+    { key: 'part', kind: 'text', label: 'peça', get: ({ r }) => `${r.materialDescription} ${r.materialCode}`, placeholder: 'Peça ou código' },
+    { key: 'qty', kind: 'number', label: 'quantidade', get: ({ r }) => r.quantity, placeholder: 'Qtd' },
+    {
+      key: 'who',
+      kind: 'text',
+      label: 'pedido',
+      get: ({ r }) => `${r.technicianName ?? ''} ${r.requestedByName ?? ''} ${shortDay(r.requestedAt)}${r.partWaiting ? ` ${shortDay(r.partWaiting.expectedAt)}` : ''}`,
+      placeholder: 'Nome ou dd/mm',
+    },
+    { key: 'sit', kind: 'select', label: 'situação', get: ({ s }) => s.label, options: SITUATION_LABELS },
+    { key: 'act', kind: 'none' },
+  ];
+  const q = useQueueFilters('estoque.fila', byStatus, cols, ({ r }) => r.vehicleCode);
+  const shown = q.filters.rows;
+  const pager = usePager('estoque-fila', shown.length, `${active}|${q.filters.resetKey}`);
+  const page = tv ? shown : pager.slice([...shown]);
+  const tvFilter = tv ? queueFilterText(q.filters) : '';
 
   const toggle = (id: string, mode: 'deliver' | 'wait') => {
     setError(null);
@@ -252,6 +285,8 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         </div>
       </div>
 
+      {!tv && <QueueFilterBar q={q} />}
+
       {query.isPending ? (
         <BrandLoader size={44} label="Carregando a fila" />
       ) : query.isError && !query.data ? (
@@ -268,9 +303,11 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                 <th className="sq-c-st">Situação</th>
                 <th className="sq-c-act">Próximo passo</th>
               </tr>
+              {q.open && !tv && <QueueFilterRow filters={q.filters} />}
             </thead>
             <tbody>
-              {page.length === 0 && (
+              <QueueFilterEmpty q={q} base={byStatus.length} colSpan={6} tv={tv}>Nenhum pedido com esses filtros.</QueueFilterEmpty>
+              {byStatus.length === 0 && (
                 <tr>
                   <td colSpan={6} className="sq-empty">
                     {active ? (
@@ -354,6 +391,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           <span>
             <b>{shown.length}</b> {shown.length === 1 ? 'pedido' : 'pedidos'}
             {active ? ` · só ${STATS.find((s) => s.group === active)?.label.toLowerCase()}` : ''} · mais antigo primeiro
+            {tvFilter && <span className="gs-foot__filters"> · filtrado na tela: {tvFilter}</span>}
           </span>
         </div>
       ) : (
@@ -373,7 +411,8 @@ function DeliverPanel({
   pending: boolean;
   onConfirm: (body: { receivedByName: string; serialNumber?: string }) => void;
 }) {
-  const names = [...new Set([request.technicianName, request.requestedByName].filter((n): n is string => Boolean(n)))];
+  // O serviço pode ter vários mecânicos ("Ana Souza, Bruno Lima"): uma opção para cada um.
+  const names = [...new Set([...(request.technicianName?.split(', ') ?? []), request.requestedByName].filter((n): n is string => Boolean(n)))];
   const [picked, setPicked] = useState<string | null>(names[0] ?? null);
   const [other, setOther] = useState('');
   const [serial, setSerial] = useState('');

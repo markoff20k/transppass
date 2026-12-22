@@ -96,8 +96,9 @@ def load_fleet(out_dir):
     return fleet, by_prefix, by_code
 
 
-def from_xlsx(path, out_dir, amount_col=None):
+def from_xlsx(path, out_dir, amount_col=None, to=None):
     fleet, by_prefix, by_code = load_fleet(out_dir)
+    cut = collections.Counter()
     sheets = read_sheets(path)
     rows_out = {}
     stats = collections.Counter()
@@ -132,6 +133,10 @@ def from_xlsx(path, out_dir, amount_col=None):
             if amount <= 0:
                 stats['linhas ignoradas (valor zero ou negativo)'] += 1
                 continue
+            # --to: último dia com lançamento completo (remessa de 21/12/2026); o que vem depois fica fora.
+            if to and d.isoformat() > to:
+                cut[d.isoformat()] += 1
+                continue
             v = by_prefix.get(digits) or by_prefix.get(digits.zfill(5)) or by_code.get(digits.zfill(3) if len(digits) <= 3 else digits)
             if not v:
                 unknown_prefix[raw_pref] += 1
@@ -151,6 +156,8 @@ def from_xlsx(path, out_dir, amount_col=None):
             stats['linhas válidas'] += 1
     rows = sorted(rows_out.values(), key=lambda x: (x['date'], x['code']))
     print('consumo:', len(rows), 'carro-dias ·', dict(stats))
+    if to:
+        print('  consumo até', to, '· dias incompletos deixados de fora (dia: linhas):', dict(sorted(cut.items())))
     if unknown_prefix:
         print('  prefixos fora da frota ativa (ignorados):', unknown_prefix.most_common(15))
     if mismatch:
@@ -201,11 +208,12 @@ if __name__ == '__main__':
     ap.add_argument('--xlsx', help='planilha de consumo do cliente')
     ap.add_argument('--synthetic', action='store_true', help='gera dados plausíveis enquanto a planilha não chega')
     ap.add_argument('--amount-col', help='nome da coluna da quantidade, quando não for Litros/kwh (ex.: "KM Dia" no 5-VBM0406_lt_total)')
+    ap.add_argument('--to', help='último dia a considerar (AAAA-MM-DD), quando os dias finais da planilha vieram incompletos')
     ap.add_argument('--out', default=os.path.normpath(os.path.join(HERE, '..', '..', 'apps', 'api', 'prisma', 'data')))
     a = ap.parse_args()
     if not a.xlsx and not a.synthetic:
         ap.error('informe --xlsx <arquivo> ou --synthetic')
-    data = from_xlsx(a.xlsx, a.out, a.amount_col) if a.xlsx else synthetic(a.out)
+    data = from_xlsx(a.xlsx, a.out, a.amount_col, a.to) if a.xlsx else synthetic(a.out)
     target = os.path.join(a.out, 'consumo.json')
     json.dump(data, open(target, 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, indent=0)
     print('gravado', target, '· fonte:', data['source'])

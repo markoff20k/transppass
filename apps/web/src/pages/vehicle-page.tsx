@@ -1,3 +1,4 @@
+import { brand, garageLabel } from '@/brand/brand';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -6,19 +7,18 @@ import {
   EVENT_STATUS_LABELS,
   KM_SOURCE_LABELS,
   VEHICLE_CLASS_LABELS,
-  VEHICLE_STATUS_HINTS,
-  VEHICLE_STATUS_LABELS,
+  vehicleStatusHint,
+  vehicleStatusLabel,
   VEHICLE_TECHNOLOGY_LABELS,
-  WORK_ORDER_STATUS_LABELS,
   type EventStatus,
   type VehicleOverview,
   type MaintenanceRecordRow,
   type WidgetPeriod,
-  type WorkOrderStatus,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
-import { workOrderStatusTone } from '@/lib/tones';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus, useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { PageReading } from '@/features/ia/page-reading';
 import { useUiPref, useUiState } from '@/features/auth/use-ui-pref';
 import { WidgetPeriodPicker, resolveWidgetPeriod } from '@/components/dashboard/widgets';
@@ -38,7 +38,9 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { VehicleScanTab } from '@/components/fleet/vehicle-scan';
-import { availabilityHoursPerCar, availabilityTargetRate, formatHoursPerDay } from '@/components/dashboard/availability-goal';
+import { availabilityHoursPerCar, availabilityTargetPct, availabilityTargetRate, formatHoursPerDay, formatTargetPct } from '@/components/dashboard/availability-goal';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
+import { InfoTip } from '@/components/ui/info-tip';
 
 type RecordSortKey = 'openedAt' | 'externalOs' | 'kind' | 'partsCost' | 'mechanicReg';
 type LineSortKey = 'line' | 'days' | 'kmInLine' | 'kmIdle' | 'trips';
@@ -58,6 +60,10 @@ const woTypeLabel = (type: string) => (type === 'PREVENTIVE' ? 'preventiva' : ty
  */
 export function VehiclePage() {
   const { id = '' } = useParams();
+  // Estado da OS com os nomes da Garagem (Pendente, Serviço, Bacalhau, Encerrada), o mesmo de toda tela.
+  const office = useOfficeStatus();
+  // O carro na oficina mostra o selo da Garagem no lugar do estado do carro ("Em manutenção").
+  const vehicleOffice = useVehicleOfficeStatus();
   // Aba da ficha: a da URL (o cartão Carros críticos abre direto no Raio-x) ou a salva na conta.
   const [params, setParams] = useSearchParams();
   const [savedTab, setSavedTab] = useUiState<VehicleTab>('carro.aba', 'geral');
@@ -152,18 +158,21 @@ export function VehiclePage() {
     { key: 'kmIdle', kind: 'number', label: 'km ocioso', get: (l) => l.kmIdle },
     { key: 'trips', kind: 'number', label: 'viagens', get: (l) => l.trips },
   ]);
+  /** A ocorrência em manutenção do carro que está na oficina diz o status da Garagem. */
+  const eventOffice = (e: { status: string }) => (e.status === 'IN_MAINTENANCE' ? vehicleOffice(id, q.data?.vehicle.status) : null);
+  const eventLabel = (e: { status: string }) => eventOffice(e)?.label ?? EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status;
   const eventFilters = useTableFilters('carro-eventos', periodEvents, [
     { key: 'reportedAt', kind: 'text', label: 'data', get: (e) => formatDateTime(e.reportedAt), placeholder: 'dd/mm' },
     // O código da falha fica embaixo da ocorrência (sem coluna própria): a busca acha pelos dois.
     { key: 'description', kind: 'text', label: 'ocorrência', get: (e) => `${e.description}${e.isUnscheduledReturn ? ' retorno não programado' : ''} ${e.failureCode ?? ''}`, placeholder: 'Ocorrência ou código' },
-    { key: 'status', kind: 'select', label: 'situação', get: (e) => EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status, all: 'Todas' },
+    { key: 'status', kind: 'select', label: 'situação', get: eventLabel, all: 'Todas' },
   ]);
   const woFilters = useTableFilters('carro-os', o?.recentWorkOrders ?? [], [
     { key: 'code', kind: 'text', label: 'ordem de serviço', get: (w) => w.code, placeholder: 'Código' },
     { key: 'type', kind: 'select', label: 'tipo', get: (w) => woTypeLabel(w.type) },
     { key: 'openedAt', kind: 'text', label: 'abertura', get: (w) => formatDateTime(w.openedAt), placeholder: 'dd/mm' },
     { key: 'releasedAt', kind: 'text', label: 'liberação', get: (w) => (w.releasedAt ? formatDateTime(w.releasedAt) : ''), placeholder: 'dd/mm' },
-    { key: 'status', kind: 'select', label: 'situação', get: (w) => WORK_ORDER_STATUS_LABELS[w.status as WorkOrderStatus] ?? w.status, all: 'Todas' },
+    { key: 'status', kind: 'select', label: 'situação', get: (w) => office(w.id, w.status).label, all: 'Todas' },
   ]);
   const records = useSortedRows(recordFilters.rows, recordSort, {
     openedAt: (r) => r.openedAt,
@@ -182,14 +191,14 @@ export function VehiclePage() {
   const events = useSortedRows(eventFilters.rows, eventSort, {
     reportedAt: (e) => e.reportedAt,
     failureCode: (e) => e.failureCode,
-    status: (e) => EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status,
+    status: eventLabel,
   });
   const workOrders = useSortedRows(woFilters.rows, woSort, {
     code: (w) => w.code,
     type: (w) => woTypeLabel(w.type),
     openedAt: (w) => w.openedAt,
     releasedAt: (w) => w.releasedAt,
-    status: (w) => WORK_ORDER_STATUS_LABELS[w.status as WorkOrderStatus] ?? w.status,
+    status: (w) => office(w.id, w.status).label,
   });
   const recordsPager = usePager('carro-fichas', recordFilters.rows.length, `${recordFilters.resetKey}|${recordSort.key}:${recordSort.dir}`);
   const linesPager = usePager('carro-linhas', lineFilters.rows.length, `${lineFilters.resetKey}|${lineSort.key}:${lineSort.dir}`);
@@ -198,7 +207,10 @@ export function VehiclePage() {
   if (q.isPending) return <BrandLoader size={48} label="Carregando ficha do carro" />;
   if (!o || !v) return <div className="tp-table__empty">Carro não encontrado.</div>;
   const fam = familyOf(v.status);
+  const inOffice = vehicleOffice(v.id, v.status);
   const s = o.last30;
+  // O mesmo número do indicador e do medidor: uma casa, arredondado uma vez só.
+  const availPct = s.availability === null ? null : Math.round(s.availability * 1000) / 10;
   const pkg = o.nextPackage;
 
   return (
@@ -213,14 +225,14 @@ export function VehiclePage() {
           <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-pending-text' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} dia(s)`}</dd></div>
           <div><dt>Motorista de hoje</dt><dd>{o.driverToday ? `${o.driverToday.name} · ${o.driverToday.registration}` : '—'}</dd></div>
           <div><dt>Checklist diário</dt><dd>{o.lastDailyCheck ? <>{formatDate(o.lastDailyCheck.at)} · <span className={o.lastDailyCheck.result === 'NOK' ? 'tp-error' : undefined}>{o.lastDailyCheck.result === 'OK' ? 'aprovado' : 'reprovado'}</span></> : 'não registrado'}</dd></div>
-          <div><dt>Garagem</dt><dd>{o.garageName ?? '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
+          <div><dt>Garagem</dt><dd>{o.garageName ? garageLabel(o.garageName) : '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
         </dl>
         <div className="wo-band__foot">
-          <span className={`fleet-chip fleet-chip--${fam}`} title={VEHICLE_STATUS_HINTS[v.status]}>{VEHICLE_STATUS_LABELS[v.status]}</span>
+          {inOffice ? <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} /> : <span className={`fleet-chip fleet-chip--${fam}`} title={vehicleStatusHint(v)}>{vehicleStatusLabel(v)}</span>}
           <p className="wo-band__reason">
             <span>OS aberta</span>
             {o.openWorkOrder ? (
-              <><Link to={`/os/${o.openWorkOrder.id}`} className="tp-ref">{o.openWorkOrder.code}</Link> · {WORK_ORDER_STATUS_LABELS[o.openWorkOrder.status as WorkOrderStatus] ?? o.openWorkOrder.status} · desde {formatDate(o.openWorkOrder.openedAt)}</>
+              <><Link to={`/os/${o.openWorkOrder.id}`} className="tp-ref">{o.openWorkOrder.code}</Link> · {office(o.openWorkOrder.id, o.openWorkOrder.status).label} · desde {formatDate(o.openWorkOrder.openedAt)}</>
             ) : <span className="tp-muted">nenhuma</span>}
           </p>
           {awaitingEntry.length > 0 && (
@@ -246,37 +258,50 @@ export function VehiclePage() {
         <VehicleScanTab vehicleId={v.id} />
       ) : (
       <>
-      <div className="tp-kpi-row vpage__kpis">
-        <div className={`tp-kpi${s.availability === null ? '' : s.availability >= availabilityTargetRate(s) ? ' tp-kpi--good' : ' tp-kpi--warn'}`}>
-          <span className="tp-kpi__label">Disponibilidade · 30 dias</span>
-          <strong className="tp-kpi__value">{s.availability === null ? '—' : `${(s.availability * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}</strong>
-          <span className="tp-kpi__note">
-            {s.availability === null
-              ? 'Sem dados para este período'
-              : [
-                  availabilityHoursPerCar(s) !== null ? `≈ ${formatHoursPerDay(availabilityHoursPerCar(s)!)}` : '',
-                  s.downtimeHours
-                    ? `${formatNumber(Math.round(s.downtimeHours))} h indisponível das horas exigidas (24 h por dia menos os descontos)`
-                    : 'nenhuma hora indisponível no período',
-                ].filter(Boolean).join(' · ')}
-          </span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Km rodados · 30 dias</span>
-          <strong className="tp-kpi__value">{formatNumber(s.kmTraveled)}</strong>
-          <span className="tp-kpi__note">{o.avgDailyKm === null ? 'sem média diária' : `média de ${formatNumber(Math.round(o.avgDailyKm))} km por dia`}</span>
-        </div>
-        <div className={`tp-kpi ${s.returns === 0 ? 'tp-kpi--good' : s.returns >= 3 ? 'tp-kpi--danger' : 'tp-kpi--warn'}`}>
-          <span className="tp-kpi__label">Retornos não programados · 30 dias</span>
-          <strong className="tp-kpi__value">{s.returns}</strong>
-          <span className="tp-kpi__note">{o.recordsLast30 > 0 ? `${o.recordsLast30} ficha(s) de manutenção · peças R$ ${formatNumber(Math.round(o.partsCostLast30))}` : `${s.workOrders} ordem(ns) de serviço no período`}</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">MKBF · 30 dias</span>
-          <strong className="tp-kpi__value">{s.mkbf === null ? '—' : <>{formatNumber(s.mkbf)} <small className="tp-kpi__of">km</small></>}</strong>
-          <span className="tp-kpi__note">{s.mkbf === null ? 'sem retorno não programado no período' : 'km rodados ÷ retornos não programados'}</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores do carro nos últimos 30 dias">
+        <Kpi
+          name="Disponibilidade"
+          tip={
+            <InfoTip label="Como a disponibilidade é contada" align="start" className="fleet-tip">
+              <b>Horas exigidas</b>
+              <span>24 h por dia menos os descontos (abastecimento e manobra, limpeza e serviços programados). A meta vale sobre essas horas.</span>
+            </InfoTip>
+          }
+          value={availPct === null ? null : availPct.toLocaleString('pt-BR')}
+          unit="%"
+          tone={availPct === null ? 'neutral' : s.availability! >= availabilityTargetRate(s) ? 'good' : 'warn'}
+          gauge={availPct === null ? undefined : { value: availPct, goal: availabilityTargetPct(s) }}
+          // O período saiu do nome (não cabia ao lado do anel) e abre a leitura, que nunca some.
+          reading={`em 30 dias · meta ${formatTargetPct(availabilityTargetPct(s))}`}
+          readingExtra={`${availabilityHoursPerCar(s) !== null ? ` · ≈ ${formatHoursPerDay(availabilityHoursPerCar(s)!)}` : ''}${s.downtimeHours ? ` · ${formatNumber(Math.round(s.downtimeHours))} h indisponível` : ' · nenhuma hora indisponível'}`}
+        />
+        <Kpi
+          name="Km rodados · 30 dias"
+          value={formatNumber(s.kmTraveled)}
+          unit="km"
+          reading={o.avgDailyKm === null ? 'sem média diária' : `${formatNumber(Math.round(o.avgDailyKm))} km por dia`}
+          readingExtra={o.avgDailyKm === null ? undefined : ', em média'}
+        />
+        <Kpi
+          name="Retornos não programados"
+          value={s.returns}
+          tone={s.returns === 0 ? 'good' : s.returns >= 3 ? 'danger' : 'warn'}
+          // O dado (fichas e custo de peças) fica na leitura, que nunca some; o período é o complemento.
+          reading={
+            o.recordsLast30 > 0
+              ? `${o.recordsLast30} ${o.recordsLast30 === 1 ? 'ficha' : 'fichas'} · peças R$ ${formatNumber(Math.round(o.partsCostLast30))}`
+              : `${s.workOrders} ${s.workOrders === 1 ? 'ordem' : 'ordens'} de serviço`
+          }
+          readingExtra=" · em 30 dias"
+        />
+        <Kpi
+          name="MKBF · 30 dias"
+          value={s.mkbf === null ? null : formatNumber(s.mkbf)}
+          unit="km"
+          reading={s.mkbf === null ? 'sem retorno não programado' : 'km rodados ÷ retornos'}
+          readingExtra=" não programados"
+        />
+      </KpiRow>
 
       {v && <PageReading page="vehicle" vehicleId={v.id} subject={`o carro ${v.ccoPrefix ?? v.code}`} />}
 
@@ -298,7 +323,7 @@ export function VehiclePage() {
           <div className="vpage__gauge">
             <div className="vpage__gauge-head">
               <span>Preventiva {pkg ? pkg.name : ''}</span>
-              {pkg ? <b className={pkg.kmToWindow < 0 ? 'tp-pending-text' : undefined}>{pkg.kmToWindow < 0 ? `estourou ${formatNumber(-pkg.kmToWindow)} km` : `vence em ${formatNumber(pkg.kmToWindow)} km`}</b> : <b className="tp-muted">sem plano</b>}
+              {pkg ? <b className={pkg.kmToWindow < 0 ? 'tp-pending-text' : undefined}>{pkg.kmToWindow < 0 ? `venceu há ${formatNumber(-pkg.kmToWindow)} km` : `vence em ${formatNumber(pkg.kmToWindow)} km`}</b> : <b className="tp-muted">sem plano</b>}
             </div>
             <span className={`vpage__bar${pkg && pkg.kmToWindow < 0 ? ' is-over' : pkg && pkg.progress >= 0.85 ? ' is-near' : ''}`}><i style={{ width: `${Math.round(Math.min(1, pkg?.progress ?? 0) * 100)}%` }} /></span>
             {pkg && <span className="vpage__gauge-note">janela em {formatNumber(pkg.windowKm)} km{pkg.daysToWindow !== null && pkg.kmToWindow >= 0 ? ` · ~${pkg.daysToWindow} dias` : ''} · <Link to="/preventiva">programar</Link></span>}
@@ -339,7 +364,7 @@ export function VehiclePage() {
 
       {o.records.length > 0 && (
         <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Fichas de manutenção</h3><span className="chart__hint">as OS do sistema da Transppass: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF</span></div><FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando…' : `${periodRecords.length} no período`}</span></FilterTools></div>
+          <div className="tp-card__head"><div><h3>Fichas de manutenção</h3><span className="chart__hint">{`as OS do sistema da ${brand.name}: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF`}</span></div><FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando…' : `${periodRecords.length} no período`}</span></FilterTools></div>
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead><tr><SortTh col="openedAt" sort={recordSort} onSort={toggleRecordSort}>Quando</SortTh><SortTh col="externalOs" sort={recordSort} onSort={toggleRecordSort}>OS</SortTh><SortTh col="kind" sort={recordSort} onSort={toggleRecordSort}>Tipo</SortTh><th>Alegado</th><th>Constatado</th><th>Providência</th><SortTh col="partsCost" sort={recordSort} onSort={toggleRecordSort}>Peças</SortTh><SortTh col="mechanicReg" sort={recordSort} onSort={toggleRecordSort}>Mecânico</SortTh></tr><FilterRow filters={recordFilters} /></thead>
@@ -396,7 +421,7 @@ export function VehiclePage() {
                     <tr key={e.id}>
                       <td className="tp-muted">{formatDateTime(e.reportedAt)}</td>
                       <td className="is-wrap"><span className="mat-desc">{e.description}</span>{(e.failureCode || e.isUnscheduledReturn) && <span className="mat-sub">{[e.failureCode, e.isUnscheduledReturn ? 'retorno não programado' : null].filter(Boolean).join(' · ')}</span>}</td>
-                      <td><span className={`tp-badge tp-badge--status ${eventStatusTone(e.status as EventStatus)}`}>{EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status}</span></td>
+                      <td>{eventOffice(e) ? <OfficeStatusBadge of={eventOffice(e)!} /> : <span className={`tp-badge tp-badge--status ${eventStatusTone(e.status as EventStatus)}`}>{EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status}</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -419,7 +444,7 @@ export function VehiclePage() {
                       <td className="tp-muted">{woTypeLabel(w.type)}</td>
                       <td className="tp-muted">{formatDateTime(w.openedAt)}</td>
                       <td className="tp-muted">{w.releasedAt ? formatDateTime(w.releasedAt) : '—'}</td>
-                      <td><span className={`tp-badge tp-badge--status ${workOrderStatusTone(w.status)}`}>{WORK_ORDER_STATUS_LABELS[w.status as WorkOrderStatus] ?? w.status}</span></td>
+                      <td><OfficeStatusBadge of={office(w.id, w.status)} /></td>
                     </tr>
                   ))}
                 </tbody>

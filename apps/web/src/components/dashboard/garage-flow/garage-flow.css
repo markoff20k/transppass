@@ -1,0 +1,587 @@
+/* ==========================================================================
+   Fluxo da garagem agora (cartão do Dashboard): painel sinóptico.
+   Painel levemente afundado, etapas como peças em relevo sem contorno, número
+   numa esfera, canais em baixo-relevo com fluido de luz onde há carro passando,
+   anel de disponibilidade em 3D.
+
+   Largura SEMPRE pelo cartão (container query, cqi), nunca pela janela: o menu
+   lateral abre e recolhe, e o cartão é quem sabe quanto espaço tem.
+     até 1500 px de cartão   peça em pé
+     1500 a 2000             peça deitada
+     2000 em diante          tudo maior (TV)
+
+   Cores: estado e marca pelos tokens do design-kit (espera cinza, serviço azul,
+   peça âmbar, atraso roxo, pronto verde; ação na cor da marca). O que é só
+   material do painel (sulco, vidro, tubo) fica em variáveis locais --gfx-*.
+   ========================================================================== */
+
+/* O cartão não tem respiro lateral próprio: cada faixa traz o seu, e o cqi vale a largura do cartão. */
+.dash-hero.gfx-card { padding-inline: 0; }
+.gfx-card {
+  container-type: inline-size;
+  container-name: gfx;
+
+  --gfx-border: var(--tp-graphite-200);
+  --gfx-border-2: var(--tp-graphite-300);
+  --gfx-muted: var(--tp-graphite-500);
+  --gfx-tag-off: var(--tp-graphite-600);
+  --gfx-zero: var(--tp-graphite-500);
+  --gfx-chev: var(--tp-graphite-300);
+  --gfx-wait: var(--tp-graphite-500);
+  --gfx-on-wait: #ffffff;
+  --gfx-flow-wait: var(--tp-graphite-700);
+  --gfx-ton-sh: 0 1px 1px rgb(0 0 0 / 0.3);
+  --gfx-over: var(--tp-shadow-overlay);
+  --gfx-hover-sh: 0 18px 30px -14px rgb(20 30 40 / 0.3);
+  /* material */
+  --gfx-panel: #f1f3f5;
+  --gfx-panel-2: #e9ecef;
+  --gfx-groove: #dfe3e7;
+  --gfx-groove-hi: #ffffff;
+  --gfx-tile-a: #ffffff;
+  --gfx-tile-b: #fafbfc;
+  --gfx-hair: rgb(35 36 35 / 0.07);
+  --gfx-lift: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 0 0 1px var(--gfx-hair), 0 1px 2px rgb(20 30 40 / 0.05), 0 12px 24px -12px rgb(20 30 40 / 0.22);
+  --gfx-glass-a: #ffffff;
+  --gfx-glass-b: #e9ecef;
+  --gfx-glass-c: #d5dade;
+  --gfx-glass-sh: inset 0 1px 1px rgb(255 255 255 / 0.7), inset 0 -5px 9px rgb(20 30 40 / 0.1), 0 6px 12px -6px rgb(20 30 40 / 0.3);
+  --gfx-trk-a: #d3d8dc;
+  --gfx-trk-b: #f3f5f6;
+  --gfx-plate-b: #eceff1;
+  --gfx-tube-a: #4fd39a;
+  --gfx-tube-c: #085a35;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .gfx-card {
+    --gfx-border: var(--tp-graphite-500);
+    --gfx-muted: color-mix(in srgb, var(--tp-graphite-300) 56%, var(--tp-graphite-400));
+    --gfx-tag-off: color-mix(in srgb, var(--tp-graphite-300) 56%, var(--tp-graphite-400));
+    --gfx-zero: var(--tp-graphite-200);
+    --gfx-chev: var(--tp-graphite-600);
+    --gfx-wait: var(--tp-graphite-600);
+    --gfx-on-wait: var(--tp-graphite-50);
+    --gfx-flow-wait: var(--tp-graphite-400);
+    --gfx-ton-sh: none;
+    --gfx-over: 0 0 0 1px rgb(255 255 255 / 0.08), 0 20px 52px rgb(0 0 0 / 0.78);
+    --gfx-hover-sh: 0 18px 30px -12px rgb(0 0 0 / 0.85);
+    --gfx-panel: #202120;
+    --gfx-panel-2: #1c1d1c;
+    --gfx-groove: #0c0d0c;
+    --gfx-groove-hi: rgb(255 255 255 / 0.13);
+    --gfx-tile-a: #2e2f2e;
+    --gfx-tile-b: #272827;
+    --gfx-hair: rgb(255 255 255 / 0.09);
+    --gfx-lift: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px var(--gfx-hair), 0 14px 28px -12px rgb(0 0 0 / 0.7);
+    --gfx-glass-a: #4a4c4a;
+    --gfx-glass-b: #2f302f;
+    --gfx-glass-c: #1c1d1c;
+    --gfx-glass-sh: inset 0 1px 1px rgb(255 255 255 / 0.16), inset 0 -5px 9px rgb(0 0 0 / 0.35), 0 6px 12px -6px rgb(0 0 0 / 0.8);
+    --gfx-trk-a: #0b0c0b;
+    --gfx-trk-b: #262726;
+    --gfx-plate-b: #1f201f;
+    --gfx-tube-a: #8df0c0;
+    --gfx-tube-c: #157a4c;
+  }
+  /* no escuro: o número claro sobre a esfera cinza ganha sombra; o brilho dos canais fica mais discreto; o título clareia */
+  :root:not([data-theme='light']) .gfx-card .gfx-node[data-t='wait']:not(.is-neck) { --gfx-ton-sh: 0 1px 1px rgb(0 0 0 / 0.5); }
+  :root:not([data-theme='light']) .gfx-card .gfx-glint { opacity: 0.75; }
+  :root:not([data-theme='light']) .gfx-card .gfx-head h3 { color: var(--color-text-secondary); }
+}
+:root[data-theme='dark'] .gfx-card {
+  --gfx-border: var(--tp-graphite-500);
+  --gfx-muted: color-mix(in srgb, var(--tp-graphite-300) 56%, var(--tp-graphite-400));
+  --gfx-tag-off: color-mix(in srgb, var(--tp-graphite-300) 56%, var(--tp-graphite-400));
+  --gfx-zero: var(--tp-graphite-200);
+  --gfx-chev: var(--tp-graphite-600);
+  --gfx-wait: var(--tp-graphite-600);
+  --gfx-on-wait: var(--tp-graphite-50);
+  --gfx-flow-wait: var(--tp-graphite-400);
+  --gfx-ton-sh: none;
+  --gfx-over: 0 0 0 1px rgb(255 255 255 / 0.08), 0 20px 52px rgb(0 0 0 / 0.78);
+  --gfx-hover-sh: 0 18px 30px -12px rgb(0 0 0 / 0.85);
+  --gfx-panel: #202120;
+  --gfx-panel-2: #1c1d1c;
+  --gfx-groove: #0c0d0c;
+  --gfx-groove-hi: rgb(255 255 255 / 0.13);
+  --gfx-tile-a: #2e2f2e;
+  --gfx-tile-b: #272827;
+  --gfx-hair: rgb(255 255 255 / 0.09);
+  --gfx-lift: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px var(--gfx-hair), 0 14px 28px -12px rgb(0 0 0 / 0.7);
+  --gfx-glass-a: #4a4c4a;
+  --gfx-glass-b: #2f302f;
+  --gfx-glass-c: #1c1d1c;
+  --gfx-glass-sh: inset 0 1px 1px rgb(255 255 255 / 0.16), inset 0 -5px 9px rgb(0 0 0 / 0.35), 0 6px 12px -6px rgb(0 0 0 / 0.8);
+  --gfx-trk-a: #0b0c0b;
+  --gfx-trk-b: #262726;
+  --gfx-plate-b: #1f201f;
+  --gfx-tube-a: #8df0c0;
+  --gfx-tube-c: #157a4c;
+}
+:root[data-theme='dark'] .gfx-card .gfx-node[data-t='wait']:not(.is-neck) { --gfx-ton-sh: 0 1px 1px rgb(0 0 0 / 0.5); }
+:root[data-theme='dark'] .gfx-card .gfx-glint { opacity: 0.75; }
+:root[data-theme='dark'] .gfx-card .gfx-head h3 { color: var(--color-text-secondary); }
+
+.gfx-num { font-family: var(--tp-font-display); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---- Cabeçalho: legenda na linha do título, em qualquer largura ----------- */
+.gfx-card > .ccard__head.gfx-head {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas: 'g t l' 'g s s';
+  gap: 3px 14px;
+  align-items: center;
+  margin-inline: 20px;
+}
+.gfx-card > .ccard__head.gfx-head > div:first-of-type { display: contents; }
+.gfx-head > .sortable__grip { grid-area: g; align-self: start; }
+.gfx-head h3 { grid-area: t; white-space: nowrap; }
+.gfx-head .chart__hint { grid-area: s; }
+.gfx-legend {
+  grid-area: l;
+  justify-self: end;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.gfx-legend li { display: flex; align-items: center; gap: 7px; }
+.gfx-legend li::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.gfx-legend li.is-empty::before { background: var(--color-surface-sunken); box-shadow: inset 0 0 0 1px var(--gfx-border); }
+
+/* ---- Corpo ---------------------------------------------------------------- */
+/* a entrelinha do desenho aprovado (o sistema usa 1,5: as peças ficariam mais altas) */
+.gfx { min-width: 0; line-height: 1.35; }
+.gfx-state { margin: 0 20px; }
+.gfx-stale { margin: 0 20px 12px; }
+
+/* Frase de leitura */
+.gfx-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 20px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--color-pending-soft);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+.gfx-lead b { color: var(--color-text); }
+.gfx-lead em { font-style: normal; font-weight: 700; color: var(--color-pending-text); }
+.gfx-lead > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-pending-solid); }
+.gfx-lead.is-clear { background: var(--color-success-soft); }
+.gfx-lead.is-clear > i { background: var(--color-state-running); }
+.gfx-lead.is-plain { background: var(--color-surface-sunken); }
+.gfx-lead.is-plain > i { background: var(--color-state-waiting); }
+
+/* ---- Painel --------------------------------------------------------------- */
+.gfx-canvas {
+  --gw: 8;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(43, minmax(0, 1fr));
+  grid-template-rows: auto auto auto auto;
+  align-items: center;
+  margin: 16px 20px 18px;
+  padding: 46px 16px 14px 18px;
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 0% 50%, var(--gfx-tile-a) 0, transparent 46%),
+    linear-gradient(180deg, var(--gfx-panel), var(--gfx-panel-2));
+  box-shadow: inset 0 0 0 1px var(--gfx-hair), inset 0 2px 6px rgb(20 30 40 / 0.05);
+}
+.gfx-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 1; }
+.gfx-tags { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+
+/* canais */
+.gfx-groove, .gfx-groove-hi, .gfx-fluid, .gfx-halo, .gfx-glint, .gfx-chev { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.gfx-groove-hi { stroke: var(--gfx-groove-hi); stroke-width: calc(var(--gw) * 1px); transform: translateY(1.5px); }
+.gfx-groove { stroke: var(--gfx-groove); stroke-width: calc(var(--gw) * 1px); }
+.gfx-halo { stroke-width: 14; opacity: 0.16; }
+.gfx-fluid { stroke-width: 4; }
+.gfx-glint { stroke: #fff; stroke-width: 2.5; stroke-dasharray: 16 150; opacity: 0.9; animation: gfx-run 2.8s linear infinite; }
+.gfx-chev { stroke: var(--gfx-chev); stroke-width: 2; }
+.gfx-chev.is-on { stroke: #fff; stroke-width: 2.25; }
+@keyframes gfx-run { to { stroke-dashoffset: -166; } }
+.gfx-tag {
+  position: absolute;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  color: var(--gfx-tag-off);
+  white-space: nowrap;
+  text-align: center;
+  text-shadow: 0 0 3px var(--gfx-panel), 0 0 3px var(--gfx-panel), 0 0 6px var(--gfx-panel);
+}
+.gfx-tag.is-on { color: var(--color-text); font-weight: 700; }
+
+/* ---- Peças ---------------------------------------------------------------- */
+.gfx-node, .gfx-end {
+  position: relative;
+  z-index: 2;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  width: clamp(184px, 11.4cqi, 252px);
+  min-height: 72px;
+  justify-self: center;
+  margin: 24px 0 12px;
+  padding: 10px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--gfx-tile-a), var(--gfx-tile-b));
+  box-shadow: var(--gfx-lift);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.gfx-node { cursor: pointer; }
+.gfx-node.is-t { margin: 12px 0 6px; }
+.gfx-node.is-m { margin: 6px 0; }
+.gfx-node.is-b { margin: 14px 0 12px; }
+.gfx-node[data-t='wait'] { --tone: var(--gfx-wait); --ton: var(--gfx-on-wait); }
+.gfx-node[data-t='blue'] { --tone: var(--color-state-working); --ton: var(--color-on-solid); }
+.gfx-node[data-t='amber'] { --tone: var(--color-state-stopped); --ton: var(--color-on-solid); }
+.gfx-node[data-t='green'] { --tone: var(--color-state-running); --ton: var(--color-on-solid); }
+
+/* o relevo no hover vem só da sombra; a área de hover não se move */
+.gfx-node::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; box-shadow: var(--gfx-hover-sh); opacity: 0; transition: opacity 0.14s ease; pointer-events: none; }
+.gfx-node:hover::after, .gfx-node[aria-expanded='true']::after { opacity: 1; }
+.gfx-node[aria-expanded='true']:not(.is-neck) { box-shadow: var(--gfx-lift), 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent); }
+
+/* esfera: vidro apagado com zero, brilhante com carro */
+.gfx-n {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  font-size: 26px;
+  line-height: 1;
+  background: radial-gradient(circle at 32% 26%, var(--gfx-glass-a), var(--gfx-glass-b) 62%, var(--gfx-glass-c));
+  color: var(--gfx-zero);
+  box-shadow: var(--gfx-glass-sh);
+}
+/* três dígitos cabem na mesma esfera, com o corpo um pouco menor */
+.gfx-n[data-digits='3'] { font-size: 21px; letter-spacing: -0.02em; }
+.gfx-node[data-on] .gfx-n {
+  background: radial-gradient(circle at 30% 16%, color-mix(in srgb, var(--tone) 80%, #fff), var(--tone) 52%, color-mix(in srgb, var(--tone) 80%, #000));
+  color: var(--ton);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.5), inset 0 -5px 9px rgb(0 0 0 / 0.2), 0 8px 16px -6px color-mix(in srgb, var(--tone) 75%, transparent);
+  text-shadow: var(--gfx-ton-sh);
+}
+.gfx-end .gfx-n {
+  background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--color-state-running) 10%, var(--gfx-glass-a)), color-mix(in srgb, var(--color-state-running) 16%, var(--gfx-glass-b)) 62%, color-mix(in srgb, var(--color-state-running) 26%, var(--gfx-glass-c)));
+  color: var(--color-success-text);
+}
+.gfx-end[data-on] { box-shadow: var(--gfx-lift), 0 0 0 1.5px color-mix(in srgb, var(--color-state-running) 42%, transparent); }
+
+.gfx-txt { min-width: 0; }
+.gfx-nm { display: block; font-size: 13.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.gfx-sb { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.25; color: var(--color-text-secondary); white-space: nowrap; }
+.gfx-sb.is-late { color: var(--color-pending-text); font-weight: 700; }
+.gfx-node:not([data-on]) .gfx-nm { color: var(--color-text-secondary); }
+.gfx-node:not([data-on]) .gfx-sb { color: var(--gfx-muted); }
+.gfx-end .gfx-nm { color: var(--color-success-text); }
+.gfx-st { display: none; }
+[data-short] .gfx-lt { display: none; }
+[data-short] .gfx-st { display: inline; }
+
+/* "i" da etapa */
+button.gfx-info {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  border: 1.25px solid var(--gfx-border);
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  color: var(--gfx-muted);
+  cursor: help;
+  appearance: none;
+}
+button.gfx-info:hover { border-color: var(--color-text); background: none; color: var(--color-text); }
+.gfx-node > .gfx-info { position: absolute; top: 8px; right: 8px; margin: 0; }
+
+/* gargalo: halo roxo pulsando e selo */
+.gfx-node.is-neck {
+  --tone: var(--color-pending-solid);
+  --ton: var(--color-on-pending);
+  box-shadow: var(--gfx-lift), 0 0 0 1.5px var(--color-pending-solid), 0 0 0 7px color-mix(in srgb, var(--color-pending-solid) 14%, transparent);
+  animation: gfx-neck 2.6s ease-in-out infinite;
+}
+@keyframes gfx-neck {
+  50% { box-shadow: var(--gfx-lift), 0 0 0 1.5px var(--color-pending-solid), 0 0 0 10px color-mix(in srgb, var(--color-pending-solid) 5%, transparent); }
+}
+.gfx-neck {
+  position: absolute;
+  top: -13px;
+  left: 12px;
+  height: 19px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--color-pending-solid);
+  color: var(--color-on-pending);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 19px;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px -4px var(--color-pending-solid);
+  pointer-events: none;
+}
+
+/* ---- Anel 3D ---------------------------------------------------------------- */
+.gfx-ringwrap {
+  position: relative;
+  z-index: 2;
+  grid-column: 1 / 8;
+  grid-row: 1 / 5;
+  display: grid;
+  /* o anel tem a largura da coluna; o texto de baixo pode passar dela, centrado */
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 4px;
+  align-self: center;
+  justify-self: start;
+  width: clamp(150px, 13.6cqi, 236px);
+  margin-left: 2px;
+}
+.gfx-ring {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  --gfx-tube: var(--color-state-running);
+}
+/* abaixo da meta o tubo troca de cor (âmbar perto dela, vermelho longe), como o anel sempre fez */
+.gfx-ring[data-tone='warn'] { --gfx-tube: var(--color-warning); }
+.gfx-ring[data-tone='danger'] { --gfx-tube: var(--color-danger); }
+.gfx-ring[data-tone='warn'], .gfx-ring[data-tone='danger'] {
+  --gfx-tube-a: color-mix(in srgb, var(--gfx-tube) 62%, #fff);
+  --gfx-tube-c: color-mix(in srgb, var(--gfx-tube) 66%, #000);
+}
+.gfx-ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gfx-rc { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; }
+.gfx-rc b { font-size: clamp(34px, 3.2cqi, 58px); line-height: 0.9; }
+.gfx-rc b small { margin-left: 2px; font-size: 0.42em; color: var(--color-text-secondary); }
+.gfx-rc > span { font-size: clamp(8.5px, 0.66cqi, 10.5px); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); white-space: nowrap; }
+.gfx-meta { position: absolute; left: 1%; top: 5%; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; line-height: 1.1; text-align: center; text-transform: uppercase; color: var(--color-text-secondary); }
+.gfx-rl { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 0; font-size: 14px; text-align: center; white-space: nowrap; }
+.gfx-rd { margin: 0; font-size: 12.5px; color: var(--gfx-tag-off); text-align: center; white-space: nowrap; }
+.gfx-rd span { font-weight: 700; }
+.gfx-rd.is-down span { color: var(--color-danger); }
+.gfx-rd.is-up span { color: var(--color-success-text); }
+button.gfx-lk {
+  display: inline;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  color: var(--color-brand-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+button.gfx-lk:hover { background: none; color: color-mix(in srgb, var(--color-brand-text) 76%, var(--color-text)); }
+
+/* ---- Rodapé: a frota inteira numa barra ------------------------------------ */
+.gfx-dist { padding: 0 20px; }
+.gfx-dbar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--color-surface-sunken); }
+.gfx-dbar i { min-width: 10px; }
+.gfx-dbar i + i { border-left: 2px solid var(--color-surface); }
+.gfx-dist ul { display: flex; flex-wrap: wrap; gap: 6px 36px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14.5px; }
+.gfx-dist li { display: flex; align-items: center; gap: 8px; }
+.gfx-dist li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.gfx-dist li b { margin-left: -1px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---- Quadro da etapa ------------------------------------------------------- */
+.gfx-pop {
+  --ax: 0px;
+  --bridge: 12px;
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 330px;
+  padding: 16px;
+  border: 1px solid var(--gfx-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--gfx-over);
+  transform: translate(-50%, calc(-100% - 12px));
+  cursor: default;
+  text-align: left;
+}
+/* ponte invisível até a peça: o mouse atravessa o vão sem fechar o quadro */
+.gfx-pop::before { content: ''; position: absolute; left: 0; right: 0; bottom: calc(var(--bridge) * -1); height: var(--bridge); }
+.gfx-pop::after { content: ''; position: absolute; left: calc(50% + var(--ax)); bottom: -7px; width: 12px; height: 12px; background: var(--color-surface); border-right: 1px solid var(--gfx-border); border-bottom: 1px solid var(--gfx-border); transform: translateX(-50%) rotate(45deg); }
+.gfx-pop.is-down { transform: translate(-50%, 12px); }
+.gfx-pop.is-down::before { bottom: auto; top: calc(var(--bridge) * -1); }
+.gfx-pop.is-down::after { bottom: auto; top: -7px; border: 0; border-left: 1px solid var(--gfx-border); border-top: 1px solid var(--gfx-border); }
+.gfx-pop h4 { margin: 0 26px 4px 0; font-size: 16px; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--color-text); text-wrap: balance; }
+.gfx-pop p { margin: 0; font-size: 13.5px; line-height: 1.35; color: var(--color-text-secondary); }
+/* todos os carros da etapa: passou da altura, rola por dentro */
+.gfx-pop ul { display: grid; gap: 5px; max-height: 200px; margin: 12px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; list-style: none; }
+.gfx-pop ul.is-long { padding-right: 4px; }
+.gfx-pop li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 8px; background: var(--color-surface-sunken); font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.gfx-pop li > span:last-child { color: var(--color-text-secondary); white-space: nowrap; }
+.gfx-pop li.is-late { background: var(--color-pending-soft); }
+.gfx-pop li.is-late > span:last-child { color: var(--color-pending-text); font-weight: 700; }
+.gfx-pop a.gfx-go { display: flex; width: 100%; min-height: 40px; margin-top: 14px; font-weight: 800; }
+button.gfx-x { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--color-text-secondary); cursor: pointer; }
+button.gfx-x:hover { background: var(--color-surface-sunken); color: var(--color-text); }
+button.gfx-x svg { flex: none; width: 16px; height: 16px; max-width: none; }
+
+/* ---- Tooltip --------------------------------------------------------------- */
+.gfx-tip {
+  --ax: 0px;
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  width: 280px;
+  padding: 12px 16px;
+  border: 1px solid var(--gfx-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--gfx-over);
+  transform: translate(-50%, 10px);
+  pointer-events: none;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+}
+.gfx-tip::before { content: ''; position: absolute; top: -6px; left: calc(50% - 5px + var(--ax)); width: 10px; height: 10px; border-top: 1px solid var(--gfx-border); border-left: 1px solid var(--gfx-border); background: var(--color-surface); transform: rotate(45deg); }
+.gfx-tip__t { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.gfx-tip__t i { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.gfx-tip__t span { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--gfx-muted); }
+.gfx-tip.is-up { transform: translate(-50%, calc(-100% - 10px)); }
+.gfx-tip.is-up::before { top: auto; bottom: -6px; transform: rotate(225deg); }
+.gfx-tip.is-small { width: max-content; max-width: 280px; }
+.gfx-tip.is-wide { width: 320px; }
+.gfx-tip.is-side { --ay: 0px; transform: translate(0, -50%); }
+.gfx-tip.is-side::before { left: -6px; top: calc(50% - 5px + var(--ay)); transform: rotate(-45deg); }
+
+/* ---- Foco de teclado: um só desenho ---------------------------------------- */
+.gfx-node:focus-visible, button.gfx-info:focus-visible, button.gfx-lk:focus-visible, button.gfx-x:focus-visible, .gfx-pop a.gfx-go:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.gfx-node.is-neck:focus-visible { outline-color: var(--color-pending-solid); outline-offset: 3px; }
+button.gfx-lk:focus-visible { border-radius: 3px; }
+
+/* ---- Carregando: as peças ficam no lugar, sem número ---------------------- */
+.gfx.is-loading .gfx-lead { visibility: hidden; }
+
+/* ---- Até 1500 px de cartão: peça em pé, com o essencial -------------------- */
+@container gfx (max-width: 1500px) {
+  .gfx-node, .gfx-end {
+    grid-template-areas: 'n i' 't t';
+    width: clamp(104px, 9.3cqi, 140px);
+    min-height: 0;
+    gap: 5px 6px;
+    margin: 18px 0 10px;
+    padding: 7px 8px 8px;
+  }
+  .gfx-end { grid-template-areas: 'n .' 't t'; }
+  .gfx-node.is-t { margin: 10px 0 5px; }
+  .gfx-node.is-m { margin: 5px 0; }
+  .gfx-node.is-b { margin: 14px 0 10px; }
+  .gfx-n { grid-area: n; width: 38px; height: 38px; font-size: 22px; }
+  .gfx-n[data-digits='3'] { font-size: 18px; }
+  .gfx-txt { grid-area: t; }
+  .gfx-node > .gfx-info { position: static; grid-area: i; justify-self: end; align-self: start; }
+  .gfx-nm { font-size: 11.5px; letter-spacing: 0.035em; }
+  .gfx-sb { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .gfx-lt { display: none; }
+  .gfx-st { display: inline; }
+  .gfx-neck { top: -18px; left: 10px; height: 18px; line-height: 18px; padding: 0 7px; border-radius: 6px 6px 0 0; font-size: 10px; box-shadow: none; }
+  .gfx-rl { gap: 4px; font-size: 12px; }
+  .gfx-rd { font-size: 11.5px; }
+  .gfx-canvas { margin: 12px 20px 14px; padding-top: 42px; padding-bottom: 12px; }
+  .gfx-lead { margin-top: -4px; }
+  .gfx-dist { margin-bottom: -4px; }
+}
+@container gfx (max-width: 1180px) {
+  .gfx-legend { gap: 6px 14px; }
+  /* à direita fica a folga do botão flutuante da ia.Transppass, que nesta largura alcança a última coluna */
+  .gfx-canvas { margin-inline: 14px; padding-inline: 12px 34px; }
+  .gfx-meta { left: -3%; top: 1%; }
+  /* "N em operação · N fora" cabe na largura do anel; com números grandes, quebra em duas linhas em vez de vazar */
+  .gfx-rl { max-width: 100%; font-size: 11.5px; white-space: normal; }
+  .gfx-rl > span { min-width: 0; text-wrap: balance; }
+}
+/* Cartão estreito demais para o desenho: o painel mantém a largura mínima e rola por dentro, sem quebrar a página. */
+@container gfx (max-width: 899px) {
+  .gfx-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+  .gfx-canvas { min-width: 860px; }
+  .gfx-card > .ccard__head.gfx-head { grid-template-areas: 'g t t' 'g s s' 'g l l'; }
+  .gfx-legend { justify-self: start; flex-wrap: wrap; white-space: normal; }
+}
+
+/* ---- De 2000 px em diante: tudo cresce junto ------------------------------- */
+@container gfx (min-width: 2000px) {
+  .gfx-canvas { --gw: 10; padding: 58px 24px 22px 26px; }
+  .gfx-node, .gfx-end { width: clamp(252px, 12.4cqi, 320px); min-height: 88px; margin: 30px 0 16px; padding: 12px 14px 12px 12px; gap: 8px 14px; border-radius: 16px; }
+  .gfx-node.is-t { margin: 16px 0 8px; }
+  .gfx-node.is-m { margin: 8px 0; }
+  .gfx-node.is-b { margin: 18px 0 16px; }
+  .gfx-n { width: 56px; height: 56px; font-size: 32px; }
+  .gfx-n[data-digits='3'] { font-size: 26px; }
+  .gfx-nm { font-size: 15.5px; }
+  .gfx-sb { margin-top: 3px; font-size: 14.5px; }
+  .gfx-tag { font-size: 13.5px; }
+  button.gfx-info { width: 21px; height: 21px; font-size: 12.5px; }
+  .gfx-node > .gfx-info { top: 10px; right: 10px; }
+  .gfx-neck { top: -15px; left: 14px; height: 22px; line-height: 22px; padding: 0 9px; font-size: 12px; }
+  .gfx-ringwrap { width: clamp(236px, 11.5cqi, 300px); gap: 6px; }
+  .gfx-rc b { font-size: clamp(58px, 2.9cqi, 74px); }
+  .gfx-rc > span { font-size: 12.5px; }
+  .gfx-meta { font-size: 11.5px; }
+  .gfx-rl { font-size: 16px; }
+  .gfx-rd { font-size: 14.5px; }
+  .gfx-fluid { stroke-width: 5; }
+  .gfx-halo { stroke-width: 17; }
+  .gfx-glint { stroke-width: 3; }
+  .gfx-chev { stroke-width: 2.5; }
+  .gfx-chev.is-on { stroke-width: 2.75; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gfx-glint { animation: none; display: none; }
+  .gfx-node.is-neck { animation: none; }
+  .gfx-node::after { transition: none; }
+}
+
+/* ---- Esqueleto do cartão (Dashboard ainda carregando) ---------------------- */
+.gfx-skel { display: grid; gap: 12px; }
+.gfx-skel__lead { height: 40px; margin: 0 20px; border-radius: 8px; }
+.gfx-skel__panel { display: grid; place-items: center; height: 432px; margin: 0 20px; border-radius: 14px; background: linear-gradient(180deg, var(--gfx-panel), var(--gfx-panel-2)); box-shadow: inset 0 0 0 1px var(--gfx-hair); }
+.gfx-skel__foot { display: grid; gap: 12px; margin: 0 20px; }
+.gfx-skel__foot > span { display: flex; gap: 36px; }
+@container gfx (max-width: 1500px) {
+  .gfx-skel__panel { height: 491px; }
+}

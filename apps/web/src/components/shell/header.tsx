@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, Plus, Sun, UserRound } from 'lucide-react';
+import { ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, PanelLeft, Plus, Sun, UserRound } from 'lucide-react';
 import { MAX_SHORTCUTS, type DemoPulseResult, type DemoStatus, type PublicUser } from '@app/shared';
 import { Theme } from '@app/design-kit';
 import { useAuth } from '@/features/auth/use-auth';
@@ -21,9 +21,14 @@ import { AlertsCenter } from '@/features/alerts/alerts-center';
 
 interface Props {
   onOpenDrawer: () => void;
+  /** Menu lateral recolhido em trilho (só em tela larga; abaixo de 1024 px ele é gaveta). */
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  /** Como o atalho aparece na dica do botão ("Ctrl B"). */
+  collapseHint: string;
 }
 
-export function Header({ onOpenDrawer }: Props) {
+export function Header({ onOpenDrawer, collapsed, onToggleCollapse, collapseHint }: Props) {
   const { t } = useI18n();
   const spec = usePageHeaderSpec();
 
@@ -40,7 +45,20 @@ export function Header({ onOpenDrawer }: Props) {
         <Menu />
       </button>
 
-      <nav className="header__crumbs" aria-label="Você está em">
+      {/* Recolher o menu mora no cabeçalho: fica no mesmo lugar com o menu aberto ou em trilho. */}
+      <button
+        type="button"
+        className="header__btn header__rail"
+        onClick={onToggleCollapse}
+        aria-pressed={collapsed}
+        aria-label={`${collapsed ? t.nav.expand : t.nav.collapse} (${collapseHint})`}
+        title={`${collapsed ? t.nav.expand : t.nav.collapse} (${collapseHint})`}
+      >
+        <PanelLeft />
+      </button>
+      <i className="header__divider" aria-hidden />
+
+      <nav className="header__crumbs" aria-label={t.nav.youAreHere}>
         <Link to="/" className="is-parent">
           {t.header.home}
         </Link>

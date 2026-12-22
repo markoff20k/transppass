@@ -1,0 +1,61 @@
+/* =========================================================================
+   Telas de situação (404, erro inesperado, sistema atualizado) — a moldura.
+   Página inteira, fora do shell. O desenho sorteado ocupa a moldura inteira e
+   tem o seu CSS em components/status/variants (.st-rota, .st-placa, .st-vaga).
+   ========================================================================= */
+
+.st-screen {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+/* O logotipo nasce branco (é do menu escuro): fora do shell ele segue o tema, como no login. */
+.st-screen .tp-logo { color: var(--tp-graphite-700); }
+.st-screen .tp-logo__tag { color: var(--color-text-muted); }
+
+:root[data-theme='dark'] .st-screen .tp-logo,
+:root:not([data-theme='light']) .st-screen .tp-logo {
+  color: var(--color-text);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .st-screen .tp-logo {
+    color: var(--tp-graphite-700);
+  }
+}
+
+/* Só em desenvolvimento: a mensagem técnica, recolhida, no canto inferior direito (à esquerda ela caía
+   sobre o rodapé da marca na Garagem vazia). Fica por cima, sem mexer na composição. */
+.st-tech {
+  position: fixed;
+  right: var(--tp-space-4);
+  bottom: var(--tp-space-3);
+  z-index: 2;
+  max-width: min(720px, calc(100vw - 2 * var(--tp-space-4)));
+  font-size: var(--tp-text-sm);
+  color: var(--color-text-muted);
+}
+
+.st-tech > summary { cursor: pointer; text-align: right; }
+
+.st-tech > pre {
+  max-height: 180px;
+  margin: var(--tp-space-2) 0 0;
+  padding: var(--tp-space-3);
+  overflow: auto;
+  text-align: left;
+  font-family: var(--tp-font-mono);
+  font-size: var(--tp-text-xs);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  border: var(--tp-border-thin) solid var(--color-card-border);
+  border-radius: var(--tp-radius-md);
+  box-shadow: var(--tp-shadow-md);
+}
+/* Telas de situação · moldura — fim */

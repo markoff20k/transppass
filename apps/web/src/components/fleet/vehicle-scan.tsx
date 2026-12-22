@@ -1,5 +1,8 @@
+import { brand } from '@/brand/brand';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { formatReaisPerKm, formatReaisShort, VEHICLE_STATUS_LABELS, type VehicleScan, type VehicleScanAlertKind, type WidgetPeriod } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
@@ -9,6 +12,7 @@ import { useIa } from '@/features/ia/ia.context';
 import { IaBot } from '@/features/ia/ia-mark';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
+import { Kpi, KpiRow, type KpiTone } from '@/components/ui/kpi-console';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
@@ -106,7 +110,7 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
           <WidgetPeriodPicker value={period} onChange={setPeriod} noCompare />
           {iaOn && (
             <button type="button" className="tp-btn tp-btn--primary tp-btn--sm vscan__ask" onClick={() => ask(question)} title={question}>
-              <IaBot size={18} /> Perguntar à ia.Transppass
+              <IaBot size={18} />{` Perguntar à ${brand.ia}`}
             </button>
           )}
         </div>
@@ -134,49 +138,51 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
 function Kpis({ s }: { s: VehicleScan }) {
   const m = s.mkbf;
   const mkbfGap = m.car.mkbf !== null && m.group.mkbf ? (m.car.mkbf - m.group.mkbf) / m.group.mkbf : null;
-  const mkbfTone = m.car.mkbf === null ? (m.car.km > 0 ? ' tp-kpi--good' : '') : mkbfGap !== null && mkbfGap <= -0.3 ? ' tp-kpi--danger' : mkbfGap !== null && mkbfGap < 0 ? ' tp-kpi--warn' : ' tp-kpi--good';
+  const mkbfTone: KpiTone = m.car.mkbf === null ? (m.car.km > 0 ? 'good' : 'neutral') : mkbfGap !== null && mkbfGap <= -0.3 ? 'danger' : mkbfGap !== null && mkbfGap < 0 ? 'warn' : 'good';
+  const mkbfRefs = `grupo ${m.group.mkbf === null ? '—' : formatNumber(m.group.mkbf)} · frota ${m.fleet.mkbf === null ? '—' : formatNumber(m.fleet.mkbf)}${mkbfGap !== null ? ` (${mkbfGap > 0 ? '+' : '−'}${Math.round(Math.abs(mkbfGap) * 100)}%)` : ''}`;
   // A mesma conta do alerta: a média do grupo sem arredondar (quebras do grupo ÷ carros do grupo que rodaram).
   const groupPerCar = s.group.running > 0 ? m.group.breakdowns / s.group.running : null;
   const ratio = groupPerCar ? m.car.breakdowns / groupPerCar : null;
-  const breakTone = ratio === null ? '' : ratio >= 2 ? ' tp-kpi--danger' : ratio > 1 ? ' tp-kpi--warn' : ' tp-kpi--good';
+  const breakTone: KpiTone = ratio === null ? 'neutral' : ratio >= 2 ? 'danger' : ratio > 1 ? 'warn' : 'good';
   const a = s.availability?.car;
-  const availTone = !a || a.operational === null || a.target === null ? '' : a.operational >= a.target ? ' tp-kpi--good' : a.operational < a.target - 0.05 ? ' tp-kpi--danger' : ' tp-kpi--warn';
+  const availTone: KpiTone = !a || a.operational === null || a.target === null ? 'neutral' : a.operational >= a.target ? 'good' : a.operational < a.target - 0.05 ? 'danger' : 'warn';
+  // O mesmo número no indicador e no medidor: uma casa, arredondado uma vez só.
+  const availPct = a && a.operational !== null ? Math.round(a.operational * 1000) / 10 : null;
+  const availRest = !a ? [] : [a.downHours !== null ? `${formatNumber(a.downHours)} h parado` : '', s.availability?.group.operational != null ? `grupo ${pct1(s.availability.group.operational)}` : ''].filter(Boolean);
   const c = s.cost;
   const costRatio = c.car.correctivePerKm !== null && c.group.correctivePerKm ? c.car.correctivePerKm / c.group.correctivePerKm : null;
-  const costTone = costRatio !== null && costRatio >= 1.5 ? ' tp-kpi--warn' : '';
+  const costTone: KpiTone = costRatio !== null && costRatio >= 1.5 ? 'warn' : 'neutral';
   return (
-    <div className="tp-kpi-row vscan__kpis">
-      <div className={`tp-kpi${mkbfTone}`}>
-        <span className="tp-kpi__label">MKBF</span>
-        <strong className="tp-kpi__value">{m.car.mkbf === null ? '—' : <>{formatNumber(m.car.mkbf)} <small className="tp-kpi__of">km</small></>}</strong>
-        <span className="tp-kpi__note">
-          {m.car.mkbf === null ? (m.car.km > 0 ? `rodou ${formatNumber(m.car.km)} km sem quebrar · ` : '') : ''}
-          grupo {m.group.mkbf === null ? '—' : formatNumber(m.group.mkbf)} · frota {m.fleet.mkbf === null ? '—' : formatNumber(m.fleet.mkbf)}
-          {mkbfGap !== null ? ` (${mkbfGap > 0 ? '+' : '−'}${Math.round(Math.abs(mkbfGap) * 100)}%)` : ''}
-        </span>
-      </div>
-      <div className={`tp-kpi${breakTone}`}>
-        <span className="tp-kpi__label">Quebras</span>
-        <strong className="tp-kpi__value">{formatNumber(m.car.breakdowns)}</strong>
-        <span className="tp-kpi__note">
-          {ratio === null ? 'sem média do grupo no período' : m.car.breakdowns === 0 ? `grupo: ${dec1(m.group.breakdownsPerCar ?? 0)} por carro` : `${dec1(ratio)}× a média por carro do grupo (${dec1(m.group.breakdownsPerCar ?? 0)})`}
-        </span>
-      </div>
-      <div className={`tp-kpi${availTone}`}>
-        <span className="tp-kpi__label">Disponibilidade</span>
-        <strong className="tp-kpi__value">{a && a.operational !== null ? pct1(a.operational) : '—'}</strong>
-        <span className="tp-kpi__note">
-          {!a ? 'Sem dados para este período' : [a.target !== null ? `meta ${pct0(a.target)}` : '', a.downHours !== null ? `${formatNumber(a.downHours)} h parado` : '', s.availability?.group.operational != null ? `grupo ${pct1(s.availability.group.operational)}` : ''].filter(Boolean).join(' · ')}
-        </span>
-      </div>
-      <div className={`tp-kpi${costTone}`}>
-        <span className="tp-kpi__label">Custo corretivo</span>
-        <strong className="tp-kpi__value">{formatReaisShort(c.car.corrective)}</strong>
-        <span className="tp-kpi__note">
-          {perKm(c.car.correctivePerKm)} · grupo {perKm(c.group.correctivePerKm)}
-        </span>
-      </div>
-    </div>
+    <KpiRow label="Indicadores do carro no período">
+      <Kpi
+        name="MKBF"
+        value={m.car.mkbf === null ? null : formatNumber(m.car.mkbf)}
+        unit="km"
+        tone={mkbfTone}
+        reading={m.car.mkbf === null && m.car.km > 0 ? `rodou ${formatNumber(m.car.km)} km sem quebrar · ${mkbfRefs}` : mkbfRefs}
+      />
+      <Kpi
+        name="Quebras"
+        value={m.car.breakdowns}
+        tone={breakTone}
+        reading={ratio === null ? 'sem média do grupo no período' : m.car.breakdowns === 0 ? `grupo: ${dec1(m.group.breakdownsPerCar ?? 0)} por carro` : `${dec1(ratio)}× a média por carro do grupo (${dec1(m.group.breakdownsPerCar ?? 0)})`}
+      />
+      <Kpi
+        name="Disponibilidade"
+        value={availPct === null ? null : dec1(availPct)}
+        unit="%"
+        tone={availTone}
+        gauge={availPct !== null && a && a.target !== null ? { value: availPct, goal: a.target * 100 } : undefined}
+        reading={!a ? undefined : a.target !== null ? `meta ${pct0(a.target)}` : availRest.join(' · ') || undefined}
+        readingExtra={a && a.target !== null && availRest.length > 0 ? ` · ${availRest.join(' · ')}` : undefined}
+      />
+      <Kpi
+        name="Custo corretivo"
+        value={formatReaisShort(c.car.corrective)}
+        tone={costTone}
+        reading={`${perKm(c.car.correctivePerKm)} · grupo ${perKm(c.group.correctivePerKm)}`}
+      />
+    </KpiRow>
   );
 }
 
@@ -203,6 +209,8 @@ function Alerts({ s }: { s: VehicleScan }) {
 function Now({ s }: { s: VehicleScan }) {
   const n = s.now;
   const wo = n.openWorkOrder;
+  // Carro na oficina: o selo da Garagem, o mesmo de toda tela ("Aguardando" e "Bacalhau" já dizem da peça).
+  const inOffice = useVehicleOfficeStatus()(s.vehicle.id, n.status);
   const firstSystem = s.reincidence.systems[0];
   const p = s.preventive;
   const next = n.bacalhau
@@ -224,7 +232,7 @@ function Now({ s }: { s: VehicleScan }) {
       <dl className="vscan__facts">
         <div>
           <dt>Estado</dt>
-          <dd>{VEHICLE_STATUS_LABELS[n.status] ?? n.status}{n.bacalhau ? ' · aguardando peça' : ''}</dd>
+          <dd>{inOffice ? <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} /> : <>{VEHICLE_STATUS_LABELS[n.status] ?? n.status}{n.bacalhau ? ' · aguardando peça' : ''}</>}</dd>
         </div>
         <div>
           <dt>OS aberta</dt>

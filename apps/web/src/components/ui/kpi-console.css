@@ -1,0 +1,1270 @@
+/* ==========================================================================
+   Console de indicadores (components/ui/kpi-console.tsx)
+
+   A fileira de indicadores é UM painel levemente afundado; cada indicador é
+   uma peça em relevo, sem contorno. O número mora numa lente: acesa na cor do
+   estado quando pede atenção, apagada (encaixe em baixo-relevo) quando não
+   pede ou é zero. Quando o número é parte de um total que vem do dado, a
+   lente dá lugar ao minimedidor (anel), cujo arco mostra exatamente a fração
+   do número exibido.
+
+   Material: os valores abaixo (relevo, sombra, brilho) são os do protótipo
+   aprovado em 21/12/2026. Ficam em variáveis --kc-*, declaradas no :root para
+   o FlipKpi (e o que mais adotar o material) usar as mesmas. Claro e escuro
+   saem de light-dark(), que segue o color-scheme do tema escolhido.
+   ========================================================================== */
+
+:root {
+  --kc-panel: light-dark(#e3e7ec, #101110);
+  --kc-panel-2: light-dark(#d9dee5, #0b0c0b);
+  --kc-groove: light-dark(#dfe3e7, #0f100f);
+  --kc-groove-hi: light-dark(#ffffff, rgb(255 255 255 / 0.07));
+  --kc-tile-a: light-dark(#ffffff, #2e2f2e);
+  --kc-tile-b: light-dark(#f8f9fb, #272827);
+  --kc-hair: light-dark(rgb(35 36 35 / 0.07), rgb(255 255 255 / 0.09));
+  --kc-well: light-dark(#e9ecf0, #191a19);
+  --kc-sec: light-dark(#444544, #c9ccc8);
+  --kc-muted: light-dark(#6c6f6b, #b5b8b4);
+}
+
+/* light-dark() só aceita cor: as sombras compostas trocam por seletor de tema. */
+:root {
+  --kc-lift: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 0 0 1px var(--kc-hair), 0 1px 2px rgb(20 30 40 / 0.06), 0 10px 20px -12px rgb(20 30 40 / 0.26);
+  --kc-lift-h: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 0 0 1px var(--kc-hair), 0 2px 4px rgb(20 30 40 / 0.07), 0 18px 30px -14px rgb(20 30 40 / 0.36);
+  --kc-press: inset 0 2px 5px rgb(20 30 40 / 0.18), inset 0 10px 18px -12px rgb(20 30 40 / 0.24);
+  --kc-tray: inset 0 0 0 1px rgb(35 36 35 / 0.06), inset 0 2px 5px rgb(20 30 40 / 0.13), 0 1px 0 #fff;
+  --kc-socket: inset 0 1px 2px rgb(20 30 40 / 0.18), inset 0 0 0 1px var(--kc-hair), 0 1px 0 var(--kc-groove-hi);
+  --kc-orb-in: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -2px 4px rgb(0 0 0 / 0.14);
+  --kc-orb-drop: 0 1px 2px rgb(20 30 40 / 0.28);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --kc-lift: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px var(--kc-hair), 0 12px 24px -12px rgb(0 0 0 / 0.8);
+    --kc-lift-h: 0 1px 0 rgb(255 255 255 / 0.12) inset, 0 0 0 1px rgb(255 255 255 / 0.16), 0 20px 32px -14px rgb(0 0 0 / 0.95);
+    --kc-press: inset 0 2px 6px rgb(0 0 0 / 0.75), inset 0 12px 20px -12px rgb(0 0 0 / 0.8);
+    --kc-tray: inset 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 2px 8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.06);
+    --kc-socket: inset 0 1px 3px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 0 var(--kc-groove-hi);
+    --kc-orb-in: inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 -2px 4px rgb(0 0 0 / 0.2);
+  }
+}
+:root[data-theme='dark'] {
+  --kc-lift: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px var(--kc-hair), 0 12px 24px -12px rgb(0 0 0 / 0.8);
+  --kc-lift-h: 0 1px 0 rgb(255 255 255 / 0.12) inset, 0 0 0 1px rgb(255 255 255 / 0.16), 0 20px 32px -14px rgb(0 0 0 / 0.95);
+  --kc-press: inset 0 2px 6px rgb(0 0 0 / 0.75), inset 0 12px 20px -12px rgb(0 0 0 / 0.8);
+  --kc-tray: inset 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 2px 8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.06);
+  --kc-socket: inset 0 1px 3px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 0 var(--kc-groove-hi);
+  --kc-orb-in: inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 -2px 4px rgb(0 0 0 / 0.2);
+}
+
+/* ---- a fileira: bandeja afundada ---------------------------------------- */
+.kc {
+  container: kc / inline-size;
+  --k: 1;
+  min-width: 0;
+}
+.kc *,
+.kc *::before,
+.kc *::after {
+  box-sizing: border-box;
+}
+.kc-panel {
+  --ph: calc(96px * var(--k));
+  --gap: calc(8px * var(--k));
+  position: relative;
+  display: flex;
+  gap: var(--gap);
+  padding: var(--gap);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--kc-panel-2), var(--kc-panel));
+  box-shadow: var(--kc-tray);
+  font-family: var(--tp-font-sans);
+  color: var(--color-text);
+}
+/* TV e monitores largos: tudo cresce junto, pela largura da fileira (nunca pela janela). */
+@container kc (min-width: 2000px) {
+  .kc-panel {
+    --k: 1.2;
+  }
+}
+
+/* ---- a peça -------------------------------------------------------------
+   .kc-p é a área fixa (não se move: o hover não treme); .kc-b é o corpo em
+   relevo, que sobe 2 px no hover e afunda quando selecionado. */
+.kc-p {
+  container: kp / inline-size;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--ph);
+}
+.kc-p[data-lead] {
+  flex-grow: var(--lg, 1.4);
+}
+.kc[data-lay='side'] .kc-p[data-lead] {
+  max-width: calc(500px * var(--k));
+}
+.kc[data-ds] .kc-p[data-lead] {
+  flex: 0 0 calc(484px * var(--k));
+  max-width: none;
+}
+.kc-b {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+  box-shadow: var(--kc-lift);
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0.7, 0.3, 1),
+    box-shadow 0.16s ease;
+}
+.kc-p[data-act]:hover .kc-b {
+  transform: translateY(-2px);
+  box-shadow: var(--kc-lift-h);
+}
+.kc-p[data-act]:has(.kc-ac:focus-visible) .kc-b {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+.kc-p[data-act]:has(.kc-ac:focus-visible) {
+  z-index: 1;
+}
+/* selecionada: afunda na bandeja e ganha contorno grafite por dentro (lê de longe) */
+.kc-p[data-on] .kc-b,
+.kc-p[data-on]:hover .kc-b {
+  transform: translateY(1px);
+  background: linear-gradient(180deg, var(--kc-panel-2), var(--kc-panel));
+  box-shadow:
+    var(--kc-press),
+    inset 0 0 0 2px var(--color-text);
+}
+.kc-p[data-act]:has(.kc-ac:active) .kc-b {
+  transform: translateY(1px);
+  box-shadow:
+    var(--kc-press),
+    inset 0 0 0 1px var(--kc-hair);
+}
+
+/* tom do estado: --tone é a cor cheia (lente, arco), --tx a tinta do número, --on o texto sobre a lente */
+.kc-p {
+  --tone: var(--kc-muted);
+  --tx: var(--color-text);
+  --on: #fff;
+  --tg: var(--tone);
+}
+.kc-p[data-t='info'],
+.kc-g[data-t='info'] {
+  --tg: var(--color-info);
+  --tone: var(--color-info);
+  --tx: var(--color-info-text);
+}
+.kc-p[data-t='warn'],
+.kc-g[data-t='warn'] {
+  --tone: light-dark(#f2ae1c, var(--tp-amber-400));
+  --tx: var(--color-warning-text);
+  --on: var(--tp-graphite-900);
+  --tg: light-dark(#c7860a, var(--tp-amber-400));
+}
+.kc-p[data-t='good'],
+.kc-g[data-t='good'] {
+  --tg: var(--color-success);
+  --tone: var(--color-success);
+  --tx: var(--color-success-text);
+}
+.kc-p[data-t='pending'],
+.kc-g[data-t='pending'] {
+  --tg: light-dark(var(--tp-violet-700), var(--tp-violet-400));
+  --tone: light-dark(var(--tp-violet-700), var(--tp-violet-400));
+  --tx: var(--color-pending-text);
+  --on: light-dark(#fff, var(--tp-graphite-950));
+}
+.kc-p[data-t='danger'],
+.kc-g[data-t='danger'] {
+  --tg: var(--color-danger);
+  --tone: var(--color-danger);
+  --tx: var(--color-danger-text);
+  --on: light-dark(#fff, var(--tp-graphite-950));
+}
+
+/* grade de linhas fixas: nome / leitura / função. As três linhas existem em toda peça, com ou sem conteúdo. */
+.kc-in {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: calc(19px * var(--k)) calc(17px * var(--k)) calc(19px * var(--k));
+  grid-template-areas: 'v nm' 'v me' 'v fn';
+  column-gap: calc(12px * var(--k));
+  align-content: center;
+  height: 100%;
+  padding: 0 calc(12px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-in {
+  column-gap: calc(17px * var(--k));
+  padding: 0 calc(14px * var(--k)) 0 calc(15px * var(--k));
+}
+.kc-v {
+  grid-area: v;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--k));
+  min-width: 0;
+}
+.kc-nm {
+  grid-area: nm;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: calc(14px * var(--k));
+  line-height: calc(19px * var(--k));
+  font-weight: 600;
+  color: var(--color-text);
+}
+.kc-nm__t {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kc-nm > :not(.kc-nm__t) {
+  position: relative;
+  z-index: 2;
+  flex: none;
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-nm {
+  font-size: calc(15.5px * var(--k));
+  font-weight: 700;
+}
+/* nome que não cabe por pouco (a peça mede e marca data-tight): um ponto a menos antes de cortar */
+.kc .kc-p[data-tight] .kc-nm {
+  font-size: calc(12.5px * var(--k));
+  letter-spacing: -0.015em;
+}
+.kc[data-lay='side'] .kc-p[data-lead][data-tight] .kc-nm {
+  font-size: calc(14px * var(--k));
+}
+.kc-me {
+  grid-area: me;
+  align-self: center;
+  min-width: 0;
+  font-size: calc(12.5px * var(--k));
+  line-height: calc(17px * var(--k));
+  color: var(--kc-sec);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kc-me .kc-x {
+  display: none;
+}
+.kc-me em {
+  font-style: normal;
+  font-weight: 700;
+}
+.kc-me em[data-d='good'] {
+  color: var(--color-success-text);
+}
+.kc-me em[data-d='bad'] {
+  color: var(--color-warning-text);
+}
+/* link dentro da leitura ("lançar km"): fica acima da área de clique da peça */
+.kc-me a {
+  position: relative;
+  z-index: 2;
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.kc-me a:hover {
+  color: var(--color-text);
+  text-decoration-thickness: 2px;
+}
+.kc-me a:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 1px;
+  border-radius: 2px;
+  box-shadow: none;
+}
+.kc-fn {
+  grid-area: fn;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+}
+
+/* ---- o número: lente acesa, encaixe apagado, tinta ou medidor ---------- */
+.kc-orb,
+.kc-so {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(44px * var(--k));
+  height: calc(44px * var(--k));
+  border-radius: 50%;
+  font-family: var(--tp-font-display);
+  font-weight: 700;
+  font-size: calc(25px * var(--k));
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.kc-orb[data-len='3'],
+.kc-so[data-len='3'] {
+  font-size: calc(20px * var(--k));
+}
+/* 1. encaixe vazio (baixo-relevo) com o número em tinta: estados que não pedem atenção */
+.kc-so {
+  position: relative;
+  color: var(--tx);
+  background: var(--kc-well);
+  box-shadow: var(--kc-socket);
+}
+.kc-so[data-zero] {
+  color: var(--kc-muted);
+}
+/* 2. lente acesa: só o que pede atenção (atraso, peça, crítico). Quase plana, sem sombra colorida. */
+.kc-orb {
+  position: relative;
+  color: var(--on);
+  background: radial-gradient(circle at 34% 22%, color-mix(in srgb, var(--tone) 86%, #fff) 0, var(--tone) 58%, color-mix(in srgb, var(--tone) 90%, #000) 100%);
+  box-shadow:
+    var(--kc-orb-in),
+    var(--kc-orb-drop);
+}
+/* 3. a peça principal: lente maior com aro parado. O aro só pulsa no crítico, três vezes, e para. */
+.kc[data-lay='side'] .kc-p[data-lead] .kc-orb {
+  width: calc(58px * var(--k));
+  height: calc(58px * var(--k));
+  font-size: calc(33px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-orb[data-len='3'] {
+  font-size: calc(26px * var(--k));
+}
+.kc-p[data-lead] .kc-orb {
+  box-shadow:
+    var(--kc-orb-in),
+    var(--kc-orb-drop),
+    0 0 0 3px var(--kc-tile-a),
+    0 0 0 4.5px color-mix(in srgb, var(--tone) 46%, transparent);
+}
+.kc-p[data-lead][data-on] .kc-orb {
+  box-shadow:
+    var(--kc-orb-in),
+    var(--kc-orb-drop),
+    0 0 0 3px var(--kc-panel),
+    0 0 0 4.5px color-mix(in srgb, var(--tone) 46%, transparent);
+}
+.kc-p[data-lead][data-t='danger'] .kc-orb::after {
+  content: '';
+  position: absolute;
+  inset: -4.5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 55%, transparent);
+  opacity: 0;
+  animation: kc-ping 1.5s ease-out 3;
+}
+@keyframes kc-ping {
+  0% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+/* valor de medida (km, %, R$, h, texto) e contagem de milhar: número em tinta direto na peça, sem caixa */
+.kc-num {
+  display: inline-flex;
+  align-items: baseline;
+  gap: calc(5px * var(--k));
+  white-space: nowrap;
+}
+.kc-num b {
+  font-family: var(--tp-font-display);
+  font-weight: 700;
+  font-size: calc(36px * var(--k) * var(--vs, 1));
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+  color: var(--tx);
+}
+.kc-num small {
+  font-family: var(--tp-font-sans);
+  font-size: calc(13px * var(--k));
+  font-weight: 600;
+  color: var(--kc-sec);
+}
+.kc-p[data-kind='count'] .kc-num b,
+.kc-p[data-kind='gauge'] .kc-num b {
+  font-size: calc(30px * var(--k) * var(--vs, 1));
+}
+.kc-p[data-zero] .kc-num b {
+  color: var(--kc-muted);
+}
+/* sem dados: um desenho só, para contagem e medida */
+.kc-dash {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(44px * var(--k));
+  height: calc(44px * var(--k));
+}
+.kc-dash::before {
+  content: '';
+  width: calc(16px * var(--k));
+  height: 3px;
+  border-radius: 999px;
+  background: var(--kc-muted);
+}
+.kc-p[data-nd] .kc-nm {
+  color: var(--kc-sec);
+}
+
+/* ---- minimedidor: anel em tubo com brilho e disco central ---------------
+   Entra no lugar da lente quando o número é parte de um total do dado. O
+   arco é a fração do próprio número exibido; com meta, um traço grafite. */
+.kc-g {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(52px * var(--k, 1));
+  height: calc(52px * var(--k, 1));
+}
+.kc-g svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: block;
+  overflow: visible;
+}
+.kc-g__trk {
+  stroke: light-dark(#d5dae1, #0f100f);
+}
+.kc-g__trk-in {
+  stroke: light-dark(rgb(20 30 40 / 0.16), rgb(0 0 0 / 0.6));
+}
+.kc-g__arc {
+  transition: stroke-dasharray 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.kc-g__hi {
+  stroke: light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.38));
+}
+.kc-g__lo {
+  stroke: rgb(0 0 0 / 0.16);
+}
+.kc-g__disc {
+  fill: var(--kc-tile-a);
+}
+.kc-g__disc-edge {
+  stroke: var(--kc-hair);
+}
+.kc-g__goal {
+  stroke: var(--color-text);
+}
+.kc-g__goal-bg {
+  stroke: var(--kc-tile-a);
+}
+.kc-g__a {
+  stop-color: color-mix(in srgb, var(--tg, var(--kc-muted)) 62%, #fff);
+}
+.kc-g__b {
+  stop-color: var(--tg, var(--kc-muted));
+}
+.kc-g__c {
+  stop-color: color-mix(in srgb, var(--tg, var(--kc-muted)) 72%, #000);
+}
+.kc-g__n {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--tp-font-display);
+  font-weight: 700;
+  font-size: calc(17px * var(--k, 1));
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--tx, var(--color-text));
+}
+.kc-g__n[data-len='1'],
+.kc-g__n[data-len='2'] {
+  font-size: calc(20px * var(--k, 1));
+}
+.kc-g__n[data-len='4'] {
+  font-size: calc(14.5px * var(--k, 1));
+}
+.kc-g__n[data-len='5'] {
+  font-size: calc(13.5px * var(--k, 1));
+}
+/* percentual: o "%" mora no disco, junto do número (nunca solto ao lado do anel) */
+.kc-g__n small {
+  margin-left: 0.5px;
+  font-size: 0.68em;
+  font-weight: 700;
+  color: var(--kc-sec);
+}
+/* parte de um total: o total ("de 456") fica logo abaixo do anel, sem tirar o anel do centro da peça */
+.kc-g__of {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-top: calc(1px * var(--k, 1));
+  transform: translateX(-50%);
+  font-family: var(--tp-font-sans);
+  font-size: calc(11.5px * var(--k, 1));
+  line-height: calc(14px * var(--k, 1));
+  font-weight: 600;
+  color: var(--kc-sec);
+  white-space: nowrap;
+}
+.kc-p[data-zero] .kc-g__n {
+  color: var(--kc-muted);
+}
+/* o número cabe no disco: sai a tinta ao lado. Senão (ou se outro medidor da fileira não couber), anel vazio + tinta. */
+.kc-p[data-kind='gauge'][data-fit] .kc-v > .kc-num {
+  display: none;
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g {
+  width: calc(60px * var(--k));
+  height: calc(60px * var(--k));
+}
+/* o anel fica no centro da peça, alinhado às lentes vizinhas; com o total embaixo, o do destaque cede 4 px */
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) {
+  width: calc(56px * var(--k));
+  height: calc(56px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g__n {
+  font-size: calc(21px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='1'],
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='2'] {
+  font-size: calc(25px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='4'] {
+  font-size: calc(18px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='5'] {
+  font-size: calc(15.5px * var(--k));
+}
+
+/* ---- linha de função ---------------------------------------------------- */
+/* A: a ação escrita. É o botão (ou link) de verdade; a área de clique se estende à peça inteira. */
+.kc .kc-ac {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--tp-font-sans);
+  font-size: calc(12.5px * var(--k));
+  line-height: calc(17px * var(--k));
+  font-weight: 700;
+  color: var(--color-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kc .kc-ac:hover,
+.kc .kc-ac:hover:where(:not(:disabled)) {
+  background: none;
+  color: var(--color-text);
+}
+.kc .kc-ac:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.kc .kc-ac::after {
+  content: '';
+  position: absolute;
+  inset: -2px 0 -3px;
+  border-radius: 12px;
+  z-index: 1;
+}
+.kc-ac > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kc-ac i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.75px 1.75px 0 0;
+  transform: rotate(45deg);
+  transition: transform 0.16s ease;
+}
+.kc-p[data-act]:hover .kc-ac i {
+  transform: translateX(3px) rotate(45deg);
+}
+.kc-ac .s,
+.kc-ac .on,
+.kc-ac .ons {
+  display: none;
+}
+.kc-p[data-on] .kc-ac .l {
+  display: none;
+}
+.kc-p[data-on] .kc-ac .on {
+  display: inline;
+}
+.kc-p[data-on] .kc-ac i,
+.kc-p[data-on]:hover .kc-ac i {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  transform: none;
+  background:
+    linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+}
+/* sem ação: uma frase calma (não é botão, não tem seta); a boa notícia ganha o sinal de pronto */
+.kc-st {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: calc(12.5px * var(--k));
+  line-height: calc(17px * var(--k));
+  font-weight: 500;
+  color: var(--kc-sec);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kc-st[data-good] {
+  font-weight: 600;
+  color: var(--color-success-text);
+}
+.kc-st[data-good]::before {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 5px;
+  margin: 0 1px 3px 1px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+/* B: régua contra a meta (canal em baixo-relevo, fluido na cor do estado, traço grafite na meta) */
+.kc-rl {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: calc(240px * var(--k));
+  height: calc(14px * var(--k));
+  align-self: center;
+}
+.kc-rl .tr {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 999px;
+  background: var(--kc-groove);
+  box-shadow:
+    inset 0 1px 2px rgb(20 30 40 / 0.22),
+    0 1px 0 var(--kc-groove-hi);
+  overflow: hidden;
+}
+.kc-rl .tr i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tg) 80%, #fff), var(--tg));
+}
+.kc-rl > b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--color-text);
+  box-shadow: 0 0 0 1px var(--kc-tile-a);
+}
+/* slot da linha de função (barra, delta, tendência do chamador): fica acima da área de clique */
+.kc-slot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  font-size: calc(12.5px * var(--k));
+  line-height: calc(17px * var(--k));
+  color: var(--kc-sec);
+  white-space: nowrap;
+}
+.kc-vslot {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: baseline;
+  gap: calc(5px * var(--k));
+  font-family: var(--tp-font-display);
+  font-weight: 700;
+  font-size: calc(30px * var(--k) * var(--vs, 1));
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--tx);
+  white-space: nowrap;
+}
+
+/* número repartido (KpiParts): cada parte com a sigla embaixo, colada ao número dela */
+.kc-parts {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: calc(12px * var(--k));
+}
+.kc-parts > span {
+  display: grid;
+  justify-items: center;
+  gap: calc(3px * var(--k));
+}
+.kc-parts b {
+  font-size: calc(26px * var(--k) * var(--vs, 1));
+  line-height: 1;
+  font-weight: 700;
+}
+.kc-parts small {
+  font-family: var(--tp-font-sans);
+  font-size: calc(11.5px * var(--k));
+  line-height: 1;
+  font-weight: 600;
+  color: var(--kc-sec);
+}
+.kc-parts > span[data-zero] b {
+  color: var(--kc-muted);
+}
+.kc[data-lay='stack'] .kc-parts b {
+  font-size: calc(21px * var(--k));
+}
+.kc[data-lay='grid'] .kc-parts {
+  gap: 8px;
+}
+.kc[data-lay='grid'] .kc-parts > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
+.kc[data-lay='grid'] .kc-parts b {
+  font-size: 18px;
+}
+
+/* distribuição na peça principal: barra de 8 px com legenda dos trechos */
+.kc-ds {
+  display: none;
+  grid-area: ds;
+  align-self: center;
+  min-width: 0;
+  padding-left: calc(6px * var(--k));
+}
+.kc-ds .bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--kc-groove);
+  box-shadow: inset 0 0 0 1px var(--kc-hair);
+}
+.kc-ds .bar i {
+  height: 8px;
+  min-width: 4px;
+  background: var(--c);
+}
+.kc-ds .lg {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: calc(2px * var(--k)) calc(14px * var(--k));
+  margin-top: calc(8px * var(--k));
+  font-size: calc(12px * var(--k));
+  line-height: calc(16px * var(--k));
+  color: var(--kc-sec);
+  white-space: nowrap;
+}
+.kc-ds .lg span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kc-ds .lg span::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c);
+}
+.kc-ds .lg b {
+  font-weight: 700;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.kc-ds [data-c='neutral'] {
+  --c: var(--kc-muted);
+}
+.kc-ds [data-c='info'] {
+  --c: var(--color-info);
+}
+.kc-ds [data-c='warn'] {
+  --c: light-dark(#c7860a, var(--tp-amber-400));
+}
+.kc-ds [data-c='good'] {
+  --c: var(--color-success);
+}
+.kc-ds [data-c='pending'] {
+  --c: light-dark(var(--tp-violet-700), var(--tp-violet-400));
+}
+.kc-ds [data-c='danger'] {
+  --c: var(--color-danger);
+}
+.kc[data-ds] .kc-p[data-lead] .kc-in {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'v nm ds' 'v me ds' 'v fn ds';
+}
+.kc[data-ds] .kc-p[data-lead] .kc-me .kc-x {
+  display: none;
+}
+.kc[data-ds] .kc-p[data-lead] .kc-ds {
+  display: block;
+}
+
+/* complemento da leitura: aparece quando cabe inteiro na linha (a peça mede e marca data-x) */
+.kc-p[data-x] .kc-me .kc-x {
+  display: inline;
+}
+.kc[data-ds] .kc-p[data-lead][data-x] .kc-me .kc-x {
+  display: none;
+}
+/* ação por extenso quando cabe; senão, a versão curta (a peça mede e marca data-short) */
+.kc-p[data-short] .kc-ac .l {
+  display: none;
+}
+.kc-p[data-short] .kc-ac .s {
+  display: inline;
+}
+.kc-p[data-short][data-on] .kc-ac .s,
+.kc-p[data-short][data-on] .kc-ac .on {
+  display: none;
+}
+.kc-p[data-short][data-on] .kc-ac .ons {
+  display: inline;
+}
+@container kp (max-width: 239px) {
+  .kc[data-lay='side'] .kc-in {
+    column-gap: 10px;
+    padding: 0 10px;
+  }
+  .kc[data-lay='side'] .kc-nm {
+    font-size: 13.5px;
+  }
+}
+
+/* ---- modo empilhado: a fileira inteira troca junta, para os nomes ficarem na mesma linha ---- */
+.kc[data-lay='stack'] .kc-panel {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+}
+.kc[data-lay='stack'] .kc-in {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: calc(17px * var(--k)) calc(34px * var(--k)) calc(16px * var(--k));
+  grid-template-areas: 'nm nm' 'v fn' 'me me';
+  row-gap: calc(5px * var(--k));
+  column-gap: 8px;
+  align-content: start;
+  padding: calc(9px * var(--k)) calc(12px * var(--k)) 0;
+}
+.kc[data-lay='stack'] .kc-nm {
+  font-size: calc(13.5px * var(--k));
+  line-height: calc(17px * var(--k));
+}
+.kc[data-lay='stack'] .kc-me {
+  font-size: calc(12px * var(--k));
+  line-height: calc(16px * var(--k));
+}
+.kc[data-lay='stack'] .kc-orb,
+.kc[data-lay='stack'] .kc-so,
+.kc[data-lay='stack'] .kc-dash,
+.kc[data-lay='stack'] .kc-g {
+  width: calc(32px * var(--k));
+  height: calc(32px * var(--k));
+  font-size: calc(19px * var(--k));
+}
+.kc[data-lay='stack'] .kc-orb[data-len='3'],
+.kc[data-lay='stack'] .kc-so[data-len='3'] {
+  font-size: calc(15.5px * var(--k));
+}
+.kc[data-lay='stack'] .kc-p[data-lead] .kc-orb {
+  margin-left: 4px;
+}
+.kc[data-lay='stack'] .kc-fn {
+  align-self: center;
+  justify-self: end;
+  justify-content: flex-end;
+}
+/* régua, variação e outros slots ocupam o que sobra ao lado do número */
+.kc[data-lay='stack'] .kc-fn:has(> .kc-slot) {
+  justify-self: stretch;
+  padding-left: 6px;
+}
+.kc[data-lay='stack'] .kc-num b,
+.kc[data-lay='stack'] .kc-vslot {
+  font-size: calc(26px * var(--k) * var(--vs, 1));
+}
+.kc[data-lay='stack'] .kc-num small {
+  font-size: calc(12.5px * var(--k));
+}
+/* o anel pequeno não comporta o número: ele sai em tinta ao lado, com a unidade */
+.kc[data-lay='stack'] .kc-g__n,
+.kc[data-lay='stack'] .kc-g__of {
+  display: none;
+}
+.kc[data-lay='stack'] .kc-p[data-kind='gauge'][data-fit] .kc-v > .kc-num {
+  display: inline-flex;
+}
+.kc[data-lay='stack'] .kc-v {
+  gap: 8px;
+}
+.kc[data-lay='stack'] .kc-ac,
+.kc[data-lay='stack'] .kc-st,
+.kc[data-lay='stack'] .kc-slot {
+  font-size: calc(12px * var(--k));
+  line-height: calc(15px * var(--k));
+}
+/* peça empilhada sem nada na linha de função: o valor pode usar a linha inteira */
+.kc[data-lay='stack'] .kc-p[data-nofn] .kc-in {
+  grid-template-areas: 'nm nm' 'v v' 'me me';
+}
+.kc[data-lay='stack'] .kc-p[data-nofn] .kc-fn {
+  display: none;
+}
+/* peça empilhada e muito estreita: a frase calma sai, a ação fica só com a seta curta */
+@container kp (max-width: 169px) {
+  .kc[data-lay='stack'] .kc-st {
+    display: none;
+  }
+}
+
+/* ---- modo grade: muitas medidas em fileira estreita. Duas linhas de peças baixas; a fileira soma ~120 px ---- */
+.kc[data-lay='grid'] .kc-panel {
+  --ph: 50px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  gap: 6px;
+  padding: 7px;
+}
+.kc[data-lay='grid'] .kc-in {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 20px 16px;
+  grid-template-areas: 'nm nm v' 'me fn fn';
+  row-gap: 2px;
+  column-gap: 8px;
+  padding: 0 11px;
+}
+.kc[data-lay='grid'] .kc-nm {
+  font-size: 13px;
+  line-height: 20px;
+}
+.kc[data-lay='grid'] .kc-me {
+  font-size: 12px;
+  line-height: 16px;
+}
+.kc[data-lay='grid'] .kc-me .kc-x {
+  display: none;
+}
+.kc[data-lay='grid'] .kc-v {
+  justify-self: end;
+  gap: 6px;
+}
+.kc[data-lay='grid'] .kc-num b,
+.kc[data-lay='grid'] .kc-vslot {
+  font-size: 21px;
+}
+.kc[data-lay='grid'] .kc-num small {
+  font-size: 12px;
+}
+.kc[data-lay='grid'] .kc-orb,
+.kc[data-lay='grid'] .kc-so,
+.kc[data-lay='grid'] .kc-dash,
+.kc[data-lay='grid'] .kc-g {
+  width: 20px;
+  height: 20px;
+  font-size: 13px;
+}
+/* três algarismos não cabem na lente de 20 px: saem em tinta, na cor do estado (sem pílula) */
+.kc[data-lay='grid'] .kc-orb[data-len='3'],
+.kc[data-lay='grid'] .kc-so[data-len='3'] {
+  width: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--tx);
+  font-size: 21px;
+}
+.kc[data-lay='grid'] .kc-so[data-len='3'][data-zero] {
+  color: var(--kc-muted);
+}
+.kc[data-lay='grid'] .kc-g__n,
+.kc[data-lay='grid'] .kc-g__of {
+  display: none;
+}
+.kc[data-lay='grid'] .kc-p[data-kind='gauge'][data-fit] .kc-v > .kc-num {
+  display: inline-flex;
+}
+.kc[data-lay='grid'] .kc-fn {
+  justify-self: end;
+  align-self: center;
+}
+.kc[data-lay='grid'] .kc-rl {
+  width: 88px;
+}
+.kc[data-lay='grid'] .kc-ac,
+.kc[data-lay='grid'] .kc-st,
+.kc[data-lay='grid'] .kc-slot {
+  font-size: 12px;
+  line-height: 16px;
+}
+.kc[data-lay='grid'] .kc-slot {
+  width: auto;
+}
+.kc[data-lay='grid'] .kc-ac .l {
+  display: none;
+}
+.kc[data-lay='grid'] .kc-ac .s {
+  display: inline;
+}
+.kc[data-lay='grid'] .kc-p[data-on] .kc-ac .s,
+.kc[data-lay='grid'] .kc-p[data-on] .kc-ac .on {
+  display: none;
+}
+.kc[data-lay='grid'] .kc-p[data-on] .kc-ac .ons {
+  display: inline;
+}
+
+/* ---- carregando: só as formas das peças, com a placa do loader no centro da bandeja ---- */
+.kc-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--kc-panel) 30%, transparent);
+}
+.kc-veil > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 16px 0 10px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+  box-shadow: var(--kc-lift-h);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.kc-veil .brand-loader {
+  flex-direction: row;
+  gap: 0;
+  padding: 0;
+  min-height: 0;
+}
+.kc-p[data-sk] .kc-in > :not(.kc-v) {
+  visibility: hidden;
+}
+/* troca de período ou filtro: as peças ficam no lugar, apagadas, sob o loader */
+.kc-panel[aria-busy='true'] .kc-p:not([data-sk]) .kc-in {
+  opacity: 0.45;
+}
+
+/* alvo da ação "ver a lista": a rolagem para sob o cabeçalho fixo, com folga */
+.kc-anchor {
+  scroll-margin-top: 124px;
+}
+
+/* ---- conteúdo livre dentro do painel (FlipKpi e o que ainda usa .tp-kpi) ---- */
+.kc-panel > .tp-kpi {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kc-orb::after {
+    animation: none;
+  }
+  .kc-b,
+  .kc-ac i,
+  .kc-g__arc {
+    transition: none;
+  }
+  .kc-p[data-act]:hover .kc-b {
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   FlipKpi no mesmo material (components/ui/flip-kpi.tsx)
+   O comportamento de virar não muda (regras em styles.css): aqui o material
+   das duas faces e a mesma grade da peça do Console: nome 14/600, número em
+   tinta de 30 px, leituras de uma linha em 12,5 px. A altura é fixa (não
+   depende de quantas leituras a frente tem) e é maior que a da peça do
+   Console porque o verso precisa caber: a frase da IA e as linhas de apoio.
+   Em fileira de 2000 px ou mais o cartão cresce 1,2×, como o Console.
+   ========================================================================== */
+.tp-kpi-row:has(> .tp-kpi--mat) {
+  container: fk / inline-size;
+  padding: 8px;
+  gap: 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--kc-panel-2), var(--kc-panel));
+  box-shadow: var(--kc-tray);
+}
+.tp-kpi.tp-kpi--mat {
+  --tone: var(--kc-muted);
+  --tx: var(--color-text);
+  --tg: var(--kc-muted);
+  --k: 1;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+  border: 0;
+  border-radius: 12px;
+  box-shadow: var(--kc-lift);
+}
+@container fk (min-width: 2000px) {
+  .tp-kpi.tp-kpi--mat {
+    zoom: 1.2;
+  }
+}
+.tp-kpi.tp-kpi--mat.tp-kpi--flip {
+  display: grid;
+  background: none;
+  box-shadow: none;
+}
+.tp-kpi--mat .tp-kpi__face {
+  min-height: 136px;
+  gap: 2px;
+  padding: 11px 14px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+  box-shadow: var(--kc-lift);
+}
+.tp-kpi.tp-kpi--mat:not(.tp-kpi--flip) {
+  min-height: 136px;
+  gap: 2px;
+  padding: 11px 14px 12px;
+}
+.tp-kpi--mat .tp-kpi__face--back {
+  padding: 8px 12px 9px 14px;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+}
+.tp-kpi--mat .tp-kpi__face--front {
+  transition: box-shadow 0.16s ease;
+}
+.tp-kpi--mat .tp-kpi__face--front:hover {
+  box-shadow: var(--kc-lift-h);
+}
+.tp-kpi--mat .tp-kpi__face--front:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+.tp-kpi--mat .tp-kpi__head {
+  min-height: 26px;
+}
+.tp-kpi--mat .tp-kpi__label {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text);
+}
+.tp-kpi--mat .tp-kpi__label::before {
+  display: none;
+}
+/* o número: a mesma tinta da medida do Console; com anel, o anel vem antes, alinhado ao meio */
+.tp-kpi--mat .tp-kpi__value {
+  align-items: baseline;
+  gap: 5px;
+  height: 36px;
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: -0.005em;
+  color: var(--color-text);
+}
+.tp-kpi--mat .tp-kpi__value:has(> .kc-g) {
+  align-items: center;
+  gap: 9px;
+}
+.tp-kpi--mat .tp-kpi__value > .kc-g {
+  width: 34px;
+  height: 34px;
+}
+.tp-kpi--mat .tp-kpi__of {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kc-sec);
+}
+/* leituras: uma linha cada, na mesma medida da leitura do Console */
+.tp-kpi--mat .tp-kpi__note {
+  display: block;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--kc-sec);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-kpi--mat .tp-kpi__note.metrics-delta {
+  display: flex;
+  font-weight: 600;
+}
+.tp-kpi--mat .tp-kpi__note.tp-muted {
+  color: var(--kc-muted);
+}
+/* link dentro da leitura: grafite sublinhado, como no Console (cor de marca só em botão de ação) */
+.tp-kpi--mat .tp-kpi__link {
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tp-kpi--mat .tp-kpi__link:hover {
+  color: var(--color-text);
+  text-decoration-thickness: 2px;
+}
+.tp-kpi--mat .tp-kpi__flipmark {
+  border: 0;
+  border-radius: 6px;
+  background: var(--kc-well);
+  box-shadow: var(--kc-socket);
+  color: var(--kc-sec);
+}
+.tp-kpi--mat .tp-kpi__face--front:hover .tp-kpi__flipmark {
+  border: 0;
+  background: var(--kc-well);
+  color: var(--color-text);
+}
+/* esqueleto da fileira de FlipKpi: mesmo painel e mesma altura do cartão que chega */
+.tp-kpi.tp-kpi--mat.skeleton {
+  min-height: 136px;
+  padding: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-kpi--mat .tp-kpi__face--front {
+    transition: none;
+  }
+}

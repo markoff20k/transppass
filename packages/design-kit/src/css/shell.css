@@ -23,6 +23,61 @@
   /* Respiro entre o chassi (sidebar + header) e o painel do miolo. */
   --shell-gap: var(--tp-space-3);
   --shell-island-radius: var(--tp-radius-xl);
+
+  /* Chassi (menu + cabeçalho): grafite com profundidade, mais claro no alto e mais fundo embaixo.
+     São os tons do menu aprovado em 21/12/2026, escritos a partir da escala de grafite. */
+  --shell-chassis-hi: color-mix(in srgb, var(--tp-graphite-800) 60%, var(--tp-graphite-900));
+  --shell-chassis-lo: color-mix(in srgb, var(--tp-graphite-900) 80%, var(--tp-graphite-950));
+  --shell-chassis-pop: color-mix(in srgb, var(--tp-graphite-800) 75%, var(--tp-graphite-700));
+  --shell-chassis:
+    radial-gradient(520px 320px at 0 0, rgb(255 255 255 / 0.045), transparent 70%),
+    linear-gradient(180deg, var(--shell-chassis-hi) 0, var(--shell-chassis-lo) 100%);
+  --shell-line: rgb(255 255 255 / 0.08);
+  --shell-line-strong: rgb(255 255 255 / 0.16);
+  --shell-field: rgb(255 255 255 / 0.05);
+  /* Texto de apoio sobre o chassi (rótulo de grupo, ícone em repouso): 4,5:1 nos dois temas. */
+  --shell-muted: color-mix(in srgb, var(--tp-graphite-300) 55%, var(--tp-graphite-400));
+  /* Contador do menu: neutro; roxo só quando indica atraso. */
+  --shell-count-bg: rgb(255 255 255 / 0.1);
+  --shell-count-text: var(--tp-graphite-100);
+  --shell-count-solid: var(--tp-graphite-600);
+  --shell-late-bg: color-mix(in srgb, var(--tp-violet-400) 22%, transparent);
+  --shell-late-text: var(--tp-violet-300);
+  --shell-late-solid: var(--tp-violet-400);
+  --shell-on-late: var(--tp-graphite-950);
+  --shell-tip-bg: var(--tp-graphite-950);
+  --shell-tip-text: var(--tp-graphite-50);
+  /* Fio que separa o painel do chassi quando os dois são escuros (tema escuro). */
+  --shell-island-ring: transparent;
+  /* Espessura desse fio: entra na conta dos cantos desenhados pelo cabeçalho e pela base. */
+  --shell-ring-w: 0px;
+  --shell-item-h: 36px;
+  --shell-group-h: 32px;
+  --shell-pad: var(--tp-space-3);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --shell-chassis-hi: color-mix(in srgb, var(--tp-graphite-950) 85%, #000);
+    --shell-chassis-lo: color-mix(in srgb, var(--tp-graphite-950) 45%, #000);
+    --shell-chassis-pop: color-mix(in srgb, var(--tp-graphite-900) 80%, var(--tp-graphite-800));
+    --shell-line: rgb(255 255 255 / 0.07);
+    --shell-tip-bg: var(--tp-graphite-50);
+    --shell-tip-text: var(--tp-graphite-950);
+    --shell-island-ring: rgb(255 255 255 / 0.09);
+    --shell-ring-w: 1px;
+  }
+}
+
+:root[data-theme='dark'] {
+  --shell-chassis-hi: color-mix(in srgb, var(--tp-graphite-950) 85%, #000);
+  --shell-chassis-lo: color-mix(in srgb, var(--tp-graphite-950) 45%, #000);
+  --shell-chassis-pop: color-mix(in srgb, var(--tp-graphite-900) 80%, var(--tp-graphite-800));
+  --shell-line: rgb(255 255 255 / 0.07);
+  --shell-tip-bg: var(--tp-graphite-50);
+  --shell-tip-text: var(--tp-graphite-950);
+  --shell-island-ring: rgb(255 255 255 / 0.09);
+  --shell-ring-w: 1px;
 }
 
 /*
@@ -37,30 +92,50 @@
   grid-template-rows: var(--shell-header-h) minmax(0, 1fr);
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--color-sidebar-bg);
-  transition: grid-template-columns var(--tp-duration-slow) var(--tp-ease);
+  /* O degradê é preso à janela: menu, cabeçalho e moldura são a mesma superfície, sem emenda,
+     mesmo com a página rolada. */
+  background-color: var(--shell-chassis-hi);
+  background-image: var(--shell-chassis);
+  background-attachment: fixed;
+  /* Recolher e expandir animam só o menu, que desliza por cima do painel; a coluna troca de
+     largura uma vez só (ao expandir, no fim do movimento), em vez de refazer a tela a cada quadro. */
+  transition: grid-template-columns 0s linear var(--tp-duration-slow);
 }
 
 .shell--collapsed {
   grid-template-columns: var(--shell-sidebar-w-collapsed) minmax(0, 1fr);
+  transition: none;
 }
 
 /* ---- Sidebar ------------------------------------------------------------ */
 
+/*
+ * Menu "Refinado" (aprovado em 21/12/2026): a mesma faixa escura, com busca de telas, grupos
+ * que recolhem, contadores neutros e rodapé com a conta. Todo item tem a mesma caixa
+ * (--shell-item-h, margem --shell-pad) aberto ou em trilho: o ícone não sai do lugar e a área
+ * de hover não se move.
+ */
 .sidebar {
   grid-column: 1;
   grid-row: 1 / -1;
-  position: sticky;
-  top: 0;
+  /* Presa à janela (a coluna da grade guarda a largura): não depende da altura da página,
+     então não se mexe no fim da rolagem. */
+  position: fixed;
+  inset: 0 auto 0 0;
   height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--color-sidebar-bg);
+  min-width: 0;
   color: var(--color-sidebar-text);
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
-  z-index: var(--tp-z-sticky);
-  box-shadow: var(--shadow-sidebar);
+  /* Acima do cabeçalho e com o mesmo degradê preso à janela: ao recolher e expandir, o menu
+     desliza por cima do painel e do cabeçalho, sem emenda. */
+  z-index: calc(var(--tp-z-sticky) + 3);
+  background-color: var(--shell-chassis-hi);
+  background-image: var(--shell-chassis);
+  background-attachment: fixed;
   width: var(--shell-sidebar-w);
   transition: width var(--tp-duration-slow) var(--tp-ease);
 }
@@ -69,73 +144,368 @@
   width: var(--shell-sidebar-w-collapsed);
 }
 
+/* Anel de foco do chassi: por dentro da caixa, na cor da marca (o anel padrão some no escuro). */
+.sidebar :is(a, button):focus-visible,
+.sidebar-menu__item:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+  box-shadow: none;
+  border-radius: var(--tp-radius-md);
+}
+
+/* Topo: marca e busca num bloco só, separado da lista por um fio. */
 .sidebar__top {
+  flex: none;
+  padding-bottom: 10px;
+  box-shadow: inset 0 -1px 0 var(--shell-line);
+}
+
+.sidebar__brand {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--tp-space-2);
-  min-height: var(--shell-header-h);
-  padding: 0 var(--tp-space-3) 0 var(--tp-space-4);
-  border-bottom: var(--tp-border-thin) solid var(--color-sidebar-border);
-  flex: none;
+  height: var(--shell-header-h);
+  padding: 0 var(--shell-pad);
 }
 
-.shell--collapsed .sidebar__top {
-  flex-direction: column;
+.sidebar__logo {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  min-width: 0;
+  padding: 0 10px 0 8px;
+  border-radius: var(--tp-radius-md);
+  color: var(--color-sidebar-logo);
+  text-decoration: none;
+}
+
+.sidebar__logo:hover {
+  color: var(--color-sidebar-logo);
+}
+
+/* O símbolo ocupa a coluna dos ícones (32 px): o nome começa no eixo dos rótulos. */
+.sidebar__logo .tp-logo {
+  gap: 8px;
+}
+
+.sidebar__logo .tp-logo__mark {
+  width: 32px;
+  height: 30px;
+}
+
+.sidebar__logo .tp-logo--csc .tp-logo__mark {
+  height: 24px;
+}
+
+.sidebar__logo .tp-logo__tag {
+  font-size: 0.65625rem;
+  color: var(--shell-muted);
+}
+
+.shell--collapsed .sidebar__logo {
+  padding: 0 8px;
+}
+
+.sidebar__close {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: var(--tp-space-1);
-  padding: var(--tp-space-2) 0;
-  min-height: calc(var(--shell-header-h) + 28px);
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  background: transparent;
+  color: var(--shell-muted);
+  cursor: pointer;
 }
 
-.sidebar__nav {
+.sidebar__close:hover {
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-text-strong);
+}
+
+.sidebar__close svg {
+  flex: none;
+  max-width: none;
+}
+
+/* Buscar tela: tem cara de campo, mas é o botão que abre a busca (Ctrl K). */
+.sidebar__search {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--shell-pad));
+  height: var(--shell-item-h);
+  min-height: 0;
+  margin: 0 var(--shell-pad);
+  padding: 0 8px 0 15px;
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  background: var(--shell-field);
+  box-shadow: inset 0 0 0 1px var(--shell-line);
+  color: var(--shell-muted);
+  font: inherit;
+  font-size: 0.84375rem;
+  font-weight: var(--tp-weight-medium);
+  line-height: 1.35;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--tp-duration-fast) var(--tp-ease),
+    color var(--tp-duration-fast) var(--tp-ease),
+    box-shadow var(--tp-duration-fast) var(--tp-ease);
+}
+
+.sidebar__search:hover {
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-text-strong);
+  box-shadow: inset 0 0 0 1px var(--shell-line-strong);
+}
+
+.sidebar__search .sidebar__icon {
+  color: inherit;
+}
+
+.sidebar__search .sidebar__label {
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: var(--tp-space-3) var(--tp-space-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--tp-space-4);
-  scrollbar-width: thin;
+  color: var(--color-sidebar-text);
 }
 
-.sidebar__group {
+.sidebar__search:hover .sidebar__label {
+  color: inherit;
+}
+
+.sidebar__kbd {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--tp-radius-sm);
+  background: rgb(255 255 255 / 0.07);
+  color: var(--color-sidebar-text);
+  font-family: inherit;
+  font-size: var(--tp-text-2xs);
+  font-weight: var(--tp-weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+/* Lista: rola por inteiro, com sombra nas pontas e um polegar fino que não ocupa largura. */
+.sidebar__nav {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+}
+
+.sidebar__nav::before,
+.sidebar__nav::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 2;
+  transition: opacity var(--tp-duration-normal) var(--tp-ease);
+}
+
+.sidebar__nav::before {
+  top: 0;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.34), transparent);
+}
+
+.sidebar__nav::after {
+  bottom: 0;
+  background: linear-gradient(0deg, rgb(0 0 0 / 0.34), transparent);
+}
+
+.sidebar__nav[data-up='true']::before,
+.sidebar__nav[data-down='true']::after {
+  opacity: 1;
+}
+
+.sidebar__scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 0;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+
+.sidebar__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebar__thumb {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 4px;
+  width: 4px;
+  height: 0;
+  border-radius: var(--tp-radius-full);
+  background: rgb(255 255 255 / 0.3);
+  opacity: 0;
+  touch-action: none;
+  transition:
+    opacity var(--tp-duration-normal) var(--tp-ease),
+    background var(--tp-duration-fast) var(--tp-ease);
+}
+
+/* Área de pega maior que o traço. */
+.sidebar__thumb::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+
+.sidebar__thumb[data-need='true'] {
+  opacity: 0.45;
+}
+
+.sidebar__nav:hover .sidebar__thumb[data-need='true'],
+.sidebar__nav:focus-within .sidebar__thumb[data-need='true'],
+.sidebar__nav[data-moving='true'] .sidebar__thumb[data-need='true'] {
+  opacity: 1;
+}
+
+.sidebar__thumb:hover,
+.sidebar__thumb[data-drag='true'] {
+  background: rgb(255 255 255 / 0.5);
+}
+
+/* Grupo: rótulo em caixa normal, seta junto do nome; um toque recolhe ou abre. */
+.sidebar__group + .sidebar__group {
+  margin-top: 4px;
+}
+
+.sidebar__group-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--shell-pad));
+  height: var(--shell-group-h);
+  min-height: 0;
+  margin: 0 var(--shell-pad);
+  padding: 0 8px 0 15px;
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  background: transparent;
+  color: var(--shell-muted);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--tp-duration-fast) var(--tp-ease),
+    color var(--tp-duration-fast) var(--tp-ease);
+}
+
+/* O respiro entre grupos também é do cabeçalho: não há faixa morta entre um item e o grupo. */
+.sidebar__group-head::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0 0;
+}
+
+.sidebar__group-head:hover,
+.sidebar__group-head:focus-visible {
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-text-strong);
 }
 
 .sidebar__group-title {
-  padding: 0 var(--tp-space-3) var(--tp-space-1);
-  font-size: var(--tp-text-2xs);
+  font-size: 0.78125rem;
   font-weight: var(--tp-weight-semibold);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--color-sidebar-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  transition: opacity var(--tp-duration-fast);
+  letter-spacing: 0.015em;
+  line-height: 16px;
 }
 
-.shell--collapsed .sidebar__group-title {
-  opacity: 0;
-  height: 0;
-  padding: 0;
+.sidebar__chevron {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  max-width: none;
+  opacity: 0.78;
+  transition:
+    transform var(--tp-duration-normal) var(--tp-ease),
+    opacity var(--tp-duration-fast) var(--tp-ease);
+}
+
+.sidebar__group-head:hover .sidebar__chevron,
+.sidebar__group-head:focus-visible .sidebar__chevron {
+  opacity: 1;
+}
+
+.sidebar__group[data-open='false'] .sidebar__chevron {
+  transform: rotate(-90deg);
+}
+
+/* O contador do grupo só aparece com ele recolhido: é a soma do que ficou escondido. */
+.sidebar__group-head .sidebar__count {
+  display: none;
+  margin-left: auto;
+}
+
+.sidebar__group[data-open='false'] .sidebar__group-head .sidebar__count {
+  display: inline-grid;
+}
+
+/* Grupo recolhido com a tela atual dentro: o cabeçalho assume o lugar do item. */
+.sidebar__group-head[data-has-current='true'] {
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-text-strong);
+}
+
+.sidebar__group-head[data-has-current='true']:hover {
+  background: var(--color-sidebar-active-bg);
+}
+
+.sidebar__group-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--tp-duration-normal) var(--tp-ease);
+}
+
+.sidebar__group[data-open='false'] .sidebar__group-body {
+  grid-template-rows: 0fr;
+}
+
+.sidebar__group-in {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar__link {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--tp-space-3);
-  min-height: 40px;
-  padding: 0 var(--tp-space-3);
+  gap: 11px;
+  box-sizing: border-box;
+  height: var(--shell-item-h);
+  margin: 0 var(--shell-pad);
+  padding: 0 8px 0 15px;
   border-radius: var(--tp-radius-md);
   color: var(--color-sidebar-text);
   text-decoration: none;
   font-size: var(--tp-text-base);
   font-weight: var(--tp-weight-medium);
+  letter-spacing: 0.005em;
   white-space: nowrap;
-  position: relative;
   transition:
     background var(--tp-duration-fast) var(--tp-ease),
     color var(--tp-duration-fast) var(--tp-ease);
@@ -146,112 +516,476 @@
   color: var(--color-sidebar-text-strong);
 }
 
-/* O item ativo é o único uso permanente do laranja no shell: faixa à
-   esquerda e ícone tingido. */
-/* Subitem (ex.: Consumo embaixo de Indicadores): recuado, menor, com a guia à esquerda. */
-.sidebar__link--child {
-  margin-left: 22px;
-  padding-left: 14px;
-  min-height: 32px;
-  font-size: var(--tp-text-sm);
-  border-left: var(--tp-border-thin) solid color-mix(in srgb, var(--color-sidebar-text) 25%, transparent);
-  border-radius: 0 var(--tp-radius-md) var(--tp-radius-md) 0;
+.sidebar__link:hover .sidebar__icon {
+  color: var(--color-sidebar-text);
 }
-.sidebar__link--child .sidebar__icon { width: 16px; height: 16px; }
-.shell--collapsed .sidebar__link--child { margin-left: 0; padding-left: 0; border-left: 0; }
 
-.sidebar__link.is-active {
-  background: var(--color-sidebar-active-bg);
+.sidebar__link:focus-visible {
   color: var(--color-sidebar-text-strong);
 }
 
-.sidebar__link.is-active::before {
+/* Tela atual: placa elevada (borda, luz no topo, sombra) com a marca numa barra interna.
+   É o único uso permanente da cor da marca no menu. */
+.sidebar__link.is-active {
+  color: var(--color-sidebar-text-strong);
+  font-weight: var(--tp-weight-semibold);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.09));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 1px 2px rgb(0 0 0 / 0.32),
+    0 8px 16px -8px rgb(0 0 0 / 0.6);
+}
+
+.sidebar__link.is-active:hover {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.12));
+}
+
+.sidebar__link.is-active:focus-visible {
+  box-shadow: none;
+}
+
+.sidebar__link.is-active .sidebar__icon,
+.sidebar__link.is-active:hover .sidebar__icon {
+  color: var(--color-sidebar-text-strong);
+}
+
+.sidebar__link.is-active::before,
+.sidebar__group-head[data-has-current='true']::before {
   content: '';
   position: absolute;
-  left: -var(--tp-space-2);
-  left: calc(-1 * var(--tp-space-2));
-  top: 8px;
-  bottom: 8px;
+  left: 5px;
+  top: 50%;
   width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--color-brand);
-}
-
-.sidebar__link.is-active .sidebar__icon {
-  color: var(--color-brand);
-}
-
-.sidebar__icon {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: var(--color-sidebar-muted);
-  transition: color var(--tp-duration-fast);
-}
-
-.sidebar__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: opacity var(--tp-duration-fast);
-}
-
-.sidebar__count {
-  margin-left: auto;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
+  height: 16px;
+  margin-top: -8px;
   border-radius: var(--tp-radius-full);
   background: var(--color-brand);
-  color: var(--color-text-on-brand);
-  font-size: var(--tp-text-2xs);
-  font-weight: var(--tp-weight-bold);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.shell--collapsed .sidebar__link {
-  justify-content: center;
-  padding: 0;
+/* Subitem (Consumo, embaixo de Indicadores): guia fina no eixo dos ícones, texto no eixo dos rótulos. */
+.sidebar__link--child {
+  padding-left: 44px;
+  font-size: 0.84375rem;
 }
 
-.shell--collapsed .sidebar__label,
-.shell--collapsed .sidebar__count {
+.sidebar__link--child .sidebar__icon {
   display: none;
 }
 
+.sidebar__link--child::after {
+  content: '';
+  position: absolute;
+  left: 23.5px;
+  top: 0;
+  bottom: 12px;
+  width: 9px;
+  border-left: 1px solid var(--shell-line-strong);
+  border-bottom: 1px solid var(--shell-line-strong);
+  border-bottom-left-radius: 5px;
+  pointer-events: none;
+}
+
+.sidebar__link--child.is-active::after {
+  display: none;
+}
+
+.sidebar__link--child.is-active::before {
+  left: 22px;
+}
+
+/* Ícones de traço fino, todos na mesma grade de 18 px. */
+.sidebar__icon {
+  width: 18px;
+  height: 18px;
+  max-width: none;
+  flex: none;
+  color: var(--shell-muted);
+  transition: color var(--tp-duration-fast) var(--tp-ease);
+}
+
+.sidebar__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Contador: pequeno, numérico e neutro. Roxo só quando indica atraso (data-tone='late'). */
+.sidebar__count {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--tp-radius-sm);
+  background: var(--shell-count-bg);
+  color: var(--shell-count-text);
+  font-size: var(--tp-text-xs);
+  font-weight: var(--tp-weight-semibold);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar__count[data-tone='late'] {
+  background: var(--shell-late-bg);
+  color: var(--shell-late-text);
+}
+
+.sidebar__link.is-active .sidebar__count,
+.sidebar__group-head[data-has-current='true'] .sidebar__count {
+  background: rgb(255 255 255 / 0.16);
+  color: var(--color-sidebar-text-strong);
+}
+
+.sidebar__link.is-active .sidebar__count[data-tone='late'],
+.sidebar__group-head[data-has-current='true'] .sidebar__count[data-tone='late'] {
+  background: var(--shell-late-solid);
+  color: var(--shell-on-late);
+}
+
+/* Rodapé fixo: quem está conectado (abre o menu da conta) e a saída. */
 .sidebar__bottom {
   flex: none;
-  padding: var(--tp-space-3) var(--tp-space-2);
-  border-top: var(--tp-border-thin) solid var(--color-sidebar-border);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px var(--shell-pad);
+  box-shadow: inset 0 1px 0 var(--shell-line);
 }
 
-.sidebar__collapse {
-  display: inline-flex;
+.sidebar__user {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
+  justify-content: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 0;
+  padding: 0 8px 0 10px;
+  border: 0;
   border-radius: var(--tp-radius-md);
   background: transparent;
-  color: var(--color-sidebar-muted);
-  border: none;
-  padding: 0;
-  min-height: 0;
+  color: var(--color-sidebar-text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background var(--tp-duration-fast) var(--tp-ease);
 }
 
-.sidebar__collapse:hover {
+.sidebar__user:hover,
+.sidebar__user[aria-expanded='true'] {
+  background: var(--color-sidebar-hover);
+}
+
+.sidebar__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--tp-radius-md);
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: var(--color-sidebar-text-strong);
+  font-family: var(--tp-font-display);
+  font-size: var(--tp-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.sidebar__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sidebar__user-text {
+  flex: 1;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.sidebar__user-name {
+  font-size: 0.84375rem;
+  font-weight: var(--tp-weight-semibold);
+  color: var(--color-sidebar-text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar__user-role {
+  font-size: 0.71875rem;
+  font-weight: var(--tp-weight-normal);
+  color: var(--shell-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar__logout {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  background: transparent;
+  color: var(--shell-muted);
+  cursor: pointer;
+  transition:
+    background var(--tp-duration-fast) var(--tp-ease),
+    color var(--tp-duration-fast) var(--tp-ease);
+}
+
+.sidebar__logout .sidebar__icon {
+  color: inherit;
+}
+
+.sidebar__logout:hover,
+.sidebar__logout:focus-visible {
   background: var(--color-sidebar-hover);
   color: var(--color-sidebar-text-strong);
 }
 
-.sidebar__collapse svg {
-  transition: transform var(--tp-duration-slow) var(--tp-ease);
+/* ---- Menu recolhido (trilho de 72 px): sempre as telas, o ícone não sai do lugar ---- */
+
+.shell--collapsed .sidebar__label,
+.shell--collapsed .sidebar__kbd,
+.shell--collapsed .sidebar__user-text,
+.shell--collapsed .sidebar__group-head,
+.shell--collapsed .sidebar__logout {
+  display: none;
 }
 
-.shell--collapsed .sidebar__collapse svg {
-  transform: rotate(180deg);
+.shell--collapsed .sidebar__search,
+.shell--collapsed .sidebar__link {
+  width: 48px;
+}
+
+.shell--collapsed .sidebar__user {
+  flex: none;
+  width: 48px;
+}
+
+.shell--collapsed .sidebar__group + .sidebar__group {
+  margin-top: 0;
+}
+
+/* No lugar do rótulo, um fio separa os grupos. */
+.shell--collapsed .sidebar__group:not([data-group='home'])::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 4px 20px;
+  background: var(--shell-line);
+}
+
+/* Grupo recolhido não esconde tela no trilho. */
+.shell--collapsed .sidebar__group[data-open='false'] .sidebar__group-body {
+  grid-template-rows: 1fr;
+}
+
+.shell--collapsed .sidebar__link--child {
+  padding-left: 15px;
+}
+
+.shell--collapsed .sidebar__link--child .sidebar__icon {
+  display: block;
+}
+
+.shell--collapsed .sidebar__link--child::after {
+  display: none;
+}
+
+.shell--collapsed .sidebar__link--child.is-active::before {
+  left: 5px;
+}
+
+/* O contador continua à vista, no canto do ícone. */
+.shell--collapsed .sidebar__link .sidebar__count {
+  position: absolute;
+  top: 2px;
+  /* Preso pela direita: com dois dígitos ou "99+" cresce para dentro da placa do item. */
+  right: 2px;
+  left: auto;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--shell-count-solid);
+  color: var(--color-sidebar-text-strong);
+  font-size: 0.65625rem;
+  font-weight: var(--tp-weight-bold);
+  box-shadow: 0 0 0 2px var(--shell-chassis-lo);
+}
+
+.shell--collapsed .sidebar__link .sidebar__count[data-wide='true'] {
+  padding: 0 3px;
+}
+
+.shell--collapsed .sidebar__link .sidebar__count[data-tone='late'] {
+  background: var(--shell-late-solid);
+  color: var(--shell-on-late);
+}
+
+.shell--collapsed .sidebar__thumb {
+  right: 2px;
+  width: 3px;
+}
+
+/* Dica do trilho: nome da tela e contador ao lado do ícone (fica no <body>, acima do conteúdo). */
+.sidebar-tip {
+  position: fixed;
+  z-index: var(--tp-z-dropdown);
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--tp-radius-sm);
+  background: var(--shell-tip-bg);
+  color: var(--shell-tip-text);
+  font-size: 0.78125rem;
+  font-weight: var(--tp-weight-semibold);
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
+  pointer-events: none;
+}
+
+.sidebar-tip small {
+  font-size: var(--tp-text-xs);
+  font-weight: var(--tp-weight-medium);
+  opacity: 0.72;
+}
+
+.sidebar-tip .sidebar__count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: color-mix(in srgb, var(--shell-tip-text) 16%, transparent);
+  color: var(--shell-tip-text);
+  font-size: 0.71875rem;
+}
+
+.sidebar-tip .sidebar__count[data-tone='late'] {
+  background: var(--shell-late-solid);
+  color: var(--shell-on-late);
+}
+
+/* Menu da conta: abre acima do nome (menu aberto) ou ao lado do avatar (trilho). */
+.sidebar-menu {
+  position: fixed;
+  z-index: var(--tp-z-dropdown);
+  box-sizing: border-box;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: var(--tp-radius-lg);
+  background: var(--shell-chassis-pop);
+  color: var(--color-sidebar-text);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.09),
+    var(--shadow-overlay);
+  animation: sidebar-menu-in var(--tp-duration-fast) var(--tp-ease);
+}
+
+.sidebar-menu__who {
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px 8px;
+  line-height: 1.2;
+}
+
+.sidebar-menu__who b {
+  font-size: 0.84375rem;
+  font-weight: var(--tp-weight-semibold);
+  color: var(--color-sidebar-text-strong);
+}
+
+.sidebar-menu__who span {
+  font-size: var(--tp-text-xs);
+  color: var(--shell-muted);
+}
+
+.sidebar-menu__sep {
+  height: 1px;
+  margin: 5px 4px;
+  border: 0;
+  background: var(--shell-line);
+}
+
+.sidebar-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--shell-item-h);
+  min-height: 0;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--tp-radius-md);
+  background: transparent;
+  color: var(--color-sidebar-text);
+  font: inherit;
+  font-size: var(--tp-text-base);
+  font-weight: var(--tp-weight-medium);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--tp-duration-fast) var(--tp-ease),
+    color var(--tp-duration-fast) var(--tp-ease);
+}
+
+.sidebar-menu__item svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  max-width: none;
+  color: var(--shell-muted);
+}
+
+.sidebar-menu__item:hover,
+.sidebar-menu__item:focus-visible {
+  background: var(--color-sidebar-hover);
+  color: var(--color-sidebar-text-strong);
+}
+
+.sidebar-menu__item:hover svg,
+.sidebar-menu__item:focus-visible svg {
+  color: var(--color-sidebar-text);
+}
+
+@keyframes sidebar-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-menu,
+  .screen-palette__box {
+    animation: none;
+  }
 }
 
 /* Logo */
@@ -309,11 +1043,76 @@
   z-index: calc(var(--tp-z-sticky) + 2);
   display: flex;
   align-items: center;
-  gap: var(--tp-space-3);
+  gap: 6px;
   height: var(--shell-header-h);
-  padding: 0 var(--shell-gutter);
-  background: var(--color-sidebar-bg);
+  /* O botão de recolher fica colado ao menu; as migalhas vêm depois do fio. */
+  padding: 0 var(--shell-gutter) 0 6px;
+  /* O mesmo degradê do chassi, preso à janela: opaco (o conteúdo rola por baixo) e sem emenda com o menu. */
+  background-color: var(--shell-chassis-hi);
+  background-image: var(--shell-chassis);
+  background-attachment: fixed;
   color: var(--color-sidebar-text);
+  /* Quem desenha contorno "na cor do fundo" dentro do cabeçalho (contador do sininho) acompanha o chassi. */
+  --color-sidebar-bg: var(--shell-chassis-hi);
+}
+
+/* Os cantos de cima do painel são desenhados pelo cabeçalho: ficam arredondados em toda tela,
+   com a página no topo ou rolada, mesmo com o cabeçalho da página colado por baixo. Cada um é
+   um quadrado do chassi (o mesmo degradê, preso à janela) com o quarto de círculo recortado;
+   no tema escuro o fio do painel acompanha a curva. */
+.header::before,
+.header::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  width: var(--shell-island-radius);
+  height: var(--shell-island-radius);
+  pointer-events: none;
+  --corner-in: calc(var(--shell-island-radius) - var(--shell-ring-w));
+  background-color: var(--shell-chassis-hi);
+  background-image:
+    radial-gradient(circle at var(--corner-at), transparent var(--corner-in), var(--shell-island-ring) var(--corner-in), var(--shell-island-ring) var(--shell-island-radius), transparent var(--shell-island-radius)),
+    var(--shell-chassis);
+  background-attachment: scroll, fixed, fixed;
+  -webkit-mask-image: radial-gradient(circle at var(--corner-at), transparent var(--corner-in), #000 var(--corner-in));
+  mask-image: radial-gradient(circle at var(--corner-at), transparent var(--corner-in), #000 var(--corner-in));
+}
+
+.header::before {
+  left: 0;
+  --corner-at: 100% 100%;
+}
+
+.header::after {
+  right: var(--shell-gap);
+  --corner-at: 0 100%;
+}
+
+/* Anel de foco do chassi: por dentro do botão, na cor da marca. */
+.header__btn:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.header__crumbs a:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Recolher o menu (Ctrl B) e o fio que o separa das migalhas. */
+.header__btn.header__rail {
+  width: 36px;
+  padding: 0;
+}
+
+.header__divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 8px 0 2px;
+  background: var(--shell-line);
 }
 
 /* O hambúrguer só existe quando a sidebar vira gaveta (< 1024px); no desktop
@@ -333,8 +1132,9 @@
 }
 
 .header__crumbs a {
-  color: var(--color-sidebar-muted);
+  color: var(--shell-muted);
   text-decoration: none;
+  border-radius: var(--tp-radius-sm);
 }
 
 .header__crumbs a:hover {
@@ -350,7 +1150,8 @@
 }
 
 .header__sep {
-  color: var(--color-border-strong);
+  flex: none;
+  color: var(--shell-muted);
 }
 
 .header__spacer {
@@ -674,8 +1475,83 @@
   flex-direction: column;
   background: var(--color-bg);
   border-radius: var(--shell-island-radius);
-  margin: 0 var(--shell-gap) var(--shell-gap) 0;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  margin: 0 var(--shell-gap) 0 0;
+  /* No tema escuro o painel e o chassi são escuros: um fio marca a borda do painel. */
+  box-shadow: inset 0 0 0 1px var(--shell-island-ring);
+}
+
+/* A base da moldura fica sempre à vista: uma faixa do chassi colada ao pé da janela, com os
+   dois cantos de baixo do painel recortados. No fim da página ela é a própria borda de baixo
+   (ocupa os 12 px que antes eram margem), então a altura da página não muda. */
+.content::after {
+  content: '';
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: var(--tp-z-sticky);
+  height: calc(var(--shell-island-radius) + var(--shell-gap));
+  margin-top: calc(-1 * var(--shell-island-radius));
+  pointer-events: none;
+  --corner-in: calc(var(--shell-island-radius) - var(--shell-ring-w));
+  --corner-ring: transparent var(--corner-in), var(--shell-island-ring) var(--corner-in), var(--shell-island-ring) var(--shell-island-radius), transparent var(--shell-island-radius);
+  --corner-cut: transparent var(--corner-in), #000 var(--corner-in);
+  background-color: var(--shell-chassis-hi);
+  background-image:
+    radial-gradient(circle at 100% 0, var(--corner-ring)),
+    radial-gradient(circle at 0 0, var(--corner-ring)),
+    linear-gradient(var(--shell-island-ring), var(--shell-island-ring)),
+    var(--shell-chassis);
+  background-size:
+    var(--shell-island-radius) var(--shell-island-radius),
+    var(--shell-island-radius) var(--shell-island-radius),
+    calc(100% - 2 * var(--shell-island-radius)) var(--shell-ring-w),
+    auto,
+    auto;
+  background-position:
+    left top,
+    right top,
+    var(--shell-island-radius) var(--corner-in),
+    0 0,
+    0 0;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
+  background-attachment: scroll, scroll, scroll, fixed, fixed;
+  -webkit-mask-image:
+    radial-gradient(circle at 100% 0, var(--corner-cut)),
+    radial-gradient(circle at 0 0, var(--corner-cut)),
+    linear-gradient(#000, #000);
+  mask-image:
+    radial-gradient(circle at 100% 0, var(--corner-cut)),
+    radial-gradient(circle at 0 0, var(--corner-cut)),
+    linear-gradient(#000, #000);
+  -webkit-mask-size:
+    var(--shell-island-radius) var(--shell-island-radius),
+    var(--shell-island-radius) var(--shell-island-radius),
+    100% calc(var(--shell-gap) + var(--shell-ring-w));
+  mask-size:
+    var(--shell-island-radius) var(--shell-island-radius),
+    var(--shell-island-radius) var(--shell-island-radius),
+    100% calc(var(--shell-gap) + var(--shell-ring-w));
+  -webkit-mask-position: left top, right top, left bottom;
+  mask-position: left top, right top, left bottom;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+@media print {
+  .sidebar {
+    position: sticky;
+    top: 0;
+  }
+
+  .content::after {
+    display: none;
+  }
+}
+
+.subheader:not(.is-stuck) {
+  box-shadow:
+    inset 1px 1px 0 var(--shell-island-ring),
+    inset -1px 0 0 var(--shell-island-ring);
 }
 
 .content__body {
@@ -696,7 +1572,11 @@
   }
 
   .content {
-    margin: 0 var(--shell-gap) var(--shell-gap);
+    margin: 0 var(--shell-gap);
+  }
+
+  .header::before {
+    left: var(--shell-gap);
   }
 
   .sidebar {
@@ -709,6 +1589,20 @@
     transition: transform var(--tp-duration-slow) var(--tp-ease);
     box-shadow: none;
     z-index: var(--tp-z-overlay);
+    /* Como gaveta o menu flutua sobre o conteúdo: precisa do próprio fundo. */
+    background-color: var(--shell-chassis-hi);
+    background-image: var(--shell-chassis);
+  }
+
+  /* Abaixo de 1024 px não há trilho: o menu é gaveta e quem abre é o hambúrguer. */
+  .header {
+    padding: 0 var(--shell-gutter);
+    gap: var(--tp-space-3);
+  }
+
+  .header__btn.header__rail,
+  .header__divider {
+    display: none;
   }
 
   .shell--drawer .sidebar {
@@ -736,10 +1630,6 @@
   .shell--collapsed .sidebar__top {
     padding: 0 var(--tp-space-3) 0 var(--tp-space-4);
     justify-content: space-between;
-  }
-
-  .sidebar__collapse:not(.sidebar__collapse--close) {
-    display: none;
   }
 
   .shell__scrim {
@@ -831,105 +1721,6 @@
   }
 }
 
-/* ---- Rodapé da sidebar: quem está conectado e a saída -------------------- */
-
-.sidebar__bottom {
-  display: grid;
-  gap: var(--tp-space-1);
-}
-
-.sidebar__user {
-  display: flex;
-  align-items: center;
-  gap: var(--tp-space-3);
-  padding: var(--tp-space-2);
-  border-radius: var(--tp-radius-md);
-  color: var(--color-sidebar-text);
-  text-decoration: none;
-  min-width: 0;
-}
-
-.sidebar__user:hover,
-.sidebar__user.is-active {
-  background: var(--color-sidebar-hover);
-  color: var(--color-sidebar-text-strong);
-}
-
-.sidebar__avatar {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--color-brand);
-  color: var(--color-text-on-brand);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--tp-font-display);
-  font-size: var(--tp-text-sm);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.sidebar__avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.sidebar__user-text {
-  display: grid;
-  min-width: 0;
-  line-height: 1.2;
-}
-
-.sidebar__user-name {
-  font-size: var(--tp-text-sm);
-  font-weight: var(--tp-weight-semibold);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sidebar__user-role {
-  font-size: var(--tp-text-2xs);
-  color: var(--color-sidebar-muted);
-}
-
-.sidebar__logout {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--tp-space-3);
-  width: 100%;
-  min-height: 0;
-  padding: var(--tp-space-2) var(--tp-space-3);
-  border: none;
-  border-radius: var(--tp-radius-md);
-  background: transparent;
-  color: var(--color-sidebar-muted);
-  font: inherit;
-  font-size: var(--tp-text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-.sidebar__logout:hover {
-  background: var(--color-sidebar-hover);
-  color: var(--color-sidebar-text-strong);
-}
-
-.shell--collapsed .sidebar__user-text {
-  display: none;
-}
-
-.shell--collapsed .sidebar__user,
-.shell--collapsed .sidebar__logout {
-  justify-content: center;
-  padding: var(--tp-space-2) 0;
-}
-
 /* Avatar do header: um círculo que leva ao perfil. */
 .header__profile {
   width: 36px;
@@ -938,16 +1729,16 @@
   color: var(--color-sidebar-text-strong);
 }
 
-.header__shortcut { color: var(--color-sidebar-muted); }
+.header__shortcut { color: var(--shell-muted); }
 .header__shortcut:hover { color: var(--color-sidebar-text-strong); }
-.header__shortcut-add { color: var(--color-sidebar-muted); }
+.header__shortcut-add { color: var(--shell-muted); }
 
 /* Simulador: pílula discreta; acesa em âmbar quando a garagem anda sozinha. */
 .header__sim {
   gap: 6px;
   padding: 0 var(--tp-space-3) 0 var(--tp-space-2);
   border: 1px solid transparent;
-  color: var(--color-sidebar-muted);
+  color: var(--shell-muted);
 }
 
 .header__sim-dot {
@@ -1022,4 +1813,207 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* ---- Busca de telas (Ctrl K) --------------------------------------------- */
+
+.screen-palette {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--tp-z-overlay) + 10);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: min(14vh, 120px);
+  background: var(--color-overlay-scrim);
+}
+
+.screen-palette__box {
+  width: min(560px, calc(100% - 48px));
+  border-radius: var(--tp-radius-lg);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow:
+    0 0 0 1px var(--color-border),
+    var(--shadow-overlay);
+  overflow: hidden;
+  animation: sidebar-menu-in var(--tp-duration-normal) var(--tp-ease);
+}
+
+.screen-palette__field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.screen-palette__field > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  max-width: none;
+  color: var(--color-text-secondary);
+}
+
+/* O campo é o diálogo inteiro: sem borda nem halo próprios (.tp-field-bare tira o halo de foco;
+   o seletor longo vence a regra global de input, que pesa mais que uma classe). */
+.screen-palette .screen-palette__field input.screen-palette__input,
+.screen-palette .screen-palette__field input.screen-palette__input:focus {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  font-size: var(--tp-text-md);
+  color: var(--color-text);
+}
+
+.screen-palette .screen-palette__field input.screen-palette__input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.screen-palette__kbd {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--tp-radius-sm);
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--tp-text-2xs);
+  font-weight: var(--tp-weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+.screen-palette__kbd svg {
+  width: 12px;
+  height: 12px;
+  max-width: none;
+}
+
+.screen-palette__list {
+  max-height: min(396px, 52vh);
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+}
+
+.screen-palette__group {
+  padding: 8px 10px 4px;
+  font-size: 0.78125rem;
+  font-weight: var(--tp-weight-semibold);
+  letter-spacing: 0.015em;
+  color: var(--color-text-secondary);
+}
+
+.screen-palette__option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--tp-radius-md);
+  font-size: var(--tp-text-base);
+  font-weight: var(--tp-weight-medium);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.screen-palette__option svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  max-width: none;
+  color: var(--color-text-secondary);
+}
+
+.screen-palette__option span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-palette__option small {
+  flex: none;
+  font-size: var(--tp-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.screen-palette__option small + small {
+  margin-left: -6px;
+}
+
+.screen-palette__option small + small::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+/* A escolhida (setas ou mouse): fundo suave e o mesmo marcador da tela atual no menu
+   (barra solta de 3 x 16 px na cor da marca). */
+.screen-palette__option[aria-selected='true'] {
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+}
+
+.screen-palette__option[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: var(--tp-radius-full);
+  background: var(--color-brand);
+}
+
+.screen-palette__option[aria-selected='true'] svg {
+  color: var(--color-text);
+}
+
+.screen-palette__empty {
+  display: grid;
+  gap: 4px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: var(--tp-text-sm);
+}
+
+.screen-palette__empty b {
+  font-size: var(--tp-text-base);
+  font-weight: var(--tp-weight-semibold);
+  color: var(--color-text);
+}
+
+.screen-palette__foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 40px;
+  padding: 0 16px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--tp-text-xs);
+  color: var(--color-text-secondary);
+}
+
+.screen-palette__foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

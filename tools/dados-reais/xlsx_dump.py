@@ -29,7 +29,8 @@ def read_sheets(path):
         name = sheet.get('name')
         rid = sheet.get('{%s}id' % NS['r'])
         target = rid_to_target[rid]
-        target = target if target.startswith('xl/') else 'xl/' + target.lstrip('/')
+        # Remessa de 21/12/2026: os arquivos em lista trazem o alvo absoluto ("/xl/worksheets/sheet1.xml").
+        target = target.lstrip('/') if target.startswith('/xl/') else (target if target.startswith('xl/') else 'xl/' + target.lstrip('/'))
         root = ET.fromstring(z.read(target))
         rows = []
         for row in root.iter('{%s}row' % NS['m']):

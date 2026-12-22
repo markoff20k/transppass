@@ -223,9 +223,11 @@ export const createTaskSchema = z.object({
 export const updateTaskSchema = z
   .object({
     technicianId: z.string().uuid().nullable().optional(),
+    /** Todos os mecânicos do serviço, no mesmo nível (substitui a lista inteira). */
+    technicianIds: z.array(z.string().uuid()).max(12).optional(),
     specialtyId: z.string().uuid().optional(),
   })
-  .refine((v) => v.technicianId !== undefined || v.specialtyId !== undefined, { message: 'Nada para alterar' });
+  .refine((v) => v.technicianId !== undefined || v.technicianIds !== undefined || v.specialtyId !== undefined, { message: 'Nada para alterar' });
 
 /** RN-13 — causa constatada vem de lista, nunca de texto livre: o código composto ou um atalho do catálogo. */
 export const finishTaskSchema = z
@@ -349,7 +351,7 @@ export const workOrderQuerySchema = z.object({
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /**
    * Junta as OS importadas do sistema legado (todas encerradas) às do sistema, na mesma ordem e
-   * paginação. Ficam de fora quando o filtro pede estado, liberação, estouradas ou limpeza.
+   * paginação. Ficam de fora quando o filtro pede estado, liberação, atrasadas ou limpeza.
    */
   legacy: z.coerce.boolean().default(false),
 });
@@ -559,7 +561,7 @@ export interface WorkOrderDetail {
   correctiveKit: { id: string; name: string; items: { materialId: string; materialCode: string; materialDescription: string; unit: string; quantity: number }[] } | null;
   /** Relógio único: minutos decorridos, ou o total travado após a liberação. */
   downtimeMinutes: number;
-  /** Previsão estourada e ainda sem liberação. */
+  /** Previsão vencida e ainda sem liberação. */
   isOverdue: boolean;
   tasks: TaskRow[];
   breakdown: DowntimeBreakdown[];

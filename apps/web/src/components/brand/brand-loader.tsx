@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { brand } from '@/brand/brand';
+import { CSC_CHEVRON_AT, CSC_CHEVRON_DOWN, CSC_CHEVRON_UP, CSC_TEAL, CSC_TEAL_LIGHT, CSC_VIEWBOX } from '@/brand/csc-symbol';
 
 /**
  * Loader da marca: o símbolo da Transppass ganhando vida enquanto algo
@@ -35,13 +37,27 @@ interface Props {
 export function BrandLoader({ size = 56, label, fullscreen = false, wordmark = false, className }: Props) {
   const id = useId();
   const glow = `${id}-glow`;
+  const csc = brand.id === 'csc';
   return (
     <div
-      className={`brand-loader${fullscreen ? ' brand-loader--fullscreen' : ''}${className ? ` ${className}` : ''}`}
+      className={`brand-loader${csc ? ' brand-loader--csc' : ''}${fullscreen ? ' brand-loader--fullscreen' : ''}${className ? ` ${className}` : ''}`}
       role="status"
       aria-live="polite"
       aria-label={label ?? 'Carregando'}
     >
+      {csc ? (
+        /* Grupo CSC: as duas setas acendem em sequência, da esquerda para a direita. */
+        <svg className="brand-loader__svg" viewBox={CSC_VIEWBOX} width={size * 1.1} height={(size * 1.1 * 40) / 50} fill="none" strokeWidth="9" strokeLinecap="round" aria-hidden>
+          {CSC_CHEVRON_AT.map((at, i) => (
+            <g key={at} transform={at}>
+              <g className={`brand-loader__chev brand-loader__chev--${i === 0 ? 'a' : 'b'}`}>
+                <path d={CSC_CHEVRON_DOWN} stroke={CSC_TEAL_LIGHT} />
+                <path d={CSC_CHEVRON_UP} stroke={CSC_TEAL} />
+              </g>
+            </g>
+          ))}
+        </svg>
+      ) : (
       <svg className="brand-loader__svg" viewBox="56 36 150 192" width={size} height={(size * 192) / 150} aria-hidden>
         <defs>
           <filter id={glow} x="-40%" y="-40%" width="180%" height="180%">
@@ -74,11 +90,12 @@ export function BrandLoader({ size = 56, label, fullscreen = false, wordmark = f
         <circle className="brand-loader__halo" cx="118" cy="72" r="18.5" fill="none" stroke={ORANGE} strokeWidth="2" />
         <circle className="brand-loader__ball" cx="118" cy="72" r="18.5" fill={ORANGE} filter={`url(#${glow})`} />
       </svg>
+      )}
 
       {wordmark && (
         <span className="brand-loader__wordmark">
-          <span className="brand-loader__word">TRANSPPASS</span>
-          <span className="brand-loader__tag">Transporte de Passageiros</span>
+          <span className="brand-loader__word">{brand.wordmark}</span>
+          <span className="brand-loader__tag">{brand.tagline}</span>
         </span>
       )}
       {label && <span className="brand-loader__label">{label}</span>}

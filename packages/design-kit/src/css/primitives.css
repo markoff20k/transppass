@@ -31,6 +31,10 @@
   --tp-orange-800: #8c3b08;
   --tp-orange-900: #6e2f0a;
   --tp-orange-950: #3f1a06;
+  /* Canais do 500 e do 900, para transparência (rgb(var(--tp-brand-rgb) / 0.14)): halo, brilho e
+     sombra da marca saem daqui, e a marca CSC (brand-csc.css) troca os dois de uma vez. */
+  --tp-brand-rgb: 248 117 9;
+  --tp-brand-deep-rgb: 110 47 10;
 
   /* ---- Grafite da marca ------------------------------------------------
      700 é a cor do logo. É a cor estrutural do sistema: cabeçalhos, textos,

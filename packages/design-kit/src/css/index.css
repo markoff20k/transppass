@@ -9,6 +9,7 @@
  *   5 shell       sidebar, header, subheader, conteudo
  *   6 graficos    tokens e tooltip dos graficos
  *   7 onibus      ilustracao animada do estado do carro
+ *   8 marca CSC   a mesma aplicacao sob /csc: so os tokens de marca mudam
  *
  * Uso:  import '@app/design-kit/css';
  */
@@ -19,3 +20,4 @@
 @import './shell.css';
 @import './charts.css';
 @import './bus-render.css';
+@import './brand-csc.css';

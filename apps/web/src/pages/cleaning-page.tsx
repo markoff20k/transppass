@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Droplets, Tv } from 'lucide-react';
-import { USER_ROLE_LABELS, type CleaningQueue, type CleaningQueueRow, type UserRole } from '@app/shared';
+import { USER_ROLE_LABELS, type CleaningQueue, type CleaningQueueRow, type CleaningStatus, type UserRole } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatMinutes } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
@@ -13,6 +13,9 @@ import { CarCode, useCarInfo } from '@/components/ui/car-code';
 import { RequestCleaningDrawer } from '@/components/cleaning/request-cleaning-drawer';
 import { CAN_REQUEST_CLEANING } from '@/components/cleaning/can-request-cleaning';
 import { CleaningLines } from '@/components/cleaning/cleaning-queue';
+import { CLEANING_PLATE, useCleaningFilters } from '@/components/cleaning/use-cleaning-filters';
+import { QueueFilterBar } from '@/components/ui/queue-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { DamageDrawer } from '@/components/cleaning/damage-drawer';
 import { CLEANING_QUERY_KEY, useCleaningActions } from '@/components/cleaning/use-cleaning-actions';
 
@@ -23,7 +26,8 @@ const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new D
 /**
  * Limpeza: a tela da equipe da limpeza (terceirizada). Na tela larga e na TV é a fila em
  * linhas (CleaningLines), com os itens do contrato em caixinhas; no celular, um cartão por
- * carro com o checklist em itens grandes. Nos dois, marcar o primeiro item já começa a
+ * carro com o checklist em itens grandes e a mesma busca da fila (os filtros salvos na conta
+ * valem para as duas visões). Nos dois, marcar o primeiro item já começa a
  * limpeza e o botão conclui — e, para quem pode liberar (Manutenção), já devolve o carro
  * à operação no mesmo lugar.
  * Também entram aqui as OS de limpeza ("Solicitar limpeza", CCO, PCM e Manutenção): o
@@ -70,11 +74,24 @@ export function CleaningPage() {
     void queryClient.invalidateQueries({ queryKey: ['fleet-panel'] });
   };
 
-  if (query.isPending) return <BrandLoader size={44} label="Carregando a limpeza" />;
   const items = query.data?.items ?? [];
+  // A mesma busca e os mesmos filtros da fila em linhas (salvos na conta em `limpeza.fila`).
+  const q = useCleaningFilters(items);
+  const shown = q.filters.rows;
+  if (query.isPending) return <BrandLoader size={44} label="Carregando a limpeza" />;
   const waiting = items.filter((i) => i.status === 'PENDING').length;
   const cleaning = items.filter((i) => i.status === 'IN_PROGRESS').length;
   const done = items.filter((i) => i.status === 'DONE').length;
+  // Os números do topo levam à lista: a peça liga o filtro de situação da fila (salvo na conta); de novo, limpa.
+  const sit = q.filters.values.sit ?? '';
+  const bySit = (status: CleaningStatus, n: number) => {
+    const on = sit === CLEANING_PLATE[status];
+    if (n === 0 && !on) return {};
+    return {
+      action: { label: n === 1 ? 'Ver o carro' : `Ver os ${n.toLocaleString('pt-BR')} carros`, short: 'Ver', onClick: () => (on ? q.filters.set('sit', '') : q.filters.only('sit', CLEANING_PLATE[status])) },
+      selected: on,
+    };
+  };
 
   return (
     <>
@@ -86,29 +103,13 @@ export function CleaningPage() {
 
       {/* Celular e tela estreita: os cartões com os itens grandes. */}
       <div className="clean-narrow">
-      <div className="tp-kpi-row clean-kpis">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Esperando limpeza</span>
-          <strong className="tp-kpi__value">{waiting}</strong>
-          <span className="tp-kpi__note">da oficina e pedidos</span>
-        </div>
-        {/* As mesmas cores do cartão: esperando âmbar, em limpeza azul, limpo verde. */}
-        <div className={`tp-kpi ${cleaning > 0 ? 'tp-kpi--info' : ''}`}>
-          <span className="tp-kpi__label">Em limpeza</span>
-          <strong className="tp-kpi__value">{cleaning}</strong>
-          <span className="tp-kpi__note">checklist começado</span>
-        </div>
-        <div className={`tp-kpi ${done > 0 ? 'tp-kpi--good' : ''}`}>
-          <span className="tp-kpi__label">Limpos, para liberar</span>
-          <strong className="tp-kpi__value">{done}</strong>
-          <span className="tp-kpi__note">a Manutenção devolve à operação</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Limpezas hoje</span>
-          <strong className="tp-kpi__value">{query.data?.doneToday ?? 0}</strong>
-          <span className="tp-kpi__note">concluídas desde 0h</span>
-        </div>
-      </div>
+      {/* As cores de estado do sistema: espera cinza, em limpeza azul, limpo verde. */}
+      <KpiRow label="Indicadores da limpeza">
+        <Kpi name="Esperando limpeza" value={waiting} reading="da oficina e pedidos" {...bySit('PENDING', waiting)} />
+        <Kpi name="Em limpeza" value={cleaning} tone="info" reading="checklist começado" {...bySit('IN_PROGRESS', cleaning)} />
+        <Kpi name="Limpos, para liberar" value={done} tone="good" reading="a Manutenção libera" readingExtra=" e devolve à operação" {...bySit('DONE', done)} />
+        <Kpi name="Limpezas hoje" value={query.data?.doneToday ?? 0} reading="concluídas desde 0h" />
+      </KpiRow>
 
       {items.length === 0 ? (
         <section className="tp-card clean-empty">
@@ -117,11 +118,25 @@ export function CleaningPage() {
           <span className="tp-muted">Quando a oficina encerrar uma OS ou alguém solicitar limpeza, o carro aparece aqui.</span>
         </section>
       ) : (
+        <>
+        {/* Busca e filtros: a barra das filas, com os campos empilhados para o toque. */}
+        <section className="tp-card gs-card sq-card clean-filters">
+          <QueueFilterBar q={q} panel="always" />
+        </section>
+        {shown.length === 0 && (
+          <section className="tp-card clean-empty">
+            <b>Nenhum carro com esses filtros.</b>
+            <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={q.filters.clear}>
+              Limpar filtros
+            </button>
+          </section>
+        )}
         <div className="clean-grid">
-          {items.map((row) => (
+          {shown.map((row) => (
             <CleaningCard key={row.workOrderId} row={row} canRelease={canRelease} showOs={showOs} onChanged={refresh} onDamage={() => setDamageFor(row)} />
           ))}
         </div>
+        </>
       )}
 
       <DamageDrawer
@@ -196,7 +211,8 @@ function CleaningCard({
           </span>
         </div>
         <span className={`tp-badge tp-badge--status ${isDone ? 'tp-badge--success' : row.status === 'IN_PROGRESS' ? 'tp-badge--info' : ''}`}>
-          {isDone ? 'Limpo' : row.status === 'IN_PROGRESS' ? 'Em limpeza' : 'Esperando'}
+          {/* As mesmas palavras da fila em linhas e do filtro de situação. */}
+          {CLEANING_PLATE[row.status]}
         </span>
       </header>
 

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
+import { brand } from '@/brand/brand';
 import { PAUSED_PATHS } from '@/components/shell/nav';
 import { ProtectedRoute } from '@/features/auth/protected-route';
 import { AppShell } from '@/components/shell/app-shell';
@@ -27,6 +28,7 @@ import { SchedulingPage } from '@/pages/scheduling-page';
 import { OperationsPage } from '@/pages/operations-page';
 import { DesignKitPage } from '@/pages/design-kit-page';
 import { NotFoundPage } from '@/pages/not-found-page';
+import { RouteErrorPage } from '@/pages/route-error-page';
 import { ProfilePage } from '@/pages/profile-page';
 import { UsersPage } from '@/pages/users-page';
 import { PlansPage } from '@/pages/plans-page';
@@ -50,7 +52,7 @@ function screen(path: string, element: ReactElement) {
   return { path, element: PAUSED_PATHS.has(path) ? <Navigate to="/" replace /> : element };
 }
 
-export const router = createBrowserRouter([
+const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/esqueci-senha', element: <ForgotPasswordPage /> },
   { path: '/redefinir-senha', element: <ResetPasswordPage /> },
@@ -65,6 +67,8 @@ export const router = createBrowserRouter([
       // Almoxarifado e Limpeza na TV: a fila em tela cheia, com as ações na linha
       { path: '/estoque/tv', element: <StationTvPage view="almoxarifado" /> },
       { path: '/limpeza/tv', element: <StationTvPage view="limpeza" /> },
+      { path: '/triagem/tv', element: <StationTvPage view="triagem" /> },
+      { path: '/socorro/tv', element: <StationTvPage view="socorro" /> },
       // Ficha de serviço do mecânico: folha A4 para imprimir, fora do shell.
       { path: '/os/:id/ficha', element: <WorkOrderSheetPage /> },
       {
@@ -109,5 +113,11 @@ export const router = createBrowserRouter([
     ],
   },
   { path: '/404', element: <NotFoundPage /> },
-  { path: '*', element: <Navigate to="/404" replace /> },
-]);
+  // Endereço inexistente: a tela aparece no próprio endereço, que ela mostra a quem digitou.
+  { path: '*', element: <NotFoundPage /> },
+];
+
+// Raiz sem endereço: erro em qualquer tela (renderização, carga de dados ou de
+// uma parte do sistema) mostra a tela de erro no lugar da página em branco.
+// A marca CSC é a mesma árvore de rotas sob /csc: todo link e navegação interna fica dentro dela.
+export const router = createBrowserRouter([{ errorElement: <RouteErrorPage />, children: routes }], brand.basename ? { basename: brand.basename } : undefined);

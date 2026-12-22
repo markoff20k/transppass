@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -30,6 +30,8 @@ import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
+import { useUiPref } from '@/features/auth/use-ui-pref';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
 import { PageReading } from '@/features/ia/page-reading';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
@@ -90,6 +92,18 @@ export function SchedulingPage() {
   const dueSoon = rows.filter((r) => r.alert === 'due-soon').length;
   const scheduled = (schedules.data ?? []).length;
   const kitsLate = (kits.data ?? []).filter((k) => k.isLate || k.isDueToday).length;
+  // A leitura de cada indicador sai do que a tela já carregou: quantos ainda sem parada, a próxima parada, kits pendentes.
+  const overdueNoStop = rows.filter((r) => r.alert === 'overdue' && !r.scheduleStatus).length;
+  const dueSoonNoStop = rows.filter((r) => r.alert === 'due-soon' && !r.scheduleStatus).length;
+  const onTime = rows.filter((r) => r.alert === 'ok').length;
+  const noWindow = rows.filter((r) => r.alert === 'unknown').length;
+  // "Próxima" é a primeira parada de hoje em diante; parada com a data já passada não é próxima.
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const nextStop = (schedules.data ?? [])
+    .map((s) => s.plannedDate ?? s.projectedDate)
+    .filter((d) => !!d && d.slice(0, 10) >= today)
+    .sort()[0];
+  const stopsNoKit = (schedules.data ?? []).filter((s) => !s.kitReady).length;
 
   // Filtros por coluna, salvos na conta: os números do topo contam a frota inteira, a tabela só o que passa.
   const filters = useTableFilters('preventiva', rows, [
@@ -134,27 +148,109 @@ export function SchedulingPage() {
 
   const pager = usePager('preventiva', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   const schedulePager = usePager('preventiva-paradas', stopFilters.rows.length, `${stopFilters.resetKey}|${stopSort.key}:${stopSort.dir}`);
+
+  // Os indicadores do topo levam à lista deles: a peça filtra a linha do tempo pela situação da janela
+  // (o mesmo filtro da coluna, salvo na conta; clicar de novo limpa) ou abre o cartão das paradas e dos kits.
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const stopsRef = useRef<HTMLDivElement>(null);
+  const [, setTimelineCollapsed] = useUiPref<boolean>('collapsed.preventiva.linha', false);
+  const [, setStopsCollapsed] = useUiPref<boolean>('collapsed.preventiva.paradas', false);
+  const [, setKitsCollapsed] = useUiPref<boolean>('collapsed.preventiva.kits', false);
+  const reveal = (ref: RefObject<HTMLDivElement | null>, pick: (el: HTMLElement) => Element | null = (el) => el) =>
+    requestAnimationFrame(() =>
+      (ref.current && pick(ref.current))?.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      }),
+    );
+  const alertFilter = filters.values.alert ?? '';
+  const toggleAlert = (alert: KmTimelineRow['alert']) => {
+    const label = WINDOW_ALERT_LABELS[alert];
+    if (alertFilter === label) {
+      filters.set('alert', '');
+      return;
+    }
+    filters.set('alert', label);
+    setTimelineCollapsed(false);
+    reveal(timelineRef);
+  };
+  const cars = (n: number) => (n === 1 ? 'o carro' : `os ${n.toLocaleString('pt-BR')} carros`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className={`tp-kpi ${overdue > 0 ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Janelas estouradas</span>
-          <strong className="tp-kpi__value">{overdue}</strong>
-        </div>
-        <div className={`tp-kpi ${dueSoon > 0 ? 'tp-kpi--warn' : ''}`}>
-          <span className="tp-kpi__label">Vencem em 1.000 km</span>
-          <strong className="tp-kpi__value">{dueSoon}</strong>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Paradas programadas</span>
-          <strong className="tp-kpi__value">{scheduled}</strong>
-        </div>
-        <div className={`tp-kpi ${kitsLate > 0 ? 'tp-kpi--warn' : ''}`}>
-          <span className="tp-kpi__label">Kits para hoje</span>
-          <strong className="tp-kpi__value">{kitsLate}</strong>
-          <span className="tp-kpi__note">separação em D-1</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores da preventiva" loading={timeline.isPending || schedules.isPending || kits.isPending}>
+        <Kpi
+          name="Janelas vencidas"
+          value={overdue}
+          tone="pending"
+          reading="passaram do km da janela"
+          readingExtra={overdue > 0 ? ` · ${overdueNoStop} sem parada` : undefined}
+          action={overdue > 0 ? { label: `Ver ${cars(overdue)}`, short: 'Ver', onClick: () => toggleAlert('overdue') } : undefined}
+          selected={overdue > 0 ? alertFilter === WINDOW_ALERT_LABELS.overdue : undefined}
+          status={overdue === 0 ? { label: 'Nenhuma vencida', good: true } : undefined}
+          distribution={[
+            { tone: 'pending', value: overdue, label: 'vencidas' },
+            { tone: 'warn', value: dueSoon, label: 'a vencer' },
+            { tone: 'good', value: onTime, label: 'no prazo' },
+            { tone: 'neutral', value: noWindow, label: 'sem janela' },
+          ]}
+        />
+        <Kpi
+          name="Vencem em 1.000 km"
+          value={dueSoon}
+          tone="warn"
+          reading="faltam até 1.000 km"
+          readingExtra={dueSoon > 0 ? ` · ${dueSoonNoStop} sem parada` : undefined}
+          action={dueSoon > 0 ? { label: `Ver ${cars(dueSoon)}`, short: 'Ver', onClick: () => toggleAlert('due-soon') } : undefined}
+          selected={dueSoon > 0 ? alertFilter === WINDOW_ALERT_LABELS['due-soon'] : undefined}
+          status={dueSoon === 0 ? { label: 'Nenhuma a vencer' } : undefined}
+        />
+        <Kpi
+          name="Paradas programadas"
+          value={schedules.isSuccess ? scheduled : null}
+          reading={
+            !schedules.isSuccess
+              ? 'não foi possível carregar'
+              : nextStop
+                ? `próxima em ${formatDate(nextStop).slice(0, 5)}`
+                : scheduled > 0
+                  ? 'todas com a data vencida'
+                  : 'nenhuma parada programada'
+          }
+          readingExtra={stopsNoKit > 0 ? ` · ${stopsNoKit} sem kit` : undefined}
+          action={
+            scheduled > 0
+              ? {
+                  label: 'Ver as paradas',
+                  short: 'Ver',
+                  onClick: () => {
+                    setStopsCollapsed(false);
+                    reveal(stopsRef);
+                  },
+                }
+              : undefined
+          }
+        />
+        <Kpi
+          name="Kits para hoje"
+          value={kits.isSuccess ? kitsLate : null}
+          tone="warn"
+          reading={kits.isSuccess ? 'separação em D-1' : 'não foi possível carregar'}
+          action={
+            kitsLate > 0
+              ? {
+                  label: 'Ver os kits',
+                  short: 'Ver',
+                  onClick: () => {
+                    setKitsCollapsed(false);
+                    // O cartão dos kits é o segundo do bloco: com os dois empilhados, a rolagem vai até ele.
+                    reveal(stopsRef, (el) => el.lastElementChild ?? el);
+                  },
+                }
+              : undefined
+          }
+          status={kits.isSuccess && kitsLate === 0 ? { label: 'Nada a separar', good: true } : undefined}
+        />
+      </KpiRow>
 
       {/* O que fazer agora para subir o MKBF e baixar a corretiva: ações da ia.Transppass, com o ganho de cada uma. */}
       <RecommendedActionsCard />
@@ -167,6 +263,7 @@ export function SchedulingPage() {
       {/* O que já está na tolerância (ou passou dela) vem antes da projeção: é o que pede ação agora. */}
       <PreventiveRangeList place="preventiva" />
 
+      <div ref={timelineRef} className="kc-anchor">
       <CollapsibleCard
         id="preventiva.linha"
         className="tp-card"
@@ -246,8 +343,9 @@ export function SchedulingPage() {
           </div>
         )}
       </CollapsibleCard>
+      </div>
 
-      <div className="tp-split tp-split--tables">
+      <div className="tp-split tp-split--tables kc-anchor" ref={stopsRef}>
         <CollapsibleCard
           id="preventiva.paradas"
           className="tp-card"
@@ -299,7 +397,7 @@ export function SchedulingPage() {
 
         <CollapsibleCard
           id="preventiva.kits"
-          className="tp-card"
+          className="tp-card kc-anchor"
           headClassName="tp-card__head"
           label="Kits em D-1"
           head={
@@ -357,7 +455,7 @@ const NO_STOP = 'Sem parada';
 const ODOMETER_LATE = 'Odômetro atrasado';
 const ODOMETER_OK = 'Odômetro em dia';
 const WINDOW_ALERT_LABELS: Record<KmTimelineRow['alert'], string> = {
-  overdue: 'Estourada',
+  overdue: 'Vencida',
   'due-soon': 'Vence em 1.000 km',
   ok: 'No prazo',
   unknown: 'Sem janela',

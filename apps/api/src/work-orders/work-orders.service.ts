@@ -65,6 +65,7 @@ import { HOLDING_FIRST, isManualWorkOrder, ROOT_WORK_ORDER } from '../common/man
 import { createEventTask } from './event-task';
 import { attachEventMaterials } from '../materials/material-request';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
+import { loadTechnicianNames, taskTechnicianIds, technicianFields, technicianNamesOf } from '../common/task-technicians';
 
 /** OS viva: a que segura o carro na garagem e a que só sinaliza o serviço e aguarda a entrada. */
 const OPEN_WORK_ORDER = { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] };
@@ -703,7 +704,7 @@ export class WorkOrdersService {
           specialtyId: input.specialtyId,
           description: input.description,
           assignedToId: input.assignedToId,
-          technicianId: input.technicianId,
+          ...technicianFields(input.technicianId ? [input.technicianId] : []),
           checklistItems: {
             create: input.checklist.map((c, index) => ({
               sequence: index + 1,
@@ -756,14 +757,18 @@ export class WorkOrdersService {
     if (TASK_STATUSES_SETTLED.includes(task.status) || task.status === TaskStatus.CANCELLED) {
       throw new BadRequestException('O serviço já foi concluído');
     }
-    if (input.technicianId) {
-      const technician = await this.prisma.technician.findUnique({ where: { id: input.technicianId } });
-      if (!technician?.isActive) throw new BadRequestException('Técnico inválido ou inativo');
+    // A lista inteira de mecânicos (Garagem) ou um mecânico só (tela da OS, que troca todos por ele).
+    const ids = input.technicianIds ?? (input.technicianId !== undefined ? (input.technicianId ? [input.technicianId] : []) : undefined);
+    // Só quem entra agora precisa estar ativo; quem já estava no serviço pode ter sido desativado depois.
+    const joining = [...new Set(ids ?? [])].filter((id) => !taskTechnicianIds(task).includes(id));
+    if (joining.length) {
+      const active = await this.prisma.technician.count({ where: { id: { in: joining }, isActive: true } });
+      if (active !== joining.length) throw new BadRequestException('Técnico inválido ou inativo');
     }
     await this.prisma.workOrderTask.update({
       where: { id: taskId },
       data: {
-        ...(input.technicianId !== undefined ? { technicianId: input.technicianId } : {}),
+        ...(ids !== undefined ? technicianFields(ids) : {}),
         ...(input.specialtyId ? { specialtyId: input.specialtyId } : {}),
       },
     });
@@ -772,7 +777,7 @@ export class WorkOrdersService {
       action: 'task.update',
       entity: 'WorkOrderTask',
       entityId: taskId,
-      before: { technicianId: task.technicianId, specialtyId: task.specialtyId },
+      before: { technicianId: task.technicianId, technicianIds: taskTechnicianIds(task), specialtyId: task.specialtyId },
       after: { ...input },
     });
     return this.findOne(task.workOrderId);
@@ -1205,7 +1210,7 @@ export class WorkOrdersService {
       if (linkedOrder) continue;
       if (wo.estimatedCompletionAt && wo.estimatedCompletionAt < now) {
         const late = hoursSince(wo.estimatedCompletionAt);
-        items.push({ ...base, id: `overdue:${wo.id}`, kind: 'overdue', severity: late >= 24 ? 'critical' : 'warning', title: 'Previsão de conclusão estourada', detail: `Era para terminar em ${wo.estimatedCompletionAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}.`, since: wo.estimatedCompletionAt.toISOString() });
+        items.push({ ...base, id: `overdue:${wo.id}`, kind: 'overdue', severity: late >= 24 ? 'critical' : 'warning', title: 'Previsão de conclusão vencida', detail: `Era para terminar em ${wo.estimatedCompletionAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}.`, since: wo.estimatedCompletionAt.toISOString() });
       }
       if (wo.status === WorkOrderStatus.OPEN) {
         items.push({ ...base, id: `queue:${wo.id}`, kind: 'queue', severity: hoursSince(wo.openedAt) >= 12 ? 'warning' : 'info', title: 'Na fila, aguardando valeta', detail: tasks[0]?.description ?? 'OS aberta sem serviço registrado.', since: wo.openedAt.toISOString() });
@@ -1864,6 +1869,8 @@ export class WorkOrdersService {
         })
       : [];
     const nameById = new Map(users.map((u) => [u.id, u.name]));
+    // Serviço com vários mecânicos: os nomes de todos.
+    const techName = await loadTechnicianNames(this.prisma, workOrder.tasks.flatMap((t) => taskTechnicianIds(t)));
 
     // A OS aberta à mão não tem relógio: zero, mesmo com segmento de antes da regra.
     const manual = isManualWorkOrder(workOrder);
@@ -1949,7 +1956,7 @@ export class WorkOrdersService {
         assignedToId: t.assignedToId,
         assignedToName: t.assignedToId ? (nameById.get(t.assignedToId) ?? null) : null,
         technicianId: t.technicianId,
-        technicianName: t.technician?.name ?? null,
+        technicianName: technicianNamesOf(t, techName),
         startedAt: t.startedAt?.toISOString() ?? null,
         finishedAt: t.finishedAt?.toISOString() ?? null,
         confirmedCatalogItemId: t.confirmedCatalogItemId,
@@ -2019,7 +2026,7 @@ export class WorkOrdersService {
   async list(query: WorkOrderQuery, opts: { rootsOnly?: boolean } = {}): Promise<Paginated<WorkOrderSummary>> {
     const { start, end } = periodBounds(query.from, query.to);
     // As importadas são todas encerradas e não têm limpeza: o filtro que pede estado, liberação,
-    // estouradas, só abertas ou limpeza não as alcança.
+    // atrasadas, só abertas ou limpeza não as alcança.
     const withLegacy =
       query.legacy &&
       !query.status &&

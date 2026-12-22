@@ -282,7 +282,7 @@ function Cause({ n, task, failure, value, expanded, mark, onExpand, onChange }: 
           {detail && <small> · {detail}</small>}
         </span>
       </p>
-      <Seg id={`gp-cause-${task.id}`} label={`Defeito constatado ${n}`} options={options} value={value} onChange={(code) => (code === OTHER ? onExpand() : onChange(code))} />
+      <Seg id={`gp-cause-${task.id}`} label={`Defeito constatado ${n}`} layout="grid" options={options} value={value} onChange={(code) => (code === OTHER ? onExpand() : onChange(code))} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -35,6 +36,7 @@ import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 
 type CatalogSort = 'code' | 'description' | 'composite' | 'repair' | 'fieldRate';
 type CodesSort = 'code' | 'description' | 'group';
@@ -695,22 +697,24 @@ function CatalogVersions({
   const draftItems = draft.data ? items.filter((i) => i.versionId === draft.data!.id).length : 0;
   return (
     <section className="catalog-versions">
-      <div className={`tp-kpi ${published.data ? 'tp-kpi--good' : ''}`}>
-        <span className="tp-kpi__label">Versão em uso</span>
-        <strong className="tp-kpi__value">
-          {published.data ? `v${published.data.version}` : '—'}
-        </strong>
-        <span className="tp-kpi__note">
-          {published.data?.publishedAt
-            ? `publicada em ${formatDateTime(published.data.publishedAt)}`
-            : 'nenhuma versão publicada'}
-        </span>
-      </div>
-      <div className={`tp-kpi ${draftItems > 0 ? 'tp-kpi--warn' : ''}`}>
-        <span className="tp-kpi__label">Rascunho</span>
-        <strong className="tp-kpi__value">{draft.data ? `v${draft.data.version}` : '—'}</strong>
-        <span className="tp-kpi__note">{draftItems} item(ns) aguardando publicação</span>
-      </div>
+      <KpiRow label="Versões do catálogo" loading={published.isPending || draft.isPending}>
+        <Kpi
+          name="Versão em uso"
+          value={published.data ? `v${published.data.version}` : null}
+          tone={published.data ? 'good' : 'neutral'}
+          reading={
+            published.data?.publishedAt
+              ? `publicada em ${formatDateTime(published.data.publishedAt)}`
+              : 'nenhuma publicada'
+          }
+        />
+        <Kpi
+          name="Rascunho"
+          value={draft.data ? `v${draft.data.version}` : null}
+          tone={draftItems > 0 ? 'warn' : 'neutral'}
+          reading={`${draftItems} ${draftItems === 1 ? 'item' : 'itens'} a publicar`}
+        />
+      </KpiRow>
       <div className="catalog-versions__action">
         <p className="tp-muted">
           Itens novos entram no rascunho. Publicar põe a versão em uso para triagem, socorro e OS;
@@ -764,7 +768,7 @@ function TransppassCodes() {
     <section className="tp-card">
       <div className="tp-card__head">
         <div>
-          <h3>Classificação da Transppass</h3>
+          <h3>{`Classificação da ${brand.name}`}</h3>
           <span className="chart__hint">
             os códigos do sistema atual (arquivo "Serviços"): o que o motorista alega e o que a
             oficina constata. O de-para com o padrão Modo × Subsistema é o próximo passo.

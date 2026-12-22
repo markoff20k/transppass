@@ -225,8 +225,12 @@ export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
           <input
             ref={inputRef}
             id={PASS_ID}
-            className="tp-input tp-input--touch"
-            type={show ? 'text' : 'password'}
+            // PIN nunca é campo de senha: o navegador oferecia "Atualizar senha?" e guardava o PIN
+            // como a senha da conta. Texto mascarado pelo CSS, sem nada para o gerenciador salvar.
+            className={`tp-input tp-input--touch${show ? '' : ' is-masked'}`}
+            type="text"
+            data-lpignore="true"
+            data-1p-ignore
             inputMode="numeric"
             maxLength={PIN_MAX_LENGTH}
             autoComplete="off"

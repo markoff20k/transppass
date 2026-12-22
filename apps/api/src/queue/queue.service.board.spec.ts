@@ -148,6 +148,7 @@ describe('QueueService.list — serviços com o mecânico e a reincidência', ()
     const prisma = {
       queueEntry: { findMany: jest.fn().mockResolvedValue([entry]) },
       workOrder: { findMany: jest.fn().mockResolvedValue(recent) },
+      technician: { findMany: jest.fn().mockResolvedValue([]) },
     };
     return new QueueService(prisma as never, {} as never, {} as never);
   }
@@ -159,6 +160,8 @@ describe('QueueService.list — serviços com o mecânico e a reincidência', ()
     reopenedCount,
     startedAt: status === 'IN_PROGRESS' ? ago(H) : null,
     specialty: { name: 'Mecânica' },
+    technicianId: technician ? `tech-${technician}` : null,
+    technicianIds: [] as string[],
     technician: technician ? { name: technician } : null,
   });
 

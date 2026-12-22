@@ -22,6 +22,7 @@ import { NotificationsService } from '../common/notifications.service';
 import { reasonOf } from '../common/work-order-reason';
 import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { stageOf } from '../common/work-order-stage';
+import { loadTechnicianNames, taskTechnicianIds, technicianNamesOf } from '../common/task-technicians';
 
 type Tx = Prisma.TransactionClient;
 
@@ -323,6 +324,8 @@ export class QueueService implements OnApplicationBootstrap {
         status: true,
         reopenedCount: true,
         startedAt: true,
+        technicianId: true,
+        technicianIds: true,
         // A peça que destravou o serviço: a execução recomeça na entrega.
         materialRequests: {
           where: { blocksTask: true, deliveredAt: { not: null } },
@@ -375,6 +378,11 @@ export class QueueService implements OnApplicationBootstrap {
     });
 
     const now = Date.now();
+    // Serviço com vários mecânicos: os nomes de todos, numa consulta só.
+    const techName = await loadTechnicianNames(
+      client,
+      rows.flatMap((r) => (r.workOrder ? withLinked(r.workOrder).tasks.flatMap((t) => taskTechnicianIds(t)) : [])),
+    );
 
     // Reincidência: as OS corretivas de cada carro nos últimos dias (a atual conta).
     const since = new Date(now - RECURRENCE_DAYS * DAY_MS);
@@ -445,7 +453,7 @@ export class QueueService implements OnApplicationBootstrap {
           specialtyName: t.specialty?.name ?? null,
           status: t.status,
           isRework: isReworkTask(t),
-          technicianName: nicknameOf(t.technician?.name),
+          technicianName: technicianNamesOf(t, techName, (n) => nicknameOf(n) ?? null),
           startedAt: resumedAt(t)?.toISOString() ?? null,
         })),
       ...(r.workOrder?.type === WorkOrderType.PREVENTIVE ? { recentCorrectives: 0, repeatsSameSystem: false } : recurrence(r)),

@@ -1,0 +1,24 @@
+/* Aviso de versão nova: o cartão do toast, fixo embaixo e ao centro, com o botão na linha. */
+.tp-update {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: var(--tp-z-toast);
+  width: min(520px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+/* Dois seletores: este arquivo entra no pacote antes das regras do toast, que têm o mesmo peso. */
+.tp-update .tp-update__card {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.tp-update .tp-update__card .tp-toast__icon {
+  margin-top: 0;
+}
+
+.tp-update .tp-update__action {
+  white-space: nowrap;
+}

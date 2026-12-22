@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -50,7 +51,7 @@ export function WorkOrderSheetPage() {
       <article className="osf-page">
         <header className="osf-head">
           <div>
-            <div className="osf-brand">TRANSPPASS · Ficha de serviço</div>
+            <div className="osf-brand">{`${brand.wordmark} · Ficha de serviço`}</div>
             <div className="osf-os">{wo.code}</div>
           </div>
           <div className="osf-car">

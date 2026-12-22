@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, type Transporter } from 'nodemailer';
+import { brandSender } from './brand';
 
 /**
  * E-mail transacional (hoje só a redefinição de senha).
@@ -31,7 +32,8 @@ export class MailService {
       return false;
     }
     try {
-      await this.transport.sendMail({ from: this.from, to, subject, text });
+      // O nome do remetente acompanha a marca do pedido; o endereço é o configurado.
+      await this.transport.sendMail({ from: brandSender(this.from), to, subject, text });
       return true;
     } catch (err) {
       this.log.error(`Falha ao enviar para ${to}: ${err instanceof Error ? err.message : String(err)}`);

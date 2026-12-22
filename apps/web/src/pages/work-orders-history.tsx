@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -166,8 +167,7 @@ export function MaintenanceHistorySection() {
         <div>
           <h3>Histórico de manutenção</h3>
           <span className="chart__hint">
-            fichas e OS importadas da Transppass: o que o motorista alegou, o que a
-            oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF
+            {`fichas e OS importadas da ${brand.name}: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF`}
           </span>
         </div>
         {summary && !periodInvalid && summary.total > 0 && summary.firstAt && summary.lastAt && (

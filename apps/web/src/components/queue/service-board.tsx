@@ -29,7 +29,7 @@ function kindLine(row: QueueEntryRow): string {
  * saber como está cada carro sem ler a linha.
  *
  * Os contadores do topo são a legenda das cores e o filtro: tocar em "Travados" deixa só os
- * travados. A ordem é a da previsão de saída (quem estourou primeiro). Os serviços, um a um,
+ * travados. A ordem é a da previsão de saída (quem venceu primeiro). Os serviços, um a um,
  * ficam no painel que a linha abre.
  */
 export function ServiceBoard({ rows, waitingCount, now, loading, selectedId, onOpen }: {
@@ -77,7 +77,7 @@ export function ServiceBoard({ rows, waitingCount, now, loading, selectedId, onO
   const tiles: { key: SituationFilter; label: string; tip: string; n: number }[] = [
     { key: 'all', label: 'Todos', tip: 'Todos os carros em atendimento', n: pool.length },
     ...SITUATION_FAMILIES.map((f) => ({ ...f, n: pool.filter((r) => situationOf(r.stage).family === f.key).length })),
-    { key: 'late', label: 'Atrasados', tip: 'Carros com a previsão de saída estourada', n: pool.filter((r) => isLate(r, now)).length },
+    { key: 'late', label: 'Atrasados', tip: 'Carros com a previsão de saída vencida', n: pool.filter((r) => isLate(r, now)).length },
   ];
 
   const onRowKey = (e: KeyboardEvent<HTMLDivElement>, row: QueueEntryRow) => {

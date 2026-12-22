@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import type { CSSProperties } from 'react';
 
 /**
@@ -16,7 +17,7 @@ import type { CSSProperties } from 'react';
 const PARKED = 5;
 const PLATES = ['B 0007', 'B 0012', 'B 0025', 'B 0031', 'B 0044', 'B 0002'];
 
-export function BusLineup({ className, title = 'Pátio da Transppass ao anoitecer: a fila de carros e o da frente chegando com farol alto' }: { className?: string; title?: string }) {
+export function BusLineup({ className, title = `Pátio da ${brand.name} ao anoitecer: a fila de carros e o da frente chegando com farol alto` }: { className?: string; title?: string }) {
   const layout = (i: number) => {
     const s = 0.52 + (i / PARKED) * 0.48; // 0.52 … 1.0
     return { s, x: 40 + i * 112, y: 512 - 300 * s };
@@ -28,7 +29,7 @@ export function BusLineup({ className, title = 'Pátio da Transppass ao anoitece
         <linearGradient id="busl-sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#0d1117" stopOpacity="0" />
           <stop offset="0.6" stopColor="#3a2416" stopOpacity="0.3" />
-          <stop offset="1" stopColor="#f87509" stopOpacity="0.28" />
+          <stop offset="1" stopColor="var(--tp-orange-500, #f87509)" stopOpacity="0.28" />
         </linearGradient>
         <linearGradient id="busl-ground" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#2b2e33" />
@@ -51,8 +52,8 @@ export function BusLineup({ className, title = 'Pátio da Transppass ao anoitece
           <stop offset="1" stopColor="#1a1e24" />
         </linearGradient>
         <linearGradient id="busl-skyline" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f87509" stopOpacity="0.18" />
-          <stop offset="1" stopColor="#f87509" stopOpacity="0" />
+          <stop offset="0" stopColor="var(--tp-orange-500, #f87509)" stopOpacity="0.18" />
+          <stop offset="1" stopColor="var(--tp-orange-500, #f87509)" stopOpacity="0" />
         </linearGradient>
         <linearGradient id="busl-reflect" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#ffffff" stopOpacity="0.2" />
@@ -118,7 +119,7 @@ export function BusLineup({ className, title = 'Pátio da Transppass ao anoitece
         <rect x="66" y="320" width="3" height="3" /><rect x="72" y="334" width="3" height="3" /><rect x="146" y="330" width="3" height="3" /><rect x="152" y="352" width="3" height="3" /><rect x="935" y="326" width="3" height="3" /><rect x="940" y="350" width="3" height="3" />
       </g>
       <rect x="0" y="392" width="1000" height="148" fill="url(#busl-ground)" />
-      <path d="M 0 392 H 1000" stroke="#f87509" strokeOpacity="0.45" strokeWidth="1" />
+      <path d="M 0 392 H 1000" stroke="var(--tp-orange-500, #f87509)" strokeOpacity="0.45" strokeWidth="1" />
       {/* Faixas do pátio convergindo */}
       <g stroke="#ffffff" strokeOpacity="0.07" strokeWidth="2">
         <path d="M 120 540 L 300 392" /><path d="M 420 540 L 460 392" /><path d="M 720 540 L 620 392" /><path d="M 980 540 L 780 392" />
@@ -229,14 +230,14 @@ function Bus({ plate, hero = false }: { plate: string; hero?: boolean }) {
         {/* Máscara preta do teto ao painel, base curva */}
         <path d="M 10 80 Q 12 34 56 30 L 204 30 Q 248 34 250 80 L 250 196 Q 250 214 232 214 L 28 214 Q 10 214 10 196 Z" fill="url(#busl-glass)" />
         {/* Horizonte refletido no vidro */}
-        <path d="M 12 128 Q 130 118 248 128 L 248 134 Q 130 124 12 134 Z" fill="#f87509" opacity="0.18" />
+        <path d="M 12 128 Q 130 118 248 128 L 248 134 Q 130 124 12 134 Z" fill="var(--tp-orange-500, #f87509)" opacity="0.18" />
         <path d="M 40 40 L 130 40 L 12 160 L 12 76 Q 14 44 40 40 Z" fill="url(#busl-reflect)" />
         <path d="M 10 80 Q 12 34 56 30 L 204 30 Q 248 34 250 80" fill="none" stroke="#2a2e33" strokeWidth="2" />
         {/* Letreiro LED (texto rola no carro da frente) */}
         <rect x="44" y="46" width="172" height="26" rx="4" fill="#07090b" />
         <g clipPath="url(#busl-sign-clip)">
           <text x={hero ? 130 : 130} y="64" textAnchor={hero ? 'start' : 'middle'} className={`busl__sign${hero ? ' busl__sign--scroll' : ''}`}>
-            {hero ? 'TRANSPPASS · MÓDULO PCM · A GARAGEM INTEIRA, NUMA TELA ·' : 'TRANSPPASS'}
+            {hero ? `${brand.wordmark} · MÓDULO PCM · A GARAGEM INTEIRA, NUMA TELA ·` : brand.wordmark}
           </text>
         </g>
         <path d="M 14 82 L 246 82" stroke="#2a2e33" strokeWidth="1.5" opacity="0.8" />

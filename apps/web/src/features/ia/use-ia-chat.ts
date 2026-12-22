@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IaConversation, IaConversationDetail, IaMessage, IaStreamEvent, IaToolCall } from '@app/shared';
 import { api, apiEventStream } from '@/lib/api-client';
+import { brandText } from '@/brand/brand';
 
 /** A resposta que está chegando: texto parcial e as consultas até agora. */
 export interface IaLive {
@@ -68,7 +69,7 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
           signal: abort.signal,
           onEvent: (ev) => {
             if (ev.type === 'start') setLive((l) => ({ ...l, messageId: ev.messageId }));
-            else if (ev.type === 'text') setLive((l) => ({ ...l, text: l.text + ev.delta }));
+            else if (ev.type === 'text') setLive((l) => ({ ...l, text: brandText(l.text + ev.delta) }));
             else if (ev.type === 'tool') {
               setLive((l) => {
                 const rest = l.tools.filter((t) => t.id !== ev.call.id);

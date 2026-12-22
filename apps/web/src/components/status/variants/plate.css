@@ -1,0 +1,534 @@
+/* =========================================================================
+   Telas de situação · desenho "Placa" (.st-placa).
+
+   Uma peça em relevo, de tamanho contido, pousada num rebaixo, com sombra de
+   chão. O anel não mede nada: vazio (404), aceso em grafite (erro) ou em
+   verde (nova versão).
+
+   Tamanho: tudo dentro da peça é medido em em. A régua (1em) cresce com a
+   janela, de 16 px (1280x720) a 23 px (2560x1440), e para aí: a peça nunca
+   passa de ~1090 px de largura, nem fica perdida numa tela grande.
+
+   Cores: texto, marca, foco, raios e fontes pelos tokens do design-kit. O que
+   é só material da peça (rebaixo, sulco, placa, trilho do anel) fica em
+   variáveis locais --st-placa-*, como no cartão do fluxo da garagem (--gfx-*).
+   ========================================================================= */
+
+.st-placa {
+  /* material */
+  --st-placa-bg-hi: #f9fafc;
+  --st-placa-bg-lo: #e4e8ee;
+  --st-placa-panel: #e3e7ec;
+  --st-placa-panel-2: #d9dee5;
+  --st-placa-groove-hi: #ffffff;
+  --st-placa-tile-a: #ffffff;
+  --st-placa-tile-b: #f8f9fb;
+  --st-placa-hair: rgb(35 36 35 / 0.07);
+  --st-placa-well: #e9ecf0;
+  --st-placa-trk-a: #d3d8dc;
+  --st-placa-trk-b: #f3f5f6;
+  --st-placa-disc-b: #eceff1;
+  --st-placa-floor: rgb(20 30 40 / 0.2);
+  --st-placa-lift: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 0 0 1px var(--st-placa-hair), 0 1px 2px rgb(20 30 40 / 0.06), 0 10px 20px -12px rgb(20 30 40 / 0.26);
+  --st-placa-lift-hover: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 0 0 1.5px rgb(35 36 35 / 0.5), 0 2px 4px rgb(20 30 40 / 0.08), 0 18px 30px -14px rgb(20 30 40 / 0.4);
+  --st-placa-lift-xl: 0 1px 0 rgb(255 255 255 / 0.95) inset, 0 0 0 1px var(--st-placa-hair), 0 2px 4px rgb(20 30 40 / 0.05), 0 24px 48px -20px rgb(20 30 40 / 0.3);
+  --st-placa-press: inset 0 2px 5px rgb(20 30 40 / 0.18), inset 0 10px 18px -12px rgb(20 30 40 / 0.24);
+  --st-placa-tray: inset 0 0 0 1px rgb(35 36 35 / 0.06), inset 0 2px 6px rgb(20 30 40 / 0.14), 0 1px 0 #ffffff;
+  --st-placa-socket: inset 0 1px 2px rgb(20 30 40 / 0.18), inset 0 0 0 1px var(--st-placa-hair), 0 1px 0 var(--st-placa-groove-hi);
+  --st-placa-foot-sh: inset 0 1px 0 var(--st-placa-hair), inset 0 3px 6px -2px rgb(20 30 40 / 0.14);
+  /* anel */
+  --st-placa-steel: var(--tp-graphite-700);
+  --st-placa-green: var(--tp-green-600);
+  --st-placa-tone: var(--st-placa-steel);
+  --st-placa-shade: 0.14;
+  --st-placa-t3: 82%;
+  /* respiro lateral da peça */
+  --st-placa-g: 1.75em;
+
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 1.5em 2em 3.6em;
+  overflow: hidden;
+  font-family: var(--tp-font-sans);
+  font-size: clamp(16px, min(0.55vw + 9px, 2.25vh), 23px);
+  line-height: 1.35;
+  color: var(--color-text);
+  background:
+    radial-gradient(58% 70% at 50% -12%, var(--st-placa-bg-hi) 0, transparent 70%),
+    radial-gradient(75% 85% at 50% 46%, transparent 52%, var(--st-placa-bg-lo) 100%),
+    var(--color-bg);
+}
+
+.st-placa[data-tone='updated'] { --st-placa-tone: var(--st-placa-green); }
+
+/* Escuro: segue o sistema e, logo abaixo, o escolhido à mão (o mesmo bloco, como em semantic.css). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .st-placa {
+    --st-placa-bg-hi: #222322;
+    --st-placa-bg-lo: #111211;
+    --st-placa-panel: #101110;
+    --st-placa-panel-2: #0b0c0b;
+    --st-placa-groove-hi: rgb(255 255 255 / 0.08);
+    --st-placa-tile-a: #2e2f2e;
+    --st-placa-tile-b: #272827;
+    --st-placa-hair: rgb(255 255 255 / 0.09);
+    --st-placa-well: #191a19;
+    --st-placa-trk-a: #0b0c0b;
+    --st-placa-trk-b: #262726;
+    --st-placa-disc-b: #1f201f;
+    --st-placa-floor: rgb(0 0 0 / 0.55);
+    --st-placa-lift: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px var(--st-placa-hair), 0 12px 24px -12px rgb(0 0 0 / 0.8);
+    --st-placa-lift-hover: 0 1px 0 rgb(255 255 255 / 0.14) inset, 0 0 0 1.5px rgb(255 255 255 / 0.55), 0 20px 32px -14px rgb(0 0 0 / 0.95);
+    --st-placa-lift-xl: 0 1px 0 rgb(255 255 255 / 0.09) inset, 0 0 0 1px var(--st-placa-hair), 0 28px 56px -20px rgb(0 0 0 / 0.9);
+    --st-placa-press: inset 0 2px 6px rgb(0 0 0 / 0.75), inset 0 12px 20px -12px rgb(0 0 0 / 0.8);
+    --st-placa-tray: inset 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 2px 8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.06);
+    --st-placa-socket: inset 0 1px 3px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 0 var(--st-placa-groove-hi);
+    --st-placa-foot-sh: inset 0 1px 0 rgb(0 0 0 / 0.6), inset 0 4px 8px -2px rgb(0 0 0 / 0.7);
+    --st-placa-steel: var(--tp-graphite-300);
+    --st-placa-green: var(--tp-green-400);
+    --st-placa-shade: 0.32;
+    --st-placa-t3: 64%;
+  }
+}
+
+:root[data-theme='dark'] .st-placa {
+  --st-placa-bg-hi: #222322;
+  --st-placa-bg-lo: #111211;
+  --st-placa-panel: #101110;
+  --st-placa-panel-2: #0b0c0b;
+  --st-placa-groove-hi: rgb(255 255 255 / 0.08);
+  --st-placa-tile-a: #2e2f2e;
+  --st-placa-tile-b: #272827;
+  --st-placa-hair: rgb(255 255 255 / 0.09);
+  --st-placa-well: #191a19;
+  --st-placa-trk-a: #0b0c0b;
+  --st-placa-trk-b: #262726;
+  --st-placa-disc-b: #1f201f;
+  --st-placa-floor: rgb(0 0 0 / 0.55);
+  --st-placa-lift: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 0 0 1px var(--st-placa-hair), 0 12px 24px -12px rgb(0 0 0 / 0.8);
+  --st-placa-lift-hover: 0 1px 0 rgb(255 255 255 / 0.14) inset, 0 0 0 1.5px rgb(255 255 255 / 0.55), 0 20px 32px -14px rgb(0 0 0 / 0.95);
+  --st-placa-lift-xl: 0 1px 0 rgb(255 255 255 / 0.09) inset, 0 0 0 1px var(--st-placa-hair), 0 28px 56px -20px rgb(0 0 0 / 0.9);
+  --st-placa-press: inset 0 2px 6px rgb(0 0 0 / 0.75), inset 0 12px 20px -12px rgb(0 0 0 / 0.8);
+  --st-placa-tray: inset 0 0 0 1px rgb(255 255 255 / 0.05), inset 0 2px 8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.06);
+  --st-placa-socket: inset 0 1px 3px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 0 var(--st-placa-groove-hi);
+  --st-placa-foot-sh: inset 0 1px 0 rgb(0 0 0 / 0.6), inset 0 4px 8px -2px rgb(0 0 0 / 0.7);
+  --st-placa-steel: var(--tp-graphite-300);
+  --st-placa-green: var(--tp-green-400);
+  --st-placa-shade: 0.32;
+  --st-placa-t3: 64%;
+}
+
+.st-placa *,
+.st-placa *::before,
+.st-placa *::after { box-sizing: border-box; }
+
+/* ---- A peça: sombra de chão, rebaixo e placa ---------------------------- */
+
+.st-placa__set {
+  position: relative;
+  width: min(47.5em, 100%);
+  min-width: 0;
+}
+
+.st-placa__set::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  left: 5%;
+  right: 5%;
+  bottom: -1.5em;
+  height: 2.6em;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--st-placa-floor), transparent);
+  filter: blur(0.5em);
+  pointer-events: none;
+}
+
+.st-placa__tray {
+  position: relative;
+  z-index: 1;
+  padding: 0.5em;
+  border-radius: var(--tp-radius-xl);
+  background: linear-gradient(180deg, var(--st-placa-panel), var(--st-placa-panel-2));
+  box-shadow: var(--st-placa-tray);
+}
+
+.st-placa__plate {
+  overflow: hidden;
+  border-radius: var(--tp-radius-md);
+  background: linear-gradient(180deg, var(--st-placa-tile-a), var(--st-placa-tile-b));
+  box-shadow: var(--st-placa-lift-xl);
+}
+
+/* ---- Cabeçalho: o logotipo do sistema ----------------------------------- */
+
+.st-placa__head {
+  display: flex;
+  align-items: center;
+  height: 4.2em;
+  padding: 0 var(--st-placa-g);
+  box-shadow: 0 1px 0 var(--st-placa-hair);
+}
+
+/* O BrandLogo nasce com medidas em px. Aqui ele segue a régua da peça, mas com piso: nunca
+   menor que o logotipo do login (altura 52: símbolo 32x42, nome em 22 px, assinatura em
+   10,5 px; CSC: 38x30). Abaixo disso a assinatura fica ilegível. O tamanho do nome vem em
+   style, por isso o !important. */
+.st-placa__logo.tp-logo { gap: 0.62em; overflow: visible; }
+.st-placa__logo .tp-logo__mark { width: max(32px, 1.7em); height: max(42.3px, 2.25em); }
+.st-placa__logo.tp-logo--csc .tp-logo__mark { width: max(37.5px, 2em); height: max(30px, 1.6em); }
+.st-placa__logo .tp-logo__text { gap: 0.18em; font-size: max(22px, 1.125em) !important; }
+/* Sobre a placa (mais clara que o fundo da página no escuro), a assinatura usa o texto secundário: o cinza da moldura cairia a 4,1:1. */
+.st-placa .st-placa__logo .tp-logo__tag { color: var(--color-text-secondary); }
+
+/* ---- Corpo: anel + texto ------------------------------------------------ */
+
+.st-placa__body {
+  display: grid;
+  grid-template-columns: 12.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 2.5em;
+  min-height: 17.4em;
+  padding: 2.1em var(--st-placa-g) 2.2em;
+}
+
+/* Sem atalhos: o corpo ganha altura e o texto cresce um ponto, para a peça não encolher. */
+.st-placa[data-foot='no'] .st-placa__body { min-height: 21.5em; }
+.st-placa[data-foot='no'] .st-placa__copy { font-size: 1.12em; }
+
+.st-placa__ring {
+  position: relative;
+  width: 12.5em;
+  aspect-ratio: 1;
+}
+
+.st-placa__ring > svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  overflow: visible;
+}
+
+.st-placa__stop-trk-a { stop-color: var(--st-placa-trk-a); }
+.st-placa__stop-trk-b { stop-color: var(--st-placa-trk-b); }
+.st-placa__stop-t1 { stop-color: color-mix(in srgb, var(--st-placa-tone) 55%, #fff); }
+.st-placa__stop-t2 { stop-color: var(--st-placa-tone); }
+.st-placa__stop-t3 { stop-color: color-mix(in srgb, var(--st-placa-tone) var(--st-placa-t3), #000); }
+.st-placa__stop-shade { stop-opacity: var(--st-placa-shade); }
+.st-placa__stop-disc-a { stop-color: var(--st-placa-tile-a); }
+.st-placa__stop-disc-b { stop-color: var(--st-placa-disc-b); }
+.st-placa__disc-edge { stroke: var(--st-placa-groove-hi); }
+
+.st-placa__disc {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.15em;
+  text-align: center;
+}
+
+.st-placa__code {
+  font-family: var(--tp-font-display);
+  font-size: 3.5em;
+  font-weight: var(--tp-weight-bold);
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.st-placa__disc > svg.st-placa__glyph {
+  width: 2.9em;
+  max-width: none;
+  height: 2.9em;
+  overflow: visible;
+  color: var(--color-text);
+}
+
+.st-placa__caption {
+  font-size: max(12px, 0.66em);
+  font-weight: var(--tp-weight-bold);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.st-placa[data-tone='updated'] .st-placa__glyph { animation: st-placa-turn 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) 1; }
+
+@keyframes st-placa-turn {
+  from { transform: rotate(-200deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.st-placa__copy { min-width: 0; }
+
+.st-placa__copy > h1.st-placa__title {
+  margin: 0;
+  font-family: var(--tp-font-display);
+  font-size: 2.15em;
+  font-weight: var(--tp-weight-bold);
+  line-height: 1.08;
+  letter-spacing: 0.005em;
+  color: var(--color-text);
+}
+
+.st-placa__copy > p.st-placa__text {
+  max-width: 27em;
+  margin: 0.5em 0 0;
+  font-size: 1em;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+/* ---- Ranhura: endereço digitado ou código de referência ------------------ */
+
+.st-placa__slot {
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+  min-height: 2.75em;
+  margin-top: 1.15em;
+  padding: 0.3em 0.35em 0.3em 0.95em;
+  border-radius: var(--tp-radius-md);
+  background: var(--st-placa-well);
+  box-shadow: var(--st-placa-socket);
+}
+
+.st-placa__slot--ref { padding-block: 0.55em; }
+
+.st-placa__facts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.2em;
+  min-width: 0;
+  margin: 0;
+}
+
+.st-placa__fact {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.st-placa__fact > dt {
+  flex: none;
+  font-size: max(12px, 0.68em);
+  font-weight: var(--tp-weight-bold);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.st-placa__slot--ref .st-placa__fact > dt { width: 5.2em; }
+
+.st-placa__fact > dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95em;
+  font-weight: var(--tp-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+/* "Copiar detalhes": peça pequena em relevo. Hover e foco próprios: a regra global de button escurece o fundo. */
+.st-placa button.st-placa__mini {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 2.15em;
+  min-height: 0;
+  padding: 0 0.8em;
+  font-family: inherit;
+  font-size: 0.84em;
+  font-weight: var(--tp-weight-bold);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--color-text);
+  background: linear-gradient(180deg, var(--st-placa-tile-a), var(--st-placa-tile-b));
+  border: 0;
+  border-radius: var(--tp-radius-sm);
+  box-shadow: var(--st-placa-lift);
+  cursor: pointer;
+  transition:
+    box-shadow var(--tp-duration-fast) var(--tp-ease),
+    transform var(--tp-duration-fast) var(--tp-ease);
+}
+
+.st-placa button.st-placa__mini > svg { flex: none; width: 1.1em; max-width: none; height: 1.1em; }
+
+.st-placa button.st-placa__mini:hover {
+  background: linear-gradient(180deg, var(--st-placa-tile-a), var(--st-placa-tile-b));
+  box-shadow: var(--st-placa-lift-hover);
+  transform: translateY(-1px);
+}
+
+.st-placa button.st-placa__mini:active { box-shadow: var(--st-placa-press); transform: none; }
+
+/* ---- Botões: os do sistema (tp-btn), só na régua da peça ------------------
+   Fundo, cor do texto, hover e foco são os do sistema (primário da marca e
+   ghost cinza), iguais nos três desenhos: aqui só a altura e o tamanho. */
+
+.st-placa__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7em;
+  margin-top: 1.4em;
+}
+
+.st-placa .st-placa__btn.tp-btn {
+  gap: 0.55em;
+  height: 2.75em;
+  min-height: 0;
+  padding: 0 1.15em;
+  font-size: 0.95em;
+  font-weight: var(--tp-weight-bold);
+}
+
+.st-placa .st-placa__btn.tp-btn > svg { flex: none; width: 1.15em; max-width: none; height: 1.15em; }
+
+/* ---- Faixa rebaixada da própria placa: atalhos --------------------------- */
+
+.st-placa__foot {
+  padding: 1.05em var(--st-placa-g) 1.5em;
+  background: linear-gradient(180deg, var(--st-placa-panel), var(--st-placa-well) 70%);
+  box-shadow: var(--st-placa-foot-sh);
+}
+
+.st-placa__foot > h2.st-placa__foot-label {
+  margin: 0 0 0.8em;
+  font-family: inherit;
+  font-size: max(12px, 0.68em);
+  font-weight: var(--tp-weight-bold);
+  line-height: 1.35;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.st-placa__keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-placa__keys > li { min-width: 0; }
+
+/* Perfil com um ou dois atalhos: rótulo e teclas na mesma linha, para a faixa não ficar com três quartos vazios. */
+.st-placa__foot[data-few='yes'] {
+  display: flex;
+  align-items: center;
+  gap: 1.4em;
+  padding-block: 1.05em 1.2em;
+}
+
+.st-placa__foot[data-few='yes'] > h2.st-placa__foot-label { flex: none; margin: 0; }
+
+.st-placa__foot[data-few='yes'] > .st-placa__keys {
+  flex: 1;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 13em);
+}
+
+.st-placa a.st-placa__key {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  height: 3.1em;
+  padding: 0 0.6em 0 0.5em;
+  font-size: 0.875em;
+  font-weight: var(--tp-weight-semibold);
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--color-text);
+  background: linear-gradient(180deg, var(--st-placa-tile-a), var(--st-placa-tile-b));
+  border-radius: var(--tp-radius-md);
+  box-shadow: var(--st-placa-lift);
+  transition:
+    transform var(--tp-duration-fast) var(--tp-ease),
+    box-shadow var(--tp-duration-fast) var(--tp-ease);
+}
+
+/* O soquete do ícone é um ponto redondo, não um chip. */
+.st-placa__key-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2em;
+  height: 2em;
+  color: var(--color-text-secondary);
+  background: var(--st-placa-well);
+  border-radius: 50%;
+  box-shadow: var(--st-placa-socket);
+  transition:
+    color var(--tp-duration-fast) var(--tp-ease),
+    background-color var(--tp-duration-fast) var(--tp-ease),
+    box-shadow var(--tp-duration-fast) var(--tp-ease);
+}
+
+.st-placa__key-icon > svg { width: 1.15em; max-width: none; height: 1.15em; }
+
+.st-placa__key > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.st-placa a.st-placa__key:hover {
+  color: var(--color-text);
+  box-shadow: var(--st-placa-lift-hover);
+  transform: translateY(-2px);
+}
+
+.st-placa a.st-placa__key:hover .st-placa__key-icon {
+  color: var(--st-placa-tile-a);
+  background: var(--color-text);
+  box-shadow: none;
+}
+
+.st-placa a.st-placa__key:active { box-shadow: var(--st-placa-press); transform: none; }
+
+/* ---- Foco: o anel do sistema, somado ao relevo de cada peça --------------
+   O anel padrão é um box-shadow; como estas peças têm sombra própria, ele é
+   recomposto aqui (e o canto de cada peça é mantido). Os botões não entram:
+   são os do sistema, com o foco do sistema. */
+.st-placa button.st-placa__mini:focus-visible {
+  border-radius: var(--tp-radius-sm);
+  box-shadow: var(--color-focus-ring), var(--st-placa-lift);
+}
+
+.st-placa a.st-placa__key:focus-visible {
+  border-radius: var(--tp-radius-md);
+  box-shadow: var(--color-focus-ring), var(--st-placa-lift);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-placa[data-tone='updated'] .st-placa__glyph { animation: none; }
+  .st-placa button.st-placa__mini:hover,
+  .st-placa a.st-placa__key:hover { transform: none; }
+}
+
+/* Não há versão de celular; isto só impede a peça de passar da largura numa janela estreita. */
+@media (max-width: 860px) {
+  .st-placa { padding-inline: 1em; }
+  .st-placa__body { grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 1.5em; }
+  .st-placa__ring { font-size: 0.72em; }
+  .st-placa__copy { width: 100%; }
+  .st-placa__keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-placa__foot[data-few='yes'] { display: block; }
+  .st-placa__foot[data-few='yes'] > h2.st-placa__foot-label { margin: 0 0 0.8em; }
+  .st-placa__foot[data-few='yes'] > .st-placa__keys { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
+}
+/* Telas de situação · desenho "Placa" — fim */

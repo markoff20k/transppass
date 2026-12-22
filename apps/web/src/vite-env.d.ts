@@ -9,3 +9,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Identificador do build, o mesmo de `/version.json` (vite.config.ts); 'dev' em desenvolvimento. */
+declare const __APP_BUILD__: string;

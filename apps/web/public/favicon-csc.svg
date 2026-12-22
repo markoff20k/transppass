@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50" width="64" height="64" fill="none" stroke-width="9" stroke-linecap="round">
+  <!-- Símbolo provisório do Grupo CSC: o mesmo desenho de src/brand/brand-logo.tsx (aguarda o vetor oficial). -->
+  <g transform="translate(5 10)"><path d="M18 15 L0 30" stroke="#8ccec6"/><path d="M0 0 L18 15" stroke="#01a497"/></g>
+  <g transform="translate(27 10)"><path d="M18 15 L0 30" stroke="#8ccec6"/><path d="M0 0 L18 15" stroke="#01a497"/></g>
+</svg>

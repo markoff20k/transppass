@@ -6,7 +6,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { WorkshopAdviceService } from './workshop-advice.service';
 
 /**
- * Apoio à decisão da oficina: Plano do dia (topo da Garagem), Serviço que não resolveu (Garagem,
+ * Apoio à decisão da oficina: Plano do dia (topo da Garagem), Falha reincidente (Garagem,
  * painel de liberação e OS) e Carros em risco (Plano do dia e Dashboard). Só leitura, menos o
  * "Refazer o plano".
  */

@@ -13,6 +13,7 @@ import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 
 type SupplierSort = 'name' | 'claimSlaDays' | 'materials' | 'rejections90d' | 'claimsOpen';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; supplier: SupplierRow };
@@ -53,6 +54,11 @@ export function SuppliersPage() {
     { key: 'claimsOpen', kind: 'number', label: 'reclamações abertas', get: (s) => s.claimsOpen, placeholder: '>0' },
     { key: 'actions', kind: 'none' },
   ]);
+  // Os indicadores do topo ligam e desligam o filtro ">0" da coluna correspondente.
+  const rejectionsOn = filters.values.rejections90d === '>0';
+  const claimsOn = filters.values.claimsOpen === '>0';
+  const toggleFilter = (key: 'rejections90d' | 'claimsOpen') => (filters.values[key] === '>0' ? filters.set(key, '') : filters.only(key, '>0'));
+  const linkedMaterials = active.reduce((sum, s) => sum + s.materials, 0);
   const sorted = useSortedRows(filters.rows, sort, {
     name: (s) => s.name,
     claimSlaDays: (s) => s.claimSlaDays,
@@ -63,23 +69,27 @@ export function SuppliersPage() {
   const pager = usePager('fornecedores', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Fornecedores ativos</span>
-          <strong className="tp-kpi__value">{active.length}</strong>
-          <span className="tp-kpi__note">{active.reduce((sum, s) => sum + s.materials, 0)} materiais vinculados</span>
-        </div>
-        <div className={`tp-kpi ${withRejections ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Com peça reprovada · 90 dias</span>
-          <strong className="tp-kpi__value">{withRejections}</strong>
-          <span className="tp-kpi__note">registradas no laboratório de inspeção</span>
-        </div>
-        <div className={`tp-kpi ${claimsOpen ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Reclamações de garantia abertas</span>
-          <strong className="tp-kpi__value">{claimsOpen}</strong>
-          <span className="tp-kpi__note">aguardando resposta do fornecedor</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores dos fornecedores" loading={isPending}>
+        <Kpi name="Fornecedores ativos" value={active.length} reading={`${linkedMaterials.toLocaleString('pt-BR')} ${linkedMaterials === 1 ? 'material vinculado' : 'materiais vinculados'}`} />
+        <Kpi
+          name="Com peça reprovada"
+          value={withRejections}
+          tone={withRejections ? 'warn' : 'good'}
+          reading="em 90 dias, no laboratório"
+          readingExtra=" de inspeção"
+          action={withRejections > 0 || rejectionsOn ? { label: 'Ver os fornecedores', short: 'Ver', onClick: () => toggleFilter('rejections90d') } : undefined}
+          selected={withRejections > 0 || rejectionsOn ? rejectionsOn : undefined}
+        />
+        <Kpi
+          name="Reclamações de garantia"
+          value={claimsOpen}
+          tone={claimsOpen ? 'warn' : 'good'}
+          reading="abertas, aguardando resposta"
+          readingExtra=" do fornecedor"
+          action={claimsOpen > 0 || claimsOn ? { label: 'Ver os fornecedores', short: 'Ver', onClick: () => toggleFilter('claimsOpen') } : undefined}
+          selected={claimsOpen > 0 || claimsOn ? claimsOn : undefined}
+        />
+      </KpiRow>
       <section className="tp-card">
         <div className="tp-card__head">
           <div><h3>Fornecedores</h3><span className="chart__hint">clique na linha para editar</span></div>

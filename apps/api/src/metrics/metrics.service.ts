@@ -29,6 +29,7 @@ import { isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from 
 import { byEventVehicle, byTaskVehicle, byVehicle, type VehicleScope } from '../common/vehicle-scope';
 import { isoDay } from '../consumption/consumption.calc';
 import { AvailabilityService } from './availability.service';
+import { FLEET_UNIVERSE } from '../dashboard/fleet-group';
 
 /**
  * Indicadores do R1 (RF-38/RF-39).
@@ -117,10 +118,11 @@ export class MetricsService {
       this.mkbf(d60, d30),
       this.availabilityLastDays(7),
       this.internalRework(d30, now),
-      this.prisma.vehicle.count({ where: { isActive: true } }),
+      // Só a frota (FLEET_UNIVERSE), como no Dashboard: guincho e carro de treinamento ficam fora.
+      this.prisma.vehicle.count({ where: { isActive: true, ...FLEET_UNIVERSE } }),
       this.prisma.vehicle.groupBy({
         by: ['status'],
-        where: { isActive: true },
+        where: { isActive: true, ...FLEET_UNIVERSE },
         _count: { _all: true },
       }),
       this.prisma.replacementDemand.count({
@@ -132,7 +134,7 @@ export class MetricsService {
       this.prisma.replacementDemand.count({
         where: { status: 'MISSED', windowEndsAt: { gte: d30 } },
       }),
-      // OS aberta conta a partir da entrada na garagem: a que aguarda entrada só sinaliza, sem prazo a estourar.
+      // OS aberta conta a partir da entrada na garagem: a que aguarda entrada só sinaliza, sem prazo a vencer.
       this.prisma.workOrder.count({
         where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
       }),
@@ -160,7 +162,7 @@ export class MetricsService {
         where: { isUnscheduledReturn: true, reportedAt: { gte: d7 } },
       }),
       this.prisma.dailyCheck.findMany({
-        where: { checkedAt: { gte: startToday } },
+        where: { checkedAt: { gte: startToday }, vehicle: { isActive: true, ...FLEET_UNIVERSE } },
         select: { vehicleId: true, result: true },
       }),
       this.prisma.failureEvent.findMany({
@@ -303,7 +305,7 @@ export class MetricsService {
         inspectionsLast30: rework.inspections,
         rejectionsLast30: rework.rejections,
       },
-      // Viagens perdidas apuradas pelo CCO quando existem (base real); senão, o proxy das janelas estouradas.
+      // Viagens perdidas apuradas pelo CCO quando existem (base real); senão, o proxy das janelas vencidas.
       lostTrips:
         (lost30._sum.lostTrips ?? 0) > 0
           ? {
@@ -316,7 +318,7 @@ export class MetricsService {
               yesterday: missedY,
               last7: missed7,
               last30: missed30,
-              note: 'janelas de reposição estouradas, como estimativa até a Operação apurar as viagens perdidas',
+              note: 'janelas de reposição vencidas, como estimativa até a Operação apurar as viagens perdidas',
             },
       workOrders: {
         open: woOpen,

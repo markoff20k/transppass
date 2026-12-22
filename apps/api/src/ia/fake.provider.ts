@@ -1,3 +1,4 @@
+import { iaName } from '../common/brand';
 import type Anthropic from '@anthropic-ai/sdk';
 import type {
   IaCompleteRequest,
@@ -136,7 +137,7 @@ export class FakeProvider implements IaProvider {
       return {
         text: JSON.stringify({
           summary:
-            'Leitura de teste da página: a ia.Transppass resume aqui os mesmos dados que a tela mostra.',
+            `Leitura de teste da página: a ${iaName()} resume aqui os mesmos dados que a tela mostra.`,
           items,
         }),
         usage,
@@ -246,7 +247,7 @@ export class FakeProvider implements IaProvider {
       insights = [];
     }
     const out = {
-      summary: `Leitura de teste de ${month || 'mês'}: a ia.Transppass repete aqui o que as regras do sistema apuraram; fora do modo de teste, este parágrafo e os itens abaixo são redigidos a partir dos mesmos números.`,
+      summary: `Leitura de teste de ${month || 'mês'}: a ${iaName()} repete aqui o que as regras do sistema apuraram; fora do modo de teste, este parágrafo e os itens abaixo são redigidos a partir dos mesmos números.`,
       insights: insights.slice(0, 8),
     };
     return {
@@ -324,7 +325,7 @@ function pickTool(
   }
   if (car && has('carro') && /carro|prefixo|ônibus|onibus|veículo|veiculo/.test(s))
     return { name: 'carro', input: { code: car[1] } };
-  if (/tempo de resposta|pend[êe]ncia|escalad|prazo estourado/.test(s) && has('tempo_de_resposta'))
+  if (/tempo de resposta|pend[êe]ncia|escalad|prazo vencido|atrasad/.test(s) && has('tempo_de_resposta'))
     return { name: 'tempo_de_resposta', input: { from: `${monthKey()}-01`, to: today() } };
   if (/\bfila\b|valeta|esperando/.test(s) && has('fila')) return { name: 'fila', input: {} };
   if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista'))
@@ -389,7 +390,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 function chatAnswer(results: { name: string; content: string }[]): string {
   const parsed = results.map((r) => parseObj(r.content));
   const consulted = results.map((r) => `${r.name} (${describe(r.content)})`).join('; ');
-  const intro = `Resposta simulada (modo de teste), montada a partir das consultas: ${clip(consulted, 220)}. Fora do modo de teste, a ia.Transppass redige a leitura destes mesmos números.`;
+  const intro = `Resposta simulada (modo de teste), montada a partir das consultas: ${clip(consulted, 220)}. Fora do modo de teste, a ${iaName()} redige a leitura destes mesmos números.`;
 
   const nums = parsed.flatMap(numericLeaves).slice(0, 4);
   const numRows =

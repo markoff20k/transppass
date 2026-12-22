@@ -7,6 +7,7 @@ import {
   availabilityPlannedReserveMinutes,
   daysInMonthOf,
   IA_NAME,
+  REPEAT_RETURN_MIN_CASES,
   RISK_LIST_SIZE,
   type BreakdownRisk,
   type DayPlan,
@@ -16,6 +17,7 @@ import {
   type RepeatChain,
   type RepeatChainDetail,
   type RepeatFailures,
+  type RepeatScope,
   type RiskCar,
   type VehicleRepeats,
 } from '@app/shared';
@@ -26,7 +28,7 @@ import { IA_PROVIDER, type IaProvider } from '../../ia/ia-provider';
 import { numbersIn } from '../../ia/actions/recommended-actions.service';
 import { lastKmDay } from '../../dashboard/km-through';
 import { addDays, backtest, indexBreaks, rankAt, riskReason, type Backtest, type RiskBreak, type RiskIndex } from './breakdown-risk';
-import { bestFix, brtDay, closedChains, openChains, partKey, repeatSummary, type Chain, type RepeatRecord } from './repeat-failures';
+import { bestFix, brtDay, causeLadder, closedChains, openChains, partBaseKey, repeatSummary, returnRates, serviceKey, type CausePool, type Chain, type RepeatRecord } from './repeat-failures';
 import { buildPlanItems, isParked, planHeadline } from './day-plan';
 
 /** Fichas de quebra: a mesma régua do MKBF. */
@@ -40,11 +42,19 @@ const TTL_MS = 30 * 60_000;
 /** Plano do dia guardado em ai_readings (kind, key = dia): o mesmo plano o dia todo. */
 const PLAN_KIND = 'garage-plan';
 
+interface AdviceVehicle {
+  code: string;
+  model: string | null;
+  technology: string | null;
+  manufacturer: string | null;
+  chassisCode: string | null;
+}
+
 interface History {
   at: number;
   today: string;
   dataThrough: string | null;
-  vehicles: Map<string, { code: string; model: string | null; technology: string | null }>;
+  vehicles: Map<string, AdviceVehicle>;
   records: RepeatRecord[];
   idx: RiskIndex;
   km: Map<string, Map<string, number>>;
@@ -64,7 +74,7 @@ const writtenSchema = z.object({ frase: z.string().trim().min(20).max(200) });
 const FORBIDDEN = /\b(jb|erp|anthropic|claude|gpt|openai|modelo de linguagem)\b/i;
 
 /**
- * Apoio à decisão da oficina: Plano do dia, Serviço que não resolveu e Carros em risco. As contas
+ * Apoio à decisão da oficina: Plano do dia, Falha reincidente e Carros em risco. As contas
  * moram em day-plan.ts, repeat-failures.ts e breakdown-risk.ts (sem banco, com teste); aqui só se
  * lê o banco, guarda o plano do dia e pede à ia.Transppass a frase do plano.
  */
@@ -112,7 +122,7 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
     const [vehicles, records, dataThrough] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { isActive: true, application: 'FROTA' },
-        select: { id: true, code: true, model: true, technology: true },
+        select: { id: true, code: true, model: true, technology: true, manufacturer: true, chassisCode: true },
       }),
       this.prisma.maintenanceRecord.findMany({
         where: { kind: { in: BREAKDOWN_KINDS }, openedAt: { gte: since }, vehicle: { application: 'FROTA' } },
@@ -140,7 +150,7 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
       at: Date.now(),
       today,
       dataThrough,
-      vehicles: new Map(vehicles.map((v) => [v.id, { code: v.code, model: v.model, technology: v.technology }])),
+      vehicles: new Map(vehicles.map((v) => [v.id, { code: v.code, model: v.model, technology: v.technology, manufacturer: v.manufacturer, chassisCode: v.chassisCode }])),
       records,
       idx,
       km,
@@ -187,7 +197,7 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  // --- Serviço que não resolveu ------------------------------------------------------------
+  // --- Falha reincidente ------------------------------------------------------------
 
   async repeats(): Promise<RepeatFailures> {
     const [h, sheet] = await Promise.all([this.load(), this.garage.sheet()]);
@@ -213,32 +223,50 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
     if (!mine.length) return { vehicleId, chains: [] };
     const sheet = await this.garage.sheet();
     const parked = parkedByCar(sheet);
-    // Carros do mesmo modelo (o próprio fica de fora): as cadeias que já se encerraram ensinam o que resolve.
-    const sameModel = new Set([...h.vehicles.entries()].filter(([id, x]) => id !== vehicleId && x.model && x.model === v.model).map(([id]) => id));
+    // As bases de comparação, da mais parecida à mais ampla (o próprio carro fica de fora). As cadeias
+    // que já se encerraram nos outros carros ensinam onde a causa costuma estar.
+    const groups = scopeGroups(vehicleId, v, h.vehicles);
+    const families = new Set(mine.map((m) => m.family));
     const closed = closedChains(
-      h.records.filter((r) => sameModel.has(r.vehicleId)),
+      h.records.filter((r) => r.vehicleId !== vehicleId && h.vehicles.has(r.vehicleId)),
       h.today,
-    ).filter((c) => mine.some((m) => m.family === c.family));
-    const recordIds = [...new Set([...closed.flatMap((c) => c.episodes.at(-1)!.records.map((r) => r.id)), ...mine.flatMap((c) => c.episodes.flatMap((e) => e.records.map((r) => r.id)))])];
+    ).filter((c) => families.has(c.family));
+    const pools: CausePool<RepeatScope>[] = groups.map((g) => ({ scope: g.scope, scopeLabel: g.scopeLabel, closed: closed.filter((c) => g.ids.has(c.vehicleId)) }));
+    // Carros iguais (mesmo chassi): a peça do conserto que encerrou e a taxa de volta de cada serviço.
+    const same = groups.find((g) => g.scope === 'MODEL');
+    const sameClosed = pools.find((p) => p.scope === 'MODEL')?.closed ?? [];
+    const sameRecords = same ? h.records.filter((r) => same.ids.has(r.vehicleId)) : [];
+    const until = h.records.length ? h.records[h.records.length - 1]!.openedAt.getTime() : Date.now();
+    const recordIds = [...new Set([...sameClosed.flatMap((c) => c.episodes.at(-1)!.records.map((r) => r.id)), ...mine.flatMap((c) => c.episodes.flatMap((e) => e.records.map((r) => r.id)))])];
     const materials = recordIds.length
       ? await this.prisma.maintenanceRecordMaterial.findMany({ where: { recordId: { in: recordIds } }, select: { recordId: true, description: true } })
       : [];
     const partsByRecord = new Map<string, string[]>();
     for (const m of materials) if (m.recordId) partsByRecord.set(m.recordId, [...(partsByRecord.get(m.recordId) ?? []), m.description]);
     const chains: RepeatChainDetail[] = mine.map((c) => {
-      const fix = bestFix(closed, c.family, partsByRecord);
-      const tried = new Set(c.episodes.flatMap((e) => e.records.flatMap((r) => (partsByRecord.get(r.id) ?? []).map(partKey))));
+      const fix = bestFix(sameClosed, c.family, partsByRecord);
+      const tried = new Set(c.episodes.flatMap((e) => e.records.flatMap((r) => (partsByRecord.get(r.id) ?? []).map(partBaseKey))));
+      const rates = returnRates(sameRecords, c.family, until);
       return {
         ...this.chainView(h, c, parked),
-        episodes: c.episodes.map((e) => ({
-          day: e.day,
-          kind: kindsOf(e.records),
-          found: e.found,
-          actions: e.records.map((r) => r.actions?.trim()).filter(Boolean).join(' · ') || null,
-          parts: [...new Set(e.records.flatMap((r) => partsByRecord.get(r.id) ?? []).map((p) => p.trim()))],
-        })),
-        fix,
-        fixAlreadyTried: !!fix && tried.has(partKey(fix.part)),
+        episodes: c.episodes.map((e) => {
+          // A taxa de volta do serviço desta vez, quando ele já foi feito o bastante em carros iguais.
+          const rate = e.records
+            .map((r) => serviceKey(r.actions))
+            .map((k) => (k ? rates.get(k) : undefined))
+            .find((x) => x && x.of >= REPEAT_RETURN_MIN_CASES);
+          return {
+            day: e.day,
+            kind: kindsOf(e.records),
+            found: e.found,
+            actions: e.records.map((r) => r.actions?.trim()).filter(Boolean).join(' · ') || null,
+            parts: [...new Set(e.records.flatMap((r) => partsByRecord.get(r.id) ?? []).map((p) => p.trim()))],
+            returnRate: rate ? { returned: rate.returned, of: rate.of } : null,
+          };
+        }),
+        causes: causeLadder(pools, c.family),
+        fix: fix ? { part: fix.part, cases: fix.cases, of: fix.of } : null,
+        fixAlreadyTried: !!fix && tried.has(fix.key),
       };
     });
     return { vehicleId, chains };
@@ -407,6 +435,32 @@ function parkedByCar(sheet: GarageSheet): Map<string, ParkedRow> {
 function parkedCounts(sheet: GarageSheet): { parked: number; bacalhau: number } {
   const cars = parkedByCar(sheet);
   return { parked: cars.size, bacalhau: [...cars.values()].filter((r) => r.status === 'BACALHAU').length };
+}
+
+/**
+ * As bases de comparação de um carro, da mais parecida à mais ampla: carros iguais (mesmo chassi; o
+ * nome do modelo sozinho juntava elétricos de fabricantes diferentes), mesma família de chassi (a
+ * primeira palavra do modelo, no mesmo fabricante: os O500), mesma tecnologia e a frota toda. O
+ * degrau que não acrescenta carro ao anterior fica de fora.
+ */
+function scopeGroups(vehicleId: string, v: AdviceVehicle, vehicles: ReadonlyMap<string, AdviceVehicle>): { scope: RepeatScope; scopeLabel: string; ids: Set<string> }[] {
+  const others = [...vehicles.entries()].filter(([id]) => id !== vehicleId);
+  const pick = (same: (x: AdviceVehicle) => boolean) => new Set(others.filter(([, x]) => same(x)).map(([id]) => id));
+  const chassis = v.chassisCode ?? v.model;
+  const line = v.model?.trim().split(/\s+/)[0] ?? null;
+  const lineOf = (x: AdviceVehicle) => x.model?.trim().split(/\s+/)[0] ?? null;
+  const all: { scope: RepeatScope; scopeLabel: string; ids: Set<string> }[] = [
+    { scope: 'MODEL', scopeLabel: v.model ?? '', ids: chassis ? pick((x) => (x.chassisCode ?? x.model) === chassis) : new Set<string>() },
+    { scope: 'CHASSIS_FAMILY', scopeLabel: line ?? '', ids: line ? pick((x) => x.manufacturer === v.manufacturer && lineOf(x) === line) : new Set<string>() },
+    { scope: 'TECHNOLOGY', scopeLabel: v.technology === 'EBUS' ? 'elétricos' : 'a diesel', ids: pick((x) => x.technology === v.technology) },
+    { scope: 'FLEET', scopeLabel: '', ids: pick(() => true) },
+  ];
+  let size = 0;
+  return all.filter((g) => {
+    if (g.ids.size <= size) return false;
+    size = g.ids.size;
+    return true;
+  });
 }
 
 /** "Socorro", "Socorro e recolhida anormal". */

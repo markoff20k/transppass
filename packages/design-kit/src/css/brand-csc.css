@@ -1,0 +1,47 @@
+/**
+ * Marca Grupo CSC — a mesma aplicação, aberta em /csc.
+ *
+ * O <html> ganha data-brand="csc" antes do primeiro paint (script em
+ * apps/web/index.html). Só a camada de MARCA muda: onde a Transppass usa o
+ * laranja (botão de ação, item ativo do menu, foco, nome e orbe da IA,
+ * gráficos na cor da marca) entra o verde-água do logotipo do Grupo CSC.
+ * As cores de ESTADO (azul serviço, cinza espera, âmbar peça, roxo atraso,
+ * verde pronto, vermelho crítico) e o grafite estrutural não mudam.
+ *
+ * A escala --tp-orange-* é o nome histórico da escala de marca: todo o
+ * sistema já a consome por token, então trocar os valores aqui repercute em
+ * tudo sem tocar em componente. 500 é o verde-água do logotipo (#01A497) e
+ * 300 é o verde-água claro oficial (#8CCEC6).
+ *
+ * Contrastes medidos (WCAG 2.1):
+ *   grafite 900 sobre 500            5,01:1  texto do botão principal (claro e escuro)
+ *   grafite 800 sobre 500            4,02:1  reprova: por isso o texto sobre a marca sobe para o 900
+ *   branco sobre 500                 3,11:1  reprova
+ *   grafite 900 sobre 400 (hover)    6,63:1
+ *   700 como texto sobre branco      5,98:1  link e texto pequeno no tema claro
+ *   700 sobre 50 (fundo suave)       5,47:1
+ *   400 como texto sobre grafite 900 6,63:1  link e texto pequeno no tema escuro
+ *   500 sobre branco                 3,11:1  anel de foco e preenchimento (não é texto)
+ *
+ * Atenção: o verde "pronto" do sistema (--tp-green-600, #0f7f4c) é outro
+ * matiz; a marca nunca entra no lugar de um estado.
+ */
+:root[data-brand='csc'] {
+  --tp-orange-50: #e8f8f6;
+  --tp-orange-100: #c8efea;
+  --tp-orange-200: #a6dfd8;
+  --tp-orange-300: #8ccec6;
+  --tp-orange-400: #2ebcb0;
+  --tp-orange-500: #01a497;
+  --tp-orange-600: #018b80;
+  --tp-orange-700: #017066;
+  --tp-orange-800: #06574f;
+  --tp-orange-900: #07463f;
+  --tp-orange-950: #032925;
+  --tp-brand-rgb: 1 164 151;
+  --tp-brand-deep-rgb: 7 70 63;
+
+  /* Texto sobre a marca: grafite 900 nos dois temas (o 800 da Transppass daria 4,02:1 aqui). */
+  --color-text-on-brand: var(--tp-graphite-900);
+  --color-brand-contrast: var(--tp-graphite-900);
+}

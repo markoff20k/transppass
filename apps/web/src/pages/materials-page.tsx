@@ -21,6 +21,7 @@ import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 
 type MaterialSort = 'code' | 'description' | 'group' | 'location' | 'stockQty' | 'avgCost' | 'kitCount' | 'state';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; material: MaterialRow };
@@ -78,6 +79,7 @@ export function MaterialsPage() {
 
   const all = data ?? [];
   const activeAll = all.filter((m) => m.isActive);
+  const inactiveCount = all.length - activeAll.length;
   const serialized = activeAll.filter((m) => m.isSerialized).length;
   const inKits = activeAll.filter((m) => m.kitCount > 0).length;
   const preventive = activeAll.filter((m) => m.isPreventive).length;
@@ -104,34 +106,22 @@ export function MaterialsPage() {
   const pager = usePager('materiais', rows.length, `${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Materiais ativos</span>
-          <strong className="tp-kpi__value">{activeAll.length}</strong>
-          <span className="tp-kpi__note">
-            {all.length - activeAll.length > 0
-              ? `${all.length - activeAll.length} desativado(s)`
-              : 'nenhum desativado'}
-          </span>
-        </div>
-        <div className="tp-kpi tp-kpi--good">
-          <span className="tp-kpi__label">Valor em estoque</span>
-          <strong className="tp-kpi__value">{brl(stockValue)}</strong>
-          <span className="tp-kpi__note">saldo × custo médio do inventário</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Lista preventiva</span>
-          <strong className="tp-kpi__value">{preventive}</strong>
-          <span className="tp-kpi__note">
-            {inKits} em kits vigentes · {serialized} por número de série
-          </span>
-        </div>
-        <div className={`tp-kpi ${noStock > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Sem saldo</span>
-          <strong className="tp-kpi__value">{noStock}</strong>
-          <span className="tp-kpi__note">itens zerados no almoxarifado</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores dos materiais" loading={isPending}>
+        <Kpi
+          name="Materiais ativos"
+          value={activeAll.length}
+          reading={inactiveCount > 0 ? `${inactiveCount} ${inactiveCount === 1 ? 'desativado' : 'desativados'}` : 'nenhum desativado'}
+        />
+        <Kpi name="Em estoque" value={brl(stockValue)} tone="good" reading="a custo médio" readingExtra=" do inventário (saldo × custo)" />
+        <Kpi
+          name="Lista preventiva"
+          value={preventive}
+          reading={`${inKits} em kits · ${serialized} com série`}
+          action={{ label: 'Ver a lista preventiva', short: 'Ver', onClick: () => setOnlyPreventive(!onlyPreventive) }}
+          selected={onlyPreventive}
+        />
+        <Kpi name="Sem saldo" value={noStock} tone={noStock > 0 ? 'warn' : 'good'} reading="itens zerados no almoxarifado" />
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">

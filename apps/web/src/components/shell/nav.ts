@@ -70,7 +70,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/', key: 'dashboard', icon: LayoutDashboard },
       { to: '/daily', key: 'daily', icon: Sunrise, roles: [ADMIN, PCM, MANUTENCAO, CCO, PLANTAO, GESTAO], paused: 'Ajuste 6 do cliente' },
-      { to: '/checklist', key: 'dailyCheck', icon: ListChecks, roles: [ADMIN, PCM, MANUTENCAO, MECANICO, INSPETOR, CCO, PLANTAO] },
+      { to: '/checklist', key: 'dailyCheck', icon: ListChecks, roles: [ADMIN, PCM, MANUTENCAO, MECANICO, INSPETOR, CCO, PLANTAO], paused: 'Oculto a pedido do cliente (21/12/2026)' },
     ],
   },
   {
@@ -146,4 +146,18 @@ export const PAUSED_PATHS = new Set(
 
 export function navItemByKey(key: string): NavItem | undefined {
   return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.key === key);
+}
+
+/**
+ * Os grupos do menu para o perfil, já sem as telas pausadas e sem o que ele não pode ver
+ * (subitens incluídos). É a fonte única do menu lateral e da busca de telas (Ctrl K).
+ */
+export function navGroupsFor(role: UserRole | undefined): NavGroup[] {
+  // O abastecedor trabalha no aplicativo do celular; no navegador fica só o perfil (como em navItemsFor).
+  if (role === UserRole.ABASTECEDOR) return [];
+  const allowed = (i: NavItem) => !i.paused && (!i.roles || (role !== undefined && i.roles.includes(role)));
+  return NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter(allowed).map((i) => (i.children ? { ...i, children: i.children.filter(allowed) } : i)),
+  })).filter((g) => g.items.length > 0);
 }

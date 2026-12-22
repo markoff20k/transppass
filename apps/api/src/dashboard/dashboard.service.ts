@@ -8,7 +8,6 @@ import {
 } from '@prisma/client';
 import {
   type DowntimeCar,
-  AVAILABLE_STATUSES,
   VehicleStatus,
   type AvailabilityCar,
   type AvailabilityCars,
@@ -43,6 +42,7 @@ import { byVehicle, type VehicleScope } from '../common/vehicle-scope';
 import { FLEET_UNIVERSE, fleetFacets, resolveFleetGroup } from './fleet-group';
 import { previousRangeOf } from './previous-range';
 import { bacalhauVehicles } from './bacalhau';
+import { fleetNow } from './garage-flow';
 import { lastKmDay, mkbfEnd } from './km-through';
 import { recordsThrough } from './opened-full-day';
 import { MetricsService } from '../metrics/metrics.service';
@@ -149,25 +149,15 @@ export class DashboardService {
       this.metrics.mkbf(prevMonthStart, mkbfEnd(prevMonthEnd, dataThrough.km)),
     ]);
 
-    const byStatus = Object.fromEntries(Object.values(VehicleStatus).map((s) => [s, 0])) as Record<
-      VehicleStatus,
-      number
-    >;
-    for (const v of vehicles) byStatus[v.status] += 1;
     // Bacalhau como na Garagem / Fila (bacalhau.ts, a regra única do Dashboard): o carro travado
     // por peça, inclusive o que ainda está na fila da valeta, já sai aqui como AWAITING_PART e vem
     // marcado em `vehicles` (blockedByPart). `bacalhauFrom` segue no payload só para dizer de que
     // etapa cada um saiu: o byStatus já conta esses carros no Bacalhau, não se tira de novo.
+    // A conta é a de fleetNow (garage-flow.ts), a mesma do cartão "Fluxo da garagem agora": o anel
+    // e o fluxo nunca discordam.
     const stuckMap = await bacalhauVehicles(this.prisma);
-    const bacalhauFrom: Partial<Record<VehicleStatus, number>> = {};
-    for (const v of vehicles) {
-      const status = stuckMap.get(v.id);
-      if (!status) continue;
-      bacalhauFrom[status] = (bacalhauFrom[status] ?? 0) + 1;
-      byStatus[v.status] -= 1;
-      byStatus[VehicleStatus.AWAITING_PART] += 1;
-      v.blockedByPart = true;
-    }
+    const { byStatus, bacalhauFrom, available } = fleetNow(vehicles, stuckMap);
+    for (const v of vehicles) if (stuckMap.has(v.id)) v.blockedByPart = true;
     // Carro em limpeza é carro parado: a limpeza da OS aberta à mão não conta.
     const cleaning = await this.prisma.cleaning.count({
       where: { status: { not: 'DONE' }, workOrder: { status: { in: ['TECH_CLOSED', 'IN_INSPECTION', 'IN_CLEANING'] }, ...STOPS_VEHICLE } },
@@ -184,7 +174,6 @@ export class DashboardService {
     // O verso do cartão lista os mais antigos do mesmo conjunto.
     backs.queue.oldest = inQueue.flatMap((v) => (v.hours === null ? [] : [{ code: v.code, hours: v.hours }])).slice(0, 3);
 
-    const available = vehicles.filter((v) => AVAILABLE_STATUSES.includes(v.status)).length;
     const current = mkbfSeries[mkbfSeries.length - 1]?.mkbf ?? null;
 
     return {
@@ -1133,7 +1122,7 @@ export class DashboardService {
   }
 
   private async workOrders(now: Date, from: Date, to: Date = now) {
-    // "OS abertas" conta a partir da entrada na garagem; a que aguarda entrada não tem prazo a estourar.
+    // "OS abertas" conta a partir da entrada na garagem; a que aguarda entrada não tem prazo a vencer.
     // Abertas, atrasadas e liberadas são carga da oficina e contam a OS aberta à mão; o tempo
     // parado médio não, porque o carro dela não parou.
     const [open, overdue, released] = await Promise.all([

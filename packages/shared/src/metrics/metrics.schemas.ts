@@ -108,7 +108,7 @@ export interface DailyBoard {
   mkbf: { last30: number | null; previous30: number | null; kmLast30: number; returnsLast30: number };
   availability: { now: number; last7: number | null; target: number };
   rework: { rateLast30: number | null; inspectionsLast30: number; rejectionsLast30: number };
-  /** Até a Operação apurar viagens perdidas, o sistema usa as janelas de reposição estouradas. */
+  /** Até a Operação apurar viagens perdidas, o sistema usa as janelas de reposição vencidas. */
   lostTrips: { yesterday: number; last7: number; last30: number; note: string };
   workOrders: { open: number; overdue: number; openedYesterday: number; releasedYesterday: number; waitingPart: number; inQueue: number };
   events: { yesterday: number; last7: number; avgPerDay7: number };

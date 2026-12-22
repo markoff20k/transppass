@@ -66,6 +66,13 @@
 .gp-modal .gp-seg--grid.tp-segmented { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
 .gp-modal .gp-seg--tall.tp-segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gp-modal .gp-seg--tall .tp-segmented__item { min-height: 64px; }
+/* Uma opção só (a corretiva concluída): ocupa a linha inteira, sem meia caixa vazia ao lado. */
+.gp-modal .gp-seg--tall.tp-segmented:has(> .tp-segmented__item:only-child) { grid-template-columns: minmax(0, 1fr); }
+/* Toda escolha dos painéis é um botão com borda: grade (defeito), alta (inspeção, corretiva) e livre. */
+.gp-modal .gp-seg.tp-segmented { gap: 6px; padding: 6px; }
+.gp-modal .gp-seg .tp-segmented__item { border: 1px solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); }
+.gp-modal .gp-seg .tp-segmented__item:hover { border-color: var(--color-border-strong); background: var(--color-surface-hover); }
+.gp-modal .gp-seg .tp-segmented__item.is-active { border-color: transparent; }
 .gp-seg__label { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 /* Aprovado / Reprovado: o ícone já leva a cor; marcado, o botão inteiro (verde; vermelho fosco). */
 .gp-modal .gp-seg .tp-segmented__item[data-tone='success'] .gp-seg__label svg { color: var(--color-success); }
@@ -138,7 +145,7 @@
 .gp-pass__control { position: relative; display: flex; align-items: center; }
 .gp-pass__icon { position: absolute; left: 16px; color: var(--color-text-muted); pointer-events: none; }
 .gp-modal .gp-pass__control input.tp-input.tp-input--touch { width: 100%; height: 56px; min-height: 56px; padding: 0 56px 0 46px; font-size: var(--tp-text-lg); }
-.gp-modal .gp-pass__control input[type='password'].tp-input.tp-input--touch { letter-spacing: 0.12em; }
+.gp-modal .gp-pass__control input.is-masked.tp-input.tp-input--touch { letter-spacing: 0.12em; }
 .gp-pass__control input::-ms-reveal, .gp-pass__control input::-ms-clear { display: none; }
 .gp-modal .gp-pass__eye { position: absolute; right: 4px; width: 48px; height: 48px; min-height: 48px; padding: 0; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--color-text-muted); }
 .gp-modal .gp-pass__eye:hover { background: var(--color-surface-hover); color: var(--color-text); }

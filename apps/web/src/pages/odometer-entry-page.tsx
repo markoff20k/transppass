@@ -18,6 +18,7 @@ import { CarCode } from '@/components/ui/car-code';
 import { usePager } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 
 /**
  * RF-14 — lançamento diário de km da frota diesel, em lote.
@@ -104,35 +105,44 @@ export function OdometerEntryPage() {
   const passing = new Set(filters.rows);
   const shown = vehicles.filter((v) => passing.has(v) || v.id === editingId);
   const pager = usePager('km-lancamento', shown.length, filters.resetKey);
+  // Os indicadores de suspeita e recusa ligam e desligam o filtro da coluna Validação.
+  const validationFilter = filters.values.validation ?? '';
+  const toggleValidation = (label: string) => (validationFilter === label ? filters.set('validation', '') : filters.only('validation', label));
+  const readings = (n: number) => (n === 1 ? 'Ver a leitura' : `Ver as ${n.toLocaleString('pt-BR')} leituras`);
 
   if (isPending) return <BrandLoader size={44} label="Carregando frota" />;
 
   return (
     <form onSubmit={submit} className="tp-stack">
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Carros a lançar</span>
-          <strong className="tp-kpi__value">{vehicles.length}</strong>
-          <span className="tp-kpi__note">frota com km manual — eBUS vem por telemetria</span>
-        </div>
-        <div className={`tp-kpi ${pending === 0 && vehicles.length > 0 ? 'tp-kpi--good' : ''}`}>
-          <span className="tp-kpi__label">Preenchidos</span>
-          <strong className="tp-kpi__value">
-            {entries.length}<small className="tp-kpi__of"> / {vehicles.length}</small>
-          </strong>
-          <span className="tp-kpi__note">{pending === 0 ? 'dia completo' : `${pending} ainda sem leitura`}</span>
-        </div>
-        <div className={`tp-kpi ${suspect.length > 0 ? 'tp-kpi--warn' : ''}`}>
-          <span className="tp-kpi__label">Com suspeita</span>
-          <strong className="tp-kpi__value">{suspect.length}</strong>
-          <span className="tp-kpi__note">delta fora da média — entra marcado</span>
-        </div>
-        <div className={`tp-kpi ${blocking.length > 0 ? 'tp-kpi--danger' : ''}`}>
-          <span className="tp-kpi__label">Recusadas</span>
-          <strong className="tp-kpi__value">{blocking.length}</strong>
-          <span className="tp-kpi__note">km menor que o anterior ou salto impossível</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores do lançamento de km">
+        <Kpi name="Carros a lançar" value={vehicles.length} reading="frota com km manual" readingExtra=" · eBUS vem por telemetria" />
+        <Kpi
+          name="Preenchidos"
+          value={entries.length}
+          unit={`de ${vehicles.length.toLocaleString('pt-BR')}`}
+          tone={pending === 0 && vehicles.length > 0 ? 'good' : 'neutral'}
+          gauge={{ value: entries.length, total: vehicles.length }}
+          reading={pending === 0 ? 'dia completo' : `${pending} ainda sem leitura`}
+        />
+        <Kpi
+          name="Com suspeita"
+          value={suspect.length}
+          tone="warn"
+          reading="delta fora da média"
+          readingExtra=" · entra marcado"
+          action={suspect.length > 0 || validationFilter === VALIDATION_LABELS[2] ? { label: readings(suspect.length), short: 'Ver', onClick: () => toggleValidation(VALIDATION_LABELS[2]) } : undefined}
+          selected={suspect.length > 0 || validationFilter === VALIDATION_LABELS[2] ? validationFilter === VALIDATION_LABELS[2] : undefined}
+        />
+        <Kpi
+          name="Recusadas"
+          value={blocking.length}
+          tone="danger"
+          reading="km menor que o anterior"
+          readingExtra=" ou salto impossível"
+          action={blocking.length > 0 || validationFilter === VALIDATION_LABELS[3] ? { label: readings(blocking.length), short: 'Ver', onClick: () => toggleValidation(VALIDATION_LABELS[3]) } : undefined}
+          selected={blocking.length > 0 || validationFilter === VALIDATION_LABELS[3] ? validationFilter === VALIDATION_LABELS[3] : undefined}
+        />
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">

@@ -11,7 +11,7 @@ import type { TaskStatus, WorkOrderStatus } from './work-order.schemas.js';
  *
  * Tom, com parcimônia: `info` (azul) o serviço está andando, `danger` (vermelho) só no
  * retrabalho, `success` (verde) pronto para liberar; todo o resto é `neutral`. O roxo
- * não entra aqui: ele é do prazo estourado, que a previsão de saída já mostra.
+ * não entra aqui: ele é do prazo vencido, que a previsão de saída já mostra.
  */
 export type WorkOrderStageKey =
   | 'AWAITING_ENTRY'

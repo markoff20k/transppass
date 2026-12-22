@@ -12,6 +12,7 @@ import { PreventiveBurndownService } from './preventive-burndown.service';
 import { FoundDefectsService } from './found-defects.service';
 import { MaintenanceCostService } from './maintenance-cost.service';
 import { CriticalCarsService } from './critical-cars.service';
+import { GarageFlowService } from './garage-flow.service';
 import { VehicleScanController } from './vehicle-scan.controller';
 import { RainService } from './rain.service';
 import { TrafficService } from './traffic.service';
@@ -19,7 +20,7 @@ import { TrafficService } from './traffic.service';
 @Module({
   imports: [MetricsModule, EventsModule, ConsumptionModule, VehiclesModule],
   controllers: [DashboardController, VehicleScanController],
-  providers: [DashboardService, NoticesService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService, MaintenanceCostService, CriticalCarsService, RainService, TrafficService],
+  providers: [DashboardService, NoticesService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService, MaintenanceCostService, CriticalCarsService, GarageFlowService, RainService, TrafficService],
   // A frase do dia da ia.Transppass lê a mesma foto da garagem que o Dashboard mostra.
   exports: [DashboardService, WidgetsService, ImpactService, PreventiveBurndownService, FoundDefectsService, MaintenanceCostService, CriticalCarsService],
 })

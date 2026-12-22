@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Bus } from 'lucide-react';
@@ -16,6 +16,7 @@ import { formatDate, formatNumber } from '@/lib/format';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { useCarLabel } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
@@ -43,16 +44,13 @@ import {
 import {
   ENERGY_LABEL,
   WEEKLY_FROM_DAYS,
-  badgeToneClass,
   bucketWeekly,
   dayLabel,
-  deviationClass,
   flagTone,
   fmtAmount,
   fmtDeviation,
   fmtRatio,
   improvement,
-  kpiToneClass,
   ratioFormula,
   unitsOf,
   horizonTitle,
@@ -172,6 +170,7 @@ export function ConsumptionVehiclePage() {
     dayFilters.rows.length,
     `${dayFilters.resetKey}|${id}|${from}|${to}|${daySort.key}:${daySort.dir}`,
   );
+  const daysRef = useRef<HTMLElement>(null);
   const weekly = period.days > WEEKLY_FROM_DAYS;
   const trend = useMemo(
     () => (data ? (weekly ? bucketWeekly(data.energy, data.daily) : data.daily) : []),
@@ -197,19 +196,39 @@ export function ConsumptionVehiclePage() {
   const delta = improvement(energy, cur.ratio, data.previous.ratio);
   const tone = flagTone(data.flag);
   const empty = cur.days === 0;
+  // Cor do desvio só quando ela diz algo: âmbar acima do grupo, verde quando gasta claramente menos.
+  const devTone =
+    data.flag === ConsumptionFlag.HIGH
+      ? 'warn'
+      : data.flag === ConsumptionFlag.OK && data.deviation !== null && data.deviation <= -0.07
+        ? 'good'
+        : 'neutral';
+  // "Dias rodados sem registro" liga e desliga o filtro de Observação da tabela Dia a dia (salvo na conta).
+  const noFuelOn = (dayFilters.values.note ?? '') === DAY_NOTES[0];
+  // Sem registro nenhum no período a tabela não aparece: aí a peça é só informativa.
+  const canOpenDays = !empty && (data.daysKmWithoutFuel > 0 || noFuelOn);
+  const toggleNoFuel = () => {
+    if (noFuelOn) {
+      dayFilters.set('note', '');
+      return;
+    }
+    dayFilters.only('note', DAY_NOTES[0]);
+    requestAnimationFrame(() =>
+      daysRef.current?.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      }),
+    );
+  };
 
   return (
     <RefreshVeil active={isPlaceholderData} label={`Calculando o consumo ${periodPhrase(period)}`}>
       <div className={`cons cons--${energy.toLowerCase()}`}>
-        <div className="tp-kpi-row">
-          <div className={`tp-kpi ${empty ? '' : kpiToneClass(tone)}`}>
-            <span className="tp-kpi__label">
-              Rendimento · {label}
-              <InfoTip
-                label="Como o rendimento do carro é calculado"
-                align="end"
-                className="fleet-tip"
-              >
+        <KpiRow label={`Números do carro: ${label}`}>
+          <Kpi
+            name="Rendimento"
+            tip={
+              <InfoTip label="Como o rendimento do carro é calculado" align="end" className="fleet-tip">
                 <b>{u.ratio} do carro</b>
                 <span>
                   {ratioFormula(energy, cur)}: a soma de todo o período, não a média dos dias. O
@@ -217,87 +236,86 @@ export function ConsumptionVehiclePage() {
                   referência é a mediana dos carros do grupo com pelo menos 5 dias de registro.
                 </span>
               </InfoTip>
-            </span>
-            <strong className="tp-kpi__value">
-              {empty ? (
-                '—'
-              ) : (
-                <>
-                  {fmtRatio(cur.ratio)} <small className="tp-kpi__of">{u.ratio}</small>
-                </>
-              )}
-            </strong>
-            <span className="tp-kpi__note">
-              {empty ? (
-                `sem dados de consumo ${phrase}`
-              ) : (
-                <>
-                  mediana do grupo {fmtRatio(data.reference)} ·{' '}
-                  <span className={`tp-badge ${badgeToneClass(tone)}`}>
-                    {CONSUMPTION_FLAG_LABELS[data.flag]}
-                  </span>
-                </>
-              )}
-            </span>
-          </div>
-          <div className="tp-kpi">
-            <span className="tp-kpi__label">vs grupo</span>
-            <strong className={`tp-kpi__value ${deviationClass(data.flag, data.deviation)}`}>
-              {fmtDeviation(data.deviation)}
-            </strong>
-            <span className="tp-kpi__note">
-              {data.rank
-                ? `${data.rank.position}º de ${data.rank.of} ${data.tech ?? ''} (do melhor ao pior)`
+            }
+            value={empty ? null : fmtRatio(cur.ratio)}
+            unit={empty ? undefined : u.ratio}
+            tone={empty ? 'neutral' : tone}
+            reading={
+              empty ? undefined : (
+                <em data-d={tone === 'good' ? 'good' : tone === 'warn' ? 'bad' : undefined}>
+                  {CONSUMPTION_FLAG_LABELS[data.flag]}
+                </em>
+              )
+            }
+            readingExtra={empty ? undefined : ` · mediana ${fmtRatio(data.reference)}`}
+          />
+          <Kpi
+            name="Contra o grupo"
+            value={data.deviation === null ? null : fmtDeviation(data.deviation)}
+            tone={devTone}
+            reading={
+              data.rank
+                ? `${data.rank.position}º de ${data.rank.of} ${data.tech ?? ''}`.trim()
                 : data.flag === ConsumptionFlag.FEW_DAYS
                   ? 'fora do ranking: menos de 5 dias de registro'
                   : data.deviation === null
                     ? 'amostra pequena demais para comparar'
-                    : 'gasta mais que o grupo quando positivo'}
-            </span>
-          </div>
-          <div
-            className={`tp-kpi ${delta === null ? '' : delta > 0.01 ? 'tp-kpi--good' : delta < -0.01 ? 'tp-kpi--warn' : ''}`}
-          >
-            <span className="tp-kpi__label">vs {cmp.name}</span>
-            <strong className="tp-kpi__value">
-              {delta === null
-                ? '—'
-                : Math.abs(delta) <= 0.01
-                  ? 'estável'
-                  : `${delta > 0 ? 'melhorou' : 'piorou'} ${fmtDeviation(Math.abs(delta), 1).replace(/^[+−]/, '')}`}
-            </strong>
-            <span className="tp-kpi__note">
-              {data.previous.days > 0
-                ? `${cmp.range}: ${fmtRatio(data.previous.ratio)} ${u.ratio} em ${data.previous.days} ${data.previous.days === 1 ? 'dia' : 'dias'}`
-                : `sem dados em ${cmp.range}`}
-            </span>
-          </div>
-          <div className="tp-kpi">
-            <span className="tp-kpi__label">{u.amountLong}</span>
-            <strong className="tp-kpi__value">
-              {empty ? (
-                '—'
-              ) : (
+                    : 'gasta mais que o grupo quando positivo'
+            }
+            readingExtra={data.rank ? ' (do melhor ao pior)' : undefined}
+          />
+          <Kpi
+            name={`Contra ${cmp.name}`}
+            value={delta === null ? null : Math.abs(delta) <= 0.01 ? 'estável' : fmtDeviation(Math.abs(delta), 1).replace(/^[+−]/, '')}
+            tone={delta === null ? 'neutral' : delta > 0.01 ? 'good' : delta < -0.01 ? 'warn' : 'neutral'}
+            reading={
+              data.previous.days > 0 ? (
                 <>
-                  {fmtAmount(cur.amount)} <small className="tp-kpi__of">{u.amount}</small>
+                  {delta !== null && Math.abs(delta) > 0.01 && (
+                    <>
+                      <em data-d={delta > 0 ? 'good' : 'bad'}>{delta > 0 ? 'melhorou' : 'piorou'}</em> ·{' '}
+                    </>
+                  )}
+                  antes {fmtRatio(data.previous.ratio)} {u.ratio}
                 </>
-              )}
-            </strong>
-            <span className="tp-kpi__note">
-              {cur.days} {cur.days === 1 ? 'dia' : 'dias'} com registro de {period.days} ·{' '}
-              {formatNumber(cur.km)} km
-            </span>
-          </div>
-          <div className={`tp-kpi ${data.daysKmWithoutFuel > 0 ? 'tp-kpi--warn' : ''}`}>
-            <span className="tp-kpi__label">Dias rodados sem registro</span>
-            <strong className="tp-kpi__value">{data.daysKmWithoutFuel}</strong>
-            <span className="tp-kpi__note">
-              {data.daysKmWithoutFuel > 0
-                ? 'o km desses dias entra na conta; o consumo, não'
-                : 'todo dia rodado tem consumo registrado'}
-            </span>
-          </div>
-        </div>
+              ) : (
+                'Sem dados para este período'
+              )
+            }
+            readingExtra={
+              data.previous.days > 0
+                ? ` · ${cmp.range}, ${data.previous.days} ${data.previous.days === 1 ? 'dia' : 'dias'}`
+                : undefined
+            }
+          />
+          <Kpi
+            name={u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)}
+            value={empty ? null : fmtAmount(cur.amount)}
+            unit={empty ? undefined : u.amount}
+            reading={empty ? undefined : `${cur.days} ${cur.days === 1 ? 'dia' : 'dias'} com registro de ${period.days}`}
+            readingExtra={` · ${formatNumber(cur.km)} km`}
+          />
+          <Kpi
+            name="Dias rodados sem registro"
+            value={data.daysKmWithoutFuel}
+            tone={data.daysKmWithoutFuel > 0 ? 'warn' : 'neutral'}
+            reading={
+              data.daysKmWithoutFuel > 0
+                ? 'km na conta, sem o consumo'
+                : 'todo dia rodado tem registro'
+            }
+            action={
+              canOpenDays
+                ? {
+                    label: data.daysKmWithoutFuel === 1 ? 'Ver esse dia' : 'Ver esses dias',
+                    short: 'Ver',
+                    onClick: toggleNoFuel,
+                  }
+                : undefined
+            }
+            selected={canOpenDays ? noFuelOn : undefined}
+          />
+        </KpiRow>
 
         {data.stalls.length > 0 && (
           <div className="cons-quality" role="status">
@@ -391,7 +409,7 @@ export function ConsumptionVehiclePage() {
         </section>
 
         {!empty && (
-          <section className="tp-card">
+          <section className="tp-card kc-anchor" ref={daysRef}>
             <div className="tp-card__head">
               <div>
                 <h3>Dia a dia</h3>

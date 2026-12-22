@@ -47,7 +47,7 @@ export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   rework: 'Serviço reprovado a refazer',
   release: 'Carro pronto para liberar',
   close: 'OS a encerrar',
-  overdue: 'OS com a previsão estourada',
+  overdue: 'OS com a previsão vencida',
   queue: 'Carro na fila da oficina',
   unassigned: 'Serviço sem técnico',
   task: 'Serviço atribuído a você',
@@ -94,7 +94,7 @@ export const PENDING_KIND_TEAMS: Record<PendingKind, { teams: UserRole[]; escala
   part: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   kit: { teams: ['ESTOQUE'], escalateTo: ['PCM'] },
   preventive: { teams: ['PCM'], escalateTo: ['GESTAO'] },
-  // O PCM programa a parada; a Manutenção recebe quando a tolerância estoura.
+  // O PCM programa a parada; a Manutenção recebe quando a tolerância vence.
   tolerance: { teams: ['PCM'], escalateTo: ['MANUTENCAO', 'GESTAO'] },
 };
 

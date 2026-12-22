@@ -391,7 +391,7 @@ function buildNotices() {
       severity: 'critical',
       kind: 'workorders',
       area: 'Oficina',
-      title: 'OS OS-2026-0392 do carro 10003 estourou o prazo há 1 dia, parada aguardando peça',
+      title: 'OS OS-2026-0392 do carro 10003 está atrasada há 1 dia, parada aguardando peça',
       text: 'Aberta há 3 dias, previsão de conclusão era 20/11, 16:00.',
       to: '/os/wo-1',
       at: ago(26 * 60),

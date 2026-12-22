@@ -21,6 +21,8 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { overviewQuery } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
 import { ActiveFilters } from '@/components/ui/active-filters';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus, type OfficeStatusOf } from '@/components/garage/use-office-status';
 import {
   SITUATION_FAMILIES,
   situationOf,
@@ -32,7 +34,7 @@ import {
  * "A frota agora": o cartão-resumo da frota em operação e um mini cartão por carro fora dela.
  *
  * Resumo: quantos estão em operação, quem sai da manutenção hoje, a próxima saída, as
- * previsões estouradas e as preventivas próximas (com o caminho para encaixar).
+ * previsões vencidas e as preventivas próximas (com o caminho para encaixar).
  * Frente do carro: figura, prefixo, modelo · tecnologia, um selo de situação (o mesmo da
  * Garagem / Fila), há quanto tempo está fora, o problema e a previsão de volta.
  * Verso: a OS, a etapa, com quem está, o que falta e os números de 30 dias.
@@ -89,6 +91,8 @@ interface Row {
   sym: string;
   sys: string;
   os: string | null;
+  /** O estado da Garagem do carro com OS (Pendente, Serviço, Aguardando, Bacalhau): o selo diz o mesmo de toda tela. */
+  office: OfficeStatusOf | null;
 }
 
 /** Tempo no formato do sistema ("45 min", "21h47"); de 24 h em diante, em dias. */
@@ -135,7 +139,9 @@ function blockedByPart(v: DashboardVehicle & { blockedByPart?: boolean | null },
   return v.blockedByPart ?? q?.stage?.key === 'BACALHAU';
 }
 
-function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: number): Row[] {
+type OfficeOf = ReturnType<typeof useOfficeStatus>;
+
+function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: number, office: OfficeOf): Row[] {
   const byCode = new Map(queue.filter((q) => q.status !== 'DONE').map((q) => [q.vehicleCode, q]));
   // Posição na fila contada só entre os carros que de fato aguardam valeta: o travado por peça
   // (Bacalhau) e a OS avulsa ficam fora, pela mesma regra dos Avisos.
@@ -170,16 +176,18 @@ function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: numbe
     } else {
       [sit, fam, stage, owner, action] = STATUS_SIT[v.status] ?? ['Parado', 'wait', 'Fora de serviço', 'Manutenção', 'definir o destino'];
     }
+    // Carro com OS: o selo com o nome da Garagem, a mesma conta da planilha.
+    const off = q?.workOrderId ? office(q.workOrderId, '', q.stage?.key) : null;
     const tech = q?.tasks.find((t) => t.status === 'IN_PROGRESS' && t.technicianName)?.technicianName ?? null;
     const since = q?.enteredAt ? new Date(q.enteredAt).getTime() : now - (v.hoursInState ?? 0) * HOUR;
-    // O prazo é o da OS (a mesma régua dos Avisos e de "OS com prazo estourado"); sem OS, a conta da fila.
+    // O prazo é o da OS (a mesma régua dos Avisos e de "OS com prazo vencido"); sem OS, a conta da fila.
     const due = q?.workOrderDueAt ?? q?.estimatedCompletionAt;
     const eta = due ? new Date(due).getTime() : null;
     const full = q?.failureDescription ?? v.reason ?? '';
     const reason = full.replace(/\s*—\s*subsistema não identificado/i, '').trim();
     const [sym = '', ...rest] = reason.split(' · ');
     rows.push({
-      v, q, sit, fam, stage, detail, owner, tech, action, bacalhau, blocked, eta,
+      v, q, sit: off?.status ? off.label : sit, fam, stage, detail, owner, tech, action, bacalhau, blocked, eta, office: off?.status ? off : null,
       late: eta !== null && eta < now,
       hours: (now - since) / HOUR,
       safety: !!q?.isSafety,
@@ -260,7 +268,8 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
   });
 
   const now = useNow(queueQuery.dataUpdatedAt);
-  const rows = useMemo(() => rowsOf(vehicles, queueQuery.data ?? [], now), [vehicles, queueQuery.data, now]);
+  const office = useOfficeStatus();
+  const rows = useMemo(() => rowsOf(vehicles, queueQuery.data ?? [], now, office), [vehicles, queueQuery.data, now, office]);
 
   const q = search.trim().toLowerCase();
   const visible = rows.filter(
@@ -318,7 +327,7 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
                 {SITUATION_FAMILIES.map((f) => seg(f.key, f.label, f.tip))}
               </span>
               <span className="tp-segmented fx-legend fx-legend--late" role="group" aria-label="Filtrar pelos atrasados">
-                {seg('late', 'Atrasados', 'Previsão de volta estourada')}
+                {seg('late', 'Atrasados', 'Previsão de volta vencida')}
               </span>
             </span>
             <label className="tp-search fx-search">
@@ -429,7 +438,7 @@ function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[];
               {late > 0 && (
                 <span className="fx-late">
                   <i className="fx-dot fx-dot--late" aria-hidden />
-                  {late} com prazo estourado
+                  {late} com prazo vencido
                 </span>
               )}
             </dd>
@@ -493,9 +502,13 @@ function CarCard({ row: r, now }: { row: Row; now: number }) {
             <Wrench aria-hidden />
           </button>
           <div className="fx-state">
-            <span className="tp-badge fx-badge" data-sit={r.fam} title={r.detail ? `${r.stage} · ${r.detail}` : r.stage}>
-              {r.sit}
-            </span>
+            {r.office ? (
+              <OfficeStatusBadge of={r.office} title={r.detail ? `${r.stage} · ${r.detail}` : r.stage} />
+            ) : (
+              <span className="tp-badge fx-badge" data-sit={r.fam} title={r.detail ? `${r.stage} · ${r.detail}` : r.stage}>
+                {r.sit}
+              </span>
+            )}
             <span className="fx-since" title={`Fora da operação há ${dur(r.hours)}`}>
               fora há <b>{dur(r.hours)}</b>
             </span>
@@ -583,7 +596,7 @@ function CarBack({
         <Undo2 aria-hidden />
       </button>
       <div className="fx-stage">
-        <span className="tp-badge fx-badge" data-sit={r.fam}>{r.sit}</span>
+        {r.office ? <OfficeStatusBadge of={r.office} /> : <span className="tp-badge fx-badge" data-sit={r.fam}>{r.sit}</span>}
         {det && <span className="fx-stage__det" title={`${r.stage} · ${det}`}>{det}</span>}
       </div>
       <dl className="fx-todo">

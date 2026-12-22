@@ -1,3 +1,4 @@
+import { iaName } from '../../common/brand';
 import { MaterialRequestStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import {
@@ -50,8 +51,8 @@ const MIN_EVENTS = 10;
 /** Peças sugeridas, como na Garagem. */
 const MAX_PARTS = 6;
 const PART_REQUESTED: MaterialRequestStatus[] = [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED];
-const NATUREZA =
-  'Ponto de partida tirado do histórico da frota, não é diagnóstico: quem constata o defeito é a oficina na inspeção. A ia.Transppass só sugere; nenhuma ação, pedido de peça ou OS é feito por ela.';
+const natureza = () =>
+  `Ponto de partida tirado do histórico da frota, não é diagnóstico: quem constata o defeito é a oficina na inspeção. A ${iaName()} só sugere; nenhuma ação, pedido de peça ou OS é feito por ela.`;
 
 const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 const pct = (part: number, total: number, d = 1) => (total > 0 ? round((part / total) * 100, d) : 0);
@@ -709,7 +710,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
         ? { base: `${partsLevel?.label ?? ''}: ${partsBase} fichas com peça aplicada (todo o histórico)`, pecas }
         : { aviso: 'Sem peça aplicada no histórico dessa falha' },
       ...(carro ? { carro } : {}),
-      sugestoes: { natureza: NATUREZA, itens },
+      sugestoes: { natureza: natureza(), itens },
     };
   }
 

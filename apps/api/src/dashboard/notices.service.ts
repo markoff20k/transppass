@@ -21,7 +21,7 @@ const TRIAGE_WARN_MIN = 10;
 const TRIAGE_CRIT_MIN = 30;
 /** Carro na fila da oficina sem valeta. */
 const QUEUE_WARN_H = 12;
-/** OS e peça com prazo estourado: atenção ao vencer, crítico depois disto. */
+/** OS e peça com prazo vencido: atenção ao vencer, crítico depois disto. */
 const WO_CRIT_H = 24;
 const PART_CRIT_H = 48;
 /** Janela de carro reserva fechando. */
@@ -53,7 +53,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  *
  *   [Socorro]       carro quebrado na rua, aguardando socorro ou com socorro no local
  *   [CCO]           ficha registrada sem triagem
- *   [Oficina]       falha de segurança em aberto, OS com prazo estourado,
+ *   [Oficina]       falha de segurança em aberto, OS com prazo vencido,
  *                   carro liberado há pouco (boa notícia)
  *   [Almoxarifado]  peça com prazo vencido segurando uma OS
  *   [Fila]          carro esperando valeta além da conta
@@ -249,11 +249,11 @@ export class NoticesService {
     });
   }
 
-  // --- [Oficina] OS com prazo estourado -------------------------------------------------
+  // --- [Oficina] OS com prazo vencido -------------------------------------------------
 
   private async workOrders(now: Date): Promise<DashboardNotice[]> {
     const rows = await this.prisma.workOrder.findMany({
-      // A previsão nasce na entrada na garagem: OS aguardando entrada não tem prazo a estourar.
+      // A previsão nasce na entrada na garagem: OS aguardando entrada não tem prazo a vencer.
       where: { status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] }, estimatedCompletionAt: { lt: now }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
       orderBy: { estimatedCompletionAt: 'asc' },
       take: 12,
@@ -280,7 +280,7 @@ export class NoticesService {
         severity: lateH >= WO_CRIT_H ? 'critical' : 'warning',
         kind: 'workorders',
         area: 'Oficina',
-        title: `A ${w.code} do carro ${carLabel(w.vehicle)} estourou o prazo ${since(forecast, now)}, ${stage[w.status]}`,
+        title: `A ${w.code} do carro ${carLabel(w.vehicle)} está atrasada ${since(forecast, now)}, ${stage[w.status]}`,
         text: `Aberta ${since(w.openedAt, now)}, previsão de conclusão era ${due}.`,
         to: `/os/${w.id}`,
         at: forecast.toISOString(),

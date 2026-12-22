@@ -132,7 +132,7 @@ function PendingRow({
 }) {
   const to = item.kind === 'backlog' ? '/preventiva' : item.workOrderId ? `/os/${item.workOrderId}` : null;
   return (
-    // Vermelho só para o serviço reprovado (refazer); o resto que estourou ou espera decisão pede ação: roxo.
+    // Vermelho só para o serviço reprovado (refazer); o resto que venceu ou espera decisão pede ação: roxo.
     <li className={`mpend__item is-${item.severity === 'critical' && item.kind !== 'rework' ? 'pending' : item.severity}`}>
       <i className="mpend__dot" aria-hidden />
       <span className="mpend__car"><CarCode code={item.vehicleCode} /></span>

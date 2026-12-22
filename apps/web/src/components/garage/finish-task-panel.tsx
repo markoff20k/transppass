@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client';
 import { garagePost } from './garage-api';
 import { ConfirmFooter, LeaderConfirmBlock, useLeaderConfirm } from './leader-confirm';
 import { Loading, PanelShell, Seg } from './panel-kit';
+import { serviceSubject } from './panel-subject';
 
 const OTHER = '__outro__';
 
@@ -44,15 +45,23 @@ export function FinishTaskPanel({ row, taskId, onClose }: { row: GarageSheetRow;
       row={row}
       letter="L"
       title={task ? `Concluir a tarefa ${task.code}` : 'Concluir tarefa'}
+      subject={serviceSubject(task)}
       onClose={onClose}
       footer={<ConfirmFooter c={c} label="Concluir tarefa" onCancel={onClose} />}
     >
-      {task && (
-        <p className="gp-hint">
-          <b>{task.code}</b> · {task.description}
-          {task.technicianName && <> · {task.technicianName}</>}
-        </p>
-      )}
+      {task &&
+        (serviceSubject(task) ? (
+          task.technicianName && (
+            <p className="gp-hint">
+              Mecânico: <b>{task.technicianName}</b>
+            </p>
+          )
+        ) : (
+          <p className="gp-hint">
+            <b>{task.code}</b> · {task.description}
+            {task.technicianName && <> · {task.technicianName}</>}
+          </p>
+        ))}
       {systemCode && found.isLoading && <Loading text="Abrindo os defeitos do sistema…" />}
       {needsFound && (
         <div className="gp-block" {...c.mark('gp-found')}>

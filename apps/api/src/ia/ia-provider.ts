@@ -1,3 +1,4 @@
+import { iaName } from '../common/brand';
 import Anthropic from '@anthropic-ai/sdk';
 import type { IaProviderKind, IaUsage } from '@app/shared';
 
@@ -61,10 +62,10 @@ export const addUsage = (a: IaUsage, b: IaUsage): IaUsage => ({
  * para o usuário a IA é só a ia.Transppass (o detalhe técnico vai para o log).
  */
 export function describeProviderError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return 'o acesso da ia.Transppass está mal configurado; avise o administrador do sistema';
-  if (err instanceof Anthropic.RateLimitError) return 'a ia.Transppass está com muitas perguntas agora; tente de novo em instantes';
-  if (err instanceof Anthropic.BadRequestError) return 'a ia.Transppass não conseguiu processar esta pergunta';
-  if (err instanceof Anthropic.APIConnectionError) return 'a ia.Transppass está fora do ar no momento (rede ou tempo esgotado)';
-  if (err instanceof Anthropic.APIError) return `a ia.Transppass respondeu com erro ${err.status ?? ''}`.trim();
-  return 'a ia.Transppass teve um erro inesperado; tente de novo';
+  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return `o acesso da ${iaName()} está mal configurado; avise o administrador do sistema`;
+  if (err instanceof Anthropic.RateLimitError) return `a ${iaName()} está com muitas perguntas agora; tente de novo em instantes`;
+  if (err instanceof Anthropic.BadRequestError) return `a ${iaName()} não conseguiu processar esta pergunta`;
+  if (err instanceof Anthropic.APIConnectionError) return `a ${iaName()} está fora do ar no momento (rede ou tempo esgotado)`;
+  if (err instanceof Anthropic.APIError) return `a ${iaName()} respondeu com erro ${err.status ?? ''}`.trim();
+  return `a ${iaName()} teve um erro inesperado; tente de novo`;
 }

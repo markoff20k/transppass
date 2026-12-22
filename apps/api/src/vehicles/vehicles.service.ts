@@ -22,6 +22,7 @@ import {
   COMPONENT_NEAR_LIFE_PCT,
   describeFailureCode,
   isBacalhau,
+  READY_TO_RELEASE_VEHICLE_STATUSES,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -107,7 +108,42 @@ export class VehiclesService {
       this.prisma.vehicle.count({ where }),
     ]);
 
-    return paginate(rows.map(toVehicle), total, { page: query.page, perPage: query.perPage });
+    const ready = await this.readyToRelease(rows);
+    return paginate(
+      rows.map((v) => ({ ...toVehicle(v), readyToRelease: ready.has(v.id) })),
+      total,
+      { page: query.page, perPage: query.perPage },
+    );
+  }
+
+  /**
+   * Os carros cuja OS que os segura já está pronta para liberar (serviços aprovados e carro limpo):
+   * o selo diz "Pronto para liberar" em vez de "Em inspeção". Só lê a OS dos carros em inspeção ou
+   * em limpeza; o status do carro e as contas que dependem dele não mudam.
+   */
+  private async readyToRelease(vehicles: { id: string; status: PrismaVehicleStatus }[]): Promise<Set<string>> {
+    const ids = vehicles.filter((v) => READY_TO_RELEASE_VEHICLE_STATUSES.includes(v.status)).map((v) => v.id);
+    if (!ids.length) return new Set();
+    const orders = await this.prisma.workOrder.findMany({
+      where: { vehicleId: { in: ids }, status: { notIn: NOT_HOLDING }, ...ROOT_WORK_ORDER },
+      orderBy: HOLDING_FIRST,
+      select: {
+        vehicleId: true,
+        ...STAGE_SELECT,
+        // Preventiva encaixada: as tarefas dela contam na etapa, como na página do carro.
+        linked: { where: { type: WorkOrderType.PREVENTIVE, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } }, select: { tasks: STAGE_SELECT.tasks } },
+      },
+    });
+    const seen = new Set<string>();
+    const ready = new Set<string>();
+    // A primeira OS de cada carro é a que o segura (HOLDING_FIRST), como na página do carro.
+    for (const wo of orders) {
+      if (seen.has(wo.vehicleId)) continue;
+      seen.add(wo.vehicleId);
+      const stage = stageOf({ ...wo, tasks: [...wo.tasks, ...wo.linked.flatMap((l) => l.tasks)] });
+      if (stage.key === 'READY_TO_RELEASE') ready.add(wo.vehicleId);
+    }
+    return ready;
   }
 
   /**
@@ -135,6 +171,7 @@ export class VehiclesService {
     for (const c of checksToday) if (!driverByVehicle.has(c.vehicleId) && c.operator) driverByVehicle.set(c.vehicleId, c.operator.name);
     const woByVehicle = new Map<string, string>();
     for (const w of openWos) if (!woByVehicle.has(w.vehicleId)) woByVehicle.set(w.vehicleId, w.code);
+    const ready = await this.readyToRelease(vehicles);
 
     const rows: FleetPanelRow[] = vehicles.map((v) => {
       const lastReadingAt = v.kmProjection?.lastReadingAt ?? v.lastReadingAt;
@@ -152,6 +189,7 @@ export class VehiclesService {
         nextPackageProgress: next?.progress ?? null,
         driverName: driverByVehicle.get(v.id) ?? null,
         openWorkOrderCode: woByVehicle.get(v.id) ?? null,
+        readyToRelease: ready.has(v.id),
       };
     });
 
@@ -289,6 +327,7 @@ export class VehiclesService {
     ]);
     // OS do carro com as tarefas da preventiva encaixada somadas.
     const holding = openWo ? { ...openWo, tasks: [...openWo.tasks, ...openWo.linked.flatMap((l) => l.tasks)] } : null;
+    const holdingStage = holding ? stageOf(holding) : null;
     const linesMap = new Map<string, { line: string; days: Set<string>; kmInLine: number; kmIdle: number; trips: number }>();
     for (const l of lineDays) {
       const key = l.line ?? '—';
@@ -326,7 +365,7 @@ export class VehiclesService {
     const lastReadingAt = v.kmProjection?.lastReadingAt ?? v.lastReadingAt;
 
     return {
-      vehicle: toVehicle(v),
+      vehicle: { ...toVehicle(v), readyToRelease: READY_TO_RELEASE_VEHICLE_STATUSES.includes(v.status) && holdingStage?.key === 'READY_TO_RELEASE' },
       garageName: v.garage?.name ?? null,
       projectedKm: v.kmProjection?.projectedKm ?? null,
       avgDailyKm: avg,

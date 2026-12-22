@@ -1,8 +1,11 @@
+import { brand } from '@/brand/brand';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Bot, Repeat2, Undo2 } from 'lucide-react';
 import { useI18n } from '@/i18n/i18n.context';
 import { IaName } from '@/features/ia/ia-mark';
+// O material das faces (peça em relevo, sem contorno) é o do Console de indicadores.
+import './kpi-console.css';
 
 /**
  * Cartão de KPI que vira: na frente o número, no verso o porquê — a leitura
@@ -35,7 +38,7 @@ export function FlipKpi({
 }) {
   const { t } = useI18n();
   const [flipped, setFlipped] = useState(false);
-  const cls = `tp-kpi${className ? ` ${className}` : ''}`;
+  const cls = `tp-kpi tp-kpi--mat${className ? ` ${className}` : ''}`;
   const title = (
     <span className="tp-kpi__label">
       {icon}
@@ -127,7 +130,7 @@ export function FlipKpi({
  */
 export function KpiAi({ children, title }: { children: ReactNode; title?: string }) {
   // A frase cortada no verso fica inteira na dica: texto puro de quem chama, ou a própria frase.
-  const tip = title ?? (typeof children === 'string' ? `ia.Transppass ${children}` : undefined);
+  const tip = title ?? (typeof children === 'string' ? `${brand.ia} ${children}` : undefined);
   return (
     <p className="kpi-ai" title={tip}>
       <Bot size={12} aria-hidden />

@@ -123,6 +123,31 @@ export const VEHICLE_STATUS_LABELS: Record<VehicleStatus, string> = {
   OUT_OF_SERVICE: 'Fora de operação',
 };
 
+/**
+ * Carro com tudo pronto, só esperando a Manutenção liberar: serviços aprovados e carro limpo.
+ * Não é um estado do banco (o carro segue em inspeção, ou em limpeza na OS de limpeza, até a
+ * liberação, e as contas do Dashboard, da disponibilidade e do MKBF não mudam): é a etapa
+ * READY_TO_RELEASE da OS que segura o carro, lida na hora de mostrar o selo.
+ */
+export const VEHICLE_READY_TO_RELEASE_LABEL = 'Pronto para liberar';
+export const VEHICLE_READY_TO_RELEASE_HINT = 'Serviços aprovados e carro limpo: falta a Manutenção liberar.';
+
+/** O estado que o selo do carro mostra: "Pronto para liberar" quando a OS que o segura já está pronta. */
+export function vehicleStatusLabel(v: { status: VehicleStatus; readyToRelease?: boolean | null }): string {
+  return v.readyToRelease ? VEHICLE_READY_TO_RELEASE_LABEL : VEHICLE_STATUS_LABELS[v.status];
+}
+
+/** A dica do selo do carro, com o mesmo critério de `vehicleStatusLabel`. */
+export function vehicleStatusHint(v: { status: VehicleStatus; readyToRelease?: boolean | null }): string {
+  return v.readyToRelease ? VEHICLE_READY_TO_RELEASE_HINT : VEHICLE_STATUS_HINTS[v.status];
+}
+
+/** Estados do carro em que a OS pode estar pronta para liberar (depois da inspeção e da limpeza). */
+export const READY_TO_RELEASE_VEHICLE_STATUSES: readonly VehicleStatus[] = [
+  VehicleStatus.IN_INSPECTION,
+  VehicleStatus.IN_CLEANING,
+];
+
 /** Estados que contam como carro disponível para a operação (RN-01). */
 export const AVAILABLE_STATUSES: readonly VehicleStatus[] = [
   VehicleStatus.AVAILABLE,
@@ -219,6 +244,8 @@ export const vehicleSchema = z.object({
   seats: z.number().int().nullable().optional(),
   acquiredAt: z.string().datetime().nullable().optional(),
   isImported: z.boolean().optional(),
+  /** A OS que segura o carro está pronta para liberar (etapa READY_TO_RELEASE): o selo diz "Pronto para liberar". */
+  readyToRelease: z.boolean().optional(),
 });
 
 export type CreateVehicleInput = z.infer<typeof createVehicleSchema>;

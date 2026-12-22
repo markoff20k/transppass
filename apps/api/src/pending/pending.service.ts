@@ -42,7 +42,7 @@ interface Computed extends DerivedPending {
  * esperas abertas e grava a diferença — abre o que começou, atualiza o texto e a
  * gravidade, fecha o que se resolveu e escala o que passou do prazo. Roda a cada
  * gravação (canal ao vivo, com folga de 800 ms) e a cada minuto (o tempo também
- * muda gravidade). Cada espera nova avisa o time; o prazo estourado avisa também
+ * muda gravidade). Cada espera nova avisa o time; o prazo vencido avisa também
  * quem está acima.
  */
 @Injectable()
@@ -214,7 +214,7 @@ export class PendingService implements OnModuleInit, OnModuleDestroy {
     return notes;
   }
 
-  /** Prazo estourado: o time fica sabendo de novo, agora crítico, e quem está acima também. */
+  /** Prazo vencido: o time fica sabendo de novo, agora crítico, e quem está acima também. */
   private escalationNotes(rows: Pending[], toTeam: boolean): NotifyInput[] {
     const notes: NotifyInput[] = [];
     for (const p of rows) {

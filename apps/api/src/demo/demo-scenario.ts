@@ -925,8 +925,8 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   // ---- Notificações -----------------------------------------------------
   await prisma.notification.createMany({ data: [
     { role: UserRole.PCM, title: 'Peça com prazo vencido escalonada', body: `Cuíca de freio dianteira (OS do carro ${S.cuica.code}) passou do prazo previsto e foi escalonada ao PCM.`, entity: 'MaterialRequest', createdAt: ago(2) },
-    { role: UserRole.PCM, title: 'Previsão de conclusão estourada', body: `A OS do carro ${S.cuica.code} passou da previsão de conclusão. Carro aguardando peça há mais de 24h.`, entity: 'WorkOrder', createdAt: ago(6) },
-    { role: UserRole.CCO, title: 'Janela de reposição estourada', body: 'Linha 3720 ficou 12 minutos sem reserva designada na janela de 40 min.', entity: 'ReplacementDemand', createdAt: ago(25.3) },
+    { role: UserRole.PCM, title: 'Previsão de conclusão vencida', body: `A OS do carro ${S.cuica.code} passou da previsão de conclusão. Carro aguardando peça há mais de 24h.`, entity: 'WorkOrder', createdAt: ago(6) },
+    { role: UserRole.CCO, title: 'Janela de reposição vencida', body: 'Linha 3720 ficou 12 minutos sem reserva designada na janela de 40 min.', entity: 'ReplacementDemand', createdAt: ago(25.3) },
     { role: UserRole.PCM, title: 'Odômetro atrasado', body: `Carro ${S.cuica.code} está sem leitura de km há 5 dias; a projeção da preventiva está desatualizada.`, entity: 'KmProjection', createdAt: ago(3 * 24) },
     { role: UserRole.ESTOQUE, title: 'Kit para separar em D-1', body: `Kit da revisão A do carro ${S.prev1.code}: separar até amanhã para a parada programada.`, entity: 'KitSeparation', createdAt: ago(1) },
     { role: UserRole.ADMIN, title: 'Inspeção reprovada e sub-OS reaberta', body: `S02 da OS do carro ${S.apu.code} reprovada (tensão de correia fora da faixa) e reaberta.`, entity: 'Inspection', createdAt: ago(2.6) },

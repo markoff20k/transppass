@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -484,7 +485,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
           </section>
           <p className="impact__foot">
             Impacto = horas indisponíveis do carro ÷ horas exigidas da frota (24 h por carro menos os descontos). A soma de todos os carros é a perda do período.
-            {iaOn && ' Os números são calculados pelo sistema; a ia.Transppass redige a leitura.'}
+            {iaOn && ` Os números são calculados pelo sistema; a ${brand.ia} redige a leitura.`}
           </p>
         </>
       )}
@@ -638,7 +639,7 @@ function MkbfView({ d, reading, iaOn }: { d: MkbfImpact; reading: ReactNode; iaO
       </section>
       <p className="impact__foot">
         Impacto = quanto o MKBF da frota sobe sem o carro na conta (sem os km e sem as quebras dele). Os efeitos de cada carro não se somam.
-        {iaOn && ' Os números são calculados pelo sistema; a ia.Transppass redige a leitura.'}
+        {iaOn && ` Os números são calculados pelo sistema; a ${brand.ia} redige a leitura.`}
       </p>
     </>
   );

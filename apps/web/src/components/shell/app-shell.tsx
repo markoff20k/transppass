@@ -5,6 +5,7 @@ import { EventStatus, type CleaningQueue, type Paginated, type FailureEventSumma
 import { api } from '@/lib/api-client';
 import { Sidebar } from './sidebar';
 import { Header } from './header';
+import { ScreenPalette } from './screen-palette';
 import { IaProvider, useIa } from '@/features/ia/ia.context';
 import { IaPanel } from '@/features/ia/ia-panel';
 import { IaEdgeTab } from '@/features/ia/ia-edge-tab';
@@ -13,18 +14,48 @@ import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
 import { useLiveUpdates } from '@/lib/live';
 import { useAuth } from '@/features/auth/use-auth';
+import { useUiState } from '@/features/auth/use-ui-pref';
 import { useAlertToasts } from '@/features/alerts/use-alert-toasts';
 
+/** Menu recolhido: salvo na conta (preferences.ui), com a mesma chave de antes. */
 const COLLAPSE_KEY = 'tp.sidebar.collapsed';
 const DRAWER_BREAKPOINT = 1024;
 
-function readCollapsed(): boolean {
+/**
+ * Até 21/12/2026 a escolha ficava só no navegador. A cópia antiga é levada para a conta uma
+ * única vez (se a conta ainda não tem a escolha) e apagada: depois disso nada do menu fica no
+ * navegador, e o menu abre igual em qualquer aparelho.
+ */
+function takeLegacyCollapsed(): boolean {
   try {
-    return localStorage.getItem(COLLAPSE_KEY) === '1';
+    const was = localStorage.getItem(COLLAPSE_KEY) === '1';
+    localStorage.removeItem(COLLAPSE_KEY);
+    return was;
   } catch {
     return false;
   }
 }
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+/** Como os atalhos aparecem nos rótulos. */
+const SEARCH_HINT = IS_MAC ? '⌘ K' : 'Ctrl K';
+const COLLAPSE_HINT = IS_MAC ? '⌘ B' : 'Ctrl B';
+
+/** Campo de texto em foco: o atalho é dele (busca, filtro, pergunta à IA, editor). */
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || !el.tagName) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  if (el.tagName !== 'INPUT') return false;
+  return !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'file', 'color'].includes((el as HTMLInputElement).type);
+}
+
+/**
+ * Diálogo, gaveta ou painel suspenso aberto (filtro de coluna, avisos, período, seletor de frota):
+ * trocar de tela por baixo perderia o que está sendo preenchido, e o painel ficaria por cima da busca.
+ */
+const hasLayerOpen = () => Boolean(document.querySelector('.tp-modal-layer, .tp-drawer, [role="dialog"], [aria-modal="true"]'));
 
 /**
  * Shell: sidebar + header + subheader + conteúdo.
@@ -47,7 +78,14 @@ function ShellInner() {
   useAlertToasts();
   const ia = useIa();
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsedPref, setCollapsed] = useUiState<boolean | null>(COLLAPSE_KEY, null);
+  const collapsed = collapsedPref === true;
+  const migrate = useRef({ pref: collapsedPref, set: setCollapsed });
+  migrate.current = { pref: collapsedPref, set: setCollapsed };
+  useEffect(() => {
+    if (takeLegacyCollapsed() && migrate.current.pref === null) migrate.current.set(true);
+  }, []);
+  const [palette, setPalette] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < DRAWER_BREAKPOINT);
   const [spec, setSpecState] = useState<PageHeaderSpec | null>(null);
@@ -79,15 +117,37 @@ function ShellInner() {
   }, [drawer]);
 
   const toggleCollapse = useCallback(() => {
-    setCollapsed((v) => {
-      try {
-        localStorage.setItem(COLLAPSE_KEY, v ? '0' : '1');
-      } catch {
-        /* sem persistência */
+    setCollapsed((v) => v !== true);
+  }, [setCollapsed]);
+
+  // Atalhos do shell: Ctrl K abre a busca de telas, Ctrl B recolhe o menu. Nenhum dos dois
+  // age com um campo de texto em foco nem com diálogo, gaveta ou painel suspenso aberto.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'k' && key !== 'b') return;
+      if (key === 'k' && palette) {
+        e.preventDefault();
+        setPalette(false);
+        return;
       }
-      return !v;
-    });
-  }, []);
+      if (palette || isTyping(e.target)) return;
+      if (key === 'b' && isNarrow) return;
+      // Fora de campo de texto o atalho é do sistema: o navegador não leva o foco para a barra dele.
+      e.preventDefault();
+      if (hasLayerOpen()) return;
+      if (key === 'k') setPalette(true);
+      else toggleCollapse();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [palette, isNarrow, toggleCollapse]);
+
+  // A busca fecha ao trocar de tela.
+  useEffect(() => {
+    setPalette(false);
+  }, [location.pathname]);
 
   const setSpec = useCallback((next: PageHeaderSpec | null) => setSpecState(next), []);
   const [actionsStore] = useState(createPageHeaderActionsStore);
@@ -127,6 +187,14 @@ function ShellInner() {
     refetchInterval: 30_000,
     select: (d) => d.meta.total,
   });
+  // Há OS aberta com o prazo vencido: o contador do menu fica roxo (atraso é roxo em toda tela).
+  const overdueWorkOrders = useQuery({
+    queryKey: ['work-orders', 'open', 'overdue', 'count'],
+    queryFn: () => api.get<Paginated<WorkOrderSummary>>('/work-orders?onlyOpen=true&onlyOverdue=true&perPage=1'),
+    refetchInterval: 30_000,
+    select: (d) => d.meta.total,
+  });
+  const counts = { triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data ?? 0, cleaning: pendingCleaning.data ?? 0 };
 
   const classes = ['shell'];
   if (collapsed && !isNarrow) classes.push('shell--collapsed');
@@ -150,15 +218,17 @@ function ShellInner() {
       <div className={classes.join(' ')}>
         <Sidebar
           collapsed={collapsed}
-          onToggleCollapse={toggleCollapse}
           onNavigate={() => setDrawer(false)}
           drawer={isNarrow}
           onClose={() => setDrawer(false)}
-          counts={{ triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data ?? 0, cleaning: pendingCleaning.data ?? 0 }}
+          onSearch={() => setPalette(true)}
+          searchHint={SEARCH_HINT}
+          counts={counts}
+          late={{ workOrders: (overdueWorkOrders.data ?? 0) > 0 }}
         />
         <div className="shell__scrim" onClick={() => setDrawer(false)} aria-hidden />
 
-        <Header onOpenDrawer={() => setDrawer(true)} />
+        <Header onOpenDrawer={() => setDrawer(true)} collapsed={collapsed} onToggleCollapse={toggleCollapse} collapseHint={COLLAPSE_HINT} />
 
         <div className="content">
           <FetchBar />
@@ -181,6 +251,7 @@ function ShellInner() {
         <IaPanel />
         <IaEdgeTab />
         <Toaster />
+        {palette && <ScreenPalette onClose={() => setPalette(false)} counts={counts} />}
       </div>
     </PageHeaderContext.Provider>
   );

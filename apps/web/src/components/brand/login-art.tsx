@@ -1,4 +1,5 @@
-import { TransppassMark } from '@/components/brand/transppass-logo';
+import { brand } from '@/brand/brand';
+import { BrandMark } from '@/brand/brand-logo';
 import { BusLineup } from '@/components/bus/bus-lineup';
 
 interface LoginArtProps {
@@ -14,13 +15,13 @@ interface LoginArtProps {
  * curta no topo (ver .login__art em styles.css).
  */
 export function LoginArt({
-  kicker = 'Transppass · Módulo PCM',
+  kicker = `${brand.name} · Módulo PCM`,
   headline = 'A garagem inteira, numa tela.',
   copy = 'Do evento na rua à liberação do carro: cada decisão vira registro, e o MKBF sai do próprio processo — ninguém digita.',
 }: LoginArtProps) {
   return (
     <aside className="login__art" aria-hidden>
-      <TransppassMark size={420} className="login__watermark" />
+      <BrandMark size={420} className="login__watermark" />
       <div className="login__art-copy">
         <span className="login__kicker">{kicker}</span>
         <h2 className="login__headline">{headline}</h2>

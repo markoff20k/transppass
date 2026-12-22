@@ -6,6 +6,7 @@ import { isManualWorkOrder } from '../common/manual-work-order';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { brtStart } from '../dashboard/preventive-burndown';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
+import { taskTechnicianIds } from '../common/task-technicians';
 
 /** Uma espera encontrada no estado atual, antes de virar linha da tabela. */
 export interface DerivedPending {
@@ -192,12 +193,17 @@ export class PendingRules {
 
   /** Serviço já atribuído a um técnico com conta no sistema e ainda não começado: espera dele. */
   private async tasks(): Promise<DerivedPending[]> {
-    const rows = await this.prisma.workOrderTask.findMany({
-      where: { status: TaskStatus.PENDING, technician: { userId: { not: null } }, workOrder: { status: { in: [WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART, WorkOrderStatus.OPEN] } } },
-      select: { id: true, code: true, description: true, technician: { select: { userId: true } }, workOrder: { select: { id: true, code: true, openedAt: true, vehicle: { select: { code: true } } } } },
+    // Serviço com vários mecânicos: a espera é de cada um deles que tem conta no sistema.
+    const tasks = await this.prisma.workOrderTask.findMany({
+      where: { status: TaskStatus.PENDING, technicianId: { not: null }, workOrder: { status: { in: [WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART, WorkOrderStatus.OPEN] } } },
+      select: { id: true, code: true, description: true, technicianId: true, technicianIds: true, workOrder: { select: { id: true, code: true, openedAt: true, vehicle: { select: { code: true } } } } },
     });
+    const ids = [...new Set(tasks.flatMap((t) => taskTechnicianIds(t)))];
+    const accounts = ids.length ? await this.prisma.technician.findMany({ where: { id: { in: ids }, userId: { not: null } }, select: { id: true, userId: true } }) : [];
+    const userOf = new Map(accounts.map((a) => [a.id, a.userId!]));
+    const rows = tasks.flatMap((t) => taskTechnicianIds(t).filter((id) => userOf.has(id)).map((id) => ({ ...t, userId: userOf.get(id)! })));
     return rows.map((t) => ({
-      key: `task:${t.id}:${t.technician!.userId}`,
+      key: `task:${t.id}:${t.userId}`,
       kind: 'task',
       title: `Carro ${t.workOrder.vehicle.code}: sub-OS ${subOsNumber(t.workOrder.code, t.code)} atribuída a você`,
       detail: short(`${t.workOrder.code} · ${t.description}`, 400),
@@ -206,7 +212,7 @@ export class PendingRules {
       entity: 'WorkOrder',
       entityId: t.workOrder.id,
       since: t.workOrder.openedAt,
-      userId: t.technician!.userId!,
+      userId: t.userId,
     }));
   }
 
@@ -408,7 +414,7 @@ export class PendingRules {
             // Uma espera por carro e janela: o km de hoje muda o texto, não a chave.
             key: `prevtol:${w.vehicleId}:${w.triggerKm}`,
             kind: 'tolerance',
-            title: `Carro ${w.vehicleCode}: preventiva ${w.packageName} ${past ? 'passou da tolerância' : 'perto de estourar a tolerância'}`,
+            title: `Carro ${w.vehicleCode}: preventiva ${w.packageName} ${past ? 'passou da tolerância' : 'perto de vencer a tolerância'}`,
             detail: `Gatilho ${fmtKm(w.triggerKm)} km, limite ${fmtKm(w.limitKm)} km; carro em ${fmtKm(w.kmNow)} km (${past ? `+${fmtKm(w.kmPastLimit)}` : `faltam ${fmtKm(w.limitKm - w.kmNow)}`} km).${scheduled ? ' Parada já programada.' : ''}`,
             vehicleCode: w.vehicleCode,
             // É na programação que o PCM marca (ou antecipa) a parada.

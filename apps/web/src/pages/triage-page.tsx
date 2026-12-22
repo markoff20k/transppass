@@ -1,8 +1,8 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2, Tv } from 'lucide-react';
 import {
-  FAST_TRACK_ENABLED,
   EVENT_ORIGIN_LABELS,
   ReasonCodeList,
   TRIAGE_DESTINATION_LABELS,
@@ -12,7 +12,6 @@ import {
   type FailureEventSummary,
   type MaterialOption,
   type TriagePartSuggestions,
-  type Paginated,
   type ReasonCode,
   type TriageInput,
 } from '@app/shared';
@@ -24,29 +23,20 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { FailureCodePicker, FlagBadges } from '@/components/failure-code/failure-code-picker';
 import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
-import { BrandLoader } from '@/components/brand/brand-loader';
-import { Pager } from '@/components/ui/pager';
-import { usePager } from '@/lib/pager';
-import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
-import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
-import { useTableFilters } from '@/lib/table-filters';
-import { CarCode, useCarLabel } from '@/components/ui/car-code';
-import { FailureFlags } from '@/components/ui/failure-flags';
+import { useCarLabel } from '@/components/ui/car-code';
+import { TriageQueue } from '@/components/triage/triage-queue';
 import { EventFormDrawer } from './events-page';
 import { SearchSelect } from '@/components/ui/search-select';
 
 /**
- * RF-03 — fila de triagem com os três destinos e SLA medido.
+ * RF-03 — fila de triagem com os destinos e SLA medido, no padrão das filas de trabalho
+ * (Almoxarifado, Limpeza): placar que filtra, uma linha por evento e o próximo passo na linha.
  *
- * Clicar num evento abre o painel com a inteligência do catálogo ao lado da
- * decisão (RF-02): o PCM decide vendo causa provável, tempo estimado e taxa
- * de resolução em campo, em vez de decidir de memória.
+ * "Decidir" (ou a linha) abre o painel com a inteligência do catálogo ao lado da decisão (RF-02):
+ * o PCM decide vendo causa provável, tempo estimado e taxa de resolução em campo.
  */
-type TriageSort = 'code' | 'vehicle' | 'failure' | 'origin' | 'reportedAt' | 'waiting';
-
 export function TriagePage() {
   const queryClient = useQueryClient();
-  const carLabel = useCarLabel();
   const [selected, setSelected] = useState<FailureEventSummary | null>(null);
   // Correção do registro antes de decidir: o painel da triagem dá lugar ao do evento e volta depois.
   const [editing, setEditing] = useState<FailureEventSummary | null>(null);
@@ -54,118 +44,17 @@ export function TriagePage() {
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Triagem',
-    description: 'Três destinos, SLA medido do registro à decisão. A coluna Esperando mostra há quanto tempo cada um aguarda.',
+    description: 'Eventos esperando o destino: segurança primeiro, depois quem espera há mais tempo. O SLA de decisão é de 30 min.',
+    actions: (
+      <Link to="/triagem/tv" className="tp-btn tp-btn--secondary tp-btn--sm clean-tv-link">
+        <Tv size={14} aria-hidden /> Modo TV
+      </Link>
+    ),
   });
 
-  const events = useQuery({
-    queryKey: ['events', 'pending-triage'],
-    queryFn: () => api.get<Paginated<FailureEventSummary>>('/events?pendingTriage=true&perPage=100'),
-    refetchInterval: 20_000,
-  });
-
-  const rows = events.data?.data ?? [];
-  const oldest = rows[0]?.waitingSeconds ?? 0;
-
-  // Filtros por coluna, salvos na conta: os cartões do topo contam a fila inteira, a tabela só o que passa.
-  const filters = useTableFilters('triagem', rows, [
-    { key: 'code', kind: 'text', label: 'evento', get: (r) => r.code, placeholder: 'Código' },
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
-    { key: 'failure', kind: 'text', label: 'falha', get: (r) => `${r.catalog?.description ?? r.reportedDescription ?? ''}${r.catalog?.isSafety ? ' segurança' : ''}${r.catalog?.isFastTrack ? ' fast-track' : ''}` },
-    { key: 'origin', kind: 'select', label: 'origem', get: (r) => EVENT_ORIGIN_LABELS[r.origin], all: 'Todas' },
-    { key: 'reportedAt', kind: 'text', label: 'registro', get: (r) => formatDateTime(r.reportedAt), placeholder: 'dd/mm' },
-    { key: 'waiting', kind: 'number', label: 'minutos de espera', get: (r) => Math.round(r.waitingSeconds / 60), placeholder: '>30 min' },
-  ], { car: (r) => r.vehicleCode });
-
-  const [sort, toggleSort] = useSortState<TriageSort>('triagem.sort', { key: 'reportedAt', dir: 'desc' }, { reportedAt: 'desc', waiting: 'desc' });
-  const sorted = useSortedRows(filters.rows, sort, {
-    code: (r) => r.code,
-    vehicle: (r) => carLabel(r.vehicleCode),
-    failure: (r) => r.catalog?.description ?? r.reportedDescription ?? null,
-    origin: (r) => EVENT_ORIGIN_LABELS[r.origin],
-    reportedAt: (r) => r.reportedAt,
-    waiting: (r) => r.waitingSeconds,
-  });
-  const pager = usePager('triagem', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className={`tp-kpi ${rows.length > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Aguardando decisão</span>
-          <strong className="tp-kpi__value">{rows.length}</strong>
-        </div>
-        <div className={`tp-kpi ${oldest > 30 * 60 ? 'tp-kpi--pending' : ''}`}>
-          <span className="tp-kpi__label">Espera mais longa</span>
-          <strong className="tp-kpi__value">{rows.length ? formatDuration(oldest) : '—'}</strong>
-        </div>
-        <div className={`tp-kpi ${rows.some((r) => r.catalog?.isSafety) ? 'tp-kpi--danger' : ''}`}>
-          <span className="tp-kpi__label">Falhas de segurança</span>
-          <strong className="tp-kpi__value">{rows.filter((r) => r.catalog?.isSafety).length}</strong>
-        </div>
-        {/* Ajuste 7: com o fast-track pausado, o cartão sai e a faixa fica com três. */}
-        {FAST_TRACK_ENABLED && (
-          <div className="tp-kpi">
-            <span className="tp-kpi__label">Fast-track</span>
-            <strong className="tp-kpi__value">{rows.filter((r) => r.catalog?.isFastTrack).length}</strong>
-            <span className="tp-kpi__note">abrem OS sozinhos ao recolher</span>
-          </div>
-        )}
-      </div>
-
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Fila de triagem</h3>
-          <FilterTools filters={filters}>clique num evento para decidir</FilterTools>
-        </div>
-
-        {events.isPending ? (
-          <BrandLoader size={44} label="Carregando" />
-        ) : rows.length === 0 ? (
-          <div className="tp-table__empty">Nenhum evento aguardando triagem.</div>
-        ) : (
-          <div className="tp-table-wrap">
-            <table className="tp-table tp-table--filters">
-              <thead>
-                <tr>
-                  <SortTh col="code" sort={sort} onSort={toggleSort}>Evento</SortTh>
-                  <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
-                  <SortTh col="failure" sort={sort} onSort={toggleSort}>Falha</SortTh>
-                  <SortTh col="origin" sort={sort} onSort={toggleSort}>Origem</SortTh>
-                  <SortTh col="reportedAt" sort={sort} onSort={toggleSort}>Registrado</SortTh>
-                  <SortTh col="waiting" sort={sort} onSort={toggleSort} className="is-num">Esperando</SortTh>
-                </tr>
-                <FilterRow filters={filters} />
-              </thead>
-              <tbody>
-                <FilterEmpty filters={filters} colSpan={6}>Nenhum evento com esses filtros.</FilterEmpty>
-                {pager.slice(sorted).map((event) => (
-                  <tr
-                    key={event.id}
-                    className={`is-clickable${event.catalog?.isSafety ? ' is-danger' : ''}${selected?.id === event.id ? ' is-selected' : ''}`}
-                    onClick={() => setSelected(event)}
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && setSelected(event)}
-                  >
-                    <td><span className="tp-ref">{event.code}</span></td>
-                    <td>
-                      <CarCode code={event.vehicleCode} />
-                    </td>
-                    <td>
-                      {event.catalog?.description ?? event.reportedDescription ?? '—'}
-                      <FailureFlags safety={event.catalog?.isSafety} fastTrack={event.catalog?.isFastTrack} />
-                    </td>
-                    <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
-                    <td className="tp-muted">{formatDateTime(event.reportedAt)}</td>
-                    <td className={`is-num ${event.waitingSeconds > 30 * 60 ? 'tp-pending-text' : ''}`}>
-                      {formatDuration(event.waitingSeconds)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager pager={pager} label="eventos" />
-          </div>
-        )}
-      </section>
+      <TriageQueue selectedId={selected?.id ?? editing?.id ?? null} onPick={setSelected} />
 
       <TriageDrawer
         // Uma falha, um painel: as peças e escolhas de uma triagem nunca passam para a próxima.

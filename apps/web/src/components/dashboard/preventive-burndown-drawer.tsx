@@ -23,6 +23,8 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { navItemsFor } from '@/components/shell/nav';
 import { familyOf } from '@/components/fleet/fleet-legend.utils';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 import { Drawer } from '@/components/ui/drawer';
 import { ExportButtons } from '@/components/ui/export-buttons';
@@ -150,7 +152,9 @@ export function PreventiveBurndownDrawer({
 
   const label = (s: PreventiveBurndownStatus) => b.status[s];
   const carText = (r: PreventiveBurndownItem) => r.ccoPrefix ?? carLabel(r.vehicleCode);
-  const stateText = (r: PreventiveBurndownItem) => (r.vehicleStatus ? VEHICLE_STATUS_LABELS[r.vehicleStatus] : null);
+  // Carro na oficina: o selo da Garagem (Pendente, Serviço, Aguardando, Bacalhau); fora dela, o estado do carro.
+  const officeOf = useVehicleOfficeStatus();
+  const stateText = (r: PreventiveBurndownItem) => officeOf(r.vehicleId, r.vehicleStatus)?.label ?? (r.vehicleStatus ? VEHICLE_STATUS_LABELS[r.vehicleStatus] : null);
   const pastText = (r: PreventiveBurndownItem) =>
     r.kmPastLimit === null ? null : r.kmPastLimit > 0 ? b.pastOver.replace('{v}', formatNumber(r.kmPastLimit)) : b.pastLeft.replace('{v}', formatNumber(-r.kmPastLimit));
   const limitText = (r: PreventiveBurndownItem) => b.limitHint.replace('{v}', formatNumber(r.limitKm));
@@ -248,12 +252,15 @@ export function PreventiveBurndownDrawer({
     if (text === null) return null;
     return <span className={`pbd__past${r.kmPastLimit !== null && r.kmPastLimit > 0 ? ' is-over' : ''}`} title={limitText(r)}>{text}</span>;
   };
-  const stateCell = (r: PreventiveBurndownItem) =>
-    r.vehicleStatus ? (
+  const stateCell = (r: PreventiveBurndownItem) => {
+    const office = officeOf(r.vehicleId, r.vehicleStatus);
+    if (office) return <OfficeStatusBadge of={office} className="pbd__state" title={office.workOrderCode} />;
+    return r.vehicleStatus ? (
       <span className={`tp-state tp-state--${familyOf(r.vehicleStatus)} pbd__state`} title={VEHICLE_STATUS_HINTS[r.vehicleStatus]}>
         {VEHICLE_STATUS_LABELS[r.vehicleStatus]}
       </span>
     ) : null;
+  };
   /** A ação da linha: a parada que o carro já tem, o botão de programar ou nada (com serviço ou janela perdida). */
   const actionCell = (r: PreventiveBurndownItem): ReactNode => {
     if (served(r)) return null;

@@ -137,7 +137,7 @@ export interface KmTimelineRow {
   vehicleModel: string | null;
   planId: string | null;
   nextWindowKm: number | null;
-  /** Km que faltam até a janela — negativo se já estourou. */
+  /** Km que faltam até a janela — negativo se já venceu. */
   kmToWindow: number | null;
   /** Dias até a janela, pela média diária. */
   daysToWindow: number | null;

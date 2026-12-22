@@ -23,6 +23,7 @@ import { useRequired } from '@/lib/required';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
@@ -61,6 +62,8 @@ export function AuditsPage() {
   const history = useQuery({ queryKey: ['audits', 'list'], queryFn: () => api.get<AuditRow[]>('/audits') });
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['audits'] });
   const s = summary.data;
+  const fiveS = s?.averageFiveS ?? null;
+  const compliance = s?.averageCompliance ?? null;
 
   const [sort, toggleSort] = useSortState<AuditSort>('auditorias.sort', { key: 'auditedAt', dir: 'desc' }, { auditedAt: 'desc', score: 'desc' });
   // Filtros por coluna, salvos na conta: os cartões do topo contam todas as auditorias, a tabela só o que passa.
@@ -83,29 +86,37 @@ export function AuditsPage() {
   const pager = usePager('auditorias', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className={`tp-kpi ${s && s.averageFiveS !== null ? (s.averageFiveS >= 80 ? 'tp-kpi--good' : 'tp-kpi--warn') : ''}`}>
-          <span className="tp-kpi__label">
-            5S — média das áreas
+      <KpiRow label="Indicadores das auditorias" loading={summary.isPending}>
+        <Kpi
+          name="5S, média das áreas"
+          tip={
             <InfoTip label="Como a nota é calculada" align="start" className="fleet-tip">
               <b>Auditoria 5S</b>
               <span>Dez critérios (dois por senso), nota 0 a 4 cada. A nota da área é a soma sobre 40, em porcentagem. Mensal, por área, começando pelo Almoxarifado e áreas críticas.</span>
             </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">{s?.averageFiveS === null || s?.averageFiveS === undefined ? '—' : `${s.averageFiveS}%`}</strong>
-          <span className="tp-kpi__note">última nota de cada área</span>
-        </div>
-        <div className={`tp-kpi ${s && s.averageCompliance !== null ? (s.averageCompliance >= 80 ? 'tp-kpi--good' : 'tp-kpi--warn') : ''}`}>
-          <span className="tp-kpi__label">Conformidade de POPs</span>
-          <strong className="tp-kpi__value">{s?.averageCompliance === null || s?.averageCompliance === undefined ? '—' : `${s.averageCompliance}%`}</strong>
-          <span className="tp-kpi__note">dez procedimentos, conforme ou não, por trimestre</span>
-        </div>
-        <div className={`tp-kpi ${s && s.overdue ? 'tp-kpi--pending' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Auditorias devendo</span>
-          <strong className="tp-kpi__value">{s?.overdue ?? '—'}</strong>
-          <span className="tp-kpi__note">área sem auditoria ou com a próxima data vencida</span>
-        </div>
-      </div>
+          }
+          value={fiveS === null ? null : fiveS.toLocaleString('pt-BR')}
+          unit="%"
+          tone={fiveS === null ? 'neutral' : fiveS >= 80 ? 'good' : 'warn'}
+          gauge={fiveS === null ? undefined : { value: fiveS, total: 100 }}
+          reading="última nota de cada área"
+        />
+        <Kpi
+          name="Conformidade de POPs"
+          value={compliance === null ? null : compliance.toLocaleString('pt-BR')}
+          unit="%"
+          tone={compliance === null ? 'neutral' : compliance >= 80 ? 'good' : 'warn'}
+          gauge={compliance === null ? undefined : { value: compliance, total: 100 }}
+          reading="dez procedimentos"
+          readingExtra=" por trimestre, conforme ou não"
+        />
+        <Kpi
+          name="Auditorias devendo"
+          value={s?.overdue}
+          tone={s && s.overdue ? 'pending' : 'good'}
+          reading="área sem auditoria ou com a data vencida"
+        />
+      </KpiRow>
 
       {summary.isPending ? <BrandLoader size={44} label="Carregando" /> : s && (
         <div className="tp-split">

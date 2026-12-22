@@ -7,6 +7,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { json } from 'express';
 import { AppModule } from './app.module';
+import { brandMiddleware } from './common/brand';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
@@ -21,6 +22,8 @@ async function bootstrap() {
   const config = app.get(ConfigService);
 
   app.use(helmet());
+  // Marca do pedido (cabeçalho X-Brand: transppass ou csc), visível a tudo o que o pedido dispara.
+  app.use(brandMiddleware);
   // Em produção a API fica atrás de Caddy e nginx (rede interna do Docker):
   // sem isto, req.ip é o IP do nginx para todo mundo — o limitador de
   // requisições e a trilha de auditoria tratariam a empresa inteira como um

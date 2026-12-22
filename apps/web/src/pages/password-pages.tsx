@@ -3,9 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { forgotPasswordSchema, resetPasswordSchema } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
-import { TransppassLogo } from '@/components/brand/transppass-logo';
+import { brand } from '@/brand/brand';
+import { BrandLogo } from '@/brand/brand-logo';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
+import { SecretInput } from '@/components/ui/secret-input';
 
 /**
  * Recuperação de senha, fora do shell e com o mesmo chão da tela de login.
@@ -126,11 +128,11 @@ export function ResetPasswordPage() {
           </div>
           <div className="tp-field" {...req.mark('reset-password')}>
             <label className="tp-label" htmlFor="reset-password">Nova senha</label>
-            <input id="reset-password" className="tp-input tp-input--touch" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+            <SecretInput id="reset-password" className="tp-input tp-input--touch" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           </div>
           <div className="tp-field" {...req.mark('reset-confirm')}>
             <label className="tp-label" htmlFor="reset-confirm">Confirmar nova senha</label>
-            <input id="reset-confirm" className="tp-input tp-input--touch" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <SecretInput id="reset-confirm" className="tp-input tp-input--touch" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </div>
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
           {!req.complete && <div><MissingHint req={req} /></div>}
@@ -145,9 +147,9 @@ function PasswordShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="login login--single">
       <section className="login__form-col">
-        <div className="login__brand"><TransppassLogo height={48} /></div>
+        <div className="login__brand"><BrandLogo height={48} /></div>
         <div className="login__card">{children}</div>
-        <p className="login__foot tp-muted">Transppass · Transporte de Passageiros · São Paulo</p>
+        <p className="login__foot tp-muted">{brand.footer}</p>
       </section>
     </div>
   );

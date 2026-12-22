@@ -36,7 +36,7 @@ describe('Pendência da preventiva no limite do km', () => {
     expect(item).toEqual({
       key: `prevtol:${CAR_ID}:277500`,
       kind: 'tolerance',
-      title: 'Carro 759: preventiva B perto de estourar a tolerância',
+      title: 'Carro 759: preventiva B perto de vencer a tolerância',
       detail: 'Gatilho 277.500 km, limite 278.500 km; carro em 278.250 km (faltam 250 km).',
       vehicleCode: '759',
       href: '/preventiva',
@@ -51,7 +51,7 @@ describe('Pendência da preventiva no limite do km', () => {
     expect(severityAt(PENDING_CATALOG.tolerance, item!.since, new Date(item!.since.getTime() + 3 * 86_400_000), NOW, item!.floor)).toBe('warning');
   });
 
-  it('passou do limite: mesma chave, texto de estouro e já nasce crítica', async () => {
+  it('passou do limite: mesma chave, texto de tolerância vencida e já nasce crítica', async () => {
     const [item] = await run([past]);
     expect(item).toMatchObject({
       key: `prevtol:${CAR_ID}:277500`,
@@ -64,7 +64,7 @@ describe('Pendência da preventiva no limite do km', () => {
 
   it('em cima do limite ainda é "perto": faltam 0 km', async () => {
     const [item] = await run([{ ...near, kmNow: 278_500, kmPastLimit: 0 }]);
-    expect(item!.title).toBe('Carro 759: preventiva B perto de estourar a tolerância');
+    expect(item!.title).toBe('Carro 759: preventiva B perto de vencer a tolerância');
     expect(item!.detail).toContain('(faltam 0 km)');
     expect(item!.floor).toBeUndefined();
   });

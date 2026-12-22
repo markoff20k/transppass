@@ -1507,6 +1507,9 @@ model WorkOrderTask {
   assignedToId             String?    @db.Uuid
   /// Técnico de manutenção responsável (Kaizen 16).
   technicianId             String?    @db.Uuid
+  /// Todos os mecânicos do serviço, no mesmo nível (21/12/2026). technicianId guarda o primeiro, para
+  /// as telas antigas; vazio em serviço antigo = só o technicianId.
+  technicianIds            String[]   @default([]) @db.Uuid
   startedAt                DateTime?
   finishedAt               DateTime?
   confirmedCatalogItemId   String?    @db.Uuid
@@ -1870,7 +1873,7 @@ enum ReplacementDemandStatus {
   CANCELLED
 }
 
-/// RF-29 — janela em contagem, com registro de atendida ou estourada.
+/// RF-29 — janela em contagem, com registro de atendida ou vencida.
 model ReplacementDemand {
   id              String                  @id @default(uuid()) @db.Uuid
   lineCode        String                  @db.VarChar(16)

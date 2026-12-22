@@ -605,8 +605,10 @@ export async function importRealMovement(prisma: PrismaClient): Promise<void> {
   type MaterialJson = { materialCode: string | null; description: string; classCode: string | null; className: string | null; quantity: number; unitCost: number; totalCost: number; mechanicReg: string | null; kmAtService: number | null; appliedAt: string | null; code: string; externalOs: string | null };
   const os = readJsonIfPresent<{ records: RecordJson[]; looseMaterials: MaterialJson[] }>('os-real.json', { records: [], looseMaterials: [] });
   if (os.records.length) {
-    await prisma.maintenanceRecordMaterial.deleteMany();
-    await prisma.maintenanceRecord.deleteMany();
+    // As três tabelas saem juntas por TRUNCATE (remessa de 21/12/2026): maintenance_record_items não tem índice em
+    // recordId, e o DELETE das fichas fazia o banco varrer a tabela de serviços a cada ficha (cascata). Com 271 mil
+    // fichas e 430 mil serviços não terminava. Só essas duas tabelas apontam para maintenance_records.
+    await prisma.$executeRawUnsafe('TRUNCATE TABLE "maintenance_record_materials", "maintenance_record_items", "maintenance_records"');
     const recs = os.records.filter((r) => byCode.has(r.code));
     for (let i = 0; i < recs.length; i += 1000) {
       await prisma.maintenanceRecord.createMany({

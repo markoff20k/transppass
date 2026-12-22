@@ -66,7 +66,7 @@ describe('IaReadingsService.generate (frase do dia)', () => {
   const dataOf = (prompt: string) => JSON.parse(/<dados>([\s\S]*?)<\/dados>/.exec(prompt)![1]!) as Record<string, unknown>;
   const scripted = () => {
     const prompts: string[] = [];
-    const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async (req: { prompt: string }) => { prompts.push(req.prompt); return { text: JSON.stringify({ summary: 'Vinte carros parados, três OS estouradas.' }), usage }; }) };
+    const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async (req: { prompt: string }) => { prompts.push(req.prompt); return { text: JSON.stringify({ summary: 'Vinte carros parados, três OS atrasadas.' }), usage }; }) };
     return { provider, prompts };
   };
 
@@ -88,7 +88,7 @@ describe('IaReadingsService.generate (frase do dia)', () => {
     const { provider, prompts } = scripted();
     const svc = new IaReadingsService({ aiReading: { upsert } } as never, {} as never, config as never, provider, dashboard as never, burndown as never);
     const r = await svc.generate('day', '2026-12-10');
-    expect(r.summary).toBe('Vinte carros parados, três OS estouradas.');
+    expect(r.summary).toBe('Vinte carros parados, três OS atrasadas.');
     const data = dataOf(prompts[0]!);
     expect(data).not.toHaveProperty('preventivas');
     expect(data.fleet).toMatchObject({ total: 200, ready: 180 });
@@ -103,7 +103,7 @@ describe('IaReadingsService.generate (frase do dia)', () => {
 });
 
 describe('frase do dia: resposta cortada, vazia ou longa', () => {
-  const long = 'Cinco carros parados, as 4 OS abertas estouradas (80017 com 191 h de atraso) e preventivas em 27,1% contra meta de 90%, com 153 vencidas. MKBF de dezembro em 2.342 km, 1.575 km abaixo de novembro, com dado até 18/12. Fila com dois carros esperando há mais de 32h15 e um socorro na rua desde a manhã, ainda sem retorno da equipe de campo nem previsão de chegada do guincho à garagem.';
+  const long = 'Cinco carros parados, as 4 OS abertas atrasadas (80017 com 191 h de atraso) e preventivas em 27,1% contra meta de 90%, com 153 vencidas. MKBF de dezembro em 2.342 km, 1.575 km abaixo de novembro, com dado até 18/12. Fila com dois carros esperando há mais de 32h15 e um socorro na rua desde a manhã, ainda sem retorno da equipe de campo nem previsão de chegada do guincho à garagem.';
 
   it('texto completo mas longo é encurtado no fim de uma frase, sem cortar "2.342 km"', () => {
     const r = parseDayReading(JSON.stringify({ summary: long }));
@@ -172,9 +172,9 @@ describe('frase do dia: resposta cortada, vazia ou longa', () => {
     beforeEach(() => upsert.mockClear());
 
     it('pede com folga para o raciocínio; cortada no limite, pede de novo com folga maior e grava', async () => {
-      const { svc, calls } = withAnswers([{ text: `{"summary": "${long.slice(0, 200)}`, truncated: true }, { text: '{"summary": "Cinco carros parados e 4 OS estouradas."}' }]);
+      const { svc, calls } = withAnswers([{ text: `{"summary": "${long.slice(0, 200)}`, truncated: true }, { text: '{"summary": "Cinco carros parados e 4 OS atrasadas."}' }]);
       const r = await svc.generate('day', '2026-12-19');
-      expect(r.summary).toBe('Cinco carros parados e 4 OS estouradas.');
+      expect(r.summary).toBe('Cinco carros parados e 4 OS atrasadas.');
       expect(calls.map((c) => c.maxTokens)).toEqual([4000, 8000]);
       expect(calls[1]!.prompt).toContain('resposta cortada no limite de tokens');
       expect(upsert).toHaveBeenCalledTimes(1);

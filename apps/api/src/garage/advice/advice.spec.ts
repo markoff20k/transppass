@@ -1,7 +1,7 @@
 import type { GarageSheetRow } from '@app/shared';
 import { backtest, indexBreaks, rankAt, riskReason, scoreAt, type RiskBreak } from './breakdown-risk';
 import { buildPlanItems, candidateOf, planHeadline, reachableSlot } from './day-plan';
-import { bestFix, closedChains, openChains, repeatSummary, type RepeatRecord } from './repeat-failures';
+import { bestFix, causeLadder, causesOf, closedChains, openChains, partBaseKey, repeatSummary, returnRates, serviceKey, type RepeatRecord } from './repeat-failures';
 
 // Códigos de defeito constatado reais: 1633 motor, 2223 portas (sistema elétrico), 1400 freio.
 let seq = 0;
@@ -17,7 +17,7 @@ const rec = (vehicleId: string, day: string, code: string, kind = 'A', extra: Pa
   ...extra,
 });
 
-describe('Serviço que não resolveu', () => {
+describe('Falha reincidente', () => {
   it('cadeia aberta: a mesma família volta em até 30 dias e a última vez é recente', () => {
     const records = [rec('a', '2026-11-03', '1633'), rec('a', '2026-11-14', '1633', 'S'), rec('a', '2026-11-26', '1633'), rec('a', '2026-11-20', '1400')];
     const chains = openChains(records, '2026-12-10');
@@ -38,21 +38,76 @@ describe('Serviço que não resolveu', () => {
     expect(openChains(records, '2026-12-01')).toHaveLength(0);
   });
 
-  it('o que resolveu: a peça do conserto que funcionou, sem consumo e sem a que falhou antes', () => {
+  it('a peça do conserto que encerrou: pelo nome-base, sem consumo; as variações da mesma peça contam juntas', () => {
     const parts = new Map<string, string[]>();
     const records: RepeatRecord[] = [];
-    for (const car of ['b', 'c', 'd']) {
+    const names = ['ALTERNADOR 80A 1721/O500 REC', 'ALTERNADOR 80A 1721/O500 REC', 'ALTERNADOR 140A O500 NOVO'];
+    ['b', 'c', 'd'].forEach((car, i) => {
       const first = rec(car, '2026-06-01', '1633');
       const last = rec(car, '2026-06-20', '1633');
-      parts.set(first.id, ['OLEO MOTOR 15W40', 'SENSOR ROTACAO VELHO']);
-      parts.set(last.id, ['OLEO MOTOR 15W40', 'CHICOTE SENSOR ROTACAO']);
+      parts.set(first.id, ['OLEO MOTOR 15W40', 'ALTERNADOR 80A 1721/O500 REC']);
+      parts.set(last.id, ['OLEO MOTOR 15W40', 'PARAF ALTER 1721/E5 10X150', names[i]!]);
       records.push(first, last);
-    }
+    });
     const closed = closedChains(records, '2026-12-01');
     expect(closed).toHaveLength(3);
-    expect(bestFix(closed, 'engine', parts)).toEqual({ part: 'CHICOTE SENSOR ROTACAO', cases: 3, of: 3 });
+    // A peça também aparece nas tentativas que não resolveram: isso não a tira da resposta.
+    expect(bestFix(closed, 'engine', parts)).toEqual({ part: 'ALTERNADOR 80A 1721/O500 REC', key: 'alternador', cases: 3, of: 3 });
     // Com só 2 cadeias encerradas não há caso suficiente.
     expect(bestFix(closed.slice(0, 2), 'engine', parts)).toBeNull();
+    expect(partBaseKey('VALVULA APU ( SECADOR )  REC')).toBe('valvula apu');
+    expect(partBaseKey('OLEO FREIO FRASCO 500ML-DOT4')).toBe('');
+  });
+
+  it('serviço da ficha em forma comparável; ficha sem serviço não conta', () => {
+    expect(serviceKey('TR ALTERNADOR LD')).toBe('Troca: alternador');
+    expect(serviceKey('Trocou o alternador')).toBe('Troca: alternador');
+    expect(serviceKey('REGULOU PORTAS')).toBe('Regulagem: porta');
+    expect(serviceKey('TR MANGUEIRA DO RADIADOR')).toBe('Troca: mangueira radiador');
+    expect(serviceKey('EXAMINADO E NADA CONSTA')).toBeNull();
+    expect(serviceKey(null)).toBeNull();
+  });
+
+  // Cadeias encerradas de Arrefecimento: 1631 mangueiras na primeira vez e o código dado na que encerrou.
+  const closedCooling = (cars: string[], lastCode: string) => cars.flatMap((car) => [rec(car, '2026-06-01', '1631'), rec(car, '2026-06-20', lastCode)]);
+
+  it('onde a causa costuma estar: o item constatado na ficha que encerrou, os mais frequentes primeiro', () => {
+    const records = [...closedCooling(['b', 'c', 'd', 'e'], '1611'), ...closedCooling(['f', 'g', 'h'], '1634'), ...closedCooling(['i'], '1613')];
+    const closed = closedChains(records, '2026-12-01');
+    // Válvula termostática apareceu em 1 de 8: fica de fora (mínimo de 3 casos).
+    expect(causesOf(closed, 'cooling')).toEqual({ of: 8, items: [{ label: 'Radiador', cases: 4 }, { label: "Bomba d'água", cases: 3 }] });
+    expect(causesOf(closed, 'engine')).toBeNull();
+    expect(causesOf(closed.slice(0, 2), 'cooling')).toBeNull();
+    // Indício: 2 casos bastam.
+    expect(causesOf(closed.slice(0, 2), 'cooling', 2)).toEqual({ of: 2, items: [{ label: 'Radiador', cases: 2 }] });
+  });
+
+  it('escada: o degrau mais parecido que tiver resposta firme; sem nenhum, o indício; sem base, nulo', () => {
+    const model = closedChains(closedCooling(['b', 'c'], '1611'), '2026-12-01');
+    const tech = closedChains([...closedCooling(['b', 'c'], '1611'), ...closedCooling(['f', 'g', 'h'], '1634')], '2026-12-01');
+    const pools = [
+      { scope: 'MODEL' as const, scopeLabel: 'O500 U-AC', closed: model },
+      { scope: 'TECHNOLOGY' as const, scopeLabel: 'a diesel', closed: tech },
+    ];
+    // Carros iguais só têm 2 casos: a resposta firme vem da tecnologia.
+    expect(causeLadder(pools, 'cooling')).toEqual({ scope: 'TECHNOLOGY', scopeLabel: 'a diesel', confidence: 'FIRM', of: 5, items: [{ label: "Bomba d'água", cases: 3 }] });
+    // Sem resposta firme em degrau nenhum: o indício dos carros iguais.
+    expect(causeLadder(pools.slice(0, 1), 'cooling')).toEqual({ scope: 'MODEL', scopeLabel: 'O500 U-AC', confidence: 'HINT', of: 2, items: [{ label: 'Radiador', cases: 2 }] });
+    expect(causeLadder(pools, 'brakes')).toBeNull();
+    expect(causeLadder([], 'cooling')).toBeNull();
+  });
+
+  it('taxa de volta por serviço: toda vez conta, e só com o prazo de volta já vencido', () => {
+    const svc = (car: string, day: string, actions: string) => rec(car, day, '1611', 'A', { actions });
+    const records = [
+      svc('b', '2026-06-01', 'TR RADIADOR'),
+      svc('b', '2026-06-20', 'LIMPOU RADIADOR'), // voltou depois da troca
+      svc('c', '2026-07-01', 'TROCOU RADIADOR'), // não voltou
+      svc('d', '2026-11-25', 'TR RADIADOR'), // ainda dentro dos 30 dias: fora da conta
+    ];
+    const rates = returnRates(records, 'cooling', new Date('2026-12-01T12:00:00Z').getTime());
+    expect(rates.get('Troca: radiador')).toEqual({ returned: 1, of: 2 });
+    expect(rates.get('Limpeza: radiador')).toEqual({ returned: 0, of: 1 });
   });
 });
 

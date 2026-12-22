@@ -25,7 +25,7 @@ import type { QueueEntryRow, WorkOrderStage, WorkOrderStageKey } from '@app/shar
  *  - `rework` (vermelho): serviço reprovado na inspeção;
  *  - `ready` (verde): OS encerrada, é só liberar.
  *
- * O atraso não é família: é a previsão de saída estourada (`late`), no roxo de "estourada", que cruza todas.
+ * O atraso não é família: é a previsão de saída vencida (`late`), no roxo de "atrasada", que cruza todas.
  */
 export type SituationFamily = 'run' | 'wait' | 'stuck' | 'rework' | 'ready';
 /** O que o contador filtra: tudo, uma família ou os atrasados. */
@@ -95,7 +95,7 @@ export const matchesSituation = (row: QueueEntryRow, filter: SituationFilter, no
   filter === 'all' || (filter === 'late' ? isLate(row, now) : situationOf(row.stage).family === filter);
 
 /**
- * A ordem da oficina: pela previsão de saída, a mais antiga primeiro. Quem estourou a
+ * A ordem da oficina: pela previsão de saída, a mais antiga primeiro. Quem passou da
  * previsão sobe para o topo (o mais atrasado em cima); carro sem previsão vai para o fim.
  * No empate, quem está parado há mais tempo.
  */

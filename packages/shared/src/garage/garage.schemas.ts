@@ -57,13 +57,31 @@ const confirmToken = z.string({ required_error: 'Confirme com a senha do Líder'
 
 // --- Ações -----------------------------------------------------------------------
 
-export const garageStartServiceSchema = z.object({
-  technicianId: z.string({ required_error: 'Escolha o mecânico' }).uuid({ message: 'Escolha o mecânico' }),
-  /** Só estes serviços (o "Iniciar" de uma linha da lista). Sem ele, todos os pendentes da ficha. */
-  taskIds: z.array(z.string().uuid()).min(1).optional(),
+const mechanicIds = z
+  .array(z.string().uuid({ message: 'Escolha o mecânico' }), { required_error: 'Escolha o mecânico' })
+  .min(1, 'Escolha ao menos um mecânico')
+  .max(12, 'No máximo 12 mecânicos por serviço');
+
+export const garageStartServiceSchema = z
+  .object({
+    /** Os mecânicos do serviço: um ou vários, todos no mesmo nível. */
+    technicianIds: mechanicIds.optional(),
+    /** Um mecânico só (forma antiga; vale como technicianIds: [id]). */
+    technicianId: z.string().uuid({ message: 'Escolha o mecânico' }).optional(),
+    /** Só estes serviços (o "Iniciar" de uma linha da lista). Sem ele, todos os pendentes da ficha. */
+    taskIds: z.array(z.string().uuid()).min(1).optional(),
+    confirmToken,
+  })
+  .refine((v) => (v.technicianIds?.length ?? 0) > 0 || !!v.technicianId, { message: 'Escolha o mecânico', path: ['technicianIds'] });
+export type GarageStartServiceInput = z.infer<typeof garageStartServiceSchema>;
+
+/** Botão "Mecânicos do serviço": a lista inteira de mecânicos (adiciona, tira e substitui de uma vez). */
+export const garageTaskMechanicsSchema = z.object({
+  taskId: z.string().uuid(),
+  technicianIds: mechanicIds,
   confirmToken,
 });
-export type GarageStartServiceInput = z.infer<typeof garageStartServiceSchema>;
+export type GarageTaskMechanicsInput = z.infer<typeof garageTaskMechanicsSchema>;
 
 /** "Concluir" de uma tarefa da lista: o mecânico avisou o Líder, e o Líder conclui. */
 export const garageFinishTaskSchema = z.object({
@@ -188,9 +206,12 @@ export interface GarageSheetTask {
   status: TaskStatus;
   /** Reprovado na inspeção e de volta para o mecânico. */
   isRework: boolean;
+  /** O primeiro dos mecânicos do serviço (compatibilidade); a lista inteira está em `technicians`. */
   technicianId: string | null;
-  /** Como a garagem chama o mecânico: o primeiro nome. */
+  /** Como a garagem chama os mecânicos: os primeiros nomes, separados por vírgula. */
   technicianName: string | null;
+  /** Todos os mecânicos do serviço, no mesmo nível (apelido = primeiro nome). */
+  technicians: { id: string; name: string }[];
   /** Subsistema sugerido para a causa: o constatado, ou o do evento que abriu a ficha. */
   subsystemCode: string | null;
   /** Aprovada: o Líder que aprovou na inspeção (nome). */
@@ -269,7 +290,7 @@ export interface GarageSheetCounters {
   bacalhau: number;
   /** Liberadas hoje. */
   encerrada: number;
-  /** Fichas com a previsão de saída estourada, por status. */
+  /** Fichas com a previsão de saída vencida, por status. */
   late: { total: number; pendente: number; servico: number; operacao: number; aguardando: number; bacalhau: number };
 }
 

@@ -8,28 +8,29 @@ import {
   type DashboardData,
   type DashboardRecentEvents,
 } from '@app/shared';
-import { VEHICLE_STATE_FAMILY } from '@app/design-kit';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { formatDelta, formatHours } from '@/lib/figures';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
-import { InfoTip } from '@/components/ui/info-tip';
-import { type Family } from '@/components/fleet/fleet-legend.utils';
 import { NoticeBoard, TickerSwitch } from '@/components/dashboard/notice-board';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { SortableCards } from '@/components/ui/sortable-cards';
 import { IndicatorsSection } from '@/components/dashboard/indicators';
 import { DayReading } from '@/components/dashboard/day-reading';
 import { FleetNow } from '@/components/dashboard/fleet-now';
+import { GarageFlowCard } from '@/components/dashboard/garage-flow/garage-flow-card';
+import { useGarageFlow } from '@/components/dashboard/garage-flow/use-garage-flow';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { DashboardSkeleton } from '@/components/dashboard/dashboard-skeleton';
 import { LiveBadge } from '@/components/ui/live-badge';
 import { KpiAi } from '@/components/ui/flip-kpi';
 import { monthName, rangeLabel, todayIso } from '@/lib/period';
-import { RingGauge, Sparkline } from '@/components/charts/charts';
+import { Sparkline } from '@/components/charts/charts';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BreakdownRiskCard } from '@/components/dashboard/breakdown-risk-card';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus } from '@/components/garage/use-office-status';
 
 /**
  * Dashboard — a tela que abre depois do login.
@@ -39,37 +40,12 @@ import { BreakdownRiskCard } from '@/components/dashboard/breakdown-risk-card';
  * o resto da tela explica o porquê com a frota carro a carro e as tendências.
  *
  * Meta de disponibilidade: ARBITRADO em 85% até o PCM fixar o valor (RF-38 fala
- * em meta sem numerá-la). Vale para a cor do anel e para a marca no arco. É a meta
+ * em meta sem numerá-la). Vale para a cor do anel e para a marca no arco (cartão
+ * "Fluxo da garagem agora", components/dashboard/garage-flow). É a meta
  * própria do "Em operação agora" (contagem do instante); a Disponibilidade operacional
  * dos Indicadores usa a meta que vem da API (ver components/dashboard/availability-goal.ts).
  */
 const AVAILABILITY_TARGET = 85;
-
-type StageKey = 'triage' | 'field' | 'queue' | 'shop' | 'part' | 'cleaning' | 'release' | 'out';
-
-/**
- * Etapas do fluxo da garagem, na ordem em que um carro as atravessa. O Bacalhau
- * fica por último porque não é etapa do trilho: é um desvio da Oficina, por onde
- * só passa o carro que ficou sem peça (com peça de pronta entrega no almoxarifado,
- * ele vai da Oficina direto para a Limpeza).
- */
-const STAGES: { key: StageKey; statuses: VehicleStatus[]; family: Family; to: string; branch?: boolean; aside?: boolean }[] = [
-  { key: 'triage', statuses: ['AWAITING_TRIAGE'], family: 'waiting', to: '/triagem' },
-  { key: 'field', statuses: ['FIELD_SERVICE'], family: 'waiting', to: '/socorro' },
-  { key: 'queue', statuses: ['AWAITING_MAINTENANCE'], family: 'waiting', to: '/fila?aba=garagem' },
-  { key: 'shop', statuses: ['IN_MAINTENANCE'], family: 'working', to: '/os?status=IN_PROGRESS' },
-  { key: 'cleaning', statuses: ['IN_INSPECTION', 'IN_CLEANING'], family: 'working', to: '/limpeza' },
-  {
-    key: 'release',
-    statuses: ['IN_INSPECTION', 'IN_CLEANING'],
-    family: 'working',
-    to: '/os?status=RELEASING',
-  },
-  { key: 'part', statuses: ['AWAITING_PART'], family: 'stopped', to: '/estoque', branch: true },
-  // Parado fora do fluxo (sem OS andando): fica ao lado do trilho, só quando há carro, para o fluxo fechar com o anel.
-  { key: 'out', statuses: ['OUT_OF_SERVICE'], family: 'stopped', to: '/frota', aside: true },
-];
-const RAIL_STAGES = STAGES.filter((s) => !s.branch && !s.aside).length;
 
 /**
  * Os carros por etapa. O Bacalhau da Garagem / Fila já vem aplicado pela API: o carro com serviço
@@ -106,6 +82,8 @@ export function DashboardPage() {
     refetchInterval: 60_000,
     placeholderData: keepPreviousData,
   });
+  // O fluxo da garagem tem consulta própria: abre aqui, junto com a principal, para o cartão não esperar em fila.
+  useGarageFlow();
   // Último dado bom no cache: se a atualização falhar, o painel anterior continua na tela com o aviso.
   const queryClient = useQueryClient();
   const data =
@@ -149,13 +127,6 @@ export function DashboardPage() {
     </div>
   ) : null;
 
-  const availabilityPct = Math.round((data?.fleet.availabilityRate ?? 0) * 1000) / 10;
-  const availabilityTone: Tone =
-    availabilityPct >= AVAILABILITY_TARGET
-      ? 'good'
-      : availabilityPct >= AVAILABILITY_TARGET - 10
-        ? 'warn'
-        : 'danger';
   // MKBF do mês contra o mês anterior fechado, em %.
   const monthPct =
     data && data.mkbf.previousMonth.mkbf && data.mkbf.month.mkbf
@@ -194,97 +165,7 @@ export function DashboardPage() {
           items={[
             {
               key: 'flow',
-              render: (grip) => (
-                <CollapsibleCard
-                  id="dash.flow"
-                  grip={grip}
-                  className="dash-hero dash-glass"
-                  label={t.dash.title}
-                  head={
-                    <>
-                      <div>
-                        <h3>
-                          {t.dash.flowTitle} <LiveBadge />
-                        </h3>
-                        <span className="chart__hint">{t.dash.flowHint}</span>
-                      </div>
-                      <ul className="dash-flow-legend" aria-label={t.dash.legendLabel}>
-                        <li className="dash-flow-legend__item dash-flow-legend__item--waiting">
-                          {t.dash.flowLegend.waiting}
-                        </li>
-                        <li className="dash-flow-legend__item dash-flow-legend__item--working">
-                          {t.dash.flowLegend.working}
-                        </li>
-                        <li className="dash-flow-legend__item dash-flow-legend__item--stopped">
-                          {t.dash.flowLegend.stopped}
-                        </li>
-                        <li className="dash-flow-legend__item dash-flow-legend__item--empty">
-                          {t.dash.flowLegend.empty}
-                        </li>
-                      </ul>
-                    </>
-                  }
-                >
-                  <div className="dash-hero__grid">
-                    <div className="dash-gauge">
-                      <div className="dash-gauge__ring">
-                        <RingGauge
-                          value={availabilityPct}
-                          target={AVAILABILITY_TARGET}
-                          tone={availabilityTone}
-                          label={t.dash.nowInOperation}
-                        />
-                        <div className="dash-gauge__center">
-                          <strong className="dash-gauge__value">
-                            {availabilityPct.toLocaleString('pt-BR')}
-                            <small>%</small>
-                          </strong>
-                          <span className="dash-gauge__label">{t.dash.nowInOperation}</span>
-                        </div>
-                      </div>
-                      <div className="dash-gauge__foot">
-                        <span className="dash-gauge__ready">
-                          <span>
-                            <b>{data.fleet.available}</b> {t.dash.inOperationShort}
-                            {data.fleet.total - data.fleet.available > 0 && (
-                              <>
-                                {' · '}
-                                {/* O que está fora leva direto para A frota agora, onde cada carro diz o que falta. */}
-                                <button
-                                  type="button"
-                                  className="dash-gauge__out"
-                                  title={t.dash.outHint}
-                                  onClick={() => document.querySelector('.fx-root')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                                >
-                                  <b>{data.fleet.total - data.fleet.available}</b> {t.dash.outShort}
-                                </button>
-                              </>
-                            )}
-                          </span>
-                          <InfoTip label={`${t.dash.whatIs} ${t.dash.nowInOperation}`} align="start">
-                            <span className="tp-tip__title">{t.dash.nowInOperation}</span>
-                            <span className="tp-tip__body">{t.dash.nowInOperationHelp}</span>
-                          </InfoTip>
-                        </span>
-                        <span className="dash-gauge__meta">
-                          <Delta
-                            value={data.fleet.availabilityDelta}
-                            suffix=" pp"
-                            label={t.dash.vs7d}
-                          />
-                          <span className="dash-gauge__target">
-                            {t.dash.target} {AVAILABILITY_TARGET}%
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                    <div className="dash-flow-wrap">
-                      <GarageFlow byStatus={flow ?? data.fleet.byStatus} cleaning={data.fleet.cleaning ?? 0} />
-                      <StatusSummary byStatus={flow ?? data.fleet.byStatus} total={data.fleet.total} />
-                    </div>
-                  </div>
-                </CollapsibleCard>
-              ),
+              render: (grip) => <GarageFlowCard grip={grip} target={AVAILABILITY_TARGET} delta={data.fleet.availabilityDelta} />,
             },
             {
               key: 'kpis',
@@ -418,6 +299,18 @@ function RecentNow({ grip }: { grip?: ReactNode }) {
   });
   const d = query.data;
   const rows = d?.events ?? [];
+  const office = useOfficeStatus();
+  /**
+   * O carro com OS na planilha da Garagem (aberta, na rua com a ficha aberta ou liberada hoje) diz o
+   * status da Garagem ("Pendente", "Bacalhau", "Operação"), o mesmo da Fila e do Plantão: o evento
+   * vira "Em manutenção" já no recolhimento e não diria onde o carro está. Sem OS (ou OS antiga,
+   * fora da planilha), fica o status do evento.
+   */
+  const officeOf = (e: (typeof rows)[number]) => {
+    if (!e.workOrderId) return null;
+    const o = office(e.workOrderId, '');
+    return o.fromSheet ? o : null;
+  };
   return (
     <CollapsibleCard
       id="dash.recent"
@@ -447,21 +340,28 @@ function RecentNow({ grip }: { grip?: ReactNode }) {
             <p className="tp-muted dash-recent__empty">{t.dash.noEvents}</p>
           ) : (
             <ul className="recent-now">
-              {rows.map((e) => (
-                <li key={e.id} className="recent-now__item">
-                  <span className="recent-now__top">
-                    <Link to={`/frota/${e.vehicleId}`} className="recent-now__car"><CarCode code={e.vehicleCode} /></Link>
-                    <span className={`tp-badge tp-badge--status ${badgeFor(e.status)}`}>{EVENT_STATUS_LABELS[e.status]}</span>
-                  </span>
-                  <span className="recent-now__desc" title={e.catalog?.description ?? e.reportedDescription ?? e.code}>
-                    {e.catalog?.description ?? e.reportedDescription ?? e.code}
-                  </span>
-                  <span className="recent-now__when tp-muted">
-                    {e.lineCode ? `${t.dash.line} ${e.lineCode} · ` : ''}
-                    {formatDateTime(e.reportedAt)}
-                  </span>
-                </li>
-              ))}
+              {rows.map((e) => {
+                const o = officeOf(e);
+                return (
+                  <li key={e.id} className="recent-now__item">
+                    <span className="recent-now__top">
+                      <Link to={`/frota/${e.vehicleId}`} className="recent-now__car"><CarCode code={e.vehicleCode} /></Link>
+                      {o ? (
+                        <OfficeStatusBadge of={o} title={e.workOrderCode ?? undefined} />
+                      ) : (
+                        <span className={`tp-badge tp-badge--status ${badgeFor(e.status)}`}>{EVENT_STATUS_LABELS[e.status]}</span>
+                      )}
+                    </span>
+                    <span className="recent-now__desc" title={e.catalog?.description ?? e.reportedDescription ?? e.code}>
+                      {e.catalog?.description ?? e.reportedDescription ?? e.code}
+                    </span>
+                    <span className="recent-now__when tp-muted">
+                      {e.lineCode ? `${t.dash.line} ${e.lineCode} · ` : ''}
+                      {formatDateTime(e.reportedAt)}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </RefreshVeil>
@@ -779,115 +679,6 @@ function WorkOrdersBack({ data }: { data: DashboardData }) {
       ))}
     </ul>
     </>
-  );
-}
-
-/**
- * O fluxo da garagem como um trilho: cada nó é uma etapa, o número dentro é
- * quantos carros estão nela agora. Nó apagado = etapa vazia; nó aceso = há
- * carro ali. O Bacalhau pende da Oficina, fora do trilho, e pulsa porque é o
- * único estado em que o carro está parado sem ninguém trabalhando nele (RN-09).
- */
-function GarageFlow({ byStatus, cleaning }: { byStatus: Record<VehicleStatus, number>; cleaning: number }) {
-  const { t } = useI18n();
-  // Limpeza e Liberação dividem os mesmos estados do carro: a limpeza conta os que ainda
-  // esperam ou estão em limpeza; a liberação, os limpos (ou em inspeção) que faltam liberar.
-  const afterService = (byStatus.IN_INSPECTION ?? 0) + (byStatus.IN_CLEANING ?? 0);
-  const stages = STAGES.map((s) => ({
-    ...s,
-    label: t.dash.stages[s.key],
-    n:
-      s.key === 'cleaning'
-        ? Math.min(cleaning, afterService)
-        : s.key === 'release'
-          ? Math.max(0, afterService - cleaning)
-          : s.statuses.reduce((sum, st) => sum + (byStatus[st] ?? 0), 0),
-  }));
-
-  return (
-    <ol className="dash-flow" aria-label={t.dash.flowTitle}>
-      {stages.filter((s) => !s.aside || s.n > 0).map((s, i) => (
-        <li
-          key={s.key}
-          className={`dash-flow__stage dash-flow__stage--${s.family}${s.branch ? ' dash-flow__stage--branch' : ''}${s.aside ? ' dash-flow__stage--aside' : ''}${s.n > 0 ? ' is-active' : ''}`}
-        >
-          {s.aside ? null : s.branch ? (
-            <span className="dash-flow__branch">
-              <span>{t.dash.flowBranch}</span>
-            </span>
-          ) : (
-            i > 0 && <i className="dash-flow__rail" aria-hidden />
-          )}
-          <Link to={s.to} className="dash-flow__node" aria-label={`${s.label}: ${s.n}`}>
-            <b>{s.n}</b>
-          </Link>
-          <span className="dash-flow__label">{s.label}</span>
-          <InfoTip
-            label={`${t.dash.whatIs} ${s.label}`}
-            align={i === 0 ? 'start' : i === RAIL_STAGES - 1 || s.aside ? 'end' : 'center'}
-            className="dash-flow__info"
-          >
-            <span className="tp-tip__title">
-              <i className="tp-tip__dot" aria-hidden />
-              {s.label}
-              <b className="tp-tip__count">
-                {s.n} {s.n === 1 ? t.dash.carNow : t.dash.carsNow}
-              </b>
-            </span>
-            <span className="tp-tip__body">{t.dash.stageHelp[s.key]}</span>
-            <span className="tp-tip__foot">
-              {t.dash.stageOpen} {s.label} ↗
-            </span>
-          </InfoTip>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function StatusSummary({
-  byStatus,
-  total,
-}: {
-  byStatus: Record<VehicleStatus, number>;
-  total: number;
-}) {
-  const { t } = useI18n();
-  const families = [
-    { key: 'running', label: t.dash.running, cls: 'tp-state--running' },
-    { key: 'waiting', label: t.dash.waiting, cls: 'tp-state--waiting' },
-    { key: 'working', label: t.dash.working, cls: 'tp-state--working' },
-    { key: 'stopped', label: t.dash.stopped, cls: 'tp-state--stopped' },
-  ] as const;
-
-  const counts = families.map((f) => ({
-    ...f,
-    n: Object.entries(byStatus)
-      .filter(([status]) => VEHICLE_STATE_FAMILY[status] === f.key)
-      .reduce((sum, [, n]) => sum + n, 0),
-  }));
-
-  return (
-    <div className="status-summary">
-      <div className="status-summary__bar">
-        {counts.map((c) => (
-          <i
-            key={c.key}
-            className={`status-summary__seg status-summary__seg--${c.key}`}
-            style={{ width: `${total ? (c.n / total) * 100 : 0}%` }}
-            title={`${c.label}: ${c.n}`}
-          />
-        ))}
-      </div>
-      <ul className="status-summary__legend">
-        {counts.map((c) => (
-          <li key={c.key}>
-            <span className={`tp-state ${c.cls}`}>{c.label}</span>
-            <b>{c.n}</b>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 

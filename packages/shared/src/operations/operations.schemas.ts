@@ -23,7 +23,7 @@ export const DEMAND_STATUS_LABELS: Record<ReplacementDemandStatus, string> = {
   OPEN: 'Aberta',
   ASSIGNED: 'Reserva designada',
   MET: 'Janela atendida',
-  MISSED: 'Janela estourada',
+  MISSED: 'Janela vencida',
   CANCELLED: 'Cancelada',
 };
 
@@ -66,7 +66,7 @@ export interface DemandRow {
   originReason: string | null;
   requestedAt: string;
   windowEndsAt: string;
-  /** Segundos restantes da janela — negativo quando estourou. */
+  /** Segundos restantes da janela — negativo quando venceu. */
   secondsLeft: number;
   metAt: string | null;
   assignment: {
@@ -128,7 +128,7 @@ export interface ExpectedReturnRow {
   status: string;
   estimatedCompletionAt: string;
   isOverdue: boolean;
-  /** Minutos até a previsão — negativo se estourou. */
+  /** Minutos até a previsão — negativo se venceu. */
   minutesToReturn: number;
   /** Há reserva cobrindo este carro? */
   coveredByDemandId: string | null;

@@ -8,7 +8,6 @@ import {
   ReasonCodeList,
   TASK_STATUS_LABELS,
   TaskStatus,
-  WORK_ORDER_STATUS_LABELS,
   WORK_ORDER_TYPE_LABELS,
   WorkOrderStatus,
   type FailureCatalogItem,
@@ -37,7 +36,9 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 import { SearchSelect } from '@/components/ui/search-select';
-import { materialRequestTone, taskStatusTone, workOrderStatusTone } from '@/lib/tones';
+import { materialRequestTone, taskStatusTone } from '@/lib/tones';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus } from '@/components/garage/use-office-status';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
@@ -213,6 +214,8 @@ export function WorkOrderPage() {
   const [error, setError] = useState<string | null>(null);
   const carLabel = useCarLabel();
   const carInfo = useCarInfo();
+  // O selo da OS com os nomes da Garagem (Pendente, Serviço, Bacalhau...): o mesmo de toda tela.
+  const office = useOfficeStatus();
 
   const { data, isPending } = useQuery({
     queryKey: ['work-order', id],
@@ -381,12 +384,8 @@ export function WorkOrderPage() {
         </dl>
         <div className="wo-band__foot">
           <div className="wo-hero__chips">
-            {awaiting || cancelled ? (
-              <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
-            ) : (
-              <span className={`tp-badge tp-badge--status ${workOrderStatusTone(data.status)}`}>{WORK_ORDER_STATUS_LABELS[data.status]}</span>
-            )}
-            {data.isOverdue && <span className="tp-badge tp-badge--status tp-badge--pending">Previsão estourada</span>}
+            <OfficeStatusBadge of={office(data.id, data.status)} />
+            {data.isOverdue && <span className="tp-badge tp-badge--status tp-badge--pending">Atrasada</span>}
             {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="tp-badge tp-badge--warning">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
           </div>
           <p className="wo-band__reason">
@@ -407,7 +406,7 @@ export function WorkOrderPage() {
               {data.linked.map((l, i) => (
                 <span key={l.id}>
                   {i > 0 && ' · '}
-                  <Link to={`/os/${l.id}`}>{l.code}</Link> {WORK_ORDER_TYPE_LABELS[l.type]}, {WORK_ORDER_STATUS_LABELS[l.status].toLowerCase()}
+                  <Link to={`/os/${l.id}`}>{l.code}</Link> {WORK_ORDER_TYPE_LABELS[l.type]}, {office(l.id, l.status).label.toLowerCase()}
                 </span>
               ))}
             </p>
@@ -989,7 +988,13 @@ function TechnicianDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
 
   const mutation = useMutation({
     meta: { success: 'Técnico do serviço salvo' },
-    mutationFn: () => api.patch(`/work-orders/tasks/${task?.id}`, { specialtyId, technicianId: technicianId || null }),
+    // Só manda o técnico quando ele mudou: salvar só a especialidade não mexe nos mecânicos do serviço
+    // (que podem ser vários, definidos na Garagem).
+    mutationFn: () =>
+      api.patch(`/work-orders/tasks/${task?.id}`, {
+        specialtyId,
+        ...((technicianId || null) !== (task?.technicianId ?? null) ? { technicianId: technicianId || null } : {}),
+      }),
     onSuccess: () => {
       setSeen(null);
       onDone();

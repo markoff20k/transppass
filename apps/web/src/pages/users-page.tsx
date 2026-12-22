@@ -28,8 +28,10 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { ExportButtons } from '@/components/ui/export-buttons';
 import { describeFilters, type ReportSpec } from '@/lib/report/report';
+import { SecretInput } from '@/components/ui/secret-input';
 
 type UserSort = 'name' | 'email' | 'registration' | 'role' | 'state' | 'createdAt';
 
@@ -107,6 +109,11 @@ export function UsersPage() {
     { key: 'createdAt', kind: 'text', label: 'data de criação', get: (u) => formatDate(u.createdAt), placeholder: 'dd/mm' },
     { key: 'actions', kind: 'none' },
   ]);
+  const inactiveCount = rows.length - activeRows.length;
+  const roleTotal = Object.keys(USER_ROLE_LABELS).length;
+  // O indicador de administradores liga e desliga o filtro de perfil da tabela.
+  const ADMIN_LABEL = USER_ROLE_LABELS[UserRole.ADMIN];
+  const adminsOn = filters.values.role === ADMIN_LABEL;
   const sorted = useSortedRows(filters.rows, sort, {
     name: (u) => u.name,
     email: (u) => u.email,
@@ -151,35 +158,34 @@ export function UsersPage() {
   });
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Contas ativas</span>
-          <strong className="tp-kpi__value">{activeRows.length}</strong>
-          <span className="tp-kpi__note">
-            {showInactive
-              ? `${rows.length - activeRows.length} desativada(s) na lista`
-              : 'desativadas ficam fora da lista'}
-          </span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Perfis em uso</span>
-          <strong className="tp-kpi__value">
-            {roles}
-            <small className="tp-kpi__of"> / {Object.keys(USER_ROLE_LABELS).length}</small>
-          </strong>
-          <span className="tp-kpi__note">cada área enxerga só a sua tela</span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Operação e oficina</span>
-          <strong className="tp-kpi__value">{operational}</strong>
-          <span className="tp-kpi__note">CCO, plantão, socorro, mecânicos, estoque…</span>
-        </div>
-        <div className={`tp-kpi ${admins > 2 ? 'tp-kpi--warn' : ''}`}>
-          <span className="tp-kpi__label">Administradores</span>
-          <strong className="tp-kpi__value">{admins}</strong>
-          <span className="tp-kpi__note">quanto menos, melhor — tudo passa por eles</span>
-        </div>
-      </div>
+      <KpiRow label="Indicadores das contas" loading={isPending}>
+        <Kpi
+          name="Contas ativas"
+          value={activeRows.length}
+          reading={
+            showInactive
+              ? `${inactiveCount} ${inactiveCount === 1 ? 'desativada' : 'desativadas'} na lista`
+              : 'sem contar as desativadas'
+          }
+        />
+        <Kpi
+          name="Perfis em uso"
+          value={roles}
+          unit={`de ${roleTotal}`}
+          gauge={{ value: roles, total: roleTotal }}
+          reading="cada área, a sua tela"
+        />
+        <Kpi name="Operação e oficina" value={operational} reading="CCO, plantão, socorro" readingExtra=", oficina, estoque" />
+        <Kpi
+          name="Administradores"
+          value={admins}
+          tone={admins > 2 ? 'warn' : 'neutral'}
+          reading="quanto menos, melhor"
+          readingExtra=": tudo passa por eles"
+          action={admins > 0 || adminsOn ? { label: 'Ver os administradores', short: 'Ver', onClick: () => (adminsOn ? filters.set('role', '') : filters.only('role', ADMIN_LABEL)) } : undefined}
+          selected={admins > 0 || adminsOn ? adminsOn : undefined}
+        />
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">
@@ -494,7 +500,7 @@ function UserDrawer({
               <span className="tp-label">
                 Senha inicial <span className="tp-label__required">obrigatório</span>
               </span>
-              <input id="usr-password" className="tp-input" type="password" autoComplete="new-password" {...form.register('password')} />
+              <SecretInput id="usr-password" className="tp-input" autoComplete="new-password" {...form.register('password')} />
               {form.formState.errors.password && <span className="tp-error">{form.formState.errors.password.message}</span>}
               <span className="tp-help">Provisória: a pessoa define a própria senha no primeiro acesso.</span>
             </label>
@@ -525,10 +531,9 @@ function UserDrawer({
             </div>
             <label className="tp-field">
               <span className="tp-label">Nova senha provisória</span>
-              <input
+              <SecretInput
                 id="usr-password"
                 className="tp-input"
-                type="password"
                 autoComplete="new-password"
                 placeholder="Mínimo de 8 caracteres"
                 {...form.register('password')}

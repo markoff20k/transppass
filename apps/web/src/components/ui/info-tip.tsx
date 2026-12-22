@@ -111,14 +111,15 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
  * O botão continua sendo o botão: o clique segue para ele, e o painel fica ligado a ele
  * por aria-describedby.
  */
-export function ActionTip({ align = 'end', children, tip }: {
+export function ActionTip({ align = 'end', className, children, tip }: {
   align?: 'start' | 'center' | 'end';
+  className?: string;
   children: ReactElement<{ 'aria-describedby'?: string }>;
   tip: ReactNode;
 }) {
   const id = useId();
   return (
-    <span className={`tp-tip tp-tip--${align} tp-action-tip`}>
+    <span className={`tp-tip tp-tip--${align} tp-action-tip${className ? ` ${className}` : ''}`}>
       {cloneElement(children, { 'aria-describedby': id })}
       <span role="tooltip" id={id} className="tp-tip__panel">
         {tip}

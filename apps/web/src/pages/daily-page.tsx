@@ -1,3 +1,4 @@
+import { brand } from '@/brand/brand';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
@@ -51,7 +52,7 @@ export function DailyPage() {
             MKBF · 30 dias
             <InfoTip label="Como o MKBF é calculado" align="start" className="fleet-tip">
               <b>MKBF</b>
-              <span>Km rodados pela frota dividido pelas quebras: recolhida anormal, socorro e troca de carro (fichas A, S e T, critério da Transppass). Guincho e carro de treinamento não entram. No dia a dia cada evento conta até a triagem dizer que não era retorno.</span>
+              <span>{`Km rodados pela frota dividido pelas quebras: recolhida anormal, socorro e troca de carro (fichas A, S e T, critério da ${brand.name}). Guincho e carro de treinamento não entram. No dia a dia cada evento conta até a triagem dizer que não era retorno.`}</span>
             </InfoTip>
           </span>
           <span className="daily-tile__value">{d.mkbf.last30 === null ? '—' : formatNumber(d.mkbf.last30)} <small>km</small></span>
@@ -86,7 +87,7 @@ export function DailyPage() {
         <div className={`daily-tile daily-tile--${d.workOrders.overdue > 0 ? 'warn' : 'good'}`}>
           <span className="daily-tile__label">Ordens de serviço</span>
           <span className="daily-tile__value">{d.workOrders.open} <small>abertas</small></span>
-          <span className={`daily-tile__delta ${d.workOrders.overdue ? 'is-pending' : 'is-up'}`}>{d.workOrders.overdue} com previsão estourada</span>
+          <span className={`daily-tile__delta ${d.workOrders.overdue ? 'is-pending' : 'is-up'}`}>{d.workOrders.overdue} com previsão vencida</span>
           <div className="daily-tile__row"><span>ontem: <b>{d.workOrders.openedYesterday}</b> abertas</span><span><b>{d.workOrders.releasedYesterday}</b> liberadas</span><span><b>{d.events.yesterday}</b> falhas na rua</span></div>
           {d.maintenanceRecords && <div className="daily-tile__row"><span><b>{formatNumber(d.maintenanceRecords.last30)}</b> fichas em 30 dias · peças R$ {formatNumber(d.maintenanceRecords.partsCostLast30)}</span></div>}
         </div>
@@ -124,7 +125,7 @@ export function DailyPage() {
           <ul className="daily-ritual">
             <li><b>{d.dailyChecks.checked}/{d.dailyChecks.fleet}</b><span>carros com checklist diário feito{d.dailyChecks.nok ? `, ${d.dailyChecks.nok} reprovado(s)` : ''} · <Link to="/checklist">checklist</Link></span></li>
             <li><b>{d.workOrders.waitingPart}</b><span>OS paradas por peça: o Estoque diz prazo de cada uma · <Link to="/estoque">almoxarifado</Link></span></li>
-            <li><b>{d.workOrders.overdue}</b><span>OS com previsão estourada: a Manutenção repactua ou libera · <Link to="/os">ordens de serviço</Link></span></li>
+            <li><b>{d.workOrders.overdue}</b><span>OS com previsão vencida: a Manutenção repactua ou libera · <Link to="/os">ordens de serviço</Link></span></li>
             <li><b>{d.workOrders.inQueue}</b><span>carros na fila: o PCM confirma a ordem e os motivos · <Link to="/fila?aba=garagem">fila</Link></span></li>
             <li><b>{d.staleOdometer}</b><span>carros sem km lançado há mais de 2 dias · <Link to="/km">lançar km</Link></span></li>
             <li><b>{d.kanbanBelow}</b><span>materiais no ponto de pedido (kanban): o Estoque confirma o pedido · <Link to="/estoque">almoxarifado</Link></span></li>

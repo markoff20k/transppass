@@ -6,7 +6,8 @@ import barlow700 from '@fontsource/barlow/files/barlow-latin-700-normal.woff?url
 import cond600 from '@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff?url';
 import cond700 from '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff?url';
 import { cellText, generatedLabel, isBadge, stampedName, type ReportBadge, type ReportSpec, type ReportValue } from './report';
-import { INK, TONE_FILL, markSvg, saveBlob } from './report-brand';
+import { brand } from '@/brand/brand';
+import { INK, MARK_PDF, TONE_FILL, markSvg, saveBlob } from './report-brand';
 
 /** A4 deitado: tabelas de cadastro têm muitas colunas. */
 const PAGE_W = 841.89;
@@ -169,20 +170,20 @@ export async function buildPdf(spec: ReportSpec, at: Date): Promise<void> {
     pageSize: 'A4',
     pageOrientation: 'landscape',
     pageMargins: [MARGIN_X, 74, MARGIN_X, 50],
-    info: { title: `${spec.title} · Transppass`, author: spec.author ?? 'Transppass PCM', subject: `${spec.section} · ${spec.title}`, creator: 'Transppass PCM', producer: 'Transppass PCM' },
+    info: { title: `${spec.title} · ${brand.company}`, author: spec.author ?? brand.system, subject: `${spec.section} · ${spec.title}`, creator: brand.system, producer: brand.system },
     defaultStyle: { font: 'Barlow', fontSize: 8.6, color: INK.graphite800, lineHeight: 1.12 },
     header: () => ({
       margin: [MARGIN_X, 22, MARGIN_X, 0],
       stack: [
         {
           columns: [
-            { svg: markSvg(), width: 19, height: 25 },
+            { svg: markSvg(), ...MARK_PDF },
             {
               width: 'auto',
               margin: [7, 1.5, 0, 0],
               stack: [
-                { text: 'TRANSPPASS', font: 'Cond', bold: true, fontSize: 13.5, color: INK.graphite900, characterSpacing: 1.3, lineHeight: 0.95 },
-                { text: 'Transporte de Passageiros', fontSize: 6.6, color: INK.graphite500, characterSpacing: 0.25 },
+                { text: brand.wordmark, font: 'Cond', bold: true, fontSize: 13.5, color: INK.graphite900, characterSpacing: 1.3, lineHeight: 0.95 },
+                { text: brand.tagline, fontSize: 6.6, color: INK.graphite500, characterSpacing: 0.25 },
               ],
             },
             {
@@ -206,7 +207,7 @@ export async function buildPdf(spec: ReportSpec, at: Date): Promise<void> {
         {
           margin: [0, 7, 0, 0],
           columns: [
-            { text: [{ text: 'Transppass PCM', bold: true, color: INK.graphite600 }, { text: `  ·  ${spec.title} · gerado em ${generatedLabel(at)}`, color: INK.graphite400 }], fontSize: 7 },
+            { text: [{ text: brand.system, bold: true, color: INK.graphite600 }, { text: `  ·  ${spec.title} · gerado em ${generatedLabel(at)}`, color: INK.graphite400 }], fontSize: 7 },
             { text: [{ text: 'Página ', color: INK.graphite400 }, { text: String(page), bold: true, color: INK.graphite800 }, { text: ` de ${count}`, color: INK.graphite400 }], fontSize: 7, alignment: 'right', width: 'auto' },
           ],
         },

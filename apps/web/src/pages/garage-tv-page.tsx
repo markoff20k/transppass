@@ -7,7 +7,7 @@ import { api } from '@/lib/api-client';
 import { useLiveUpdates } from '@/lib/live';
 import { useAuth } from '@/features/auth/use-auth';
 import { useNow } from '@/features/alerts/alert-time';
-import { TransppassMark } from '@/components/brand/transppass-logo';
+import { BrandMark } from '@/brand/brand-logo';
 import { clock } from '@/components/queue/garage-board';
 import { GarageSheetTv } from '@/components/queue/garage-sheet';
 import { MechanicsSheet } from '@/components/garage/mechanics-sheet';
@@ -60,7 +60,7 @@ export function GarageTvPage({ view = 'garagem' }: { view?: 'garagem' | 'mecanic
   return (
     <div className="garage-tv garage-tv--sheet">
       <header className="garage-tv__head">
-        <TransppassMark size={40} />
+        <BrandMark size={40} />
         <div className="garage-tv__title">
           <h1>{view === 'mecanicos' ? 'Mecânicos' : 'Garagem'}</h1>
           <span>{today}</span>

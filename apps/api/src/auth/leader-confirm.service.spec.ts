@@ -50,14 +50,14 @@ describe('Confirmação com o PIN do Líder', () => {
     const { svc, audit } = await build();
     const attempt = svc.confirm({ userId: LEADER, pin: '1357' }, SESSION);
     await expect(attempt).rejects.toThrow(UnauthorizedException);
-    await expect(attempt).rejects.toThrow('PIN incorreto. Confira e tente de novo.');
+    await expect(attempt).rejects.toThrow('PIN incorreto. Confira e tente novamente.');
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'auth.confirm.failed', entityId: LEADER }));
   });
 
   it('quem não é Líder (outro papel, inativo ou inexistente) recebe a mesma resposta do PIN errado', async () => {
     for (const user of [{ role: UserRole.PCM }, { role: UserRole.MECANICO }, { isActive: false }, null]) {
       const { svc } = await build(user);
-      await expect(svc.confirm({ userId: LEADER, pin: '2580' }, SESSION)).rejects.toThrow('PIN incorreto. Confira e tente de novo.');
+      await expect(svc.confirm({ userId: LEADER, pin: '2580' }, SESSION)).rejects.toThrow('PIN incorreto. Confira e tente novamente.');
     }
   });
 

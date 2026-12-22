@@ -1143,7 +1143,7 @@ export interface PreventiveBurndownItem {
   packageId: string;
   packageName: string;
   triggerKm: number;
-  /** Limite de cima da tolerância do pacote: depois dele a janela está estourada. */
+  /** Limite de cima da tolerância do pacote: depois dele a janela está vencida. */
   limitKm: number;
   /** Dia em que o km do carro alcança o gatilho (lido ou projetado). */
   dueDate: string;
@@ -1157,7 +1157,7 @@ export interface PreventiveBurndownItem {
   executedAfterClose: boolean;
   /**
    * Km do carro hoje menos o limite da tolerância: positivo = quanto passou,
-   * negativo = quanto falta para estourar. Nulo se a janela já tem serviço ou
+   * negativo = quanto falta para vencer. Nulo se a janela já tem serviço ou
    * se o km de hoje não é conhecido.
    */
   kmPastLimit: number | null;
@@ -1269,7 +1269,7 @@ export interface PreventiveBurndown {
 // entrou na tolerância do pacote do plano e ainda não fez o serviço.
 // ---------------------------------------------------------------------------
 
-/** "No ponto" = até tantos km antes ou depois do vencimento. */
+/** "Dentro do prazo" (due) = até tantos km antes ou depois do vencimento. */
 export const PREVENTIVE_RANGE_POINT_KM = 500;
 
 /**
@@ -1281,9 +1281,9 @@ export const PREVENTIVE_RANGE_BANDS = ['opportunity', 'due', 'limit', 'overdue']
 export type PreventiveRangeBand = (typeof PREVENTIVE_RANGE_BANDS)[number];
 
 export const PREVENTIVE_RANGE_BAND_LABELS: Record<PreventiveRangeBand, string> = {
-  opportunity: 'Oportunidade',
-  due: 'No ponto',
-  limit: 'No limite',
+  opportunity: 'Próximo ao prazo',
+  due: 'Dentro do prazo',
+  limit: 'Próximo do limite',
   overdue: 'Vencida',
 };
 

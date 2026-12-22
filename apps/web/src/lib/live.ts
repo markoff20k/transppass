@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { LiveNotification, NotificationItem } from '@app/shared';
 import { CLIENT_ID, apiEventStream } from './api-client';
+import { checkAppVersion } from './app-version';
 
 interface LiveChange {
   area: string;
@@ -68,6 +69,8 @@ export function useLiveUpdates(userId: string | undefined): void {
         await new Promise((resolve) => setTimeout(resolve, wait));
         wait = Math.min(wait * 2, 30_000);
         refresh();
+        // Canal caiu e voltou: o servidor pode ter reiniciado num deploy.
+        void checkAppVersion();
       }
     })();
     return () => {

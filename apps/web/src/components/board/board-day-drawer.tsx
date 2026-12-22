@@ -8,6 +8,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { Kpi, KpiRow, type KpiGauge } from '@/components/ui/kpi-console';
 
 const WEEKDAYS_PT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 
@@ -22,7 +23,16 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
   const d = q.data;
   const label = date ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}` : '';
   const weekday = date ? WEEKDAYS_PT[new Date(`${date}T12:00:00`).getDay()] : '';
-  const pct = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+  const pct = (v: number | null) => (v === null ? null : v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+  // A leitura do cumprimento de frota: o essencial e o complemento, que entra quando a peça tem largura.
+  const fleetText = (f: BoardDayDetail['fleet']): [string, string] =>
+    f.note === 'incomplete-sheet'
+      ? ['planilha incompleta', `: ${f.vehicles} de ${f.scheduled} carros escalados com km em linha`]
+      : f.note === 'no-reference'
+        ? ['tabela especial, sem dia comparável', ` · ${f.covered} tabelas, ${f.vehicles} carros`]
+        : [`${f.covered} de ${f.programmed ?? '—'} tabelas`, ` · ${f.vehicles} carros em operação`];
+  // O anel só entra quando o percentual cabe na escala de 0 a 100: o arco é o próprio número exibido.
+  const ring = (v: number | null): KpiGauge | undefined => (v !== null && v >= 0 && v <= 100 ? { value: v, total: 100 } : undefined);
   const hour = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
   const carLabel = useCarLabel();
@@ -48,29 +58,26 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
         <BrandLoader size={40} label="Abrindo o dia" />
       ) : (
         <div className="dayd">
-          <div className="tp-kpi-row">
-            <div className="tp-kpi">
-              <span className="tp-kpi__label">Cumprimento de frota</span>
-              <strong className="tp-kpi__value">{pct(d.fleet.pct)}</strong>
-              <span className="tp-kpi__note">
-                {d.fleet.note === 'incomplete-sheet'
-                  ? `planilha incompleta: ${d.fleet.vehicles} de ${d.fleet.scheduled} carros escalados com km em linha`
-                  : d.fleet.note === 'no-reference'
-                    ? `tabela especial, sem dia comparável · ${d.fleet.covered} tabelas, ${d.fleet.vehicles} carros`
-                    : `${d.fleet.covered} de ${d.fleet.programmed ?? '—'} tabelas · ${d.fleet.vehicles} carros em operação`}
-              </span>
-            </div>
-            <div className="tp-kpi">
-              <span className="tp-kpi__label">Quebras</span>
-              <strong className="tp-kpi__value">{d.failures.length}</strong>
-              <span className="tp-kpi__note">fichas A/S/T do dia</span>
-            </div>
-            <div className="tp-kpi">
-              <span className="tp-kpi__label">Viagens</span>
-              <strong className="tp-kpi__value">{pct(d.tripsTotal.pct)}</strong>
-              <span className="tp-kpi__note">{formatNumber(d.tripsTotal.lost)} perdidas de {formatNumber(d.tripsTotal.planned)}</span>
-            </div>
-          </div>
+          <KpiRow label="Indicadores do dia">
+            <Kpi
+              name="Cumprimento de frota"
+              value={pct(d.fleet.pct)}
+              unit="%"
+              gauge={ring(d.fleet.pct)}
+              reading={d.fleet.pct === null ? fleetText(d.fleet).join('') : fleetText(d.fleet)[0]}
+              readingExtra={fleetText(d.fleet)[1]}
+            />
+            <Kpi name="Quebras" value={d.failures.length} reading="fichas A/S/T do dia" />
+            <Kpi
+              name="Viagens"
+              value={pct(d.tripsTotal.pct)}
+              unit="%"
+              gauge={ring(d.tripsTotal.pct)}
+              // A leitura diz a mesma fração do anel (cumpridas de programadas); as perdidas são o complemento.
+              reading={`${formatNumber(d.tripsTotal.planned - d.tripsTotal.lost)} de ${formatNumber(d.tripsTotal.planned)} cumpridas`}
+              readingExtra={` · ${formatNumber(d.tripsTotal.lost)} perdidas`}
+            />
+          </KpiRow>
 
           <section className="dayd__section">
             <div className="tp-card__head">

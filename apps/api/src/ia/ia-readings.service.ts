@@ -1,3 +1,4 @@
+import { brandPayload, iaName } from '../common/brand';
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
@@ -92,7 +93,8 @@ export class IaReadingsService {
       });
     }
     try {
-      return await this.dayInFlight;
+      // Redigida a pedido de outra pessoa, talvez de outra marca: o nome é o de quem lê.
+      return brandPayload(await this.dayInFlight);
     } catch (err) {
       // Falhou agora, mas havia uma de mais cedo: melhor a de uma hora atrás do que nenhuma.
       if (existing) return toReading(existing);
@@ -102,7 +104,7 @@ export class IaReadingsService {
 
   /** Redige (ou redige de novo) a leitura de um mês, ou a frase de um dia, e grava. */
   async generate(kind: IaReadingKind, key: string): Promise<IaReading> {
-    if (!this.provider) throw new ServiceUnavailableException('A ia.Transppass está desligada nesta instalação. Avise o administrador do sistema.');
+    if (!this.provider) throw new ServiceUnavailableException(`A ${iaName()} está desligada nesta instalação. Avise o administrador do sistema.`);
     if (kind === 'day') return this.generateDay(key);
     if (kind !== 'month') throw new NotFoundException('Tipo de leitura desconhecido');
     const b = await this.board.board(key);
@@ -149,7 +151,7 @@ Regras:
     const parsed = parseReading(out.text);
     if (!parsed) {
       this.log.warn(`leitura de ${key}: resposta do modelo fora do formato; mantida a leitura de regras`);
-      throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura no formato esperado; a tela segue com a leitura de regras.');
+      throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado; a tela segue com a leitura de regras.`);
     }
     const row = await this.prisma.aiReading.upsert({
       where: { kind_key: { kind, key } },
@@ -197,10 +199,11 @@ Regras:
 Regras:
 - Carro sempre pelo prefixo que vem nos dados (ex.: 80035). Tempo sempre como vem escrito nos dados (ex.: "32h15", "45 min", "1.240 h"); nunca converta para minutos ou horas decimais.
 - Datas sempre no formato dd/mm, com dois dígitos no dia e no mês (ex.: 08/12, nunca 8/12).
-- Comece pelo que mais importa agora: carros parados e onde estão segurando (fila, peça, OS estourada, socorro na rua), com números.
+- Comece pelo que mais importa agora: carros parados e onde estão segurando (fila, peça, OS atrasada, socorro na rua), com números.
 - Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), dizendo até que dia há dado se a remessa não chegou até hoje (dataThrough).
 - Garagem sem carro parado e sem pendência: diga isso em uma frase e vá para o MKBF.
 - Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta; ao citá-las, use o mês como vem em "herdadas"): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "vencidas". Aí diga a aderência contra a "meta" e quantas estão vencidas, com os números como vêm. Na meta, não cite.
+- Prazo, previsão e janela "vencem"; OS, serviço e carro "atrasam": escreva "prazo vencido" e "OS atrasada", sem gíria para atraso.
 - Sem "hoje", sem "neste momento", sem listas, sem títulos.
 
 <dados>${JSON.stringify(data)}</dados>`;
@@ -233,7 +236,7 @@ Regras:
       parsed = parseDayReading(out.text);
       if (!parsed) {
         this.log.warn(`frase do dia ${key}: 2ª resposta fora do formato (${dayReadingProblem(out.text, out.truncated)}) · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
-        throw new ServiceUnavailableException('A ia.Transppass não devolveu a leitura do dia no formato esperado.');
+        throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura do dia no formato esperado.`);
       }
     }
     const row = await this.prisma.aiReading.upsert({
@@ -370,8 +373,9 @@ function toReading(r: { kind: string; key: string; summary: string; insights: un
   return {
     kind: r.kind as IaReadingKind,
     key: r.key,
-    summary: r.summary,
-    insights: Array.isArray(r.insights) ? (r.insights as BoardInsight[]) : [],
+    // A leitura é gravada uma vez e lida pelas duas marcas: o nome entra na saída.
+    summary: brandPayload(r.summary),
+    insights: Array.isArray(r.insights) ? brandPayload(r.insights as BoardInsight[]) : [],
     generatedAt: r.generatedAt.toISOString(),
     usage: r.usage && typeof r.usage === 'object' ? (r.usage as IaUsage) : null,
   };

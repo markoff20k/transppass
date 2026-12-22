@@ -18,6 +18,7 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
 import { EMPTY_FAILURE_CODE, toCodeFields, type FailureCodeValue } from '@/components/failure-code/failure-code.utils';
@@ -76,35 +77,50 @@ export function DailyCheckPage() {
     who: (c) => c.operatorName ?? c.checkedByName ?? null,
   });
   const pager = usePager('checklists', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
+  // Aprovados e Reprovados levam à tabela do dia: a peça liga o filtro da coluna Resultado (salvo na conta); de novo, limpa.
+  const resultFilter = filters.values.result ?? '';
+  const byResult = (value: 'OK' | 'reprovado', n: number, label: string) => {
+    const on = resultFilter === value;
+    if (n === 0 && !on) return {};
+    return { action: { label, short: 'Ver', onClick: () => (on ? filters.set('result', '') : filters.only('result', value)) }, selected: on };
+  };
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">
-            Checados hoje
+      <KpiRow label="Indicadores do checklist" loading={summary.isPending}>
+        {/* O anel é a parte da frota já checada: o mesmo número de dentro dele, contra o total ao lado. */}
+        <Kpi
+          name="Checados hoje"
+          tip={
             <InfoTip label="Por que o checklist" align="start" className="fleet-tip">
               <b>Manutenção diária</b>
               <span>Todo carro é conferido antes de sair (faróis, limpadores, iluminação, avarias, pneus, portas e rampa, níveis; no eBUS, BTMS e carga). Qualquer item reprovado abre evento corretivo no código da falha e segue para a triagem do PCM.</span>
             </InfoTip>
-          </span>
-          <strong className="tp-kpi__value">
-            {s?.checked ?? '—'}
-            <small className="tp-kpi__of"> / {s?.fleet ?? '—'}</small>
-          </strong>
-          <span className="tp-kpi__note">{pct}% da frota · {s?.pending ?? '—'} ainda sem checklist</span>
-          <div className="dc-progress" aria-hidden><i style={{ width: `${pct}%` }} /></div>
-        </div>
-        <div className="tp-kpi tp-kpi--good">
-          <span className="tp-kpi__label">Aprovados</span>
-          <strong className="tp-kpi__value">{s?.ok ?? '—'}</strong>
-          <span className="tp-kpi__note">liberados para a linha</span>
-        </div>
-        <div className={`tp-kpi ${s && s.nok > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
-          <span className="tp-kpi__label">Reprovados</span>
-          <strong className="tp-kpi__value">{s?.nok ?? '—'}</strong>
-          <span className="tp-kpi__note">cada um abriu um evento corretivo</span>
-        </div>
-      </div>
+          }
+          value={s?.checked}
+          unit={s ? `de ${formatNumber(s.fleet)}` : undefined}
+          tone="good"
+          gauge={s && s.fleet > 0 ? { value: s.checked, total: s.fleet } : undefined}
+          reading={`${formatNumber(s?.pending ?? 0)} sem checklist`}
+          readingExtra={` · ${pct}% da frota`}
+        />
+        <Kpi
+          name="Aprovados"
+          value={s?.ok}
+          unit={s && s.checked > 0 ? `de ${formatNumber(s.checked)}` : undefined}
+          tone="good"
+          gauge={s && s.checked > 0 ? { value: s.ok, total: s.checked } : undefined}
+          reading="liberados para a linha"
+          {...byResult('OK', s?.ok ?? 0, 'Ver os aprovados')}
+        />
+        <Kpi
+          name="Reprovados"
+          value={s?.nok}
+          tone="danger"
+          reading="abriram evento corretivo"
+          status={s?.nok === 0 && resultFilter !== 'reprovado' ? { label: 'Nenhum reprovado', good: true } : undefined}
+          {...byResult('reprovado', s?.nok ?? 0, 'Ver os reprovados')}
+        />
+      </KpiRow>
 
       <div className="dc-layout">
         <CheckForm vehicles={vehicles.data?.data ?? []} driverOptions={driverOptions} onDone={invalidate} />

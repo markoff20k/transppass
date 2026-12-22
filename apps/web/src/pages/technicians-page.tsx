@@ -26,6 +26,7 @@ import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
+import { Kpi, KpiParts, KpiRow } from '@/components/ui/kpi-console';
 
 type TechnicianSort = 'registration' | 'name' | 'specialty' | 'level' | 'inspector' | 'trainings' | 'openTasks';
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; technician: TechnicianRow };
@@ -71,6 +72,9 @@ export function TechniciansPage() {
   const byLevel = (l: TechnicianLevel) => active.filter((t) => t.level === l).length;
   const inspectors = active.filter((t) => t.isInspector).length;
   const ebus = active.filter((t) => t.technologies.includes(VehicleTechnology.EBUS)).length;
+  const specialties = new Set(active.map((t) => t.specialtyCode)).size;
+  const missingHv = active.filter((t) => t.missingHighVoltage).length;
+  const expiringText = `${active.filter((t) => t.trainingsExpiring > 0).length} com treinamento a renovar`;
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['technicians'] });
 
   const [sort, toggleSort] = useSortState<TechnicianSort>(
@@ -90,47 +94,33 @@ export function TechniciansPage() {
   const pager = usePager('tecnicos', rows.length, `${sort.key}:${sort.dir}`);
   return (
     <>
-      <div className="tp-kpi-row">
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Técnicos ativos</span>
-          <strong className="tp-kpi__value">{active.length}</strong>
-          <span className="tp-kpi__note">
-            {new Set(active.map((t) => t.specialtyCode)).size} especialidade(s)
-          </span>
-        </div>
-        <div className="tp-kpi">
-          <span className="tp-kpi__label">Por nível</span>
-          <strong className="tp-kpi__value tp-kpi__value--sm">
-            N1 {byLevel(1)} · N2 {byLevel(2)} · N3 {byLevel(3)}
-          </strong>
-          <span className="tp-kpi__note">
-            critério de classificação da Manutenção
-          </span>
-        </div>
-        <div className={`tp-kpi ${inspectors > 0 ? 'tp-kpi--good' : 'tp-kpi--warn'}`}>
-          <span className="tp-kpi__label">Inspetores</span>
-          <strong className="tp-kpi__value">{inspectors}</strong>
-          <span className="tp-kpi__note">quem aprova a sub-OS</span>
-        </div>
-        <div
-          className={`tp-kpi ${active.some((t) => t.missingHighVoltage) ? 'tp-kpi--danger' : ebus > 0 ? 'tp-kpi--good' : 'tp-kpi--warn'}`}
+      <KpiRow label="Indicadores dos técnicos" loading={isPending}>
+        <Kpi
+          name="Técnicos ativos"
+          value={active.length}
+          reading={`${specialties} ${specialties === 1 ? 'especialidade' : 'especialidades'}`}
+        />
+        <Kpi
+          name="Por nível"
+          value={active.length}
+          // A sigla fica colada ao número de cada nível.
+          valueSlot={<KpiParts items={([1, 2, 3] as TechnicianLevel[]).map((n) => ({ label: `N${n}`, value: byLevel(n) }))} />}
+          reading="critério da Manutenção"
+        />
+        <Kpi name="Inspetores" value={inspectors} tone={inspectors > 0 ? 'good' : 'warn'} reading="quem aprova a sub-OS" />
+        {/* O número é de habilitados: quem está sem alta tensão vai escrito, não pinta o número de crítico. */}
+        <Kpi
+          name="Habilitados em eBUS"
+          value={ebus}
+          tone={ebus > 0 ? 'good' : 'warn'}
+          reading={expiringText}
+          readingExtra=" (vencido ou vence em 30 dias)"
         >
-          <span className="tp-kpi__label">Habilitados em eBUS</span>
-          <strong className="tp-kpi__value">
-            {ebus}
-            {active.some((t) => t.missingHighVoltage) && (
-              <small className="tp-kpi__of">
-                {' '}
-                · {active.filter((t) => t.missingHighVoltage).length} sem alta tensão
-              </small>
-            )}
-          </strong>
-          <span className="tp-kpi__note">
-            {active.filter((t) => t.trainingsExpiring > 0).length} com treinamento vencido ou
-            vencendo em 30 dias
-          </span>
-        </div>
-      </div>
+          {missingHv > 0 && (
+            <strong style={{ color: 'var(--color-danger-text)', whiteSpace: 'nowrap' }}>{missingHv} sem alta tensão</strong>
+          )}
+        </Kpi>
+      </KpiRow>
 
       <section className="tp-card">
         <div className="tp-card__head">

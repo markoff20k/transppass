@@ -5,7 +5,8 @@ import { changePasswordSchema } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/features/auth/use-auth';
-import { TransppassMark } from '@/components/brand/transppass-logo';
+import { brand } from '@/brand/brand';
+import { BrandMark } from '@/brand/brand-logo';
 import { LoginArt } from '@/components/brand/login-art';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
@@ -121,7 +122,7 @@ export function FirstAccessPage() {
   return (
     <div className="login">
       <LoginArt
-        kicker="Transppass · Módulo PCM"
+        kicker={`${brand.name} · Módulo PCM`}
         headline="Bem-vindo à garagem."
         copy="Sua conta já está pronta. Só falta uma senha que seja só sua — e a partir daí, cada decisão da manutenção passa por aqui."
       />
@@ -138,7 +139,7 @@ export function FirstAccessPage() {
             <>
               <div className="login__intro">
                 <span className="login__coin" aria-hidden>
-                  <TransppassMark size={30} />
+                  <BrandMark size={30} />
                 </span>
                 <span className="fa__eyebrow">Primeiro acesso</span>
                 <h1 className="login__title">Olá, {firstName}. Defina a sua senha</h1>
@@ -252,14 +253,14 @@ export function FirstAccessPage() {
               <div className="login__restricted">
                 <p className="login__help">
                   <ShieldCheck size={15} aria-hidden />
-                  Sua senha é só sua: ninguém da Transppass vai pedi-la.
+                  {`Sua senha é só sua: ninguém da ${brand.name} vai pedi-la.`}
                 </p>
               </div>
             </>
           )}
         </form>
 
-        <p className="login__foot tp-muted">Transppass · Transporte de Passageiros · São Paulo</p>
+        <p className="login__foot tp-muted">{brand.footer}</p>
       </section>
     </div>
   );

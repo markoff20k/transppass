@@ -21,6 +21,8 @@ export * from './metrics/consumption.schemas.js';
 export * from './metrics/availability-rules.js';
 export * from './dashboard/dashboard.schemas.js';
 export * from './dashboard/critical-cars.schemas.js';
+export * from './dashboard/garage-flow.schemas.js';
+export * from './dashboard/garage-flow.view.js';
 export * from './actions/recommended-actions.schemas.js';
 export * from './demo/demo.schemas.js';
 export * from './scheduling/scheduling.schemas.js';

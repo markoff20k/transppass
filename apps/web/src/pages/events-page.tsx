@@ -9,7 +9,7 @@ import {
   EVENT_ORIGIN_LABELS,
   EVENT_STATUS_LABELS,
   EventOrigin,
-  type EventStatus,
+  EventStatus,
   eventEditScope,
   type CreateEventInput,
   type UpdateEventInput,
@@ -53,7 +53,10 @@ import type { EventSort } from '@app/shared';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { EventViewModal } from '@/components/events/event-view-modal';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { eventStatusTone } from '@/components/events/event-status-tone';
+import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { useOfficeStatus } from '@/components/garage/use-office-status';
 import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
@@ -129,6 +132,13 @@ export function EventsPage() {
   const codeQ = useDeferredValue(code.trim());
   const vehicleQ = useDeferredValue(vehicle.trim());
   const prefixes = useCcoPrefixes();
+  // O evento com OS na planilha da Garagem diz o status da Garagem ("Pendente", "Serviço", "Bacalhau"),
+  // o mesmo dos Últimos eventos do Dashboard; sem OS (ou OS antiga), fica a situação do evento.
+  const office = useOfficeStatus();
+  const officeOf = (workOrderId: string | null) => {
+    const o = workOrderId ? office(workOrderId, '') : null;
+    return o?.fromSheet ? o : null;
+  };
   const codeByPrefix = useMemo(() => new Map([...prefixes].map(([c, p]) => [p, c])), [prefixes]);
   const failureCodeQ = useDeferredValue(failureCode.trim());
   const failureQ = useDeferredValue(failure.trim());
@@ -237,6 +247,15 @@ export function EventsPage() {
     safetyOpen = 0,
     deferred = 0,
   } = summary.data ?? {};
+  // Os números do topo levam à tabela pelos filtros que ela já tem (salvos na conta): o dia de hoje
+  // no campo de datas e o estado "Deferido". Clicar de novo limpa só o filtro que a peça ligou.
+  const todayIso = toLocalInput(new Date()).slice(0, 10);
+  const onlyToday = from === todayIso && to === todayIso;
+  const toggleToday = () => {
+    setFrom(onlyToday ? '' : todayIso);
+    setTo(onlyToday ? '' : todayIso);
+  };
+  const onlyDeferred = status === EventStatus.DEFERRED;
 
   return (
     <>
@@ -244,28 +263,37 @@ export function EventsPage() {
         <PreventiveRangeList onViewEvent={viewEvent} />
       ) : (
         <>
-          <div className="tp-kpi-row">
-            <div className="tp-kpi">
-              <span className="tp-kpi__label">Registrados hoje</span>
-              <strong className="tp-kpi__value">{registeredToday}</strong>
-              <span className="tp-kpi__note">pelo CCO, socorro e oficina</span>
-            </div>
-            <div className={`tp-kpi ${awaitingTriage > 0 ? '' : 'tp-kpi--good'}`}>
-              <span className="tp-kpi__label">Aguardando triagem</span>
-              <strong className="tp-kpi__value">{awaitingTriage}</strong>
-              <span className="tp-kpi__note">o SLA de decisão corre sobre estes</span>
-            </div>
-            <div className={`tp-kpi ${safetyOpen > 0 ? 'tp-kpi--danger' : 'tp-kpi--good'}`}>
-              <span className="tp-kpi__label">Segurança em aberto</span>
-              <strong className="tp-kpi__value">{safetyOpen}</strong>
-              <span className="tp-kpi__note">não voltam à linha nem podem ser deferidos</span>
-            </div>
-            <div className="tp-kpi">
-              <span className="tp-kpi__label">Deferidos</span>
-              <strong className="tp-kpi__value">{deferred}</strong>
-              <span className="tp-kpi__note">seguem rodando, com a ficha aberta na Garagem</span>
-            </div>
-          </div>
+          <KpiRow label="Indicadores dos eventos" loading={summary.isPending}>
+            <Kpi
+              name="Registrados hoje"
+              value={summary.data ? registeredToday : null}
+              reading="pelo CCO, socorro e oficina"
+              action={registeredToday > 0 || onlyToday ? { label: 'Ver os eventos de hoje', short: 'Ver', onClick: toggleToday } : undefined}
+              selected={registeredToday > 0 || onlyToday ? onlyToday : undefined}
+            />
+            <Kpi
+              name="Aguardando triagem"
+              value={summary.data ? awaitingTriage : null}
+              reading="SLA de decisão correndo"
+              status={summary.data && awaitingTriage === 0 ? { label: 'Nenhum aguardando', good: true } : undefined}
+            />
+            <Kpi
+              name="Segurança em aberto"
+              value={summary.data ? safetyOpen : null}
+              tone="danger"
+              reading="não voltam à linha"
+              readingExtra=" nem podem ser deferidos"
+              status={summary.data && safetyOpen === 0 ? { label: 'Nenhum em aberto', good: true } : undefined}
+            />
+            <Kpi
+              name="Deferidos"
+              value={summary.data ? deferred : null}
+              reading="seguem rodando"
+              readingExtra=", com a ficha aberta na Garagem"
+              action={deferred > 0 || onlyDeferred ? { label: 'Ver os deferidos', short: 'Ver', onClick: () => setStatus(onlyDeferred ? '' : EventStatus.DEFERRED) } : undefined}
+              selected={deferred > 0 || onlyDeferred ? onlyDeferred : undefined}
+            />
+          </KpiRow>
 
           <section className="tp-card">
             <div className="tp-card__head">
@@ -461,9 +489,13 @@ export function EventsPage() {
                         </td>
                         <td className="tp-muted">{EVENT_ORIGIN_LABELS[event.origin]}</td>
                         <td>
-                          <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
-                            {EVENT_STATUS_LABELS[event.status]}
-                          </span>
+                          {officeOf(event.workOrderId) ? (
+                            <OfficeStatusBadge of={officeOf(event.workOrderId)!} title={event.workOrderCode ?? undefined} />
+                          ) : (
+                            <span className={`tp-badge tp-badge--status ${eventStatusTone(event.status)}`}>
+                              {EVENT_STATUS_LABELS[event.status]}
+                            </span>
+                          )}
                         </td>
                         <td className="tp-muted">
                           {formatDateTime(event.reportedAt)}

@@ -160,7 +160,7 @@ e reinicie a API: `docker compose -f docker-compose.prod.yml up -d api`.
 
 ## Rotinas automáticas
 
-A API roda sozinha, sem configuração: a cada 5 min marca janelas de reposição estouradas; a cada hora recalcula a projeção de km e escalona peças com prazo vencido; às 02:10 grava o snapshot mensal dos indicadores; a cada 2 h (aos 5 minutos das horas pares) refaz a análise das ações recomendadas da Preventiva. Os endpoints de disparo manual continuam existindo.
+A API roda sozinha, sem configuração: a cada 5 min marca janelas de reposição vencidas; a cada hora recalcula a projeção de km e escalona peças com prazo vencido; às 02:10 grava o snapshot mensal dos indicadores; a cada 2 h (aos 5 minutos das horas pares) refaz a análise das ações recomendadas da Preventiva. Os endpoints de disparo manual continuam existindo.
 
 Também sobem com a API: a cada minuto, a reclassificação de PAM aberto há mais de 30 minutos como Socorro; a cada 30 min, a leitura de lentidão da CET (tabela `traffic_readings`; `TRAFFIC_DISABLED=true` desliga); a chuva da última hora e do dia vem da Open-Meteo (cache de 10 min, gravada em `rain_days`). As duas são usadas no letreiro e nas notas dos cartões de viagens perdidas e consumo diesel. O front guarda os arquivos das versões anteriores no volume `web_assets`, então quem está com a tela aberta durante um deploy não precisa apertar F5.
 
@@ -174,6 +174,39 @@ docker compose -f docker-compose.prod.yml image prune -f
 ```
 
 A API sincroniza o schema sozinha ao subir (`prisma db push`); os dados ficam no volume `pgdata`. **Quando o `db push` pede confirmação (aviso de perda de dados), ele para e a API não sobe**: o container fica reiniciando com o aviso no log. Nesse caso, leia o aviso no log e só então rode o push à mão (`docker compose -f docker-compose.prod.yml run --rm api npx prisma db push --skip-generate`, acrescentando `--accept-data-loss` apenas se o aviso for seguro).
+
+### A tela aberta percebe a versão nova (21/12/2026)
+
+Ninguém precisa mais de Ctrl+F5 depois de um deploy. O que mudou:
+
+- **Servidor (`apps/web/nginx.conf`)**: a página, o `sw.js`, os manifestos e o `version.json` saem sempre com `Cache-Control: no-cache` (o navegador confere com o servidor antes de usar); só os arquivos de `/assets/`, que mudam de nome a cada build, ficam guardados (`immutable`). O volume `web_assets` e o repasse de `/api` seguem como estavam.
+- **Identificador do build**: cada `vite build` grava o mesmo identificador dentro do app e em `/version.json` (ex.: `{"build":"20261221-183000-k3f9"}`). `APP_BUILD_ID` no ambiente do build fixa o valor, se for preciso.
+- **Tela aberta**: compara o identificador dela com o do servidor ao abrir, ao voltar para a aba, a cada troca de tela, a cada 5 minutos e quando a conexão ao vivo reconecta.
+
+O que a pessoa vê:
+
+- **Modo TV** (`/fila/tv`, `/triagem/tv`, `/socorro/tv`, `/limpeza/tv`, `/estoque/tv`, `/fila/mecanicos/tv`): a tela recarrega sozinha, em até 5 minutos, sem aviso.
+- **Demais telas**: aparece o aviso "Nova versão disponível", com o botão "Atualizar agora"; sem clicar, a versão nova abre sozinha na próxima troca de tela. Com gaveta ou diálogo aberto, gravação em andamento ou texto digitado, nada recarrega: fica só o aviso.
+- **Servidor fora do ar** (durante o próprio deploy): nenhum aviso; a tela confere de novo depois.
+- A recarga automática acontece no máximo uma vez por versão em cada aba.
+
+Conferir depois do deploy (troque `SEU_DOMINIO`):
+
+```bash
+# página e rotas do sistema: tem de vir "cache-control: no-cache"
+curl -sI https://SEU_DOMINIO/ | grep -i cache-control
+curl -sI https://SEU_DOMINIO/fila | grep -i cache-control
+curl -sI https://SEU_DOMINIO/sw.js | grep -i cache-control
+
+# identificador publicado: muda a cada deploy; "cache-control: no-cache, no-store, must-revalidate"
+curl -si https://SEU_DOMINIO/version.json | grep -iE "cache-control|build"
+
+# arquivo com hash (pegue o nome no HTML): "cache-control: public, max-age=31536000, immutable"
+ASSET=$(curl -s https://SEU_DOMINIO/ | grep -o '/assets/index-[^"]*\.js' | head -1)
+curl -sI "https://SEU_DOMINIO$ASSET" | grep -i cache-control
+```
+
+Se o `version.json` responder 404 ou HTML, a imagem do front é anterior a esta versão: refaça o build (`up -d --build`). As telas que já estavam abertas **antes deste deploy** ainda não têm o vigia: nelas vale um último F5 (simples); daí em diante é automático.
 
 ### Nota da versão de 12/12/2026 (Garagem, OS ligadas e limpeza como OS) — `db:push` automático
 

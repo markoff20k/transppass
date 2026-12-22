@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { cellText, generatedLabel, isBadge, stampedName, type ReportSpec, type ReportValue } from './report';
+import { brand } from '@/brand/brand';
 import { INK, TONE_FILL, logoPng, saveBlob } from './report-brand';
 
 /** ExcelJS quer ARGB sem "#". */
@@ -15,16 +16,16 @@ const FONT = 'Calibri';
  */
 export async function buildXlsx(spec: ReportSpec, at: Date): Promise<void> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = spec.author ?? 'Transppass PCM';
-  wb.company = 'Transppass';
-  wb.title = `${spec.title} · Transppass`;
+  wb.creator = spec.author ?? brand.system;
+  wb.company = brand.company;
+  wb.title = `${spec.title} · ${brand.company}`;
   wb.created = at;
 
   const ws = wb.addWorksheet(spec.title.slice(0, 31), {
     views: [{ showGridLines: false }],
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.55, header: 0.25, footer: 0.25 } },
     headerFooter: {
-      oddFooter: `&L&8&K8C8F8BTransppass PCM · ${spec.title} · gerado em ${generatedLabel(at)}&R&8&K8C8F8BPágina &P de &N`,
+      oddFooter: `&L&8&K8C8F8B${brand.system} · ${spec.title} · gerado em ${generatedLabel(at)}&R&8&K8C8F8BPágina &P de &N`,
     },
   });
 
@@ -193,7 +194,7 @@ export async function buildXlsx(spec: ReportSpec, at: Date): Promise<void> {
 
   const foot = ws.getCell(end + 2, first);
   ws.mergeCells(end + 2, first, end + 2, last);
-  foot.value = `Fim do relatório  ·  ${spec.rows.length.toLocaleString('pt-BR')} ${spec.rows.length === 1 ? one : many}  ·  Transppass PCM`;
+  foot.value = `Fim do relatório  ·  ${spec.rows.length.toLocaleString('pt-BR')} ${spec.rows.length === 1 ? one : many}  ·  ${brand.system}`;
   foot.font = { name: FONT, size: 8.5, color: { argb: argb(INK.graphite400) } };
   foot.alignment = { horizontal: 'center' };
 
