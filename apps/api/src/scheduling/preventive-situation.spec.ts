@@ -44,14 +44,14 @@ describe('situação da preventiva do carro pela conta do cartão', () => {
   it('carro vencido sai como Vencida, com os km além do limite (a conta antiga dizia "faltam km" para a janela seguinte)', () => {
     const km = kmOn(overdue);
     expect(km).toBe(26200);
-    // A conta antiga: "próxima Inspeção I em 37.500, faltam 11.300 km", nada de vencida (e ainda pulava a Revisão B de 30.000).
-    expect(oldNext(km)).toEqual({ name: 'Inspeção I', windowKm: 37500, kmToWindow: 11300 });
+    // A conta antiga: "próxima Revisão B em 30.000, faltam 3.800 km", nada de vencida.
+    expect(oldNext(km)).toEqual({ name: 'Revisão B', windowKm: 30000, kmToWindow: 3800 });
     // A conta do cartão: a Inspeção I de 22.500 venceu em 23.500 e segue sem serviço.
     expect(fleet.get('701')).toMatchObject({ state: 'overdue', band: 'overdue', packageName: 'Inspeção I', windowKm: 22500, limitKm: 23500, kmNow: 26200, kmToWindow: -3700, kmToLimit: -2700, skipped: null });
   });
 
   it('carro que pulou a janela diz qual foi e continua mostrando a atual', () => {
-    expect(oldNext(kmOn(skipped))).toEqual({ name: 'Inspeção I', windowKm: 37500, kmToWindow: 8800 });
+    expect(oldNext(kmOn(skipped))).toEqual({ name: 'Revisão B', windowKm: 30000, kmToWindow: 1300 });
     expect(fleet.get('702')).toMatchObject({
       state: 'skipped',
       band: 'opportunity',

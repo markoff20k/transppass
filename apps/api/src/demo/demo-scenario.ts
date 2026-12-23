@@ -24,6 +24,7 @@ import {
   WorkOrderType,
 } from '@prisma/client';
 import { reconcileVehicleStatuses } from '../common/vehicle-status';
+import { nextTrigger } from '../scheduling/plan-packages';
 
 /**
  * Seed de DEMONSTRAÇÃO — a garagem da Transppass inteira, em movimento.
@@ -882,7 +883,6 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   const bl2 = await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.prev1.code), description: 'Banco 7 com estofado rasgado (avaria da limpeza)', source: BacklogSource.CLEANING, createdAt: ago(9 * 24) } });
   await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.cuica.code), description: 'Espelho retrovisor direito trincado', source: BacklogSource.INSPECTION, createdAt: ago(12 * 24) } });
 
-  const nextTrigger = (km: number, pkg: { intervalKm: number; offsetKm: number }) => pkg.offsetKm + (Math.floor(Math.max(0, km - pkg.offsetKm) / pkg.intervalKm) + 1) * pkg.intervalKm;
   const scheduleFor = async (v: VehicleSpec, pkgCode: string, opts: { status: ScheduleStatus; plannedInDays: number; kit: KitSeparationStatus | null; team?: string; reschedule?: boolean; backlog?: string[] }) => {
     const plan = planFor(v.model, v.technology, v.manufacturer);
     const pkg = plan?.packages.find((p) => p.code === pkgCode) ?? plan?.packages[0];

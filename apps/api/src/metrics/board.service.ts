@@ -48,7 +48,7 @@ const TARGET_PREFIX = 'indicator.target.';
 type DayType = 'weekday' | 'saturday' | 'sunday';
 const dayTypeOf = (weekday: number): DayType => (weekday === 0 ? 'sunday' : weekday === 6 ? 'saturday' : 'weekday');
 
-interface MonthCore {
+export interface MonthCore {
   month: string;
   from: string;
   to: string;
@@ -395,7 +395,7 @@ function changePct(current: number | null, previous: number | null): number | nu
   return ((current - previous) / previous) * 100;
 }
 
-function buildInsights(
+export function buildInsights(
   core: MonthCore,
   prev: MonthCore,
   prevKey: string,

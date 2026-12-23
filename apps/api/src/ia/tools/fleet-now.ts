@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AVAILABILITY_TARGET_PCT,
   GARAGE_FLOW_STAGES,
   OFFICE_STATUS_LABELS,
   VEHICLE_STATUS_LABELS,
@@ -42,8 +43,8 @@ import { resolveVehicleRef } from './car-ref';
  * e o resumo de `fila` (não tirava o carro em Bacalhau da espera da valeta).
  */
 
-/** Meta do anel "Em operação agora": a mesma da tela (availability-goal.ts, 93%). */
-export const RUNNING_TARGET_PCT = 93;
+/** Meta do anel "Em operação agora": a mesma da tela, a meta única do sistema em @app/shared (93%). */
+export const RUNNING_TARGET_PCT = AVAILABILITY_TARGET_PCT;
 /** Carros por lista sem pedido de etapa ou de status; com um deles, a lista pedida vai até LIST_MAX. */
 export const LIST_DEFAULT = 6;
 export const LIST_FOCUS_DEFAULT = 40;

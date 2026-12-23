@@ -9,9 +9,10 @@
  *
  * "Em operação agora" e "Frota apta na saída" usam a mesma meta de 93% (AVAILABILITY_TARGET_FALLBACK).
  */
+import { AVAILABILITY_TARGET_PCT } from '@app/shared';
 
-/** Referência enquanto a resposta não traz a meta (respostas antigas, carro só). */
-export const AVAILABILITY_TARGET_FALLBACK = 93;
+/** Referência enquanto a resposta não traz a meta (respostas antigas, carro só): a meta única do sistema, de @app/shared. */
+export const AVAILABILITY_TARGET_FALLBACK = AVAILABILITY_TARGET_PCT;
 
 /** O que a tela lê da resposta; os campos são opcionais porque nem toda resposta os traz. */
 type GoalSource = { target?: number | null; availabilityTarget?: number | null; hoursPerCar?: number | null; hoursPerDay?: number | null } | null | undefined;

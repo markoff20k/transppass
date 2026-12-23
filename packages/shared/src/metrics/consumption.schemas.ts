@@ -268,12 +268,52 @@ export interface ConsumptionQualityCar {
 }
 export const CONSUMPTION_QUALITY_MAX_DATES = 31;
 
+/** Uma origem do consumo no período: quantos carro-dias com consumo vieram dela, em quantos dias, e o último deles. */
+export interface ConsumptionSourceShare {
+  source: string | null;
+  carDays: number;
+  days: number;
+  lastDate: string;
+}
+
+/** Marca dos dados de desenvolvimento no campo de origem do consumo. */
+export const CONSUMPTION_SYNTHETIC_SOURCE = 'sintético';
+
+/**
+ * De onde veio o consumo do período, para o texto da tela: os carro-dias registrados pelo
+ * aplicativo de abastecimento e os que vieram do registro diário recebido (somados, qualquer que
+ * seja o arquivo de cada carga: o nome do arquivo não vai para a tela). `mixed` quando há os dois.
+ */
+export interface ConsumptionOrigin {
+  kind: 'none' | 'synthetic' | 'app' | 'records' | 'mixed';
+  /** Carro-dias com consumo registrados pelo aplicativo. */
+  app: number;
+  /** Carro-dias com consumo do registro diário recebido. */
+  records: number;
+}
+
+/** A origem do consumo de um período (`appSource` = FUEL_APP_SOURCE). Resposta antiga, sem `sources`, vale pelo `source`. */
+export function consumptionOrigin(fleet: { source: string | null; sources?: ConsumptionSourceShare[] }, appSource: string): ConsumptionOrigin {
+  const shares = (fleet.sources ?? (fleet.source ? [{ source: fleet.source, carDays: 1, days: 1, lastDate: '' }] : [])).filter((s) => s.source !== null);
+  if (shares.length === 0) return { kind: 'none', app: 0, records: 0 };
+  if (shares.every((s) => s.source === CONSUMPTION_SYNTHETIC_SOURCE)) return { kind: 'synthetic', app: 0, records: 0 };
+  const real = shares.filter((s) => s.source !== CONSUMPTION_SYNTHETIC_SOURCE);
+  const app = real.filter((s) => s.source === appSource).reduce((n, s) => n + s.carDays, 0);
+  const records = real.filter((s) => s.source !== appSource).reduce((n, s) => n + s.carDays, 0);
+  return { kind: app > 0 && records > 0 ? 'mixed' : app > 0 ? 'app' : 'records', app, records };
+}
+
 export interface ConsumptionFleet {
   energy: VehicleTechnology;
   from: string;
   to: string;
-  /** Nome do arquivo de origem dos registros (ou "sintético"). */
+  /**
+   * Origem do consumo do período e da tecnologia pedidos: a que tem mais carro-dias com consumo
+   * (como está gravada no registro; "sintético" na base de desenvolvimento). Nula sem registro.
+   */
   source: string | null;
+  /** Todas as origens do período, da que tem mais carro-dias para a que tem menos; ausente em resposta antiga. */
+  sources?: ConsumptionSourceShare[];
   current: ConsumptionTotals;
   /** Período de comparação (ver `consumptionComparisonWindow`). */
   previous: ConsumptionTotals;

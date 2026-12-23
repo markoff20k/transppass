@@ -5,6 +5,7 @@ import { AFTER_LAST_DAY_NOTE, internalNote, lotInput, lotJsonSchema, techJsonSch
 import {
   VMRS_SUBSYSTEMS,
   VMRS_SYSTEMS,
+  AVAILABILITY_RULES,
   describeFailureCode,
   failureModeByCode,
   resolveFailureFlags,
@@ -46,7 +47,7 @@ const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set'
 /** Lote de operação → começo do prefixo do CCO (81 = E8, 80 = AR9), a regra do cartão. */
 const LOT_PREFIX = { E8: '81', AR9: '80' } as const;
 /** Meta da disponibilidade operacional definida pelo cliente (fração das horas exigidas). */
-export const AVAILABILITY_TARGET = 0.93;
+export const AVAILABILITY_TARGET = AVAILABILITY_RULES.targetRate;
 /** Abaixo disso o recorte do histórico é pequeno demais e a busca sobe um nível (sistema). */
 const MIN_EVENTS = 10;
 /** Peças sugeridas, como na Garagem. */

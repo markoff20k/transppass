@@ -24,6 +24,13 @@ import type { VehicleTechnology } from '../fleet/vehicle.schemas.js';
  *
  * Todos os números da regra moram aqui; API e tela leem daqui.
  */
+
+/**
+ * A meta em % (93), o número único do sistema: a Disponibilidade operacional, o anel "Em operação
+ * agora" e a "Frota apta na saída" usam a mesma. API e tela leem daqui, ninguém repete o número.
+ */
+export const AVAILABILITY_TARGET_PCT = 93;
+
 export const AVAILABILITY_RULES = {
   /** O dia inteiro, de 0h a 24h. */
   dayMinutes: 1440,
@@ -43,7 +50,7 @@ export const AVAILABILITY_RULES = {
    */
   estimatedPreventiveDayMin: 7 * 60,
   /** Meta: parte das horas exigidas em que o carro deve estar disponível (diesel e elétrico). */
-  targetRate: 0.93,
+  targetRate: AVAILABILITY_TARGET_PCT / 100,
 } as const;
 
 /** Tecnologia desconhecida conta como diesel. */

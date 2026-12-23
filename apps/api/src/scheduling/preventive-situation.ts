@@ -80,7 +80,7 @@ export function lastReading(v: BurndownVehicle, today: string): { day: string; k
 
 /**
  * A próxima janela do plano com o gatilho acima do km. Pelas janelas do cartão (windowsBetween),
- * e não por nextTrigger: com o km abaixo do primeiro gatilho do pacote, nextTrigger pula esse gatilho.
+ * a mesma conta da lista Preventivas na tolerância: uma fonte só para "a próxima janela".
  */
 export function nextWindowAfter(packages: BurndownPackage[], km: number): KmWindow | null {
   const byKm = packages.filter((p) => p.intervalKm > 0);

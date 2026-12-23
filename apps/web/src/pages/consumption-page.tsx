@@ -18,6 +18,7 @@ import {
   ConsumptionFlag,
   FUEL_APP_SOURCE,
   VehicleTechnology,
+  consumptionOrigin,
   type ConsumptionFleet,
   type ConsumptionQualityCar,
   type ConsumptionVehicleRow,
@@ -376,6 +377,8 @@ export function ConsumptionPage() {
   // O seletor de horizonte só aparece quando há registro antes do início da série.
   const hasHistory = Boolean(data.firstMonth && data.monthly[0] && data.firstMonth < data.monthly[0].month);
   const horizonLabel = horizonTitle(months, data.monthly, data.firstMonth);
+  // De onde veio o consumo do período: o aplicativo, os registros diários, ou os dois (com os carro-dias de cada).
+  const origin = consumptionOrigin(data, FUEL_APP_SOURCE);
 
   return (
     <RefreshVeil active={isPlaceholderData} label={`Calculando o consumo ${phrase}`}>
@@ -960,14 +963,17 @@ export function ConsumptionPage() {
             </CollapsibleCard>
           </>
         )}
-        {data.source && (
+        {origin.kind !== 'none' && (
           <p className="cons-source tp-muted">
-            Fonte do consumo:{' '}
-            {data.source === 'sintético'
-              ? 'dados sintéticos de desenvolvimento (a planilha real ainda não foi carregada)'
-              : data.source === FUEL_APP_SOURCE
-                ? 'aplicativo de abastecimento'
-                : `planilha ${data.source}`}{' '}
+            {origin.kind === 'synthetic'
+              ? 'Consumo de dados sintéticos de desenvolvimento (os registros reais ainda não foram carregados)'
+              : origin.kind === 'app'
+                ? 'Consumo registrado pelo aplicativo de abastecimento'
+                : origin.kind === 'records'
+                  ? 'Consumo dos registros diários de abastecimento'
+                  : origin.app > origin.records
+                    ? `Consumo registrado pelo aplicativo de abastecimento (${formatNumber(origin.app)} carro-dias) e dos registros diários de abastecimento (${formatNumber(origin.records)})`
+                    : `Consumo dos registros diários de abastecimento (${formatNumber(origin.records)} carro-dias) e do aplicativo de abastecimento (${formatNumber(origin.app)})`}{' '}
             · km do odômetro diário.
           </p>
         )}

@@ -4,10 +4,16 @@
  * (preventive-situation) lerem o plano sem depender do serviço.
  */
 
-/** Próximo km em que o pacote dispara: offset + n×intervalo, acima do km atual. */
+/**
+ * Próximo km em que o pacote dispara: o menor offset + n×intervalo (n ≥ 0) acima do km atual.
+ * O primeiro gatilho é o próprio offset: carro novo, com o km ainda abaixo dele, tem esse gatilho
+ * pela frente (pacote de 120.000 em 120.000 km a partir de 30.000: a 26.150 km o próximo é 30.000,
+ * não 150.000). Pacote sem offset começa no primeiro intervalo.
+ */
 export function nextTrigger(currentKm: number, pkg: { intervalKm: number; offsetKm: number }): number {
-  const base = Math.max(0, currentKm - pkg.offsetKm);
-  return pkg.offsetKm + (Math.floor(base / pkg.intervalKm) + 1) * pkg.intervalKm;
+  const n = Math.max(0, Math.floor((currentKm - pkg.offsetKm) / pkg.intervalKm) + 1);
+  const trigger = pkg.offsetKm + n * pkg.intervalKm;
+  return trigger > 0 ? trigger : trigger + pkg.intervalKm;
 }
 
 /**

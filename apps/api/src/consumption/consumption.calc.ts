@@ -13,6 +13,7 @@ import {
   type ConsumptionMonthPoint,
   type ConsumptionQuality,
   type ConsumptionQualityCar,
+  type ConsumptionSourceShare,
   type ConsumptionStall,
   type ConsumptionTechGroup,
   type ConsumptionTotals,
@@ -41,6 +42,8 @@ export interface CarDay {
   km: number;
   amount: number | null;
   tech: string | null;
+  /** Origem do registro de consumo do carro-dia (como está gravada); ausente no carro-dia sem consumo. */
+  source?: string | null;
 }
 
 export const DAY_MS = 86_400_000;
@@ -72,7 +75,7 @@ const r3 = (n: number | null) => (n === null ? null : Math.round(n * 1000) / 100
 /** Junta leituras de km e de consumo num mapa carro-dia. */
 export function mergeCarDays(
   km: { vehicleId: string; date: string; km: number }[],
-  fuel: { vehicleId: string; date: string; amount: number; tech: string | null }[],
+  fuel: { vehicleId: string; date: string; amount: number; tech: string | null; source?: string | null }[],
 ): Map<string, CarDay> {
   const out = new Map<string, CarDay>();
   for (const k of km) {
@@ -88,9 +91,36 @@ export function mergeCarDays(
     if (cur) {
       cur.amount = (cur.amount ?? 0) + f.amount;
       cur.tech = cur.tech ?? f.tech;
-    } else out.set(key, { vehicleId: f.vehicleId, date: f.date, km: 0, amount: f.amount, tech: f.tech });
+      cur.source = cur.source ?? f.source ?? null;
+    } else out.set(key, { vehicleId: f.vehicleId, date: f.date, km: 0, amount: f.amount, tech: f.tech, source: f.source ?? null });
   }
   return out;
+}
+
+/**
+ * De onde vem o consumo do período: os carro-dias com consumo por origem, da que tem mais para a
+ * que tem menos (empate: a do dia mais recente). A origem do período é a primeira da lista; antes
+ * a tela mostrava a do último registro gravado no banco inteiro, de qualquer período e tecnologia.
+ */
+export function periodSources(days: Iterable<CarDay>): ConsumptionSourceShare[] {
+  const by = new Map<string | null, { carDays: number; dates: Set<string>; last: string }>();
+  for (const d of days) {
+    if (d.amount === null || d.amount <= 0) continue;
+    const key = d.source ?? null;
+    const slot = by.get(key) ?? { carDays: 0, dates: new Set<string>(), last: d.date };
+    slot.carDays += 1;
+    slot.dates.add(d.date);
+    if (d.date > slot.last) slot.last = d.date;
+    by.set(key, slot);
+  }
+  return [...by.entries()]
+    .map(([source, s]) => ({ source, carDays: s.carDays, days: s.dates.size, lastDate: s.last }))
+    .sort((a, b) => b.carDays - a.carDays || (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0));
+}
+
+/** A origem do período: a que tem mais carro-dias com consumo; nula sem registro (ou sem origem gravada). */
+export function periodSource(days: Iterable<CarDay>): string | null {
+  return periodSources(days).find((s) => s.source !== null)?.source ?? null;
 }
 
 /**

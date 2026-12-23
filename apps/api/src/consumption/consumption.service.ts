@@ -14,7 +14,7 @@ import {
   type ConsumptionStall,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { addDays, compareVehicles, dailySeries, daysBetween, dropDates, dropStalls, fuelledCars, groupTotals, isoDay, mergeCarDays, monthPoint, odometerStalls, sheetGapDates, totalsOf, type CarDay, type FuelledCar, type VehicleInfo } from './consumption.calc';
+import { addDays, compareVehicles, dailySeries, daysBetween, dropDates, dropStalls, fuelledCars, groupTotals, isoDay, mergeCarDays, monthPoint, odometerStalls, periodSources, sheetGapDates, totalsOf, type CarDay, type FuelledCar, type VehicleInfo } from './consumption.calc';
 
 /** Quanto tempo um resultado da frota vale na memória: a planilha chega uma vez por dia, não muda de minuto em minuto. */
 const FLEET_TTL_MS = 60_000;
@@ -47,9 +47,6 @@ interface FleetEntry {
   /** Km e consumo do período por carro com registro de consumo: a soma é `value.current`. */
   cars: Map<string, FuelledCar>;
 }
-
-/** Por quanto tempo vale a origem do último registro de consumo (ver `source`). */
-const SOURCE_TTL_MS = 15_000;
 
 @Injectable()
 export class ConsumptionService {
@@ -92,9 +89,8 @@ export class ConsumptionService {
     const vehicles = await this.vehiclesOf(energy);
     // A janela carregada recua ao menos 14 dias antes do período, para um odômetro parado que começou antes ser visto inteiro.
     const loadFrom = prevFrom < addDays(from, -14) ? prevFrom : addDays(from, -14);
-    const [rawDays, source, monthly, firstMonth] = await Promise.all([
+    const [rawDays, monthly, firstMonth] = await Promise.all([
       this.carDays(energy, vehicles.map((v) => v.id), loadFrom, to),
-      this.source(),
       this.monthly(energy, vehicles, q.months, to),
       this.firstMonth(energy),
     ]);
@@ -108,11 +104,15 @@ export class ConsumptionService {
     const stallsInPeriod = new Map([...stalls].map(([id, list]) => [id, list.filter((s) => s.to >= from && s.from <= to)] as const).filter(([, list]) => list.length > 0));
     const cmp = compareVehicles(energy, vehicles, inCurrent, (v) => CLASS_TECH[v.vehicleClass ?? ''] ?? 'Sem classe', stallsInPeriod);
 
+    // A origem é a dos registros do período pedido (todos os dias dele, também os que saem da conta
+    // do rendimento), não a do último registro gravado no banco.
+    const sources = periodSources([...rawDays.values()].filter((d) => d.date >= from && d.date <= to));
     const value: ConsumptionFleet = {
       energy,
       from,
       to,
-      source,
+      source: sources.find((s) => s.source !== null)?.source ?? null,
+      sources,
       current: totalsOf(energy, inCurrent),
       previous: totalsOf(energy, inPrevious),
       previousFrom: prevFrom,
@@ -219,7 +219,7 @@ export class ConsumptionService {
     const [fuel, km] = await Promise.all([
       this.prisma.consumptionReading.findMany({
         where: { energy, vehicleId: { in: vehicleIds }, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
-        select: { vehicleId: true, date: true, amount: true, tech: true },
+        select: { vehicleId: true, date: true, amount: true, tech: true, source: true },
       }),
       this.prisma.odometerReading.findMany({
         where: {
@@ -233,7 +233,7 @@ export class ConsumptionService {
     ]);
     return mergeCarDays(
       km.map((r) => ({ vehicleId: r.vehicleId, date: isoDay(r.readAt), km: r.deltaKm ?? 0 })),
-      fuel.map((f) => ({ vehicleId: f.vehicleId, date: f.date.toISOString().slice(0, 10), amount: Number(f.amount), tech: f.tech })),
+      fuel.map((f) => ({ vehicleId: f.vehicleId, date: f.date.toISOString().slice(0, 10), amount: Number(f.amount), tech: f.tech, source: f.source })),
     );
   }
 
@@ -241,29 +241,6 @@ export class ConsumptionService {
   private async firstMonth(energy: VehicleTechnology): Promise<string | null> {
     const first = await this.prisma.consumptionReading.findFirst({ where: { energy }, orderBy: { date: 'asc' }, select: { date: true } });
     return first ? first.date.toISOString().slice(0, 7) : null;
-  }
-
-  /**
-   * A origem do último registro de consumo. A série por dia de um cartão (e a serie_diaria da
-   * ia.Transppass) pede o consumo da frota dia a dia, e cada pedido refazia esta leitura, que varre
-   * a tabela: uma leitura só por alguns segundos, dividida por quem chega junto.
-   */
-  private source(): Promise<string | null> {
-    const hit = this.sourceMemo;
-    if (hit && Date.now() - hit.at < SOURCE_TTL_MS) return hit.value;
-    const entry = { at: Date.now(), value: this.readSource() };
-    this.sourceMemo = entry;
-    entry.value.catch(() => {
-      if (this.sourceMemo === entry) this.sourceMemo = null;
-    });
-    return entry.value;
-  }
-
-  private sourceMemo: { at: number; value: Promise<string | null> } | null = null;
-
-  private async readSource(): Promise<string | null> {
-    const last = await this.prisma.consumptionReading.findFirst({ orderBy: { createdAt: 'desc' }, select: { source: true } });
-    return last?.source ?? null;
   }
 
   /** Os últimos `n` meses até o mês de `to` (normalmente hoje), "AAAA-MM". */

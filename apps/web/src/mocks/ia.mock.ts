@@ -77,7 +77,7 @@ export const iaHandlers = [
     if (!c) return HttpResponse.json({ statusCode: 404, code: 'NOT_FOUND', message: 'Conversa não encontrada', timestamp: now(), path: '' }, { status: 404 });
     const body = (await request.json()) as { text: string };
     const text = `Resposta simulada para "${body.text}".\n\n- A frota tem **460 carros**, 441 rodando agora.\n- 4 esperando valeta; o mais antigo há 8,0h.\n- Dados do quadro de novembro, até 18/11.`;
-    const call = { id: `t-${Date.now()}`, name: 'frota_resumo', label: 'A frota agora', input: {}, ok: true, ms: 380 };
+    const call = { id: `t-${Date.now()}`, name: 'frota_agora', label: 'A frota agora', input: {}, ok: true, ms: 380 };
     const messageId = `a-${Date.now()}`;
     const final: IaMessage = { id: messageId, role: 'assistant', text, toolCalls: [call], usage: { input: 1500, output: 90, cacheRead: 2400, cacheWrite: 0 }, error: null, createdAt: now() };
     const title = c.messages.length === 0 ? body.text.slice(0, 60) : c.title;

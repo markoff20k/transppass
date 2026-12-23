@@ -663,9 +663,8 @@ export function carSituation(input: {
 }
 
 /**
- * O próximo gatilho do pacote acima do km, pelas janelas do cartão (windowsBetween). Não usa
- * nextTrigger de scheduling.service: com o km abaixo do primeiro gatilho do pacote ele pula o
- * primeiro gatilho (devolve primeiro + intervalo).
+ * O próximo gatilho do pacote acima do km, pelas janelas do cartão (windowsBetween): a mesma
+ * conta do cartão das preventivas, e não uma segunda fórmula.
  */
 export function nextTriggerOf(p: BurndownPackage, km: number): number {
   return windowsBetween([p], km + 1, km + p.intervalKm + p.offsetKm)[0]!.triggerKm;

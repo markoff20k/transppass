@@ -172,9 +172,9 @@ describe('preventive-insight: o carro que pulou a preventiva', () => {
     // A ficha do carro e o raio-x usam nextPackageFor: o menor gatilho ACIMA do km atual.
     const kmNow = 26150;
     const old = Math.min(nextTrigger(kmNow, I), nextTrigger(kmNow, A), nextTrigger(kmNow, B)) - kmNow;
-    expect(old).toBe(11350); // "próxima preventiva em 11.350 km": sempre positivo, nunca vencida
-    // E com o km abaixo do primeiro gatilho do pacote, nextTrigger pula esse gatilho (B: 30.000 vira 150.000).
-    expect(nextTrigger(kmNow, B)).toBe(150000);
+    expect(old).toBe(3850); // "próxima preventiva em 3.850 km": sempre positivo, nunca vencida
+    // Com o km abaixo do primeiro gatilho do pacote, nextTrigger devolve esse gatilho (B: 30.000; antes pulava para 150.000).
+    expect(nextTrigger(kmNow, B)).toBe(30000);
     expect(nextTriggerOf(B, kmNow)).toBe(30000);
     expect(nextTriggerOf(I, kmNow)).toBe(37500);
     expect(nextTriggerOf(I, 22500)).toBe(37500);
