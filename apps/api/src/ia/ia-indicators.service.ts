@@ -90,8 +90,15 @@ const LABELS: Record<WidgetKind, string> = {
   topFailures: 'Maiores falhas',
 };
 
+/**
+ * A rua nas leituras: o sistema mede chuva e trânsito por dia e cruza com dois cartões. A leitura
+ * nunca nega esse registro nem atribui número à rua sem o cruzamento ter marcado o dia.
+ */
+export const STREET_RULE = `O sistema registra, dia a dia, a chuva (medida na região da garagem) e a lentidão do trânsito medida pela CET, e cruza as duas com as viagens perdidas e com o consumo do diesel: quando o cruzamento marca dias, o cartão traz "chuvaForteNoPico" ou "transitoPesadoNoPico". Cartão sem esses campos não teve dia marcado pela regra no período, ou não é cruzado com a rua: nesse caso não atribua o número a chuva nem a trânsito e também não descarte; nunca escreva que o sistema não registra, não tem ou não acompanha chuva ou trânsito. Chuva e trânsito no mesmo dia de uma piora são coincidência medida (causa externa provável), nunca causa provada, e não isentam a manutenção: não escreva que não foi a manutenção. O que o sistema de fato não registra é greve, paralisação, obra e manifestação: se precisar citar, diga só isso, sem misturar com chuva e trânsito.`;
+
 /** Instruções de sistema, com o nome da IA e da empresa da marca do pedido. */
 const systemPrompt = () => `Você é a ${iaName()}, agente de PCM ${currentBrand().iaCompany}. Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${iaName()}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema. A exceção é o cartão com "semQuebraNoPeriodo": ele rodou sem quebrar (o MKBF não tem divisão a fazer), e isso é um resultado bom, com os km rodados, nunca falta de dado.
+${STREET_RULE}
 Formato: responda só com o JSON pedido, válido. Dentro dos textos nunca use aspas duplas; para destacar um termo use aspas simples ('assim').`;
 
 /**
@@ -526,8 +533,8 @@ Regras:
 - Cartão com "modo" está no modo Comparar: leia os dois lados ("lados"), começando por "comparacaoNoCartao", com os números exatamente como estão escritos; diga o recorte quando vier "recorteNosDoisLados". Cartão com "fixo" não compara (o recorte fixa um lado): no máximo um item info, ou pule.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".
 - Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.
-- Cartão com "chuvaForteNoPico": o sistema cruzou as viagens perdidas com a chuva no horário de pico e achou dias com perdidas bem acima do normal do mês. Diga que essa parte tem causa externa provável (a rua, não a manutenção), com os dias e os números do texto, em tom info. Não invente outro dia nem outra causa.
-- Cartão com "transitoPesadoNoPico": o sistema cruzou o rendimento do diesel com a lentidão do trânsito no horário de pico e achou dias úteis de trânsito pesado com o diesel rendendo menos. Diga que essa parte tem causa externa provável (a rua, não a manutenção), com os números do texto, em tom info. Não invente outro número nem outra causa.${pbRule}
+- Cartão com "chuvaForteNoPico": o sistema cruzou as viagens perdidas com a chuva no horário de pico e achou dias com perdidas bem acima do normal do mês. Diga que essa parte coincide com chuva forte no horário de pico (causa externa provável, não comprovada), com os dias e os números do texto, em tom info. Não invente outro dia nem outra causa, e não escreva que não foi a manutenção.
+- Cartão com "transitoPesadoNoPico": o sistema cruzou o rendimento do diesel com a lentidão do trânsito no horário de pico e achou dias úteis de trânsito pesado com o diesel rendendo menos. Diga que essa parte coincide com trânsito pesado no horário de pico (causa externa provável, não comprovada), com os números do texto, em tom info. Não invente outro número nem outra causa, e não escreva que não foi a manutenção.${pbRule}
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
@@ -566,8 +573,8 @@ Se trouxer "meta", diga se o número está na meta ou abaixo dela, como vem em "
 "tone": com meta, good na meta e sem piora contra o período anterior, bad abaixo da meta e sem melhora, warn quando a meta e a variação apontam para lados opostos; sem meta, good ou bad pela variação (lembre "higherIsBetter"); info sem comparação.
 Se trouxer "avisoDoEscopo", diga que o número é o da frota inteira e por quê.
 Se trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a forma de lançar as quebras mudou e o número não é comparável com o outro trecho; use os números e o mês do texto; nunca trate como melhora ou piora da frota.
-Se trouxer "chuvaForteNoPico", diga que parte das perdidas tem causa externa provável (chuva forte no horário de pico, a rua e não a manutenção), com os dias e números do texto.
-Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do diesel tem causa externa provável (trânsito pesado no horário de pico, a rua e não a manutenção), com os números do texto.
+Se trouxer "chuvaForteNoPico", diga que parte das perdidas coincide com chuva forte no horário de pico (causa externa provável, não comprovada), com os dias e números do texto; não escreva que não foi a manutenção.
+Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do diesel coincide com trânsito pesado no horário de pico (causa externa provável, não comprovada), com os números do texto; não escreva que não foi a manutenção.
 
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);

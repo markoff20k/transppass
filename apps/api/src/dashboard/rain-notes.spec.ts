@@ -18,9 +18,12 @@ describe('chuva forte no pico × viagens perdidas', () => {
     expect(found[0]).toMatchObject({ date: '2026-01-22', lost: 380, expected: 120 });
     const [note] = rainNotes(found);
     expect(note).toContain('22/01');
-    expect(note).toContain('16 mm');
+    // Uma casa decimal quando há: o mesmo número que a consulta da rua mostra.
+    expect(note).toContain('(16,2 mm)');
     expect(note).toContain('3,2 vezes o normal do mês');
-    expect(note).toContain('Causa externa provável');
+    expect(note).toContain('Causa externa provável, não comprovada.');
+    // Chuva no dia não isenta a manutenção: a nota não afirma isso.
+    expect(note).not.toContain('não a manutenção');
   });
 
   it('ignora chuva fraca, perdidas normais, fim de semana e dia fora do período', () => {
@@ -39,7 +42,7 @@ describe('chuva forte no pico × viagens perdidas', () => {
     const rain = new Map([['2026-01-07', 9], ['2026-01-14', 6], ['2026-01-22', 16], ['2026-01-28', 7]]);
     const notes = rainNotes(rainyLostDays(days, rain, '2026-01-01', '2026-01-31'));
     expect(notes).toEqual([
-      'Chuva forte no horário de pico em 4 dias (07/01 com 9 mm, 14/01 com 6 mm, 22/01 com 16 mm e mais 1): cerca de 700 perdidas acima do normal. Causa externa provável, não a manutenção.',
+      'Chuva forte no horário de pico em 4 dias (07/01 com 9 mm, 14/01 com 6 mm, 22/01 com 16 mm e mais 1): cerca de 700 perdidas acima do normal. Causa externa provável, não comprovada.',
     ]);
   });
 

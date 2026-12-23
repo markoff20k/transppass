@@ -22,7 +22,7 @@ describe('trafficDieselNotes', () => {
   it('avisa quando o diesel rendeu bem menos nos dias de trânsito pesado', () => {
     const { slow, diesel } = build(2.4);
     expect(trafficDieselNotes(diesel, slow, '2026-11-01', '2026-11-30')).toEqual([
-      'Trânsito pesado no horário de pico em 4 dias úteis: nesses dias o diesel rendeu 4,0% menos. Causa externa provável, não a manutenção.',
+      'Trânsito pesado no horário de pico em 4 dias úteis: nesses dias o diesel rendeu 4,0% menos. Causa externa provável, não comprovada.',
     ]);
   });
 

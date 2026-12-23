@@ -24,7 +24,15 @@ export class FakeProvider implements IaProvider {
     const last = req.messages[req.messages.length - 1];
     const results = toolResultsOf(last);
     if (results.length === 0) {
-      const question = textOf(last);
+      const asked = textOf(last);
+      // A consulta da rua que o servidor faz antes da resposta chega junto da pergunta: a resposta sai dela.
+      const street = /<contexto_da_rua>([\s\S]*)<\/contexto_da_rua>/.exec(asked);
+      if (street) {
+        const text = streetAnswer(parseObj(street[1] as string));
+        await stream(text, req.onText, req.signal);
+        return { content: [{ type: 'text', text, citations: null }], stopReason: 'end_turn', usage: { input: 2600, output: 180, cacheRead: 900, cacheWrite: 0 } };
+      }
+      const question = asked;
       const pick = pickTool(question, req.tools);
       if (pick) {
         this.seq += 1;
@@ -319,6 +327,10 @@ function pickTool(
     s.match(/\b(\d{3,5})\b/);
   // "O que eu faço agora?": as ações recomendadas da Preventiva.
   if (/recomend|o que (?:eu )?(?:fa[cç]o|fazer)|qual a[cç][aã]o|que a[cç][oõ]es/.test(s) && has('acoes_recomendadas')) return { name: 'acoes_recomendadas', input: {} };
+  // A rua: chuva, trânsito, feriado e "o que aconteceu" pedem o contexto do período antes de qualquer leitura.
+  if (/chuva|chove|choveu|tr[âa]nsito|lentid[ãa]o|feriado|extraordin[áa]ri|at[íi]pic|causa externa|o que aconteceu|o que houve/.test(s) && has('contexto_da_rua')) {
+    return { name: 'contexto_da_rua', input: { de: `${monthKey()}-01`, ate: today() } };
+  }
   if (/consumo|diesel|km\/l|litros|kwh|rendimento/.test(s) && has('consumo_frota')) {
     return {
       name: 'consumo_frota',
@@ -394,6 +406,8 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
  * devolveram; quando o resultado não tem o bastante, entram exemplos coerentes.
  */
 function chatAnswer(results: { name: string; content: string }[]): string {
+  const street = results.find((r) => r.name === 'contexto_da_rua');
+  if (street) return streetAnswer(parseObj(street.content));
   const parsed = results.map((r) => parseObj(r.content));
   const consulted = results.map((r) => `${r.name} (${describe(r.content)})`).join('; ');
   const intro = `Resposta simulada (modo de teste), montada a partir das consultas: ${clip(consulted, 220)}. Fora do modo de teste, a ${iaName()} redige a leitura destes mesmos números.`;
@@ -436,6 +450,38 @@ function chatAnswer(results: { name: string; content: string }[]): string {
     '```perguntas',
     'Quais carros mais quebraram?',
     'Comparar E8 e AR9',
+    '```',
+  ].join('\n');
+}
+
+/**
+ * A resposta simulada de contexto_da_rua: só o que a consulta devolveu (dias atípicos, cobertura
+ * e o que o sistema não registra), sem número de exemplo. Nunca nega a chuva nem o trânsito.
+ */
+function streetAnswer(v: Record<string, unknown> | null): string {
+  const resumo = (v?.resumo ?? {}) as { dias?: number; diasComChuvaMedida?: number; diasComTransitoMedido?: number; diasAtipicos?: { dia: string; motivos: string[] }[]; semDiaAtipico?: string };
+  const cobertura = (v?.cobertura ?? {}) as { aviso?: string | null; chuva?: { ate?: string }; transito?: { ate?: string } };
+  const br = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : 'sem dado');
+  const atypical = resumo.diasAtipicos ?? [];
+  const erro = typeof v?.erro === 'string' ? v.erro : null;
+  const lines = [
+    erro
+      ? `${SIM} ${erro}`
+      : `${SIM} O sistema mede a chuva na região da garagem e a lentidão do trânsito da CET: no período consultado, ${resumo.diasComChuvaMedida ?? 0} de ${resumo.dias ?? 0} dias têm chuva medida e ${resumo.diasComTransitoMedido ?? 0} têm trânsito medido (chuva gravada até ${br(cobertura.chuva?.ate)}, trânsito até ${br(cobertura.transito?.ate)}).`,
+    atypical.length ? `Dias atípicos, do mais forte para o mais fraco: ${atypical.slice(0, 4).map((d) => `${br(d.dia)} (${d.motivos.join('; ')})`).join(' · ')}.` : (resumo.semDiaAtipico ?? ''),
+    cobertura.aviso ?? '',
+    'Greve, paralisação, obra e manifestação o sistema não registra.',
+  ].filter(Boolean);
+  return [
+    lines.join(' '),
+    '',
+    '```passo',
+    'Cruzar os dias atípicos com os piores dias do quadro do mês.',
+    '```',
+    '',
+    '```perguntas',
+    'Quais foram os piores dias de quebras do mês?',
+    'Como ficaram as viagens perdidas nos dias de chuva forte?',
     '```',
   ].join('\n');
 }

@@ -41,6 +41,9 @@ import { CriticalCarsService } from '../dashboard/critical-cars.service';
 import { buildVehicleScanTools } from './tools/vehicle-scan';
 import { buildStockTools } from './tools/stock';
 import { buildDiagnosisTools } from './tools/diagnosis';
+import { buildStreetContextTools } from './tools/street-context';
+import { TrafficService } from '../dashboard/traffic.service';
+import { RainService } from '../dashboard/rain.service';
 import { fleetFacets } from '../dashboard/fleet-group';
 import { burndownFacts } from './preventive-facts';
 import { RecommendedActionsService } from './actions/recommended-actions.service';
@@ -150,6 +153,8 @@ export class IaToolsService {
     private readonly materials?: MaterialsService,
     private readonly criticalCars?: CriticalCarsService,
     private readonly actions?: RecommendedActionsService,
+    private readonly traffic?: TrafficService,
+    private readonly rain?: RainService,
   ) {
     this.tools = [
       this.tool({
@@ -367,6 +372,10 @@ export class IaToolsService {
         impact: this.impact as ImpactService,
         findVehicle: (c) => this.findVehicle(c),
       }),
+      // A rua: chuva, trânsito e calendário por dia, com a operação do dia ao lado do normal.
+      // A chuva lê pelo mesmo caminho do cartão (a fonte completa os dias que faltam); sem o trânsito
+      // ou sem a chuva injetados, a ferramenta segue com o que há e diz o que ficou de fora.
+      ...buildStreetContextTools({ prisma: this.prisma, traffic: this.traffic, rain: this.rain, board: this.board, availability: this.availability }),
     ];
   }
 

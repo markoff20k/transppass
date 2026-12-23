@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { IaToolsService } from './ia-tools.service';
 import { EMPTY_USAGE, IA_PROVIDER, addUsage, describeProviderError, type IaProvider } from './ia-provider';
 import { sanitizeHistory } from './ia-history';
+import { STREET_CORRECTION, asksAboutStreet, deniesStreetData, streetPeriodOf, streetPreamble, stripStreetDenial } from './street-guard';
 
 /** Quantas idas às ferramentas uma resposta pode ter antes de o agente ser obrigado a concluir. */
 const MAX_TOOL_ROUNDS = 8;
@@ -111,13 +112,18 @@ export class IaService {
     const assistantId = cryptoId();
     emit({ type: 'start', messageId: assistantId, conversationId });
 
-    // Histórico limpo antes de reenviar (raciocínio das respostas anteriores fora, consulta sem
-    // resultado fora, começa pela pessoa): sem isso o serviço recusa a conversa inteira (ia-history.ts).
-    const messages: Anthropic.MessageParam[] = sanitizeHistory([...conv.messages.flatMap(replay), ...userBlocks]);
-    const system = this.systemPrompt();
-    const tools = this.tools.definitions;
     const turns: Anthropic.MessageParam[] = [];
     const calls: IaToolCall[] = [];
+    // Pergunta de causa, evento extraordinário, chuva ou trânsito: o servidor faz a consulta da rua
+    // antes da resposta e a entrega junto com a pergunta. Não depende de o modelo lembrar de consultar.
+    const street = await this.streetBefore(userText, assistantId, emit, calls, signal);
+    const asked: Anthropic.MessageParam[] = street ? [{ role: 'user', content: `${contextLine}${userText}\n\n${street}` }] : userBlocks;
+
+    // Histórico limpo antes de reenviar (raciocínio das respostas anteriores fora, consulta sem
+    // resultado fora, começa pela pessoa): sem isso o serviço recusa a conversa inteira (ia-history.ts).
+    const messages: Anthropic.MessageParam[] = sanitizeHistory([...conv.messages.flatMap(replay), ...asked]);
+    const system = this.systemPrompt();
+    const tools = this.tools.definitions;
     let usage: IaUsage = EMPTY_USAGE;
     let text = '';
     let error: string | null = null;
@@ -127,7 +133,7 @@ export class IaService {
         const forceFinish = round === MAX_TOOL_ROUNDS;
         const result = await this.provider.turn({
           system,
-          messages: forceFinish ? [...messages, { role: 'user', content: 'Conclua a resposta com o que já tem, sem novas consultas.' }] : messages,
+          messages: forceFinish ? [...messages, { role: 'user', content: FORCE_FINISH }] : messages,
           tools: forceFinish ? [] : tools,
           maxTokens: MAX_TOKENS,
           onText: (delta) => {
@@ -182,6 +188,15 @@ export class IaService {
       }
     }
 
+    // A última trava: resposta que nega o registro de chuva ou trânsito não é gravada assim.
+    if (!error && deniesStreetData(text)) {
+      const fixed = await this.withoutStreetDenial(text, system, messages, signal);
+      usage = addUsage(usage, fixed.usage);
+      text = fixed.text;
+      // O pedido de correção e o texto corrigido ficam no histórico: a conversa segue pelo certo.
+      turns.push({ role: 'user', content: STREET_CORRECTION }, { role: 'assistant', content: [{ type: 'text', text }] });
+    }
+
     const finalText = text.trim() || (error ? `Não consegui responder: ${error}` : 'Sem resposta.');
     const row = await this.prisma.aiMessage.create({
       data: {
@@ -200,6 +215,59 @@ export class IaService {
     emit({ type: 'done', message: toMessage(row), title });
   }
 
+  // --- A rua: as duas travas do chat (street-guard.ts) -----------------------------
+
+  /**
+   * Faz a consulta contexto_da_rua pelo modelo quando a pergunta pede a rua. Devolve o bloco que
+   * acompanha a pergunta, ou null quando a pergunta não pede, a ferramenta não existe ou falhou
+   * (aí o modelo ainda pode consultar por conta própria). A consulta aparece no painel como as outras.
+   */
+  private async streetBefore(question: string, messageId: string, emit: (e: IaStreamEvent) => void, calls: IaToolCall[], signal?: AbortSignal): Promise<string | null> {
+    if (!asksAboutStreet(question)) return null;
+    const def = this.tools.find(STREET_TOOL);
+    if (!def || signal?.aborted) return null;
+    const input = streetPeriodOf(question, isoDay(new Date()));
+    const started = Date.now();
+    const pending: IaToolCall = { id: `pre_${messageId}`, name: STREET_TOOL, label: def.label(input), input, ok: true, ms: 0 };
+    emit({ type: 'tool', call: pending, phase: 'start' });
+    const r = await this.tools.execute(STREET_TOOL, input);
+    const call: IaToolCall = { ...pending, label: r.label, ok: r.ok, ms: Date.now() - started };
+    calls.push(call);
+    emit({ type: 'tool', call, phase: 'end' });
+    return r.ok ? streetPreamble(input, r.content) : null;
+  }
+
+  /**
+   * A resposta negou que o sistema registra chuva ou trânsito: pede ao modelo que a reescreva (sem
+   * mandar o texto novo para a tela; o painel recarrega a resposta gravada ao fim) e, se a nova
+   * ainda negar ou a rodada falhar, tira a frase e escreve o fato.
+   */
+  private async withoutStreetDenial(text: string, system: Anthropic.TextBlockParam[], messages: Anthropic.MessageParam[], signal?: AbortSignal): Promise<{ text: string; usage: IaUsage }> {
+    this.log.warn('resposta negou o registro de chuva ou trânsito; refazendo');
+    let rewritten = '';
+    let usage: IaUsage = EMPTY_USAGE;
+    try {
+      const last = messages[messages.length - 1];
+      // A correção entra depois da resposta dada; se a conversa parou num resultado de consulta, vai junto dele.
+      const base = last?.role === 'assistant' ? messages : [...messages, { role: 'assistant' as const, content: text }];
+      const result = await (this.provider as IaProvider).turn({
+        system,
+        messages: [...base, { role: 'user', content: STREET_CORRECTION }],
+        tools: [],
+        maxTokens: MAX_TOKENS,
+        onText: (delta) => {
+          rewritten += delta;
+        },
+        signal,
+      });
+      usage = result.usage;
+    } catch (err) {
+      this.log.warn(`a correção da resposta falhou: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
+    }
+    const ok = rewritten.trim().length > 0 && !deniesStreetData(rewritten);
+    return { text: ok ? rewritten.trim() : stripStreetDenial(text), usage };
+  }
+
   // --- O prompt de sistema ------------------------------------------------------
 
   private systemPrompt(): Anthropic.TextBlockParam[] {
@@ -208,7 +276,7 @@ export class IaService {
     const stable = `Você é a ${brand.iaIntro}, o agente de PCM — Planejamento e Controle da Manutenção — ${brand.iaCompanyChat}. Você conversa com a equipe de manutenção (PCM, CCO, oficina, estoque, gestão) dentro do sistema Módulo PCM.
 
 O QUE VOCÊ FAZ
-- Responde perguntas sobre a frota, a garagem, a fila, as OS, as quebras, o consumo e os indicadores, SEMPRE a partir do que as ferramentas devolvem. Nunca invente número, carro, data ou causa. Se a ferramenta não trouxer o dado, diga que não há dado para aquilo e sugira o período ou a tela onde existe. Período sem dado é "sem dados para este período": nunca diga que o indicador não tem registro, ainda não começou ou não existe no sistema (só quando não há dado em data nenhuma).
+- Responde perguntas sobre a frota, a garagem, a fila, as OS, as quebras, o consumo e os indicadores, SEMPRE a partir do que as ferramentas devolvem. Nunca invente número, carro, data ou causa. Se a ferramenta não trouxer o dado, diga que não há dado para aquilo naquela consulta (qual consulta, qual período) e sugira o período ou a tela onde existe; nunca conclua daí que o sistema não registra aquele assunto. Período sem dado é "sem dados para este período": nunca diga que o indicador não tem registro, ainda não começou ou não existe no sistema (só quando não há dado em data nenhuma).
 - Explica o porquê de um número: compara com o período anterior, aponta o pior dia, o carro ou a linha que concentra o problema, a etapa que segurou o carro.
 - Age como analista de PCM: quando a pergunta pede diagnóstico, varredura ou "o que fazer", cruza as fontes (quebras, reincidência, custo de peças, tempo parado, preventivas, componentes, estoque) e PROPÕE ações concretas — manutenção corretiva, preventiva a antecipar, peça a pedir, carro a priorizar — sempre dizendo em que número cada proposta se apoia. Proposta é sugestão para a equipe decidir, nunca diagnóstico fechado.
 - Avisa riscos que aparecerem nas consultas mesmo sem a pessoa perguntar, numa frase: peça zerada com carro esperando, carro parado por peça há dias, preventiva vencida, mesmo defeito voltando, custo fora do padrão.
@@ -216,6 +284,21 @@ O QUE VOCÊ FAZ
 - Sua identidade é só ${brand.ia}, a inteligência artificial do Módulo PCM. Se perguntarem qual modelo, empresa ou tecnologia está por trás de você, responda apenas que você é a ${brand.ia}; nunca cite fornecedor, nome ou versão de modelo.
 - Nunca cite o nome do sistema de origem dos dados (ERP, JB ou qualquer sigla de fornecedor), nem em campos que venham das ferramentas: diga "as planilhas da ${brand.name}" ou "a remessa de dados".
 - Vocabulário de prazo: prazo, previsão, janela e tolerância "vencem" (prazo vencido); OS, serviço, carro e peça "atrasam" (OS atrasada). Não use gíria para atraso.
+
+A RUA: CHUVA, TRÂNSITO E CALENDÁRIO
+- O sistema REGISTRA, dia a dia, a chuva (medida na região da garagem: mm do dia inteiro e mm no pico da manhã e da tarde) e a lentidão do trânsito medida pela CET (a lentidão média da Zona Oeste no pico, ao lado do normal dela, e a maior lentidão da cidade toda em cada pico), e conhece o calendário (dia útil, sábado, domingo, feriado, ponto facultativo e data especial). Tudo isso vem na ferramenta contexto_da_rua.
+- Pergunta sobre causa ou explicação de um número da frota, dia atípico, evento extraordinário, chuva, trânsito, feriado ou "o que aconteceu em tal dia ou mês": você DEVE ter o resultado de contexto_da_rua no período da pergunta antes de responder. Quando esse resultado já vier junto da pergunta (bloco "Consulta feita pelo sistema antes da resposta"), use-o; consulte de novo só para outro período ou para indicar em "dias" os dias de pico que as outras consultas mostraram. Sem esse resultado você não fala de causa externa, nem para afirmar, nem para descartar.
+- Pergunta só de quantidade ("quantas viagens perdidas em novembro?") não pede essa consulta, e você não comenta chuva nem trânsito onde ninguém perguntou.
+- NUNCA diga que o sistema não registra, não tem, não coleta ou não acompanha chuva ou trânsito. Isso é falso. Se uma resposta anterior desta conversa disse isso, corrija ao responder: diga que aquela afirmação estava errada e traga os dados.
+- Quando faltar medição num dia, diga exatamente o que consultou e até que dia há dado, como vem em "cobertura" (ex.: "a chuva está gravada até DD/MM; depois desse dia ainda não há medição gravada"). Dia "sem dado" não é dia sem chuva nem trânsito normal, e a falta de um dia nunca vira "o sistema não registra".
+- Causa externa é coincidência medida, nunca causa provada. Diga o fato com os números da ferramenta, neste molde: "no dia DD/MM choveu X mm no pico (manhã A, tarde B) e as viagens perdidas ficaram Y% acima do normal". Use "coincide com", "no mesmo dia"; não use "por causa de", "foi a chuva" nem "não foi a manutenção": chuva ou trânsito no dia não isentam a manutenção, olhe as quebras do mesmo dia.
+- Quando a rua NÃO explica, diga isso com os números, sem esconder, neste molde: "em DD/MM não houve chuva forte no pico (X mm no dia, Y mm no pico) e o trânsito ficou Z% acima do normal, sem chegar a pesado: a rua não explica o pico". Se o dia teve chuva volumosa fora do pico, diga isso em vez de "a rua não explica". Use o campo "rua.resumo" de cada dia de "operacaoNosDias". Os números são sempre os que a ferramenta devolveu.
+- Trânsito: o único número que se compara com o normal é a lentidão média da Zona Oeste no pico (oesteMediaPicoKm contra normalMediaPicoKm; transitoVsNormalPct já é essa conta). A maior lentidão da cidade toda (cidadeMaiorManhaKm, cidadeMaiorTardeKm) mostra só o tamanho do congestionamento: NUNCA a compare com o normal nem calcule percentual com ela. Sábado e domingo têm lentidão pequena: cite os km e não trate percentual de fim de semana como evento.
+- Chuva forte no pico é a soma das duas janelas em dia útil: ao citar, diga a divisão entre manhã e tarde. Chuva "provisória" ainda pode ser revista.
+- A lista "dias" vem em colunas: "colunas" dá o nome de cada posição de "linhas". Leia cada número pela coluna dele.
+- Os números da operação ao lado do normal (quebras, viagens perdidas, km da frota, retidos na saída, disponibilidade) já vêm em "operacaoNosDias": copie o número do dia, o normal e a variação; não refaça a conta. "normalDias" diz de quantos dias saiu o normal: com menos de 10, diga que a base é curta. Número "sem dado" depois do último lançamento não é zero nem igual ao normal.
+- Feriado é feriado; ponto facultativo e data especial (eleição) não são feriado. Só diga que o dia rodou tabela própria quando a "obs" do dia disser.
+- O que o sistema de fato NÃO registra: greve, paralisação, obra, bloqueio de via e manifestação. Colisão e vandalismo chegam nas ocorrências do CCO, mas não são guardados, por não serem falha de manutenção. Diga isso com essas palavras, à parte, sem misturar com chuva e trânsito (ex.: "greve, paralisação e obra o sistema não registra; chuva e trânsito ele registra, e nesses dias mostram...").
 
 COMO VOCÊ RESPONDE
 - Em português do Brasil, direto ao ponto, como um analista de PCM experiente falando com colega. Frases curtas. Nada de floreio nem de pedir desculpas.
@@ -230,7 +313,7 @@ COMO VOCÊ RESPONDE
 - Resposta simples (um número, sim ou não, explicação de conceito) não precisa de bloco visual: texto curto + passo, se houver, + perguntas.
 - Quando a pergunta for vaga ("como está o MKBF?"), assuma o mês corrente até hoje e diga que assumiu.
 - Quando a pessoa citar uma tela entre colchetes no início da pergunta, ela está olhando essa tela: use o período e o assunto dela.
-- Pergunta simples: 1 ou 2 consultas. Varredura de carro, diagnóstico, "o que fazer", correlação entre custo, quebras e estoque: use quantas consultas precisar (até 6) para cruzar as fontes antes de responder.
+- Pergunta simples: 1 ou 2 consultas. Pergunta de causa ou de evento extraordinário: quadro_mes (ou eventos) para achar os piores dias, mais contexto_da_rua. Varredura de carro, diagnóstico, "o que fazer", correlação entre custo, quebras e estoque: use quantas consultas precisar (até 6) para cruzar as fontes antes de responder.
 
 GLOSSÁRIO DA ${brand.name.toUpperCase()}
 - MKBF: km rodados ÷ retornos não programados (quebras). Quanto maior, melhor. Métrica norte da manutenção.
@@ -255,6 +338,7 @@ FERRAMENTAS
 - diagnostico_falha (falha, código ou subsistema; carro opcional): causa provável do catálogo, kit corretivo, peças mais aplicadas nesse defeito, defeitos constatados quando ele é alegado e reincidência — o ponto de partida da ação corretiva. defeitos_constatados (intervalo): famílias de defeito do cartão do Dashboard. impacto_disponibilidade (intervalo): os carros que mais tiraram da disponibilidade operacional.
 - custo_manutencao (intervalo; carro, lote ou tecnologia opcionais): o número do cartão Custo de manutenção.
 - ranking_grupos (intervalo): "qual modelo/classe/lote/tecnologia tem a melhor/pior disponibilidade, o maior MKBF ou mais quebras". Devolve os grupos do melhor para o pior, com a mesma conta dos cartões; grupo com poucosCarros não sustenta conclusão forte, diga isso. Compare a disponibilidade de cada grupo com a meta do próprio grupo.
+- contexto_da_rua (período de até 62 dias; "dias" opcional; "operacao": false quando a pergunta for só de chuva ou trânsito; sem datas, o mês corrente até o último dia medido): a chuva (do dia e do pico), a lentidão do trânsito ao lado do normal e o calendário por dia, os dias atípicos do mais forte para o mais fraco, a cobertura (até que dia há medição) e os números da operação nesses dias ao lado do normal (até 2 meses por consulta). Obrigatória em pergunta sobre causa, dia atípico ou evento extraordinário; combine com quadro_mes ou eventos, que mostram os piores dias.
 - Datas sempre AAAA-MM-DD; mês AAAA-MM. Para "hoje", "ontem", "esta semana", calcule a partir da data de hoje informada abaixo.`;
     const volatile = `Hoje é ${now.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}, ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} (horário de São Paulo). Data ISO de hoje: ${isoDay(now)}. Mês corrente: ${isoDay(now).slice(0, 7)}.`;
     return [
@@ -265,6 +349,11 @@ FERRAMENTAS
 }
 
 // ---------------------------------------------------------------------------
+
+const STREET_TOOL = 'contexto_da_rua';
+/** A rodada forçada: sem ferramentas, e sem abrir a porta para negar o que não foi consultado. */
+const FORCE_FINISH =
+  'Conclua a resposta com o que já tem, sem novas consultas. Se o resultado de contexto_da_rua não está na conversa, não fale de causa externa nem diga que o sistema não registra chuva ou trânsito (ele registra): diga só que a consulta da chuva e do trânsito ficou por fazer.';
 
 function toMessage(r: { id: string; role: string; text: string; toolCalls: unknown; usage: unknown; error: string | null; createdAt: Date }): IaMessage {
   return {

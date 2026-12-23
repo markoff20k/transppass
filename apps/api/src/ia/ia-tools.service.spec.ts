@@ -43,7 +43,7 @@ describe('IaToolsService', () => {
     const { svc } = build();
     const names = svc.definitions.map((d) => d.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toEqual(expect.arrayContaining(['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'fila', 'os_lista', 'eventos', 'consumo_frota', 'preventivas', 'aderencia_preventivas']));
+    expect(names).toEqual(expect.arrayContaining(['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'fila', 'os_lista', 'eventos', 'consumo_frota', 'preventivas', 'aderencia_preventivas', 'contexto_da_rua']));
     for (const d of svc.definitions) {
       expect(d.input_schema.type).toBe('object');
       expect((d.description ?? '').length).toBeGreaterThan(20);

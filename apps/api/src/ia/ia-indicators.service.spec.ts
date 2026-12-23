@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import type { IaIndicatorsInput } from '@app/shared';
 import { FakeProvider } from './fake.provider';
-import { IaIndicatorsService } from './ia-indicators.service';
+import { IaIndicatorsService, STREET_RULE } from './ia-indicators.service';
 
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 
@@ -157,5 +157,26 @@ describe('IaIndicatorsService.section', () => {
     burndown.build.mockRejectedValueOnce(new Error('banco fora'));
     await expect(svc.section(input({ preventiveBurndown: { month: '2026-12' } }))).rejects.toThrow('banco fora');
     expect(provider.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe('a rua nas leituras dos indicadores', () => {
+  it('a regra vai nas instruções de sistema de toda leitura', async () => {
+    const seen: string[] = [];
+    const provider = { kind: 'fake' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async (req: { system: string }) => (seen.push(req.system), { text: JSON.stringify({ text: 'O MKBF da frota ficou em 4.000 km no período, acima dos 3.800 km do período anterior.', tone: 'good' }), usage })) };
+    const widgets = { build: jest.fn().mockResolvedValue(widget) };
+    const svc = new IaIndicatorsService(widgets as never, provider as never, {} as never, {} as never, {} as never, { build: jest.fn().mockResolvedValue(burndownData) } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    await svc.card({ ...mkbfRef, force: true } as never);
+    expect(seen[0]).toContain(STREET_RULE);
+  });
+
+  it('diz que o sistema registra chuva e trânsito e separa o que ele não registra', () => {
+    expect(STREET_RULE).toContain('O sistema registra, dia a dia, a chuva (medida na região da garagem) e a lentidão do trânsito medida pela CET');
+    expect(STREET_RULE).toContain('nunca escreva que o sistema não registra, não tem ou não acompanha chuva ou trânsito');
+    expect(STREET_RULE).toContain('nunca causa provada');
+    expect(STREET_RULE).toContain('não registra é greve, paralisação, obra e manifestação');
+    // Chuva no dia não isenta a manutenção.
+    expect(STREET_RULE).toContain('não isentam a manutenção');
+    expect(STREET_RULE).not.toMatch(/open-?meteo|waze/i);
   });
 });

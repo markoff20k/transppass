@@ -26,6 +26,7 @@ import { LiveService } from '../../live/live.service';
 import { GarageService } from '../garage.service';
 import { IA_PROVIDER, type IaProvider } from '../../ia/ia-provider';
 import { numbersIn } from '../../ia/actions/recommended-actions.service';
+import { STREET_RULE_SHORT } from '../../ia/street-guard';
 import { lastKmDay } from '../../dashboard/km-through';
 import { addDays, backtest, indexBreaks, rankAt, riskReason, type Backtest, type RiskBreak, type RiskIndex } from './breakdown-risk';
 import { bestFix, brtDay, causeLadder, closedChains, openChains, partBaseKey, repeatSummary, returnRates, serviceKey, type CausePool, type Chain, type RepeatRecord } from './repeat-failures';
@@ -403,6 +404,7 @@ Regras:
 - Português do Brasil, frase direta, até 170 caracteres, sem jargão.
 - Use SÓ os números da frase atual e dos fatos. Nunca invente número, carro, horário ou causa.
 - Não cite sistema de origem, fornecedor nem tecnologia.
+- ${STREET_RULE_SHORT}
 - Responda só com JSON: {"frase":"..."}.`;
     const prompt = `<plano-do-dia>${JSON.stringify({ fraseAtual: headline, fatos: facts })}</plano-do-dia>`;
     try {

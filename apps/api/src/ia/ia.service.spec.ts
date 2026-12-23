@@ -102,6 +102,152 @@ describe('IaService.send', () => {
     expect(sys[1]?.text).toContain(new Date().toISOString().slice(0, 7));
   });
 
+  describe('a rua no prompt: chuva, trânsito e calendário', () => {
+    const systemText = async () => {
+      const provider = scripted([{ content: [textBlock('ok')], stopReason: 'end_turn', usage }]);
+      await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'oi' }, () => undefined);
+      return (provider.calls[0] as IaTurnRequest).system[0]?.text ?? '';
+    };
+
+    it('diz que o sistema registra chuva e trânsito e manda consultar contexto_da_rua antes de falar de causa', async () => {
+      const text = await systemText();
+      expect(text).toContain('A RUA: CHUVA, TRÂNSITO E CALENDÁRIO');
+      expect(text).toContain('O sistema REGISTRA, dia a dia, a chuva (medida na região da garagem');
+      expect(text).toContain('a lentidão do trânsito medida pela CET');
+      expect(text).toMatch(/evento extraordinário[^.]*você DEVE ter o resultado de contexto_da_rua/);
+      // Pergunta só de quantidade fica de fora da obrigação.
+      expect(text).toContain('Pergunta só de quantidade');
+      expect(text).toContain('NUNCA diga que o sistema não registra, não tem, não coleta ou não acompanha chuva ou trânsito');
+      expect(text).toContain('até que dia há dado');
+      expect(text).toContain('coincidência medida, nunca causa provada');
+      expect(text).toContain('a rua não explica');
+      expect(text).toContain('O que o sistema de fato NÃO registra: greve, paralisação, obra, bloqueio de via e manifestação');
+      expect(text).toContain('Colisão e vandalismo chegam nas ocorrências do CCO, mas não são guardados');
+      // O número que se compara com o normal é a média da Zona Oeste, nunca o maior valor da cidade.
+      expect(text).toContain('NUNCA a compare com o normal');
+      // Chuva no dia não isenta a manutenção, e resposta antiga errada é corrigida.
+      expect(text).toContain('não isentam a manutenção');
+      expect(text).toContain('Se uma resposta anterior desta conversa disse isso, corrija ao responder');
+      // A ferramenta está na lista de ferramentas do prompt.
+      expect(text.slice(text.indexOf('FERRAMENTAS'))).toContain('- contexto_da_rua (');
+    });
+
+    it('nenhuma frase afirma que o sistema não registra chuva ou trânsito', async () => {
+      const text = await systemText();
+      const sentences = text.split(/(?<=[.!?])\s+|\n/).filter((s) => /não (?:registra|coleta|acompanha|mede)/i.test(s) && /chuva|trânsito|lentidão/i.test(s));
+      // As únicas frases que juntam as duas coisas são as que proíbem a afirmação ou a desmentem.
+      expect(sentences.length).toBeGreaterThan(0);
+      for (const s of sentences) expect(s).toMatch(/NUNCA diga|nunca vira|chuva e trânsito ele registra/);
+      expect(text).not.toMatch(/causa externa \([^)]*chuva[^)]*\) o sistema não registra/i);
+    });
+
+    it('não cita fornecedor da medição de chuva nem marca que o cliente não reconhece', async () => {
+      const text = await systemText();
+      expect(text).not.toMatch(/open-?meteo|waze/i);
+    });
+  });
+
+  describe('a rua: as duas travas do chat', () => {
+    const CLIENT_QUESTION = 'teve algum evento extraordinário em dezembro para ter tido tantas perdas?';
+    const CLIENT_SAW =
+      'Os dados não mostram um evento único que explique dezembro. Causa externa (chuva, paralisação, trânsito) o sistema não registra, e o quadro não marca feriado nem tabela especial no mês.';
+    const STREET_RESULT = JSON.stringify({ tool: 'contexto_da_rua', resumo: { dias: 22 } });
+    /** Ferramentas com a consulta da rua; `ok` falso simula a consulta que falhou. */
+    const streetTools = (ok = true) => ({
+      definitions: [{ name: 'contexto_da_rua', description: 'd', input_schema: { type: 'object', properties: {} } }],
+      find: (name: string) => (name === 'contexto_da_rua' ? { label: () => 'Chuva, trânsito e calendário' } : undefined),
+      execute: jest.fn(async (name: string) => ({ ok, content: ok ? STREET_RESULT : JSON.stringify({ tool: name, error: 'x' }), label: 'Chuva, trânsito e calendário · 01/12 a 22/12' })),
+    });
+
+    it('pergunta de evento extraordinário: o servidor consulta a rua antes da resposta e a entrega com a pergunta', async () => {
+      const prisma = memoryPrisma();
+      const st = streetTools();
+      const provider = scripted([{ content: [textBlock('Em 16/12 choveu 6,5 mm no pico.')], stopReason: 'end_turn', usage }]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(prisma as never, st as never, provider).send('u1', 'c1', { text: CLIENT_QUESTION }, (e) => events.push(e));
+
+      // A consulta rodou uma vez, no mês da pergunta, antes da primeira rodada do modelo.
+      expect(st.execute).toHaveBeenCalledTimes(1);
+      const [name, input] = st.execute.mock.calls[0] as unknown as [string, { de: string; ate: string }];
+      expect(name).toBe('contexto_da_rua');
+      expect(input.de).toMatch(/^\d{4}-12-01$/);
+      expect(events.map((e) => e.type)).toEqual(['start', 'tool', 'tool', 'text', 'done']);
+      // O modelo recebeu a pergunta com o resultado junto; a pergunta gravada segue limpa.
+      const first = provider.calls[0] as IaTurnRequest;
+      const sent = first.messages[first.messages.length - 1]?.content as string;
+      expect(sent.startsWith(CLIENT_QUESTION)).toBe(true);
+      expect(sent).toContain('Consulta feita pelo sistema antes da resposta');
+      expect(sent).toContain(`<contexto_da_rua>${STREET_RESULT}</contexto_da_rua>`);
+      expect(prisma.messages[0]).toMatchObject({ role: 'user', text: CLIENT_QUESTION });
+      expect(JSON.stringify((prisma.messages[0] as { blocks: unknown }).blocks)).not.toContain('<contexto_da_rua>');
+      // A consulta aparece no painel como as outras.
+      const done = events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>;
+      expect(done.message.toolCalls).toMatchObject([{ name: 'contexto_da_rua', ok: true, label: 'Chuva, trânsito e calendário · 01/12 a 22/12' }]);
+    });
+
+    it('pergunta só de quantidade não dispara a consulta da rua', async () => {
+      const st = streetTools();
+      const provider = scripted([{ content: [textBlock('3.412 viagens perdidas.')], stopReason: 'end_turn', usage }]);
+      await new IaService(memoryPrisma() as never, st as never, provider).send('u1', 'c1', { text: 'quantas viagens perdidas em novembro?' }, () => undefined);
+      expect(st.execute).not.toHaveBeenCalled();
+      expect((provider.calls[0] as IaTurnRequest).messages[0]?.content).toBe('quantas viagens perdidas em novembro?');
+    });
+
+    it('consulta da rua que falhou não vai para o modelo como se fosse dado', async () => {
+      const st = streetTools(false);
+      const provider = scripted([{ content: [textBlock('ok')], stopReason: 'end_turn', usage }]);
+      await new IaService(memoryPrisma() as never, st as never, provider).send('u1', 'c1', { text: CLIENT_QUESTION }, () => undefined);
+      expect(st.execute).toHaveBeenCalledTimes(1);
+      expect((provider.calls[0] as IaTurnRequest).messages[0]?.content).toBe(CLIENT_QUESTION);
+    });
+
+    it('resposta que nega o registro de chuva e trânsito é refeita antes de ser gravada', async () => {
+      const prisma = memoryPrisma();
+      const fixed = 'Em 14/12 e 15/12 não houve chuva forte no pico; em 16/12 choveu 6,5 mm no pico. Greve e paralisação o sistema não registra; chuva e trânsito ele registra.';
+      const provider = scripted([
+        { content: [textBlock(CLIENT_SAW)], stopReason: 'end_turn', usage },
+        { content: [textBlock(fixed)], stopReason: 'end_turn', usage },
+      ]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(prisma as never, tools as never, provider).send('u1', 'c1', { text: 'como foi dezembro?' }, (e) => events.push(e));
+
+      // A segunda rodada é o pedido de correção: sem ferramentas, depois da resposta dada.
+      expect(provider.calls).toHaveLength(2);
+      const retry = provider.calls[1] as IaTurnRequest;
+      expect(retry.tools).toEqual([]);
+      expect(retry.messages[retry.messages.length - 1]?.content).toContain('Isso é falso');
+      expect(retry.messages[retry.messages.length - 2]?.role).toBe('assistant');
+      // O que fica gravado é o texto corrigido; o texto refeito não é mandado para a tela aos pedaços.
+      const done = events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>;
+      expect(done.message.text).toBe(fixed);
+      expect(events.filter((e) => e.type === 'text')).toHaveLength(1);
+      // O histórico guarda o pedido de correção e a resposta certa, para a conversa seguir por ela.
+      const row = prisma.messages[1] as { blocks: Anthropic.MessageParam[]; usage: { input: number } };
+      expect(row.blocks.map((m) => m.role)).toEqual(['assistant', 'user', 'assistant']);
+      expect(row.blocks[2]?.content).toEqual([{ type: 'text', text: fixed }]);
+      expect(row.usage.input).toBe(20);
+    });
+
+    it('se a resposta refeita ainda negar, a frase sai e entra o fato', async () => {
+      const provider = scripted([{ content: [textBlock(CLIENT_SAW)], stopReason: 'end_turn', usage }]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'como foi dezembro?' }, (e) => events.push(e));
+      const done = events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>;
+      expect(done.message.text).toContain('Os dados não mostram um evento único que explique dezembro.');
+      expect(done.message.text).not.toMatch(/o sistema não registra, e o quadro/);
+      expect(done.message.text).toContain('O sistema registra, dia a dia, a chuva (medida na região da garagem) e a lentidão do trânsito medida pela CET');
+    });
+
+    it('resposta que fala da cobertura de um dia não é tratada como negação', async () => {
+      const coverage = 'A chuva está gravada até 13/12; depois desse dia ainda não há medição gravada.';
+      const provider = scripted([{ content: [textBlock(coverage)], stopReason: 'end_turn', usage }]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'como foi dezembro?' }, (e) => events.push(e));
+      expect(provider.calls).toHaveLength(1);
+      expect((events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text).toBe(coverage);
+    });
+  });
+
   it('modelo que não para de consultar é obrigado a concluir', async () => {
     const prisma = memoryPrisma();
     let n = 0;
@@ -112,13 +258,16 @@ describe('IaService.send', () => {
     });
     // substitui o turn para responder texto quando as ferramentas somem
     const base = provider.turn.bind(provider);
-    provider.turn = async (req) => (req.tools.length === 0 ? (req.onText('Conclusão.'), { content: [textBlock('Conclusão.')], stopReason: 'end_turn' as const, usage }) : base(req));
+    let forced = '';
+    provider.turn = async (req) => (req.tools.length === 0 ? ((forced = String(req.messages[req.messages.length - 1]?.content)), req.onText('Conclusão.'), { content: [textBlock('Conclusão.')], stopReason: 'end_turn' as const, usage }) : base(req));
     const svc = new IaService(prisma as never, tools as never, provider);
     const events: IaStreamEvent[] = [];
     await svc.send('u1', 'c1', { text: 'loop' }, (e) => events.push(e));
     const done = events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>;
     expect(done.message.text).toBe('Conclusão.');
     expect(tools.execute).toHaveBeenCalledTimes(8);
+    // A rodada forçada não abre a porta para negar a rua que não foi consultada.
+    expect(forced).toContain('não fale de causa externa nem diga que o sistema não registra chuva ou trânsito (ele registra)');
     // 8 rodadas com ferramentas passaram pelo roteiro; a nona (forçada) respondeu texto
     expect(n).toBe(8);
   });

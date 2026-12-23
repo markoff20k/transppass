@@ -26,6 +26,7 @@ import { SchedulingService } from '../../scheduling/scheduling.service';
 import { WorkOrdersService } from '../../work-orders/work-orders.service';
 import { FLEET_UNIVERSE } from '../../dashboard/fleet-group';
 import { classifyFoundDefect, FOUND_DEFECT_FAMILIES, type FoundDefectFamilyKey } from '../../dashboard/found-defects';
+import { STREET_RULE_SHORT } from '../street-guard';
 import { addDays, REINCIDENCE_WINDOW_DAYS, reincidenceByVehicle, type BreakdownRecord } from '../../dashboard/critical-cars';
 import { costSideSql } from '../../dashboard/maintenance-cost-sql';
 import { IA_PROVIDER, type IaProvider } from '../ia-provider';
@@ -447,6 +448,7 @@ Regras:
 - Motivo: uma frase só, com o porquê em números, em até 200 caracteres.
 - Use SÓ números que estão nos fatos ou no texto atual. Nunca invente número, carro, data ou causa. Carros pelo número como vem nos fatos.
 - Não fale do ganho em MKBF nem do custo: a tela já mostra. Não cite sistema de origem, fornecedor nem tecnologia.
+- ${STREET_RULE_SHORT}
 - Responda só com JSON: {"acoes":[{"key":"...","titulo":"...","motivo":"..."}]}, uma por ação, com a mesma key.`;
     const prompt = `<acoes>${JSON.stringify(facts)}</acoes>`;
     try {

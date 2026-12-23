@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { FakeProvider } from './fake.provider';
 
-const tools: Anthropic.Tool[] = ['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'indicadores_oficina', 'consumo_frota', 'consumo_carro', 'fila', 'os_lista', 'eventos', 'preventivas', 'aderencia_preventivas'].map((name) => ({
+const tools: Anthropic.Tool[] = ['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'indicadores_oficina', 'consumo_frota', 'consumo_carro', 'fila', 'os_lista', 'eventos', 'preventivas', 'aderencia_preventivas', 'contexto_da_rua'].map((name) => ({
   name,
   description: name,
   input_schema: { type: 'object', properties: {} },
@@ -26,11 +26,49 @@ describe('FakeProvider', () => {
     ['preventivas planejadas x executadas', 'aderencia_preventivas'],
     ['tempo parado por causa', 'indicadores_oficina'],
     ['como está a frota agora?', 'frota_resumo'],
+    ['teve algum evento extraordinário em dezembro para ter tido tantas perdas?', 'contexto_da_rua'],
+    ['choveu forte no pico esta semana?', 'contexto_da_rua'],
+    ['como estava o trânsito ontem?', 'contexto_da_rua'],
+    ['o que aconteceu no dia 16/12?', 'contexto_da_rua'],
   ])('escolhe a ferramenta pela pergunta: %s → %s', async (q, expected) => {
     const r = await p.turn(ask(q));
     expect(r.stopReason).toBe('tool_use');
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     expect(use?.name).toBe(expected);
+  });
+
+  it('depois de contexto_da_rua, a resposta simulada diz o que foi medido e nunca nega chuva nem trânsito', async () => {
+    const content = JSON.stringify({
+      tool: 'contexto_da_rua',
+      periodo: { de: '2026-12-01', ate: '2026-12-21' },
+      cobertura: { chuva: { ate: '2026-12-13' }, transito: { ate: '2026-12-21' }, aviso: 'Sem chuva gravada em 8 de 21 dias (14/12 a 21/12); a medição gravada vai até 13/12. Esses dias não foram medidos: não é zero.' },
+      resumo: { dias: 21, diasComChuvaMedida: 13, diasComTransitoMedido: 21, diasAtipicos: [{ dia: '2026-12-09', semana: 'qua', motivos: ['chuva forte no pico: 8,1 mm (manhã 0 mm, tarde 8,1 mm)'] }] },
+    });
+    const r = await p.turn({
+      ...ask('x'),
+      messages: [
+        { role: 'user', content: 'teve evento extraordinário?' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'contexto_da_rua', input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content }] },
+      ],
+    });
+    const text = r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+    expect(text).toContain('O sistema mede a chuva na região da garagem e a lentidão do trânsito da CET');
+    expect(text).toContain('13 de 21 dias têm chuva medida');
+    expect(text).toContain('09/12 (chuva forte no pico: 8,1 mm');
+    expect(text).toContain('a medição gravada vai até 13/12');
+    expect(text).toContain('Greve, paralisação, obra e manifestação o sistema não registra.');
+    expect(text).not.toMatch(/(chuva|trânsito)[^.]*o sistema não registra/i);
+  });
+
+  it('consulta da rua que veio com a pergunta: responde dela, sem consultar de novo', async () => {
+    const content = JSON.stringify({ tool: 'contexto_da_rua', cobertura: { chuva: { ate: '2026-12-21' }, transito: { ate: '2026-12-22' }, aviso: null }, resumo: { dias: 22, diasComChuvaMedida: 21, diasComTransitoMedido: 22, diasAtipicos: [] , semDiaAtipico: 'Nenhum dia atípico.' } });
+    const r = await p.turn(ask(`teve evento extraordinário em dezembro?\n\n[Consulta feita pelo sistema antes da resposta, por regra: contexto_da_rua {}.]\n<contexto_da_rua>${content}</contexto_da_rua>`));
+    expect(r.stopReason).toBe('end_turn');
+    const text = r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+    expect(text).toContain('21 de 22 dias têm chuva medida');
+    expect(text).toContain('chuva gravada até 21/12');
+    expect(text).not.toMatch(/(chuva|trânsito)[^.]*o sistema não registra/i);
   });
 
   it('o carro 085 vira entrada { code: "085" }', async () => {

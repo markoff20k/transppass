@@ -29,18 +29,29 @@ const median = (xs: number[]): number => {
 };
 const fmt1 = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+/** Trânsito pesado: a lentidão no pico do dia chegou a `HEAVY_TRAFFIC_RATIO` vezes o normal. */
+export const isHeavyTraffic = (peakKm: number, normalKm: number) => peakKm >= HEAVY_TRAFFIC_RATIO * normalKm;
+
 /**
- * Nota do cartão de diesel da frota, ou nada. `slow` traz a lentidão no pico por dia (km) dos
- * meses inteiros que o período toca; `diesel` traz km e litros por dia do período.
+ * O normal da lentidão no pico de cada mês ('AAAA-MM'): a mediana dos dias úteis do mês.
+ * Mês com menos de 5 dias úteis medidos fica sem normal.
  */
-export function trafficDieselNotes(diesel: DieselDay[], slow: Map<string, number>, from: string, to: string): string[] {
+export function slowNormalByMonth(slow: Map<string, number>): Map<string, number> {
   const byMonth = new Map<string, number[]>();
   for (const [d, km] of slow) {
     if (!isWorkday(d)) continue;
     const m = d.slice(0, 7);
     byMonth.set(m, [...(byMonth.get(m) ?? []), km]);
   }
-  const normal = new Map([...byMonth].filter(([, xs]) => xs.length >= 5).map(([m, xs]) => [m, median(xs)] as const));
+  return new Map([...byMonth].filter(([, xs]) => xs.length >= 5).map(([m, xs]) => [m, median(xs)] as const));
+}
+
+/**
+ * Nota do cartão de diesel da frota, ou nada. `slow` traz a lentidão no pico por dia (km) dos
+ * meses inteiros que o período toca; `diesel` traz km e litros por dia do período.
+ */
+export function trafficDieselNotes(diesel: DieselDay[], slow: Map<string, number>, from: string, to: string): string[] {
+  const normal = slowNormalByMonth(slow);
   const heavy = { km: 0, l: 0, days: 0 };
   const rest = { km: 0, l: 0, days: 0 };
   for (const d of diesel) {
@@ -48,7 +59,7 @@ export function trafficDieselNotes(diesel: DieselDay[], slow: Map<string, number
     const s = slow.get(d.date);
     const ref = normal.get(d.date.slice(0, 7));
     if (s === undefined || !ref) continue;
-    const g = s >= HEAVY_TRAFFIC_RATIO * ref ? heavy : rest;
+    const g = isHeavyTraffic(s, ref) ? heavy : rest;
     g.km += d.km;
     g.l += d.amount;
     g.days += 1;
@@ -57,6 +68,6 @@ export function trafficDieselNotes(diesel: DieselDay[], slow: Map<string, number
   const drop = (1 - heavy.km / heavy.l / (rest.km / rest.l)) * 100;
   if (drop < MIN_DROP_PCT) return [];
   return [
-    `Trânsito pesado no horário de pico em ${heavy.days} dias úteis: nesses dias o diesel rendeu ${fmt1(drop)}% menos. Causa externa provável, não a manutenção.`,
+    `Trânsito pesado no horário de pico em ${heavy.days} dias úteis: nesses dias o diesel rendeu ${fmt1(drop)}% menos. Causa externa provável, não comprovada.`,
   ];
 }

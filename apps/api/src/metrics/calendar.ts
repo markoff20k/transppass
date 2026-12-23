@@ -53,6 +53,8 @@ const FIXED: Record<string, string> = {
 
 /** Datas em que a operação segue tabela especial sem ser feriado. */
 const SPECIAL: Record<string, string> = {
+  '2024-10-06': 'Eleições (1º turno)',
+  '2024-10-27': 'Eleições (2º turno)',
   '2026-10-04': 'Eleições (1º turno)',
   '2026-10-25': 'Eleições (2º turno)',
 };
