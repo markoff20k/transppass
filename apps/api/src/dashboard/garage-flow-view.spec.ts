@@ -120,13 +120,13 @@ describe('números do cartão', () => {
   it('a barra do rodapé fecha com a frota', () => {
     const f = flow({ triage: 5, field: 2, queue: 3, shop: 7, part: 8, cleaning: 3 }, { out: 29 });
     const d = garageFlowDistribution(f);
-    expect(d).toEqual({ running: 427, waiting: 10, working: 10, stopped: 9 });
-    expect(d.running + d.waiting + d.working + d.stopped).toBe(f.fleet);
+    expect(d).toEqual({ running: 427, waiting: 8, working: 12, stopped: 8, ready: 0, out: 1 });
+    expect(d.running + d.waiting + d.working + d.stopped + d.ready + d.out).toBe(f.fleet);
   });
 
-  it('liberação conta em serviço na barra (falta um passo da oficina); tudo rodando zera o resto', () => {
-    expect(garageFlowDistribution(flow({ release: 2, inspection: 1 }))).toEqual({ running: 453, waiting: 0, working: 3, stopped: 0 });
-    expect(garageFlowDistribution(flow())).toEqual({ running: 456, waiting: 0, working: 0, stopped: 0 });
+  it('liberação é pronto na barra, como no diagrama; socorro é serviço; tudo rodando zera o resto', () => {
+    expect(garageFlowDistribution(flow({ release: 2, inspection: 1 }))).toEqual({ running: 453, waiting: 0, working: 1, stopped: 0, ready: 2, out: 0 });
+    expect(garageFlowDistribution(flow())).toEqual({ running: 456, waiting: 0, working: 0, stopped: 0, ready: 0, out: 0 });
   });
 });
 
@@ -286,7 +286,7 @@ describe('normalizeGarageFlow: a resposta conferida num ponto só', () => {
     const f = normalizeGarageFlow({ fleet: 10, stages: {} })!;
     expect(litGarageFlowChannels(f).size).toBe(0);
     expect(garageFlowReading(f)).toEqual({ out: 10, outOfFlow: 10, empty: false, neck: null });
-    expect(garageFlowDistribution(f)).toEqual({ running: 0, waiting: 0, working: 0, stopped: 10 });
+    expect(garageFlowDistribution(f)).toEqual({ running: 0, waiting: 0, working: 0, stopped: 0, ready: 0, out: 10 });
     for (const k of GARAGE_FLOW_STAGES) expect(garageFlowStageLine(f.stages[k])).toEqual({ kind: 'default' });
   });
 });

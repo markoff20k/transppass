@@ -287,7 +287,9 @@
 .gfx-end[data-on] { box-shadow: var(--gfx-lift), 0 0 0 1.5px color-mix(in srgb, var(--color-state-running) 42%, transparent); }
 
 .gfx-txt { min-width: 0; }
-.gfx-nm { display: block; font-size: 13.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+/* o nome quebra em vez de passar por baixo do "i" (Fila da garagem em cartão largo) */
+.gfx-nm { display: block; font-size: 13.5px; font-weight: 700; letter-spacing: 0.06em; line-height: 1.2; text-transform: uppercase; text-wrap: balance; }
+.gfx-node .gfx-nm { padding-right: 18px; }
 .gfx-sb { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.25; color: var(--color-text-secondary); white-space: nowrap; }
 .gfx-sb.is-late { color: var(--color-pending-text); font-weight: 700; }
 .gfx-node:not([data-on]) .gfx-nm { color: var(--color-text-secondary); }
@@ -516,6 +518,7 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
   .gfx-node > .gfx-info { position: static; grid-area: i; justify-self: end; align-self: start; }
   /* nome de duas palavras ("Fila da garagem") quebra em duas linhas em vez de cortar */
   .gfx-nm { font-size: 11.5px; letter-spacing: 0.035em; white-space: normal; line-height: 1.12; }
+  .gfx-node .gfx-nm { padding-right: 0; }
   .gfx-sb { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
   .gfx-lt { display: none; }
   .gfx-st { display: inline; }
@@ -534,6 +537,12 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
   /* "N em operação · N fora" cabe na largura do anel; com números grandes, quebra em duas linhas em vez de vazar */
   .gfx-rl { max-width: 100%; font-size: 11.5px; white-space: normal; }
   .gfx-rl > span { min-width: 0; text-wrap: balance; }
+}
+/* Com seis itens a legenda não cabe mais ao lado do título abaixo de ~1016 px de cartão (invadia o selo "Ao vivo"):
+   desce para uma linha própria, inteira, abaixo do subtítulo. */
+@container gfx (max-width: 1050px) {
+  .gfx-card > .ccard__head.gfx-head { grid-template-areas: 'g t t' 'g s s' 'g l l'; }
+  .gfx-legend { justify-self: start; margin-top: 5px; }
 }
 /* Cartão estreito demais para o desenho: o painel mantém a largura mínima e rola por dentro, sem quebrar a página. */
 @container gfx (max-width: 899px) {

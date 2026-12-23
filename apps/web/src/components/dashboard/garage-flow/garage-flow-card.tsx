@@ -183,6 +183,7 @@ export function GarageFlowCard({ grip, target, delta }: CardProps) {
             <li style={{ '--c': 'var(--color-state-working)' } as CSSProperties}>{t.dash.flowLegend.working}</li>
             <li style={{ '--c': 'var(--color-state-stopped)' } as CSSProperties}>{t.dash.flowLegend.stopped}</li>
             <li style={{ '--c': 'var(--color-state-running)' } as CSSProperties}>{t.dash.flowLegend.ready}</li>
+            <li style={{ '--c': NECK_TONE } as CSSProperties}>{t.dash.flowLegend.late}</li>
             <li className="is-empty">{t.dash.flowLegend.empty}</li>
           </ul>
         </>
@@ -513,7 +514,9 @@ function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>)
     { key: 'running', label: t.dash.running, n: dist.running, color: 'var(--color-state-running)' },
     { key: 'waiting', label: t.dash.waiting, n: dist.waiting, color: 'var(--color-state-waiting)' },
     { key: 'working', label: t.dash.working, n: dist.working, color: 'var(--color-state-working)' },
-    { key: 'stopped', label: t.dash.stopped, n: dist.stopped, color: 'var(--color-state-stopped)' },
+    { key: 'stopped', label: t.dash.partStopped, n: dist.stopped, color: 'var(--color-state-stopped)' },
+    { key: 'ready', label: t.dash.readyToRelease, n: dist.ready, color: 'var(--color-state-running)' },
+    ...(dist.out > 0 ? [{ key: 'out', label: t.dash.outOfOperation, n: dist.out, color: 'color-mix(in srgb, var(--color-state-waiting) 45%, transparent)' }] : []),
   ];
 
   const hasDelta = delta !== null && delta !== undefined;
@@ -910,7 +913,7 @@ function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>)
           </div>
         </div>
 
-        {/* A frota inteira numa barra: rodando, esperando, em serviço e parada. */}
+        {/* A frota inteira numa barra, nas mesmas famílias da legenda: rodando, esperando, em serviço, bacalhau e pronto. */}
         <footer className="gfx-dist">
           <div className="gfx-dbar" aria-hidden>
             {bars.map((b) => (b.n > 0 && flow.fleet > 0 ? <i key={b.key} style={{ width: `${(b.n / flow.fleet) * 100}%`, background: b.color }} /> : null))}

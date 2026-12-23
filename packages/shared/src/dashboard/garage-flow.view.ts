@@ -10,7 +10,7 @@ import { GARAGE_FLOW_STAGES, type GarageFlow, type GarageFlowCar, type GarageFlo
 export type GarageFlowTone = 'waiting' | 'working' | 'stopped' | 'ready';
 export const GARAGE_FLOW_TONE: Record<GarageFlowStageKey, GarageFlowTone> = {
   triage: 'waiting',
-  field: 'waiting',
+  field: 'working',
   queue: 'waiting',
   shop: 'working',
   inspection: 'working',
@@ -180,22 +180,28 @@ export function garageFlowRunningPct(flow: Pick<GarageFlow, 'fleet' | 'running'>
 
 export interface GarageFlowDistribution {
   running: number;
-  /** Triagem, socorro e fila. */
+  /** Triagem e fila da garagem. */
   waiting: number;
-  /** Oficina, inspeção, limpeza e liberação: ainda há gente no carro ou falta um passo da oficina. */
+  /** Socorro, oficina, inspeção e limpeza: há gente atuando no carro. */
   working: number;
-  /** Bacalhau e fora de operação. */
+  /** Bacalhau: carro bloqueado por peça. */
   stopped: number;
+  /** Liberação: pronto, falta só liberar. */
+  ready: number;
+  /** Fora de operação (administrativo, fora das etapas). */
+  out: number;
 }
 
-/** A barra do rodapé: a frota inteira em quatro famílias (as do cartão antigo). A soma é a frota. */
+/** A barra do rodapé: a frota inteira nas mesmas famílias e cores das etapas do diagrama. A soma é a frota. */
 export function garageFlowDistribution(flow: GarageFlow): GarageFlowDistribution {
   const n = (key: GarageFlowStageKey) => flow.stages[key]?.count ?? 0;
   return {
     running: flow.running,
-    waiting: n('triage') + n('field') + n('queue'),
-    working: n('shop') + n('inspection') + n('cleaning') + n('release'),
-    stopped: n('part') + garageFlowOutOfFlow(flow),
+    waiting: n('triage') + n('queue'),
+    working: n('field') + n('shop') + n('inspection') + n('cleaning'),
+    stopped: n('part'),
+    ready: n('release'),
+    out: garageFlowOutOfFlow(flow),
   };
 }
 
