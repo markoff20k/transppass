@@ -239,7 +239,7 @@ describe('Liberação com OS ligadas (limpeza do encerramento técnico, preventi
 describe('Paradas que ficaram em execução com a OS liberada', () => {
   it('a subida da API encerra só essas', async () => {
     const prisma = { scheduledMaintenance: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) } };
-    const svc = new SchedulingService(prisma as never, {} as never, {} as never, {} as never, {} as never);
+    const svc = new SchedulingService(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     await svc.onApplicationBootstrap();
     expect(prisma.scheduledMaintenance.updateMany).toHaveBeenCalledWith({
       where: { status: ScheduleStatus.IN_EXECUTION, workOrder: { status: WorkOrderStatus.RELEASED } },

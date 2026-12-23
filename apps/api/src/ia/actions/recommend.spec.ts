@@ -173,6 +173,17 @@ describe('preventiva: encaixar, antecipar e peça', () => {
     // 6 quebras − 2 esperadas no km dele = 4 evitáveis.
     expect(a.gain.breakdowns).toBe(4);
   });
+  it('preventiva já vencida ou na tolerância não é "antecipar": o título e a frase dizem a situação de cada grupo', () => {
+    const t = (id: string, km: number, overdue: boolean) => ({ vehicleId: id, packageId: 'p1', packageName: 'Revisão A', windowKm: 30_000, kmToWindow: km, overdue, scheduleId: null });
+    const cars = ['a', 'b', 'c'].map((id) => car(id, { breakdowns: 6, km: 10_000 }));
+    const a = recommend(input({ cars, timeline: [t('a', -2_800, true), t('b', -400, false), t('c', 700, false)] })).find((x) => x.kind === 'ADVANCE')!;
+    // A frase antiga era "Antecipar a preventiva de 3 carros" e "a preventiva de cada um vence em até 700 km", com uma vencida no grupo.
+    expect(a.title).toBe('Programar a preventiva de 3 carros que mais quebram');
+    expect(a.reason).toBe('Somam 18 quebras em 90 dias, acima da frota no mesmo km: 1 com a preventiva vencida, 1 já na tolerância, 1 com a preventiva em até 700 km.');
+    const one = recommend(input({ cars: [cars[0]!], timeline: [t('a', -2_800, true)] })).find((x) => x.kind === 'ADVANCE')!;
+    expect(one.title).toBe('Programar a preventiva vencida do carro 81a');
+    expect(one.reason).toContain('a preventiva já venceu');
+  });
   it('peça sem saldo para as preventivas da semana: avisa o Almoxarifado, sem prometer quebra', () => {
     const p = recommend(
       input({

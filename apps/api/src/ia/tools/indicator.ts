@@ -3,7 +3,7 @@ import { formatDuration, MKBF_TARGET_KM, type DashboardWidget, type FleetGroupFi
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, lookupVehicleRef } from './car-ref';
-import { fichaCoverage, lotInput, lotJsonSchema, techJsonSchema, techUpperInput } from './common';
+import { AFTER_LAST_DAY_NOTE, fichaCoverage, internalNote, lateFichasPhrase, lotInput, lotJsonSchema, techJsonSchema, techUpperInput, updatedThrough } from './common';
 
 /**
  * indicador: um cartão do Dashboard pelo nome, no período e no recorte pedidos.
@@ -50,8 +50,8 @@ export const INDICATOR_NAMES = Object.keys(INDICATOR_KINDS) as [IndicatorName, .
 
 /** Como o cartão se chama na tela e o que ele mede, numa linha. */
 export const INDICATOR_LABEL: Record<IndicatorName, string> = {
-  mkbf: 'MKBF: km rodados ÷ quebras, até o último dia com km',
-  quebras: 'Quebras: retornos não programados (fichas A, S e T, mais o evento registrado no próprio sistema enquanto a triagem não deferir nem cancelar), até o último dia com km',
+  mkbf: 'MKBF: km rodados ÷ quebras',
+  quebras: 'Quebras: retornos não programados (fichas A, S e T, mais o evento registrado no próprio sistema enquanto a triagem não deferir nem cancelar), só de carro da frota',
   km_rodados: 'Km rodados pela frota',
   disponibilidade: 'Disponibilidade operacional: horas disponíveis ÷ horas exigidas',
   frota_apta_na_saida: 'Frota apta na saída: carros aptos às 4h ÷ frota em operação (estimada pela operação e pelas fichas)',
@@ -174,8 +174,11 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
             ...(w.fellBack
               ? {
                   motivo: systemMeasured
-                    ? `o último registro deste indicador no sistema é de ${br(w.used.to)}; ele é medido pelo próprio sistema, então depois desse dia não houve registro (não é remessa atrasada)`
-                    : `o cartão recuou até o último dia com dado deste indicador (${br(w.used.to)}); depois desse dia é sem dado, não zero`,
+                    ? internalNote(`o último registro deste indicador no sistema é de ${br(w.used.to)}; ele é medido pelo próprio sistema, então depois desse dia não houve registro.`)
+                    : w.fellBackBy === 'fichas'
+                      ? internalNote(`o cartão conta até ${br(w.used.to)}, o último dia com km e com fichas de quebra completas; depois desse dia não há número: não trate como zero. Não explique o corte: diga só a frase de "fraseParaOUsuario".`)
+                      : internalNote(`o cartão conta até ${br(w.used.to)}, o último dia com dado deste indicador; depois desse dia não há número: não trate como zero. Não explique o corte: diga só a frase de "fraseParaOUsuario".`),
+                  ...(systemMeasured ? {} : { dadosAte: br(w.used.to), fraseParaOUsuario: updatedThrough(w.used.to) }),
                 }
               : {}),
           }),
@@ -186,7 +189,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
     ...(w.systemSince !== undefined
       ? {
           registradoNoSistemaDesde: w.systemSince
-            ? `${br(w.systemSince)}: este indicador é medido pelo próprio sistema; período anterior a esse dia é sem dado, não zero`
+            ? `${br(w.systemSince)}. ${internalNote('este indicador é medido pelo próprio sistema; antes desse dia não há número: não trate como zero nem como queda.')}`
             : 'ainda sem nenhum registro: este indicador é medido pelo próprio sistema e passa a ter número quando a oficina usar o fluxo',
         }
       : {}),
@@ -199,7 +202,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
   const cardShows = { periodo: span(w.used.from, w.used.to), valor: shown ?? INDICATOR_NO_DATA, ...(w.detail ? { conta: w.detail } : {}) };
   // Medido pelo sistema e o período inteiro é anterior ao primeiro registro: sem dado, não zero.
   if (systemMeasured && w.systemSince && i.ate < w.systemSince) {
-    return { ...head, semDados: `${INDICATOR_NO_DATA}: este indicador é medido pelo próprio sistema, que passou a registrá-lo em ${br(w.systemSince)}. Antes disso não é zero, é sem dado.` };
+    return { ...head, semDados: `${INDICATOR_NO_DATA}. Este indicador é medido pelo sistema desde ${br(w.systemSince)}.`, notaInterna: internalNote('antes do primeiro registro não há número: não trate como zero.') };
   }
   if (moved) {
     // O número da janela recuada nunca responde pelo período pedido: vai à parte, rotulado.
@@ -207,33 +210,37 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
       return {
         ...head,
         ...(w.unit === 'count' ? { valor: '0' } : { valor: null }),
-        semRegistroNoPeriodo: `Nenhum registro no sistema de ${span(i.de, i.ate)}. Este indicador é medido pelo próprio sistema: aqui a falta de registro é ${w.unit === 'count' ? 'zero de verdade' : 'período sem medição'}, não remessa atrasada. O último registro é de ${br(w.used.to)}.`,
-        oCartaoMostra: { nota: 'Sem registro no período pedido, o cartão do Dashboard recua para a última janela com registro, do mesmo tamanho. Esse número NÃO é do período pedido.', ...cardShows },
+        semRegistroNoPeriodo: `Nenhum registro no sistema de ${span(i.de, i.ate)}. O último registro é de ${br(w.used.to)}.`,
+        notaInterna: internalNote(`este indicador é medido pelo próprio sistema: aqui a falta de registro é ${w.unit === 'count' ? 'zero de verdade' : 'período sem medição'}.`),
+        oCartaoMostra: { nota: internalNote('sem registro no período pedido, o cartão do Dashboard recua para a última janela com registro, do mesmo tamanho. Esse número NÃO é do período pedido.'), ...cardShows },
       };
     }
     return {
       ...head,
-      semDados: `${INDICATOR_NO_DATA}: a fonte deste indicador vai até ${br(w.used.to)}. Não é zero.`,
-      oCartaoMostra: { nota: 'Sem dado no período pedido, o cartão do Dashboard recua para a última janela com dado, do mesmo tamanho. Esse número NÃO é do período pedido: só cite se disser de que dias ele é.', ...cardShows },
+      semDados: `${INDICATOR_NO_DATA}. ${updatedThrough(w.used.to)}`,
+      notaInterna: AFTER_LAST_DAY_NOTE,
+      oCartaoMostra: { nota: internalNote('sem dado no período pedido, o cartão do Dashboard recua para a última janela com dado, do mesmo tamanho. Esse número NÃO é do período pedido: só cite se disser de que dias ele é.'), ...cardShows },
     };
   }
   // Período inteiro depois da última ficha de quebra importada: zero quebra ali é ficha que não chegou.
   if (noFichaAtAll && (w.value === null || w.value === 0 || kind === 'mkbf')) {
     return {
       ...head,
-      semDados: `${INDICATOR_NO_DATA}: as fichas de quebra importadas vão até ${br(fichas as string)}. De ${span(w.used.from, w.used.to)} há km e nenhuma ficha importada: é remessa de fichas que ainda não chegou, não período sem quebra.`,
-      oCartaoMostra: { nota: 'O cartão conta nesses dias só o que foi registrado no próprio sistema; não leia como resultado do período.', ...cardShows },
+      semDados: `${INDICATOR_NO_DATA}. Fichas de quebra atualizadas até ${br(fichas as string)}.`,
+      notaInterna: internalNote(`de ${span(w.used.from, w.used.to)} há km e nenhuma ficha importada: não é período sem quebra, e você não afirma que a frota rodou sem quebrar.`),
+      oCartaoMostra: { nota: internalNote('o cartão conta nesses dias só o que foi registrado no próprio sistema; não leia como resultado do período.'), ...cardShows },
     };
   }
   const fichasAtrasadas = lateFichas
     ? {
-        fichasAtrasadas: `ATENÇÃO: a última ficha de quebra importada é de ${br(fichas as string)}. De ${span(nextDay(fichas as string), w.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): é provável remessa atrasada, não dias sem quebra. Quebras pode estar a menor e o MKBF a maior. Diga isso ao citar o número e não conclua que melhorou. A conta só nos dias com as duas fontes está em mkbf_cartao.`,
+        fichasAtrasadas: internalNote(`as fichas de quebra vão até ${br(fichas as string)}. De ${span(nextDay(fichas as string), w.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): não é período sem quebra. Quebras pode estar a menor e o MKBF a maior: não conclua que melhorou. A conta só nos dias com km e fichas está em mkbf_cartao. Ao usuário, só a frase de "fraseParaOUsuario".`),
+        fraseParaOUsuario: lateFichasPhrase(w.used.to, fichas as string, kind === 'mkbf' ? 'mkbf' : 'quebras'),
       }
     : {};
   if (w.value === null) {
     // MKBF sem quebra: o cartão mostra os km rodados no detalhe; é resultado, não falta de dado.
     const ranClean = kind === 'mkbf' && !!w.detail && /^Sem quebra/.test(w.detail);
-    return { ...head, ...fichasAtrasadas, ...(ranClean ? { valor: null, conta: w.detail, nota: lateFichas ? 'Nenhuma quebra registrada no período, mas parte dele está sem ficha importada: não afirme que rodou sem quebrar.' : 'Rodou sem quebrar no período: não há divisão a fazer.' } : { semDados: w.neverHadData ? `${INDICATOR_NO_DATA}: o indicador ainda não tem dado em data nenhuma.` : INDICATOR_NO_DATA, ...(w.detail ? { conta: w.detail } : {}) }) };
+    return { ...head, ...fichasAtrasadas, ...(ranClean ? { valor: null, conta: w.detail, nota: lateFichas ? internalNote('nenhuma quebra registrada no período, mas parte dele está sem ficha de quebra: não afirme que rodou sem quebrar.') : 'Rodou sem quebrar no período: não há divisão a fazer.' } : { semDados: w.neverHadData ? `${INDICATOR_NO_DATA}: o indicador ainda não tem dado em data nenhuma.` : INDICATOR_NO_DATA, ...(w.detail ? { conta: w.detail } : {}) }) };
   }
 
   const target = kind === 'mkbf' ? MKBF_TARGET_KM : (w.target ?? null);
@@ -245,7 +252,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
   const points = (w.series?.points ?? []).filter((p) => p.value !== null && !(lateFichas && w.series?.bucket === 'day' && p.key > (fichas as string)));
   const operationNote =
     usesOperation && operationThrough && operationThrough < w.used.to
-      ? { semOperacaoRecebida: `A planilha da operação (carro, linha e dia) vai até ${br(operationThrough)}. De ${span(nextDay(operationThrough < w.used.from ? prevDay(w.used.from) : operationThrough), w.used.to)} o número sai só das OS do sistema e repete a última situação conhecida, sem a estimativa pela operação: é projeção, não medição. Diga isso ao citar o número.` }
+      ? { semOperacaoRecebida: internalNote(`a operação por carro, linha e dia vai até ${br(operationThrough)}. De ${span(nextDay(operationThrough < w.used.from ? prevDay(w.used.from) : operationThrough), w.used.to)} o número sai só das OS do sistema e repete a última situação conhecida: é projeção, não medição, e não se compara com os dias anteriores. Ao usuário: "Operação atualizada até ${br(operationThrough).slice(0, 5)}; os dias seguintes são projeção."`) }
       : {};
   const listed = points.slice(-INDICATOR_MAX_POINTS);
   return {
@@ -254,7 +261,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
     ...(w.detail ? { conta: w.detail } : {}),
     ...fichasAtrasadas,
     ...operationNote,
-    ...(systemMeasured && w.systemSince && i.de < w.systemSince ? { medidoSoApartirDe: `O período pedido começa antes de ${br(w.systemSince)}, quando o sistema passou a medir: os dias anteriores são sem dado, não zero.` } : {}),
+    ...(systemMeasured && w.systemSince && i.de < w.systemSince ? { medidoSoApartirDe: `${br(w.systemSince)}. ${internalNote('o período pedido começa antes desse dia: os dias anteriores não têm número, não trate como zero.')}` } : {}),
     ...(target !== null
       ? { meta: indicatorValueText(w.unit, target), situacaoDaMeta: (w.higherIsBetter ? w.value >= target : w.value <= target) ? 'na meta ou acima' : 'abaixo da meta' }
       : {}),
@@ -263,7 +270,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
       ? {
           periodo: span(w.previousRange.from, w.previousRange.to),
           valor: w.previous === null ? INDICATOR_NO_DATA : indicatorValueText(w.unit, w.previous),
-          ...(delta !== null ? { variacaoPct: delta, leitura: lateFichas ? 'não comparar: o período usado tem dias sem ficha importada' : delta === 0 ? 'estável' : (delta > 0) === w.higherIsBetter ? 'melhorou' : 'piorou' } : {}),
+          ...(delta !== null ? { variacaoPct: delta, leitura: lateFichas ? internalNote('não comparar: o período usado tem dias sem ficha de quebra.') : delta === 0 ? 'estável' : (delta > 0) === w.higherIsBetter ? 'melhorou' : 'piorou' } : {}),
           ...(days(w.previousRange) !== days(w.used) ? { tamanhosDiferentes: `o período usado tem ${days(w.used)} dia(s) e o anterior ${days(w.previousRange)}: totais (quebras, km, viagens, OS) não se comparam direto; compare médias por dia ou percentuais` } : {}),
         }
       : 'sem período anterior para comparar',
@@ -277,7 +284,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
             pontos: listed.length < points.length ? `mostrando os ${listed.length} mais recentes de ${points.length}` : `${points.length} de ${points.length}`,
             colunas: ['ponto', 'valor'],
             linhas: listed.map((p) => [p.key, w.unit === 'minutes' ? formatDuration(p.value as number) : Math.round((p.value as number) * 100) / 100]),
-            nota: lateFichas ? `Os dias depois de ${br(fichas as string)} ficaram de fora: ainda sem ficha importada. Ponto que não aparece é ponto sem dado, não zero.` : systemMeasured ? 'Indicador medido pelo próprio sistema: ponto em zero é dia sem registro.' : 'Ponto que não aparece é ponto sem dado, não zero.',
+            nota: lateFichas ? internalNote(`o gráfico vai até ${br(fichas as string)}, o último dia com ficha de quebra. Ponto que não aparece é ponto sem número: não trate como zero.`) : systemMeasured ? 'Indicador medido pelo próprio sistema: ponto em zero é dia sem registro.' : internalNote('ponto que não aparece é ponto sem número: não trate como zero.'),
           },
         }
       : cumulative

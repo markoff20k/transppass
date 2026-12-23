@@ -318,7 +318,7 @@ export function CriticalCarsCard({
       {d && !empty && (
         <div className={`ind-card__foot crit__foot${stale ? ' is-stale' : ''}`}>
           {view === 'summary' ? (
-            <span>{[d.fellBack && d.dataThrough ? text(b.fellBack, { d: fmtDay(d.dataThrough) }) : '', perCar].filter(Boolean).join(' · ')}</span>
+            <span>{[d.fellBack && d.dataThrough ? text(b.fellBack, { d: fmtDay(d.dataThrough) }) : '', d.breakdownsThrough ? `quebras até ${fmtDay(d.breakdownsThrough)}` : '', perCar].filter(Boolean).join(' · ')}</span>
           ) : (
             <>
               <span>{text(group ? b.legendCut : b.legend, { n: d.cut })}</span>

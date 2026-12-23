@@ -67,7 +67,7 @@ function build({ target = EVENT_WO as Target | null, open = [] as Open[] } = {})
   };
   const prisma = { ...models, $transaction: (fn: (tx: typeof models) => unknown) => fn(models) };
   const audit = { write: jest.fn() };
-  const service = new SchedulingService(prisma as never, audit as never, {} as never, {} as never, {} as never);
+  const service = new SchedulingService(prisma as never, audit as never, {} as never, {} as never, {} as never, {} as never);
   return { service, models, audit };
 }
 

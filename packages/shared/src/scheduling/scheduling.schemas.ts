@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { VehicleTechnology } from '../fleet/vehicle.schemas.js';
+import type { PreventiveRangeBand } from '../dashboard/dashboard.schemas.js';
 
 /**
  * E3 — Preventiva e quilometragem (RF-10 a RF-13, RF-25).
@@ -120,6 +121,47 @@ export type ScheduleQuery = z.infer<typeof scheduleQuerySchema>;
 
 // --- Saída -------------------------------------------------------------------
 
+/**
+ * Situação da preventiva de um carro, pela conta do cartão das preventivas e da lista
+ * Preventivas na tolerância (cada janela de km casa com um serviço):
+ *  - overdue: passou do limite da tolerância sem serviço (a "Vencida" da lista);
+ *  - skipped: uma janela anterior ficou sem serviço e o carro já entrou na faixa da seguinte;
+ *  - in-range: na tolerância da janela, ainda sem serviço;
+ *  - served: a janela atual já tem serviço (a tela mostra a próxima);
+ *  - before: ainda não entrou na tolerância da próxima janela;
+ *  - unknown: sem leitura de km ou fora da conta (carro de apoio, inativo): só o plano à frente do km.
+ */
+export const PREVENTIVE_CAR_STATES = ['overdue', 'skipped', 'in-range', 'served', 'before', 'unknown'] as const;
+export type PreventiveCarState = (typeof PREVENTIVE_CAR_STATES)[number];
+
+export interface PreventiveCarSituation {
+  state: PreventiveCarState;
+  /** Faixa da janela atual sem serviço, a mesma da lista Preventivas na tolerância; nula fora dela. */
+  band: PreventiveRangeBand | null;
+  /** A janela que a tela mostra: a atual sem serviço (vencida ou na tolerância); com ela cumprida, a próxima. */
+  packageId: string;
+  packageName: string;
+  windowKm: number;
+  intervalKm: number;
+  /** Km do carro usado na conta (o de hoje com leitura recente; sem ela, o da última leitura). */
+  kmNow: number;
+  /**
+   * `kmNow` é estimado para hoje pela média do carro, porque a última leitura de km é de um dia
+   * anterior: a situação (e o "vencida") pode depender dessa estimativa. A tela que mostra o km
+   * do cadastro ao lado diz com que km a situação foi calculada.
+   */
+  kmEstimated: boolean;
+  /** Dia (AAAA-MM-DD) da última leitura de km usada na conta; nulo fora da conta do cartão. */
+  lastReadingDay: string | null;
+  /** Km até o gatilho da janela: negativo = já passou dele. */
+  kmToWindow: number;
+  /** Limite da tolerância da janela atual sem serviço e os km até ele (negativo = vencida); nulos fora dela. */
+  limitKm: number | null;
+  kmToLimit: number | null;
+  /** Janela anterior que ficou sem serviço e não pode mais ser executada. */
+  skipped: { packageName: string; triggerKm: number } | null;
+}
+
 /** RF-10 — uma linha da linha do tempo por km projetado. */
 export interface KmTimelineRow {
   vehicleId: string;
@@ -137,7 +179,7 @@ export interface KmTimelineRow {
   vehicleModel: string | null;
   planId: string | null;
   nextWindowKm: number | null;
-  /** Km que faltam até a janela — negativo se já venceu. */
+  /** Km que faltam até o gatilho da janela — negativo se já passou dele (vencida só com `alert` overdue). */
   kmToWindow: number | null;
   /** Dias até a janela, pela média diária. */
   daysToWindow: number | null;
@@ -149,6 +191,8 @@ export interface KmTimelineRow {
   /** Itens de backlog aguardando a próxima parada. */
   backlogCount: number;
   alert: 'overdue' | 'due-soon' | 'ok' | 'unknown';
+  /** A situação pela conta do cartão: "Vencida" aqui é a mesma da lista Preventivas na tolerância. */
+  preventive: PreventiveCarSituation | null;
 }
 
 export interface ScheduleScopeRow {

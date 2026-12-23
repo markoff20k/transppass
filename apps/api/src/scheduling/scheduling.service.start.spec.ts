@@ -43,7 +43,7 @@ function build(existing: Row[]) {
   const downtime = { start: jest.fn() };
   const queue = { enqueue: jest.fn(), criticalityFor: jest.fn().mockReturnValue(1), startService: jest.fn() };
   const audit = { write: jest.fn() };
-  const service = new SchedulingService(prisma as never, audit as never, downtime as never, {} as never, queue as never);
+  const service = new SchedulingService(prisma as never, audit as never, downtime as never, {} as never, queue as never, {} as never);
   jest.spyOn(service, 'findOne').mockResolvedValue({ id: SCHEDULE_ID } as never);
   return { service, models, downtime };
 }

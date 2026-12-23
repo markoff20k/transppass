@@ -49,7 +49,7 @@ export const deniesSystemData = (text: string) => deniedSystemData(text) !== nul
 
 /** O pedido de correção que o chat faz ao modelo. */
 export const systemDenialCorrection = (clause: string) =>
-  `Sua resposta afirmou que o sistema não registra, não guarda ou não tem um dado ("${clause.slice(0, 200)}"). Você só pode dizer isso dos itens da lista "O QUE O SISTEMA DE FATO NÃO GUARDA". Reescreva a resposta inteira, no mesmo formato, sem essa afirmação: se você consultou e não achou, escreva "Sem dados para este período", com o que consultou, o período e até que dia há dado; se nenhuma consulta cobre o assunto, escreva "não tenho consulta para isso aqui no chat" e aponte a tela onde a informação está. Faltar consulta é limite seu, não prova de que o dado não existe.`;
+  `Sua resposta afirmou que o sistema não registra, não guarda ou não tem um dado ("${clause.slice(0, 200)}"). Você só pode dizer isso dos itens da lista "O QUE O SISTEMA DE FATO NÃO GUARDA". Reescreva a resposta inteira, no mesmo formato, sem essa afirmação: se você consultou e não achou, escreva "Sem dados para este período" e, em seguida, só até que dia os dados vão ("Dados atualizados até DD/MM."), sem explicar como o sistema recebe os dados; se nenhuma consulta cobre o assunto, escreva "não tenho consulta para isso aqui no chat" e aponte a tela onde a informação está. Faltar consulta é limite seu, não prova de que o dado não existe.`;
 
 /** O que entra no lugar da frase, no último recurso. */
 export const SYSTEM_DENIAL_FACT = 'Não tenho consulta para isso aqui no chat; isso não quer dizer que o sistema não guarde o dado.';

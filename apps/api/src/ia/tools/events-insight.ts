@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lotInput, lotJsonSchema } from './common';
+import { internalNote, lotInput, lotJsonSchema, shortDay, updatedThrough } from './common';
 import { EventOrigin, EventStatus, type Prisma } from '@prisma/client';
 import {
   EVENT_ORIGIN_LABELS,
@@ -488,8 +488,8 @@ async function eventsInsight(deps: EventsInsightDeps, input: EventosInput) {
   if (rows.length === 0) {
     return {
       ...head,
-      semDados: 'Sem dados para este período',
-      nota: lastData && de > lastData ? `O último evento registrado é de ${br(lastData)}: o período pedido começa depois. Não é zero quebra, é período sem dado.` : 'Nenhum evento com este recorte no período. Confira a cobertura antes de afirmar que não houve quebra.',
+      semDados: lastData && de > lastData ? `Sem dados para este período. Eventos atualizados até ${shortDay(lastData)}.` : 'Sem dados para este período',
+      nota: lastData && de > lastData ? internalNote(`o último evento registrado é de ${br(lastData)} e o período pedido começa depois: não trate como zero quebra.`) : internalNote('nenhum evento com este recorte no período. Confira o campo "cobertura" antes de afirmar que não houve quebra.'),
       cartoesDaTelaDeEventosAgora: summaryOut(summary),
     };
   }
@@ -497,20 +497,25 @@ async function eventsInsight(deps: EventsInsightDeps, input: EventosInput) {
   const quebras = rows.filter((r) => r.isUnscheduledReturn);
   const avisos: string[] = [];
   if (cov.fichas && ate > cov.fichas && de <= cov.fichas) {
-    avisos.push(`As fichas de quebra vão até ${br(cov.fichas)}: de ${br(addDays(cov.fichas, 1))} em diante só há o que foi registrado no próprio sistema. Dia sem ficha não é dia sem quebra.`);
+    avisos.push(`Fichas de quebra atualizadas até ${br(cov.fichas)}. ${internalNote(`de ${br(addDays(cov.fichas, 1))} em diante só há o que foi registrado no próprio sistema: não trate dia sem ficha como dia sem quebra. Ao usuário, só a data.`)}`);
   } else if (cov.fichas && de > cov.fichas) {
-    avisos.push(`As fichas de quebra vão até ${br(cov.fichas)}: neste período só há o que foi registrado no próprio sistema.`);
+    avisos.push(`Fichas de quebra atualizadas até ${br(cov.fichas)}. ${internalNote('neste período só há o que foi registrado no próprio sistema: não trate como total de quebras. Ao usuário, só a data.')}`);
   }
-  // Os cartões Quebras, MKBF e Maiores falhas param no último dia com km; aqui entra o período inteiro.
-  const kmCut = cov.km && cov.km < ate ? cov.km : null;
+  // Os cartões Quebras, MKBF e Maiores falhas param no último dia com as duas fontes (km e fichas
+  // de quebra); aqui entra o período inteiro.
+  const byFichas = !!cov.km && !!cov.fichas && cov.fichas < cov.km;
+  const both = byFichas ? cov.fichas : cov.km;
+  const kmCut = both && both < ate ? both : null;
   const quebrasAteKm = kmCut ? quebras.filter((r) => isoDay(r.reportedAt) <= kmCut).length : null;
   if (kmCut) {
     avisos.push(
-      `O km da frota vai até ${br(kmCut)}. Os cartões Quebras, MKBF e Maiores falhas do Dashboard contam só até esse dia; esta consulta conta o período inteiro pedido. Para comparar com o cartão use "quebrasAteOUltimoDiaComKm".`,
+      byFichas
+        ? internalNote(`as fichas de quebra vão até ${br(kmCut)} e o km da frota até ${br(cov.km as string)}. Os cartões Quebras, MKBF e Maiores falhas do Dashboard contam só até ${br(kmCut)} (ou um dia antes, se esse dia ainda estiver incompleto); esta consulta conta o período inteiro pedido. Para comparar com o cartão use "quebrasAteOUltimoDiaComKm". Ao usuário, se a diferença importar: "Os cartões do Dashboard vão até ${br(kmCut).slice(0, 5)}."`)
+        : internalNote(`o km da frota vai até ${br(kmCut)}. Os cartões Quebras, MKBF e Maiores falhas do Dashboard contam só até esse dia; esta consulta conta o período inteiro pedido. Para comparar com o cartão use "quebrasAteOUltimoDiaComKm". Ao usuário, se a diferença importar: "Os cartões do Dashboard vão até ${br(kmCut).slice(0, 5)}."`),
     );
   }
 
-  // Quebra de carro fora da frota (guincho, treinamento): o cartão Quebras conta; o quadro do mês, não.
+  // Quebra de carro fora da frota (guincho, treinamento): fica fora do cartão Quebras, do MKBF e do quadro do mês.
   const vehicles = await prisma.vehicle.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.vehicleId))] } }, select: { id: true, code: true, ccoPrefix: true, application: true } });
   const carById = new Map(vehicles.map((v) => [v.id, v]));
   const carName = (id: string) => {
@@ -536,7 +541,7 @@ async function eventsInsight(deps: EventsInsightDeps, input: EventosInput) {
       quebras: quebras.length,
       eventosQueNaoSaoQuebra: rows.length - quebras.length,
       ...(quebrasAteKm !== null ? { quebrasAteOUltimoDiaComKm: quebrasAteKm } : {}),
-      ...(offFleet > 0 ? { quebrasDeCarroForaDaFrota: `${offFleet} (guincho ou treinamento: entram no cartão Quebras, ficam fora do quadro do mês)` } : {}),
+      ...(offFleet > 0 ? { quebrasDeCarroForaDaFrota: `${offFleet} (guincho ou treinamento: ficam fora do cartão Quebras, do MKBF e do quadro do mês)` } : {}),
       carrosComEvento: new Set(rows.map((r) => r.vehicleId)).size,
       carrosComQuebra: new Set(quebras.map((r) => r.vehicleId)).size,
     },
@@ -649,7 +654,13 @@ async function failuresSection(
     const out = {
       fonte: 'cartão Maiores falhas do Dashboard (mesmos números)',
       periodo: period(cco.used.from, cco.used.to),
-      ...(moved ? { aviso: `O cartão conta só até o último dia com km: usou ${period(cco.used.from, cco.used.to)} no lugar de ${period(a.de, a.ate)}. Os totais desta consulta são do período pedido inteiro.` } : {}),
+      ...(moved
+        ? {
+            periodoPedido: period(a.de, a.ate),
+            fraseParaOUsuario: `Os cartões do Dashboard vão até ${shortDay(cco.used.to)}.`,
+            aviso: internalNote('este ranking é o do cartão, no período que ele usou; os totais do resto desta consulta são do período pedido inteiro. Não some um ao outro. Ao usuário, se a diferença importar, só a frase de "fraseParaOUsuario".'),
+          }
+        : {}),
       quebrasNoPeriodoDoRanking: cco.total,
       ...(cco.total === 0 ? { semDados: 'Sem dados para este período' } : {}),
       comparadoCom: period(cco.previousRange.from, cco.previousRange.to),
@@ -695,7 +706,7 @@ async function failuresSection(
 export function seriesOut(rows: readonly { reportedAt: Date; isUnscheduledReturn: boolean }[], de: string, ate: string, through: string, fichasAte: string | null) {
   const days = daysBetween(de, ate);
   const end = through < ate ? through : ate;
-  const cut = end < ate ? { semDadoDepoisDe: `${br(end)}: de ${br(addDays(end, 1))} a ${br(ate)} não há evento registrado (sem dado, não zero)` } : {};
+  const cut = end < ate ? { semDadoDepoisDe: br(end), fraseParaOUsuario: updatedThrough(end), notaInterna: internalNote(`de ${br(addDays(end, 1))} a ${br(ate)} não há evento registrado: não trate como zero.`) } : {};
   if (days <= DAILY_SERIES_MAX_DAYS) {
     const counts = new Map<string, Tally>();
     for (const r of rows) {
@@ -714,7 +725,7 @@ export function seriesOut(rows: readonly { reportedAt: Date; isUnscheduledReturn
     return {
       por: 'dia',
       ...cut,
-      ...(points.some((p) => p.semFicha) ? { nota: '"semFicha" marca o dia depois da última ficha de quebra recebida: a contagem dele é só do que foi registrado no sistema.' } : {}),
+      ...(points.some((p) => p.semFicha) ? { nota: internalNote('"semFicha" marca o dia depois da última ficha de quebra: a contagem dele é só do que foi registrado no sistema e pode estar a menor.') } : {}),
       ...(worst && worst.eventos > 0 ? { diaComMaisQuebras: `${worst.dia} (${worst.quebras} quebras, ${worst.eventos} eventos)` } : {}),
       pontos: points,
     };

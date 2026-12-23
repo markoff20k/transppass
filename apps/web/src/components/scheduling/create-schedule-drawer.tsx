@@ -22,11 +22,25 @@ export interface ScheduleSeed {
   plannedDate?: string | null;
 }
 
+/** A janela já chegou (km no gatilho ou depois dele): não há data projetada. */
+const arrivedRow = (row: KmTimelineRow) => row.kmToWindow !== null && row.kmToWindow < 0;
+
+/** O próximo dia de trabalho (amanhã; domingo passa para segunda), "AAAA-MM-DD". */
+function nextWorkday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** O dia sugerido para a parada: o dia em que o carro chega à janela; com a janela já chegada, o próximo dia de trabalho. */
+const suggestedDate = (row: KmTimelineRow): string | null => row.projectedWindowDate ?? (arrivedRow(row) ? nextWorkday() : null);
+
 const seedOfRow = (row: KmTimelineRow): ScheduleSeed => ({
   vehicleId: row.vehicleId,
   packageId: row.nextPackageId,
   targetKm: row.nextWindowKm,
-  plannedDate: row.projectedWindowDate,
+  plannedDate: suggestedDate(row),
 });
 
 /**
@@ -127,7 +141,7 @@ export function CreateScheduleDrawer({
     >
       <div className="tp-field" {...req.mark('sc-vehicle')}>
         <label className="tp-label" htmlFor="sc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
-        <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(r.projectedWindowDate ? r.projectedWindowDate.slice(0, 10) : ''); } }}>
+        <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(suggestedDate(r)?.slice(0, 10) ?? ''); } }}>
           <option value="">Selecione…</option>
           {(timeline.data ?? []).filter((r) => !r.scheduleId).map((r) => (
             <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} · {formatNumber(r.currentKm)} km</option>
@@ -140,7 +154,7 @@ export function CreateScheduleDrawer({
           <div><dt>Km atual</dt><dd>{formatNumber(vehicle.currentKm)}</dd></div>
           <div><dt>Projetado hoje</dt><dd>{vehicle.projectedKm === null ? '—' : formatNumber(vehicle.projectedKm)}</dd></div>
           <div><dt>Média diária</dt><dd>{vehicle.avgDailyKm === null ? '—' : `${formatNumber(vehicle.avgDailyKm)} km`}</dd></div>
-          <div><dt>Chega à janela</dt><dd>{vehicle.projectedWindowDate ? `${formatDate(vehicle.projectedWindowDate)} (${vehicle.daysToWindow}d)` : '—'}</dd></div>
+          <div><dt>Chega à janela</dt><dd>{arrivedRow(vehicle) ? 'já chegou' : vehicle.projectedWindowDate ? `${formatDate(vehicle.projectedWindowDate)} (${vehicle.daysToWindow}d)` : '—'}</dd></div>
         </dl>
       )}
 

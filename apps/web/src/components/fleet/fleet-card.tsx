@@ -17,6 +17,7 @@ import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
+import { estimatedKmText, preventiveGap, skippedWindowText } from '@/lib/preventive-situation';
 import { overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
 import { StageLine } from '@/components/work-orders/stage-line';
@@ -66,6 +67,11 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
   const carLabel = useCarLabel();
   // Carro na oficina: o selo da Garagem (Pendente, Serviço, Aguardando, Bacalhau), o mesmo de toda tela.
   const inOffice = useVehicleOfficeStatus()(row.id, row.status);
+  // A situação vem da conta do cartão das preventivas: vencida só depois do limite da tolerância, sem serviço.
+  const gap = row.kmToNextPackage === null ? null : preventiveGap(row.preventive, row.kmToNextPackage);
+  // O cartão mostra o km do cadastro: quando a conta usou o km estimado para hoje, o "~" avisa e a dica diz qual.
+  const estimated = estimatedKmText(row.preventive);
+  const gapHint = [gap?.over ? 'Preventiva vencida: passou do limite da tolerância sem serviço' : null, estimated, skippedWindowText(row.preventive)].filter(Boolean).join(' · ') || null;
 
   return (
     <article className={`fleet-card fleet-card--${fam}${row.isKmDegraded ? ' is-stale' : ''} ${f.stageClass}`} onKeyDown={f.onKeyDown}>
@@ -101,12 +107,13 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
           </div>
           <div className="fleet-card__progress">
             <div className="fleet-card__progress-head">
-              <span>{row.nextPackageName ? `Preventiva ${row.nextPackageName}` : 'Sem plano preventivo'}</span>
-              {row.kmToNextPackage !== null && (
-                <b className={row.kmToNextPackage < 0 ? 'tp-pending-text' : undefined}>{row.kmToNextPackage < 0 ? `venceu há ${formatNumber(-row.kmToNextPackage)} km` : `em ${formatNumber(row.kmToNextPackage)} km`}</b>
+              {/* Uma linha só em todo cartão, com o texto inteiro: só o nome do pacote (a barra já é a da preventiva) e a distância. */}
+              <span className="fleet-card__ellipsis" title={row.nextPackageName ? `Preventiva ${row.nextPackageName}` : undefined}>{row.nextPackageName ?? 'Sem plano preventivo'}</span>
+              {row.kmToNextPackage !== null && gap && (
+                <b className={gap.over ? 'tp-pending-text' : undefined} title={gapHint ?? undefined}>{estimated ? gap.short.replace(/\d/, (d) => `~${d}`) : gap.short}</b>
               )}
             </div>
-            <span className={`fleet-card__bar${row.kmToNextPackage !== null && row.kmToNextPackage < 0 ? ' is-over' : (row.nextPackageProgress ?? 0) >= 0.85 ? ' is-near' : ''}`}>
+            <span className={`fleet-card__bar${gap?.over ? ' is-over' : (row.nextPackageProgress ?? 0) >= 0.85 ? ' is-near' : ''}`}>
               <i style={{ width: `${Math.round((row.nextPackageProgress ?? 0) * 100)}%` }} />
             </span>
           </div>

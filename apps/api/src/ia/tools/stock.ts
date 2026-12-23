@@ -5,7 +5,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import type { MaterialsService } from '../../materials/materials.service';
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, lookupVehicleRef } from './car-ref';
-import { fmtDateTimeSP } from './common';
+import { fmtDateTimeSP, internalNote } from './common';
 
 /**
  * Ferramentas de estoque da ia.Transppass: o almoxarifado agora (reposição, balcão,
@@ -377,7 +377,7 @@ async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
   return {
     ...recorte,
     ...(dadosAte ? { dadosAte } : {}),
-    ...(effectiveTo < to ? { aviso: `As peças aplicadas vão só até ${dadosAte}: o período pedido está incompleto e a comparação com o anterior fica desigual.` } : {}),
+    ...(effectiveTo < to ? { fraseParaOUsuario: `Peças aplicadas atualizadas até ${(dadosAte ?? '').slice(0, 5)}.`, aviso: internalNote('os totais valem até "dadosAte"; o período pedido não está completo e a comparação com o anterior cobre menos dias. Ao usuário, só a frase de "fraseParaOUsuario".') } : {}),
     base: 'Toda peça aplicada no período (inclui veículo de apoio e peça sem ficha), porque o estoque é um só. Esta consulta dá QUANTIDADES e risco de faltar. Qualquer valor em reais (total, por grupo, por material, por carro, contra o período anterior) vem de custo_pecas, a base única do cartão Custo de manutenção.',
     total: { pecasAplicadas: total._count._all, quantidade: qty(num(total._sum.quantity)) },
     periodoAnterior: {

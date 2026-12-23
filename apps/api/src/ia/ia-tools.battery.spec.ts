@@ -2,6 +2,7 @@
 import 'reflect-metadata';
 import { Prisma } from '@prisma/client';
 import { IaToolsService } from './ia-tools.service';
+import { jargonInToolResult } from './coverage-guard';
 
 /**
  * BATERIA DE PERGUNTAS. Cada linha é uma pergunta real que a auditoria de 22/12/2026 mostrou que o
@@ -441,9 +442,9 @@ export const BATTERY: Question[] = [
     pergunta: 'Até que dia temos km, fichas e abastecimento carregados?',
     ferramenta: 'cobertura_dos_dados',
     entrada: {},
-    dado: (o) => expect(o.fontes.find((f: any) => /km rodado/.test(f.fonte))).toMatchObject({ dadosAte: '19/12/2026', diasSemDado: 3 }),
+    dado: (o) => expect(o.dados.find((f: any) => /km rodado/.test(f.dado))).toMatchObject({ dadosAte: '19/12/2026', diasDesdeAUltimaAtualizacao: 3 }),
     periodo: (o) => expect(o.hoje).toBe('22/12/2026'),
-    cobertura: (o) => expect(o.linhaDoDashboard).toContain('km e quebras até 19/12'),
+    cobertura: (o) => expect(o.linhaDoDashboard).toContain('km até 19/12'),
     corte: null,
   },
   {
@@ -682,7 +683,8 @@ export const BATTERY: Question[] = [
     dado: (_o, text) => {
       expect(text).toContain('DUAS contas de viagens perdidas');
       // Colisão e falta de frota não vêm na carga: a ferramenta diz isso, e não "não ocorreu".
-      expect(text).toMatch(/Não são carregadas as ocorrências do CCO que não são manutenção/);
+      expect(text).toMatch(/Ficam sem registro as ocorrências do CCO que não são manutenção/);
+      expect(text).not.toMatch(/não vem na carga|Não são carregadas/);
       expect(text).toMatch(/Vandalismo|Falta de frota/);
     },
     periodo: (o) => expect(o.periodoPedido).toBe('01/12/2026 a 22/12/2026'),
@@ -760,7 +762,7 @@ export const BATTERY: Question[] = [
     dado: (o) => {
       expect(o.frota).toBe(456);
       // Sem registro no dia: "sem dados", e não "todos saíram sem conferência".
-      expect(o.semDados).toContain('Período sem registro não quer dizer que os carros saíram sem conferência');
+      expect(o.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\): período sem registro não quer dizer que os carros saíram sem conferência/);
       // A expressão que a casa proíbe não volta.
       expect(o.semDados).not.toMatch(/não há registro no sistema/);
     },
@@ -865,7 +867,7 @@ export const BATTERY: Question[] = [
       expect(o.grafico.linhas).toHaveLength(19);
     },
     periodo: (o) => expect(o.periodo.usado).toBe('01/12/2026 a 22/12/2026'),
-    cobertura: (o) => expect(o.grafico.nota).toContain('sem dado, não zero'),
+    cobertura: (o) => expect(o.grafico.nota).toBe('Nota interna (não repita ao usuário): ponto que não aparece é ponto sem número: não trate como zero.'),
     corte: (o) => expect(o.grafico.pontos).toBe('19 de 19'),
   },
   {
@@ -900,7 +902,10 @@ export const BATTERY: Question[] = [
     // Sem inspeção no período: sem taxa (não é zero de retrabalho).
     dado: (o) => expect(o).toMatchObject({ inspecoes: 0, taxaDeRetrabalho: null }),
     periodo: (o) => expect(o.periodo).toBe('01/12/2026 a 22/12/2026'),
-    cobertura: (o) => expect(o.semDados).toContain('não é zero'),
+    cobertura: (o) => {
+      expect(o.semDados).toBe('Sem dados para este período: nenhuma inspeção de serviço no período.');
+      expect(o.notaInterna).toContain('não trate como taxa zero');
+    },
     corte: null,
   },
   {
@@ -952,6 +957,8 @@ describe('bateria de perguntas da auditoria: toda pergunta tem ferramenta regist
     // Nenhuma saída transforma falta de dado em afirmação sobre o sistema, nem usa nome fora do padrão.
     expect(r.content).not.toMatch(/o sistema não (registra|tem esse dado|guarda)/i);
     expect(r.content).not.toMatch(/On-Condition|estourad|fora da rua|\bERP\b|\bJB\b/);
+    // Até quando há dado: frase pronta só com a data; a mecânica (remessa, fora da conta, não zero...) só em nota interna.
+    expect(jargonInToolResult(out)).toBeNull();
     // O teto de tamanho do chat nunca corta estas respostas (cada ferramenta se limita antes).
     expect(r.content.length).toBeLessThanOrEqual(14_000);
     expect(out).not.toHaveProperty('listasCortadasPorTamanho');
@@ -1050,11 +1057,13 @@ describe('coerência entre ferramentas: a mesma pergunta, o mesmo número (ou a 
   });
 
   it('"até que dia há ficha": a data é a da última ficha IMPORTADA, igual em mkbf_cartao, serie_diaria, indicador e cobertura_dos_dados', async () => {
-    // Fichas importadas até 10/12; evento registrado no próprio sistema em 14/12 (o Dashboard diz "fichas até 14/12").
+    // Fichas importadas até 10/12, dia que veio pela metade (o Dashboard diz "fichas de quebra até 09/12", o
+    // último dia completo); evento registrado no próprio sistema em 14/12.
     const failureEvent = {
       findFirst: async (args: any) => (args?.where?.fichaKind ? { reportedAt: new Date(2026, 11, 10, 15, 0) } : args?.where?.isImported === false ? { reportedAt: new Date(2026, 11, 14, 9, 0) } : null),
     };
-    const { svc } = build({ failureEvent });
+    const { svc, dashboard } = build({ failureEvent });
+    dashboard.dataThroughAll.mockImplementation(async () => ({ km: KM_THROUGH, failures: '2026-12-09', mkbf: '2026-12-09', trips: '2026-12-09', rescues: '2026-12-14', workOrders: '2026-12-09', diesel: KM_THROUGH, ebus: KM_THROUGH, availability: '2026-12-22' }));
     const mkbf = await run(svc, 'mkbf_cartao', PERIOD);
     const serie = await run(svc, 'serie_diaria', { ...PERIOD, metricas: ['quebras'] });
     const card = await run(svc, 'indicador', { tipo: 'mkbf', ...PERIOD });
@@ -1063,8 +1072,9 @@ describe('coerência entre ferramentas: a mesma pergunta, o mesmo número (ou a 
     expect(mkbf.out.eventosRegistradosNoSistemaAte).toBe('14/12/2026');
     expect(serie.out.cobertura[0].fichasDeQuebraAte).toBe('10/12/2026');
     expect(card.out.fichasDeQuebraAte).toBe('10/12/2026');
-    expect((cov.out.fontes as { fonte: string; dadosAte: string }[]).find((f) => /fichas de quebra importadas/.test(f.fonte))?.dadosAte).toBe('10/12/2026');
-    expect(cov.out.linhaDoDashboardNota).toMatch(/IMPORTADA é de 10\/12\/2026/);
+    expect((cov.out.dados as { dado: string; dadosAte: string }[]).find((f) => /^fichas de quebra/.test(f.dado))?.dadosAte).toBe('10/12/2026');
+    expect(cov.out.linhaDoDashboardNota).toMatch(/^Nota interna \(não repita ao usuário\): .*"fichas de quebra até 09\/12" é o último dia completo/);
+    expect(cov.out.linhaDoDashboardNota).toMatch(/ficha mais recente é de 10\/12\/2026/);
     // O alerta de fichas atrasadas começa em 11/12, não em 15/12, e chega também pelo cartão (indicador).
     expect(mkbf.out.fichasAtrasadas.alerta).toMatch(/De 11\/12\/2026 a 19\/12\/2026/);
     expect(card.out.fichasAtrasadas).toMatch(/De 11\/12\/2026 a 19\/12\/2026/);
@@ -1146,6 +1156,7 @@ describe('coerência entre ferramentas: a mesma pergunta, o mesmo número (ou a 
       // Data e hora sempre no horário de São Paulo, nunca "2026-12-23T01:38:52.339Z".
       expect({ tool: d.name, utc: /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/.exec(r.content)?.[0] ?? null }).toEqual({ tool: d.name, utc: null });
       expect({ tool: d.name, bad: /On-Condition|estourad|fora da rua|\bERP\b|\bJB\b|o sistema não (registra|tem esse dado)/i.exec(r.content)?.[0] ?? null }).toEqual({ tool: d.name, bad: null });
+      expect({ tool: d.name, jargon: jargonInToolResult(JSON.parse(r.content)) }).toEqual({ tool: d.name, jargon: null });
       if (/Entrada inválida|erro interno/.test(r.content)) failed.push(`${d.name}: ${r.content.slice(0, 200)}`);
     }
     // Nenhuma entrada mínima é recusada. As doze abaixo dependem de serviços das telas que esta bateria

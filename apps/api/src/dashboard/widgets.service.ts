@@ -10,7 +10,7 @@ import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from
 import { ConsumptionService } from '../consumption/consumption.service';
 import { DashboardService } from './dashboard.service';
 import { FLEET_UNIVERSE, resolveFleetGroup } from './fleet-group';
-import { lastKmDay } from './km-through';
+import { BREAKDOWN_WHERE, lastKmDay, mkbfThrough } from './km-through';
 import { previousRangeOf } from './previous-range';
 import { lastFullOpenedDay, openedCountsByDay } from './opened-full-day';
 import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
@@ -137,6 +137,10 @@ interface Bucket {
  * sai das mesmas funções que alimentam o R1 e o quadro mensal: o número que a
  * pessoa monta aqui é o mesmo que ela vê nas telas de indicador.
  */
+/** Os cartões que contam quebras: valem até o último dia com km e fichas (`mkbfThrough`). */
+const BREAKDOWN_KINDS: readonly WidgetKind[] = ['mkbf', 'breakdowns', 'topFailures'];
+/** "09/12" de um dia "AAAA-MM-DD". */
+const fmtDayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 /** Indicadores medidos pelo próprio sistema: o histórico importado não os alimenta. */
 const SYSTEM_KINDS: readonly WidgetKind[] = ['triageSla', 'rework', 'fieldResolution', 'woReleased'];
 
@@ -162,7 +166,7 @@ export class WidgetsService {
     if (!endIso || endIso < fromIso) return { value: null, detail: null, method: 'estimated', sample: 0 };
     const [s, breaks] = await Promise.all([
       this.fleetAvailability.summary(fromIso, endIso, v),
-      this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: startOfDay(fromIso), lte: endOfDay(endIso) }, ...byVehicle(v) } }),
+      this.prisma.failureEvent.count({ where: { ...BREAKDOWN_WHERE, reportedAt: { gte: startOfDay(fromIso), lte: endOfDay(endIso) }, ...byVehicle(v) } }),
     ]);
     if (s.days === 0 || breaks === 0) return { value: null, detail: null, method: 'estimated', sample: breaks };
     return {
@@ -175,14 +179,15 @@ export class WidgetsService {
 
   /**
    * Até que dia vale a estimativa do tempo parado num período que termina em `toIso`: o último dia
-   * em que há tanto a operação (as horas paradas) quanto o km (o dia até onde as Quebras são
-   * contadas). As horas e as quebras da divisão saem do mesmo intervalo.
+   * em que há tanto a operação (as horas paradas) quanto as Quebras (o corte do cartão Quebras: o
+   * último dia com km e fichas de quebra, `mkbfThrough`). As horas e as quebras da divisão saem do
+   * mesmo intervalo: dia com hora parada e ainda sem ficha não entra.
    */
   private async estimatedEnd(toIso: string, v?: VehicleScope): Promise<string | null> {
     const before = addDaysIso(toIso, 1);
-    const [operation, km] = await Promise.all([this.fleetAvailability.lastDay(before, v), lastKmDay(this.prisma, before, v)]);
-    if (!operation || !km) return null;
-    return operation < km ? operation : km;
+    const [operation, breakdowns] = await Promise.all([this.fleetAvailability.lastDay(before, v), mkbfThrough(this.prisma, before)]);
+    if (!operation || !breakdowns.day) return null;
+    return operation < breakdowns.day ? operation : breakdowns.day;
   }
 
   /** Contagem por dia das OS abertas (sistema e histórico) nas últimas semanas, guardada por 10 min. */
@@ -235,7 +240,7 @@ export class WidgetsService {
       const r = await this.prisma.odometerReading.findFirst({ where: { deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, orderBy: { readAt: 'asc' }, select: { readAt: true } });
       dates = [r?.readAt];
     } else if (kind === 'breakdowns') {
-      const r = await this.prisma.failureEvent.findFirst({ where: { isUnscheduledReturn: true }, orderBy: { reportedAt: 'asc' }, select: { reportedAt: true } });
+      const r = await this.prisma.failureEvent.findFirst({ where: BREAKDOWN_WHERE, orderBy: { reportedAt: 'asc' }, select: { reportedAt: true } });
       dates = [r?.reportedAt];
     } else if (kind === 'woOpened') {
       const [w, m] = await Promise.all([
@@ -335,6 +340,11 @@ export class WidgetsService {
     // carro ou do recorte. Período com dado e sem evento (carro que não quebrou em março) mostra
     // esse período, com "sem quebra", e nunca outro período no lugar.
     const last = await this.lastDataDay(q.kind, addDaysIso(q.to, 1), undefined, q.from);
+    // MKBF, Quebras e Maiores falhas: quando quem parou antes foram as fichas de quebra (e não o
+    // km), o cartão diz "fichas até dd/mm".
+    // O tempo parado estimado divide pelas mesmas quebras: quando termina no dia das fichas, diz o mesmo.
+    const cut = (BREAKDOWN_KINDS.includes(q.kind) || q.kind === 'downtime') && last !== null && last < q.to ? await mkbfThrough(this.prisma, addDaysIso(q.to, 1)) : null;
+    const cutByFichas = cut?.by === 'fichas';
     if (last && last < q.from) {
       used = { from: addDaysIso(last, -(days - 1)), to: last };
       fellBack = true;
@@ -374,6 +384,7 @@ export class WidgetsService {
       ...(group ? { scope: group.scope } : {}),
       used,
       fellBack,
+      ...(fellBack && cutByFichas && (q.kind !== 'downtime' || (current.method === 'estimated' && used.to === cut?.day)) ? { fellBackBy: 'fichas' as const } : {}),
       // Recorte (ou carro) sem nenhum carro da tecnologia do cartão: não é indicador sem registro.
       neverHadData: current.value === null && !everHad && !isOtherTechnologyDetail(current.detail),
       ...(systemSince !== undefined ? { systemSince } : {}),
@@ -433,14 +444,17 @@ export class WidgetsService {
   private async lastDataDay(kind: WidgetKind, before: string, v?: VehicleScope, from?: string): Promise<string | null> {
     const lt = new Date(`${before}T00:00:00`);
     switch (kind) {
-      // MKBF, Km, Quebras e Maiores falhas valem até o mesmo dia, o último com km: o mesmo período
-      // conta as mesmas quebras em todos os cartões (a ficha chega antes da remessa de km).
-      // O dia é o da remessa da frota, também no recorte: recorte e frota terminam no mesmo dia e a
-      // soma dos recortes fecha com a frota.
+      // MKBF, Quebras e Maiores falhas valem até o mesmo dia, o último com as DUAS fontes (km e
+      // fichas de quebra): o mesmo período conta as mesmas quebras nos três cartões, no "MKBF do
+      // mês" e no quadro do mês. Dia com km e sem ficha não conta zero quebra; dia com ficha e sem
+      // km não derruba o número. O dia é o da remessa da frota, também no recorte: recorte e frota
+      // terminam no mesmo dia e a soma dos recortes fecha com a frota.
       case 'mkbf':
-      case 'km':
       case 'breakdowns':
       case 'topFailures':
+        return (await mkbfThrough(this.prisma, before)).day;
+      // O km rodado só depende da remessa de km.
+      case 'km':
         return lastKmDay(this.prisma, before);
       case 'lostTrips':
       case 'tripsDone': {
@@ -552,8 +566,12 @@ export class WidgetsService {
       case 'km': {
         // Período antes do primeiro dia com km: sem dado, nunca 0 km.
         if (await this.beforeData('km', toIso)) return { value: null, detail: null };
-        const r = await this.metrics.mkbf(from, to, v);
-        return { value: r.kmTraveled, detail: pl(r.unscheduledReturns, 'quebra', 'quebras') };
+        // As quebras do detalhe são as do cartão Quebras: contam até o último dia com km e fichas.
+        const r = await this.metrics.mkbfUntilData(from, to, v);
+        const km = r.kmReceived ?? r.kmTraveled;
+        // Período inteiro depois da última ficha: não há quebra a contar, e "0 quebras" seria falso.
+        if (r.through?.beforePeriod) return { value: km, detail: r.through.by === 'fichas' ? `fichas de quebra até ${fmtDayMonth(r.through.day)}` : null };
+        return { value: km, detail: `${pl(r.unscheduledReturns, 'quebra', 'quebras')}${r.through ? ` até ${fmtDayMonth(r.through.day)}` : ''}` };
       }
       case 'availability':
       case 'fleetReady': {
@@ -758,12 +776,7 @@ export class WidgetsService {
       case 'topFailures': {
         // O número da frente é a falha que mais derrubou carro; o ranking inteiro vem da rota top-failures.
         const rows = await this.prisma.failureEvent.findMany({
-          where: {
-            isUnscheduledReturn: true,
-            status: { not: EventStatus.CANCELLED },
-            reportedAt: { gte: from, lte: to },
-            ...own,
-          },
+          where: { ...BREAKDOWN_WHERE, reportedAt: { gte: from, lte: to }, ...own },
           select: { ccoDefect: true, catalogItem: { select: { description: true } } },
         });
         if (rows.length === 0) return { value: null, detail: null };
@@ -825,7 +838,7 @@ export class WidgetsService {
         if (bucket === 'hour') {
           if (kind !== 'breakdowns') return null;
           const rows = await this.prisma.failureEvent.findMany({
-            where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: to }, ...own },
+            where: { ...BREAKDOWN_WHERE, reportedAt: { gte: from, lte: to }, ...own },
             select: { reportedAt: true },
           });
           return pack(countBy(buckets, rows.map((r) => keyOf(r.reportedAt))));
@@ -849,7 +862,7 @@ export class WidgetsService {
               select: { readAt: true, deltaKm: true },
             }),
             this.prisma.failureEvent.findMany({
-              where: { ...own, isUnscheduledReturn: true, reportedAt: { gte: from, lte: to } },
+              where: { ...BREAKDOWN_WHERE, ...own, reportedAt: { gte: from, lte: to } },
               select: { reportedAt: true },
             }),
           ]);
@@ -943,7 +956,7 @@ export class WidgetsService {
           if (!endIso || endIso < fromIso) return null;
           const [days, breaks] = await Promise.all([
             this.fleetAvailability.days(fromIso, endIso, v),
-            this.prisma.failureEvent.findMany({ where: { isUnscheduledReturn: true, reportedAt: { gte: from, lte: endOfDay(endIso) }, ...own }, select: { reportedAt: true } }),
+            this.prisma.failureEvent.findMany({ where: { ...BREAKDOWN_WHERE, reportedAt: { gte: from, lte: endOfDay(endIso) }, ...own }, select: { reportedAt: true } }),
           ]);
           const down = new Map<string, number>();
           for (const d of days) down.set(bucketKeyIso(bucket, d.date), (down.get(bucketKeyIso(bucket, d.date)) ?? 0) + d.downMinutes);

@@ -8,12 +8,12 @@ import type { BoardService } from '../../metrics/board.service';
 import { summarizeAvailability, type AvailabilityDay, type AvailabilityService } from '../../metrics/availability.service';
 import { holidayName } from '../../metrics/calendar';
 import { fleetFacets, resolveFleetGroup } from '../../dashboard/fleet-group';
-import { lastKmDay } from '../../dashboard/km-through';
+import { mkbfThrough } from '../../dashboard/km-through';
 import { addDays, daysBetween, isoDay } from '../../consumption/consumption.calc';
 import type { VehicleScope } from '../../common/vehicle-scope';
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, formatCars, lookupVehicleRef, type VehicleRef } from './car-ref';
-import { FICHA_COVERAGE_NOTE, fichaCoverage, lotTextInput, techJsonSchema, techLowerInput } from './common';
+import { AFTER_LAST_DAY_NOTE, EMPTY_POINT_NOTE, fichaCoverage, internalNote, lateFichasPhrase, lotTextInput, noDataAfter, techJsonSchema, techLowerInput, updatedThrough, updatedThroughBoth } from './common';
 
 /**
  * Cobertura e série diária da ia.Transppass: até que dia chegou cada fonte, a operação dia a dia
@@ -167,11 +167,11 @@ const scopeShape = {
 
 /** As fontes da linha "Dados recebidos" do Dashboard, na ordem e com os nomes da tela. */
 const THROUGH_LINE: { key: keyof DashboardDataThrough; name: string }[] = [
-  { key: 'km', name: 'km e quebras' },
+  { key: 'km', name: 'km' },
   { key: 'trips', name: 'viagens' },
   { key: 'records', name: 'OS do histórico' },
   { key: 'rescues', name: 'socorros' },
-  { key: 'failures', name: 'fichas' },
+  { key: 'failures', name: 'fichas de quebra' },
   { key: 'consumptionDiesel', name: 'diesel' },
   { key: 'consumptionEbus', name: 'recarga dos elétricos' },
 ];
@@ -209,14 +209,14 @@ async function coverage(deps: DataCoverageDeps) {
   ]);
 
   const source = (fonte: string, ate: string | null | undefined, desde: string | null | undefined, valePara: string) => {
-    if (!ate) return { fonte, dadosAte: null, diasSemDado: null, situacao: 'Sem dados desta fonte no sistema', valePara };
+    if (!ate) return { dado: fonte, dadosAte: null, diasDesdeAUltimaAtualizacao: null, situacao: 'Sem dados no sistema', valePara };
     const atras = daysBetween(ate, today) - 1;
-    return { fonte, ...(desde ? { dadosDesde: fmtDay(desde) } : {}), dadosAte: fmtDay(ate), diasSemDado: Math.max(0, atras), valePara };
+    return { dado: fonte, ...(desde ? { dadosDesde: fmtDay(desde) } : {}), dadosAte: fmtDay(ate), diasDesdeAUltimaAtualizacao: Math.max(0, atras), valePara };
   };
   const fontes = [
     source('km rodado (odômetro da frota)', through.km, localDay(kmFirst?._min.readAt), 'MKBF, Km rodados, Quebras e Maiores falhas: os quatro cartões terminam neste dia'),
-    source('fichas de quebra importadas (A, S e T), por remessa', fichaCov.fichas ?? through.failures, localDay(failuresFirst?._min.reportedAt), 'quebras; dia com km e depois desta data ainda está sem as fichas: não é dia sem quebra. Quebra de dia sem km fica fora do MKBF'),
-    source('eventos registrados no próprio sistema', fichaCov.sistema, null, 'contam como quebra desde o registro, enquanto a triagem não deferir nem cancelar; entram na hora, sem remessa'),
+    source('fichas de quebra (A, S e T)', fichaCov.fichas ?? through.failures, localDay(failuresFirst?._min.reportedAt), 'cartões Quebras, MKBF e Maiores falhas'),
+    source('eventos registrados no próprio sistema', fichaCov.sistema, null, 'contam como quebra desde o registro, enquanto a triagem não deferir nem cancelar'),
     source('OS do histórico (fichas de manutenção), último dia completo', through.records, null, 'cartão OS abertas'),
     source('eventos do CCO (ocorrências com grupo do CCO)', localDay(cco?._max.reportedAt), localDay(cco?._min.reportedAt), 'viagens perdidas por ocorrência, grupo e defeito do CCO'),
     source('viagens programadas e perdidas por linha', through.trips, utcDay(tripsFirst?._min.date), 'cartões Viagens perdidas e Viagens cumpridas'),
@@ -228,38 +228,47 @@ async function coverage(deps: DataCoverageDeps) {
   ];
   const fichaMaisRecente = localDay(ficha?._max.openedAt);
   const appCount = app?._count._all ?? 0;
-  const pending = fontes.filter((f) => f.dadosAte && (f.diasSemDado ?? 0) > 1).map((f) => `${f.fonte.split(' (')[0]}: até ${f.dadosAte} (${f.diasSemDado} dias sem dado)`);
+  const pending = fontes.filter((f) => f.dadosAte && (f.diasDesdeAUltimaAtualizacao ?? 0) > 1).map((f) => `${f.dado.split(' (')[0]}: até ${f.dadosAte}`);
+  // O dia que vale para os cartões de quebra e MKBF: o menor entre o km e as fichas de quebra.
+  const cardsThrough = through.km && through.failures ? (through.km < through.failures ? through.km : through.failures) : (through.km ?? through.failures ?? null);
 
   return {
     hoje: fmtDay(today),
-    linhaDoDashboard: throughLine(through) ?? 'Sem dados recebidos de nenhuma fonte',
-    ...(fichaCov.fichas && through.failures && fichaCov.fichas !== through.failures
-      ? { linhaDoDashboardNota: `Na linha do Dashboard, "fichas até ${fmtShort(through.failures)}" é o último evento de quebra de qualquer origem (inclui o registrado no próprio sistema). A última ficha de quebra IMPORTADA é de ${fmtDay(fichaCov.fichas)}: é esta a data que vale para dizer até quando há fichas. ${FICHA_COVERAGE_NOTE}` }
+    ...(cardsThrough
+      ? {
+          dadosAte: fmtDay(cardsThrough),
+          fraseParaOUsuario: updatedThrough(cardsThrough),
+          ...(through.km && through.failures && through.km !== through.failures ? { fraseSeADiferencaImportar: updatedThroughBoth('Km', through.km, 'fichas de quebra', through.failures) } : {}),
+        }
       : {}),
-    fontes,
+    linhaDoDashboard: throughLine(through) ?? 'Sem dados no sistema',
+    ...(fichaCov.fichas && through.failures && through.failures < fichaCov.fichas
+      ? { linhaDoDashboardNota: internalNote(`na linha do Dashboard, "fichas de quebra até ${fmtShort(through.failures)}" é o último dia completo de fichas de quebra, e é até ele que os cartões MKBF, Quebras e Maiores falhas contam. A ficha mais recente é de ${fmtDay(fichaCov.fichas)}, um dia ainda incompleto. Ao usuário: "Fichas de quebra atualizadas até ${fmtShort(through.failures)}."`) }
+      : {}),
+    dados: fontes,
     ...(fichaMaisRecente ? { fichaDeManutencaoMaisRecente: fmtDay(fichaMaisRecente) } : {}),
     abastecimentosPeloAplicativo:
       appCount > 0
         ? { registros: appCount, de: fmtDay(localDay(app?._min.recordedAt) as string), ate: fmtDay(localDay(app?._max.recordedAt) as string) }
         : 'Sem registros do aplicativo de abastecimento',
-    atrasadas: pending.length ? pending : 'Nenhuma fonte com mais de 1 dia sem dado',
-    remessasPelaIntegracao:
+    atrasadas: pending.length ? pending : 'Tudo atualizado até ontem ou hoje',
+    atualizacoesAutomaticas:
       batches && batches.length
         ? {
             total: batchCount ?? batches.length,
             ...shown(batches.length, batchCount ?? batches.length),
             ultimas: batches.map((b) => ({
               tipo: b.endpoint,
-              recebidaEm: `${fmtDay(isoDay(b.receivedAt))} ${hhmm(b.receivedAt.getHours() * 60 + b.receivedAt.getMinutes())}`,
-              linhasRecebidas: b.received,
+              em: `${fmtDay(isoDay(b.receivedAt))} ${hhmm(b.receivedAt.getHours() * 60 + b.receivedAt.getMinutes())}`,
+              linhas: b.received,
               aceitas: b.accepted,
               recusadas: b.rejected,
               ...(b.finishedAt ? {} : { situacao: 'em processamento ou interrompida' }),
             })),
           }
-        : 'Nenhuma remessa registrada pela integração automática: os dados deste banco entraram por carga de arquivo, que não deixa contagem de linhas recusadas.',
+        : 'Nenhuma atualização automática registrada.',
     regra:
-      'Cada fonte chega num dia diferente. Todo indicador vale até o último dia da fonte dele: ao citar um número, diga "dados até dd/mm". Dia depois do último dado é "sem dado", nunca zero. O estado da garagem (fila, OS, carros) é de agora e não depende de remessa.',
+      internalNote('cada dado vai até um dia diferente, e todo indicador vale até o último dia do dado dele. Dia depois desse não tem número: não trate como zero nem afirme que nada aconteceu. O estado da garagem (fila, OS, carros) é de agora. Ao usuário diga só a data, em uma frase ("fraseParaOUsuario"); se ele perguntou de um dado específico, a data desse dado (ex.: "Viagens atualizadas até 20/12."). "linhaDoDashboard", a lista "dados", "atrasadas" e "atualizacoesAutomaticas" só entram na resposta quando a pessoa perguntou até quando há dado, e mesmo assim em linguagem simples, dado por dado, com a data.'),
   };
 }
 
@@ -279,8 +288,10 @@ const withFichas =
   async (t: DashboardDataThrough): Promise<Through> => {
     const c = await fichaCoverage(deps.prisma);
     const failures = c.fichas ?? t.failures;
-    // A remessa costuma trazer o último dia pela metade: o último dia COMPLETO de fichas é o das OS do histórico (a regra do cartão OS abertas).
-    const fichasCompletas = failures && t.records && t.records < failures ? t.records : failures;
+    // A remessa costuma trazer o último dia pela metade: o último dia COMPLETO de fichas de quebra é o
+    // da linha do Dashboard (`t.failures`, o corte dos cartões); sem ele, o das OS do histórico.
+    const complete = t.failures && failures && t.failures <= failures ? t.failures : failures;
+    const fichasCompletas = complete && t.records && t.records < complete ? t.records : complete;
     return { ...t, failures, sistema: c.sistema, fichasCompletas };
   };
 
@@ -288,11 +299,11 @@ const withFichas =
 const movedBack = (w: DashboardWidget, de: string) => w.used.to < de;
 
 function coverageOf(fonte: string, w: DashboardWidget, de: string, through: string | null | undefined) {
-  if (w.scopeUnsupported) return { fonte, indisponivelNoRecorte: 'só existe para a frota inteira (o dado vem por linha, não por carro)' };
+  if (w.scopeUnsupported) return { dado: fonte, indisponivelNoRecorte: 'só existe para a frota inteira (o dado vem por linha, não por carro)' };
   const ate = through ?? (w.fellBack ? w.used.to : null);
-  if (movedBack(w, de)) return { fonte, semDados: NO_DATA, dadosAte: fmtDay(w.used.to) };
-  if (w.value === null && !w.series?.points.some((p) => p.value !== null)) return { fonte, semDados: w.detail ?? NO_DATA, ...(ate ? { dadosAte: fmtDay(ate) } : {}) };
-  return { fonte, usado: fmtRange(w.used.from, w.used.to), encurtado: w.fellBack, ...(ate ? { dadosAte: fmtDay(ate) } : {}) };
+  if (movedBack(w, de)) return { dado: fonte, semDados: NO_DATA, dadosAte: fmtDay(w.used.to) };
+  if (w.value === null && !w.series?.points.some((p) => p.value !== null)) return { dado: fonte, semDados: w.detail ?? NO_DATA, ...(ate ? { dadosAte: fmtDay(ate) } : {}) };
+  return { dado: fonte, usado: fmtRange(w.used.from, w.used.to), encurtado: w.fellBack, ...(ate ? { dadosAte: fmtDay(ate) } : {}) };
 }
 
 /** Os pontos da série do cartão que caem no período pedido, pela chave (dia ou mês). */
@@ -429,24 +440,26 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
 
   const notes: string[] = [];
   if (i.ate >= today) notes.push(`O período inclui hoje (${fmtDay(today)}): o dia em andamento é parcial.`);
-  if (breakdowns && afterKm && afterKm.unscheduledReturns > 0) {
+  if (breakdowns && breakdowns.fellBackBy === 'fichas' && breakdowns.used.to < i.ate) {
     notes.push(
-      `${afterKm.unscheduledReturns} ficha(s) de quebra de ${fmtRange(addDays(breakdowns.used.to, 1), i.ate)} já chegaram, mas o km desses dias ainda não: ficam fora de Quebras e do MKBF (como nos cartões) até a remessa de km chegar.`,
+      internalNote(`os cartões Quebras e MKBF contam até ${fmtDay(breakdowns.used.to)}. De ${fmtRange(addDays(breakdowns.used.to, 1), i.ate)} não há número de quebra: não trate como zero${afterKm && afterKm.unscheduledReturns > 0 ? ` e não some os ${afterKm.unscheduledReturns} registro(s) avulsos desses dias` : ''}. Ao usuário, só a frase de "fraseParaOUsuario".`),
+    );
+  } else if (breakdowns && afterKm && afterKm.unscheduledReturns > 0) {
+    notes.push(
+      internalNote(`há ${afterKm.unscheduledReturns} ficha(s) de quebra em ${fmtRange(addDays(breakdowns.used.to, 1), i.ate)}, dias ainda sem km: não entram em Quebras nem no MKBF (como nos cartões). Não some ao número e não cite essa contagem. Ao usuário, só a frase de "fraseParaOUsuario".`),
     );
   }
   if (breakdowns && noFichaFrom) {
     notes.push(
-      `ATENÇÃO: a última ficha de quebra importada é de ${fmtDay(through.failures as string)}. De ${fmtRange(noFichaFrom, breakdowns.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): é provável remessa de fichas atrasada, não dias sem quebra${bucket === 'day' && !oneDay ? ' (por isso "quebras" vem null nesses dias)' : ''}. O cartão conta nesses dias só o que foi registrado no sistema, então Quebras pode estar a menor e o MKBF a maior. Diga isso ao citar o número.`,
+      internalNote(`as fichas de quebra vão até ${fmtDay(through.failures as string)}. De ${fmtRange(noFichaFrom, breakdowns.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema)${bucket === 'day' && !oneDay ? ', por isso "quebras" vem null nesses dias' : ''}: não é período sem quebra. Quebras pode estar a menor e o MKBF a maior: não afirme melhora nem que a frota rodou sem quebrar. Ao usuário, só: "${lateFichasPhrase(breakdowns.used.to, through.failures as string)}"`),
     );
   }
   if (kmHasData && rows.length && seriesFailures !== mk!.unscheduledReturns) {
-    notes.push(
-      `As linhas somam ${seriesFailures} quebra(s) e o cartão Quebras mostra ${mk!.unscheduledReturns}: a diferença são fichas de carro fora da frota (guincho, treinamento) ou de dia sem km, que o gráfico do cartão não desenha.`,
-    );
+    notes.push(internalNote(`as linhas somam ${seriesFailures} quebra(s) e o cartão Quebras mostra ${mk!.unscheduledReturns}: o gráfico do cartão não desenha as fichas de carro fora da frota (guincho, treinamento) nem as de dia sem km. Vale o número do cartão; não some as linhas e não explique a diferença.`));
   }
   if (avail && availOk && operationThrough && operationThrough < avail.used.to && operationThrough >= addDays(i.de, -1)) {
     notes.push(
-      `A planilha da operação (carro, linha e dia) vai até ${fmtDay(operationThrough)}. De ${fmtRange(addDays(operationThrough, 1), avail.used.to)} a disponibilidade e a frota apta na saída saem só das OS do sistema, sem a estimativa pela operação: não compare esses dias com os anteriores.`,
+      internalNote(`a operação por carro, linha e dia vai até ${fmtDay(operationThrough)}. De ${fmtRange(addDays(operationThrough, 1), avail.used.to)} a disponibilidade e a frota apta na saída saem só das OS do sistema, sem a estimativa pela operação: não compare esses dias com os anteriores.`),
     );
   }
   if (oneDay) notes.push('Período de um dia: os totais são o próprio dia. Para abrir o dia (quebras uma a uma, linhas com viagem perdida, carros retidos na saída), use dia_da_operacao.');
@@ -459,12 +472,13 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
     recorte: scope.label,
     periodoPedido: fmtRange(i.de, i.ate),
     passo: oneDay ? 'um dia (sem série)' : bucket === 'day' ? 'por dia' : 'por mês',
+    ...(breakdowns && kmHasData && breakdowns.used.to < i.ate && breakdowns.used.to < today ? { dadosAte: fmtDay(breakdowns.used.to), fraseParaOUsuario: updatedThrough(breakdowns.used.to) } : {}),
     cobertura: [
       ...(breakdowns
         ? [
             kmHasData
-              ? { fonte: 'km e quebras', usado: fmtRange(breakdowns.used.from, breakdowns.used.to), encurtado: breakdowns.fellBack, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}), ...(through.failures ? { fichasDeQuebraAte: fmtDay(through.failures) } : {}), ...(through.sistema ? { eventosRegistradosNoSistemaAte: fmtDay(through.sistema) } : {}) }
-              : { fonte: 'km e quebras', semDados: NO_DATA, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}) },
+              ? { dado: 'km e quebras', usado: fmtRange(breakdowns.used.from, breakdowns.used.to), encurtado: breakdowns.fellBack, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}), ...(through.failures ? { fichasDeQuebraAte: fmtDay(through.failures) } : {}), ...(through.sistema ? { eventosRegistradosNoSistemaAte: fmtDay(through.sistema) } : {}) }
+              : { dado: 'km e quebras', semDados: NO_DATA, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}) },
           ]
         : []),
       ...(trips ? [coverageOf('viagens', trips, i.de, scope.ids ? null : through.trips)] : []),
@@ -473,7 +487,7 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
       ...(ebus ? [coverageOf('consumo elétrico', ebus, i.de, through.consumptionEbus)] : []),
     ],
     totais: {
-      nota: 'Cada total vale no período "usado" da fonte dele (ver cobertura): são os números dos cartões do Dashboard.',
+      nota: internalNote('cada total vale no período "usado" dele (campo "cobertura"); são os números dos cartões do Dashboard.'),
       ...(!breakdowns
         ? {}
         : kmHasData
@@ -497,7 +511,7 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
       ...(diesel && diesel.value !== null && !movedBack(diesel, i.de) ? { dieselKmPorLitro: round(diesel.value, 2), contaDoDiesel: diesel.detail } : {}),
       ...(ebus && ebus.value !== null && !movedBack(ebus, i.de) ? { eletricoKwhPorKm: round(ebus.value, 2), contaDoEletrico: ebus.detail } : {}),
     },
-    ...(rows.length ? { colunas, linhas: rows, legenda: 'Cada linha segue a ordem de "colunas". null = sem dado da fonte naquele ponto (nunca zero).' } : {}),
+    ...(rows.length ? { colunas, linhas: rows, legenda: `Cada linha segue a ordem de "colunas". ${EMPTY_POINT_NOTE}` } : {}),
     ...(Object.keys(destaques).length ? { destaques } : {}),
     ...(holidays.length ? { feriados: holidays } : {}),
     ...(dieselMonthly.length ? { dieselKmPorLitroPorMes: dieselMonthly } : {}),
@@ -515,7 +529,7 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
 
 const FLEET_NOTE: Record<string, string> = {
   'no-reference': 'dia de tabela especial: sem dia comparável para estimar o programado',
-  'incomplete-sheet': 'planilha carro-linha-dia incompleta neste dia',
+  'incomplete-sheet': 'lançamento da operação incompleto neste dia',
 };
 
 async function dayDetail(deps: DataCoverageDeps, date: string) {
@@ -567,15 +581,15 @@ async function dayDetail(deps: DataCoverageDeps, date: string) {
     ...(date === today ? { parcial: 'Dia em andamento: os números ainda mudam.' } : {}),
     km: kmKnown
       ? { rodados: int(mk.kmTraveled) }
-      : { semDados: beforeKm ? `Sem dados de km para este dia: o km da frota começa em ${fmtDay(kmFirst as string)}.` : `Sem dados de km para este dia: o km da frota vai até ${through.km ? fmtDay(through.km) : 'nenhum dia'}.` },
+      : { semDados: beforeKm ? `Sem dados de km para este dia: o km da frota começa em ${fmtDay(kmFirst as string)}.` : through.km ? `Sem dados para este período. Km atualizado até ${fmtDay(through.km)}.` : 'Sem dados para este período.', notaInterna: AFTER_LAST_DAY_NOTE },
     quebras: beforeFichas
-      ? { semDados: `Sem dados de quebras para este dia: os registros começam em ${fmtDay(fichaFirst as string)}. Não é "zero quebra".` }
+      ? { semDados: `Sem dados para este período. Os registros de quebra começam em ${fmtDay(fichaFirst as string)}.`, notaInterna: internalNote('dia anterior ao primeiro registro: não trate como zero quebra.') }
       : noFichas
-      ? { semDados: `Sem dados de fichas de quebra para este dia: as fichas importadas vão até ${through.failures ? fmtDay(through.failures) : 'nenhum dia'}. Não é "zero quebra".` }
+      ? { semDados: through.failures ? `Sem dados para este período. Fichas de quebra atualizadas até ${fmtDay(through.failures)}.` : 'Sem dados para este período.', notaInterna: AFTER_LAST_DAY_NOTE }
       : {
       total: detail.failures.length,
-      ...(through.failures && date > through.failures ? { soDoSistema: `As fichas de quebra importadas vão até ${fmtDay(through.failures)}: neste dia só há o que foi registrado no próprio sistema. O total pode estar a menor até a remessa chegar.` } : {}),
-      ...(kmKnown ? {} : { nota: 'Dia ainda sem km: estas fichas já chegaram, mas ficam fora de Quebras e do MKBF dos cartões até a remessa de km chegar.' }),
+      ...(through.failures && date > through.failures ? { soDoSistema: internalNote(`as fichas de quebra vão até ${fmtDay(through.failures)}: neste dia só há o que foi registrado no próprio sistema, e o total pode estar a menor. Ao usuário: "Fichas de quebra atualizadas até ${fmtDay(through.failures)}."`) } : {}),
+      ...(kmKnown ? {} : { nota: internalNote(`dia ainda sem km: estas fichas existem, mas não entram em Quebras nem no MKBF dos cartões. Não explique isso${through.km ? `; se precisar, diga só "Km atualizado até ${fmtDay(through.km)}."` : ''}`) }),
       ...(outside > 0 ? { foraDaFrota: `${outside} ficha(s) de quebra de carro fora da frota (guincho, treinamento) contam no cartão Quebras e não nesta lista.` } : {}),
       ...shown(Math.min(detail.failures.length, DAY_MAX_FAILURES), detail.failures.length),
       colunas: ['hora', 'carro', 'linha', 'tipoDeFicha', 'defeito', 'falha'],
@@ -604,7 +618,7 @@ async function dayDetail(deps: DataCoverageDeps, date: string) {
             tabelasProgramadas: fleet.programmed,
             pct: fleet.pct,
             carrosQueOperaram: fleet.vehicles,
-            ...(fleet.estimated ? { nota: 'O programado é ESTIMADO pelos dias comparáveis: a escala oficial não vem na remessa.' } : {}),
+            ...(fleet.estimated ? { nota: 'O programado é ESTIMADO pelos dias comparáveis.' } : {}),
             ...(fleet.note ? { aviso: FLEET_NOTE[fleet.note] ?? fleet.note } : {}),
           },
     disponibilidade: cars
@@ -700,13 +714,21 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
   const bothThrough = lateFichas && bothEnd >= w.used.from ? await deps.metrics.mkbf(startOf(w.used.from), endOf(bothEnd), scope.ids) : null;
 
   const head = {
-    indicador: 'MKBF = km rodados ÷ quebras. Quebra = ficha A, S ou T, mais o evento registrado no próprio sistema enquanto a triagem não deferir nem cancelar. É a conta dos cartões MKBF do Dashboard.',
+    indicador: 'MKBF = km rodados ÷ quebras. Quebra = ficha A, S ou T, mais o evento registrado no próprio sistema enquanto a triagem não deferir nem cancelar; só de carro da frota, sem ficha cancelada. É a conta dos cartões MKBF do Dashboard, do "MKBF do mês" e do quadro do mês.',
     recorte: scope.label,
     periodo: {
       pedido: fmtRange(i.de, i.ate),
       ...(moved ? {} : { usado: fmtRange(w.used.from, w.used.to), encurtado: w.fellBack }),
-      ...(w.fellBack && !moved ? { motivo: `o km da frota vai até ${fmtDay(w.used.to)}: o cartão termina nesse dia` } : {}),
+      ...(w.fellBack && !moved
+        ? {
+            motivo:
+              w.fellBackBy === 'fichas'
+                ? internalNote(`o cartão termina no último dia com km e com fichas de quebra completas, ${fmtDay(w.used.to)}. Não explique o corte: diga só a frase de "fraseParaOUsuario".`)
+                : internalNote(`o km da frota vai até ${fmtDay(w.used.to)} e o cartão termina nesse dia. Não explique o corte: diga só a frase de "fraseParaOUsuario".`),
+          }
+        : {}),
     },
+    ...(w.fellBack && !moved ? { dadosAte: fmtDay(w.used.to), fraseParaOUsuario: updatedThrough(w.used.to) } : {}),
     kmAte: through.km ? fmtDay(through.km) : null,
     fichasDeQuebraAte: through.failures ? fmtDay(through.failures) : null,
     ...(through.sistema ? { eventosRegistradosNoSistemaAte: fmtDay(through.sistema) } : {}),
@@ -715,8 +737,11 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
   if (moved) {
     return {
       ...head,
-      semDados: `${NO_DATA}: não há km lançado de ${fmtRange(i.de, i.ate)}.`,
-      oCartaoMostra: { nota: 'Sem km no período pedido, o cartão recua para o último período com km, do mesmo tamanho.', periodo: fmtRange(w.used.from, w.used.to), mkbfKm: w.value, km: int(r.kmTraveled), quebras: r.unscheduledReturns },
+      // A data é a do último dia que o cartão conta; quando o km vai além dele, as duas datas.
+      semDados: through.km && through.km > w.used.to ? `${NO_DATA}. ${updatedThroughBoth('Km', through.km, 'fichas de quebra', w.used.to)}` : noDataAfter(w.used.to),
+      dadosAte: fmtDay(w.used.to),
+      notaInterna: AFTER_LAST_DAY_NOTE,
+      oCartaoMostra: { nota: internalNote('sem km no período pedido, o cartão recua para o último período com km, do mesmo tamanho. Esse número não é do período pedido.'), periodo: fmtRange(w.used.from, w.used.to), mkbfKm: w.value, km: int(r.kmTraveled), quebras: r.unscheduledReturns },
     };
   }
   if (empty) return { ...head, semDados: `${NO_DATA}: nenhum km e nenhuma ficha de quebra${scope.ids ? ' neste recorte' : ''}.` };
@@ -730,15 +755,18 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
     ...(note ? { nota: note } : {}),
     ...(w.value !== null ? { atingiuAMeta: w.value >= MKBF_TARGET_KM } : {}),
     ...(w.previousRange ? { periodoAnterior: { periodo: fmtRange(w.previousRange.from, w.previousRange.to), mkbfKm: w.previous, variacaoPct: variation(w.value, w.previous) } } : {}),
-    ...(afterKm && afterKm.unscheduledReturns > 0
-      ? { quebrasAindaSemKm: `${afterKm.unscheduledReturns} ficha(s) de quebra de ${fmtRange(addDays(w.used.to, 1), i.ate)} já chegaram, mas o km desses dias não: ficam fora da conta até a remessa de km chegar. Não some essas fichas ao número.` }
+    ...(w.fellBackBy === 'fichas'
+      ? { diasSemFichas: { de: fmtDay(addDays(w.used.to, 1)), ate: fmtDay(i.ate), notaInterna: internalNote(`esses dias ainda não têm as fichas de quebra completas e não entram no km nem nas quebras do MKBF: não trate como zero quebra${afterKm && afterKm.unscheduledReturns > 0 ? ` e não some os ${afterKm.unscheduledReturns} registro(s) avulsos deles` : ''}. Ao usuário, só a frase de "fraseParaOUsuario".`) } }
+      : afterKm && afterKm.unscheduledReturns > 0
+      ? { quebrasAindaSemKm: { fichas: afterKm.unscheduledReturns, de: fmtDay(addDays(w.used.to, 1)), ate: fmtDay(i.ate), notaInterna: internalNote('fichas de quebra de dias ainda sem km: não entram no MKBF (como nos cartões). Não some ao número, não cite essa contagem e não explique o motivo. Ao usuário, só a frase de "fraseParaOUsuario".') } }
       : {}),
     ...(lateFichas
       ? {
           fichasAtrasadas: {
-            alerta: `ATENÇÃO: a última ficha de quebra importada é de ${fmtDay(through.failures as string)}. De ${fmtRange(addDays(through.failures as string < w.used.from ? addDays(w.used.from, -1) : (through.failures as string), 1), w.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): é provável remessa de fichas atrasada, não dias sem quebra. O cartão conta nesses dias só o que foi registrado no sistema, então o MKBF mostrado pode estar a maior. Diga isso ao citar o número.`,
+            fraseParaOUsuario: lateFichasPhrase(w.used.to, through.failures as string),
+            alerta: internalNote(`as fichas de quebra vão até ${fmtDay(through.failures as string)}. De ${fmtRange(addDays(through.failures as string < w.used.from ? addDays(w.used.from, -1) : (through.failures as string), 1), w.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): não é período sem quebra. O MKBF mostrado pode estar a maior: não afirme melhora nem meta batida por ele. Ao usuário, só a frase de "fraseParaOUsuario" deste campo.`),
             ...(bothThrough
-              ? { ateOUltimoDiaComKmEFicha: { periodo: fmtRange(w.used.from, bothEnd), km: int(bothThrough.kmTraveled), quebras: bothThrough.unscheduledReturns, mkbfKm: bothThrough.mkbf, nota: `a mesma conta, só nos dias em que as duas fontes chegaram completas${bothEnd < (through.failures as string) ? ` (as fichas de ${fmtDay(through.failures as string)} vieram pela metade na remessa: o último dia completo é ${fmtDay(bothEnd)})` : ''}` } }
+              ? { ateOUltimoDiaComKmEFicha: { periodo: fmtRange(w.used.from, bothEnd), km: int(bothThrough.kmTraveled), quebras: bothThrough.unscheduledReturns, mkbfKm: bothThrough.mkbf, nota: internalNote(`a mesma conta, só nos dias com km e com fichas de quebra completas${bothEnd < (through.failures as string) ? ` (o último dia completo é ${fmtDay(bothEnd)})` : ''}.`) } }
               : {}),
           },
         }
@@ -763,6 +791,7 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
   const best = pick((a, b) => a > b);
   const worst = pick((a, b) => a < b);
   const seriesFailures = raw.reduce((sum, p) => sum + (p.failures ?? 0), 0);
+  const seriesInUsed = raw.every((p) => p.key >= w.used.from && p.key <= w.used.to);
   const mostBreaks = raw.reduce<(typeof raw)[number] | null>((m, p) => ((p.failures ?? 0) > (m?.failures ?? 0) ? p : m), null);
   const label = daily ? 'dia' : 'mes';
   return {
@@ -778,15 +807,16 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
       ...(best ? { [daily ? 'maiorAcumulado' : 'melhorMes']: { [label]: best.key, mkbfKm: best.mkbf } } : {}),
       ...(worst ? { [daily ? 'menorAcumulado' : 'piorMes']: { [label]: worst.key, mkbfKm: worst.mkbf } } : {}),
       ...(daily && mostBreaks && (mostBreaks.failures ?? 0) > 0 ? { diaComMaisQuebras: { dia: mostBreaks.key, quebras: mostBreaks.failures } } : {}),
-      ...(daily && seriesFailures !== r.unscheduledReturns
-        ? { nota: `Os pontos somam ${seriesFailures} quebra(s) e o cartão ${r.unscheduledReturns}: a diferença são fichas de carro fora da frota (guincho, treinamento), que o gráfico não desenha.` }
+      // Só quando a série cobre os mesmos dias do número: série mais longa que o período usado soma outra janela.
+      ...(daily && seriesInUsed && seriesFailures !== r.unscheduledReturns
+        ? { nota: internalNote(`os pontos somam ${seriesFailures} quebra(s) e o cartão ${r.unscheduledReturns}: o gráfico não desenha as fichas de carro fora da frota (guincho, treinamento). Vale o número do cartão; não some os pontos.`) }
         : {}),
-      legenda: 'null = sem dado no ponto (dia sem km, ou antes da primeira quebra no acumulado); nunca zero.',
+      legenda: internalNote('null é ponto sem número (dia sem km, ou antes da primeira quebra no acumulado): não trate como zero.'),
     },
   };
 }
 
-/** MKBF mês a mês: cada mês pela regra do cartão (termina no último dia com km dentro dele). */
+/** MKBF mês a mês: cada mês pela regra do cartão (termina no último dia com km e fichas dentro dele). */
 async function mkbfByMonth(deps: DataCoverageDeps, i: MkbfInput, scope: Scope) {
   const months: string[] = [];
   for (let m = i.de.slice(0, 7); m <= i.ate.slice(0, 7); m = nextMonth(m)) months.push(m);
@@ -794,7 +824,7 @@ async function mkbfByMonth(deps: DataCoverageDeps, i: MkbfInput, scope: Scope) {
   const rows = await mapLimited(picked, 4, async (m) => {
     const from = i.de > `${m}-01` ? i.de : `${m}-01`;
     const to = i.ate < monthEnd(m) ? i.ate : monthEnd(m);
-    const last = await lastKmDay(deps.prisma, addDays(to, 1));
+    const last = (await mkbfThrough(deps.prisma, addDays(to, 1))).day;
     if (!last || last < from) return [m, null, null, null, null, NO_DATA];
     const end = last < to ? last : to;
     const r = await deps.metrics.mkbf(startOf(from), endOf(end), scope.ids);
@@ -804,7 +834,7 @@ async function mkbfByMonth(deps: DataCoverageDeps, i: MkbfInput, scope: Scope) {
   });
   return {
     porMes: {
-      regra: 'Cada mês termina no último dia com km dentro dele, como o cartão "MKBF do mês". Mês sem km nenhum vem como sem dados, nunca zero.',
+      regra: `Cada mês é a conta do cartão "MKBF do mês". Mês sem km nenhum vem como "Sem dados para este período". ${internalNote('cada mês termina no último dia com km e fichas de quebra dentro dele; não explique isso, diga só a data se o mês em curso não vai até hoje.')}`,
       colunas: ['mes', 'km', 'quebras', 'mkbfKm', 'atingiuAMeta', 'obs'],
       meses: rows,
       total: months.length,
@@ -879,16 +909,16 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'cobertura_dos_dados',
       description:
-        'Até que dia chegou cada fonte de dado: km rodado, fichas de quebra, OS do histórico, eventos do CCO, viagens por linha, socorros, consumo de diesel, consumo elétrico, operação (carro-linha-dia) e disponibilidade. Traz a mesma linha "Dados recebidos" do Dashboard, desde quando há dado de cada fonte, quais fontes estão atrasadas, os registros do aplicativo de abastecimento e as últimas remessas da integração (linhas recebidas, aceitas e recusadas). QUANDO USAR: ANTES de afirmar que algo "não aconteceu" num dia recente, e para "até que dia temos dados", "a remessa de hoje entrou?", "esse número vale até quando?", "por que o cartão para no dia X?". Dia depois do último dado de uma fonte é "sem dado", nunca zero. Esta lista não inclui a chuva nem a lentidão do trânsito: o sistema também registra as duas, dia a dia, e até que dia há medição delas vem em contexto_da_rua (campo "cobertura"); nunca conclua daqui que elas não existem.',
+        'Até que dia cada dado está atualizado: km rodado, fichas de quebra, OS do histórico, eventos do CCO, viagens por linha, socorros, consumo de diesel, consumo elétrico, operação (carro-linha-dia) e disponibilidade. Traz a mesma linha de datas do Dashboard, desde quando há cada dado, quais estão atrasados, os registros do aplicativo de abastecimento e as últimas atualizações automáticas (linhas, aceitas e recusadas). QUANDO USAR: ANTES de afirmar que algo "não aconteceu" num dia recente, e para "até que dia temos dados", "os dados de hoje já entraram?", "esse número vale até quando?", "por que o cartão para no dia X?". Dia depois do último dia atualizado não tem número e nunca é tratado como zero. Ao usuário a resposta é a data, em uma frase (campo "fraseParaOUsuario"). Esta lista não inclui a chuva nem a lentidão do trânsito: o sistema também registra as duas, dia a dia, e até que dia há medição delas vem em contexto_da_rua (campo "cobertura"); nunca conclua daqui que elas não existem.',
       schema: coverageSchema,
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      label: () => 'Até que dia há dados de cada fonte',
+      label: () => 'Até que dia os dados estão atualizados',
       run: () => coverage(deps),
     },
     {
       name: 'serie_diaria',
       description:
-        `A operação dia a dia num período, com os números dos cartões do Dashboard: quebras, km da frota, viagens programadas e perdidas, disponibilidade operacional, frota apta na saída, carros retidos na saída e consumo (diesel em km/l, elétrico em kWh/km). Uma linha por dia (até ${DAILY_MAX_DAYS} dias) ou por mês (períodos maiores, até ${SERIES_MAX_DAYS} dias), mais os totais do período, os destaques já calculados (dia com mais quebras, com mais viagens perdidas, pior disponibilidade) e os feriados. Cada fonte informa o período de fato usado e até que dia há dado; ponto sem dado vem null, nunca zero. QUANDO USAR: "quantas quebras por dia", "quanto a frota rodou por dia", "qual o pior dia de disponibilidade", "em que dias perdemos mais viagens", "como foi a semana passada dia a dia". Recorte opcional: um carro, um lote ou uma tecnologia. Para abrir um dia (quais carros quebraram, quais linhas perderam viagem, quais carros ficaram retidos), use dia_da_operacao. Não traz chuva, trânsito nem a comparação com o normal: pergunta de causa ou de "o que aconteceu" pede também contexto_da_rua.`,
+        `A operação dia a dia num período, com os números dos cartões do Dashboard: quebras, km da frota, viagens programadas e perdidas, disponibilidade operacional, frota apta na saída, carros retidos na saída e consumo (diesel em km/l, elétrico em kWh/km). Uma linha por dia (até ${DAILY_MAX_DAYS} dias) ou por mês (períodos maiores, até ${SERIES_MAX_DAYS} dias), mais os totais do período, os destaques já calculados (dia com mais quebras, com mais viagens perdidas, pior disponibilidade) e os feriados. Cada medida informa o período de fato usado e até que dia há dado; ponto sem dado vem null e nunca é tratado como zero. QUANDO USAR: "quantas quebras por dia", "quanto a frota rodou por dia", "qual o pior dia de disponibilidade", "em que dias perdemos mais viagens", "como foi a semana passada dia a dia". Recorte opcional: um carro, um lote ou uma tecnologia. Para abrir um dia (quais carros quebraram, quais linhas perderam viagem, quais carros ficaram retidos), use dia_da_operacao. Não traz chuva, trânsito nem a comparação com o normal: pergunta de causa ou de "o que aconteceu" pede também contexto_da_rua.`,
       schema: seriesSchema,
       inputSchema: {
         type: 'object',
@@ -906,7 +936,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'dia_da_operacao',
       description:
-        'Um dia aberto: as quebras do dia uma a uma (hora, carro pelo prefixo do CCO, linha, tipo de ficha, defeito), o km rodado, as viagens programadas e perdidas com as linhas que mais perderam, o cumprimento de frota (com o aviso de tabela especial ou planilha incompleta e de que o programado é estimado), o feriado, e a disponibilidade do dia com os carros por situação: retidos na saída, parada parcial, em preventiva, reserva sem ficha e imobilizados. QUANDO USAR: "o que aconteceu no dia 15/12", "quais carros quebraram ontem e em que linhas", "quais carros estavam retidos na saída no dia X", "teve feriado ou tabela especial". Listas longas vêm com "mostrando N de M". Não traz a chuva nem o trânsito do dia: para "o que aconteceu" e para causa, consulte também contexto_da_rua no mesmo dia.',
+        'Um dia aberto: as quebras do dia uma a uma (hora, carro pelo prefixo do CCO, linha, tipo de ficha, defeito), o km rodado, as viagens programadas e perdidas com as linhas que mais perderam, o cumprimento de frota (com o aviso de tabela especial ou de lançamento incompleto e de que o programado é estimado), o feriado, e a disponibilidade do dia com os carros por situação: retidos na saída, parada parcial, em preventiva, reserva sem ficha e imobilizados. QUANDO USAR: "o que aconteceu no dia 15/12", "quais carros quebraram ontem e em que linhas", "quais carros estavam retidos na saída no dia X", "teve feriado ou tabela especial". Listas longas vêm com "mostrando N de M". Não traz a chuva nem o trânsito do dia: para "o que aconteceu" e para causa, consulte também contexto_da_rua no mesmo dia.',
       schema: daySchema,
       inputSchema: { type: 'object', properties: { data: { type: 'string', description: 'O dia, AAAA-MM-DD' } }, required: ['data'], additionalProperties: false },
       label: (i) => `Dia ${ISO_DAY.test(String(i.data ?? '')) ? fmtShort(String(i.data)) : ''} aberto`.replace('  ', ' '),
@@ -915,7 +945,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'mkbf_cartao',
       description:
-        `O MKBF com exatamente a conta dos cartões do Dashboard: km rodados ÷ quebras (fichas A, S e T, mais o evento registrado no próprio sistema), terminando no último dia com km da frota (a ficha de quebra chega antes do km, e quebra de dia sem km não entra). Devolve o MKBF, o km, as quebras, o período de fato usado e se foi encurtado, até que dia há km e fichas, quantas fichas ainda estão sem km (fora da conta), a meta de ${MKBF_TARGET_KM.toLocaleString('pt-BR')} km, a comparação com o período anterior e os avisos de mudança na forma de lançar fichas. "abrir": periodo (padrão; traz a série do gráfico do cartão, o MKBF acumulado dia a dia), mes (um MKBF por mês, cada mês com a regra do cartão) ou grupo (por lote, tecnologia, classe ou modelo, em "por"). Recorte opcional: um carro, um lote ou uma tecnologia. QUANDO USAR: SEMPRE, para qualquer pergunta de MKBF, quebras ou km rodado num período ("como está o MKBF de dezembro", "bateu a meta?", "MKBF mês a mês no ano", "MKBF por lote"): o número é o que a pessoa vê no cartão.`,
+        `O MKBF com exatamente a conta dos cartões do Dashboard: km rodados ÷ quebras (fichas A, S e T, mais o evento registrado no próprio sistema), só de carro da frota, terminando no último dia com km e com fichas de quebra (quebra de dia sem km não entra, e dia com km e ainda sem as fichas também não). Devolve o MKBF, o km, as quebras, o período de fato usado e se foi encurtado, até que dia há km e fichas, a frase pronta de até quando os dados vão ("fraseParaOUsuario"), a meta de ${MKBF_TARGET_KM.toLocaleString('pt-BR')} km, a comparação com o período anterior e os avisos de mudança na forma de lançar fichas. "abrir": periodo (padrão; traz a série do gráfico do cartão, o MKBF acumulado dia a dia), mes (um MKBF por mês, cada mês com a regra do cartão) ou grupo (por lote, tecnologia, classe ou modelo, em "por"). Recorte opcional: um carro, um lote ou uma tecnologia. QUANDO USAR: SEMPRE, para qualquer pergunta de MKBF, quebras ou km rodado num período ("como está o MKBF de dezembro", "bateu a meta?", "MKBF mês a mês no ano", "MKBF por lote"): o número é o que a pessoa vê no cartão.`,
       schema: mkbfSchema,
       inputSchema: {
         type: 'object',

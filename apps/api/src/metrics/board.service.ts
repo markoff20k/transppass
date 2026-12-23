@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ConsumptionService } from '../consumption/consumption.service';
 import { addDays, isoDay } from '../consumption/consumption.calc';
 import { holidayName } from './calendar';
+import { BREAKDOWN_WHERE, mkbfThrough, type MkbfThrough } from '../dashboard/km-through';
 
 /**
  * Quadro de acompanhamento diário dos indicadores — o quadro branco da
@@ -31,7 +32,9 @@ import { holidayName } from './calendar';
  *    (PEDIDOS-ALIS, item 13); até lá o programado do dia é o máximo coberto no
  *    mês no mesmo tipo de dia (útil, sábado, domingo), marcado como estimado.
  *  - Quebras (IQF): fichas A/S/T do dia — o mesmo denominador do MKBF.
- *  - MKBF acumulado no mês até o dia: km da frota ÷ quebras, do dia 1 ao dia.
+ *  - MKBF acumulado no mês até o dia: km da frota ÷ quebras, do dia 1 ao dia. Quebras e MKBF
+ *    valem até o último dia com km e fichas (`mkbfThrough`, o corte do cartão MKBF do Dashboard):
+ *    o MKBF do mês daqui é o do cartão.
  *  - Cumprimento de viagens (ICV): (programadas − perdidas) ÷ programadas, da
  *    planilha de viagens (SPTrans), por dia.
  *  - Consumo (km/l, kWh/km): só a leitura mensal, de ConsumptionService.
@@ -52,6 +55,8 @@ interface MonthCore {
   days: BoardDay[];
   totals: BoardTotals;
   lastDataDate: string | null;
+  /** Até que dia valem as Quebras e o MKBF do mês (o último com km e fichas) e qual fonte decidiu. */
+  mkbfThrough: MkbfThrough;
 }
 
 @Injectable()
@@ -79,13 +84,22 @@ export class BoardService {
     // últimas 36 h, para não mostrar leitura velha depois de uma remessa nova.
     const reading = await this.prisma.aiReading.findUnique({ where: { kind_key: { kind: 'month', key } } }).catch(() => null);
     const fresh = reading ? key < today.slice(0, 7) || Date.now() - reading.generatedAt.getTime() < 36 * 3_600_000 : false;
-    const aiInsights = reading && fresh && Array.isArray(reading.insights) ? (reading.insights as unknown as BoardInsight[]) : null;
+    // E só quando foi redigida sobre os números que o quadro mostra agora: remessa nova ou mudança
+    // de regra troca as quebras e o MKBF, e a leitura guardada passaria a contradizer o quadro
+    // ("348 quebras, melhorou" ao lado de 321 e piorou). Sem bater, vale a leitura de regras.
+    const saved = reading && fresh && Array.isArray(reading.insights) ? (reading.insights as unknown as BoardInsight[]) : null;
+    const matches = !!saved && !!reading && readingMatchesTotals(`${reading.summary} ${JSON.stringify(saved)}`, core.totals);
+    // O aviso de até onde vão as quebras é do sistema: entra à frente da leitura redigida que não o traz.
+    const cutNote = rules.find((r) => r.kind === 'data' && r.date !== null && r.date === core.mkbfThrough.day && r.date !== core.lastDataDate);
+    const aiInsights = saved && matches ? (cutNote && !saved.some((s) => s.kind === 'data' && s.date === cutNote.date) ? [cutNote, ...saved] : saved) : null;
     const insights = aiInsights && aiInsights.length > 0 ? aiInsights : rules;
     return {
       month: key,
       from: core.from,
       to: core.to,
       lastDataDate: core.lastDataDate,
+      mkbfThrough: core.mkbfThrough,
+      previousDays: { failures: prev.days.filter((d) => !d.empty && !d.mkbfPending).length, km: prev.days.filter((d) => !d.empty && d.km > 0).length },
       days: core.days,
       totals: core.totals,
       previous: prev.totals,
@@ -132,7 +146,7 @@ export class BoardService {
     const dayEnd = new Date(`${addDays(date, 1)}T00:00:00`);
     const [events, trips] = await Promise.all([
       this.prisma.failureEvent.findMany({
-        where: { reportedAt: { gte: dayStart, lt: dayEnd }, isUnscheduledReturn: true, vehicle: { application: 'FROTA' } },
+        where: { ...BREAKDOWN_WHERE, reportedAt: { gte: dayStart, lt: dayEnd } },
         select: { id: true, code: true, vehicleId: true, lineCode: true, fichaKind: true, ccoDefect: true, reportedDescription: true, reportedAt: true, vehicle: { select: { code: true } } },
         orderBy: { reportedAt: 'asc' },
       }),
@@ -195,15 +209,17 @@ export class BoardService {
     const ttl = last < today ? CLOSED_TTL_MS : OPEN_TTL_MS;
     if (hit && Date.now() - hit.at < ttl) return hit.value;
     if (from > today) {
-      const empty: MonthCore = { month, from, to: from, days: [], totals: emptyTotals(), lastDataDate: null };
+      const empty: MonthCore = { month, from, to: from, days: [], totals: emptyTotals(), lastDataDate: null, mkbfThrough: { day: null, km: null, fichas: null, by: null } };
       return empty;
     }
     const previous = withPrevious ? await this.monthCore(shiftMonth(month, -1), false) : null;
 
     const dayStart = new Date(`${from}T00:00:00`);
     const dayEnd = new Date(`${addDays(to, 1)}T00:00:00`);
+    // O corte do cartão MKBF: o último dia, até o fim do mês, com km e com fichas de quebra.
+    const through = await mkbfThrough(this.prisma, addDays(to, 1));
     const [events, readings, lineDays, trips] = await Promise.all([
-      this.prisma.failureEvent.findMany({ where: { reportedAt: { gte: dayStart, lt: dayEnd }, isUnscheduledReturn: true, vehicle: { application: 'FROTA' } }, select: { reportedAt: true } }),
+      this.prisma.failureEvent.findMany({ where: { ...BREAKDOWN_WHERE, reportedAt: { gte: dayStart, lt: dayEnd } }, select: { reportedAt: true } }),
       this.prisma.odometerReading.findMany({ where: { readAt: { gte: dayStart, lt: dayEnd }, status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, select: { readAt: true, deltaKm: true } }),
       this.prisma.vehicleLineDay.groupBy({ by: ['date', 'line', 'table'], where: { date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) }, OR: [{ kmInLine: { gt: 0 } }, { trips: { gt: 0 } }] }, _count: { vehicleId: true } }),
       this.prisma.lineTripDay.groupBy({ by: ['date'], where: { date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } }, _sum: { planned: true, lost: true } }),
@@ -253,6 +269,7 @@ export class BoardService {
     const days: BoardDay[] = [];
     let failuresToDate = 0;
     let kmToDate = 0;
+    let kmAll = 0;
     let lastDataDate: string | null = null;
     for (let d = from; d <= to; d = addDays(d, 1)) {
       const weekday = weekdayOf(d);
@@ -262,9 +279,15 @@ export class BoardService {
       const dayLost = lost.get(d) ?? 0;
       const empty = dayKm === 0 && dayCovered === 0 && dayPlanned === 0 && (scheduled.get(d) ?? 0) === 0;
       if (!empty) lastDataDate = d;
-      const f = failures.get(d) ?? 0;
-      failuresToDate += f;
-      kmToDate += dayKm;
+      // Dia depois do corte (o km chegou e as fichas não, ou o contrário): fora das Quebras e do
+      // MKBF, que ficam em branco nele. Nunca "zero quebra" num dia sem ficha.
+      const mkbfPending = through.day !== null && d > through.day;
+      const f = mkbfPending ? 0 : (failures.get(d) ?? 0);
+      kmAll += dayKm;
+      if (!mkbfPending) {
+        failuresToDate += f;
+        kmToDate += dayKm;
+      }
       const programmed = empty || dayCovered === 0 ? null : programmedFor(dayTypeOf(weekday), dayPlanned, dayCovered);
       days.push({
         date: d,
@@ -276,7 +299,8 @@ export class BoardService {
         km: dayKm,
         failuresToDate,
         kmToDate,
-        mkbfToDate: failuresToDate > 0 ? Math.round(kmToDate / failuresToDate) : null,
+        mkbfToDate: !mkbfPending && failuresToDate > 0 ? Math.round(kmToDate / failuresToDate) : null,
+        ...(mkbfPending ? { mkbfPending: true as const } : {}),
         trips: { planned: dayPlanned, lost: dayLost, pct: dayPlanned > 0 ? round1(((dayPlanned - dayLost) / dayPlanned) * 100) : null },
       });
     }
@@ -306,10 +330,11 @@ export class BoardService {
       fleet: { covered: coveredSum, programmed: programmedSum || null, estimated: true, vehicles: Math.max(0, ...withData.map((d) => d.fleet.vehicles)), scheduled: Math.max(0, ...withData.map((d) => d.fleet.scheduled)), pct: programmedSum ? round1(Math.min(100, (coveredSum / programmedSum) * 100)) : null, note: null },
       failures: failuresToDate,
       km: kmToDate,
+      kmAll,
       mkbf: failuresToDate > 0 ? Math.round(kmToDate / failuresToDate) : null,
       trips: { planned: plannedSum, lost: lostSum, pct: plannedSum > 0 ? round1(((plannedSum - lostSum) / plannedSum) * 100) : null },
     };
-    const value: MonthCore = { month, from, to, days, totals, lastDataDate };
+    const value: MonthCore = { month, from, to, days, totals, lastDataDate, mkbfThrough: through };
     this.monthCache.set(cacheKey, { at: Date.now(), value });
     return value;
   }
@@ -349,6 +374,18 @@ const WEEKDAYS_PT = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta'
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const fmtMonth = (key: string) => MONTHS_PT[Number(key.slice(5, 7)) - 1]!;
 const fmtInt = (n: number) => Math.round(n).toLocaleString('pt-BR');
+
+/**
+ * A leitura redigida cita as quebras e o MKBF que o quadro mostra agora? A redação reescreve a
+ * leitura de regras sem alterar número: se o total de quebras ou o MKBF do quadro não aparece no
+ * texto guardado, ele foi escrito sobre outros números (remessa nova, corte ou regra que mudou).
+ */
+export function readingMatchesTotals(text: string, totals: { failures: number; mkbf: number | null }): boolean {
+  const cites = (n: number) => new RegExp(`(^|[^\\d.])${fmtInt(n).replace(/\./g, '\\.')}(?![\\d]|\\.\\d)`).test(text);
+  if (totals.failures > 0 && !cites(totals.failures)) return false;
+  if (totals.mkbf !== null && !cites(totals.mkbf)) return false;
+  return true;
+}
 const fmtPct = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const fmtRatio = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -376,6 +413,19 @@ function buildInsights(
   if (core.lastDataDate && core.lastDataDate < core.to) {
     out.push({ kind: 'data', tone: 'info', date: core.lastDataDate, title: `Dados até ${fmtDay(core.lastDataDate)}`, text: `As planilhas cobrem o mês até ${fmtDay(core.lastDataDate)}; os dias seguintes ficam em branco até a próxima remessa.` });
   }
+  // Quebras e MKBF param antes do resto: uma das duas fontes (km ou fichas) ainda não chegou.
+  const cut = core.mkbfThrough.day;
+  const cutInMonth = cut !== null && cut >= core.from && core.lastDataDate !== null && cut < core.lastDataDate;
+  if (cutInMonth) {
+    const byFichas = core.mkbfThrough.by === 'fichas';
+    out.push({
+      kind: 'data',
+      tone: 'info',
+      date: cut,
+      title: `${byFichas ? 'Fichas de quebra' : 'Km rodado'} até ${fmtDay(cut)}`,
+      text: `${byFichas ? `O km chegou até ${fmtDay(core.mkbfThrough.km as string)} e as fichas de quebra chegaram até ${fmtDay(cut)}` : `O km rodado chegou até ${fmtDay(cut)}`}: as quebras e o MKBF do mês contam até ${fmtDay(cut)}, o último dia com as duas fontes.`,
+    });
+  }
 
   // Dias atípicos: planilha incompleta, sem comparável, feriados.
   for (const d of days) {
@@ -401,16 +451,19 @@ function buildInsights(
   }
 
   // Quebras e MKBF.
+  // Só os dias que entram na conta (até o corte): as quebras e os dias do divisor são os mesmos.
   const f = core.totals.failures;
-  const worstF = days.reduce((a, b) => (b.failures > a.failures ? b : a));
-  const avgF = f / days.length;
-  const prevDays = prev.days.filter((d) => !d.empty).length;
+  const counted = days.filter((d) => !d.mkbfPending);
+  const worstF = counted.reduce<BoardDay | null>((a, b) => (!a || b.failures > a.failures ? b : a), null);
+  const avgF = counted.length > 0 ? f / counted.length : 0;
+  const prevDays = prev.days.filter((d) => !d.empty && !d.mkbfPending).length;
   const prevAvgF = prevDays > 0 ? prev.totals.failures / prevDays : null;
   // Mês parcial se compara por dia, não pelo total (18 dias contra 31 não dizem nada).
-  const partial = core.lastDataDate !== null && core.lastDataDate < lastDayOf(core.month);
+  const failuresThrough = counted.length > 0 ? counted[counted.length - 1]!.date : null;
+  const partial = failuresThrough !== null && failuresThrough < lastDayOf(core.month);
   const dF = partial ? changePct(avgF, prevAvgF) : changePct(f, prev.totals.failures || null);
-  if (f > 0) {
-    out.push({ kind: 'failures', tone: dF !== null && dF > 5 ? 'bad' : dF !== null && dF < -5 ? 'good' : 'info', date: worstF.date, title: `${fmtInt(f)} quebras${partial ? ` até ${fmtDay(core.lastDataDate as string)}` : ' no mês'}${dF !== null ? `, ${fmtPct(Math.abs(dF))} ${dF > 0 ? 'mais' : 'menos'}${partial ? ' por dia' : ''} que em ${prevName}` : ''}`, text: `Média de ${avgF.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por dia${prevAvgF !== null ? ` (${prevAvgF.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} em ${prevName})` : ''}; o pior dia foi ${fmtDay(worstF.date)} (${WEEKDAYS_PT[worstF.weekday]}), com ${worstF.failures}.` });
+  if (f > 0 && worstF) {
+    out.push({ kind: 'failures', tone: dF !== null && dF > 5 ? 'bad' : dF !== null && dF < -5 ? 'good' : 'info', date: worstF.date, title: `${fmtInt(f)} quebras${partial ? ` até ${fmtDay(failuresThrough as string)}` : ' no mês'}${dF !== null ? `, ${fmtPct(Math.abs(dF))} ${dF > 0 ? 'mais' : 'menos'}${partial ? ' por dia' : ''} que em ${prevName}` : ''}`, text: `Média de ${avgF.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por dia${prevAvgF !== null ? ` (${prevAvgF.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} em ${prevName})` : ''}; o pior dia foi ${fmtDay(worstF.date)} (${WEEKDAYS_PT[worstF.weekday]}), com ${worstF.failures}.` });
   }
   const mk = core.totals.mkbf;
   const dM = changePct(mk, prev.totals.mkbf);

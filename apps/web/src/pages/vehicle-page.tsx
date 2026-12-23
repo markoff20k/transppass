@@ -38,6 +38,7 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { VehicleScanTab } from '@/components/fleet/vehicle-scan';
+import { preventiveGap, estimatedKmText, skippedWindowText } from '@/lib/preventive-situation';
 import { availabilityHoursPerCar, availabilityTargetPct, availabilityTargetRate, formatHoursPerDay, formatTargetPct } from '@/components/dashboard/availability-goal';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { InfoTip } from '@/components/ui/info-tip';
@@ -212,6 +213,10 @@ export function VehiclePage() {
   // O mesmo número do indicador e do medidor: uma casa, arredondado uma vez só.
   const availPct = s.availability === null ? null : Math.round(s.availability * 1000) / 10;
   const pkg = o.nextPackage;
+  // A situação vem da conta do cartão das preventivas: vencida só depois do limite da tolerância, sem serviço.
+  const pkgGap = pkg ? preventiveGap(pkg.situation, pkg.kmToWindow) : null;
+  const pkgSkipped = skippedWindowText(pkg?.situation);
+  const pkgKmNote = estimatedKmText(pkg?.situation);
 
   return (
     <div className="vpage">
@@ -322,11 +327,21 @@ export function VehiclePage() {
           <div className="tp-card__head"><div><h3>Manutenção</h3><span className="chart__hint">o que vence primeiro neste carro</span></div></div>
           <div className="vpage__gauge">
             <div className="vpage__gauge-head">
-              <span>Preventiva {pkg ? pkg.name : ''}</span>
-              {pkg ? <b className={pkg.kmToWindow < 0 ? 'tp-pending-text' : undefined}>{pkg.kmToWindow < 0 ? `venceu há ${formatNumber(-pkg.kmToWindow)} km` : `vence em ${formatNumber(pkg.kmToWindow)} km`}</b> : <b className="tp-muted">sem plano</b>}
+              <span title={pkg ? `Preventiva ${pkg.name}` : undefined}>Preventiva {pkg ? pkg.name : ''}</span>
+              {pkg && pkgGap ? <b className={pkgGap.over ? 'tp-pending-text' : undefined}>{pkg.kmToWindow >= 0 ? `vence ${pkgGap.short}` : pkgGap.short}</b> : <b className="tp-muted">sem plano</b>}
             </div>
-            <span className={`vpage__bar${pkg && pkg.kmToWindow < 0 ? ' is-over' : pkg && pkg.progress >= 0.85 ? ' is-near' : ''}`}><i style={{ width: `${Math.round(Math.min(1, pkg?.progress ?? 0) * 100)}%` }} /></span>
-            {pkg && <span className="vpage__gauge-note">janela em {formatNumber(pkg.windowKm)} km{pkg.daysToWindow !== null && pkg.kmToWindow >= 0 ? ` · ~${pkg.daysToWindow} dias` : ''} · <Link to="/preventiva">programar</Link></span>}
+            <span className={`vpage__bar${pkgGap?.over ? ' is-over' : pkg && pkg.progress >= 0.85 ? ' is-near' : ''}`}><i style={{ width: `${Math.round(Math.min(1, pkg?.progress ?? 0) * 100)}%` }} /></span>
+            {pkg && (
+              <span className="vpage__gauge-note">
+                {pkgGap?.over && <><span className="tp-pending-text">Vencida</span> · </>}
+                janela em {formatNumber(pkg.windowKm)} km
+                {pkg.situation?.limitKm != null && pkg.kmToWindow < 0 ? ` · limite em ${formatNumber(pkg.situation.limitKm)} km` : ''}
+                {pkg.daysToWindow !== null && pkg.kmToWindow >= 0 ? ` · ~${pkg.daysToWindow} ${pkg.daysToWindow === 1 ? 'dia' : 'dias'}` : ''} · <Link to="/preventiva">programar</Link>
+              </span>
+            )}
+            {/* O km ao lado é o do cadastro: a situação diz com que km foi calculada. */}
+            {pkgKmNote && <span className="vpage__gauge-note">{pkgKmNote}</span>}
+            {pkgSkipped && <span className="vpage__gauge-note tp-pending-text">{pkgSkipped}</span>}
           </div>
           {o.components.map((c) => (
             <div key={c.id} className="vpage__gauge">

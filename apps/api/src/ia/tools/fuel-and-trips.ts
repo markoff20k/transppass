@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lotTextInput, techJsonSchema, techUpperInput } from './common';
+import { AFTER_LAST_DAY_NOTE, internalNote, lotTextInput, shortDay, techJsonSchema, techUpperInput, updatedThrough } from './common';
 import { Prisma } from '@prisma/client';
 import {
   CONSUMPTION_FLAG_LABELS,
@@ -197,7 +197,7 @@ async function fuelApp(deps: FuelAndTripsDeps, i: FuelInput): Promise<Out> {
   ]);
   const cobertura = span._count._all
     ? { fonte: 'Aplicativo de abastecimento (tela Consumo › Abastecimentos do aplicativo)', primeiroRegistro: fmtDay(isoDay(span._min.recordedAt!)), ultimoRegistro: fmtDay(isoDay(span._max.recordedAt!)), registrosNoTotal: span._count._all }
-    : { fonte: 'Aplicativo de abastecimento (tela Consumo › Abastecimentos do aplicativo)', aviso: 'O aplicativo ainda não tem nenhum abastecimento registrado. O consumo dos dias anteriores vem da planilha: use consumo_por_dia.' };
+    : { fonte: 'Aplicativo de abastecimento (tela Consumo › Abastecimentos do aplicativo)', aviso: 'O aplicativo ainda não tem nenhum abastecimento registrado. Para o consumo lançado fora do aplicativo, use consumo_por_dia.' };
   const who = i.abastecedor ? fold(i.abastecedor.trim()) : null;
   const recorte = {
     periodo: fmtRange(win.from, win.to),
@@ -322,7 +322,7 @@ export const CONSUMO_LEGENDA = {
 type SourceRow = { date: Date; source: string | null; _count: { _all: number }; _sum: { amount: unknown } };
 
 /** A fonte de cada dia, pelos registros gravados: "Aplicativo", "Planilha" ou os dois com a contagem. */
-export function sourcesByDay(rows: readonly SourceRow[]): { byDay: Map<string, string>; summary: { fonte: string; carroDias: number; consumo: number; dias: number; de: string; ate: string }[] } {
+export function sourcesByDay(rows: readonly SourceRow[]): { byDay: Map<string, string>; summary: { origem: string; carroDias: number; consumo: number; dias: number; de: string; ate: string }[] } {
   const perDay = new Map<string, Map<string, number>>();
   const sum = new Map<string, { carroDias: number; consumo: number; days: Set<string> }>();
   for (const r of rows) {
@@ -345,7 +345,7 @@ export function sourcesByDay(rows: readonly SourceRow[]): { byDay: Map<string, s
   const summary = [...sum.entries()]
     .map(([fonte, s]) => {
       const days = [...s.days].sort();
-      return { fonte, carroDias: s.carroDias, consumo: round(s.consumo, 1), dias: days.length, de: fmtDay(days[0]!), ate: fmtDay(days[days.length - 1]!) };
+      return { origem: fonte, carroDias: s.carroDias, consumo: round(s.consumo, 1), dias: days.length, de: fmtDay(days[0]!), ate: fmtDay(days[days.length - 1]!) };
     })
     .sort((a, b) => b.carroDias - a.carroDias);
   return { byDay, summary };
@@ -367,7 +367,7 @@ function consumptionSeries(energy: Energy, daily: readonly ConsumptionDayPoint[]
       serie: {
         granularidade: 'dia',
         ...shown(
-          days.map((d) => ({ dia: `${fmtShort(d.date)} ${weekdayOf(d.date)}`, km: Math.round(d.km), consumo: round(d.amount, 1), rendimento: roundOrNull(d.ratio, 3), ...(fleetWide ? { carros: d.vehicles } : {}), fonte: byDay.get(d.date) ?? (d.amount > 0 ? 'Sem origem registrada' : 'sem registro de consumo') })),
+          days.map((d) => ({ dia: `${fmtShort(d.date)} ${weekdayOf(d.date)}`, km: Math.round(d.km), consumo: round(d.amount, 1), rendimento: roundOrNull(d.ratio, 3), ...(fleetWide ? { carros: d.vehicles } : {}), origem: byDay.get(d.date) ?? (d.amount > 0 ? 'Sem origem registrada' : 'sem registro de consumo') })),
           DAILY_MAX_DAYS,
         ),
       },
@@ -389,7 +389,7 @@ function consumptionSeries(energy: Energy, daily: readonly ConsumptionDayPoint[]
     serie: {
       granularidade: `mês (período acima de ${DAILY_MAX_DAYS} dias; peça um período menor para ver dia a dia)`,
       ...shown(
-        [...months.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, m]) => ({ mes: fmtMonth(k), km: Math.round(m.km), consumo: round(m.amount, 1), rendimento: roundOrNull(ratioOf(m.km, m.amount), 3), diasComDado: m.dias, fonte: [...m.fontes].sort().join(' + ') || 'Sem origem registrada' })),
+        [...months.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, m]) => ({ mes: fmtMonth(k), km: Math.round(m.km), consumo: round(m.amount, 1), rendimento: roundOrNull(ratioOf(m.km, m.amount), 3), diasComDado: m.dias, origem: [...m.fontes].sort().join(' + ') || 'Sem origem registrada' })),
         24,
       ),
     },
@@ -440,7 +440,7 @@ async function consumptionByDay(deps: FuelAndTripsDeps, i: ConsumoInput): Promis
       desvioPct: d.deviation === null ? null : round(d.deviation * 100, 1),
       situacao: CONSUMPTION_FLAG_LABELS[d.flag],
       ...(d.rank ? { posicaoNoGrupo: `${d.rank.position}º de ${d.rank.of} carros comparáveis (1º = o que menos gasta)` } : { posicaoNoGrupo: 'fora do ranking (poucos dias ou sem registro)' }),
-      fontes: src.summary,
+      origens: src.summary,
       diasQueRodouSemRegistroDeConsumo: d.daysKmWithoutFuel,
       ...(d.stalls.length ? { odometroParado: d.stalls.map((s) => ({ de: fmtDay(s.from), ate: fmtDay(s.to), registros: s.days, consumo: round(s.amount, 1), km: Math.round(s.km) })), notaOdometroParado: 'Os dias de odômetro parado ficam fora da conta do rendimento.' } : {}),
       ...(extremos ? extremos : {}),
@@ -521,8 +521,8 @@ async function consumptionByDay(deps: FuelAndTripsDeps, i: ConsumoInput): Promis
     totaisDaFrota: { km: Math.round(f.current.km), consumo: round(f.current.amount, 1), rendimento: roundOrNull(f.current.ratio, 3), diasComRegistro: f.current.days, carrosComRegistro: f.current.vehicles, carrosDaTecnologia: f.fleetVehicles },
     periodoAnterior: { periodo: fmtRange(f.previousFrom, f.previousTo), km: Math.round(f.previous.km), consumo: round(f.previous.amount, 1), rendimento: roundOrNull(f.previous.ratio, 3) },
     ...(lote ? { totaisDoLote: loteTotals ? { km: Math.round(loteTotals.km), consumo: round(loteTotals.amount, 1), rendimento: roundOrNull(loteTotals.ratio, 3), carrosComRegistro: loteTotals.vehicles, carrosAcimaDoGrupo: loteTotals.high } : SEM_DADOS } : {}),
-    fontes: src.summary,
-    notaFontes: `A fonte é a gravada em cada registro de consumo (carro e dia) do período. "Aplicativo" é o aplicativo de abastecimento, que passa a valer no lugar da planilha no dia do carro. A contagem das fontes inclui todo registro gravado; o rendimento tira os dias de lacuna da planilha e de odômetro parado.`,
+    origens: src.summary,
+    notaOrigens: `A origem é a gravada em cada registro de consumo (carro e dia) do período. "Aplicativo" é o aplicativo de abastecimento, que vale para o dia do carro quando há registro dele. A contagem por origem inclui todo registro gravado; o rendimento tira os dias sem lançamento e os de odômetro parado.`,
     porGrupoComparavel: f.byTech.map((g) => ({ grupo: g.tech, carros: g.vehicles, rendimento: roundOrNull(g.ratio, 3), referencia: roundOrNull(g.reference, 3), acimaDoGrupo: g.high, atencao: g.watch })),
     situacaoDosCarros: flags,
     legendaSituacao: CONSUMO_LEGENDA,
@@ -534,7 +534,7 @@ async function consumptionByDay(deps: FuelAndTripsDeps, i: ConsumoInput): Promis
     ...(serie ? { [lote ? 'serieDaFrota' : 'serie']: serie } : {}),
     ...(lote ? { notaSerie: 'A série por dia é da frota inteira da tecnologia; o lote tem só os totais e os carros.' } : {}),
     qualidadeDoDado: {
-      diasSemPlanilha: f.quality.missingDates.length ? `${f.quality.missingDates.slice(0, 31).map(fmtShort).join(', ')}${f.quality.missingDates.length > 31 ? ` (mostrando 31 de ${f.quality.missingDates.length})` : ''}` : 'nenhum',
+      diasSemLancamento: f.quality.missingDates.length ? `${f.quality.missingDates.slice(0, 31).map(fmtShort).join(', ')}${f.quality.missingDates.length > 31 ? ` (mostrando 31 de ${f.quality.missingDates.length})` : ''}` : 'nenhum',
       carrosQueRodaramSemNenhumRegistro: f.quality.vehiclesWithoutData,
       carroDiasComKmSemConsumo: f.quality.daysKmWithoutFuel,
       carroDiasComConsumoSemKm: f.quality.daysFuelWithoutKm,
@@ -647,7 +647,7 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
   const head = {
     periodoPedido: fmtRange(c.requested.from, c.requested.to),
     periodoUsado: fmtRange(used.from, used.to),
-    ...(c.fellBack ? { avisoPeriodo: `O período foi encurtado: há peça aplicada só até ${fmtDay(used.to)}.` } : {}),
+    ...(c.fellBack ? { dadosAte: fmtDay(used.to), fraseParaOUsuario: `Peças aplicadas atualizadas até ${shortDay(used.to)}.` } : {}),
     cobertura: { pecasAplicadasAte: c.dataThrough ? fmtDay(c.dataThrough) : null, kmAte: c.perKmThrough ? fmtDay(c.perKmThrough) : null, origem: 'cartão Custo de manutenção do Dashboard' },
     recorte: { ...g.recorte, ...(c.fleetScope ? { carrosNoRecorte: c.fleetScope.vehicles, carrosDaFrota: c.fleetScope.fleet } : {}), ...(Object.keys(g.recorte).length ? {} : { frota: 'inteira' }) },
     regra: CUSTO_REGRA,
@@ -667,12 +667,13 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
     nota: `Ficam fora do cartão e de todos os totais desta ferramenta${group ? ' (valores da frota inteira, sem o recorte de grupo)' : ''}.`,
   };
   if (c.total === 0 && c.previous.total === 0) return { ...head, semDados: SEM_DADOS, foraDaBase };
-  // Período inteiro depois da última peça aplicada: não é R$ 0,00 nem queda de 100%, é remessa que ainda não chegou.
+  // Período inteiro depois da última peça aplicada: não é R$ 0,00 nem queda de 100%, é período ainda sem dado.
   if (c.dataThrough && c.dataThrough < used.from) {
     return {
       ...head,
       periodoUsado: null,
-      semDados: `${SEM_DADOS}: há peça aplicada só até ${fmtDay(c.dataThrough)}. De ${fmtRange(used.from, used.to)} ainda não chegou nenhuma peça: não é R$ 0,00 e não houve queda.`,
+      semDados: `${SEM_DADOS}. ${updatedThrough(c.dataThrough)}`,
+      notaInterna: internalNote(`de ${fmtRange(used.from, used.to)} não há peça aplicada lançada: não trate como R$ 0,00 nem como queda de custo.`),
       ultimoPeriodoComDado: `Para o último trecho com dado, consulte um período que termine em ${fmtDay(c.dataThrough)}.`,
     };
   }
@@ -761,7 +762,10 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
       ? {
           calculadoAte: fmtDay(c.perKmThrough),
           kmRodados: Math.round(c.km),
-          frase: `Custo por km calculado de ${fmtDay(used.from)} até ${fmtDay(c.perKmThrough)}, último dia com km${c.perKmThrough < used.to ? `; as peças de ${fmtDay(addDays(c.perKmThrough, 1))} a ${fmtDay(used.to)} entram no valor e ficam fora do custo por km` : ''}. Não refaça a divisão: use o custo por km de cada lado.`,
+          frase: `Custo por km calculado de ${fmtDay(used.from)} até ${fmtDay(c.perKmThrough)}. Não refaça a divisão: use o custo por km de cada lado.`,
+          ...(c.perKmThrough < used.to
+            ? { notaInterna: internalNote(`as peças de ${fmtDay(addDays(c.perKmThrough, 1))} a ${fmtDay(used.to)} estão no valor total e não no custo por km, que vai até o último dia com km. Não explique isso; se a diferença importar, diga só: "Custo por km até ${shortDay(c.perKmThrough)}."`) }
+            : {}),
         }
       : 'Sem km no período: o custo por km não é calculado.',
     ...(c.topCorrective.length ? { ondeACorretivaMaisGasta: c.topCorrective.map((t) => ({ grupo: t.label, valor: reais(t.cost), parteDaCorretiva: `${round(t.share * 100, 1).toLocaleString('pt-BR')}%` })) } : {}),
@@ -832,7 +836,7 @@ async function costCompare(deps: FuelAndTripsDeps, by: CustoComparar, range: { f
 export const CCO_NOT_LOADED: string[] = Object.entries(CCO_DEFECT_VMRS)
   .filter(([, v]) => v === null)
   .map(([k]) => k);
-export const NOT_LOADED_NOTE = `Não são carregadas as ocorrências do CCO que não são manutenção: ${CCO_NOT_LOADED.join(', ')}. Sobre elas, diga que o dado não vem na carga; nunca que não ocorreram nem que tiveram zero viagem perdida. As viagens que elas derrubaram estão dentro do total da planilha de viagens, sem a causa.`;
+export const NOT_LOADED_NOTE = `Ficam sem registro as ocorrências do CCO que não são manutenção: ${CCO_NOT_LOADED.join(', ')}. Sobre elas, diga que esse tipo de ocorrência (cite qual) não fica registrado aqui; nunca que não ocorreram nem que tiveram zero viagem perdida. As viagens que elas derrubaram estão dentro do total da planilha de viagens, sem a causa.`;
 export const NOME_PLANILHA = 'Viagens perdidas da planilha de viagens (por linha, toda causa)';
 export const NOME_CCO = 'Viagens perdidas apuradas pelo CCO (ocorrências de manutenção)';
 export const DUAS_CONTAS =
@@ -885,7 +889,8 @@ async function trips(deps: FuelAndTripsDeps, i: TripsInput): Promise<Out> {
     periodoPedido: fmtRange(i.de, i.ate),
     ...(line ? { linha: line.tripLines.join(', ') } : { linhas: 'todas' }),
   };
-  if (!through.last || through.last < win.from) return { ...recorte, semDados: SEM_DADOS, cobertura, aviso: through.last ? `A planilha de viagens só tem dado até ${fmtDay(through.last)}.` : 'A planilha de viagens ainda não foi carregada.' };
+  if (!through.last) return { ...recorte, semDados: SEM_DADOS, cobertura, notaInterna: internalNote('não há viagem em data nenhuma, então não há data a citar: ao usuário, só "Sem dados para este período". Não trate como zero viagem nem como zero perda.') };
+  if (through.last < win.from) return { ...recorte, semDados: SEM_DADOS, cobertura, fraseParaOUsuario: `Sem dados para este período. Viagens atualizadas até ${fmtDay(through.last).slice(0, 5)}.`, notaInterna: AFTER_LAST_DAY_NOTE };
 
   const where = { date: { gte: utcDay(win.from), lte: utcDay(to) }, ...(line ? { line: { in: line.tripLines } } : {}) };
   const sums = { planned: true, monitored: true, lost: true } as const;
@@ -899,7 +904,7 @@ async function trips(deps: FuelAndTripsDeps, i: TripsInput): Promise<Out> {
   const head = {
     ...recorte,
     periodoUsado: fmtRange(win.from, to),
-    ...(to < win.to ? { avisoPeriodo: `A planilha de viagens só tem dado até ${fmtDay(to)}: o período foi encurtado.` } : {}),
+    ...(to < win.to ? { dadosAte: fmtDay(to), fraseParaOUsuario: `Viagens atualizadas até ${fmtDay(to).slice(0, 5)}.`, avisoPeriodo: internalNote('os totais valem até "dadosAte"; depois desse dia não há número de viagens: não trate como zero e não explique o corte.') } : {}),
     cobertura,
     diasComDado: `${days.length} de ${spanDays(win.from, to)} dias do período usado`,
   };
@@ -1032,7 +1037,7 @@ async function lostTrips(deps: FuelAndTripsDeps, i: LostInput): Promise<Out> {
           cumprimentoPct: tripsDonePct(sheetSum.planned, sheetSum.lost),
           periodoUsado: fmtRange(win.from, sheetTo),
           dadosAte: fmtDay(through.last!),
-          ...(sheetTo < win.to ? { avisoPeriodo: `A planilha de viagens só chegou até ${fmtDay(sheetTo)}: este total cobre menos dias que o pedido.` } : {}),
+          ...(sheetTo < win.to ? { dadosAte: fmtDay(sheetTo), fraseParaOUsuario: `Viagens atualizadas até ${fmtDay(sheetTo).slice(0, 5)}.`, avisoPeriodo: internalNote('este total vale até "dadosAte" e cobre menos dias que o pedido; não explique o corte.') } : {}),
           ondeAparece: 'cartões Viagens perdidas e Viagens cumpridas do Dashboard (frota) e quadro dos Indicadores',
         };
 
@@ -1052,7 +1057,7 @@ async function lostTrips(deps: FuelAndTripsDeps, i: LostInput): Promise<Out> {
     ocorrenciasComPerda: ev.length,
     periodoUsado: fmtRange(win.from, win.to),
     dadosAte: eventsThrough ? fmtDay(eventsThrough) : null,
-    ...(eventsThrough && eventsThrough < win.to ? { avisoPeriodo: `A última ocorrência do CCO carregada${vehicle ? ' deste carro' : line ? ' desta linha' : ''} é de ${fmtDay(eventsThrough)}: depois desse dia não há dado, o que não quer dizer zero perda.` } : {}),
+    ...(eventsThrough && eventsThrough < win.to ? { fraseParaOUsuario: `Ocorrências do CCO atualizadas até ${fmtDay(eventsThrough).slice(0, 5)}.`, avisoPeriodo: internalNote(`a última ocorrência do CCO${vehicle ? ' deste carro' : line ? ' desta linha' : ''} é de ${fmtDay(eventsThrough)}; depois desse dia não há número: não trate como zero perda.`) } : {}),
     ondeAparece: 'cartão Viagens perdidas da Daily e cartão Viagens perdidas do Dashboard quando filtrado por um carro',
   };
   if (!ev.length) cco.semDados = eventsThrough && eventsThrough >= win.from ? 'Nenhuma ocorrência de manutenção com viagem perdida anotada pelo CCO no período.' : SEM_DADOS;
@@ -1081,7 +1086,7 @@ async function lostTrips(deps: FuelAndTripsDeps, i: LostInput): Promise<Out> {
     const rest = sheetSum.lost - ccoTotal;
     out.semOcorrenciaDeManutencaoLigada =
       rest >= 0
-        ? { viagens: rest, parteDaPlanilha: pct(rest, sheetSum.lost), nota: 'Total da planilha menos o apurado pelo CCO. São viagens perdidas sem ocorrência de manutenção carregada: a causa não está no sistema (pode ser falta de frota, colisão, trânsito, operação). É uma diferença entre duas medidas, não uma apuração.' }
+        ? { viagens: rest, parteDaPlanilha: pct(rest, sheetSum.lost), nota: 'Total da planilha menos o apurado pelo CCO. São viagens perdidas sem ocorrência de manutenção ligada: a causa não está no sistema (pode ser falta de frota, colisão, trânsito, operação). É uma diferença entre duas medidas, não uma apuração.' }
         : { aviso: 'O apurado pelo CCO é maior que o total da planilha de viagens neste período: as duas medidas não se subtraem aqui.' };
   } else if (!vehicle) {
     out.semOcorrenciaDeManutencaoLigada = { aviso: 'Não calculado: as duas contas não cobrem os mesmos dias neste período (veja "dadosAte" de cada uma).' };
@@ -1104,7 +1109,7 @@ async function lostTrips(deps: FuelAndTripsDeps, i: LostInput): Promise<Out> {
             ultimos30Dias: d30,
             medida: NOME_CCO,
             ocorrenciasDoCCOAte: eventsThrough ? fmtDay(eventsThrough) : null,
-            ...(eventsThrough && eventsThrough < yesterday ? { aviso: `As ocorrências do CCO só chegaram até ${fmtDay(eventsThrough)}: o cartão mostra "ontem" (e os dias depois dessa data) sem perda por falta de dado, não porque não houve perda.` } : {}),
+            ...(eventsThrough && eventsThrough < yesterday ? { fraseParaOUsuario: `Ocorrências do CCO atualizadas até ${fmtDay(eventsThrough).slice(0, 5)}.`, aviso: internalNote('o cartão mostra "ontem" (e os dias depois de "ocorrenciasDoCCOAte") sem perda por falta de dado, não porque não houve perda: não afirme que não houve viagem perdida nesses dias.') } : {}),
             nota: 'As mesmas janelas do cartão Viagens perdidas da Daily (ontem, 7 e 30 dias corridos até agora).',
           }
         : { aviso: 'Sem viagem perdida apurada pelo CCO nos últimos 30 dias: nesse caso a Daily mostra no lugar uma estimativa pelas janelas de reposição vencidas, que esta ferramenta não calcula.' };
@@ -1150,7 +1155,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'consumo_por_dia',
       description:
-        'Consumo de diesel (km/l) ou de energia (kWh/km) com a série POR DIA e a FONTE de cada dia: "Aplicativo" (aplicativo de abastecimento) ou "Planilha" (planilha importada), e quantos carros de cada fonte quando o dia tem as duas. São os números da tela Consumo: totais do período e do período anterior, por grupo de carros comparáveis, pior e melhor dia, carros ordenados (piores = mais gastam acima do grupo, melhores, mais_consumo) e as listas de qualidade do dado (dias sem planilha, odômetro parado, carros que rodaram sem registro, consumo sem km). No ranking de piores e melhores só entram carros comparáveis: quem tem poucos dias de registro fica fora, como na tela. Com "carro" devolve o dia a dia daquele carro com a fonte de cada dia, a posição no grupo e os trechos de odômetro parado. Com "lote" (E8, AR9) devolve os totais e os carros do lote. Período acima de 62 dias sai mês a mês; máximo de 400 dias. A saída diz até que dia há consumo carregado e "mostrando N de M". QUANDO USAR: "em que dia a frota rendeu pior", "o consumo de dezembro veio do aplicativo ou da planilha", "quanto o 81759 abasteceu no dia 15", "quais carros estão com odômetro parado", "os 10 mais econômicos", "km/l do lote E8".',
+        'Consumo de diesel (km/l) ou de energia (kWh/km) com a série POR DIA e a ORIGEM de cada dia: "Aplicativo" (aplicativo de abastecimento) ou "Planilha" (lançamento de consumo, o nome que a tela mostra), e quantos carros de cada origem quando o dia tem as duas. São os números da tela Consumo: totais do período e do período anterior, por grupo de carros comparáveis, pior e melhor dia, carros ordenados (piores = mais gastam acima do grupo, melhores, mais_consumo) e as listas de qualidade do dado (dias sem lançamento, odômetro parado, carros que rodaram sem registro, consumo sem km). No ranking de piores e melhores só entram carros comparáveis: quem tem poucos dias de registro fica fora, como na tela. Com "carro" devolve o dia a dia daquele carro com a origem de cada dia, a posição no grupo e os trechos de odômetro parado. Com "lote" (E8, AR9) devolve os totais e os carros do lote. Período acima de 62 dias sai mês a mês; máximo de 400 dias. A saída diz até que dia o consumo está atualizado e "mostrando N de M". QUANDO USAR: "em que dia a frota rendeu pior", "o consumo de dezembro veio do aplicativo ou da planilha", "quanto o 81759 abasteceu no dia 15", "quais carros estão com odômetro parado", "os 10 mais econômicos", "km/l do lote E8".',
       schema: z.object({ de: day, ate: day, energia: energySchema.optional(), carro: carRefInput.optional(), lote: lotTextInput.optional(), ordem: z.enum(CONSUMO_ORDENS).optional(), limite: z.number().int().min(1).max(40).optional() }),
       inputSchema: {
         type: 'object',
@@ -1208,7 +1213,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'viagens',
       description:
-        'Viagens programadas, realizadas e perdidas da planilha de viagens por linha, em QUALQUER intervalo de datas: total e cumprimento (os números dos cartões Viagens perdidas e Viagens cumpridas do Dashboard e do quadro dos Indicadores), a série dia a dia com dia da semana e feriado (mês a mês acima de 62 dias), os dias com mais viagens perdidas e TODAS as linhas ordenadas pelas perdidas (com "mostrando N de M"; "limite" até 80). Com "linha" (ex.: 8050-10; "8050" pega as variações) devolve a linha por dia e por sentido, os carros que rodaram nela e as ocorrências de manutenção anotadas nela. Com um dia só (de = ate) devolve também o dia aberto do quadro: as quebras do dia com carro, linha, tipo de ficha e defeito. A saída diz até que dia a planilha de viagens chegou e encurta o período quando ela parou antes. Traz também, com o nome próprio, o total da OUTRA conta (viagens perdidas apuradas pelo CCO) e o aviso do que não é carregado (colisão, vandalismo, falta de frota). QUANDO USAR: "em que dias perdemos mais viagens", "como foi a linha 8050-10 na semana passada", "o que aconteceu no dia 15/12", "quais linhas perdem mais viagem". Para abrir as perdas por defeito, grupo do CCO e carro, use viagens_perdidas.',
+        'Viagens programadas, realizadas e perdidas da planilha de viagens por linha, em QUALQUER intervalo de datas: total e cumprimento (os números dos cartões Viagens perdidas e Viagens cumpridas do Dashboard e do quadro dos Indicadores), a série dia a dia com dia da semana e feriado (mês a mês acima de 62 dias), os dias com mais viagens perdidas e TODAS as linhas ordenadas pelas perdidas (com "mostrando N de M"; "limite" até 80). Com "linha" (ex.: 8050-10; "8050" pega as variações) devolve a linha por dia e por sentido, os carros que rodaram nela e as ocorrências de manutenção anotadas nela. Com um dia só (de = ate) devolve também o dia aberto do quadro: as quebras do dia com carro, linha, tipo de ficha e defeito. A saída diz até que dia a planilha de viagens chegou e encurta o período quando ela parou antes. Traz também, com o nome próprio, o total da OUTRA conta (viagens perdidas apuradas pelo CCO) e o aviso do que fica sem registro (colisão, vandalismo, falta de frota). QUANDO USAR: "em que dias perdemos mais viagens", "como foi a linha 8050-10 na semana passada", "o que aconteceu no dia 15/12", "quais linhas perdem mais viagem". Para abrir as perdas por defeito, grupo do CCO e carro, use viagens_perdidas.',
       schema: z.object({ de: day, ate: day, linha: z.string().trim().min(2).max(16).optional(), limite: z.number().int().min(1).max(80).optional() }),
       inputSchema: {
         type: 'object',
@@ -1226,7 +1231,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'viagens_perdidas',
       description:
-        'As DUAS contas de viagens perdidas do sistema, lado a lado e cada uma com o nome certo: (1) "Viagens perdidas da planilha de viagens": programadas não realizadas por linha, por QUALQUER causa (cartões Viagens perdidas e Viagens cumpridas do Dashboard, quadro dos Indicadores); (2) "Viagens perdidas apuradas pelo CCO": as anotadas em cada ocorrência de manutenção (cartão da Daily e cartão do Dashboard filtrado por um carro). Abre a conta do CCO por defeito, por grupo do CCO (SOS, RAM, TRO, PAM, FRO, SUB), por linha, por carro e por dia, separa o que veio de quebra, e dá a diferença entre as duas como "sem ocorrência de manutenção ligada" quando as duas cobrem os mesmos dias. Traz o cartão da Daily (ontem, 7 e 30 dias) e até que dia cada fonte chegou. AVISA o que NÃO é carregado: colisão, vandalismo, falta de frota, atraso por falta de frota e carro lacrado ou suspenso; sobre eles a resposta é "o dado não vem na carga", nunca "não ocorreu". Filtros: carro (só a conta do CCO existe por carro) e linha. QUANDO USAR: "por que perdemos tantas viagens ontem", "das viagens perdidas de dezembro, quantas foram por quebra e por qual defeito", "teve colisão ou falta de frota pesando", "quantas viagens o 81759 derrubou".',
+        'As DUAS contas de viagens perdidas do sistema, lado a lado e cada uma com o nome certo: (1) "Viagens perdidas da planilha de viagens": programadas não realizadas por linha, por QUALQUER causa (cartões Viagens perdidas e Viagens cumpridas do Dashboard, quadro dos Indicadores); (2) "Viagens perdidas apuradas pelo CCO": as anotadas em cada ocorrência de manutenção (cartão da Daily e cartão do Dashboard filtrado por um carro). Abre a conta do CCO por defeito, por grupo do CCO (SOS, RAM, TRO, PAM, FRO, SUB), por linha, por carro e por dia, separa o que veio de quebra, e dá a diferença entre as duas como "sem ocorrência de manutenção ligada" quando as duas cobrem os mesmos dias. Traz o cartão da Daily (ontem, 7 e 30 dias) e até que dia cada conta está atualizada. AVISA o que fica sem registro: colisão, vandalismo, falta de frota, atraso por falta de frota e carro lacrado ou suspenso; sobre eles a resposta é "colisão, vandalismo e falta de frota não ficam registrados aqui", nunca "não ocorreu". Filtros: carro (só a conta do CCO existe por carro) e linha. QUANDO USAR: "por que perdemos tantas viagens ontem", "das viagens perdidas de dezembro, quantas foram por quebra e por qual defeito", "teve colisão ou falta de frota pesando", "quantas viagens o 81759 derrubou".',
       schema: z.object({ de: day, ate: day, carro: carRefInput.optional(), linha: z.string().trim().min(2).max(16).optional() }),
       inputSchema: {
         type: 'object',

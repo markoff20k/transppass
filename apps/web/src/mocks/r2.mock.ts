@@ -82,6 +82,7 @@ function buildTimeline(): KmTimelineRow[] {
       scheduleStatus: sched?.status ?? null,
       backlogCount: v.code === '10001' ? 2 : v.code === '10003' ? 1 : 0,
       alert: kmTo < 0 ? 'overdue' : kmTo <= 1000 ? 'due-soon' : 'ok',
+      preventive: null,
     };
   });
 }

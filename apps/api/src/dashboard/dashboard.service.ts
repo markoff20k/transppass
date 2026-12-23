@@ -43,7 +43,7 @@ import { FLEET_UNIVERSE, fleetFacets, resolveFleetGroup } from './fleet-group';
 import { previousRangeOf } from './previous-range';
 import { bacalhauVehicles } from './bacalhau';
 import { fleetNow } from './garage-flow';
-import { lastKmDay, mkbfEnd } from './km-through';
+import { BREAKDOWN_WHERE, mkbfEnd, mkbfThrough } from './km-through';
 import { recordsThrough } from './opened-full-day';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
@@ -116,9 +116,12 @@ export class DashboardService {
     // Só o que o centro de comando mostra: disponibilidade por hora, tempo parado, quebras por dia e
     // últimos eventos têm rotas próprias (cada card busca o seu período) e saíram daqui — a página
     // principal chega mais rápido e os cards de baixo não esperam por ela.
-    // O MKBF só vale até o último dia com km: as fichas de quebra chegam antes da remessa de km, e
-    // quebra de dia sem km derrubava o número (o cartão MKBF já corta assim; os dois têm de bater).
+    // O MKBF só vale até o último dia com as duas fontes (km e fichas de quebra): quebra de dia sem
+    // km derruba o número, e km de dia sem ficha conta zero quebra e infla o número. É o corte do
+    // cartão MKBF e do quadro do mês (`mkbfThrough`); os três têm de bater.
     const dataThrough = await this.dataThroughAll();
+    const cut = dataThrough.mkbf ?? null;
+    const cutBy = cut ? (dataThrough.km && cut < dataThrough.km ? ('fichas' as const) : ('km' as const)) : null;
     const [
       vehicles,
       mkbfSeries,
@@ -135,18 +138,18 @@ export class DashboardService {
       prevMonthMkbf,
     ] = await Promise.all([
       this.vehicles(now),
-      this.mkbfSeries(now, months, dataThrough.km),
-      this.metrics.mkbf(from, mkbfEnd(periodEnd, dataThrough.km)),
-      this.metrics.mkbf(last30From, mkbfEnd(now, dataThrough.km)),
+      this.mkbfSeries(now, months, cut),
+      this.metrics.mkbf(from, mkbfEnd(periodEnd, cut)),
+      this.metrics.mkbf(last30From, mkbfEnd(now, cut)),
       this.prisma.workOrder.count({ where: { releasedAt: { gte: todayStart, lte: now }, ...NOT_CLEANING, ...ROOT_WORK_ORDER } }),
       this.availabilityDelta(now),
       this.waitingVehicles(now),
       this.workOrders(now, from, periodEnd),
       this.materials(now),
       this.alerts(),
-      this.backs(now, monthStart, Math.round((now.getTime() - monthStart.getTime()) / DAY_MS) + 1, dataThrough.km),
-      this.metrics.mkbf(monthStart, mkbfEnd(now, dataThrough.km)),
-      this.metrics.mkbf(prevMonthStart, mkbfEnd(prevMonthEnd, dataThrough.km)),
+      this.backs(now, monthStart, Math.round((now.getTime() - monthStart.getTime()) / DAY_MS) + 1, cut),
+      this.metrics.mkbf(monthStart, mkbfEnd(now, cut)),
+      this.metrics.mkbf(prevMonthStart, mkbfEnd(prevMonthEnd, cut)),
     ]);
 
     // Bacalhau como na Garagem / Fila (bacalhau.ts, a regra única do Dashboard): o carro travado
@@ -204,8 +207,9 @@ export class DashboardService {
         month: {
           month: monthKey(monthStart),
           from: monthStart.toISOString(),
-          // Até onde a remessa chegou: o número é "do mês até 17/11", não "até hoje".
-          to: dataThrough.km && dataThrough.km >= isoDay(monthStart) ? dataThrough.km : isoDay(now),
+          // Até onde as remessas chegaram: o número é "do mês até 17/11", não "até hoje".
+          to: cut && cut >= isoDay(monthStart) ? cut : isoDay(now),
+          ...(cut && cut >= isoDay(monthStart) && cutBy ? { toBy: cutBy } : {}),
           kmTraveled: monthMkbf.kmTraveled,
           unscheduledReturns: monthMkbf.unscheduledReturns,
           mkbf: monthMkbf.mkbf,
@@ -227,15 +231,21 @@ export class DashboardService {
     };
   }
 
-  /** Até quando a remessa do ERP-JB chegou: o último dia com km e com ficha de quebra. */
-  private async dataThrough(): Promise<Pick<DashboardDataThrough, 'km' | 'failures'>> {
-    const [km, failures] = await Promise.all([
-      this.prisma.odometerReading.aggregate({ where: { status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, _max: { readAt: true } }),
-      this.prisma.failureEvent.aggregate({ where: { isUnscheduledReturn: true }, _max: { reportedAt: true } }),
+  /**
+   * Até quando as remessas chegaram: o último dia com km, o último dia completo de fichas de quebra
+   * IMPORTADAS (o evento registrado no próprio sistema entra na hora e não diz que a remessa
+   * chegou) e o último dia com as duas (`mkbf`, o corte do MKBF e das Quebras). O km segue a mesma
+   * definição do corte dos cartões (`mkbfThrough`). Base sem ficha importada: o último evento de quebra.
+   */
+  private async dataThrough(): Promise<Pick<DashboardDataThrough, 'km' | 'failures' | 'mkbf'>> {
+    const [through, anyOrigin] = await Promise.all([
+      mkbfThrough(this.prisma, addDays(isoDay(new Date()), 1)),
+      this.prisma.failureEvent.aggregate({ where: BREAKDOWN_WHERE, _max: { reportedAt: true } }),
     ]);
     return {
-      km: km._max.readAt ? isoDay(km._max.readAt) : null,
-      failures: failures._max.reportedAt ? isoDay(failures._max.reportedAt) : null,
+      km: through.km,
+      failures: through.fichas ?? (anyOrigin._max.reportedAt ? isoDay(anyOrigin._max.reportedAt) : null),
+      mkbf: through.day,
     };
   }
 
@@ -291,11 +301,7 @@ export class DashboardService {
    */
   private async mkbfBack(end: Date, from: Date, days: number): Promise<DashboardBacks['mkbf']> {
     const prevFrom = new Date(from.getTime() - days * DAY_MS);
-    const where = {
-      isUnscheduledReturn: true,
-      reportedAt: { gte: from, lte: end },
-      vehicle: { application: 'FROTA' },
-    };
+    const where = { ...BREAKDOWN_WHERE, reportedAt: { gte: from, lte: end } };
     const [previous, rows, byVehicle] = await Promise.all([
       this.metrics.mkbf(prevFrom, from),
       this.prisma.failureEvent.findMany({
@@ -449,14 +455,14 @@ export class DashboardService {
     if (q.bucket === 'month') {
       const points: MkbfSeriesPoint[] = [];
       const now = new Date();
-      const kmThrough = (await this.dataThrough()).km;
+      const kmThrough = (await this.dataThrough()).mkbf ?? null;
       let km = 0;
       let returns = 0;
       for (let m = monthOf(from); m <= monthOf(to); m = shiftMonth(m, 1)) {
         const [y, mm] = m.split('-').map(Number) as [number, number];
         const start = new Date(y, mm - 1, 1);
         const endOfMonth = new Date(y, mm, 0, 23, 59, 59, 999);
-        // Até o último dia com km: o mesmo corte do cartão MKBF e da seção Agora.
+        // Até o último dia com km e fichas: o mesmo corte do cartão MKBF e da seção Agora.
         const end = mkbfEnd(endOfMonth > now ? now : endOfMonth, kmThrough);
         const r = await this.metrics.mkbf(start, end);
         km += r.kmTraveled;
@@ -484,8 +490,9 @@ export class DashboardService {
     for (let m = shiftMonth(monthOf(from), -3); m <= monthOf(to); m = shiftMonth(m, 1)) {
       const board = await this.board.board(m).catch(() => null);
       for (const d of board?.days ?? []) {
-        // Sem km não há MKBF: dia só com ficha (remessa de km ainda não chegou) fica de fora.
-        if (!d.empty && d.km > 0) days.set(d.date, { km: d.km, failures: d.failures });
+        // Sem km não há MKBF: dia só com ficha (remessa de km ainda não chegou) fica de fora, e o
+        // dia com km e ainda sem as fichas também (o corte do quadro do mês, `mkbfPending`).
+        if (!d.empty && d.km > 0 && !d.mkbfPending) days.set(d.date, { km: d.km, failures: d.failures });
       }
     }
     const hasData = (a: string, b: string) => [...days.keys()].some((k) => k >= a && k <= b);
@@ -529,11 +536,7 @@ export class DashboardService {
       dayEnd.setHours(23, 59, 59, 999);
       const [events, readings] = await Promise.all([
         this.prisma.failureEvent.findMany({
-          where: {
-            isUnscheduledReturn: true,
-            reportedAt: { gte: dayStart, lte: dayEnd },
-            vehicle: { application: 'FROTA' },
-          },
+          where: { ...BREAKDOWN_WHERE, reportedAt: { gte: dayStart, lte: dayEnd } },
           select: { reportedAt: true },
         }),
         this.prisma.odometerReading.findMany({
@@ -603,7 +606,7 @@ export class DashboardService {
     const end = startOfDay(to);
     end.setHours(23, 59, 59, 999);
     const rows = await this.prisma.failureEvent.findMany({
-      where: { reportedAt: { gte: start, lte: end > now ? now : end }, isUnscheduledReturn: true },
+      where: { ...BREAKDOWN_WHERE, reportedAt: { gte: start, lte: end > now ? now : end } },
       select: { reportedAt: true },
     });
     if (from === to) {
@@ -669,8 +672,9 @@ export class DashboardService {
       const prev = previousRangeOf({ from: reqFrom, to: reqTo }, { from: reqFrom, to: reqTo });
       return { by: q.by, items: [], total: 0, unclassified: 0, previousRange: prev, requested: { from: reqFrom, to: reqTo }, used: { from: reqFrom, to: reqTo }, fellBack: false, scope: group.scope };
     }
-    // O ranking vale até o último dia com km, o mesmo dia do cartão Quebras: ficha de dia em que o
-    // km ainda não chegou fica de fora, e os dois cartões contam as mesmas quebras no mesmo período.
+    // O ranking vale até o último dia com km e fichas, o mesmo dia do cartão Quebras: ficha de dia
+    // em que o km ainda não chegou fica de fora, e os dois cartões contam as mesmas quebras no
+    // mesmo período, no mesmo universo (BREAKDOWN_WHERE: só a frota, sem ficha cancelada).
     // Um carro sem quebra no período não recua até a última quebra dele: o ranking fica vazio
     // ("Sem dados para este período"), como o número da frente.
     const km = await this.kmWindow(reqFrom, reqTo);
@@ -686,7 +690,7 @@ export class DashboardService {
       const end = startOfDay(b);
       end.setHours(23, 59, 59, 999);
       return this.prisma.failureEvent.findMany({
-        where: { isUnscheduledReturn: true, status: { not: EventStatus.CANCELLED }, reportedAt: { gte: startOfDay(a), lte: end }, ...own },
+        where: { ...BREAKDOWN_WHERE, reportedAt: { gte: startOfDay(a), lte: end }, ...own },
         select: { vehicleId: true, ccoDefect: true, failureModeCode: true, subsystemCode: true, catalogItem: { select: { description: true } } },
       });
     };
@@ -734,13 +738,13 @@ export class DashboardService {
   }
 
   /**
-   * A janela pedida dentro do que tem km, pela regra do cartão Quebras (WidgetsService.build): se o
-   * km parou antes do começo, a janela inteira recua até o último dia com km, com o mesmo tamanho;
-   * se parou no meio, a janela termina nele. O dia é o da remessa da frota, também no recorte: recorte
-   * e frota terminam no mesmo dia e a soma dos recortes fecha com a frota.
+   * A janela pedida dentro do que tem km e fichas, pela regra do cartão Quebras (WidgetsService.build):
+   * se as remessas pararam antes do começo, a janela inteira recua até o último dia com as duas
+   * fontes, com o mesmo tamanho; se pararam no meio, a janela termina nele. O dia é o da remessa da
+   * frota, também no recorte: recorte e frota terminam no mesmo dia e a soma dos recortes fecha com a frota.
    */
   private async kmWindow(from: string, to: string): Promise<{ from: string; to: string; fellBack: boolean }> {
-    const last = await lastKmDay(this.prisma, addDays(to, 1));
+    const last = (await mkbfThrough(this.prisma, addDays(to, 1))).day;
     if (!last || last >= to) return { from, to, fellBack: false };
     if (last < from) return { from: addDays(last, -(daysBetween(from, to) - 1)), to: last, fellBack: true };
     return { from, to: last, fellBack: true };
@@ -751,9 +755,9 @@ export class DashboardService {
     const end = startOfDay(to);
     end.setHours(23, 59, 59, 999);
     const own = byVehicle(scope);
-    const any = await this.prisma.failureEvent.count({ where: { isUnscheduledReturn: true, reportedAt: { gte: startOfDay(from), lte: end }, ...own } });
+    const any = await this.prisma.failureEvent.count({ where: { ...BREAKDOWN_WHERE, reportedAt: { gte: startOfDay(from), lte: end }, ...own } });
     if (any > 0) return { from, to, fellBack: false };
-    const last = await this.prisma.failureEvent.findFirst({ where: { isUnscheduledReturn: true, reportedAt: { lt: startOfDay(from) }, ...own }, orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } });
+    const last = await this.prisma.failureEvent.findFirst({ where: { ...BREAKDOWN_WHERE, reportedAt: { lt: startOfDay(from) }, ...own }, orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } });
     if (!last) return { from, to, fellBack: false };
     const usedTo = isoDay(last.reportedAt);
     return { from: addDays(usedTo, -(daysBetween(from, to) - 1)), to: usedTo, fellBack: true };

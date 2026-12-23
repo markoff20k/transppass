@@ -19,6 +19,7 @@ import {
   type RankRow,
 } from './events-insight';
 import { realEventLabel as screenLabel } from '../../events/events.service';
+import { usesCoverageJargon } from '../coverage-guard';
 
 /** Relógio local (sem "Z"): os testes valem em qualquer fuso do servidor. */
 const NOW = new Date('2026-12-22T15:00:00');
@@ -219,7 +220,7 @@ describe('eventos: os filtros valem para a lista e para os totais', () => {
 
   it('sem evento no período: "Sem dados para este período" e a cobertura, nunca zeros', async () => {
     const out = (await setup({ events: [], lastOf: { fichas: '2026-12-10', cco: '2026-12-09', sistema: '2026-12-14' } }).eventos.run({ de: '2026-12-16', ate: '2026-12-22' })) as any;
-    expect(out.semDados).toBe('Sem dados para este período');
+    expect(out.semDados).toBe('Sem dados para este período. Eventos atualizados até 14/12.');
     expect(out.totais).toBeUndefined();
     expect(out.cobertura).toMatchObject({ fichasDeQuebraAte: '10/12/2026', ocorrenciasDoCcoAte: '09/12/2026', eventosRegistradosNoSistemaAte: '14/12/2026' });
     expect(out.nota).toMatch(/14\/12\/2026/);
@@ -229,8 +230,10 @@ describe('eventos: os filtros valem para a lista e para os totais', () => {
     const rows = [ev({ reportedAt: at('2026-12-05') }), ev({ reportedAt: at('2026-12-21'), isImported: false, fichaKind: null, ccoGroup: null })];
     const out = (await setup({ events: rows, lastKm: '2026-12-19', lastOf: { fichas: '2026-12-10' } }).eventos.run(DEZ)) as any;
     expect(out.cobertura.kmAte).toBe('19/12/2026');
-    expect(out.avisos.join(' ')).toMatch(/fichas de quebra vão até 10\/12\/2026/);
-    expect(out.avisos.join(' ')).toMatch(/km da frota vai até 19\/12\/2026/);
+    expect(out.avisos.join(' ')).toMatch(/Fichas de quebra atualizadas até 10\/12\/2026\./);
+    expect(out.avisos.join(' ')).toMatch(/km da frota até 19\/12\/2026/);
+    // O que explica a conta vai como nota interna; frase pronta, só a da data.
+    for (const a of out.avisos as string[]) expect(usesCoverageJargon(a.split('Nota interna')[0] as string)).toBe(false);
     expect(out.totais.quebras).toBe(2);
     expect(out.totais.quebrasAteOUltimoDiaComKm).toBe(1);
   });
@@ -287,7 +290,9 @@ describe('eventos: falhas que mais derrubaram carro', () => {
     );
     const f = ((await t.eventos.run(DEZ)) as any).falhasQueMaisDerrubaramCarro;
     expect(f.periodo).toBe('01/12/2026 a 19/12/2026');
-    expect(f.aviso).toMatch(/último dia com km/);
+    // O corte não é explicado: o período do cartão vem em campo, a frase é só a data e o resto é nota interna.
+    expect(f).toMatchObject({ periodoPedido: '01/12/2026 a 22/12/2026', fraseParaOUsuario: 'Os cartões do Dashboard vão até 19/12.' });
+    expect(f.aviso).toMatch(/^Nota interna \(não repita ao usuário\): este ranking é o do cartão/);
     expect(f.semDados).toBe('Sem dados para este período');
   });
 
@@ -355,7 +360,9 @@ describe('série do período', () => {
       { dia: '03/12', eventos: 1, quebras: 0, semFicha: true },
       { dia: '04/12', eventos: 0, quebras: 0, semFicha: true },
     ]);
-    expect(s.semDadoDepoisDe).toMatch(/05\/12\/2026 a 10\/12\/2026/);
+    expect(s.semDadoDepoisDe).toBe('04/12/2026');
+    expect(s.fraseParaOUsuario).toBe('Dados atualizados até 04/12.');
+    expect(s.notaInterna).toMatch(/05\/12\/2026 a 10\/12\/2026 não há evento registrado: não trate como zero/);
     expect(s.diaComMaisQuebras).toMatch(/^01\/12/);
   });
 

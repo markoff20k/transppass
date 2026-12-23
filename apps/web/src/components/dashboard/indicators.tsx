@@ -627,7 +627,8 @@ function IndicatorCard({
   const usedFrom = settled && w.fellBack ? w.used.from : from;
   const usedTo = settled && w.fellBack ? w.used.to : to;
   // A nota abaixo do número, em texto: o que a tela mostra e o title, para quando a nota corta.
-  const fallbackText = w?.fellBack && !blank && w.value !== null ? t.dash.widgets.dataOf.replace('{d}', fmtDay(w.used.to)) : '';
+  // Quando quem parou antes foram as fichas de quebra (o km já chegou além), o cartão diz "fichas até dd/mm".
+  const fallbackText = w?.fellBack && !blank && w.value !== null ? (w.fellBackBy === 'fichas' ? t.dash.widgets.fichasUntil : t.dash.widgets.dataOf).replace('{d}', fmtDay(w.used.to)) : '';
   // Os corpos com consulta própria (MKBF, Disponibilidade, Tempo parado) buscam o dado antes de o
   // cartão aparecer: o gráfico só é desenhado na tela (para a animação ser vista), mas já com o dado,
   // sem loader com o cartão à vista.

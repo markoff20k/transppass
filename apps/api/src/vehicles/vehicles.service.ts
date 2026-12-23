@@ -1,6 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { OdometerStatus, Prisma, ScheduleStatus, VehicleStatus as PrismaVehicleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
-import { nextTrigger, packagesFor } from '../scheduling/scheduling.service';
+import { packagesFor } from '../scheduling/plan-packages';
+import { planOnlySituation } from '../scheduling/preventive-situation';
+import { PreventiveSituationService } from '../scheduling/preventive-situation.service';
 import { realEventLabel } from '../events/events.service';
 import {
   AVAILABLE_STATUSES,
@@ -15,6 +17,7 @@ import {
   type ChassisModelRow,
   type VehicleClass,
   type VehicleOverview,
+  type PreventiveCarSituation,
   type MaintenanceRecordRow,
   type VehicleRecordsQuery,
   type VehicleQuery,
@@ -31,6 +34,7 @@ import { reasonOf } from '../common/work-order-reason';
 import { HOLDING_FIRST, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 import { fleetGroupOf, fleetGroupWhere } from '../dashboard/fleet-group';
+import { BREAKDOWN_WHERE } from '../dashboard/km-through';
 
 const DAY_MS = 86_400_000;
 
@@ -41,6 +45,7 @@ export class VehiclesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly fleetAvailability: AvailabilityService,
+    private readonly situations: PreventiveSituationService,
   ) {}
 
   async create(input: CreateVehicleInput, actorId: string): Promise<Vehicle> {
@@ -158,9 +163,11 @@ export class VehiclesService {
     const where = buildWhere(query);
 
     const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const [vehicles, packages, checksToday, openWos] = await Promise.all([
+    const [vehicles, packages, situations, checksToday, openWos] = await Promise.all([
       this.prisma.vehicle.findMany({ where, orderBy: { code: 'asc' }, include: { kmProjection: true } }),
       this.activePackages(now),
+      // A preventiva de cada carro pela conta do cartão: uma conta para a frota, sem consulta por carro.
+      this.situations.fleet(now),
       this.prisma.dailyCheck.findMany({ where: { checkedAt: { gte: startToday } }, orderBy: { checkedAt: 'desc' }, select: { vehicleId: true, operator: { select: { name: true } } } }),
       // Só a OS que segura o carro: a que aguarda entrada não tira o motorista do cartão.
       // Com a aberta à mão junto da de evento ou preventiva, o cartão mostra a que para o carro.
@@ -175,7 +182,7 @@ export class VehiclesService {
 
     const rows: FleetPanelRow[] = vehicles.map((v) => {
       const lastReadingAt = v.kmProjection?.lastReadingAt ?? v.lastReadingAt;
-      const next = nextPackageFor(packages, v);
+      const next = nextPackageFor(packages, v, situations.get(v.id) ?? null);
       return {
         ...toVehicle(v),
         projectedKm: v.kmProjection?.projectedKm ?? null,
@@ -187,6 +194,7 @@ export class VehiclesService {
         nextPackageName: next?.name ?? null,
         kmToNextPackage: next?.kmToWindow ?? null,
         nextPackageProgress: next?.progress ?? null,
+        preventive: next?.situation ?? null,
         driverName: driverByVehicle.get(v.id) ?? null,
         openWorkOrderCode: woByVehicle.get(v.id) ?? null,
         readyToRelease: ready.has(v.id),
@@ -288,10 +296,13 @@ export class VehiclesService {
     // "30 dias" = hoje e os 29 dias civis antes, como o seletor "Últimos 30 dias" dos cartões da página
     // (agora menos 30×24 h pegava um pedaço do 31º dia e o total não batia com o gráfico).
     const d30 = new Date(startToday.getTime() - 29 * DAY_MS);
-    const [packages, readings, events30, recentEvents, workOrders, openWo, awaitingWos, components, lastCheck, openSchedule, records, records30, lineDays] = await Promise.all([
+    const [packages, situations, readings, events30, recentEvents, workOrders, openWo, awaitingWos, components, lastCheck, openSchedule, records, records30, lineDays] = await Promise.all([
       this.activePackages(now),
+      // Só este carro: abrir a ficha não espera a carga da frota inteira (a conta é a mesma).
+      this.situations.car(id, now),
       this.prisma.odometerReading.findMany({ where: { vehicleId: id, readAt: { gte: d30 }, status: { not: OdometerStatus.REJECTED } }, select: { readAt: true, deltaKm: true } }),
-      this.prisma.failureEvent.count({ where: { vehicleId: id, reportedAt: { gte: d30 }, isUnscheduledReturn: true } }),
+      // As quebras do cartão Quebras: sem ficha cancelada, só carro da frota.
+      this.prisma.failureEvent.count({ where: { ...BREAKDOWN_WHERE, vehicleId: id, reportedAt: { gte: d30 } } }),
       this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
       // Sem as OS ligadas (limpeza, preventiva encaixada): a lista e a conta de 30 dias ficam como antes.
       this.prisma.workOrder.findMany({ where: { vehicleId: id, ...ROOT_WORK_ORDER }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
@@ -358,9 +369,14 @@ export class VehiclesService {
       if (last) avail = await this.fleetAvailability.summary(localDate(new Date(new Date(`${last}T12:00:00`).getTime() - 29 * DAY_MS)), last, id);
     }
 
-    const next = openSchedule
-      ? { name: openSchedule.package.name, windowKm: openSchedule.targetKm, kmToWindow: openSchedule.targetKm - v.currentKm, progress: clamp01(1 - (openSchedule.targetKm - v.currentKm) / Math.max(1, openSchedule.package.intervalKm)) }
-      : nextPackageFor(packages, v);
+    // A preventiva do carro pela conta do cartão. Com a janela atual sem serviço (vencida ou na
+    // tolerância), ela manda; fora disso, a parada programada diz o pacote e o km da janela.
+    const counted = nextPackageFor(packages, v, situations);
+    const pending = !!counted?.situation && counted.situation.band !== null;
+    const kmRef = counted?.situation && counted.situation.state !== 'unknown' ? counted.situation.kmNow : v.currentKm;
+    const next = openSchedule && !pending
+      ? { name: openSchedule.package.name, windowKm: openSchedule.targetKm, kmToWindow: openSchedule.targetKm - kmRef, progress: clamp01(1 - (openSchedule.targetKm - kmRef) / Math.max(1, openSchedule.package.intervalKm)), situation: counted?.situation ?? null }
+      : counted;
     const avg = v.kmProjection ? Number(v.kmProjection.avgDailyKm) : null;
     const lastReadingAt = v.kmProjection?.lastReadingAt ?? v.lastReadingAt;
 
@@ -373,7 +389,8 @@ export class VehiclesService {
       daysSinceLastReading: lastReadingAt ? Math.floor((now.getTime() - lastReadingAt.getTime()) / DAY_MS) : null,
       driverToday: lastCheck && lastCheck.checkedAt >= startToday && lastCheck.operator ? { name: lastCheck.operator.name, registration: lastCheck.operator.registration } : null,
       lastDailyCheck: lastCheck ? { at: lastCheck.checkedAt.toISOString(), result: lastCheck.result === 'NOK' ? 'NOK' : 'OK' } : null,
-      nextPackage: next ? { ...next, daysToWindow: avg && avg > 0 ? Math.round(next.kmToWindow / avg) : null } : null,
+      // Janela que já chegou (km no gatilho ou depois dele) não tem dias a projetar.
+      nextPackage: next ? { ...next, daysToWindow: avg && avg > 0 && next.kmToWindow >= 0 ? Math.round(next.kmToWindow / avg) : null } : null,
       openWorkOrder: holding
         ? {
             id: holding.id,
@@ -427,19 +444,20 @@ function localDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Próxima preventiva do carro pelo plano vigente: o menor gatilho acima do km atual. */
-function nextPackageFor<T extends { name: string; intervalKm: number; offsetKm: number; plan: { technology: string; vehicleModel: string | null; manufacturer?: string | null } }>(
+/**
+ * A preventiva do carro que a tela mostra, pela conta do cartão das preventivas (`situation`, de
+ * PreventiveSituationService): a janela atual ainda sem serviço (vencida ou na tolerância) ou,
+ * com ela cumprida, a próxima. Carro fora da conta (apoio, inativo, sem leitura de km): só o
+ * plano à frente do km do cadastro, sem afirmar situação.
+ */
+function nextPackageFor<T extends { id: string; name: string; intervalKm: number; offsetKm: number; toleranceKm: number; toleranceBelowKm: number | null; plan: { technology: string; vehicleModel: string | null; manufacturer?: string | null } }>(
   packages: T[],
   v: { technology: string; model: string | null; manufacturer?: string | null; currentKm: number },
-): { name: string; windowKm: number; kmToWindow: number; progress: number } | null {
-  let next: { pkg: T; windowKm: number } | null = null;
-  for (const pkg of packagesFor(packages, v)) {
-    const windowKm = nextTrigger(v.currentKm, pkg);
-    if (!next || windowKm < next.windowKm || (windowKm === next.windowKm && pkg.intervalKm > next.pkg.intervalKm)) next = { pkg, windowKm };
-  }
-  if (!next) return null;
-  const kmToWindow = next.windowKm - v.currentKm;
-  return { name: next.pkg.name, windowKm: next.windowKm, kmToWindow, progress: clamp01(1 - kmToWindow / Math.max(1, next.pkg.intervalKm)) };
+  situation: PreventiveCarSituation | null,
+): { name: string; windowKm: number; kmToWindow: number; progress: number; situation: PreventiveCarSituation } | null {
+  const sit = situation ?? planOnlySituation(packagesFor(packages, v), v.currentKm);
+  if (!sit) return null;
+  return { name: sit.packageName, windowKm: sit.windowKm, kmToWindow: sit.kmToWindow, progress: clamp01(1 - sit.kmToWindow / Math.max(1, sit.intervalKm)), situation: sit };
 }
 
 function buildWhere(query: VehicleQuery): Prisma.VehicleWhereInput {

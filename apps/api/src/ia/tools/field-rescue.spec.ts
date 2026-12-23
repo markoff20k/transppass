@@ -247,12 +247,12 @@ describe('socorros: mesma conta do cartão', () => {
     const out: any = await tool.run(DEC);
     expect(out.periodoPedido).toBe('01/12/2026 a 16/12/2026');
     expect(out.periodoUsado).toBe('01/12/2026 a 08/12/2026');
-    expect(out.avisos[0]).toMatch(/os números são de 01\/12\/2026 a 08\/12\/2026/);
+    expect(out).toMatchObject({ dadosAte: '08/12/2026', fraseParaOUsuario: 'Socorros atualizados até 08/12.' });
+    expect(out.avisos).toBeUndefined();
     expect(prisma.failureEvent.groupBy.mock.calls[0]![0].where.reportedAt.lte).toEqual(new Date(2026, 11, 8, 23, 59, 59, 999));
     // O despacho de 09/12 ficou fora do período usado.
     expect(out.socorros.despachadosNoSistema).toBe(1);
     expect(out.socorros.total).toBe(6);
-    expect(out.avisos).toHaveLength(1);
   });
 
   it('período depois do último socorro carregado: sem dados, e a janela recuada do cartão vai à parte', async () => {
@@ -261,7 +261,8 @@ describe('socorros: mesma conta do cartão', () => {
     const out: any = await tool.run({ de: '2026-12-16', ate: '2026-12-22' });
     expect(out.socorros).toBe(RESCUE_NO_DATA);
     expect(out.periodoUsado).toBeNull();
-    expect(out.semDados).toMatch(/consultei os socorros de 16\/12\/2026 a 22\/12\/2026 e não há registro/);
+    expect(out.semDados).toBe('Sem dados para este período. Socorros atualizados até 09/12/2026.');
+    expect(out.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\): .*não trate como zero socorro/);
     expect(out.oCartaoMostra).toMatchObject({ periodo: '08/12/2026 a 14/12/2026', total: 45 });
     expect(out.oCartaoMostra.nota).toMatch(/NÃO é do período pedido/);
     expect(out.avisos).toBeUndefined();
@@ -272,7 +273,7 @@ describe('socorros: mesma conta do cartão', () => {
     const out: any = await tool.run({ de: '2023-01-01', ate: '2023-01-31' });
     expect(out.socorros).toBe(RESCUE_NO_DATA);
     expect(out.periodoUsado).toBeNull();
-    expect(out.motivo).toMatch(/antes do primeiro socorro carregado/);
+    expect(out.motivo).toMatch(/antes do primeiro socorro registrado/);
     expect(out.cobertura.primeiroSocorroImportado).toBe('30/11/2026');
     expect(JSON.stringify(out)).not.toMatch(/"total":0[,}]/);
     expect(out.atendimentosDespachadosNoSistema).toBeUndefined();
@@ -282,7 +283,7 @@ describe('socorros: mesma conta do cartão', () => {
     const { tool } = setup({ card: { value: null } });
     const out: any = await tool.run(DEC);
     expect(out.socorros).toBe(RESCUE_NO_DATA);
-    expect(out.motivo).toMatch(/Ainda não há socorro carregado/);
+    expect(out.motivo).toBe('Ainda não há socorro registrado no sistema.');
     expect(out.cobertura.fichasDeSocorroEChamadosSosImportadosAte).toBe('sem dado');
     expect(out.cobertura.despachosNoSistemaAte).toBe('sem dado');
     expect(out.emAbertoAgora.total).toBe(0);

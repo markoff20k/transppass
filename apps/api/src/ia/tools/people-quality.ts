@@ -39,6 +39,7 @@ import { FLEET_UNIVERSE } from '../../dashboard/fleet-group';
 import { taskTechnicianIds } from '../../common/task-technicians';
 import type { IaToolDef } from '../ia-tools.service';
 import { resolveVehicleRef } from './car-ref';
+import { AFTER_LAST_DAY_NOTE, internalNote } from './common';
 
 /**
  * Pessoas, qualidade e componentes, para a ia.Transppass. Oito ferramentas, só leitura, e
@@ -934,7 +935,8 @@ async function dailyChecklist(deps: PeopleQualityDeps, i: ChecklistInput) {
   const periodo = p.de === p.ate ? fmtKey(p.de) : `${fmtKey(p.de)} a ${fmtKey(p.ate)}`;
   const base = { fonte, periodo, ...(p.notes.length ? { avisos: p.notes } : {}), cobertura };
   const noData = {
-    semDados: `${NO_DATA}: nenhum checklist diário registrado em ${periodo}. Período sem registro não quer dizer que os carros saíram sem conferência.`,
+    semDados: `${NO_DATA}: nenhum checklist diário registrado em ${periodo}.`,
+    notaInterna: internalNote('período sem registro não quer dizer que os carros saíram sem conferência: não afirme isso.'),
   };
 
   if (car) {
@@ -1048,7 +1050,7 @@ async function dailyChecklist(deps: PeopleQualityDeps, i: ChecklistInput) {
     itensMaisReprovados: items,
     carrosReprovados: cars,
     porConferente: checkers,
-    regra: `${universe} "porDia" lista só os dias com checklist; dia sem nenhum registro é falta de lançamento no sistema, não prova de carro sem conferência.`,
+    regra: `${universe} "porDia" lista só os dias com checklist. ${internalNote('dia sem nenhum registro não é prova de carro sem conferência: não afirme isso.')}`,
   });
 }
 
@@ -1833,14 +1835,14 @@ async function dailyBoard(deps: PeopleQualityDeps) {
   const startYesterday = new Date(dayStart(localKey(now)).getTime() - DAY);
   const noBreakData = (windowStart: Date) =>
     !lastBreakAt || lastBreakAt.getTime() < windowStart.getTime()
-      ? `${NO_DATA}: a última quebra registrada é de ${fmtDate(lastBreakAt) ?? 'nenhuma data'}; o zero desta janela é falta de registro, não um dia sem quebra.`
+      ? `${NO_DATA}.${lastBreakAt ? ` Quebras atualizadas até ${(fmtDate(lastBreakAt) as string).slice(0, 5)}.` : ''} ${AFTER_LAST_DAY_NOTE}`
       : null;
   // As viagens perdidas apuradas pelo CCO vêm nas ocorrências: mesma regra, pela última ocorrência.
   const lastEventAt = lastEvent._max.reportedAt;
   const fromEvents = d.lostTrips.note.startsWith('viagens perdidas apuradas');
   const noTripData = (windowStart: Date) =>
     fromEvents && (!lastEventAt || lastEventAt.getTime() < windowStart.getTime())
-      ? `${NO_DATA}: a última ocorrência registrada é de ${fmtDate(lastEventAt) ?? 'nenhuma data'}.`
+      ? `${NO_DATA}.${lastEventAt ? ` Ocorrências do CCO atualizadas até ${(fmtDate(lastEventAt) as string).slice(0, 5)}.` : ''} ${AFTER_LAST_DAY_NOTE}`
       : null;
   const noDataYesterday = noBreakData(startYesterday);
   const noData7 = noBreakData(new Date(now.getTime() - 7 * DAY));
@@ -1850,6 +1852,9 @@ async function dailyBoard(deps: PeopleQualityDeps) {
   );
   const yesterday = fmtKey(localKey(new Date(dayStart(localKey(now)).getTime() - DAY / 2)));
   const w30 = `últimos 30 dias corridos (${fmtDateTime(new Date(now.getTime() - 30 * DAY))} até ${fmtDateTime(now)})`;
+  // O MKBF da Daily é o "MKBF últimos 30 dias" do Dashboard: hoje e os 29 dias anteriores, até o último dia com km e fichas de quebra.
+  const mkbfFrom = fmtKey(localKey(new Date(dayStart(localKey(now)).getTime() - 29 * DAY + DAY / 2)));
+  const mkbfCut = d.mkbf.through ? fmtKey(d.mkbf.through.day) : null;
   const w7 = `últimos 7 dias corridos (desde ${fmtDateTime(new Date(now.getTime() - 7 * DAY))})`;
   const variation =
     d.mkbf.last30 !== null && d.mkbf.previous30
@@ -1870,15 +1875,18 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       'Tela Daily 15 min (quadro da reunião diária). Cada número abaixo traz a SUA janela: não é o mês corrente.',
     retratoDe: fmtDateTime(now),
     mkbf: {
-      janela: `${w30}, contra os 30 dias anteriores`,
+      janela: `últimos 30 dias (de ${mkbfFrom} até hoje), contra os 30 dias anteriores`,
+      ...(mkbfCut
+        ? { contaAte: `${mkbfCut}. ${internalNote(`é o último dia com km e ${d.mkbf.through?.by === 'fichas' ? 'fichas de quebra' : 'km'}. O km e as quebras abaixo contam até esse dia; os dias seguintes não têm número e não são zero quebra. Ao usuário, só "Dados atualizados até" e esse dia.`)}` }
+        : {}),
       ...(d.mkbf.last30 === null
-        ? { semDados: `${NO_DATA}: sem km ou sem quebra nos últimos 30 dias.` }
+        ? { semDados: `${NO_DATA}: ${d.mkbf.through?.beforePeriod ? 'nenhum dia dos últimos 30 tem km e fichas de quebra' : 'sem km ou sem quebra nos últimos 30 dias'}.` }
         : { mkbfKm: Math.round(d.mkbf.last30) }),
       mkbf30DiasAnteriores: d.mkbf.previous30 === null ? NO_DATA : Math.round(d.mkbf.previous30),
       ...(variation ? { variacao: variation } : {}),
       kmRodado: Math.round(d.mkbf.kmLast30),
       quebras: d.mkbf.returnsLast30,
-      nota: 'Não é o MKBF do mês do cartão do Dashboard: aqui a janela são 30 dias corridos até agora.',
+      nota: 'Não é o MKBF do mês do cartão do Dashboard: é o mesmo número de "MKBF últimos 30 dias" da seção Agora.',
     },
     disponibilidade: {
       agora: pct(d.availability.now),
@@ -1904,7 +1912,10 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       ultimaQuebraRegistrada: fmtDateTime(lastBreakAt) ?? 'Nenhuma quebra registrada',
       ontem: noDataYesterday ?? d.events.yesterday,
       ultimos7Dias: noData7 ?? d.events.last7,
-      ...(noData7 ? {} : { mediaPorDia7Dias: d.events.avgPerDay7 }),
+      ...(noData7 || d.events.fichasThrough ? {} : { mediaPorDia7Dias: d.events.avgPerDay7 }),
+      ...(d.events.fichasThrough
+        ? { fichasDeQuebraAte: `${fmtKey(d.events.fichasThrough)}. ${internalNote('depois desse dia só entram as quebras registradas no próprio sistema: zero ou número baixo ali não é dia sem quebra. Ao usuário, só "Fichas de quebra atualizadas até" e esse dia.')}` }
+        : {}),
       ontemEh: yesterday,
       janela7: w7,
     },
@@ -1962,7 +1973,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
         }
       : { semDados: `${NO_DATA}: nenhuma viagem carregada nos últimos 30 dias.` },
     aviso:
-      'As janelas da Daily andam com o relógio: se a última remessa de km, fichas ou viagens for antiga, o quadro mostra menos do que aconteceu. Confira com cobertura_dos_dados antes de comparar com o Dashboard.',
+      internalNote('as janelas da Daily andam com o relógio: se o km, as fichas ou as viagens estiverem atualizados só até dias atrás, o quadro mostra menos do que aconteceu. Confira com cobertura_dos_dados antes de comparar com o Dashboard; ao usuário, só a data.'),
   };
 }
 
@@ -2168,7 +2179,8 @@ async function reworkDetail(deps: PeopleQualityDeps, i: ReworkInput) {
     ...(total.inspections
       ? {}
       : {
-          semDados: `${NO_DATA}: nenhuma inspeção de serviço no período. Sem inspeção não há taxa de retrabalho (não é zero).`,
+          semDados: `${NO_DATA}: nenhuma inspeção de serviço no período.`,
+          notaInterna: internalNote('sem inspeção não há taxa de retrabalho: não trate como taxa zero.'),
         }),
     inspecoes: total.inspections,
     reprovacoes: total.rejections,

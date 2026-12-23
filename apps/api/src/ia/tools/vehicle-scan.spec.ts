@@ -51,6 +51,7 @@ function deps(opts: { records?: BreakdownRecord[]; empty?: boolean; carCost?: Ma
     },
     materialRequest: { findMany: jest.fn().mockResolvedValue([]) },
     failureEvent: {
+      findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue(
         opts.empty ? [] : [{ reportedAt: at('2026-11-20'), fichaKind: 'A', externalOs: '9001', ccoDefect: null, reportedDescription: null, isImported: true, lostTrips: 2, catalogItem: null }],
       ),
@@ -219,7 +220,7 @@ describe('carros_criticos', () => {
       ...base.prisma,
       vehicle: { ...base.prisma.vehicle, findMany: jest.fn().mockResolvedValue(cars) },
       // Quebras crescem com o número do carro: o último é o pior.
-      failureEvent: { groupBy: jest.fn().mockResolvedValue(cars.map((c, i) => ({ vehicleId: c.id, _count: { _all: i + 1 } }))) },
+      failureEvent: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue(cars.map((c, i) => ({ vehicleId: c.id, _count: { _all: i + 1 } }))) },
       odometerReading: { ...base.prisma.odometerReading, groupBy: jest.fn().mockResolvedValue(cars.map((c) => ({ vehicleId: c.id, _sum: { deltaKm: 10_000 } }))) },
       $queryRaw: jest.fn().mockResolvedValue(cars.map((c, i) => ({ vehicleId: c.id, corrective: (i + 1) * 1_000, preventive: 100 }))),
     };
@@ -266,7 +267,7 @@ describe('carros_criticos', () => {
 
   it('período sem dado', async () => {
     const base = criticalDeps(3);
-    const prisma = { ...base.prisma, failureEvent: { groupBy: jest.fn().mockResolvedValue([]) }, odometerReading: { ...base.prisma.odometerReading, groupBy: jest.fn().mockResolvedValue([]) }, $queryRaw: jest.fn().mockResolvedValue([]) };
+    const prisma = { ...base.prisma, failureEvent: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) }, odometerReading: { ...base.prisma.odometerReading, groupBy: jest.fn().mockResolvedValue([]) }, $queryRaw: jest.fn().mockResolvedValue([]) };
     const out = (await tool({ ...base.d, prisma } as unknown as VehicleScanDeps, 'carros_criticos').run({ de: '2023-01-01', ate: '2023-01-31', limite: 10 })) as Record<string, any>;
     expect(out.aviso).toBe('Sem dados para este período');
   });

@@ -5,6 +5,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { byEventVehicle, byVehicle } from '../../common/vehicle-scope';
 import type { IaToolDef } from '../ia-tools.service';
 import { resolveVehicleRef } from './car-ref';
+import { internalNote, shortDay } from './common';
 
 /**
  * socorros: os atendimentos na rua, pela MESMA conta do cartão Socorros do Dashboard. O total é
@@ -287,11 +288,10 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
   const avisos: string[] = [];
   // O cartão recuou para outra janela, sem nenhum dia em comum com o período pedido.
   const moved = !semDado && used.to < de;
-  if (!semDado && !moved && (used.from !== de || used.to !== ate)) {
-    avisos.push(`O período pedido (${pedido}) vai além do último dia com socorro carregado: os números são de ${usado}.`);
-  }
+  // O cartão parou antes do fim do período pedido: ao usuário vai só a data.
+  const shortened = !semDado && !moved && (used.from !== de || used.to !== ate);
   if (!semDado && !moved && sum !== card.value) {
-    avisos.push(`A abertura por fonte soma ${sum} e o cartão Socorros mostra ${card.value}: vale o número do cartão; a diferença vem de registro lançado entre as duas leituras ou de filtro do cartão.`);
+    avisos.push(`A abertura por origem soma ${sum} e o cartão Socorros mostra ${card.value}: vale o número do cartão; a diferença vem de registro lançado entre as duas leituras ou de filtro do cartão.`);
   }
 
   const open = {
@@ -306,6 +306,7 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
     periodoUsado: semDado || moved ? null : usado,
     recorte: vehicle ? `carro ${carOf(vehicle)}` : 'frota inteira',
     cobertura,
+    ...(shortened ? { dadosAte: fmtDay(used.to), fraseParaOUsuario: `Socorros atualizados até ${shortDay(used.to)}.` } : {}),
     ...(avisos.length ? { avisos } : {}),
   };
 
@@ -314,7 +315,8 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
     return {
       ...base,
       socorros: RESCUE_NO_DATA,
-      semDados: `${RESCUE_NO_DATA}: consultei os socorros de ${pedido} e não há registro; os socorros carregados vão até ${fmtDate(ultimo) ?? usado}. Não é zero.`,
+      semDados: `${RESCUE_NO_DATA}. Socorros atualizados até ${fmtDate(ultimo) ?? usado}.`,
+      notaInterna: internalNote(`não há socorro registrado de ${pedido}: não trate como zero socorro.`),
       oCartaoMostra: {
         nota: 'Sem socorro no período pedido, o cartão do Dashboard recua para a última janela com dado, do mesmo tamanho. Esse número NÃO é do período pedido: só cite se disser de que dias ele é.',
         periodo: usado,
@@ -328,7 +330,7 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
     return {
       ...base,
       socorros: RESCUE_NO_DATA,
-      motivo: importedSpan._min.reportedAt || dispatchedSpan._min.dispatchedAt ? 'O período termina antes do primeiro socorro carregado.' : 'Ainda não há socorro carregado (nem despacho no sistema, nem ficha ou chamado importado).',
+      motivo: importedSpan._min.reportedAt || dispatchedSpan._min.dispatchedAt ? 'O período termina antes do primeiro socorro registrado.' : 'Ainda não há socorro registrado no sistema.',
       emAbertoAgora: open,
     };
   }
@@ -353,7 +355,8 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
         ? dispatchedOut(rows)
         : {
             total: 0,
-            nota: `Nenhum atendimento foi despachado pelo sistema neste período${vehicle ? ' para este carro' : ''}: tipo PAM ou Socorro, desfechos (resolvido na rua, rebocado, voltou rodando, não localizado) e tempos ficam sem dado. O histórico importado não traz essas informações.`,
+            nota: `Nenhum atendimento foi despachado pelo sistema neste período${vehicle ? ' para este carro' : ''}: tipo PAM ou Socorro, desfechos (resolvido na rua, rebocado, voltou rodando, não localizado) e tempos ficam sem dado.`,
+            notaInterna: internalNote('os socorros do histórico não trazem tipo, desfecho nem tempos: não trate como zero nem como "não houve".'),
           },
     emAbertoAgora: open,
     ...(vehicle ? await carList(prisma, rows, importedWhere, imported) : await topCars(prisma, rows, importedWhere)),

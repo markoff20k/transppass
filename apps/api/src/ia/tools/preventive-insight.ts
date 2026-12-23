@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { clampedInt, lotTextInput, techLowerInput } from './common';
+import { clampedInt, internalNote, lotTextInput, shortDay, techLowerInput } from './common';
 import {
   PREVENTIVE_MAX_RANGE_MONTHS,
   PREVENTIVE_RANGE_BAND_LABELS,
@@ -28,12 +28,10 @@ import {
   TOLERANCE_FRESH_DAYS,
   brtDay,
   brtStart,
-  computePreventiveBurndown,
   dayNum,
   dayOf,
   monthBounds,
   monthsBetween,
-  preventiveRangeWindows,
   rangeStart,
   shiftMonth,
   windowsBetween,
@@ -45,6 +43,7 @@ import {
 import type { IaToolDef } from '../ia-tools.service';
 import { fleetText } from '../preventive-facts';
 import { CAR_REF_DESCRIPTION, carNotFound, resolveVehicleRef } from './car-ref';
+import { situationCore } from '../../scheduling/preventive-situation';
 
 /**
  * Ferramentas de preventiva da ia.Transppass. Três consultas, nenhuma conta própria:
@@ -216,7 +215,7 @@ export async function resolveRecorte(prisma: PrismaService, i: RecorteInput): Pr
 // --- Até onde há dado ---------------------------------------------------------------
 
 /** Até que dia há km lido da frota e ficha de preventiva: a conta do km depois disso é projeção pela média diária. */
-export async function coverage(prisma: PrismaService, now: Date): Promise<{ kmLidoAte: string | null; ultimaFichaDePreventivaEm: string | null; avisoDasFichas?: string; nota: string }> {
+export async function coverage(prisma: PrismaService, now: Date): Promise<{ kmLidoAte: string | null; ultimaFichaDePreventivaEm: string | null; fraseParaOUsuario?: string; avisoDasFichas?: string; nota: string; notaInterna: string }> {
   const until = brtStart(dayOf(dayNum(brtDay(now)) + 1));
   const [km, ficha] = await Promise.all([
     prisma.odometerReading.aggregate({ _max: { readAt: true }, where: { status: 'VALID', readAt: { lt: until }, vehicle: { isActive: true, application: 'FROTA' } } }),
@@ -229,9 +228,13 @@ export async function coverage(prisma: PrismaService, now: Date): Promise<{ kmLi
     kmLidoAte: kmDay ? fmtDay(kmDay) : null,
     ultimaFichaDePreventivaEm: fichaDay ? fmtDay(fichaDay) : null,
     ...(gap !== null && gap >= FICHA_GAP_DAYS
-      ? { avisoDasFichas: `A última ficha de preventiva carregada é de ${fmtDay(fichaDay!)}, ${gap} dias antes de hoje: preventiva feita depois disso só conta como executada se foi por OS do sistema. Executadas, atrasadas, vencidas e aderência do mês em curso refletem isso.` }
+      ? {
+          fraseParaOUsuario: `Preventivas executadas atualizadas até ${shortDay(fichaDay!)}.`,
+          avisoDasFichas: internalNote(`a última ficha de preventiva é de ${fmtDay(fichaDay!)}, ${gap} dias antes de hoje: preventiva feita depois disso só aparece como executada se foi por OS do sistema. Executadas, atrasadas, vencidas e aderência do mês em curso podem estar piores do que a oficina fez: não afirme que um serviço deixou de ser feito depois dessa data. Ao usuário, só a frase de "fraseParaOUsuario".`),
+        }
       : {}),
-    nota: 'Depois do último km lido, o km de cada carro é projetado pela média diária dele (carro sem leitura há mais de 30 dias não é projetado). Serviço feito depois da última ficha carregada ainda não aparece como executado.',
+    nota: 'Depois do último km lido, o km de cada carro é projetado pela média diária dele (carro sem leitura há mais de 30 dias não é projetado).',
+    notaInterna: internalNote('serviço feito depois da última ficha de preventiva pode ainda não aparecer como executado: não afirme que ele não foi feito.'),
   };
 }
 
@@ -463,7 +466,8 @@ function adherenceSummary(b: PreventiveBurndown, cov: Awaited<ReturnType<typeof 
     recorte: { frota: recorte.ids ? recorte.texto : 'frota inteira', ...(recorte.ids ? { carrosNoRecorte: recorte.carros } : {}), ...(b.filter.package ? { pacote: b.filter.package } : {}) },
     ...(empty
       ? {
-          semDados: `Sem dados para este período: nenhuma janela de preventiva por km vence nele${recorte.ids || b.filter.package ? ' neste recorte' : ''}${b.from > today ? ' (o período ainda não começou, e o sistema só projeta o km de carro com leitura recente)' : ''}. Não é aderência zero: não há o que medir. Há km lido até ${cov.kmLidoAte ?? 'data desconhecida'}.`,
+          semDados: `Sem dados para este período: nenhuma janela de preventiva por km vence nele${recorte.ids || b.filter.package ? ' neste recorte' : ''}${b.from > today ? ' (o período ainda não começou, e o sistema só projeta o km de carro com leitura recente)' : ''}.${cov.kmLidoAte ? ` Km atualizado até ${cov.kmLidoAte}.` : ''}`,
+          notaInterna: internalNote('sem janela no período não há o que medir: não trate como aderência zero.'),
         }
       : {}),
     aderencia: {
@@ -555,19 +559,11 @@ async function openSchedule(prisma: PrismaService, vehicleId: string): Promise<{
   return { id: first.id, status: first.status, quando: date ? brtDay(date) : null, pacote: first.package?.name ?? null };
 }
 
-/** A última leitura de km do carro até hoje (a maior do dia mais recente), como a lista da tolerância escolhe. */
-function lastReading(v: BurndownVehicle, today: string): { day: string; km: number } | null {
-  let last: { day: string; km: number } | null = null;
-  for (const r of v.readings) {
-    if (r.day > today) continue;
-    if (!last || r.day > last.day || (r.day === last.day && r.km > last.km)) last = r;
-  }
-  return last;
-}
-
 /**
  * A situação da preventiva de um carro, pelo motor do cartão. Função pura (recebe a carga), para
- * o teste provar o caso do carro que pulou a preventiva.
+ * o teste provar o caso do carro que pulou a preventiva. A conta é a de
+ * scheduling/preventive-situation (situationCore), a mesma da linha do tempo da Preventiva, da
+ * lista de Veículos, da página do carro e do raio-x; aqui ela só ganha o texto.
  *
  * `row` é a linha do carro na lista Preventivas na tolerância (com OS, evento, encaixe); sem ela
  * vale a mesma função pura sobre a carga (que dá a mesma faixa).
@@ -579,85 +575,54 @@ export function carSituation(input: {
   services: BurndownService[];
   row?: PreventiveRangeItem | null;
 }) {
-  const { today, vehicle: v, services } = input;
-  const month = today.slice(0, 7);
-  const first = shiftMonth(month, -(input.months - 1));
-  const last = lastReading(v, today);
-  const b = computePreventiveBurndown({ month, fromMonth: first, today, vehicles: [v], services });
-  const inRange: RangeWindow | null = preventiveRangeWindows({ today, vehicles: [v], services })[0] ?? null;
-  // A mesma conta sem serviço nenhum: a janela a que o km do carro pertence. Se ela existe e o
-  // carro não está na lista, é porque um serviço casou com ela.
-  const kmWindow: RangeWindow | null = preventiveRangeWindows({ today, vehicles: [v], services: [] })[0] ?? null;
-  const items = [...b.items].sort((a, c) => a.triggerKm - c.triggerKm);
-  const done = items.filter((x) => x.executedAt);
-  const lastDone = done.length ? done.reduce((a, c) => (c.executedAt! > a.executedAt! ? c : a)) : null;
-  // Janela perdida que nenhuma janela posterior com serviço cobriu: o carro segue devendo aquela preventiva.
-  const lost = items.filter((x) => x.status === 'overdue' && x.superseded);
-  const band = input.row?.band ?? inRange?.band ?? null;
-  const cur = input.row ?? inRange;
-  // A janela do km atual com serviço casado (o carro não está na lista da tolerância) também cobre as anteriores.
-  const servedKm = !cur && kmWindow ? kmWindow.triggerKm : null;
-  const lostOpen = lost.filter((x) => !items.some((y) => y.triggerKm > x.triggerKm && y.executedAt) && !(servedKm !== null && servedKm > x.triggerKm));
-  const lateOpen = items.filter((x) => x.status === 'overdue' && !x.superseded);
-  // Serviço depois da última janela executada que não casou com janela nenhuma: foi feito com o km
-  // fora da tolerância (cedo demais para a seguinte, tarde demais para a anterior). Só se afirma
-  // com a janela atual sem serviço (carro na lista da tolerância): aí ele não pode ter casado com ela.
-  const matchedDays = new Set(done.map((x) => x.executedAt!));
-  // Só os serviços do período: antes dele, o serviço pode ter casado com uma janela que não entra na lista.
-  const periodFrom = monthBounds(first).from;
-  const loose = cur
-    ? [...new Map(services.filter((x) => x.day <= today && x.day >= periodFrom && x.day > (lastDone?.executedAt ?? '') && !matchedDays.has(x.day)).map((x) => [x.day, x])).values()].sort((a, c) => a.day.localeCompare(c.day))
-    : [];
+  const core = situationCore(input);
+  const { last, cur, band, kmWindow, items, lastDone, lost, lostOpen, lateOpen, loose } = core;
+  const b = { upcoming: core.upcoming };
   const looseText = loose.length ? ` Há serviço de preventiva em ${loose.map((x) => fmtDay(x.day)).join(', ')} que não casou com nenhuma janela (feito com o km fora da tolerância).` : '';
 
   let situacao: SituacaoDoCarro;
   let emDia: boolean | null;
   let resumo: string;
-  if (!v.packages.length) {
+  if (core.unknownReason === 'no-plan') {
     situacao = 'SEM_DADO';
     emDia = null;
     resumo = 'Carro sem plano preventivo por km vigente para o modelo e a tecnologia dele: o sistema não tem janela para conferir.';
-  } else if (!last) {
+  } else if (core.unknownReason === 'no-reading' || !last) {
     situacao = 'SEM_DADO';
     emDia = null;
     resumo = 'Sem leitura de km válida do carro no histórico carregado: o sistema não tem como situar o carro nas janelas do plano.';
-  } else if (cur && band === 'overdue') {
+  } else if (core.state === 'overdue' && cur) {
     situacao = 'VENCIDA';
     emDia = false;
     resumo = `Preventiva ${cur.packageName} VENCIDA: gatilho em ${fmtKm(cur.triggerKm)} km, limite da tolerância em ${fmtKm(cur.upperKm)} km, carro com ${fmtKm(cur.kmNow)} km (${fmtKm(-cur.kmToLimit)} km além do limite), sem serviço casado com a janela.${looseText}`;
-  } else if (lostOpen.length) {
+  } else if (core.state === 'skipped') {
     const w = lostOpen[lostOpen.length - 1]!;
     situacao = 'JANELA_ANTERIOR_SEM_SERVICO';
     emDia = false;
     resumo = `O carro pulou a preventiva ${w.packageName} do gatilho ${fmtKm(w.triggerKm)} km (venceu em ${fmtDay(w.dueDate)}): ficou sem serviço e o carro já entrou na faixa da janela seguinte${cur ? ` (${cur.packageName}, gatilho ${fmtKm(cur.triggerKm)} km, faixa ${bandLabel(cur.band)})` : ''}.${looseText}`;
-  } else if (cur && band) {
+  } else if (core.state === 'in-range' && cur && band) {
     situacao = 'NA_TOLERANCIA_SEM_SERVICO';
     emDia = true;
     resumo = `Dentro da tolerância da preventiva ${cur.packageName} (gatilho ${fmtKm(cur.triggerKm)} km), faixa ${bandLabel(band)}, ainda sem serviço: ${fmtKm(cur.kmToLimit)} km até o limite (${fmtKm(cur.upperKm)} km).`;
-  } else if (kmWindow) {
+  } else if (core.state === 'served' && kmWindow) {
     const it = items.find((x) => x.triggerKm === kmWindow.triggerKm && x.executedAt);
     situacao = 'JANELA_ATUAL_COM_SERVICO';
     emDia = true;
     resumo = `A janela atual do carro (${kmWindow.packageName}, gatilho ${fmtKm(kmWindow.triggerKm)} km) tem serviço casado${it ? `: feito em ${fmtDay(it.executedAt!)}${it.executedKm !== null ? ` com ${fmtKm(it.executedKm)} km` : ''}${it.status === 'late' ? ', depois do limite da tolerância (com atraso)' : ', dentro da tolerância'}` : ''}.`;
+  } else if (core.reachedFirst) {
+    // Fora de toda faixa pela conta da tela: o gatilho já vinha alcançado na primeira leitura carregada (a tela cala).
+    const w = core.reachedFirst;
+    situacao = 'SEM_DADO';
+    emDia = null;
+    resumo = `O gatilho ${fmtKm(w.triggerKm)} km (${w.packageName}) já vinha alcançado na primeira leitura de km carregada: o sistema não consegue afirmar se o serviço foi feito antes dela. A tela também não lista este carro.`;
   } else {
-    // Fora de toda faixa pela conta da tela: ou o km ainda não chegou à tolerância de baixo da
-    // primeira janela, ou o gatilho já vinha alcançado na primeira leitura carregada (a tela cala).
-    const maxInterval = Math.max(...v.packages.map((p) => p.intervalKm));
-    const around = windowsBetween(v.packages, last.km - maxInterval, last.km + maxInterval);
-    const idx = around.findIndex((w, wi) => last.km >= w.lowerKm && last.km < (around[wi + 1]?.lowerKm ?? Number.POSITIVE_INFINITY));
-    const w = idx >= 0 ? around[idx]! : null;
-    if (w && last.km >= w.triggerKm) {
-      situacao = 'SEM_DADO';
-      emDia = null;
-      resumo = `O gatilho ${fmtKm(w.triggerKm)} km (${w.packageName}) já vinha alcançado na primeira leitura de km carregada: o sistema não consegue afirmar se o serviço foi feito antes dela. A tela também não lista este carro.`;
-    } else {
-      const next = around.find((x) => x.lowerKm > last.km) ?? null;
-      situacao = 'ANTES_DA_TOLERANCIA';
-      emDia = lateOpen.length ? null : true;
-      resumo = next
-        ? `O carro ainda não entrou na tolerância da próxima janela (${next.packageName}, gatilho ${fmtKm(next.triggerKm)} km; a tolerância começa em ${fmtKm(next.lowerKm)} km e o carro tem ${fmtKm(last.km)} km).`
-        : 'O carro não está na tolerância de nenhuma janela do plano agora.';
-    }
+    // O km ainda não chegou à tolerância de baixo da próxima janela.
+    const next = core.nextAhead;
+    situacao = 'ANTES_DA_TOLERANCIA';
+    emDia = lateOpen.length ? null : true;
+    resumo = next
+      ? `O carro ainda não entrou na tolerância da próxima janela (${next.packageName}, gatilho ${fmtKm(next.triggerKm)} km; a tolerância começa em ${fmtKm(next.lowerKm)} km e o carro tem ${fmtKm(last.km)} km).`
+      : 'O carro não está na tolerância de nenhuma janela do plano agora.';
   }
 
   return {
@@ -669,7 +634,7 @@ export function carSituation(input: {
     kmDoCarroHoje: cur?.kmNow ?? last?.km ?? null,
     ultimaLeituraDeKmEm: last ? fmtDay(last.day) : null,
     ...(cur?.kmStale ? { semLeituraRecente: `sem leitura de km nos últimos ${TOLERANCE_FRESH_DAYS} dias: vale o último km lido, sem estimar` } : {}),
-    janelaAtual: cur ? (input.row ? rangeItemOut(input.row) : rangeWindowOut(cur)) : situacao === 'JANELA_ATUAL_COM_SERVICO' && kmWindow ? { pacote: kmWindow.packageName, gatilhoKm: kmWindow.triggerKm, limiteDaToleranciaKm: kmWindow.upperKm, comServico: true } : null,
+    janelaAtual: cur ? (input.row ? rangeItemOut(input.row) : rangeWindowOut(core.inRange!)) : situacao === 'JANELA_ATUAL_COM_SERVICO' && kmWindow ? { pacote: kmWindow.packageName, gatilhoKm: kmWindow.triggerKm, limiteDaToleranciaKm: kmWindow.upperKm, comServico: true } : null,
     ...(lostOpen.length ? { janelasPuladas: lostOpen.map(windowOut) } : {}),
     ...(loose.length
       ? {

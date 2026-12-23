@@ -352,7 +352,9 @@ describe('fichas_manutencao', () => {
   it('período que passa do último dia carregado avisa a cobertura', async () => {
     const out: any = await recordsOut(makeDeps({ records: records() }), { de: '2026-12-01', ate: '2026-12-31' });
     expect(out.total).toBe(2);
-    expect(out.avisoDeCobertura).toMatch(/só há ficha carregada até 17\/12\/2026/);
+    expect(out.dadosAte).toBe('17/12/2026');
+    expect(out.fraseParaOUsuario).toBe('Fichas de manutenção atualizadas até 17/12.');
+    expect(out.avisoDeCobertura).toMatch(/^Nota interna \(não repita ao usuário\)/);
   });
 
   it('período sem carga diz "Sem dados para este período" e até onde há dado; período com carga e sem ficha diz nenhuma', async () => {
@@ -374,7 +376,7 @@ describe('fichas_manutencao', () => {
 
   it('sem período e sem carro usa os 30 dias até a última ficha e diz isso', async () => {
     const out: any = await recordsOut(makeDeps({ records: records() }), {});
-    expect(out.periodo).toMatch(/^18\/11\/2026 a 17\/12\/2026 \(sem período pedido: os 30 dias até a última ficha carregada\)/);
+    expect(out.periodo).toMatch(/^18\/11\/2026 a 17\/12\/2026 \(sem período pedido: os 30 dias até a última ficha\)/);
     expect(out.total).toBe(3);
   });
 
@@ -566,7 +568,9 @@ describe('falhas_reincidentes', () => {
     const old = [rec({ vehicleId: 'v759', openedAt: at('2026-12-10'), kind: 'A' })];
     const out: any = await repeatsOut(makeDeps({ records: old, advice: { repeats: async () => repeats(3) } as any }), {});
     expect(out.cobertura.ultimaFichaDeQuebraCarregada).toBe('10/12/2026');
-    expect(out.cobertura.aviso).toMatch(/só até 10\/12\/2026: os 12 dias seguintes, até 22\/12\/2026/);
+    expect(out.cobertura).toMatchObject({ fichasDeQuebraAte: '10/12/2026', fraseParaOUsuario: 'Fichas de quebra atualizadas até 10/12.' });
+    expect(out.cobertura.aviso).toMatch(/^Nota interna \(não repita ao usuário\): as janelas da conta vão até 22\/12\/2026 e os últimos 12 dias delas não têm ficha de quebra/);
+    expect(out.cobertura.aviso).not.toMatch(/diga isso ao responder/);
     expect(out.resumoDosUltimos6Meses).toMatchObject({ periodo: '18/06/2026 a 17/12/2026', quebrasComDefeitoConstatado: 900, voltas: 120, voltasQueForamSocorroNaRua: 31 });
   });
 
@@ -663,7 +667,8 @@ describe('carros_em_risco', () => {
     expect(out.cobertura.ultimaFichaDeQuebraCarregada).toBeNull();
     n = 0;
     const late: any = await riskOut(makeDeps({ records: [rec({ vehicleId: 'v759', openedAt: at('2026-12-08'), kind: 'S' })], advice: { risk: async () => risk() } as any }), {});
-    expect(late.cobertura.aviso).toMatch(/só até 08\/12\/2026: os 9 dias seguintes, até 17\/12\/2026/);
+    expect(late.cobertura).toMatchObject({ fichasDeQuebraAte: '08/12/2026', fraseParaOUsuario: 'Fichas de quebra atualizadas até 08/12.' });
+    expect(late.cobertura.aviso).toMatch(/^Nota interna \(não repita ao usuário\): as janelas da conta vão até 17\/12\/2026 e os últimos 9 dias/);
     expect(out.cobertura.listaValePara).toMatch(/14 dias a partir de 18\/12\/2026/);
     expect(out.acertoMedidoNoHistorico.acerto).toMatch(/de cada 20 carros apontados, 14,2 quebraram em até 14 dias/);
     expect(out.acertoMedidoNoHistorico.normalDaFrota).toMatch(/6,1/);
@@ -764,9 +769,9 @@ describe('tempo_parado', () => {
     expect(out.porCausa.horasParadas).toBeNull();
     expect(out.porCausa.resultado).toContain(NO_DATA);
     expect(out.porCausa.resultado).toMatch(/desde 25\/11\/2026/);
-    expect(out.porCausa.resultado).toMatch(/não é zero hora parada/);
+    expect(out.porCausa.resultado).toMatch(/Nota interna \(não repita ao usuário\): [^.]*não trate como zero hora parada/);
     const never: any = await downtimeOut(makeDeps({ segments: [] }), { de: '2026-09-01', ate: '2026-09-30' });
-    expect(never.porCausa.resultado).toMatch(/ainda não mediu nenhuma OS/);
+    expect(never.porCausa.resultado).toMatch(/ainda não há OS com tempo parado medido/);
   });
 
   it('por OS: diz se é medido ou estimado, com a conta do cartão', async () => {
@@ -791,7 +796,8 @@ describe('tempo_parado', () => {
     const a: any = await downtimeOut(makeDeps({ widgets: { build: async () => back } }), input);
     expect(a.porOS.periodoUsado).toBe('01/12/2026 a 08/12/2026');
     expect(a.porOS.periodoPedido).toBe('01/12/2026 a 10/12/2026');
-    expect(a.porOS.obs).toMatch(/último dia com dado/);
+    expect(a.porOS).toMatchObject({ dadosAte: '08/12/2026', fraseParaOUsuario: 'Tempo parado atualizado até 08/12.' });
+    expect(a.porOS.obs).toBeUndefined();
     const none: any = await downtimeOut(makeDeps({ widgets: { build: async () => widget({ neverHadData: true }) } }), input);
     expect(none.porOS.tempoMedio).toBeNull();
     expect(none.porOS.minutos).toBeUndefined();

@@ -7,6 +7,7 @@ import { isoDay } from '../../consumption/consumption.calc';
 import { HEAVY_PEAK_MM, isHeavyPeakRain } from '../../dashboard/rain-notes';
 import { HEAVY_TRAFFIC_RATIO, isHeavyTraffic } from '../../dashboard/traffic-notes';
 import type { IaToolDef } from '../ia-tools.service';
+import { internalNote } from './common';
 
 /**
  * contexto_da_rua: o que o sistema mede fora da garagem, dia a dia, para a ia.Transppass
@@ -282,8 +283,8 @@ async function streetContext(deps: StreetContextDeps, input: Record<string, unkn
     deps.traffic ? deps.traffic.oestePeakByDay(addDays(from, -NORMAL_WEEKS * 7), to).catch(() => null) : null,
     deps.rain && to === today ? within(deps.rain.now(), RAIN_WAIT_MS) : undefined,
   ]);
-  if (rainRows === null) notas.push('A consulta da chuva não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. Tente de novo.');
-  if (readings === null) notas.push('A consulta da lentidão do trânsito não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. Tente de novo.');
+  if (rainRows === null) notas.push(internalNote('a consulta da chuva não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. Tente de novo; ao usuário, diga só que a consulta da chuva falhou.'));
+  if (readings === null) notas.push(internalNote('a consulta da lentidão do trânsito não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. Tente de novo; ao usuário, diga só que a consulta do trânsito falhou.'));
   if (slowOrNull === null && readings !== null) notas.push('A relação do trânsito com o normal não pôde ser calculada agora: a lentidão vem só com os km medidos.');
   const slow = slowOrNull ?? new Map<string, number>();
   const rainOf = new Map((rainRows ?? []).map((r) => [isoOf(r.date), r]));
@@ -388,7 +389,7 @@ async function streetContext(deps: StreetContextDeps, input: Record<string, unkn
     notas.push(
       todayDay.chuvaHoje
         ? `Chuva de hoje até ${todayDay.chuvaHoje.ate}: ${mm(todayDay.chuvaHoje.mmAteAgora)} (dia em andamento; o dia fechado é gravado amanhã).`
-        : 'A chuva de hoje só é gravada amanhã, com o dia fechado: hoje vem "sem dado", o que não quer dizer que não choveu.',
+        : internalNote('a chuva de hoje só é gravada amanhã, com o dia fechado: hoje vem "sem dado", o que não quer dizer que não choveu. Ao usuário: "A chuva de hoje ainda não foi medida."'),
     );
   }
   const cross = input.operacao === false ? null : await operationCross(deps, days, atypical, from, to, today, (input.dias as string[] | undefined) ?? [], notas);
@@ -435,7 +436,7 @@ async function streetContext(deps: StreetContextDeps, input: Record<string, unkn
     chuva: `Chuva medida por hora na região da garagem. chuvaNoDiaMm é o dia inteiro; o pico é das 6h às 10h (chuvaPicoManhaMm) e das 16h às 20h (chuvaPicoTardeMm), e chuvaNoPicoMm soma as duas janelas. "chuva forte no pico" = dia útil com ${HEAVY_PEAK_MM} mm ou mais nessa soma (diga sempre a divisão entre manhã e tarde). "chuva volumosa" = ${HEAVY_DAY_MM} mm ou mais no dia, em qualquer horário. "chuva provisória" = leitura recente, sujeita a revisão.`,
     transito: `Lentidão medida pela CET a cada 30 min, em km, nas leituras com fechamento das 6h às 9h30 e das 16h às 19h30 (meia hora antes das janelas da chuva). oesteMediaPicoKm é a lentidão MÉDIA da Zona Oeste nessas duas janelas: só ela se compara com normalMediaPicoKm, e transitoVsNormalPct já é essa conta. cidadeMaiorManhaKm e cidadeMaiorTardeKm são a MAIOR lentidão da cidade toda em cada janela: não têm normal, nunca os compare com normalMediaPicoKm. Normal = mediana dos dias comuns do mesmo tipo (útil, sábado, domingo) nas ${NORMAL_WEEKS} semanas anteriores ao dia, sem feriado nem emenda; normalDias diz quantos dias, e o normal de um dia não muda com a data da consulta. "trânsito pesado" = dia útil comum com ${HEAVY_PCT}% ou mais acima do normal. Sábado e domingo têm base pequena: vêm com os km e, com normal abaixo de ${WEEKEND_PCT_FLOOR_KM} km, sem percentual; não indicam dia atípico. O cartão de consumo usa o normal do mês corrente, e a contagem de dias pesados dele pode diferir.`,
     operacao: `normal = mediana dos dias comuns do mesmo tipo no mesmo mês, sem o próprio dia, sem feriado e só com dias lançados (com menos de ${NORMAL_FULL['útil']} dias úteis, entram as ${NORMAL_WEEKS} semanas anteriores); normalDias diz de quantos dias saiu o normal (o menor entre os números do dia). Viagens perdidas: a mediana da parte perdida aplicada às programadas do dia.`,
-    semDado: '"sem dado" = dia não medido ou ainda não lançado: não é zero. null = não se aplica ou não há comparação.',
+    semDado: internalNote('"sem dado" é dia ainda sem medição ou sem número: não trate como zero, nem como dia sem chuva, nem como trânsito normal. null = não se aplica ou não há comparação. Ao usuário, só até que dia a medição vai (campo "cobertura").'),
     naoRegistrado: 'O sistema não registra greve, paralisação, obra, bloqueio de via nem manifestação. Colisão e vandalismo chegam nas ocorrências do CCO, mas não são guardados, por não serem falha de manutenção: também não há número deles.',
     leitura: 'Chuva ou trânsito no mesmo dia de uma piora é coincidência medida, não causa provada.',
   };
@@ -565,11 +566,12 @@ function spans(xs: string[]): string {
 
 function coverageNotice(noRain: string[], noTraffic: string[], rainLast: string | null, trafficLast: string | null, closedDays: number, totalDays: number): string | null {
   const parts: string[] = [];
+  const cap = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
   const one = (what: string, missing: string[], last: string | null, total: number) => {
     if (!missing.length) return;
     if (!last) parts.push(`Não há ${what} gravada em data nenhuma.`);
-    else if (missing.length === total) parts.push(`Sem dados de ${what} para este período (${what} gravada até ${fmtDay(last)}/${last.slice(0, 4)}).`);
-    else parts.push(`Sem ${what} gravada em ${missing.length} de ${total} dias (${spans(missing)}); a medição gravada vai até ${fmtDay(last)}. Esses dias não foram medidos: não é zero.`);
+    else if (missing.length === total) parts.push(`Sem dados de ${what} para este período. ${cap(what)} medida até ${fmtDay(last)}/${last.slice(0, 4)}.`);
+    else parts.push(`${cap(what)} medida até ${fmtDay(last)}.`);
   };
   one('chuva', noRain, rainLast, closedDays);
   one('lentidão do trânsito', noTraffic, trafficLast, totalDays);
@@ -670,18 +672,23 @@ async function operationCross(deps: StreetContextDeps, days: StreetDay[], atypic
   } else notas.push('Quebras, km e viagens por dia indisponíveis nesta consulta.');
   if (avail) for (const r of avail) availDays.set(r.date, r);
   else notas.push(avail === null ? 'A disponibilidade por dia não respondeu: retidos na saída e disponibilidade ficaram de fora.' : 'Retidos na saída e disponibilidade por dia indisponíveis nesta consulta.');
-  const failuresLast = lastFailure?._max.reportedAt ? isoDay(lastFailure._max.reportedAt) : null;
+  // O quadro só conta quebra até o último dia com km e fichas (o corte do cartão MKBF): nos dias
+  // seguintes (`mkbfPending`) a quebra vem em branco, e aqui o dia é "sem dado", nunca zero.
+  const firstPending = [...boardDays.values()].filter((d) => d.mkbfPending).map((d) => d.date).sort()[0] ?? null;
+  const lastEvent = lastFailure?._max.reportedAt ? isoDay(lastFailure._max.reportedAt) : null;
+  const beforePending = firstPending ? addDays(firstPending, -1) : null;
+  const failuresLast = lastEvent && beforePending && beforePending < lastEvent ? beforePending : lastEvent;
   const tripsLast = lastTrip?._max.date ? isoOf(lastTrip._max.date) : null;
   // O último dia com operação lançada no quadro (km, viagem ou carro escalado).
   const kmLast = [...boardDays.values()].filter((d) => !d.empty).map((d) => d.date).sort().pop() ?? null;
   // A disponibilidade do dia é estimada pela operação e pelas fichas: só vale até onde as duas chegam.
   const availLast = deps.board ? ([failuresLast, kmLast].every((d) => d !== null) ? ([failuresLast, kmLast].sort()[0] as string) : null) : failuresLast;
   const cut = (what: string, last: string | null, then: string) => {
-    if (last && last < to) notas.push(`${what} até ${fmtDay(last)}: depois disso ${then} "sem dado", não zero.`);
+    if (last && last < to) notas.push(`${what} até ${fmtDay(last)}. ${internalNote(`depois desse dia ${then} "sem dado": não trate como zero nem como igual ao normal. Ao usuário, só a data.`)}`);
   };
-  cut('Quebras lançadas', failuresLast, 'o dia vem');
-  cut('Viagens lançadas', tripsLast, 'as viagens perdidas vêm');
-  if (deps.availability) cut('Retidos na saída e disponibilidade apurados', availLast, 'os dois vêm');
+  cut('Quebras atualizadas', failuresLast, 'o dia vem');
+  cut('Viagens atualizadas', tripsLast, 'as viagens perdidas vêm');
+  if (deps.availability) cut('Retidos na saída e disponibilidade atualizados', availLast, 'os dois vêm');
   if (!boardDays.size && !availDays.size) return { rows: [] as CrossRow[], order: [] as string[], outside: [] as string[], failuresLast, tripsLast, kmLast, availLast };
   const hasFailures = (d: string) => !failuresLast || d <= failuresLast;
   const hasAvail = (d: string) => (deps.board || failuresLast ? !!availLast && d <= availLast : true);
@@ -810,7 +817,7 @@ export function buildStreetContextTools(deps: StreetContextDeps): IaToolDef[] {
   return [
     {
       name: 'contexto_da_rua',
-      description: `O que o sistema mede FORA da garagem, dia a dia: a chuva (medida na região da garagem: mm do dia inteiro e mm no pico da manhã, 6h às 10h, e da tarde, 16h às 20h; chuva forte no pico = dia útil com ${HEAVY_PEAK_MM} mm ou mais somando as duas janelas; chuva volumosa = ${HEAVY_DAY_MM} mm ou mais no dia), a lentidão do trânsito medida pela CET (lentidão média da Zona Oeste no pico ao lado do normal dela, e a maior lentidão da cidade toda em cada pico, em km; trânsito pesado = dia útil ${HEAVY_PCT}% ou mais acima do normal) e o calendário (dia útil, sábado, domingo, feriado, ponto facultativo e data especial). Devolve o resumo do período, os dias atípicos do mais forte para o mais fraco, a cobertura (até que dia há chuva e trânsito gravados; dia sem medição vem como "sem dado", nunca zero) e, para os dias atípicos, os piores dias da operação e os dias indicados em "dias" (todos os dias, em período de até ${SHORT_PERIOD} dias), os números da operação do dia (quebras, viagens perdidas, km da frota, carros retidos na saída, disponibilidade) ao lado do normal. QUANDO USAR: antes de responder sobre causa ou explicação de um pico, dia atípico, evento extraordinário, chuva, trânsito, feriado ou "o que aconteceu em tal dia ou mês"; pergunta só de quantidade não precisa dela. Quando a pergunta for só sobre chuva ou trânsito, passe operacao=false (resposta mais rápida). Sem datas, o mês corrente até o último dia medido. Não traz greve, paralisação, obra nem acidente: nada disso é guardado no sistema.`,
+      description: `O que o sistema mede FORA da garagem, dia a dia: a chuva (medida na região da garagem: mm do dia inteiro e mm no pico da manhã, 6h às 10h, e da tarde, 16h às 20h; chuva forte no pico = dia útil com ${HEAVY_PEAK_MM} mm ou mais somando as duas janelas; chuva volumosa = ${HEAVY_DAY_MM} mm ou mais no dia), a lentidão do trânsito medida pela CET (lentidão média da Zona Oeste no pico ao lado do normal dela, e a maior lentidão da cidade toda em cada pico, em km; trânsito pesado = dia útil ${HEAVY_PCT}% ou mais acima do normal) e o calendário (dia útil, sábado, domingo, feriado, ponto facultativo e data especial). Devolve o resumo do período, os dias atípicos do mais forte para o mais fraco, a cobertura (até que dia há chuva e trânsito medidos; dia sem medição vem como "sem dado" e nunca é tratado como zero) e, para os dias atípicos, os piores dias da operação e os dias indicados em "dias" (todos os dias, em período de até ${SHORT_PERIOD} dias), os números da operação do dia (quebras, viagens perdidas, km da frota, carros retidos na saída, disponibilidade) ao lado do normal. QUANDO USAR: antes de responder sobre causa ou explicação de um pico, dia atípico, evento extraordinário, chuva, trânsito, feriado ou "o que aconteceu em tal dia ou mês"; pergunta só de quantidade não precisa dela. Quando a pergunta for só sobre chuva ou trânsito, passe operacao=false (resposta mais rápida). Sem datas, o mês corrente até o último dia medido. Não traz greve, paralisação, obra nem acidente: nada disso é guardado no sistema.`,
       schema,
       inputSchema: {
         type: 'object',

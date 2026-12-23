@@ -121,11 +121,14 @@ function Delta({
   previous,
   lowerIsBetter = false,
   label,
+  perDay = false,
 }: {
   current: number | null;
   previous: number | null;
   lowerIsBetter?: boolean;
   label: string;
+  /** Mês parcial: a comparação é da média por dia, e o texto diz isso. */
+  perDay?: boolean;
 }) {
   if (current === null || previous === null || previous === 0)
     return <span className="tp-kpi__note tp-muted">sem {label} para comparar</span>;
@@ -142,7 +145,7 @@ function Delta({
       ) : (
         <ArrowDownRight size={13} aria-hidden />
       )}
-      {flat ? 'igual a' : good ? `melhorou ${pct} vs` : `piorou ${pct} vs`} {label}
+      {flat ? (perDay ? 'por dia, igual a' : 'igual a') : `${good ? 'melhorou' : 'piorou'} ${pct}${perDay ? ' por dia' : ''} vs`} {label}
     </span>
   );
 }
@@ -166,6 +169,23 @@ const ppChange = (cur: number | null, prev: number | null) =>
 const fmtPct = (v: number | null) =>
   v === null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const filled = (board: MetricsBoard) => board.days.filter((d) => !d.empty);
+/** Os dias que entram nas Quebras e no MKBF do mês: até o último com km e fichas de quebra (o corte do cartão MKBF). */
+const counted = (board: MetricsBoard) => filled(board).filter((d) => !d.mkbfPending);
+/** Km de todos os dias do mês com leitura; `totals.km` é só o km da conta do MKBF. */
+const kmAllOf = (totals: MetricsBoard['totals']) => totals.kmAll ?? totals.km;
+const daysInMonth = (month: string) => new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+/**
+ * Mês parcial (a conta para antes do último dia do mês) não se compara pelo total com o mês
+ * anterior inteiro: 9 dias contra 30 dariam "melhorou" com as quebras por dia subindo. Aí a
+ * comparação é da média por dia, com os dias que cada mês de fato contou.
+ */
+function perDayPair(board: MetricsBoard, kind: 'failures' | 'km'): { partial: boolean; current: number | null; previous: number | null } {
+  const days = kind === 'failures' ? counted(board).length : filled(board).filter((d) => d.km > 0).length;
+  const prevDays = board.previousDays?.[kind] ?? 0;
+  const total = kind === 'failures' ? board.totals.failures : kmAllOf(board.totals);
+  const prevTotal = kind === 'failures' ? board.previous.failures : kmAllOf(board.previous);
+  return { partial: days < daysInMonth(board.month), current: days > 0 ? total / days : null, previous: prevDays > 0 ? prevTotal / prevDays : null };
+}
 function extreme<T>(items: T[], score: (x: T) => number | null, max = true): T | null {
   let best: T | null = null;
   let bestScore: number | null = null;
@@ -182,7 +202,7 @@ function extreme<T>(items: T[], score: (x: T) => number | null, max = true): T |
 
 function MkbfBack({ board, prevName }: { board: MetricsBoard; prevName: string }) {
   const pct = pctChange(board.totals.mkbf, board.previous.mkbf);
-  const worst = extreme(filled(board), (d) => (d.failures > 0 ? d.failures : null));
+  const worst = extreme(counted(board), (d) => (d.failures > 0 ? d.failures : null));
   return (
     <>
       <KpiAi>
@@ -203,18 +223,19 @@ function MkbfBack({ board, prevName }: { board: MetricsBoard; prevName: string }
 
 function KmBack({ board, prevName }: { board: MetricsBoard; prevName: string }) {
   const days = filled(board).filter((d) => d.km > 0);
-  const avg = days.length ? Math.round(board.totals.km / days.length) : null;
+  const avg = days.length ? Math.round(kmAllOf(board.totals) / days.length) : null;
   const best = extreme(days, (d) => d.km);
-  const pct = pctChange(board.totals.km, board.previous.km);
+  const pair = perDayPair(board, 'km');
+  const pct = pair.partial ? pctChange(pair.current, pair.previous) : pctChange(kmAllOf(board.totals), kmAllOf(board.previous));
   return (
     <>
       <KpiAi>
-        Rodagem {pct ? `${pct} contra ${prevName}` : `sem ${prevName} para comparar`}
+        Rodagem {pct ? `${pct}${pair.partial ? ' por dia' : ''} contra ${prevName}` : `sem ${prevName} para comparar`}
         {avg !== null ? `; média de ${formatNumber(avg)} km por dia em ${days.length} dias com leitura` : ''}.
       </KpiAi>
       <BackRows
         rows={[
-          { label: prevName, value: `${formatNumber(board.previous.km)} km` },
+          { label: prevName, value: `${formatNumber(kmAllOf(board.previous))} km` },
           { label: 'média por dia', value: avg === null ? '—' : `${formatNumber(avg)} km` },
           { label: 'dia de maior rodagem', value: best ? `${shortDay(best.date)} · ${formatNumber(best.km)} km` : '—' },
         ]}
@@ -224,14 +245,17 @@ function KmBack({ board, prevName }: { board: MetricsBoard; prevName: string }) 
 }
 
 function FailuresBack({ board, prevName }: { board: MetricsBoard; prevName: string }) {
-  const days = filled(board);
+  // Só os dias da conta: as quebras e os dias do divisor são os mesmos.
+  const days = counted(board);
   const avg = days.length ? board.totals.failures / days.length : null;
   const worst = extreme(days, (d) => (d.failures > 0 ? d.failures : null));
-  const pct = pctChange(board.totals.failures, board.previous.failures);
+  const pair = perDayPair(board, 'failures');
+  const pct = pair.partial ? pctChange(pair.current, pair.previous) : pctChange(board.totals.failures, board.previous.failures);
+  const through = days.length ? days[days.length - 1]!.date : null;
   return (
     <>
       <KpiAi>
-        {board.totals.failures} quebras no mês{pct ? `, ${pct} contra ${prevName}` : ''}
+        {board.totals.failures} quebras {pair.partial && through ? `até ${shortDay(through)}` : 'no mês'}{pct ? `, ${pct}${pair.partial ? ' por dia' : ''} contra ${prevName}` : ''}
         {avg !== null ? `; média de ${avg.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por dia` : ''}
         {worst ? `, pico de ${worst.failures} em ${shortDay(worst.date)}` : ''}.
       </KpiAi>
@@ -515,9 +539,14 @@ export function MetricsPage() {
   const prevShort = board ? previousMonthName(month) : 'mês anterior';
   // As mesmas médias do verso (dias com leitura), para a segunda linha da frente.
   const kmDays = board ? filled(board).filter((d) => d.km > 0).length : 0;
-  const kmPerDay = board && kmDays ? Math.round(board.totals.km / kmDays) : null;
-  const boardDays = board ? filled(board).length : 0;
+  const kmPerDay = board && kmDays ? Math.round(kmAllOf(board.totals) / kmDays) : null;
+  const boardDays = board ? counted(board).length : 0;
+  // A conta do MKBF terminou antes do fim do mês pedido: diz até que dia e qual fonte parou.
+  const mkbfCut = data.mkbf.through ? `${data.mkbf.through.by === 'fichas' ? 'fichas de quebra' : 'dados'} até ${shortDay(data.mkbf.through.day)}` : null;
   const failuresPerDay = board && boardDays ? board.totals.failures / boardDays : null;
+  const failuresPair = board ? perDayPair(board, 'failures') : null;
+  // O mês inteiro vem depois do último dia com km e fichas de quebra: não há quebra contada, e "0" seria falso.
+  const noBreakdownData = !!data.mkbf.through?.beforePeriod;
   const pct = (v: number | null) =>
     v === null
       ? '—'
@@ -599,33 +628,39 @@ export function MetricsPage() {
             {data.mkbf.mkbf !== null && (
               <span className="tp-kpi__note">
                 {formatNumber(data.mkbf.kmTraveled)} km ÷ {formatNumber(data.mkbf.unscheduledReturns)} quebras
+                {mkbfCut ? ` · ${mkbfCut}` : ''}
               </span>
             )}
+            {noBreakdownData && <span className="tp-kpi__note">{mkbfCut}</span>}
           </FlipKpi>
           <FlipKpi label="Km rodados" back={board ? <KmBack board={board} prevName={prevName} /> : undefined}>
-            <strong className="tp-kpi__value">{formatNumber(data.mkbf.kmTraveled)}</strong>
+            <strong className="tp-kpi__value">{formatNumber(data.mkbf.kmReceived ?? data.mkbf.kmTraveled)}</strong>
             {board && (
               <span className="tp-kpi__note">
-                {formatNumber(board.previous.km)} em {prevShort}
+                {formatNumber(kmAllOf(board.previous))} em {prevShort}
               </span>
             )}
             {kmPerDay !== null && <span className="tp-kpi__note">média de {formatNumber(kmPerDay)} km por dia</span>}
           </FlipKpi>
           <FlipKpi label="Quebras" back={board ? <FailuresBack board={board} prevName={prevName} /> : undefined}>
-            <strong className="tp-kpi__value">{data.mkbf.unscheduledReturns}</strong>
-            {board ? (
+            <strong className="tp-kpi__value">{noBreakdownData ? '—' : data.mkbf.unscheduledReturns}</strong>
+            {noBreakdownData ? (
+              <span className="tp-kpi__note">{mkbfCut}</span>
+            ) : board && failuresPair ? (
               <Delta
-                current={board.totals.failures}
-                previous={board.previous.failures}
+                current={failuresPair.partial ? failuresPair.current : board.totals.failures}
+                previous={failuresPair.partial ? failuresPair.previous : board.previous.failures}
                 lowerIsBetter
+                perDay={failuresPair.partial}
                 label={prevShort}
               />
             ) : (
               <span className="tp-kpi__note">retornos não programados</span>
             )}
-            {failuresPerDay !== null && (
+            {failuresPerDay !== null && !noBreakdownData && (
               <span className="tp-kpi__note">
                 média de {failuresPerDay.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por dia
+                {mkbfCut ? ` · ${mkbfCut}` : ''}
               </span>
             )}
           </FlipKpi>

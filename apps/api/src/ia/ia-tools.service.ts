@@ -66,8 +66,9 @@ import { buildFuelAndTripsTools } from './tools/fuel-and-trips';
 import { buildPeopleQualityTools } from './tools/people-quality';
 import { buildIndicatorTools, indicatorOut } from './tools/indicator';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, lookupVehicleRef } from './tools/car-ref';
-import { fichaCoverage, fmtDateTimeSP, IaToolReply, isoInstantToSP, issueText, looksLikeUtcInstant, lotInput, lotJsonSchema } from './tools/common';
+import { AFTER_LAST_DAY_NOTE, fichaCoverage, fmtDateTimeSP, IaToolReply, internalNote, isoInstantToSP, issueText, looksLikeUtcInstant, lotInput, lateFichasPhrase, lotJsonSchema, noDataAfter, updatedThrough } from './tools/common';
 import { STAGE_LABEL } from './tools/fleet-now';
+import { plainBoardInsights } from './board-reading';
 
 /**
  * As ferramentas do agente: só leitura, cada uma um recorte compacto dos
@@ -120,7 +121,7 @@ export const NOT_COVERED: Record<string, string> = {
   frota_agora: 'a ordem e a criticidade da fila (fila); períodos passados (serie_diaria, indicador); a Disponibilidade operacional por horas (indicador); o detalhe de uma OS (os_lista).',
   raio_x_carro: 'o histórico completo de fichas (fichas_manutencao); a lista Falhas reincidentes da Garagem (falhas_reincidentes); o detalhe das janelas de preventiva (preventiva_carro); se o carro está entre os Carros em risco (carros_em_risco).',
   carros_criticos: 'a chance de quebrar nos próximos dias (carros_em_risco); as falhas voltando pela definição da Garagem (falhas_reincidentes); custo de um grupo ou da frota (custo_pecas).',
-  eventos: 'o MKBF e o número oficial de quebras do cartão, que termina no último dia com km (mkbf_cartao, indicador); socorros com desfecho e tempos (socorros); fichas de manutenção com serviços e peças (fichas_manutencao); chuva e trânsito do dia (contexto_da_rua).',
+  eventos: 'o MKBF e o número oficial de quebras do cartão, que termina no último dia com km e fichas de quebra (mkbf_cartao, indicador); socorros com desfecho e tempos (socorros); fichas de manutenção com serviços e peças (fichas_manutencao); chuva e trânsito do dia (contexto_da_rua).',
   pendencias_do_carro: 'as pendências do sininho por time (pendencias_abertas); as OS abertas do carro (os_lista); a situação da preventiva do carro (preventiva_carro).',
   socorros: 'quebras que não viraram socorro (eventos); viagens perdidas (viagens_perdidas); a lista de materiais aplicados em cada atendimento (só a contagem vem aqui).',
   plano_de_hoje: 'planos de dias anteriores e a ordem da fila (fila); carros que não estão parados na oficina; o plano de preventivas (preventivas_na_tolerancia).',
@@ -131,18 +132,18 @@ export const NOT_COVERED: Record<string, string> = {
   diagnostico_falha: 'quantas vezes a falha ocorreu num período, por linha ou por dia (eventos); as cadeias de falha voltando (falhas_reincidentes); reprovação da peça no laboratório (laboratorio_pecas).',
   defeitos_constatados: 'o ranking do cartão Maiores falhas e as quebras por linha ou por dia (eventos); o que foi feito em cada ficha (fichas_manutencao).',
   impacto_disponibilidade: 'o número do cartão e a meta (indicador com tipo disponibilidade); o dia a dia (serie_diaria); os carros de um dia por situação (dia_da_operacao); o impacto por carro no MKBF (não há consulta: é o diálogo do cartão MKBF).',
-  cobertura_dos_dados: 'até que dia há chuva e trânsito (contexto_da_rua, campo "cobertura"); o motivo de uma remessa não ter chegado.',
+  cobertura_dos_dados: 'até que dia há chuva e trânsito (contexto_da_rua, campo "cobertura").',
   serie_diaria: 'o que aconteceu dentro de um dia (dia_da_operacao); viagens por linha (viagens); litros e carros do consumo (consumo_por_dia); chuva e trânsito (contexto_da_rua).',
   dia_da_operacao: 'vários dias de uma vez (serie_diaria); a linha ao longo de um período (viagens); chuva e trânsito do dia (contexto_da_rua).',
   mkbf_cartao: 'quais falhas, linhas e carros fizeram as quebras (eventos); o impacto de cada carro no MKBF (não há consulta: é o diálogo do cartão); as janelas da Daily, que são de 30 dias corridos (quadro_daily).',
   preventivas_na_tolerancia: 'meses passados e a aderência (preventivas_aderencia); o histórico de um carro (preventiva_carro); a agenda das paradas com kit e equipe (tela Preventiva, sem consulta aqui).',
   preventivas_aderencia: 'a faixa de hoje de cada carro e o que está Vencido agora (preventivas_na_tolerancia); um carro só (preventiva_carro); a aderência das paradas programadas, que é outra conta (indicadores_oficina).',
   preventiva_carro: 'a frota inteira (preventivas_na_tolerancia, preventivas_aderencia); as tarefas, os materiais e os kits de cada pacote (Cadastros › Planos, sem consulta aqui).',
-  abastecimentos_app: 'o rendimento em km/l ou kWh/km (consumo_por_dia); o consumo que veio da planilha; o preço do combustível (não é guardado no sistema).',
+  abastecimentos_app: 'o rendimento em km/l ou kWh/km (consumo_por_dia); o consumo lançado fora do aplicativo; o preço do combustível (não é guardado no sistema).',
   consumo_por_dia: 'os registros da bomba um a um (abastecimentos_app); recorte por classe ou modelo como filtro (eles vêm só no bloco de grupos comparáveis); valor em reais do combustível (não é guardado no sistema).',
   custo_pecas: 'saldo de estoque e risco de faltar (almoxarifado, consumo_pecas); o custo de mão de obra em reais (não é calculado); preço de combustível (não é guardado).',
   viagens: 'a abertura das perdas por defeito, grupo do CCO e carro (viagens_perdidas); a causa externa do dia (contexto_da_rua); o total de viagens realizadas por um carro num período (o sistema guarda a operação por carro, linha e dia, mas não há consulta direta por carro: com "linha" vêm os carros que rodaram nela, e a ficha do carro traz as linhas em que ele rodou).',
-  viagens_perdidas: 'viagens realizadas e o cumprimento por linha e por dia (viagens); colisão, vandalismo e falta de frota, que não vêm na carga.',
+  viagens_perdidas: 'viagens realizadas e o cumprimento por linha e por dia (viagens); colisão, vandalismo e falta de frota, que ficam sem registro.',
   almoxarifado: 'o consumo num período e o risco de faltar por cobertura (consumo_pecas); valores em reais (custo_pecas); o saldo de um material que não está no ponto de pedido nem em pedido aberto (Cadastros › Materiais, sem consulta aqui); pedido de compra e prazo padrão de entrega de cada fornecedor (não são guardados no sistema; o prazo de chegada de cada peça aguardada vem aqui, em pedidos).',
   equipe_tecnica: 'o custo de mão de obra em reais (não é calculado); o mecânico das fichas do histórico (fichas_manutencao com mecanico); o retrabalho por mecânico (retrabalho); motoristas.',
   checklist_diario: 'a inspeção de serviço da oficina (retrabalho); as auditorias de área (auditorias); o checklist da Limpeza (tela Limpeza, sem consulta aqui).',
@@ -557,12 +558,12 @@ export class IaToolsService {
     const regra = 'Medido pelo próprio sistema, a partir das pendências do sininho. "abertasAgora" e "atrasadasAgora" são a situação de agora e não dependem do período.';
     // Período inteiro antes da primeira pendência (ou sem nenhuma): sem dado, não "zero pendências".
     if (!first || localDay(first) > to) {
-      return { periodo, medidoDesde, semDados: first ? `Sem dados para este período: o sistema passou a registrar as pendências em ${medidoDesde}. Antes disso não é zero, é sem dado.` : 'Sem dados para este período: ainda não há pendência registrada no sistema.', regra };
+      return { periodo, medidoDesde, semDados: first ? `Sem dados para este período. As pendências são registradas no sistema desde ${medidoDesde}.` : 'Sem dados para este período: ainda não há pendência registrada no sistema.', notaInterna: internalNote('antes do primeiro registro não há número: não trate como zero pendência.'), regra };
     }
     return {
       periodo,
       medidoDesde,
-      ...(localDay(first) > from ? { aviso: `O período pedido começa antes de ${medidoDesde}, quando o sistema passou a registrar as pendências: os dias anteriores são sem dado, não zero.` } : {}),
+      ...(localDay(first) > from ? { aviso: internalNote(`o período pedido começa antes de ${medidoDesde}, quando o sistema passou a registrar as pendências: os dias anteriores não têm número, não trate como zero. Ao usuário, se precisar: "Pendências registradas desde ${medidoDesde}."`) } : {}),
       regra,
       total: pick(r.total),
       porTime: r.teams.map(pick),
@@ -683,7 +684,7 @@ export class IaToolsService {
     const [o, preventiva, mkbf, stages] = await Promise.all([
       this.vehicles.overview(v.id),
       this.preventiveOf(ref),
-      // O MKBF de 30 dias pela conta do cartão (termina no último dia com km), não o da ficha do carro.
+      // O MKBF de 30 dias pela conta do cartão (termina no último dia com km e fichas), não o da ficha do carro.
       indicatorOut({ prisma: this.prisma, widgets: this.widgets }, { tipo: 'mkbf', de: from30, ate: today, carro: ref }).catch(() => null) as Promise<Record<string, unknown> | null>,
       this.stagesNow(),
     ]);
@@ -719,7 +720,7 @@ export class IaToolsService {
       osAguardandoAtuacao: (o.awaitingEntryWorkOrders ?? []).map((w) => ({ codigo: w.code, abertaEm: when(w.openedAt), motivo: w.reason })),
       ultimos30Dias: l
         ? {
-            periodo: `${brDay(from30)} a ${brDay(today)} (30 dias de calendário até hoje; o km e as fichas podem ter chegado só até antes: veja cobertura_dos_dados)`,
+            periodo: `${brDay(from30)} a ${brDay(today)} (30 dias de calendário até hoje)`,
             kmRodados: l.kmTraveled,
             quebras: l.returns,
             os: l.workOrders,
@@ -750,22 +751,22 @@ export class IaToolsService {
 
   /**
    * quadro_mes: o quadro da tela Indicadores. O MKBF, o km e as quebras do mês saem de mkbf_cartao
-   * (a conta do cartão, que termina no último dia com km): o quadro soma as quebras de todos os
-   * dias até hoje e daria outro MKBF para a mesma pergunta.
+   * (a conta do cartão, que termina no último dia com km e fichas). O quadro usa hoje o mesmo corte
+   * (BoardService.monthCore + mkbfThrough) e dá o mesmo MKBF; a fonte única segue sendo mkbf_cartao.
    */
   private async monthBoard(key: string) {
     const today = localDay(new Date());
     if (`${key}-01` > today) return { mes: key, semDados: `Sem dados para este período: ${key.slice(5, 7)}/${key.slice(0, 4)} ainda não começou (hoje é ${brDay(today)}).` };
     const b = await this.board.board(key);
     const days = (b.days ?? []).filter((d) => !d.empty);
-    if (!days.length) return { mes: b.month, periodo: `${brDay(b.from)} a ${brDay(b.to)}`, semDados: `Sem dados para este período: nenhum dia do mês tem km, viagens ou operação recebidos.${b.lastDataDate ? ` O quadro tem dado até ${brDay(b.lastDataDate)}.` : ''} Não é zero.` };
+    if (!days.length) return { mes: b.month, periodo: `${brDay(b.from)} a ${brDay(b.to)}`, semDados: `Sem dados para este período.${b.lastDataDate ? ` ${updatedThrough(b.lastDataDate)}` : ''}`, notaInterna: AFTER_LAST_DAY_NOTE };
     // As chaves do quadro com nome e unidade: "FAILURES: 20" não diz o que é.
     const totalsOut = (t: Record<string, unknown> | null | undefined) => {
       const fleet = t?.fleet as { covered: number; programmed: number | null; estimated: boolean; vehicles: number; scheduled: number; pct: number | null } | undefined;
       const trips = t?.trips as { planned: number; lost: number; pct: number | null } | undefined;
       return {
         frota: fleet
-          ? { tabelasCobertas: fleet.covered, tabelasProgramadas: fleet.programmed, ...(fleet.estimated ? { programadoEstimado: 'o programado é estimado pelos dias comparáveis: a escala oficial não vem na remessa' } : {}), carrosQueOperaram: fleet.vehicles, carrosEscaladosNaPlanilha: fleet.scheduled, cumprimentoDeFrotaPct: fleet.pct }
+          ? { tabelasCobertas: fleet.covered, tabelasProgramadas: fleet.programmed, ...(fleet.estimated ? { programadoEstimado: 'o programado é estimado pelos dias comparáveis' } : {}), carrosQueOperaram: fleet.vehicles, carrosEscaladosNaPlanilha: fleet.scheduled, cumprimentoDeFrotaPct: fleet.pct }
           : null,
         viagens: trips && trips.planned > 0 ? { programadas: trips.planned, perdidas: trips.lost, cumpridasPct: trips.pct } : { semDados: 'Sem dados de viagens para este período' },
       };
@@ -781,6 +782,7 @@ export class IaToolsService {
       periodo: `${brDay(b.from)} a ${brDay(b.to)}`,
       dadosDoQuadroAte: b.lastDataDate ? brDay(b.lastDataDate) : null,
       diasComDado: days.length,
+      ...(b.mkbfThrough?.day && days.some((d) => d.mkbfPending) ? { quebrasEMkbfAte: brDay(b.mkbfThrough.day), diasContadosNasQuebras: days.filter((d) => !d.mkbfPending).length } : {}),
       mkbfKmEQuebrasPelaContaDoCartao: card
         ? (({ serie: _serie, ...rest }) => rest)(card)
         : { aviso: 'Indisponível nesta consulta: use mkbf_cartao com o primeiro e o último dia do mês.' },
@@ -799,8 +801,13 @@ export class IaToolsService {
       metasNota: 'Metas da tela Indicadores, editáveis pela gestão. A meta do MKBF que o cartão do Dashboard mostra vem em mkbfKmEQuebrasPelaContaDoCartao.metaKm.',
       dias: {
         colunas: ['dia', 'cumprimentoDeFrotaPct', 'tabelasCobertas', 'tabelasProgramadas', 'quebras', 'km', 'viagensPerdidas', 'feriado'],
-        linhas: days.map((d) => [d.date, d.fleet?.pct ?? null, d.fleet?.covered ?? null, d.fleet?.programmed ?? null, d.failures ?? null, d.km ?? null, d.trips?.lost ?? null, d.holiday ?? null]),
-        nota: `${days.length} de ${days.length} dias com dado. O programado da frota é estimado quando a planilha não traz a tabela; quebras do dia são as fichas recebidas, mesmo em dia ainda sem km.`,
+        linhas: days.map((d) => [d.date, d.fleet?.pct ?? null, d.fleet?.covered ?? null, d.fleet?.programmed ?? null, d.mkbfPending ? null : (d.failures ?? null), d.km ?? null, d.trips?.lost ?? null, d.holiday ?? null]),
+        nota: `${days.length} de ${days.length} dias com dado. O programado da frota é estimado quando a tabela do dia não está lançada.${
+          b.mkbfThrough?.day && days.some((d) => d.mkbfPending)
+            ? ` ${internalNote(`as quebras contam até ${brDay(b.mkbfThrough.day)}, o último dia com km e fichas de quebra (${days.filter((d) => !d.mkbfPending).length} dias): nos dias seguintes a coluna quebras vem null, que não é zero quebra; a média de quebras por dia usa só os dias contados. Ao usuário, só: "Quebras e MKBF atualizados até ${brDay(b.mkbfThrough.day).slice(0, 5)}."`)}`
+            : ''
+        }`,
+        ...(b.mkbfThrough?.day && days.some((d) => d.mkbfPending) ? { quebrasEMkbfAte: brDay(b.mkbfThrough.day) } : {}),
       },
       linhasQueMaisPerderamViagens: {
         mostrando: `as ${Math.min(8, (b.worstLines ?? []).length)} linhas com mais viagens perdidas no mês; não é a lista de todas as linhas (todas, com total: viagens)`,
@@ -818,7 +825,7 @@ export class IaToolsService {
       leituraDoMes: {
         fonte: b.readingSource === 'ia' ? 'redigida pela ia.Transppass a partir das regras' : 'regras do sistema',
         // As leituras de quebras e de MKBF dividem pelas quebras de dias diferentes dos do km: ficam de fora, valem os campos do cartão.
-        itens: (b.insights ?? []).filter((i) => i.kind !== 'failures' && i.kind !== 'mkbf').map((i) => ({ tipo: READING_KIND[i.kind] ?? i.kind, tom: READING_TONE[i.tone] ?? i.tone, dia: i.date ? brDay(i.date) : null, titulo: i.title, texto: i.text })),
+        itens: plainBoardInsights((b.insights ?? []).filter((i) => i.kind !== 'failures' && i.kind !== 'mkbf'), b).map((i) => ({ tipo: READING_KIND[i.kind] ?? i.kind, tom: READING_TONE[i.tone] ?? i.tone, dia: i.date ? brDay(i.date) : null, titulo: i.title, texto: i.text })),
         nota: 'A leitura é texto de apoio, não fonte de número: cite os números dos campos acima. As leituras de quebras e de MKBF do quadro não vêm aqui; para elas vale mkbfKmEQuebrasPelaContaDoCartao.',
       },
     };
@@ -833,7 +840,7 @@ export class IaToolsService {
       periodo: `${brDay(de)} a ${brDay(ate)}`,
       slaDeTriagem: r.triageSla.count
         ? { triagens: r.triageSla.count, medianaMinutos: mins(r.triageSla.medianSeconds), p90Minutos: mins(r.triageSla.p90Seconds), regra: 'Do registro da falha à decisão da triagem. Medido pelo próprio sistema.' }
-        : { semDados: 'Sem dados para este período: nenhuma triagem decidida no sistema neste intervalo (não é zero minuto).' },
+        : { semDados: 'Sem dados para este período: nenhuma triagem decidida no sistema neste intervalo.', notaInterna: internalNote('sem triagem decidida não há tempo a medir: não trate como zero minuto.') },
       aderenciaDasParadasProgramadas: {
         venciamNoPeriodo: r.adherence.preventive.due,
         comecaramNaTolerancia: r.adherence.preventive.onTime,
@@ -1055,6 +1062,26 @@ export class IaToolsService {
     const fichas = indicador === 'disponibilidade' ? null : (await fichaCoverage(this.prisma)).fichas;
     const lateFichas = !!fichas && !!first && fichas < first.used.to && first.used.to >= de;
     const small = rows.filter((r) => r.base.carros < RANKING_SMALL_GROUP).map((r) => r.base.grupo);
+    // Grupo cujo cartão usou outro período leva o próprio período.
+    const grupos = rows.map((r) => (first && (r.w.used.from !== first.used.from || r.w.used.to !== first.used.to) ? { ...r.out, periodoUsado: `${brDay(r.w.used.from)} a ${brDay(r.w.used.to)}` } : r.out));
+    // O cartão recuou para uma janela sem nenhum dia do período pedido: o ranking dela não responde pelo pedido.
+    if (first && first.used.to < de) {
+      return {
+        indicador,
+        por,
+        periodo: { pedido: `${brDay(de)} a ${brDay(ate)}` },
+        semDados: noDataAfter(first.used.to),
+        dadosAte: brDay(first.used.to),
+        notaInterna: AFTER_LAST_DAY_NOTE,
+        oCartaoMostra: {
+          nota: internalNote('sem número no período pedido, o cartão recua para o último período com dado, do mesmo tamanho. Este ranking não é do período pedido: só cite se disser de que dias ele é.'),
+          periodo: `${brDay(first.used.from)} a ${brDay(first.used.to)}`,
+          ordem: indicador === 'quebras' ? 'menos quebras por carro primeiro' : 'maior valor primeiro (melhor → pior)',
+          grupos,
+        },
+      };
+    }
+    const shortened = !!first && first.fellBack && first.used.to < ate;
     return {
       indicador,
       por,
@@ -1062,12 +1089,16 @@ export class IaToolsService {
       periodo: { pedido: `${brDay(de)} a ${brDay(ate)}`, usado: first ? `${brDay(first.used.from)} a ${brDay(first.used.to)}` : `${brDay(de)} a ${brDay(ate)}`, encurtado: first?.fellBack ?? false },
       ...(fichas ? { fichasDeQuebraAte: brDay(fichas) } : {}),
       ...(lateFichas
-        ? { fichasAtrasadas: `ATENÇÃO: a última ficha de quebra importada é de ${brDay(fichas as string)} e o período usado vai até ${brDay((first as DashboardWidgetLike).used.to)}. Nos dias depois da última ficha há km e nenhuma ficha importada: as quebras de todos os grupos podem estar a menor e o MKBF a maior. A ordem entre os grupos vale; os valores, com essa ressalva.` }
-        : {}),
+        ? {
+            fichasAtrasadas: internalNote(`as fichas de quebra vão até ${brDay(fichas as string)} e o período usado vai até ${brDay((first as DashboardWidgetLike).used.to)}. Nos dias depois da última ficha há km e nenhuma ficha importada: as quebras de todos os grupos podem estar a menor e o MKBF a maior. A ordem entre os grupos vale; não afirme melhora pelos valores. Ao usuário, só a frase de "fraseParaOUsuario".`),
+            fraseParaOUsuario: lateFichasPhrase((first as DashboardWidgetLike).used.to, fichas as string, indicador === 'mkbf' ? 'mkbf' : 'quebras'),
+          }
+        : shortened
+          ? { dadosAte: brDay((first as DashboardWidgetLike).used.to), fraseParaOUsuario: updatedThrough((first as DashboardWidgetLike).used.to) }
+          : {}),
       ...(first?.notes?.length ? { avisosDeRegistro: first.notes } : {}),
       frota: facets.length,
-      // Grupo cujo cartão usou outro período (remessa dele chegou em outro dia) leva o próprio período.
-      grupos: rows.map((r) => (first && (r.w.used.from !== first.used.from || r.w.used.to !== first.used.to) ? { ...r.out, periodoUsado: `${brDay(r.w.used.from)} a ${brDay(r.w.used.to)}` } : r.out)),
+      grupos,
       ...(all.length > picked.length ? { gruposForaDaLista: all.length - picked.length } : {}),
       ...(withoutValue ? { carrosSemCadastroNaDimensao: withoutValue } : {}),
       ...(small.length ? { nota: `Grupos com menos de ${RANKING_SMALL_GROUP} carros (${small.join(', ')}): número instável, não tire conclusão forte deles.` } : {}),

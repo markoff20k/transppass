@@ -1,7 +1,7 @@
 import { iaName } from '../../common/brand';
 import { MaterialRequestStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { lotInput, lotJsonSchema, techJsonSchema, techUpperInput } from './common';
+import { AFTER_LAST_DAY_NOTE, internalNote, lotInput, lotJsonSchema, techJsonSchema, techUpperInput, updatedThrough } from './common';
 import {
   VMRS_SUBSYSTEMS,
   VMRS_SYSTEMS,
@@ -689,7 +689,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
             viagensPerdidas: stat.perdidas,
             repeticaoDaQueixaEm30Dias:
               stat.base > 0
-                ? { naoEAListaFalhasReincidentes: 'Medida própria deste diagnóstico: a mesma queixa de novo no mesmo carro. A definição de "falha reincidente" e a lista da Garagem são só as de falhas_reincidentes.', pct: recurrence, dias: stat.base, voltaram: stat.reincidiu, regra: 'carro-dia com a mesma falha de novo no mesmo carro em até 30 dias (dias dos últimos 30 dias fora da conta)' }
+                ? { naoEAListaFalhasReincidentes: 'Medida própria deste diagnóstico: a mesma queixa de novo no mesmo carro. A definição de "falha reincidente" e a lista da Garagem são só as de falhas_reincidentes.', pct: recurrence, dias: stat.base, voltaram: stat.reincidiu, regra: 'carro-dia com a mesma falha de novo no mesmo carro em até 30 dias (os últimos 30 dias não entram)' }
                 : 'sem base para medir',
             carrosQueMaisRepetem: topCars.map((c) => {
               const v = carById.get(c.id);
@@ -741,7 +741,8 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     if (fleet.used.to < i.de) {
       return {
         periodoPedido: `${br(i.de)} a ${br(i.ate)}`,
-        semDados: `Sem dados para este período: o cartão Defeitos constatados conta até o último dia com as fichas classificadas (com o código do defeito), que é ${br(fleet.used.to)}. As fichas mais recentes podem já ter chegado, mas ainda sem o código na maioria: não quer dizer que não houve defeito. Para as fichas do período, com o texto do defeito, use fichas_manutencao.`,
+        semDados: `Sem dados para este período. Defeitos constatados atualizados até ${br(fleet.used.to).slice(0, 5)}.`,
+        notaInterna: internalNote('o cartão Defeitos constatados conta até o último dia com as fichas já classificadas (com o código do defeito); depois dele não há número: não afirme que não houve defeito. Para as fichas do período, com o texto do defeito, use fichas_manutencao.'),
         oCartaoMostra: { nota: 'Sem ficha classificada no período pedido, o cartão Defeitos constatados recua para a última janela com dado. Para ver esses números, consulte de novo com esse período; eles NÃO são do período pedido.', periodo: `${br(fleet.used.from)} a ${br(fleet.used.to)}`, fichasComDefeito: fleet.total },
       };
     }
@@ -825,7 +826,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     const d: AvailabilityImpact = await impact.availability({ from: i.de, to: i.ate });
     if (d.days === 0 || d.operational === null) return { periodo: `${br(i.de)} a ${br(i.ate)}`, semDados: 'Sem dados para este período' };
     if (d.used.to < i.de) {
-      return { periodoPedido: `${br(i.de)} a ${br(i.ate)}`, semDados: `Sem dados para este período: a disponibilidade tem dado até ${br(d.used.to)}. Não é zero.`, oCartaoMostra: { nota: 'O cartão recua para a última janela com dado; esse número NÃO é do período pedido.', periodo: `${br(d.used.from)} a ${br(d.used.to)}`, disponibilidade: `${num(round(d.operational * 100, 1))}%` } };
+      return { periodoPedido: `${br(i.de)} a ${br(i.ate)}`, semDados: `Sem dados para este período. ${updatedThrough(d.used.to)}`, notaInterna: AFTER_LAST_DAY_NOTE, oCartaoMostra: { nota: internalNote('o cartão recua para a última janela com dado; esse número NÃO é do período pedido.'), periodo: `${br(d.used.from)} a ${br(d.used.to)}`, disponibilidade: `${num(round(d.operational * 100, 1))}%` } };
     }
     // Até que dia veio a planilha da operação: depois dela o número sai só das OS do sistema.
     const operationThrough = await (async () => prisma.vehicleLineDay.aggregate({ _max: { date: true } }))().then((r) => (r?._max?.date ? r._max.date.toISOString().slice(0, 10) : null), () => null);
@@ -874,7 +875,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
       ...(d.fellBack ? { avisoDoPeriodo: `Pedido ${br(d.requested.from)} a ${br(d.requested.to)}; há dado até ${br(d.used.to)}` } : {}),
       ...(operationThrough ? { operacaoRecebidaAte: br(operationThrough) } : {}),
       ...(operationThrough && operationThrough < d.used.to
-        ? { semOperacaoRecebida: `A planilha da operação (carro, linha e dia) vai até ${br(operationThrough)}. Depois desse dia, até ${br(d.used.to)}, a disponibilidade sai só das OS do sistema e repete a última situação conhecida de cada carro: é projeção, não medição. "Parado o período todo" nesses dias quer dizer "sem operação recebida e com OS ou ficha em aberto". Diga isso ao citar o número.` }
+        ? { semOperacaoRecebida: internalNote(`a operação por carro, linha e dia vai até ${br(operationThrough)}. Depois desse dia, até ${br(d.used.to)}, a disponibilidade sai só das OS do sistema e repete a última situação conhecida de cada carro: é projeção, não medição. "Parado o período todo" nesses dias quer dizer "sem operação lançada e com OS ou ficha em aberto". Ao usuário: "Operação atualizada até ${br(operationThrough).slice(0, 5)}; os dias seguintes são projeção."`) }
         : {}),
       dias: d.days,
       frotaMedia: round(d.fleet, 0),

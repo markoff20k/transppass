@@ -46,7 +46,8 @@ import { MaintenanceCostService } from '../dashboard/maintenance-cost.service';
 import { CriticalCarsService } from '../dashboard/critical-cars.service';
 import { criticalOut } from './tools/vehicle-scan';
 import { cumulativeMkbf } from './tools/data-coverage';
-import { fichaCoverage } from './tools/common';
+import { fichaCoverage, internalNote, lateFichasPhrase } from './tools/common';
+import { COVERAGE_RULE_SHORT } from './coverage-guard';
 import { preventiveCarOut } from './tools/preventive-insight';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
@@ -100,7 +101,7 @@ const LABELS: Record<WidgetKind, string> = {
 export const STREET_RULE = `O sistema registra, dia a dia, a chuva (medida na região da garagem) e a lentidão do trânsito medida pela CET, e cruza as duas com as viagens perdidas e com o consumo do diesel: quando o cruzamento marca dias, o cartão traz "chuvaForteNoPico" ou "transitoPesadoNoPico". Cartão sem esses campos não teve dia marcado pela regra no período, ou não é cruzado com a rua: nesse caso não atribua o número a chuva nem a trânsito e também não descarte; nunca escreva que o sistema não registra, não tem ou não acompanha chuva ou trânsito. Chuva e trânsito no mesmo dia de uma piora são coincidência medida (causa externa provável), nunca causa provada, e não isentam a manutenção: não escreva que não foi a manutenção. O que o sistema de fato não registra é greve, paralisação, obra e manifestação: se precisar citar, diga só isso, sem misturar com chuva e trânsito.`;
 
 /** Instruções de sistema, com o nome da IA e da empresa da marca do pedido. */
-const systemPrompt = () => `Você é a ${iaName()}, agente de PCM ${currentBrand().iaCompany}. Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${iaName()}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): diga isso. Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema. A exceção é o cartão com "semQuebraNoPeriodo": ele rodou sem quebrar (o MKBF não tem divisão a fazer), e isso é um resultado bom, com os km rodados, nunca falta de dado.
+const systemPrompt = () => `Você é a ${iaName()}, agente de PCM ${currentBrand().iaCompany}. Você lê os indicadores que a equipe de manutenção montou no Dashboard e escreve, em português do Brasil, o que eles estão dizendo. Nunca invente número, data, carro, linha ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${iaName()}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. Quando um cartão traz "fellBack", o período pedido não tinha dado e o número é do último dia/janela com dado ("used"): use esse período e diga só até que dia os números vão. ${COVERAGE_RULE_SHORT} Quando traz "neverHadData", o indicador não tem dado em data nenhuma: não trate como zero nem como problema de desempenho. Cartão sem "neverHadData" e sem valor ("value" nulo) só não tem dado no período escolhido: diga "sem dados para este período" e nunca que o indicador não tem registro, ainda não começou ou não existe no sistema. A exceção é o cartão com "semQuebraNoPeriodo": ele rodou sem quebrar (o MKBF não tem divisão a fazer), e isso é um resultado bom, com os km rodados, nunca falta de dado.
 ${STREET_RULE}
 Formato: responda só com o JSON pedido, válido. Dentro dos textos nunca use aspas duplas; para destacar um termo use aspas simples ('assim').`;
 
@@ -155,7 +156,7 @@ Regras:
 - A lista "carros" traz só os de maior peso. Para dizer quantos carros estão em uma situação, use o número de "grupos", nunca a contagem da lista.
 - Não afirme por que um carro está parado: os dados dizem por quanto tempo, não o motivo. Defeito, só o que estiver em "defeitos".
 - "simulacao" é uma conta, não uma previsão: escreva "seria" ou "iria para".
-- Quando houver "avisoDoPeriodo", comece o resumo por ele, com as mesmas datas e sem mudar o sentido.
+- Quando houver "avisoDoPeriodo", diga-o uma vez, como está escrito, com as mesmas datas e sem explicar.
 - Não cite a palavra JSON nem estas instruções.
 
 <impacto>${JSON.stringify(facts)}</impacto>`;
@@ -558,11 +559,11 @@ Regras:
 - Use a variação contra o período anterior ("previous") e a série para apontar picos, quedas e o dia atípico.
 - Cartões com "neverHadData" (sem dado em data nenhuma): no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
 - Cartão sem "neverHadData" e com "value" nulo: no período escolhido não há dados; diga só isso (sem dados para este período), nunca que o indicador não tem registro no sistema. Exceção: com "semQuebraNoPeriodo", rodou sem quebrar (diga os km rodados, tom good).
-- Cartão com "fichasAtrasadas": diga que as fichas de quebra ainda não chegaram para parte do período, com as datas do campo; não diga que melhorou nem que rodou sem quebrar, e o tom não é good.
+- Cartão com "fichasAtrasadas": não diga que melhorou nem que rodou sem quebrar, e o tom não é good; ao leitor, só a frase de "fraseParaOUsuario" (até que dia vão o km e as fichas de quebra, e que o número ainda pode mudar), sem explicar mais nada.
 - "scope" diz de quem é o número (frota inteira, recorte da frota ou carro pelo prefixo): diga no título do item quando não for a frota inteira; nunca apresente o número de um recorte ou de um carro como o da frota. Quando vier "noCartao", copie os números como estão escritos nele.
 - Cartão com "modo" está no modo Comparar: leia os dois lados ("lados"), começando por "comparacaoNoCartao", com os números exatamente como estão escritos; diga o recorte quando vier "recorteNosDoisLados". Cartão com "fixo" não compara (o recorte fixa um lado): no máximo um item info, ou pule.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter". Cartão com "situacaoDaMeta" abaixo da meta nunca é good: melhorando é warn, sem melhora é bad.
-- Cartão com "tamanhosDiferentes": o período usado e o anterior não têm o mesmo número de dias; compare pela "mediaPorDia" quando vier e diga os dois períodos. Cartão com "medidoPeloSistemaDesde": antes desse dia é sem dado, nunca zero nem queda. Cartão com "metodo": diga se o tempo parado é medido ou estimado.
+- Cartão com "tamanhosDiferentes": o período usado e o anterior não têm o mesmo número de dias; compare pela "mediaPorDia" quando vier e diga os dois períodos. Cartão com "medidoPeloSistemaDesde": antes desse dia não há número (não trate como zero nem como queda); ao leitor, diga só "sem dados para este período" ou desde que dia o indicador é medido. Cartão com "metodo": diga se o tempo parado é medido ou estimado.
 - Em "series", o pico e o vale do período inteiro vêm em "maiorNoPeriodoInteiro" e "menorNoPeriodoInteiro"; no MKBF a série é o acumulado do período (não existe "MKBF do dia").
 - Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.
 - Cartão com "chuvaForteNoPico": o sistema cruzou as viagens perdidas com a chuva no horário de pico e achou dias com perdidas bem acima do normal do mês. Diga que essa parte coincide com chuva forte no horário de pico (causa externa provável, não comprovada), com os dias e os números do texto, em tom info. Não invente outro dia nem outra causa, e não escreva que não foi a manutenção.
@@ -604,11 +605,11 @@ Regras:
 "scope" diz de quem é o número: a frota inteira, um recorte da frota (com o nome e quantos carros ele tem) ou um carro (pelo prefixo). Diga isso na primeira frase, como vem em "scope"; nunca apresente o número de um recorte ou de um carro como o da frota. Carro, só pelo prefixo; nunca pela placa.
 "noCartao" traz o número, o anterior, a variação, a meta e, na disponibilidade, as horas por carro por dia escritos como o cartão mostra: copie esses textos exatamente (mesmas casas, mesmo sinal, mesma unidade); não reescreva o número de outro jeito. Na disponibilidade, cite as horas por carro por dia e a meta delas ("horasPorCarroDia", "metaHorasPorCarroDia").
 Se trouxer "semQuebraNoPeriodo", o carro (ou o recorte) rodou sem quebrar: diga que rodou os km de "semQuebraNoPeriodo.kmRodados" sem quebra no período, em tom good. Isso é um resultado, não falta de dado: nunca diga 'sem dados para este período' nesse caso.
-Se trouxer "fichasAtrasadas", parte do período está sem ficha de quebra importada: diga isso com as datas do campo, não afirme que melhorou nem que rodou sem quebrar, e não use tom good.
+Se trouxer "fichasAtrasadas", parte do período ainda não tem as fichas de quebra: não afirme que melhorou nem que rodou sem quebrar, e não use tom good; ao leitor, só a frase de "fraseParaOUsuario", sem explicar.
 Se trouxer "meta", diga se o número está na meta ou abaixo dela, como vem em "situacaoDaMeta".
 "tone": com meta, good SÓ na meta e sem piora contra o período anterior; abaixo da meta nunca é good: bad abaixo da meta e sem melhora, warn abaixo da meta e melhorando (ou na meta e piorando); sem meta, good ou bad pela variação (lembre "higherIsBetter"); info sem comparação.
 Se trouxer "tamanhosDiferentes", o período usado e o anterior não têm o mesmo número de dias: diga os dois períodos e compare pela "mediaPorDia" quando ela vier; não trate a diferença de totais como melhora ou piora.
-Se trouxer "medidoPeloSistemaDesde", o indicador é medido pelo próprio sistema desde esse dia: período (ou período anterior) antes dele é sem dado, nunca zero nem queda.
+Se trouxer "medidoPeloSistemaDesde", o indicador é medido pelo próprio sistema desde esse dia: período (ou período anterior) antes dele não tem número: não trate como zero nem como queda, e ao leitor diga só "sem dados para este período" ou desde que dia o indicador é medido.
 Se trouxer "metodo" (tempo parado), diga se o número é medido ou estimado, como vem escrito.
 "series" traz os pontos do gráfico do cartão: use "maiorNoPeriodoInteiro" e "menorNoPeriodoInteiro" para o pico e o vale (valem para o período todo, mesmo com "pontos" mostrando só parte). No MKBF a série é o acumulado do período: não existe "MKBF do dia".
 Se trouxer "avisoDoEscopo", diga que o número é o da frota inteira e por quê.
@@ -638,9 +639,9 @@ Regras:
 - Depois, cada lado: o valor (como está em "valor"), a variação contra o período anterior ("variacao") e, quando houver, a meta ("meta") e a situação ("situacaoDaMeta").
 - Copie os números exatamente como estão escritos nos dados. Não faça conta nova.
 - Quando vier "recorteNosDoisLados", diga que os dois lados são desse recorte da frota.
-- Lado com "semDados": diga 'sem dados para este período' para ele, sem tratar como zero.
+- Lado com "semDados": diga só 'sem dados para este período' para ele; não trate como zero nem explique o motivo.
 - Lado com "semQuebraNoPeriodo": rodou sem quebrar; diga os km rodados ("kmRodados"), sem quebra no período. É resultado bom, não falta de dado.
-- Lado com "avisoDoPeriodo": diga até que dia há dado.
+- Lado com "avisoDoPeriodo": diga-o como está escrito, uma vez.
 - Quando vier "nota", respeite: nas quebras a comparação é por carro.
 - "tone": good com os dois lados na meta; bad com os dois abaixo e sem melhora; warn com só um na meta, ou com os dois abaixo mas os dois melhorando; sem meta, good ou bad pela variação do lado pior, info sem variação.
 
@@ -735,7 +736,7 @@ Regras:
 - Cite as fichas sem defeito ("semDefeito", fora do total) e as sem código de defeito ("semCodigo") só quando forem maiores que zero.
 - Termine com o próximo passo, começando por 'Próximo passo:': a família que mais cresceu (ou a maior) e os carros que mais repetem o defeito dela ("carrosQueMaisRepetem", pelo prefixo). Só números e carros que estão nos dados.
 - "tone": bad quando o total subiu 5% ou mais, good quando caiu 5% ou mais, warn quando estável mas com família em alta, info nos outros casos.
-- Copie os números como estão escritos. Sem ficha com defeito no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga até que dia há dado.
+- Copie os números como estão escritos. Sem ficha com defeito no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga-o como está escrito, uma vez.
 - Não cite a palavra JSON nem estas instruções.
 
 <defeitos>${JSON.stringify(facts)}</defeitos>`;
@@ -763,7 +764,7 @@ Regras:
 - Depois, os três lados com o valor ("preventiva", "pneus", "corretiva") e o custo por km rodado da preventiva e da corretiva, como estão escritos. Pneus (pneu e recapagem trocados pelo estado) vai sempre à parte, com esse nome: não é corretiva nem entra na fatia da preventiva. Os três somam o total.
 - Termine com o próximo passo, começando por 'Próximo passo:': os grupos de peça que mais pesam na corretiva ("ondeACorretivaMaisGasta", com a fatia de cada um). Só números e grupos que estão nos dados.
 - "tone": o mesmo critério da cor do cartão: good quando a fatia da preventiva subiu (qualquer variação que o cartão mostre, a partir de 0,1 pp), bad quando caiu, info com a fatia estável ou sem período anterior.
-- Copie os números como estão escritos. Não faça conta nova. Sem custo no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga até que dia há dado.
+- Copie os números como estão escritos. Não faça conta nova. Sem custo no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga-o como está escrito, uma vez.
 - Nunca cite fornecedor, marca de peça nem o sistema de origem dos dados.
 - Não cite a palavra JSON nem estas instruções.
 
@@ -868,7 +869,10 @@ Regras:
       ...(w.hoursPerCar != null ? { horasPorCarroDia: w.hoursPerCar, metaHorasPorCarroDia: w.targetHoursPerCar ?? null } : {}),
       ...(kmRun ? { semQuebraNoPeriodo: { kmRodados: `${kmRun} km` } } : {}),
       ...(lateFichas
-        ? { fichasAtrasadas: `A última ficha de quebra importada é de ${fichas!.split('-').reverse().join('/')}; o período usado vai até ${w.used.to.split('-').reverse().join('/')}. Nos dias depois da última ficha há km e nenhuma ficha importada: é remessa atrasada, não dias sem quebra. Quebras pode estar a menor e o MKBF a maior.` }
+        ? {
+            fichasAtrasadas: internalNote(`as fichas de quebra vão até ${fichas!.split('-').reverse().join('/')} e o período usado vai até ${w.used.to.split('-').reverse().join('/')}. Nos dias depois da última ficha há km e nenhuma ficha: não trate como dias sem quebra, não diga que melhorou. Quebras pode estar a menor e o MKBF a maior. Ao leitor, só a frase de "fraseParaOUsuario".`),
+            fraseParaOUsuario: lateFichasPhrase(w.used.to, fichas!, w.kind === 'mkbf' ? 'mkbf' : 'quebras'),
+          }
         : {}),
       // Os números escritos como o cartão mostra (formatValue e formatDelta da tela): a leitura copia estes.
       ...(w.value !== null
@@ -964,8 +968,8 @@ function periodOf(a: { requested: { from: string; to: string }; used: { from: st
   const notice = !a.fellBack
     ? null
     : a.used.from === a.requested.from
-      ? `o período pedido vai até ${br(a.requested.to)}, mas só há dado até ${br(a.used.to)}`
-      : `não há dado em ${span(a.requested)}; a análise é de ${span(a.used)}, o período mais recente com dado`;
+      ? `dados atualizados até ${br(a.used.to).slice(0, 5)}`
+      : `sem dados para este período (${span(a.requested)}); os números são de ${span(a.used)}`;
   return {
     periodo: days && a.used.from !== a.used.to ? `${span(a.used)} (${days} dias com dado)` : span(a.used),
     ...(notice ? { avisoDoPeriodo: notice } : {}),
@@ -1141,7 +1145,7 @@ export function seriesFacts(w: DashboardWidget, valued: { key: string; value: nu
     ...(hi ? { maiorNoPeriodoInteiro: [hi.key, text(val(hi))] } : {}),
     ...(lo ? { menorNoPeriodoInteiro: [lo.key, text(val(lo))] } : {}),
     points: shown.map((p) => [p.key, text(val(p))]),
-    nota: 'Ponto ausente é ponto sem dado, não zero.',
+    nota: internalNote('ponto ausente é ponto sem número: não trate como zero.'),
   };
 }
 

@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AvailabilityService } from '../metrics/availability.service';
 import { WidgetsService } from './widgets.service';
+import { BREAKDOWN_WHERE } from './km-through';
 import { resolveFleetGroup } from './fleet-group';
 
 const DAY_MS = 86_400_000;
@@ -175,7 +176,7 @@ export class ImpactService {
         _sum: { deltaKm: true },
       }),
       this.prisma.failureEvent.findMany({
-        where: { reportedAt: { gte: from, lte: to }, isUnscheduledReturn: true, ...own },
+        where: { ...BREAKDOWN_WHERE, reportedAt: { gte: from, lte: to }, ...own },
         select: { vehicleId: true, ccoDefect: true, catalogItem: { select: { description: true } } },
       }),
     ]);

@@ -5619,9 +5619,10 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .fleet-card__plate { color: var(--color-text-secondary); }
 .fleet-card__bus { margin: 0 calc(-1 * var(--tp-space-2)); }
 .fleet-card__bus .busr { width: 100%; height: auto; }
-.fleet-card__progress { display: grid; gap: 5px; }
+.fleet-card__progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
 .fleet-card__progress-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); }
-.fleet-card__progress-head b { color: var(--color-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fleet-card__progress-head b { color: var(--color-text); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.fleet-card__progress-head > span { min-width: 0; }
 .fleet-card__bar, .vpage__bar { display: block; height: 6px; border-radius: 3px; background: var(--color-surface-sunken); overflow: hidden; }
 .fleet-card__bar i, .vpage__bar i { display: block; height: 100%; border-radius: 3px; background: var(--chart-1); transition: width var(--tp-duration-normal) var(--tp-ease); }
 .fleet-card__bar.is-near i, .vpage__bar.is-near i { background: var(--color-warning); }
@@ -5658,7 +5659,8 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .vpage__maint { display: grid; align-content: start; gap: var(--tp-space-3); }
 .vpage__gauge { display: grid; gap: 5px; }
 .vpage__gauge-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--tp-text-sm); }
-.vpage__gauge-head b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vpage__gauge-head b { font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.vpage__gauge-head > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vpage__gauge-note { font-size: var(--tp-text-2xs); color: var(--color-text-muted); }
 .vpage__more { justify-self: start; margin-top: var(--tp-space-1); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-brand-text); text-decoration: none; }
 .vpage__more:hover { text-decoration: underline; }
@@ -7492,13 +7494,37 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 /* ---- Custo de manutenção: peças, preventiva × corretiva (cartão grande dos Indicadores) ---- */
 .mcost .widget__filters { align-items: center; }
 .ind-card.mcost { container: mcost / inline-size; }
-.ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: minmax(0, 1.1fr) repeat(3, minmax(0, 1fr)); }
-/* O texto de apoio com a mesma altura do cartão vizinho (duas linhas), para os gráficos começarem juntos. */
-.mcost__kpis .pbd__kpi small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: calc(2 * 1.3em); overflow-wrap: anywhere; }
-/* O ponto de cada lado é a cor da série no gráfico (legenda dos números). */
-.pbd__kpi.mcost__side--prev { --kpi-color: var(--chart-3); }
-.pbd__kpi.mcost__side--cond { --kpi-color: var(--chart-7); }
-.pbd__kpi.mcost__side--corr { --kpi-color: var(--chart-2); }
+/* Os números: o maior gasto do período primeiro e em corpo maior, os outros dois ao lado e a fatia da
+   preventiva à direita, depois de um fio. Três linhas partilhadas (rótulo, número, apoio) e a barra embaixo.
+   As medidas seguem a largura do cartão (cqi), que vai de ~470 a ~2520 px. */
+.ind-card__headline.mcost__kpis { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); grid-template-rows: auto auto auto; align-items: start; gap: 2px 12px; margin-top: 6px; }
+.mcost__kpis .pbd__kpi { grid-row: span 3; }
+/* Os números na mesma linha de base, o grande e os pequenos. */
+.mcost__kpis .pbd__kpi strong { align-self: baseline; font-size: clamp(19px, 3.9cqi, 24px); }
+.mcost__kpis .mcost__lead strong { font-size: clamp(29px, 6.2cqi, 42px); line-height: 1; letter-spacing: -0.005em; }
+/* O apoio reserva sempre duas linhas (fatia do custo e custo por km): carregando ou sem dados, a faixa não muda de altura. */
+.mcost__kpis .pbd__kpi small { display: block; min-height: calc(2 * 1.3em); overflow-wrap: break-word; }
+.mcost__kpis .pbd__kpi small > span { display: block; min-height: 1.3em; }
+.mcost__pct { font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.mcost__lead .mcost__pct { font-size: 14px; font-weight: 700; color: var(--color-text); }
+.mcost__kpis .mcost__share { padding-left: 14px; border-left: var(--tp-border-thin) solid var(--color-border-subtle); }
+/* Esqueleto dentro do número: ocupa a altura da linha do número de verdade. */
+.mcost__sk { display: inline-block; width: 3.4em; height: 0.74em; border-radius: var(--tp-radius-sm); vertical-align: baseline; }
+/* Carregando, o rótulo dos lados também é esqueleto (ponto neutro): a ordem só é conhecida com a resposta. */
+.mcost__sk-label { display: block; align-self: center; width: 5.2em; max-width: 100%; height: 0.8em; border-radius: var(--tp-radius-sm); }
+/* Sem dados ou com falha não há destaque: o traço tem o mesmo corpo nas quatro colunas, na altura reservada. */
+.mcost__kpis .pbd__kpi strong .mcost__dash { font-size: clamp(19px, 3.9cqi, 24px); letter-spacing: 0; }
+/* O ponto de cada lado é a cor da série no gráfico (legenda dos números); a barra usa as mesmas cores. */
+.pbd__kpi.mcost__side--prev, .mcost__comp-track .mcost__side--prev { --kpi-color: var(--chart-3); }
+.pbd__kpi.mcost__side--cond, .mcost__comp-track .mcost__side--cond { --kpi-color: var(--chart-7); }
+.pbd__kpi.mcost__side--corr, .mcost__comp-track .mcost__side--corr { --kpi-color: var(--chart-2); }
+/* Barra de composição: uma só, proporcional, na ordem dos números; o total à direita. Vazia fica o trilho neutro. */
+.mcost__comp { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; min-width: 0; margin-top: 6px; }
+.mcost__comp-track { flex: 1; display: flex; gap: 2px; height: 10px; min-width: 0; border-radius: 999px; background: color-mix(in srgb, var(--color-text-muted) 16%, transparent); box-shadow: inset 0 1px 2px rgb(16 24 40 / 0.22), 0 1px 0 color-mix(in srgb, var(--color-surface) 90%, transparent); overflow: hidden; }
+.mcost__comp-track i { display: block; flex: 0 0 0; min-width: 3px; height: 100%; background-color: var(--kpi-color); background-image: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0) 55%, rgb(0 0 0 / 0.1)); box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.1); transition: flex-grow var(--tp-duration-slow) var(--tp-ease); }
+.mcost__comp-total { flex: none; display: inline-flex; align-items: baseline; gap: 7px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mcost__comp-total > span { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
+.mcost__comp-total b { font-family: var(--tp-font-display); font-size: 17px; font-weight: 700; line-height: 1; color: var(--color-text); }
 /* Gráfico à esquerda, grupos da corretiva à direita; um embaixo do outro no cartão estreito. */
 .mcost__grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(176px, 1fr); gap: 12px 20px; flex: 1; min-height: 0; }
 .mcost__grid > .chart { min-width: 0; }
@@ -7516,9 +7542,24 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 @container mcost (max-width: 560px) {
   .mcost__grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 560px) {
-  .ind-card__headline.pbd__kpis.mcost__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mcost__kpis .pbd__kpi strong { font-size: 21px; }
+/* Cartão médio: a fatia da preventiva ganha largura para o rótulo e a variação caberem numa linha. */
+@container mcost (max-width: 720px) {
+  .ind-card__headline.mcost__kpis { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1.45fr); }
+  .mcost__kpis .mcost__share { padding-left: 10px; }
+}
+/* Cartão estreito (dois por linha em 1280 px): os quatro seguem lado a lado; o rótulo da fatia quebra em
+   duas linhas e os de uma linha encostam no número (sem vão entre o rótulo e o valor). */
+@container mcost (max-width: 560px) {
+  .ind-card__headline.mcost__kpis { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); column-gap: 10px; }
+  .mcost__kpis .pbd__kpi > .tp-kpi__label { align-self: end; }
+  .mcost__lead .mcost__pct { font-size: 13px; }
+  .mcost__comp { gap: 10px; }
+}
+/* Abaixo disso não cabem quatro: o destaque e a fatia em cima, os outros dois embaixo. */
+@container mcost (max-width: 400px) {
+  .ind-card__headline.mcost__kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto); }
+  .mcost__kpis .mcost__share { grid-column: 2; grid-row: 1 / span 3; }
+  .mcost__kpis .mcost__side:not(.mcost__lead) { margin-top: 8px; }
 }
 
 /* ---- Defeitos constatados por família (cartão grande dos Indicadores) ------------ */
@@ -8269,6 +8310,11 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
   .tbl-history tr > :nth-child(8),
   .tbl-timeline tr > :nth-child(2),
   .pvr__table tr > :nth-child(4) { display: none; }
+}
+/* Linha do tempo da Preventiva: com a situação por extenso ("1.495 km além do limite") a Tecnologia só cabe
+   a partir de 1600 px; até aí ela sai, para a coluna Parada ficar inteira sem rolar de lado. */
+@media (max-width: 1599px) {
+  .tbl-timeline tr > :nth-child(2) { display: none; }
 }
 
 /* Planilha compacta (notebook): cabe sem rolar de lado. A OS vai embaixo do carro, o início embaixo

@@ -421,9 +421,10 @@ function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[];
   const e8 = run.filter((v) => v.lot === 'E8').length;
   const ar9 = run.filter((v) => v.lot === 'AR9').length;
   const runCodes = new Set(run.map((v) => v.code));
-  const km = (panel ?? []).filter((p) => runCodes.has(p.code) && p.kmToNextPackage !== null).map((p) => p.kmToNextPackage as number);
-  const over = km.filter((k) => k < 0).length;
-  const soon = km.filter((k) => k >= 0 && k <= PREV_KM).length;
+  // Vencida = a da lista Preventivas na tolerância (conta do cartão); passar do gatilho dentro da tolerância conta como próxima.
+  const prev = (panel ?? []).filter((p) => runCodes.has(p.code) && p.kmToNextPackage !== null);
+  const over = prev.filter((p) => p.preventive?.state === 'overdue').length;
+  const soon = prev.filter((p) => p.preventive?.state !== 'overdue' && (p.kmToNextPackage as number) <= PREV_KM).length;
   const ahead = rows.filter((r) => r.eta !== null && !r.late).sort((a, b) => a.eta! - b.eta!);
   const today = ahead.filter((r) => dayOf(r.eta!) === dayOf(now));
   const next = ahead[0];

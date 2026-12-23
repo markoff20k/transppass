@@ -2,9 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import {
-  formatReaisPerKm,
+  formatReaisPerKmFloor,
+  formatReaisScaled,
   formatReaisShort,
   formatSharePct,
+  formatShareSplit,
+  reaisScale,
   type DashboardVehicle,
   type DashboardWidgetPref,
   type IaMaintenanceCostReadingBody,
@@ -29,6 +32,14 @@ import { WidgetFleetPicker } from './fleet-picker';
 import { ChartLoading, NoSeries } from './chart-cards';
 import { WidgetPeriodPicker, fmtDay, resolveWidgetPeriod } from './widgets';
 
+/** Os lados do custo, na ordem padrão; `tone` é a cor da série no gráfico (ponto do rótulo e barra). */
+type SideKey = 'preventive' | 'onCondition' | 'corrective';
+const SIDES: { key: SideKey; tone: 'prev' | 'cond' | 'corr' }[] = [
+  { key: 'preventive', tone: 'prev' },
+  { key: 'onCondition', tone: 'cond' },
+  { key: 'corrective', tone: 'corr' },
+];
+
 /** Onde o recorte do cartão fica salvo na conta. */
 const GROUP_PREF = 'dash.maintenanceCost.group';
 const VEHICLE_PREF = 'dash.maintenanceCost.vehicle';
@@ -41,6 +52,9 @@ const VEHICLE_PREF = 'dash.maintenanceCost.vehicle';
  * cada lado, o gráfico empilhado (por dia, semana ou mês) e os grupos de peça que mais pesam na
  * corretiva. Endpoint próprio (/dashboard/maintenance-cost), com a leitura da ia.Transppass do
  * próprio cartão, no mesmo período e recorte.
+ * Os três valores e o total saem na mesma unidade (a do total) e o maior vem primeiro, em destaque,
+ * com a fatia do custo; as três fatias são calculadas juntas e fecham 100. A barra de composição
+ * repete a proporção.
  */
 export function MaintenanceCostCard({
   pref,
@@ -89,7 +103,23 @@ export function MaintenanceCostCard({
   const shownTo = settled ? d.used.to : to;
   const empty = !!d && d.total <= 0;
   const deltaTone = d && d.shareDelta !== null && !empty ? (d.shareDelta >= 0.05 ? ' is-good' : d.shareDelta <= -0.05 ? ' is-danger' : '') : '';
-  const perKm = (v: number | null) => (v === null ? b.perKmNone : formatReaisPerKm(v));
+  // Os três lados na ordem do valor do período (empate mantém Preventiva, Pneus, Corretiva) e na
+  // mesma unidade, a do total, que aparece ao lado: "R$ 0,34 mi" e "R$ 2,04 mi" com "Total R$ 2,68 mi",
+  // nunca "R$ 344 mil" nem "R$ 889 mil" ao lado de "Total R$ 1,21 mi".
+  const has = !!d && !empty;
+  // Sem resposta: carregando (esqueleto, sem nomear os lados: a ordem ainda não é conhecida) ou falha.
+  const loading = !d && !query.isError;
+  const failed = !d && query.isError;
+  const sideLabel: Record<SideKey, string> = { preventive: b.preventive, onCondition: b.onCondition, corrective: b.corrective };
+  const sorted = SIDES.map((s) => ({ ...s, cost: has ? d[s.key].cost : 0, perKm: has ? d[s.key].perKm : null })).sort((x, y) => y.cost - x.cost);
+  // As fatias saem juntas, fechando 100; números, texto da barra e dica dos segmentos usam o mesmo trio.
+  const shares = formatShareSplit(sorted.map((s) => s.cost));
+  const ordered = sorted.map((s, i) => ({ ...s, pct: shares[i] ?? '' }));
+  const scale = reaisScale(has ? d.total : 0);
+  const blank = (v: ReactNode) => (loading ? <span className="skeleton mcost__sk" /> : has ? v : <span className="mcost__dash">—</span>);
+  // Custo por km do lado: sem km no período, o texto curto (o completo na dica); lado zerado não tem linha.
+  const perKm = (s: { cost: number; perKm: number | null }) => (s.cost <= 0 ? '' : s.perKm === null ? b.perKmNone : formatReaisPerKmFloor(s.perKm));
+  const prevPct = ordered.find((s) => s.key === 'preventive')?.pct ?? '';
   const kmTitle =
     d && d.km > 0 && d.perKmThrough
       ? b.perKmHint.replace('{k}', formatNumber(Math.round(d.km))).replace('{d}', d.perKmThrough.split('-').reverse().slice(0, 2).join('/'))
@@ -136,31 +166,61 @@ export function MaintenanceCostCard({
         {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
       </div>
 
-      <div className="ind-card__headline pbd__kpis mcost__kpis">
-        {/* O número principal: quanto da verba de peças foi para a preventiva. Subir é bom. */}
+      {/* O maior gasto do período vem primeiro, em corpo maior; os três na mesma unidade (a do total). */}
+      <div className="ind-card__headline mcost__kpis" aria-busy={loading || undefined}>
+        {ordered.map((s, i) => (
+          <div key={loading ? i : s.key} className={`pbd__kpi mcost__side${loading ? '' : ` mcost__side--${s.tone}`}${i === 0 ? ' mcost__lead' : ''}`}>
+            {loading ? (
+              <span className="tp-kpi__label" aria-hidden><span className="skeleton mcost__sk-label" /></span>
+            ) : (
+              <span className="tp-kpi__label" title={s.key === 'onCondition' ? b.onConditionHint : undefined}>{sideLabel[s.key]}</span>
+            )}
+            <strong>{blank(formatReaisScaled(s.cost, scale))}</strong>
+            <small>
+              <span className="mcost__pct">{has ? b.ofCost.replace('{v}', s.pct) : ''}</span>
+              <span className="mcost__km" title={has && s.cost > 0 ? (s.perKm === null ? b.perKmNoneHint : kmTitle) : undefined}>{has ? perKm(s) : ''}</span>
+            </small>
+          </div>
+        ))}
+        {/* Quanto da verba de peças foi para a preventiva, com a variação. Subir é bom. */}
         <div className={`pbd__kpi mcost__share${deltaTone}`}>
           <span className="tp-kpi__label" title={b.shareHint}>{b.share}</span>
-          {d ? <strong>{empty || d.preventiveShare === null ? '—' : formatSharePct(d.preventiveShare)}</strong> : <span className="skeleton pbd__sk" />}
-          {d && !empty && (
-            <small title={d.previous.total > 0 ? b.deltaHint.replace('{p}', formatSharePct(d.previous.preventiveShare ?? 0)) : undefined}>
-              {d.shareDelta === null ? b.previousNone : b.vsPrevious.replace('{d}', formatDelta(d.shareDelta, ' pp'))}
-            </small>
-          )}
+          <strong>{blank(d?.preventiveShare === null || d?.preventiveShare === undefined ? '—' : prevPct)}</strong>
+          <small title={has && d.previous.total > 0 ? b.deltaHint.replace('{p}', formatSharePct(d.previous.preventiveShare ?? 0)) : undefined}>
+            {has ? (d.shareDelta === null ? b.previousNone : b.vsPrevious.replace('{d}', formatDelta(d.shareDelta, ' pp'))) : ''}
+          </small>
         </div>
-        <div className="pbd__kpi mcost__side mcost__side--prev">
-          <span className="tp-kpi__label">{b.preventive}</span>
-          {d ? <strong>{empty ? '—' : formatReaisShort(d.preventive.cost)}</strong> : <span className="skeleton pbd__sk" />}
-          {d && !empty && <small title={kmTitle}>{perKm(d.preventive.perKm)}</small>}
-        </div>
-        <div className="pbd__kpi mcost__side mcost__side--cond">
-          <span className="tp-kpi__label" title={b.onConditionHint}>{b.onCondition}</span>
-          {d ? <strong>{empty ? '—' : formatReaisShort(d.onCondition.cost)}</strong> : <span className="skeleton pbd__sk" />}
-          {d && !empty && <small title={kmTitle}>{perKm(d.onCondition.perKm)}</small>}
-        </div>
-        <div className="pbd__kpi mcost__side mcost__side--corr">
-          <span className="tp-kpi__label">{b.corrective}</span>
-          {d ? <strong>{empty ? '—' : formatReaisShort(d.corrective.cost)}</strong> : <span className="skeleton pbd__sk" />}
-          {d && !empty && <small title={kmTitle}>{perKm(d.corrective.perKm)}</small>}
+        {/* A composição numa barra só, na ordem e nas cores dos números; lado zerado não ganha segmento. */}
+        <div className="mcost__comp">
+          <span
+            className="mcost__comp-track"
+            role="img"
+            aria-label={
+              has
+                ? b.compositionOf.replace('{l}', ordered.map((s) => `${sideLabel[s.key]} ${s.pct}`).join(', '))
+                : d
+                  ? `${b.composition}: ${t.dash.widgets.noChart}`
+                  : failed
+                    ? `${b.composition}: ${t.dash.widgets.loadError}`
+                    : b.composition
+            }
+          >
+            {has &&
+              ordered
+                .filter((s) => s.cost > 0)
+                .map((s) => (
+                  <i
+                    key={s.key}
+                    className={`mcost__side--${s.tone}`}
+                    style={{ flexGrow: (s.cost / d.total) * 100 }}
+                    title={b.segment.replace('{n}', sideLabel[s.key]).replace('{v}', formatReaisScaled(s.cost, scale)).replace('{p}', s.pct)}
+                  />
+                ))}
+          </span>
+          <span className="mcost__comp-total">
+            <span>{b.total}</span>
+            <b>{loading ? <span className="skeleton mcost__sk" /> : has ? formatReaisScaled(d.total, scale) : '—'}</b>
+          </span>
         </div>
       </div>
 

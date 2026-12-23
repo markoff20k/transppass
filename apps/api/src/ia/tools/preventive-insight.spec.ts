@@ -458,7 +458,7 @@ describe('preventive-insight: aderência com a lista de carros', () => {
     const d = deps(world());
     const out = await d.run('preventivas_aderencia', { mes: '2026-12', tecnologia: 'eletrico' });
     expect(out.semDados).toContain('Sem dados para este período');
-    expect(out.semDados).toContain('Há km lido até 20/12/2026');
+    expect(out.semDados).toContain('Km atualizado até 20/12/2026.');
     expect(out.aderencia.ateHoje).toBeNull();
     expect(out.aderencia.situacaoDaMeta).toBeNull();
     expect(out.lista).toMatchObject({ total: 0 });

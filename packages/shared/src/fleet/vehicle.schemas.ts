@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fleetGroupShape } from '../dashboard/dashboard.schemas.js';
+import type { PreventiveCarSituation } from '../scheduling/scheduling.schemas.js';
 
 /** RF-35 — cadastro da frota com tecnologia, fonte de km e offset de hodômetro. */
 
@@ -260,10 +261,12 @@ export interface FleetPanelRow extends Vehicle {
   /** Projeção sem leitura há mais de 2 dias (RF-14). */
   isKmDegraded: boolean;
   daysSinceLastReading: number | null;
-  /** Próxima preventiva pelo plano vigente: nome do pacote, km que faltam e quanto do intervalo já rodou (0–1). */
+  /** Preventiva do carro: nome do pacote, km até o gatilho (negativo = já passou dele) e quanto do intervalo já rodou (0–1). */
   nextPackageName: string | null;
   kmToNextPackage: number | null;
   nextPackageProgress: number | null;
+  /** A situação pela conta do cartão das preventivas (vencida, pulou a janela, na tolerância). */
+  preventive: PreventiveCarSituation | null;
   /** Motorista do checklist de hoje, quando houver. */
   driverName: string | null;
   openWorkOrderCode: string | null;
@@ -279,7 +282,8 @@ export interface VehicleOverview {
   daysSinceLastReading: number | null;
   driverToday: { name: string; registration: string } | null;
   lastDailyCheck: { at: string; result: 'OK' | 'NOK' } | null;
-  nextPackage: { name: string; windowKm: number; kmToWindow: number; progress: number; daysToWindow: number | null } | null;
+  /** `situation` nula só fora da conta do cartão (a janela mostrada vem de uma parada já programada). */
+  nextPackage: { name: string; windowKm: number; kmToWindow: number; progress: number; daysToWindow: number | null; situation: PreventiveCarSituation | null } | null;
   /** A OS que segura o carro agora. A que só aguarda entrada não entra aqui: o carro segue rodando. */
   openWorkOrder: {
     id: string;

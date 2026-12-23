@@ -43,6 +43,11 @@ export function DailyPage() {
   const reworkTone = d.rework.rateLast30 === null ? 'brand' : d.rework.rateLast30 <= 0.05 ? 'good' : d.rework.rateLast30 <= 0.1 ? 'warn' : 'bad';
   const lostTone = d.lostTrips.yesterday === 0 ? 'good' : d.lostTrips.yesterday <= 2 ? 'warn' : 'bad';
   const maxTop = Math.max(1, ...d.topFailures7d.map((t) => t.count));
+  const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  // A conta do MKBF parou antes de hoje: o último dia com km e fichas de quebra recebidos.
+  const mkbfThroughText = d.mkbf.through ? `${d.mkbf.through.by === 'fichas' ? 'fichas de quebra' : 'km'} até ${dayMonth(d.mkbf.through.day)}` : null;
+  // As fichas de quebra pararam antes de ontem: zero ontem é ficha que não chegou, não dia sem quebra.
+  const fichasLate = d.events.fichasThrough ? `fichas de quebra até ${dayMonth(d.events.fichasThrough)}` : null;
 
   return (
     <>
@@ -57,7 +62,11 @@ export function DailyPage() {
           </span>
           <span className="daily-tile__value">{d.mkbf.last30 === null ? '—' : formatNumber(d.mkbf.last30)} <small>km</small></span>
           <Delta current={d.mkbf.last30} previous={d.mkbf.previous30} suffix=" km" />
-          <div className="daily-tile__row"><span><b>{formatNumber(d.mkbf.kmLast30)}</b> km</span><span><b>{d.mkbf.returnsLast30}</b> retornos</span></div>
+          {d.mkbf.through?.beforePeriod ? (
+            <div className="daily-tile__row"><span>{mkbfThroughText}</span></div>
+          ) : (
+            <div className="daily-tile__row"><span><b>{formatNumber(d.mkbf.kmLast30)}</b> km</span><span><b>{d.mkbf.returnsLast30}</b> retornos</span>{mkbfThroughText && <span>{mkbfThroughText}</span>}</div>
+          )}
         </div>
         <div className={`daily-tile daily-tile--${availTone}`}>
           <span className="daily-tile__label">Disponibilidade agora</span>
@@ -88,14 +97,14 @@ export function DailyPage() {
           <span className="daily-tile__label">Ordens de serviço</span>
           <span className="daily-tile__value">{d.workOrders.open} <small>abertas</small></span>
           <span className={`daily-tile__delta ${d.workOrders.overdue ? 'is-pending' : 'is-up'}`}>{d.workOrders.overdue} com previsão vencida</span>
-          <div className="daily-tile__row"><span>ontem: <b>{d.workOrders.openedYesterday}</b> abertas</span><span><b>{d.workOrders.releasedYesterday}</b> liberadas</span><span><b>{d.events.yesterday}</b> falhas na rua</span></div>
+          <div className="daily-tile__row"><span>ontem: <b>{d.workOrders.openedYesterday}</b> abertas</span><span><b>{d.workOrders.releasedYesterday}</b> liberadas</span><span title={fichasLate ?? undefined}><b>{fichasLate && d.events.yesterday === 0 ? '—' : d.events.yesterday}</b> falhas na rua</span></div>
           {d.maintenanceRecords && <div className="daily-tile__row"><span><b>{formatNumber(d.maintenanceRecords.last30)}</b> fichas em 30 dias · peças R$ {formatNumber(d.maintenanceRecords.partsCostLast30)}</span></div>}
         </div>
       </div>
 
       <div className="daily-grid">
         <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Falhas da semana</h3><span className="chart__hint">o que mais trouxe carro para a garagem em 7 dias ({d.events.last7} eventos · {d.events.avgPerDay7}/dia)</span></div></div>
+          <div className="tp-card__head"><div><h3>Falhas da semana</h3><span className="chart__hint">o que mais trouxe carro para a garagem em 7 dias ({fichasLate && d.events.last7 === 0 ? fichasLate : `${d.events.last7} eventos · ${fichasLate ?? `${d.events.avgPerDay7}/dia`}`})</span></div></div>
           <ul className="daily-list">
             {d.topFailures7d.map((t) => (
               <li key={t.key}>
@@ -104,7 +113,7 @@ export function DailyPage() {
                 <span className="daily-list__bar" aria-hidden><i style={{ width: `${(t.count / maxTop) * 100}%` }} /></span>
               </li>
             ))}
-            {d.topFailures7d.length === 0 && <li className="tp-muted">Nenhuma falha na semana.</li>}
+            {d.topFailures7d.length === 0 && <li className="tp-muted">{fichasLate ? 'Sem dados para este período.' : 'Nenhuma falha na semana.'}</li>}
           </ul>
         </section>
         <section className="tp-card">

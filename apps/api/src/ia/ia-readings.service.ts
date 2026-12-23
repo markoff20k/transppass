@@ -14,6 +14,8 @@ import { STOPS_VEHICLE, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { RUNNING_TARGET_PCT, STAGE_LABEL, ringSituation } from './tools/fleet-now';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
 import { burndownDayFacts, type PreventiveDayFacts } from './preventive-facts';
+import { COVERAGE_RULE_SHORT } from './coverage-guard';
+import { plainBoardInsights } from './board-reading';
 import { STREET_RULE_SHORT } from './street-guard';
 
 const insightSchema = z.object({
@@ -119,26 +121,29 @@ export class IaReadingsService {
       to: b.to,
       lastDataDate: b.lastDataDate,
       daysWithData: days.length,
+      // Quebras e MKBF contam só até o último dia com km e fichas de quebra: a média por dia usa estes dias.
+      failuresThrough: b.mkbfThrough?.day ?? null,
+      daysCountedInFailures: days.filter((d) => !d.mkbfPending).length,
       totals: b.totals,
       previousMonth: b.previousMonth,
       previous: b.previous,
       worstFleetDays: [...days].filter((d) => d.fleet.pct !== null).sort((a, c) => (a.fleet.pct as number) - (c.fleet.pct as number)).slice(0, 3).map((d) => ({ date: d.date, weekday: d.weekday, holiday: d.holiday, pct: d.fleet.pct, covered: d.fleet.covered, programmed: d.fleet.programmed, note: d.fleet.note })),
-      worstFailureDays: [...days].sort((a, c) => c.failures - a.failures).slice(0, 3).map((d) => ({ date: d.date, weekday: d.weekday, failures: d.failures, km: d.km })),
+      worstFailureDays: [...days].filter((d) => !d.mkbfPending).sort((a, c) => c.failures - a.failures).slice(0, 3).map((d) => ({ date: d.date, weekday: d.weekday, failures: d.failures, km: d.km })),
       holidays: days.filter((d) => d.holiday).map((d) => ({ date: d.date, holiday: d.holiday, tripsPlanned: d.trips.planned, tripsPct: d.trips.pct, fleetPct: d.fleet.pct })),
       worstLines: b.worstLines.slice(0, 5),
       consumption: b.consumption,
       history: b.history.slice(-6),
       // A leitura de regras: a verdade apurada pelo sistema, que o modelo reescreve sem alterar número.
-      insights: await this.rulesInsights(b),
+      insights: plainBoardInsights(await this.rulesInsights(b), b),
     };
-    const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você redige a leitura mensal dos indicadores para a equipe de manutenção e a gestão, em português do Brasil, a partir dos números que recebe. Nunca invente número, data, carro ou linha: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio. Nunca cite o nome do sistema de origem dos dados (ERP, JB): diga "as planilhas" ou "a remessa de dados". O sistema registra a chuva (medida na região da garagem) e a lentidão do trânsito da CET por dia, mas esta leitura não recebe esses dados: não atribua nenhum número a chuva ou a trânsito e nunca escreva que o sistema não registra chuva ou trânsito; para o que aconteceu na rua num dia, a consulta é feita no chat.`;
+    const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você redige a leitura mensal dos indicadores para a equipe de manutenção e a gestão, em português do Brasil, a partir dos números que recebe. Nunca invente número, data, carro ou linha: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio. Nunca cite o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. ${COVERAGE_RULE_SHORT} O sistema registra a chuva (medida na região da garagem) e a lentidão do trânsito da CET por dia, mas esta leitura não recebe esses dados: não atribua nenhum número a chuva ou a trânsito e nunca escreva que o sistema não registra chuva ou trânsito; para o que aconteceu na rua num dia, a consulta é feita no chat.`;
     const prompt = `Escreva a leitura do mês ${b.month} a partir dos dados abaixo (JSON). Responda SOMENTE com um JSON válido, sem comentários nem cercas de código, neste formato:
 {"summary": "parágrafo de abertura, 2 a 3 frases, o mês em uma leitura: o que foi bem, o que preocupa, o que explica", "insights": [{"kind": "day|fleet|failures|mkbf|trips|consumption|data", "tone": "info|good|warn|bad", "date": "AAAA-MM-DD ou null", "title": "até 90 caracteres, com o número principal", "text": "1 a 3 frases com o porquê e a comparação"}]}
 
 Regras:
-- De 4 a 8 itens, do mais importante para o menos. Um item por assunto: MKBF, quebras, frota, viagens, consumo, dias atípicos (feriado, planilha incompleta), dados até quando.
+- De 4 a 8 itens, do mais importante para o menos. Um item por assunto: MKBF, quebras, frota, viagens, consumo, dias atípicos (feriado, dia com números incompletos), dados atualizados até quando (um item só, tom info, só com a data).
 - "date" só quando o item é sobre um dia específico (pior dia, feriado, último dia com dado); senão null.
-- Mês parcial (lastDataDate antes do fim do mês): compare por dia, não pelo total, e diga até quando há dado.
+- Mês parcial (lastDataDate antes do fim do mês): compare por dia, não pelo total, e diga até que dia os dados vão, só com a data ("Dados atualizados até 20/12."), uma vez.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 - Datas no texto sempre no formato dd/mm, com dois dígitos no dia e no mês (ex.: 08/12, nunca 8/12).
@@ -217,7 +222,7 @@ Regras:
       alerts: d.alerts,
       ...(preventivas ? { preventivas } : {}),
     };
-    const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você escreve, em português do Brasil, a frase que abre o Dashboard da manutenção: o que a equipe precisa saber ao olhar a tela agora. Nunca invente número, carro ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 92,4%). Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB): diga "a remessa de dados". ${STREET_RULE_SHORT}`;
+    const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você escreve, em português do Brasil, a frase que abre o Dashboard da manutenção: o que a equipe precisa saber ao olhar a tela agora. Nunca invente número, carro ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 92,4%). Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. ${COVERAGE_RULE_SHORT} ${STREET_RULE_SHORT}`;
     const prompt = `Escreva a leitura de agora a partir dos dados abaixo (JSON). Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"summary": "1 ou 2 frases, até 240 caracteres"}
 
 Regras:
@@ -227,7 +232,7 @@ Regras:
 - Diga "indisponíveis", não "fora da rua". Carro aguardando peça é "em Bacalhau".
 - "fleet.availabilityPct" é o anel "Em operação agora" (carros prontos ÷ frota), com meta de 93% ("metaPct"): quando "situacaoDaMeta" for abaixo da meta, diga o percentual e que está abaixo da meta de 93%; na meta, não precisa citar a meta.
 - OS aberta NÃO é carro parado: "workOrders.open" inclui as OS abertas à mão, que só sinalizam e não param carro. Nunca escreva que N OS seguram N carros; para carro parado valem os números de "fluxoDaGaragem" (ou "seguramCarro", as OS que de fato seguram carro). "rodandoComFichaAberta" são carros em operação, não parados. A OS mais atrasada ("mostOverdue") só entra como "OS atrasada", sem dizer que o carro está parado.
-- Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), dizendo até que dia há dado se a remessa não chegou até hoje (dataThrough).
+- Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), e, se "dataThrough" for antes de hoje, diga só a data, assim: "Dados atualizados até 20/12."
 - Garagem sem carro parado e sem pendência: diga isso em uma frase e vá para o MKBF.
 - Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta; ao citá-las, use o mês como vem em "herdadas"): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "atrasadas". Aí diga a aderência contra a "meta" e quantas estão atrasadas (gatilho alcançado e sem serviço; não escreva "vencidas", que é a faixa da lista Preventivas na tolerância), com os números como vêm. Na meta, não cite.
 - Prazo, previsão e janela "vencem"; OS, serviço e carro "atrasam": escreva "prazo vencido" e "OS atrasada", sem gíria para atraso.

@@ -677,7 +677,8 @@ describe('quadro_daily', () => {
   it('os números do quadro com a janela de cada um, a meta de 93% e o carro pelo prefixo', async () => {
     const out = await daily().run('quadro_daily');
     expect(out.mkbf).toMatchObject({ mkbfKm: 3702, mkbf30DiasAnteriores: 4863, variacao: '−24%', quebras: 600 });
-    expect(out.mkbf.janela).toContain('últimos 30 dias corridos (22/11/2026 15:00 até 22/12/2026 15:00)');
+    // A janela do MKBF é a do "MKBF últimos 30 dias" do Dashboard: hoje e os 29 dias anteriores.
+    expect(out.mkbf.janela).toContain('últimos 30 dias (de 23/11/2026 até hoje)');
     expect(out.mkbf.nota).toContain('Não é o MKBF do mês');
     expect(out.disponibilidade).toMatchObject({ agora: '93,6%', media7Dias: '95,9%', meta: '93%' });
     expect(out.retrabalho).toMatchObject({ taxa: '25,0%', inspecoes: 12, reprovacoes: 3 });
@@ -696,7 +697,8 @@ describe('quadro_daily', () => {
     const out = await daily(d, at(-8)).run('quadro_daily');
     expect(out.quebras.ultimaQuebraRegistrada).toContain('14/12/2026');
     expect(out.quebras.ontem).toContain(NO_DATA);
-    expect(out.quebras.ultimos7Dias).toContain('14/12/2026');
+    expect(out.quebras.ultimos7Dias).toMatch(/^Sem dados para este período\. Quebras atualizadas até 14\/12\. Nota interna \(não repita ao usuário\)/);
+    expect(out.viagensPerdidas.ontem).toMatch(/^Sem dados para este período\. Ocorrências do CCO atualizadas até \d{2}\/12\. Nota interna/);
     expect(out.quebras.mediaPorDia7Dias).toBeUndefined();
     expect(out.viagensPerdidas.ontem).toContain(NO_DATA);
     expect(out.viagensPerdidas.ultimos30Dias).toBe(1378);

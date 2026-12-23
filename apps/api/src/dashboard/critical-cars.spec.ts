@@ -10,7 +10,8 @@ function fleet(n: number, opts: { lastKm?: string | null; withAvailability?: boo
   const lastKm = opts.lastKm === undefined ? '2026-11-30' : opts.lastKm;
   const prisma = {
     vehicle: { findMany: jest.fn().mockResolvedValue(cars), count: jest.fn().mockResolvedValue(456) },
-    failureEvent: { groupBy: jest.fn().mockResolvedValue(cars.map((c, i) => ({ vehicleId: c.id, _count: { _all: i + 1 } }))) },
+    // Sem ficha importada: só o km corta (o corte das fichas tem teste próprio, abaixo).
+    failureEvent: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue(cars.map((c, i) => ({ vehicleId: c.id, _count: { _all: i + 1 } }))) },
     odometerReading: {
       findFirst: jest.fn().mockResolvedValue(lastKm ? { readAt: at(lastKm) } : null),
       groupBy: jest.fn().mockResolvedValue(cars.map((c) => ({ vehicleId: c.id, _sum: { deltaKm: 10_000 } }))),
@@ -109,6 +110,26 @@ describe('computeCriticalCars', () => {
     expect(d.ranking).toEqual([]);
     expect(d.cars).toBe(0);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('quebras e MKBF contam até o último dia com km e fichas de quebra, no universo do cartão Quebras', async () => {
+    // Km até 30/11 e fichas de quebra até 20/11: as quebras e o km do MKBF param em 20/11; o km do período segue até 30/11.
+    const { deps, prisma } = fleet(3);
+    prisma.failureEvent.findFirst.mockResolvedValue({ reportedAt: at('2026-11-20') });
+    prisma.odometerReading.groupBy.mockImplementation(async (args: { where: { readAt: { lte: Date } } }) =>
+      ['v1', 'v2', 'v3'].map((id) => ({ vehicleId: id, _sum: { deltaKm: args.where.readAt.lte < at('2026-11-25') ? 6_000 : 10_000 } })),
+    );
+    const d = await computeCriticalCars(deps, { from: '2026-11-01', to: '2026-11-30', limit: 3, group: null });
+    expect(d.breakdownsThrough).toBe('2026-11-20');
+    const where = prisma.failureEvent.groupBy.mock.calls[0][0].where;
+    // A conta antiga contava toda ficha com isUnscheduledReturn, cancelada e de carro fora da frota, até 30/11.
+    expect(where).toMatchObject({ isUnscheduledReturn: true, status: { not: 'CANCELLED' }, vehicle: { application: 'FROTA' } });
+    expect(where.reportedAt.lte.getDate()).toBe(20);
+    // v3 tem 3 quebras: o MKBF divide o km dos MESMOS dias (6.000), não o do período inteiro (10.000).
+    const v3 = d.ranking.find((r) => r.vehicleId === 'v3');
+    expect(v3).toMatchObject({ breakdowns: 3, km: 10_000, mkbf: 2_000 });
+    expect(d.perCar.mkbf).toBe(Math.round(18_000 / 6));
+    expect(d.km).toBe(30_000);
   });
 
   it('período sem dado: lista vazia e fatias nulas', async () => {

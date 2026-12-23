@@ -13,7 +13,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { HOLDING_FIRST } from '../common/manual-work-order';
 import { LiveService } from '../live/live.service';
-import { packagesFor } from '../scheduling/scheduling.service';
+import { packagesFor } from '../scheduling/plan-packages';
 import { fleetGroupOf, resolveFleetGroup } from './fleet-group';
 import {
   HISTORY_DAYS,
@@ -63,6 +63,8 @@ const UNRELATED_AREAS = new Set([
   'users',
 ]);
 const OPEN_SCHEDULE = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
+/** Começo do item da ficha PV que fecha janela (o filtro da carga; `isWindowFicha` confere depois). */
+const WINDOW_ITEM_PREFIXES = ['INSPECAO', 'REVISAO PREVENTIVA'];
 /** Carro rodando: fora destes estados, ele está parado em algum ponto do fluxo. */
 const RUNNING: VehicleStatus[] = [VehicleStatus.AVAILABLE, VehicleStatus.IN_LINE];
 /** OS que ainda recebe serviço (até o encerramento técnico): a preventiva pode entrar junto. */
@@ -330,8 +332,12 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     return { goal };
   }
 
-  /** `load` com memória curta: pedidos iguais em sequência (e ao mesmo tempo) dividem uma carga só. */
-  private loadCached(month: string, now: Date, monthsBack: number): Promise<Loaded> {
+  /**
+   * `load` com memória curta: pedidos iguais em sequência (e ao mesmo tempo) dividem uma carga só.
+   * Pública para a situação da preventiva por carro (scheduling/preventive-situation.service) ler
+   * a mesma carga do cartão, sem outra consulta.
+   */
+  loadCached(month: string, now: Date, monthsBack: number): Promise<Loaded> {
     const key = `${month}|${monthsBack}|${brtDay(now)}`;
     const at = Date.now();
     for (const [k, e] of this.loads) if (at - e.at >= LOAD_TTL_MS) this.loads.delete(k);
@@ -343,6 +349,12 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       if (this.loads.get(key)?.value === value) this.loads.delete(key);
     });
     return value;
+  }
+
+  /** A carga já em memória (a mesma chave de `loadCached`), sem disparar outra; nula se não há. */
+  peekCached(month: string, now: Date, monthsBack: number): Promise<Loaded> | null {
+    const hit = this.loads.get(`${month}|${monthsBack}|${brtDay(now)}`);
+    return hit && Date.now() - hit.at < LOAD_TTL_MS ? hit.value : null;
   }
 
   /** Parada preventiva em aberto de cada carro: a em execução, senão a de data mais próxima. */
@@ -362,16 +374,18 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
   /**
    * Carrega os dados no formato da conta pura (também usado na conferência com
    * a base real): do histórico (e da folga do casamento) do mês mais antigo
-   * pedido até hoje. `monthsBack` são os meses anteriores que a evolução mostra.
+   * pedido até hoje. `monthsBack` são os meses anteriores que a evolução mostra. Com `vehicleId`,
+   * a carga é só daquele carro (a ficha do carro não lê a frota inteira); a conta é a mesma.
    */
-  async load(month: string, now = new Date(), monthsBack = 0): Promise<Loaded> {
+  async load(month: string, now = new Date(), monthsBack = 0, vehicleId?: string): Promise<Loaded> {
+    const one = vehicleId ? { vehicleId } : {};
     const { from } = monthBounds(shiftMonth(month, -monthsBack));
     const since = brtStart(dayOf(dayNum(from) - HISTORY_DAYS - MATCH_MARGIN_DAYS));
     const until = brtStart(dayOf(dayNum(brtDay(now)) + 1));
 
     const [vehicles, packages, readings, fichas, orders] = await Promise.all([
       this.prisma.vehicle.findMany({
-        where: { isActive: true, application: 'FROTA' },
+        where: { isActive: true, application: 'FROTA', ...(vehicleId ? { id: vehicleId } : {}) },
         select: { id: true, code: true, ccoPrefix: true, lot: true, status: true, technology: true, model: true, manufacturer: true, kmProjection: { select: { avgDailyKm: true } } },
       }),
       this.prisma.maintenancePackage.findMany({
@@ -379,15 +393,18 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
         include: { plan: true },
       }),
       this.prisma.odometerReading.findMany({
-        where: { status: OdometerStatus.VALID, readAt: { gte: since, lt: until }, vehicle: { isActive: true, application: 'FROTA' } },
+        where: { status: OdometerStatus.VALID, readAt: { gte: since, lt: until }, vehicle: { isActive: true, application: 'FROTA' }, ...one },
         select: { vehicleId: true, readAt: true, adjustedKm: true },
       }),
       // Só a ficha PV com inspeção ou revisão fecha janela (ver isWindowFicha).
       this.prisma.maintenanceRecord.findMany({
         where: {
           kind: 'PV',
+          ...one,
           openedAt: { gte: since, lt: until },
-          items: { some: { OR: [{ componentLabel: { startsWith: 'INSPECAO' } }, { componentLabel: { startsWith: 'REVISAO PREVENTIVA' } }] } },
+          // Na carga de um carro só, o filtro pelos itens sai da consulta (com o carro fixo, o banco
+          // escolhe um plano que leva segundos) e é aplicado abaixo, igual, sobre as poucas fichas dele.
+          ...(vehicleId ? {} : { items: { some: { OR: WINDOW_ITEM_PREFIXES.map((p) => ({ componentLabel: { startsWith: p } })) } } }),
         },
         select: { vehicleId: true, openedAt: true, items: { select: { componentLabel: true } } },
       }),
@@ -397,6 +414,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       this.prisma.workOrder.findMany({
         where: {
           signalledAt: null,
+          ...one,
           AND: [
             { OR: [{ type: WorkOrderType.PREVENTIVE, originWorkOrderId: null }, { scheduledMaintenanceId: { not: null } }] },
             {
@@ -420,6 +438,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
 
     const services: BurndownService[] = [
       ...fichas
+        .filter((f) => !vehicleId || f.items.some((i) => WINDOW_ITEM_PREFIXES.some((p) => i.componentLabel.startsWith(p))))
         .filter((f) => isWindowFicha(f.items.map((i) => i.componentLabel)))
         .map((f) => ({ vehicleId: f.vehicleId, day: brtDay(f.openedAt), source: 'ficha' as const })),
       ...orders.map((o) => ({ vehicleId: o.vehicleId, day: brtDay(o.releasedAt ?? o.techClosedAt ?? o.openedAt), source: 'os' as const })),

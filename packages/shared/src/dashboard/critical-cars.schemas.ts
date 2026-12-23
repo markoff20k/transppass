@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { fleetGroupShape, type WidgetScope } from './dashboard.schemas.js';
 import type { VehicleStatus, VehicleTechnology } from '../fleet/vehicle.schemas.js';
+import type { PreventiveCarSituation } from '../scheduling/scheduling.schemas.js';
 
 // ---------------------------------------------------------------------------
 // Carros críticos (cartão do Dashboard) e Raio-x do carro (ficha do carro). A conta é a mesma das
@@ -69,6 +70,11 @@ export interface ScanPeriod {
   dataThrough: string | null;
   /** Sem período pedido: os últimos 90 dias até o último dia com km. */
   isDefault: boolean;
+  /**
+   * Só quando as quebras e o MKBF contam até antes do fim do período: o último dia com km e fichas
+   * de quebra (o corte dos cartões MKBF e Quebras). O km, o custo e a disponibilidade seguem até `used.to`.
+   */
+  breakdownsThrough?: string;
 }
 
 /** Um sistema que voltou a quebrar (mesma família de defeito constatado em até 30 dias). */
@@ -225,7 +231,8 @@ export interface VehicleScan extends ScanPeriod {
     group: { operational: number | null; downHoursPerCar: number | null };
     fleet: { operational: number | null; downHoursPerCar: number | null };
   } | null;
-  preventive: { name: string; windowKm: number; kmToWindow: number; daysToWindow: number | null; overdue: boolean } | null;
+  /** `overdue` = Vencida pela conta do cartão (passou do limite da tolerância sem serviço); `situation` traz a faixa e a janela pulada. */
+  preventive: { name: string; windowKm: number; kmToWindow: number; daysToWindow: number | null; overdue: boolean; situation: PreventiveCarSituation | null } | null;
   components: { label: string; lifePct: number; remainingKm: number; status: 'NEAR' | 'OVER' }[];
   now: {
     status: VehicleStatus;

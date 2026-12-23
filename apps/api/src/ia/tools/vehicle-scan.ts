@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fmtDateTimeSP, lotInput, lotJsonSchema, techJsonSchema, techUpperInput } from './common';
+import { fmtDateTimeSP, internalNote, lotInput, lotJsonSchema, techJsonSchema, techUpperInput, updatedThrough } from './common';
 
 /** Quantos carros críticos cabem numa resposta sem cortar a lista. */
 export const CRITICAL_MAX_LIST = 15;
@@ -185,12 +185,52 @@ export function buildVehicleScanTools(deps: VehicleScanDeps): IaToolDef[] {
 }
 
 
-const periodOf = (p: { used: { from: string; to: string }; isDefault: boolean; fellBack: boolean; dataThrough: string | null }) => ({
+const periodOf = (p: { used: { from: string; to: string }; isDefault: boolean; fellBack: boolean; dataThrough: string | null; breakdownsThrough?: string }) => ({
   de: p.used.from,
   ate: p.used.to,
   ...(p.isDefault ? { padrao: `últimos ${SCAN_DEFAULT_DAYS} dias até o último dia com km` } : {}),
-  ...(p.fellBack && p.dataThrough ? { encurtado: `km da frota recebido até ${fmtDay(p.dataThrough)}` } : {}),
+  ...(p.fellBack && p.dataThrough ? { encurtado: `km da frota atualizado até ${fmtDay(p.dataThrough)}` } : {}),
+  ...(p.breakdownsThrough
+    ? {
+        quebrasEMkbfAte: fmtDay(p.breakdownsThrough),
+        fraseParaOUsuario: updatedThrough(p.breakdownsThrough),
+        notaInterna: internalNote('as quebras e o MKBF contam até "quebrasEMkbfAte" (o km do MKBF também); depois desse dia não há número de quebra: não trate como zero. Não explique o corte ao usuário.'),
+      }
+    : p.fellBack && p.dataThrough
+      ? { fraseParaOUsuario: updatedThrough(p.dataThrough) }
+      : {}),
 });
+
+/**
+ * A preventiva do raio-x para a IA. A janela pode ser a VENCIDA ou a que está na tolerância (o km
+ * já passou do gatilho): aí não é "próximo gatilho", e o que falta é até o limite da tolerância.
+ */
+function preventiveOut(p: NonNullable<VehicleScan['preventive']>) {
+  const sit = p.situation;
+  const nota = 'Para o histórico das janelas e dos serviços use preventiva_carro.';
+  if (sit && sit.state === 'overdue') {
+    return {
+      situacao: 'Vencida',
+      janela: { pacote: p.name, gatilhoKm: p.windowKm, limiteDaToleranciaKm: sit.limitKm, kmAlemDoLimite: sit.kmToLimit === null ? null : -sit.kmToLimit },
+      ...(sit.skipped ? { janelaPulada: { pacote: sit.skipped.packageName, gatilhoKm: sit.skipped.triggerKm } } : {}),
+      ...(sit.kmEstimated ? { kmUsado: `${sit.kmNow} km, estimado para hoje pela média do carro (a última leitura é anterior)` } : {}),
+      nota: `Passou do limite de cima da tolerância sem serviço. ${nota}`,
+    };
+  }
+  if (p.kmToWindow < 0) {
+    return {
+      situacao: sit?.band ? 'Na tolerância, ainda sem serviço' : 'Parada programada com o km já passado',
+      janela: { pacote: p.name, gatilhoKm: p.windowKm, kmDepoisDoGatilho: -p.kmToWindow, ...(sit?.limitKm != null ? { limiteDaToleranciaKm: sit.limitKm, faltamKmAteOLimite: sit.kmToLimit } : {}) },
+      ...(sit?.skipped ? { janelaPulada: { pacote: sit.skipped.packageName, gatilhoKm: sit.skipped.triggerKm } } : {}),
+      nota: `O carro já passou do gatilho desta janela. ${nota}`,
+    };
+  }
+  return {
+    proximoGatilho: { pacote: p.name, gatilhoKm: p.windowKm, faltamKm: p.kmToWindow, diasEstimados: p.daysToWindow },
+    ...(sit?.skipped ? { janelaPulada: { pacote: sit.skipped.packageName, gatilhoKm: sit.skipped.triggerKm } } : {}),
+    nota: `Próximo gatilho do plano à frente do km atual. ${nota}`,
+  };
+}
 
 /** O raio-x no formato que a IA lê: números escritos como a tela mostra e os alertas em texto. */
 export function scanOut(s: VehicleScan) {
@@ -287,9 +327,9 @@ export function scanOut(s: VehicleScan) {
     reincidencia,
     custoPecas: custo,
     disponibilidade,
-    // Só o plano à frente do km atual: quem diz se a preventiva está em dia é a conta do cartão (preventiva_carro),
-    // que o serviço das ferramentas põe no lugar deste bloco.
-    preventiva: p ? { proximoGatilho: { pacote: p.name, gatilhoKm: p.windowKm, faltamKm: p.kmToWindow, diasEstimados: p.daysToWindow }, nota: 'Próximo gatilho do plano à frente do km atual. NÃO diz se a janela anterior foi cumprida: para "está em dia?" use preventiva_carro.' } : null,
+    // A janela em questão pela conta do cartão das preventivas; o detalhe (janelas, serviços) vem de
+    // preventiva_carro, que o serviço das ferramentas põe no lugar deste bloco.
+    preventiva: p ? preventiveOut(p) : null,
     componentesEmAtencao: s.components.map((x) => ({ componente: x.label, vidaUsadaPct: x.lifePct, kmRestantes: x.remainingKm, situacao: x.status === 'OVER' ? 'Vida esperada vencida' : 'Acima de 85% da vida' })),
     alertas: s.alerts.map((x) => x.text),
   };

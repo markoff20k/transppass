@@ -30,7 +30,7 @@ import { MIN_KM_14D } from '../../garage/advice/breakdown-risk';
 import { CLOSED_AFTER_DAYS } from '../../garage/advice/repeat-failures';
 import type { IaToolDef } from '../ia-tools.service';
 import { resolveVehicleRef } from './car-ref';
-import { clampedInt, spDay } from './common';
+import { clampedInt, internalNote, spDay } from './common';
 
 /**
  * Apoio à oficina e histórico, para a ia.Transppass. Cinco ferramentas, nenhuma conta própria:
@@ -332,7 +332,11 @@ async function adviceCoverage(deps: WorkshopInsightDeps, r: { generatedAt: strin
     kmCarregadoAte: fmtDayOrNull(r.dataThrough),
     lidoEm: fmtStamp(r.generatedAt),
     ...(gap >= GAP_WARN_DAYS
-      ? { aviso: `As fichas de quebra estão carregadas só até ${fmtDay(lastBreak!)}: os ${gap} dias seguintes, até ${fmtDay(anchor!)}, entram nas janelas da conta sem ficha nenhuma. Quebras e voltas recentes podem estar contadas a menos; diga isso ao responder.` }
+      ? {
+          fichasDeQuebraAte: fmtDay(lastBreak!),
+          fraseParaOUsuario: `Fichas de quebra atualizadas até ${shortDay(lastBreak!)}.`,
+          aviso: internalNote(`as janelas da conta vão até ${fmtDay(anchor!)} e os últimos ${gap} dias delas não têm ficha de quebra: quebras e voltas recentes podem estar contadas a menos. Não afirme queda nem que a falha parou de voltar. Ao usuário, só a frase de "fraseParaOUsuario".`),
+        }
       : {}),
   };
 }
@@ -348,7 +352,7 @@ export async function repeatsOut(deps: WorkshopInsightDeps, i: RepeatsInput) {
       titulo: 'Falhas reincidentes',
       carro: carOf(v),
       regra: REPEAT_RULE,
-      cobertura: { ultimaFichaDeQuebraCarregada: coverage.ultimaFichaDeQuebraCarregada, lidoEm: coverage.lidoEm, ...(coverage.aviso ? { aviso: coverage.aviso } : {}) },
+      cobertura: { ultimaFichaDeQuebraCarregada: coverage.ultimaFichaDeQuebraCarregada, lidoEm: coverage.lidoEm, ...(coverage.aviso ? { fichasDeQuebraAte: coverage.fichasDeQuebraAte, fraseParaOUsuario: coverage.fraseParaOUsuario, aviso: coverage.aviso } : {}) },
       total: r.chains.length,
       ...(r.chains.length === 0
         ? { resultado: `O carro ${carOf(v)} não tem falha reincidente aberta: nenhuma família de defeito voltou em até ${REPEAT_WINDOW_DAYS} dias com a última vez nos últimos ${REPEAT_RECENT_DAYS} dias (ou o carro não é da frota). Isso não quer dizer que ele não quebrou: para as quebras e fichas dele use ${RECORDS_TOOL_NAME}.` }
@@ -422,7 +426,7 @@ export async function riskOut(deps: WorkshopInsightDeps, i: RiskInput) {
     cobertura: {
       kmCarregadoAte: coverage.kmCarregadoAte,
       ultimaFichaDeQuebraCarregada: coverage.ultimaFichaDeQuebraCarregada,
-      ...(coverage.aviso ? { aviso: coverage.aviso } : {}),
+      ...(coverage.aviso ? { fichasDeQuebraAte: coverage.fichasDeQuebraAte, fraseParaOUsuario: coverage.fraseParaOUsuario, aviso: coverage.aviso } : {}),
       listaValePara: r.dataThrough ? `os ${RISK_HORIZON_DAYS} dias a partir de ${fmtDay(addDaysIso(r.dataThrough, 1))} (o dia seguinte ao último com km)` : null,
       lidoEm: fmtStamp(r.generatedAt),
     },
@@ -647,7 +651,7 @@ export async function recordsOut(deps: WorkshopInsightDeps, i: RecordsInput) {
   } else {
     to = lastDay;
     from = addDaysIso(lastDay, -(RECORDS_DEFAULT_DAYS - 1));
-    periodNote = `${fmtRange(from, to)} (sem período pedido: os ${RECORDS_DEFAULT_DAYS} dias até a última ficha carregada)`;
+    periodNote = `${fmtRange(from, to)} (sem período pedido: os ${RECORDS_DEFAULT_DAYS} dias até a última ficha)`;
   }
   const filters: RecordFilters = {
     from,
@@ -707,8 +711,8 @@ export async function recordsOut(deps: WorkshopInsightDeps, i: RecordsInput) {
       total: beyond || before ? null : 0,
       resultado:
         beyond || before
-          ? `${NO_DATA}: as fichas carregadas vão de ${fmtDay(firstDay!)} a ${fmtDay(lastDay)}. Não é zero ficha, é período sem carga.`
-          : `Nenhuma ficha com este recorte no período (há fichas carregadas de ${fmtDay(firstDay!)} a ${fmtDay(lastDay)}).`,
+          ? `${NO_DATA}. Fichas de manutenção de ${fmtDay(firstDay!)} a ${fmtDay(lastDay)}.`
+          : `Nenhuma ficha com este recorte no período (há fichas de ${fmtDay(firstDay!)} a ${fmtDay(lastDay)}).`,
     };
   }
 
@@ -722,10 +726,10 @@ export async function recordsOut(deps: WorkshopInsightDeps, i: RecordsInput) {
   };
   const out = {
     ...head,
-    ...(to && to > lastDay ? { avisoDeCobertura: `O período pedido vai até ${fmtDay(to)}, mas só há ficha carregada até ${fmtDay(lastDay)}: os dias depois disso estão sem dado, não sem ficha.` } : {}),
+    ...(to && to > lastDay ? { dadosAte: fmtDay(lastDay), fraseParaOUsuario: `Fichas de manutenção atualizadas até ${fmtDay(lastDay).slice(0, 5)}.`, avisoDeCobertura: internalNote(`o período pedido vai até ${fmtDay(to)} e as fichas vão até "dadosAte": os dias seguintes não têm número, não trate como dias sem ficha.`) } : {}),
     total,
     quebras: breakdowns,
-    quebrasNota: 'Contagem de FICHAS de quebra (A, S e T) deste recorte. Não é o número de quebras do cartão nem do MKBF, que termina no último dia com km e soma os eventos registrados no próprio sistema: para esse número use mkbf_cartao.',
+    quebrasNota: 'Contagem de FICHAS de quebra (A, S e T) deste recorte. Não é o número de quebras do cartão nem do MKBF, que soma os eventos registrados no próprio sistema: para esse número use mkbf_cartao.',
     comItemPreventivo: preventive,
     custoDasPecasDestasFichas: {
       valor: `R$ ${round2(Number(parts._sum.totalCost ?? 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
@@ -814,8 +818,8 @@ export async function downtimeOut(deps: WorkshopInsightDeps, i: DowntimeInput) {
     unidade: 'horas',
   };
   const noCause = since
-    ? `${NO_DATA}: nenhum trecho de parada medido em ${fmtRange(d.from, d.to)}. O relógio de parada mede desde ${fmtDay(since)}; antes disso não há medição por causa (não é zero hora parada).`
-    : `${NO_DATA}: o relógio de parada ainda não mediu nenhuma OS. Não é zero hora parada.`;
+    ? `${NO_DATA}: nenhum trecho de parada medido em ${fmtRange(d.from, d.to)}. O tempo parado por causa é medido desde ${fmtDay(since)}. ${internalNote('antes desse dia não há medição por causa: não trate como zero hora parada.')}`
+    : `${NO_DATA}: ainda não há OS com tempo parado medido. ${internalNote('não trate como zero hora parada.')}`;
   let porCausa: Record<string, unknown>;
   if (vehicle) {
     const mine = d.cars.find((c) => c.vehicleId === vehicle!.id);
@@ -867,7 +871,7 @@ export async function downtimeOut(deps: WorkshopInsightDeps, i: DowntimeInput) {
     cartao: 'Tempo parado por OS',
     ...(vehicle ? { carro: carOf(vehicle) } : {}),
     periodoUsado: fmtRange(w.used.from, w.used.to),
-    ...(fellBack ? { periodoPedido: fmtRange(de, ate), obs: `O período usado termina em ${fmtDay(w.used.to)}, o último dia com dado deste indicador.` } : {}),
+    ...(fellBack ? { periodoPedido: fmtRange(de, ate), dadosAte: fmtDay(w.used.to), fraseParaOUsuario: `Tempo parado atualizado até ${shortDay(w.used.to)}.` } : {}),
     ...(w.value === null
       ? {
           tempoMedio: null,

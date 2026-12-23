@@ -187,7 +187,7 @@ export function DashboardPage() {
                   <div className="dash-kpis__grid">
                     <Kpi
                       label={t.dash.mkbfMonth}
-                      hint={t.dash.mkbfMonthHint
+                      hint={(data.mkbf.month.toBy === 'fichas' ? t.dash.mkbfMonthHintFichas : t.dash.mkbfMonthHint)
                         .replace('{m}', monthLabel(data.mkbf.month.month))
                         .replace('{d}', fmtDayIso(data.mkbf.month.to))}
                       value={
@@ -273,7 +273,8 @@ export function DashboardPage() {
 /** Até quando a remessa do sistema legado chegou: o dia de referência dos números "do dia" desta seção. */
 function DataThrough({ data }: { data: DashboardData }) {
   const { t } = useI18n();
-  const day = data.dataThrough.km ?? data.dataThrough.failures;
+  // "km e quebras até": o último dia com as duas fontes (o corte do MKBF), não só o do km.
+  const day = data.dataThrough.mkbf ?? data.dataThrough.km ?? data.dataThrough.failures;
   if (!day) return null;
   const behind = day < todayIso();
   return (

@@ -1,4 +1,5 @@
 import { iaName } from '../common/brand';
+import { INTERNAL_NOTE } from './tools/common';
 import type Anthropic from '@anthropic-ai/sdk';
 import type {
   IaCompleteRequest,
@@ -426,7 +427,8 @@ function indicatorOf(s: string): string {
 function describe(json: string): string {
   try {
     const v = JSON.parse(json) as Record<string, unknown>;
-    const keys = Object.keys(v).filter((k) => k !== 'tool');
+    // O que é nota interna ou frase pronta da data não entra na descrição: a nota nunca vai ao usuário e a frase sai uma vez, no fim.
+    const keys = Object.keys(v).filter((k) => k !== 'tool' && k !== 'fraseParaOUsuario' && !(typeof v[k] === 'string' && (v[k] as string).includes(INTERNAL_NOTE)));
     const parts = keys.slice(0, 6).map((k) => {
       const x = v[k];
       if (Array.isArray(x)) return `${k} (${x.length} itens)`;
@@ -457,6 +459,9 @@ function chatAnswer(results: { name: string; content: string }[]): string {
   const consulted = results.map((r) => `${r.name} (${describe(r.content)})`).join('; ');
   const intro = `Resposta simulada (modo de teste), montada a partir das consultas: ${clip(consulted, 220)}. Fora do modo de teste, a ${iaName()} redige a leitura destes mesmos números.`;
 
+  // Até quando há dado: só a frase da data que a consulta devolveu, uma vez, no fim do texto.
+  const through = parsed.map((p) => p?.fraseParaOUsuario).find((x): x is string => typeof x === 'string' && x.trim() !== '');
+
   const nums = parsed.flatMap(numericLeaves).slice(0, 4);
   const numRows =
     nums.length >= 2
@@ -470,7 +475,7 @@ function chatAnswer(results: { name: string; content: string }[]): string {
       : [];
 
   return [
-    intro,
+    through ? `${intro} ${through}` : intro,
     '',
     // Sem número na consulta, a resposta simulada diz isso: nunca inventa número de exemplo.
     ...(numRows ? ['```numeros', ...numRows, '```'] : ['As consultas não devolveram número para mostrar aqui.']),
@@ -859,7 +864,7 @@ interface FakeDefects {
 function defectsReading(d: FakeDefects): { text: string; tone: Tone } {
   const who = `${cap(d.escopo)}${d.recorte ? `, recorte ${d.recorte}` : ''}`;
   if (d.fichasComDefeito === 0) return { text: `${SIM} ${who}: sem dados para este período.`, tone: 'info' };
-  // O período recuou porque a remessa ainda não chegou: diz até quando há dado, como o cartão.
+  // O período recuou: diz só até quando há dado, como o cartão.
   const notice = d.avisoDoPeriodo ? ` ${cap(d.avisoDoPeriodo)}.` : '';
   const grew = d.queMaisCresceram[0];
   const top = grew ?? d.familiasNovas[0] ?? d.maioresFamilias[0];

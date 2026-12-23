@@ -279,12 +279,64 @@ describe('IaService.send', () => {
     });
 
     it('o que está na lista declarada e a frase de cobertura passam sem segunda rodada', async () => {
-      for (const ok of ['Greve e paralisação o sistema não registra.', 'O sistema não guarda pedido de compra ao fornecedor.', 'Sem dados para este período: consultei as viagens de 15/12 a 20/12 e a planilha vai até 09/12.']) {
+      for (const ok of ['Greve e paralisação o sistema não registra.', 'O sistema não guarda pedido de compra ao fornecedor.', 'Sem dados para este período. Viagens atualizadas até 09/12.']) {
         const provider = scripted([{ content: [textBlock(ok)], stopReason: 'end_turn', usage }]);
         const events: IaStreamEvent[] = [];
         await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'quantas quebras no mês?' }, (e) => events.push(e));
         expect(provider.calls).toHaveLength(1);
         expect((events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text).toBe(ok);
+      }
+    });
+  });
+
+  describe('a trava da cobertura: só a data, sem a mecânica dos dados', () => {
+    const CLIENT_SAW = 'MKBF de dezembro: 3.888 km, de 01/12 a 20/12. De 21/12 a 23/12 ainda é sem dado de km e de viagens, não zero; 44 fichas de quebra desses dias já chegaram e ficam fora da conta até a remessa de km.';
+    const FIXED = 'MKBF de dezembro: 3.888 km, de 01/12 a 20/12. Dados atualizados até 20/12.';
+    const last = (events: IaStreamEvent[]) => (events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text;
+
+    it('a resposta que o cliente reprovou é refeita antes de ser gravada, com o pedido citando o trecho e a frase certa', async () => {
+      const prisma = memoryPrisma();
+      const provider = scripted([
+        { content: [textBlock(CLIENT_SAW)], stopReason: 'end_turn', usage },
+        { content: [textBlock(FIXED)], stopReason: 'end_turn', usage },
+      ]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(prisma as never, tools as never, provider).send('u1', 'c1', { text: 'como está o MKBF de dezembro?' }, (e) => events.push(e));
+      expect(provider.calls).toHaveLength(2);
+      const retry = provider.calls[1] as IaTurnRequest;
+      expect(retry.tools).toEqual([]);
+      const asked = String(retry.messages[retry.messages.length - 1]?.content);
+      expect(asked).toContain('De 21/12 a 23/12 ainda é sem dado');
+      expect(asked).toContain('"Dados atualizados até DD/MM."');
+      expect(last(events)).toBe(FIXED);
+    });
+
+    it('quem perguntou até quando há dado recebe a explicação: sem segunda rodada', async () => {
+      const provider = scripted([{ content: [textBlock(CLIENT_SAW)], stopReason: 'end_turn', usage }]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'por que o MKBF só vai até dia 20?' }, (e) => events.push(e));
+      expect(provider.calls).toHaveLength(1);
+      expect(last(events)).toBe(CLIENT_SAW);
+    });
+
+    it('a trava nunca apaga informação: se a refeita ainda narrar a mecânica, fica a resposta original', async () => {
+      const provider = scripted([
+        { content: [textBlock(CLIENT_SAW)], stopReason: 'end_turn', usage },
+        { content: [textBlock('MKBF de dezembro: 3.888 km. A remessa de km ainda não chegou.')], stopReason: 'end_turn', usage },
+      ]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'como está o MKBF de dezembro?' }, (e) => events.push(e));
+      expect(provider.calls).toHaveLength(2);
+      expect(last(events)).toBe(CLIENT_SAW);
+    });
+
+    it('a forma certa passa sem segunda rodada', async () => {
+      for (const ok of [FIXED, 'Sem dados para este período. Dados atualizados até 20/12.', 'Km e viagens atualizados até 20/12; fichas de quebra até 23/12.']) {
+        const provider = scripted([{ content: [textBlock(ok)], stopReason: 'end_turn', usage }]);
+        const events: IaStreamEvent[] = [];
+        await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'como está o MKBF de dezembro?' }, (e) => events.push(e));
+        expect(provider.calls).toHaveLength(1);
+        expect(last(events)).toBe(ok);
       }
     });
   });

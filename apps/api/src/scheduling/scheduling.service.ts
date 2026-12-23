@@ -35,6 +35,9 @@ import { NotificationsService } from '../common/notifications.service';
 import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
+import { packagesFor } from './plan-packages';
+import { planOnlySituation } from './preventive-situation';
+import { PreventiveSituationService } from './preventive-situation.service';
 
 const DAY_MS = 86_400_000;
 
@@ -43,6 +46,8 @@ const OPEN_SCHEDULE: ScheduleStatus[] = [ScheduleStatus.PLANNED, ScheduleStatus.
 
 /** Até o encerramento técnico a OS ainda recebe serviço. */
 const RECEIVES_SERVICES: WorkOrderStatus[] = [WorkOrderStatus.OPEN, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.WAITING_PART];
+
+export { modelKey, nextTrigger, packagesFor, planMatches } from './plan-packages';
 
 /**
  * E3 — preventiva por quilometragem projetada (RF-10 a RF-13, RF-25).
@@ -53,54 +58,6 @@ const RECEIVES_SERVICES: WorkOrderStatus[] = [WorkOrderStatus.OPEN, WorkOrderSta
  * sai da escala com tudo confirmado (RN-10). Da entrada na garagem em diante
  * o caminho é o mesmo fluxo de execução do corretivo — a OS-mãe.
  */
-/** Próximo km em que o pacote dispara: offset + n×intervalo, acima do km atual. */
-export function nextTrigger(currentKm: number, pkg: { intervalKm: number; offsetKm: number }): number {
-  const base = Math.max(0, currentKm - pkg.offsetKm);
-  return pkg.offsetKm + (Math.floor(base / pkg.intervalKm) + 1) * pkg.intervalKm;
-}
-
-/**
- * Pacotes que valem para o carro: o plano do modelo dele, se existir; senão o
- * plano genérico da tecnologia (IT.MAN-01 é por modelo, IT.MAN-54/60 por eBUS).
- */
-/**
- * Chave de família do modelo: "O500 U-AC", "O500U/E5 AC" e "O500U/E3" viram "O500U"; "18.280 OT LE-AC" e
- * "VW 18.280" viram "18280". Assim o plano do IT.MAN-01 casa com o nome que a Transppass usa no cadastro.
- */
-export function modelKey(model: string | null | undefined): string {
-  return (model ?? '')
-    .toUpperCase()
-    .replace(/\b(E3|E5|AC|AR|OT|LE|VW|MB|MERCEDES|BENZ|VOLKSWAGEN)\b/g, ' ')
-    .replace(/[^A-Z0-9]/g, '');
-}
-
-/** O plano que vale para o carro: mesmo modelo (por família), preferindo o "AC" para carros com ar; senão o genérico da tecnologia. */
-export function planMatches<P extends { technology: string; vehicleModel: string | null; manufacturer?: string | null }>(vehicle: { technology: string; model: string | null; manufacturer?: string | null }, plans: P[]): P | null {
-  const ofTech = plans.filter((p) => p.technology === vehicle.technology);
-  const key = modelKey(vehicle.model);
-  const wantsAc = /\bAC\b/i.test(vehicle.model ?? '');
-  const sameFamily = key ? ofTech.filter((p) => p.vehicleModel && modelKey(p.vehicleModel) === key) : [];
-  if (sameFamily.length) {
-    const withAc = sameFamily.filter((p) => /\bAC\b/i.test(p.vehicleModel ?? ''));
-    return (wantsAc ? withAc[0] : sameFamily.find((p) => !/\bAC\b/i.test(p.vehicleModel ?? ''))) ?? sameFamily[0] ?? null;
-  }
-  // eBUS: os planos são por fabricante (IT.MAN-54 Scania, IT.MAN-60 VW, IT.MAN-16 Eletra)
-  const maker = (vehicle.manufacturer ?? '').toUpperCase().replace(/[^A-Z]/g, '');
-  const byMaker = maker ? ofTech.find((p) => (p.manufacturer ?? '').toUpperCase().replace(/[^A-Z]/g, '') === maker || (maker === 'VOLKSWAGEN' && /VOLKS|VW/i.test(p.vehicleModel ?? ''))) : undefined;
-  return byMaker ?? ofTech.find((p) => !p.vehicleModel) ?? null;
-}
-
-export function packagesFor<T extends { intervalKm: number; plan: { technology: string; vehicleModel: string | null; manufacturer?: string | null } }>(
-  packages: T[],
-  vehicle: { technology: string; model: string | null; manufacturer?: string | null },
-): T[] {
-  // Pacotes por tempo (intervalKm 0) vivem no calendário, não na linha do km.
-  const ofTech = packages.filter((p) => p.plan.technology === vehicle.technology && p.intervalKm > 0);
-  const plan = planMatches(vehicle, ofTech.map((p) => p.plan));
-  if (!plan) return [];
-  return ofTech.filter((p) => p.plan.technology === plan.technology && p.plan.vehicleModel === plan.vehicleModel);
-}
-
 @Injectable()
 export class SchedulingService implements OnApplicationBootstrap {
   private readonly logger = new Logger(SchedulingService.name);
@@ -111,6 +68,7 @@ export class SchedulingService implements OnApplicationBootstrap {
     private readonly downtime: DowntimeService,
     private readonly notifications: NotificationsService,
     private readonly queue: QueueService,
+    private readonly situations: PreventiveSituationService,
   ) {}
 
   /**
@@ -129,7 +87,7 @@ export class SchedulingService implements OnApplicationBootstrap {
   // --- RF-10: linha do tempo por km projetado ------------------------------
 
   async timeline(now = new Date()): Promise<KmTimelineRow[]> {
-    const [vehicles, packages, openSchedules, backlog] = await Promise.all([
+    const [vehicles, packages, openSchedules, backlog, situations] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { isActive: true },
         orderBy: { code: 'asc' },
@@ -149,6 +107,8 @@ export class SchedulingService implements OnApplicationBootstrap {
         where: { resolvedAt: null },
         _count: { _all: true },
       }),
+      // A situação de cada carro pela conta do cartão das preventivas: uma conta para a frota, sem consulta por carro.
+      this.situations.fleet(now),
     ]);
 
     const backlogByVehicle = new Map(backlog.map((b) => [b.vehicleId, b._count._all]));
@@ -159,30 +119,32 @@ export class SchedulingService implements OnApplicationBootstrap {
       const projected = v.kmProjection?.projectedKm ?? v.currentKm;
       const avg = v.kmProjection ? Number(v.kmProjection.avgDailyKm) : null;
 
-      // A próxima janela é o menor gatilho acima do km atual entre os pacotes
-      // do plano. Cada pacote dispara em offset + n×intervalo (A: 15.000 e a
-      // cada 30.000). Quando dois caem no mesmo km, o pacote maior absorve o
-      // menor — a revisão A inclui tudo o que a I faria.
-      let next: { pkg: (typeof plan)[number]; windowKm: number } | null = null;
-      for (const pkg of plan) {
-        const windowKm = nextTrigger(v.currentKm, pkg);
-        if (!next || windowKm < next.windowKm || (windowKm === next.windowKm && pkg.intervalKm > next.pkg.intervalKm)) {
-          next = { pkg, windowKm };
-        }
-      }
+      // A janela do carro vem da conta do cartão das preventivas (janela de km × serviço): a atual
+      // ainda sem serviço (vencida ou na tolerância) ou, com ela cumprida, a próxima. Antes era o
+      // menor gatilho acima do km atual, e o carro vencido aparecia como "faltam X km" para a
+      // janela seguinte. Carro fora da conta (apoio, sem leitura de km): só o plano à frente do km.
+      const counted = situations.get(v.id) ?? null;
+      const sit = counted ?? planOnlySituation(plan, v.currentKm);
 
       const schedule = scheduleByVehicle.get(v.id);
-      const windowKm = schedule?.targetKm ?? next?.windowKm ?? null;
-      const kmToWindow = windowKm === null ? null : windowKm - projected;
-      const daysToWindowRaw = kmToWindow === null || !avg || avg <= 0 ? null : Math.round(kmToWindow / avg);
+      // Com a janela atual sem serviço, ela manda; fora disso, a parada programada diz o km da janela.
+      const pending = !!sit && sit.band !== null;
+      const windowKm = (pending ? null : schedule?.targetKm) ?? sit?.windowKm ?? null;
+      const kmToWindow = windowKm === null ? null : windowKm - (counted ? counted.kmNow : projected);
+      // Com o km já no gatilho (ou depois dele) a janela chegou: não há dia projetado, e "−18 d" ou
+      // uma data no passado não dizem nada. A tela mostra "já chegou".
+      const daysToWindowRaw = kmToWindow === null || kmToWindow < 0 || !avg || avg <= 0 ? null : Math.round(kmToWindow / avg);
       const daysToWindow = daysToWindowRaw !== null && Number.isFinite(daysToWindowRaw) ? daysToWindowRaw : null;
       const projectedWindowDate =
         daysToWindow === null ? null : new Date(now.getTime() + daysToWindow * DAY_MS).toISOString();
 
+      // Vencida = a faixa "Vencida" da lista Preventivas na tolerância (passou do limite da tolerância
+      // sem serviço). Passar do gatilho dentro da tolerância não é vencer. Fora da conta do cartão,
+      // vale a regra antiga (parada programada com o km da janela já passado).
       const alert: KmTimelineRow['alert'] =
         kmToWindow === null
           ? 'unknown'
-          : kmToWindow < 0
+          : (counted ? counted.state === 'overdue' : kmToWindow < 0)
             ? 'overdue'
             : kmToWindow <= WINDOW_ALERT_KM
               ? 'due-soon'
@@ -197,8 +159,8 @@ export class SchedulingService implements OnApplicationBootstrap {
         projectedKm: v.kmProjection?.projectedKm ?? null,
         avgDailyKm: avg,
         isKmDegraded: v.kmProjection?.isDegraded ?? false,
-        nextPackageId: next?.pkg.id ?? null,
-        nextPackageName: next ? `${next.pkg.name}` : null,
+        nextPackageId: sit?.packageId ?? null,
+        nextPackageName: sit?.packageName ?? null,
         vehicleModel: v.model,
         planId: plan[0]?.planId ?? null,
         nextWindowKm: windowKm,
@@ -209,6 +171,7 @@ export class SchedulingService implements OnApplicationBootstrap {
         scheduleStatus: schedule?.status ?? null,
         backlogCount: backlogByVehicle.get(v.id) ?? 0,
         alert,
+        preventive: sit,
       };
     });
   }

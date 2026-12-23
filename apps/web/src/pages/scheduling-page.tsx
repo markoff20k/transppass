@@ -33,6 +33,8 @@ import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { useUiPref } from '@/features/auth/use-ui-pref';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
+import { RangeBandBadge } from '@/components/scheduling/range-band-tip';
+import { skippedWindowText } from '@/lib/preventive-situation';
 import { PageReading } from '@/features/ia/page-reading';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
 import { RecommendedActionsCard } from '@/components/scheduling/recommended-actions';
@@ -97,6 +99,8 @@ export function SchedulingPage() {
   const dueSoonNoStop = rows.filter((r) => r.alert === 'due-soon' && !r.scheduleStatus).length;
   const onTime = rows.filter((r) => r.alert === 'ok').length;
   const noWindow = rows.filter((r) => r.alert === 'unknown').length;
+  // Carro que deixou uma janela sem serviço e já entrou na faixa da seguinte: a linha diz "pulou a janela".
+  const skippedWindow = rows.filter((r) => r.preventive?.skipped).length;
   // "Próxima" é a primeira parada de hoje em diante; parada com a data já passada não é próxima.
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
   const nextStop = (schedules.data ?? [])
@@ -113,7 +117,7 @@ export function SchedulingPage() {
     { key: 'odometer', kind: 'select', label: 'leitura do odômetro', get: (r) => (r.isKmDegraded ? ODOMETER_LATE : ODOMETER_OK), options: [ODOMETER_LATE, ODOMETER_OK] },
     { key: 'window', kind: 'select', label: 'próxima janela', get: (r) => r.nextPackageName, all: 'Todas' },
     { key: 'alert', kind: 'select', label: 'situação da janela', get: (r) => WINDOW_ALERT_LABELS[r.alert], options: Object.values(WINDOW_ALERT_LABELS), all: 'Todas' },
-    { key: 'arrival', kind: 'select', label: 'chegada à janela', get: (r) => arrivalLabel(r.daysToWindow), options: ARRIVAL_LABELS, all: 'Todas' },
+    { key: 'arrival', kind: 'select', label: 'chegada à janela', get: (r) => arrivalLabel(r), options: ARRIVAL_LABELS, all: 'Todas' },
     { key: 'backlog', kind: 'number', label: 'backlog', get: (r) => r.backlogCount, placeholder: '>0' },
     { key: 'schedule', kind: 'select', label: 'parada', get: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP), all: 'Todas' },
   ], { car: (r) => r.vehicleCode });
@@ -133,7 +137,8 @@ export function SchedulingPage() {
     projectedKm: (r) => r.projectedKm,
     window: (r) => r.nextWindowKm,
     kmToWindow: (r) => r.kmToWindow,
-    windowDate: (r) => r.projectedWindowDate,
+    // A janela que já chegou vem antes de toda data projetada.
+    windowDate: (r) => (arrived(r) ? '0000' : r.projectedWindowDate),
     backlog: (r) => r.backlogCount,
     schedule: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP),
   });
@@ -182,8 +187,8 @@ export function SchedulingPage() {
           name="Janelas vencidas"
           value={overdue}
           tone="pending"
-          reading="passaram do km da janela"
-          readingExtra={overdue > 0 ? ` · ${overdueNoStop} sem parada` : undefined}
+          reading="passaram do limite da tolerância"
+          readingExtra={[overdue > 0 ? ` · ${overdueNoStop} sem parada` : '', skippedWindow > 0 ? ` · ${skippedWindow} ${skippedWindow === 1 ? 'pulou' : 'pularam'} uma janela` : ''].join('') || undefined}
           action={overdue > 0 ? { label: `Ver ${cars(overdue)}`, short: 'Ver', onClick: () => toggleAlert('overdue') } : undefined}
           selected={overdue > 0 ? alertFilter === WINDOW_ALERT_LABELS.overdue : undefined}
           status={overdue === 0 ? { label: 'Nenhuma vencida', good: true } : undefined}
@@ -198,7 +203,7 @@ export function SchedulingPage() {
           name="Vencem em 1.000 km"
           value={dueSoon}
           tone="warn"
-          reading="faltam até 1.000 km"
+          reading="faltam até 1.000 km ou já na tolerância"
           readingExtra={dueSoon > 0 ? ` · ${dueSoonNoStop} sem parada` : undefined}
           action={dueSoon > 0 ? { label: `Ver ${cars(dueSoon)}`, short: 'Ver', onClick: () => toggleAlert('due-soon') } : undefined}
           selected={dueSoon > 0 ? alertFilter === WINDOW_ALERT_LABELS['due-soon'] : undefined}
@@ -320,12 +325,22 @@ export function SchedulingPage() {
                     <td>
                       {r.nextPackageName ?? '—'}
                       {r.nextWindowKm !== null && <span className="wo-table__sub">aos {formatNumber(r.nextWindowKm)} km</span>}
+                      {r.preventive?.skipped && <span className="wo-table__sub" title={skippedWindowText(r.preventive) ?? undefined}><span className="tp-pending-text">{skippedWindowText(r.preventive, true)}</span></span>}
                     </td>
+                    {/* A situação vem da conta do cartão das preventivas: vencida só depois do limite da tolerância, sem serviço. */}
                     <td className={`is-num ${r.alert === 'overdue' ? 'tp-pending-text' : ''}`}>
-                      {r.kmToWindow === null ? '—' : `${r.kmToWindow < 0 ? '−' : ''}${formatNumber(Math.abs(r.kmToWindow))} km`}
+                      {r.kmToWindow === null
+                        ? '—'
+                        : r.preventive?.state === 'overdue' && r.preventive.kmToLimit !== null
+                          ? `${formatNumber(-r.preventive.kmToLimit)} km além do limite`
+                          : r.kmToWindow < 0 && r.preventive?.band && r.preventive.kmToLimit !== null
+                            ? `${formatNumber(r.preventive.kmToLimit)} km até o limite`
+                            : `${r.kmToWindow < 0 ? '−' : ''}${formatNumber(Math.abs(r.kmToWindow))} km`}
+                      {r.preventive?.band && <span className="td-badge-below"><RangeBandBadge band={r.preventive.band} align="end" /></span>}
                     </td>
                     <td className="tp-muted">
-                      {r.projectedWindowDate ? `${formatDate(r.projectedWindowDate)} · ${r.daysToWindow}d` : '—'}
+                      {/* Com o km no gatilho ou depois dele a janela já chegou: não há data a projetar. */}
+                      {arrived(r) ? 'já chegou' : r.projectedWindowDate ? `${formatDate(r.projectedWindowDate)} · ${r.daysToWindow}d` : '—'}
                     </td>
                     <td className="is-num">{r.backlogCount || '—'}</td>
                     <td>
@@ -462,10 +477,13 @@ const WINDOW_ALERT_LABELS: Record<KmTimelineRow['alert'], string> = {
 };
 
 /** Faixas do "Chega em": o planejador filtra pelo prazo, não por uma data exata. */
-const ARRIVAL_LABELS = ['Já passou', 'Até 7 dias', '8 a 15 dias', '16 a 30 dias', 'Mais de 30 dias', 'Sem previsão'] as const;
-function arrivalLabel(days: number | null): string {
+const ARRIVAL_LABELS = ['Já chegou', 'Até 7 dias', '8 a 15 dias', '16 a 30 dias', 'Mais de 30 dias', 'Sem previsão'] as const;
+/** O km do carro já está no gatilho da janela ou depois dele (vencida, na tolerância ou parada com o km passado). */
+const arrived = (r: KmTimelineRow) => r.kmToWindow !== null && r.kmToWindow < 0;
+function arrivalLabel(r: KmTimelineRow): string {
+  if (arrived(r)) return ARRIVAL_LABELS[0];
+  const days = r.daysToWindow;
   if (days === null) return ARRIVAL_LABELS[5];
-  if (days < 0) return ARRIVAL_LABELS[0];
   if (days <= 7) return ARRIVAL_LABELS[1];
   if (days <= 15) return ARRIVAL_LABELS[2];
   if (days <= 30) return ARRIVAL_LABELS[3];

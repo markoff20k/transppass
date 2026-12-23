@@ -6,6 +6,7 @@ import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { formatReaisPerKm, formatReaisShort, VEHICLE_STATUS_LABELS, type VehicleScan, type VehicleScanAlertKind, type WidgetPeriod } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
+import { estimatedKmText, preventiveGap, skippedWindowText } from '@/lib/preventive-situation';
 import { rangeLabel } from '@/lib/period';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { useIa } from '@/features/ia/ia.context';
@@ -104,6 +105,7 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
           <span className="chart__hint">
             {fmtDay(used.from)} a {fullDay(used.to)} · comparado com o grupo {s.group.name} ({formatNumber(s.group.cars)} carros) e a frota
             {s.fellBack && s.dataThrough ? ` · km recebido até ${fmtDay(s.dataThrough)}` : ''}
+            {s.breakdownsThrough ? ` · quebras e MKBF até ${fmtDay(s.breakdownsThrough)}` : ''}
           </span>
         </div>
         <div className="vscan__tools">
@@ -220,7 +222,7 @@ function Now({ s }: { s: VehicleScan }) {
       : n.awaitingEntry.length
         ? `Programar a atuação da OS ${n.awaitingEntry[0]?.code}: o carro segue disponível enquanto isso.`
         : p?.overdue
-          ? `Programar a preventiva ${p.name}: vencida há ${formatNumber(-p.kmToWindow)} km.`
+          ? `Programar a preventiva ${p.name}: ${preventiveGap(p.situation, p.kmToWindow).text.toLowerCase()}.`
           : firstSystem
             ? // Mesma leitura dos alertas: N voltas = N + 1 quebras do mesmo sistema em até 30 dias.
               `Investigar a causa raiz em ${firstSystem.label.toLowerCase()}: ${firstSystem.returns + 1} quebras do mesmo sistema em até 30 dias.`
@@ -346,7 +348,9 @@ function CostAndPreventive({ s }: { s: VehicleScan }) {
         <div>
           <dt>Próxima preventiva</dt>
           <dd className={p?.overdue ? 'tp-pending-text' : undefined}>
-            {p ? (p.overdue ? `${p.name} vencida há ${formatNumber(-p.kmToWindow)} km` : `${p.name} em ${formatNumber(p.kmToWindow)} km${p.daysToWindow !== null ? ` (~${p.daysToWindow} dias)` : ''}`) : <span className="tp-muted">sem plano</span>}
+            {p ? `${p.name} · ${preventiveGap(p.situation, p.kmToWindow).text}${!p.overdue && p.kmToWindow >= 0 && p.daysToWindow !== null ? ` (~${p.daysToWindow} ${p.daysToWindow === 1 ? 'dia' : 'dias'})` : ''}` : <span className="tp-muted">sem plano</span>}
+            {estimatedKmText(p?.situation) && <span className="tp-muted"> · {estimatedKmText(p?.situation)}</span>}
+            {skippedWindowText(p?.situation) && <span className="tp-pending-text"> · {skippedWindowText(p?.situation)}</span>}
           </dd>
         </div>
         <div>

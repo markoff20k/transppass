@@ -123,7 +123,8 @@ export interface DashboardData {
     /** MKBF dos últimos 30 dias até agora: o número do cartão "Indicadores de agora", que não segue o período. */
     last30: { kmTraveled: number; unscheduledReturns: number; mkbf: number | null };
     /** MKBF do mês corrente até o último dia com dado: o número da seção "Agora" (o cliente fecha o MKBF por mês). */
-    month: { month: string; from: string; to: string; kmTraveled: number; unscheduledReturns: number; mkbf: number | null };
+    /** `toBy`: a fonte que parou em `to` ('fichas' quando as fichas de quebra pararam antes do km). */
+    month: { month: string; from: string; to: string; toBy?: 'km' | 'fichas'; kmTraveled: number; unscheduledReturns: number; mkbf: number | null };
     /** O mês anterior fechado, para a comparação ao lado. */
     previousMonth: { month: string; kmTraveled: number; unscheduledReturns: number; mkbf: number | null };
   };
@@ -170,10 +171,16 @@ export interface DashboardData {
  * com isto a tela mostra uma faixa só, "dados da operação até …".
  */
 export interface DashboardDataThrough {
-  /** Km rodado (odômetro da frota): vale para MKBF, Km, Quebras e Maiores falhas. */
+  /** Km rodado (odômetro da frota): vale para o cartão Km; MKBF, Quebras e Maiores falhas valem até `mkbf`. */
   km: string | null;
-  /** Fichas de quebra (retornos não programados). */
+  /**
+   * Fichas de quebra recebidas por remessa (A, S e T): o último dia completo com ficha importada.
+   * O evento registrado no próprio sistema não conta aqui (entra na hora e não diz que a remessa
+   * chegou). Sem ficha importada na base, o último evento de quebra.
+   */
   failures: string | null;
+  /** O último dia com as duas fontes do MKBF (o menor entre `km` e `failures`): até onde valem MKBF, Quebras e Maiores falhas. */
+  mkbf?: string | null;
   /** Viagens programadas e perdidas por linha. */
   trips?: string | null;
   /** Socorros: atendimento despachado pelo sistema, ficha de socorro ou chamado SOS. */
@@ -509,6 +516,11 @@ export interface DashboardWidget {
   /** O período mostrado de fato: igual ao pedido, ou recuado até o dia mais recente com dado. */
   used: { from: string; to: string };
   fellBack: boolean;
+  /**
+   * Só em MKBF, Quebras e Maiores falhas, quando o período foi encurtado porque as fichas de quebra
+   * pararam antes do km: o cartão diz "fichas até dd/mm" no lugar de "dados de dd/mm".
+   */
+  fellBackBy?: 'fichas';
   /** O indicador nunca teve dado (ex.: depende de OS liberada pelo sistema e nenhuma foi liberada ainda). */
   neverHadData?: boolean;
   /**
@@ -1573,6 +1585,47 @@ export function formatReaisShort(value: number): string {
   return `${sign}R$ ${n(abs, 0)}`;
 }
 
+/**
+ * A escala em que um grupo de valores é escrito junto, para a comparação ser justa: a unidade vem
+ * do MAIOR valor do grupo e vale para todos ("R$ 2,04 mi", "R$ 0,34 mi", "R$ 0,30 mi"; nunca
+ * "R$ 344 mil" ao lado de "R$ 2,0 mi"). Quando o total aparece junto das partes, o maior valor do
+ * grupo é o total: partes e total saem na mesma unidade ("R$ 0,89 mi" ao lado de "Total R$ 1,21 mi").
+ * - maior a partir de R$ 999.500: milhões, duas casas (uma a partir de 100 milhões);
+ * - maior a partir de R$ 999,50: milhares, inteiro (uma casa quando o maior não chega a 10 mil);
+ * - abaixo disso: reais inteiros.
+ * Os limites já contam o arredondamento: 999.600 vira "R$ 1,00 mi", nunca "R$ 1.000 mil".
+ */
+export interface ReaisScale {
+  unit: 'mi' | 'mil' | 'un';
+  divisor: number;
+  digits: number;
+}
+
+export function reaisScale(largest: number): ReaisScale {
+  const abs = Math.abs(largest);
+  if (abs >= 999_500) return { unit: 'mi', divisor: 1e6, digits: abs >= 99_995_000 ? 1 : 2 };
+  if (abs >= 999.5) return { unit: 'mil', divisor: 1e3, digits: abs >= 9_999.5 ? 0 : 1 };
+  return { unit: 'un', divisor: 1, digits: 0 };
+}
+
+/**
+ * Um valor na escala do grupo (ver reaisScale). Zero é "R$ 0", sem unidade. O valor que existe mas
+ * não alcança o menor passo da escala nunca vira zero: sai como "< R$ 0,01 mi" (ou "< R$ 1 mil",
+ * "< R$ 0,1 mil", "< R$ 1"), o menor valor que a escala escreve.
+ */
+export function formatReaisScaled(value: number, scale: ReaisScale): string {
+  const abs = Math.abs(value);
+  if (abs === 0) return 'R$ 0';
+  const sign = value < 0 ? '−' : '';
+  const suffix = scale.unit === 'un' ? '' : ` ${scale.unit}`;
+  const n = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: scale.digits, maximumFractionDigits: scale.digits });
+  // Arredonda em passos inteiros da escala (sem erro de ponto flutuante na borda): zero passos = abaixo do menor valor.
+  const unit = 10 ** scale.digits;
+  const steps = Math.round((abs / scale.divisor) * unit);
+  if (steps === 0) return `${sign}< R$ ${n(1 / unit)}${suffix}`;
+  return `${sign}R$ ${n(steps / unit)}${suffix}`;
+}
+
 /** Parte (0 a 1) em %, como o cartão escreve: uma casa abaixo de 10% ("4,0%"), inteiro a partir de 10% ("18%"). */
 export function formatSharePct(share: number): string {
   const v = share * 100;
@@ -1580,5 +1633,34 @@ export function formatSharePct(share: number): string {
   return `${v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 }
 
+/**
+ * As partes de um todo em %, calculadas JUNTAS para fecharem 100 (método do maior resto): cada parte
+ * arredondada sozinha dá "67% + 17% + 17%" = 101. Uma precisão só para o grupo: inteiro quando toda
+ * parte com valor passa de 10%; uma casa para todas quando alguma fica abaixo ("85,3%", "10,5%",
+ * "4,2%"). A sobra do arredondamento vai para o maior resto e, no empate, para quem vem primeiro na
+ * lista. Parte zerada é "0%"; a que existe mas não alcança 0,1% sai "< 0,1%", nunca zero.
+ */
+export function formatShareSplit(values: number[]): string[] {
+  const parts = values.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+  const total = parts.reduce((a, v) => a + v, 0);
+  if (total <= 0) return parts.map(() => '0%');
+  const digits = parts.some((v) => v > 0 && (v / total) * 100 < 9.95) ? 1 : 0;
+  const unit = 10 ** digits;
+  const raw = parts.map((v) => (v / total) * 100 * unit);
+  const steps = raw.map((r) => Math.floor(r + 1e-9));
+  const order = raw.map((r, i) => ({ i, rest: r - steps[i]! })).sort((a, b) => (Math.abs(b.rest - a.rest) > 1e-9 ? b.rest - a.rest : a.i - b.i));
+  let left = 100 * unit - steps.reduce((a, v) => a + v, 0);
+  for (const o of order) {
+    if (left <= 0) break;
+    steps[o.i]! += 1;
+    left -= 1;
+  }
+  const n = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return parts.map((v, i) => (v === 0 ? '0%' : steps[i] === 0 ? `< ${n(1 / unit)}%` : `${n(steps[i]! / unit)}%`));
+}
+
 /** Reais por km, com centavos: "R$ 0,45/km". */
 export const formatReaisPerKm = (value: number): string => `R$ ${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/km`;
+
+/** Reais por km de uma parte: o custo que existe mas não chega a meio centavo sai "< R$ 0,01/km", nunca "R$ 0,00/km". */
+export const formatReaisPerKmFloor = (value: number): string => (value > 0 && value < 0.005 ? `< ${formatReaisPerKm(0.01)}` : formatReaisPerKm(value));

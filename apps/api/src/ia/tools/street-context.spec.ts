@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- os testes leem campos fundos da saída em JSON da ferramenta */
 import 'reflect-metadata';
+import { usesCoverageJargon } from '../coverage-guard';
 import { buildStreetContextTools, DAY_COLUMNS, HEAVY_DAY_MM, STREET_ATYPICAL_LISTED, STREET_MAX_DAYS, type StreetContextDeps } from './street-context';
 
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -262,7 +263,8 @@ describe('contexto_da_rua', () => {
       expect(dayOf(r, '2026-11-26').chuvaNoDiaMm).toBe('sem dado');
       // Hoje não conta como falta de medição: só os dias fechados que ficaram sem leitura.
       expect(r.cobertura.chuva).toMatchObject({ ate: '2026-11-24', diasSemDadoNoPeriodo: 3, quais: '25/11 a 27/11' });
-      expect(r.notas.join(' ')).toContain('A chuva de hoje só é gravada amanhã');
+      expect(r.notas.join(' ')).toContain('a chuva de hoje só é gravada amanhã');
+      expect(r.notas.join(' ')).toContain('Nota interna (não repita ao usuário)');
     });
   });
 
@@ -378,8 +380,10 @@ describe('contexto_da_rua', () => {
       expect(dayOf(r, '2026-11-30').chuvaNoDiaMm).toBe('sem dado');
       expect(r.cobertura.chuva).toEqual({ de: '2026-09-01', ate: '2026-11-24', diasSemDadoNoPeriodo: 6, quais: '25/11 a 30/11' });
       expect(r.cobertura.transito).toMatchObject({ ate: '2026-11-30', diasSemDadoNoPeriodo: 1, quais: '26/11' });
-      expect(r.cobertura.aviso).toContain('Sem chuva gravada em 6 de 30 dias (25/11 a 30/11); a medição gravada vai até 24/11');
-      expect(r.cobertura.aviso).toContain('não é zero');
+      expect(r.cobertura.aviso).toContain('Chuva medida até 24/11.');
+      expect(r.cobertura.aviso).not.toMatch(/sem medição em/);
+      // A frase que o modelo repete só traz a data: nada de mecânica.
+      expect(usesCoverageJargon(r.cobertura.aviso)).toBe(false);
       expect(r.resumo.diasComChuvaMedida).toBe(24);
       expect(r.resumo.diasComTransitoMedido).toBe(29);
       // O total de chuva soma só os dias medidos.
@@ -396,7 +400,7 @@ describe('contexto_da_rua', () => {
       expect(r.resumo.transitoPesado).toBe('sem dado');
       expect(r.resumo.diasAtipicos).toEqual([]);
       expect(r.resumo.semDiaAtipico).toContain('0 com chuva medida');
-      expect(r.cobertura.aviso).toContain('Sem dados de chuva para este período (chuva gravada até 24/11/2026)');
+      expect(r.cobertura.aviso).toContain('Sem dados de chuva para este período. Chuva medida até 24/11/2026.');
       expect(r.cobertura.aviso).toContain('Sem dados de lentidão do trânsito para este período');
     });
 
@@ -426,7 +430,7 @@ describe('contexto_da_rua', () => {
       prisma.rainDay.findMany.mockRejectedValueOnce(new Error('connection terminated unexpectedly'));
       const r = await run(NOVEMBER);
       expect(r.cobertura.chuva).toEqual({ consultaIndisponivelAgora: true });
-      expect(r.notas.join(' ')).toContain('A consulta da chuva não respondeu agora');
+      expect(r.notas.join(' ')).toContain('a consulta da chuva não respondeu agora');
       expect(dayOf(r, '2026-11-10').marcas).toBe('trânsito pesado');
       expect(JSON.stringify(r)).not.toContain('connection terminated');
     });
@@ -557,9 +561,9 @@ describe('contexto_da_rua', () => {
       expect(crossOf(r, '2026-11-11').retidosNaSaida).toMatchObject({ dia: 20, normal: 20, vsNormalPct: 0 });
       expect(JSON.stringify(r.operacaoNosDias)).not.toContain('999');
       expect(r.cobertura.operacao).toEqual({ quebrasAte: '2026-11-16', viagensAte: '2026-11-13', kmAte: '2026-11-30', disponibilidadeAte: '2026-11-16' });
-      expect(r.notas.join(' ')).toContain('Quebras lançadas até 16/11');
-      expect(r.notas.join(' ')).toContain('Viagens lançadas até 13/11');
-      expect(r.notas.join(' ')).toContain('Retidos na saída e disponibilidade apurados até 16/11');
+      expect(r.notas.join(' ')).toContain('Quebras atualizadas até 16/11');
+      expect(r.notas.join(' ')).toContain('Viagens atualizadas até 13/11');
+      expect(r.notas.join(' ')).toContain('Retidos na saída e disponibilidade atualizados até 16/11');
     });
 
     it('quebra de dia ainda sem km entra no ranking e no normal das quebras', async () => {

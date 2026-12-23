@@ -150,8 +150,46 @@ export async function fichaCoverage(prisma: PrismaService): Promise<FichaCoverag
   return { fichas, sistema };
 }
 
-export const FICHA_COVERAGE_NOTE =
-  'São duas fontes: as fichas de quebra (A, S e T) chegam por remessa; os eventos registrados no próprio sistema entram na hora. Dia com evento do sistema e depois da última ficha ainda está sem as fichas.';
+// ---------------------------------------------------------------------------
+// Cobertura dita ao usuário: uma frase curta, só com a data
+// ---------------------------------------------------------------------------
+
+/**
+ * Como a ia.Transppass fala de até quando há dado (regra de 23/12/2026, pedido do cliente): UMA
+ * frase curta, só com a data ("Dados atualizados até 20/12."). A consulta continua devolvendo as
+ * datas e os períodos em campos estruturados, para o modelo usar o corte certo; a explicação de
+ * como o dado entra no sistema não vai mais em frase pronta. O que existe só para impedir erro do
+ * modelo (dia sem dado não é zero) sai marcado como nota interna.
+ */
+export const INTERNAL_NOTE = 'Nota interna (não repita ao usuário): ';
+/** Instrução que o modelo lê e não repete: nunca vira frase da resposta. */
+export const internalNote = (text: string) => `${INTERNAL_NOTE}${text}`;
+
+/** "20/12" de um dia "AAAA-MM-DD" ou "DD/MM/AAAA". */
+export const shortDay = (day: string) => (/^\d{4}-\d{2}-\d{2}/.test(day) ? `${day.slice(8, 10)}/${day.slice(5, 7)}` : day.slice(0, 5));
+
+/** A frase padrão, a única que vai ao usuário: "Dados atualizados até 20/12." */
+export const updatedThrough = (day: string) => `Dados atualizados até ${shortDay(day)}.`;
+/** Quando duas origens param em dias diferentes e isso importa: "Km e viagens atualizados até 20/12; fichas de quebra até 23/12." */
+export const updatedThroughBoth = (what: string, day: string, otherWhat: string, otherDay: string) => `${what} atualizados até ${shortDay(day)}; ${otherWhat} até ${shortDay(otherDay)}.`;
+/** Período pedido depois do último dia atualizado. */
+export const noDataAfter = (day: string) => `Sem dados para este período. ${updatedThrough(day)}`;
+
+/**
+ * A única ressalva que acompanha a data: o km vai além das fichas de quebra, o MKBF mostrado tende a
+ * estar a maior, e quem lê precisa saber disso sem ouvir como o dado entra.
+ */
+export const MKBF_MAY_DROP = 'O MKBF pode cair quando as quebras desses dias entrarem.';
+
+export const BREAKS_MAY_RISE = 'As quebras podem subir quando as desses dias entrarem.';
+
+/** Km à frente das fichas de quebra: as duas datas e a ressalva do número, sem explicar a mecânica. */
+export const lateFichasPhrase = (kmDay: string, fichasDay: string, about: 'mkbf' | 'quebras' = 'mkbf') => `${updatedThroughBoth('Km', kmDay, 'fichas de quebra', fichasDay)} ${about === 'mkbf' ? MKBF_MAY_DROP : BREAKS_MAY_RISE}`;
+
+/** A nota interna de sempre: o que fica depois do último dia atualizado não é zero. */
+export const AFTER_LAST_DAY_NOTE = internalNote('depois do último dia atualizado não há número: não trate como zero e não afirme que nada aconteceu. Ao usuário diga só a data, em uma frase.');
+/** Ponto vazio em série ou tabela. */
+export const EMPTY_POINT_NOTE = internalNote('null é ponto sem número: não trate como zero.');
 
 // ---------------------------------------------------------------------------
 // Resposta de negócio que interrompe a consulta

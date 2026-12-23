@@ -22,7 +22,7 @@ function build(schedulePackage: string | null = null) {
       ]),
     },
   };
-  const service = new SchedulingService(models as never, {} as never, {} as never, {} as never, {} as never);
+  const service = new SchedulingService(models as never, {} as never, {} as never, {} as never, {} as never, {} as never);
   return { service, models };
 }
 

@@ -1,4 +1,4 @@
-import { formatReaisPerKm, formatReaisShort, INDICATOR_LARGE_KINDS, maintenanceCostQuerySchema, maintenanceCostSide, type MaintenanceCostSideKey } from '@app/shared';
+import { formatReaisPerKm, formatReaisPerKmFloor, formatReaisScaled, formatReaisShort, formatShareSplit, INDICATOR_LARGE_KINDS, maintenanceCostQuerySchema, maintenanceCostSide, reaisScale, type MaintenanceCostSideKey } from '@app/shared';
 import { computeMaintenanceCost, costBucket, costBuckets, costClassLabel, costPeriod, type CostDayRow, type MaintenanceCostInput } from './maintenance-cost';
 
 /** `true` = preventiva, `false` = corretiva (os testes de antes do On-Condition), ou o lado pelo nome. */
@@ -234,6 +234,60 @@ describe('textos do cartão', () => {
     expect(formatReaisShort(8_490)).toBe('R$ 8,5 mil');
     expect(formatReaisShort(950)).toBe('R$ 950');
     expect(formatReaisPerKm(0.4512)).toBe('R$ 0,45/km');
+  });
+  it('valores lado a lado na mesma unidade, a do maior', () => {
+    const side = (values: number[]) => { const s = reaisScale(Math.max(...values)); return values.map((v) => formatReaisScaled(v, s)); };
+    // milhões: duas casas para todos (antes: "R$ 344 mil", "R$ 298 mil", "R$ 2,0 mi")
+    expect(side([344_180, 298_420, 2_041_300])).toEqual(['R$ 0,34 mi', 'R$ 0,30 mi', 'R$ 2,04 mi']);
+    expect(side([999_600, 120_000])).toEqual(['R$ 1,00 mi', 'R$ 0,12 mi']);
+    expect(side([123_456_000, 9_870_000])).toEqual(['R$ 123,5 mi', 'R$ 9,9 mi']);
+    // milhares: inteiro; uma casa quando o maior não chega a 10 mil
+    expect(side([812_345, 85_400, 3_200])).toEqual(['R$ 812 mil', 'R$ 85 mil', 'R$ 3 mil']);
+    expect(side([999_499, 500])).toEqual(['R$ 999 mil', 'R$ 1 mil']);
+    expect(side([8_490, 950, 120])).toEqual(['R$ 8,5 mil', 'R$ 1,0 mil', 'R$ 0,1 mil']);
+    // reais
+    expect(side([950, 12.4, 0.2])).toEqual(['R$ 950', 'R$ 12', '< R$ 1']);
+    // o valor que existe nunca vira zero; o zero não leva unidade
+    expect(side([2_041_300, 4_999, 5_000, 0])).toEqual(['R$ 2,04 mi', '< R$ 0,01 mi', 'R$ 0,01 mi', 'R$ 0']);
+    expect(side([812_345, 499, 0])).toEqual(['R$ 812 mil', '< R$ 1 mil', 'R$ 0']);
+    expect(side([8_490, 49])).toEqual(['R$ 8,5 mil', '< R$ 0,1 mil']);
+    expect(reaisScale(0)).toEqual({ unit: 'un', divisor: 1, digits: 0 });
+  });
+  it('com o total ao lado, a unidade é a do total: partes e total iguais', () => {
+    const withTotal = (values: number[]) => { const total = values.reduce((a, v) => a + v, 0); const s = reaisScale(total); return [...values, total].map((v) => formatReaisScaled(v, s)); };
+    // antes: "R$ 889 mil · R$ 189 mil · R$ 129 mil" ao lado de "Total R$ 1,21 mi"
+    expect(withTotal([888_800, 188_800, 128_800])).toEqual(['R$ 0,89 mi', 'R$ 0,19 mi', 'R$ 0,13 mi', 'R$ 1,21 mi']);
+    expect(withTotal([500_000, 500_000, 500_000])).toEqual(['R$ 0,50 mi', 'R$ 0,50 mi', 'R$ 0,50 mi', 'R$ 1,50 mi']);
+    expect(withTotal([999_400, 400, 0.3])).toEqual(['R$ 1,00 mi', '< R$ 0,01 mi', '< R$ 0,01 mi', 'R$ 1,00 mi']);
+    expect(withTotal([164_300, 36_200, 35_100])).toEqual(['R$ 164 mil', 'R$ 36 mil', 'R$ 35 mil', 'R$ 236 mil']);
+    expect(withTotal([8_490, 950, 120])).toEqual(['R$ 8,5 mil', 'R$ 1,0 mil', 'R$ 0,1 mil', 'R$ 9,6 mil']);
+  });
+  it('as fatias fecham 100: calculadas juntas, pelo maior resto', () => {
+    const sum = (list: string[]) => list.reduce((a, v) => a + Number(v.replace('%', '').replace(',', '.')), 0);
+    // 2/3, 1/6, 1/6: sozinhas dariam 67 + 17 + 17 = 101
+    expect(formatShareSplit([400_000, 100_000, 100_000])).toEqual(['67%', '17%', '16%']);
+    // 75,2 / 12,4 / 12,4: sozinhas dariam 75 + 12 + 12 = 99; a sobra vai para o maior resto (no empate, a primeira)
+    expect(formatShareSplit([752_000, 124_000, 124_000])).toEqual(['75%', '13%', '12%']);
+    // empate: sozinhas dariam 33 + 33 + 33 = 99; a sobra vai para a primeira
+    expect(formatShareSplit([500_000, 500_000, 500_000])).toEqual(['34%', '33%', '33%']);
+    expect(formatShareSplit([2_041_300, 344_180, 298_420])).toEqual(['76%', '13%', '11%']);
+    // parte abaixo de 10%: uma casa para todas, ainda fechando 100
+    expect(formatShareSplit([853_000, 105_000, 42_000])).toEqual(['85,3%', '10,5%', '4,2%']);
+    for (const v of [[400_000, 100_000, 100_000], [752_000, 124_000, 124_000], [500_000, 500_000, 500_000], [853_333, 104_444, 42_223], [164_300, 36_200, 35_100], [8_490, 950, 120]]) {
+      expect(Math.round(sum(formatShareSplit(v)) * 10) / 10).toBe(100);
+    }
+    // zero é "0%"; o que existe nunca vira zero
+    expect(formatShareSplit([2_041_300, 344_180, 0])).toEqual(['86%', '14%', '0%']);
+    expect(formatShareSplit([999_400, 400, 0.3])).toEqual(['100,0%', '< 0,1%', '< 0,1%']);
+    expect(formatShareSplit([1_400_000, 1_300_000, 5_000])).toEqual(['51,7%', '48,1%', '0,2%']);
+    expect(formatShareSplit([12_400, 0, 0])).toEqual(['100%', '0%', '0%']);
+    expect(formatShareSplit([0, 0, 0])).toEqual(['0%', '0%', '0%']);
+  });
+  it('custo por km que existe nunca vira zero', () => {
+    expect(formatReaisPerKmFloor(0.0024)).toBe('< R$ 0,01/km');
+    expect(formatReaisPerKmFloor(0.005)).toBe('R$ 0,01/km');
+    expect(formatReaisPerKmFloor(1.546)).toBe('R$ 1,55/km');
+    expect(formatReaisPerKmFloor(0)).toBe('R$ 0,00/km');
   });
   it('nome do grupo de peça com acento e sem maiúsculas gritadas', () => {
     expect(costClassLabel('SERVICOS DE TERCEIROS')).toBe('Serviços de terceiros');

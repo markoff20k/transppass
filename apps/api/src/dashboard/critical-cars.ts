@@ -24,7 +24,7 @@ import type { MaintenanceCostService } from './maintenance-cost.service';
 import { costSideSql } from './maintenance-cost-sql';
 import { classifyFoundDefect, FOUND_DEFECT_FAMILIES, type FoundDefectFamilyKey } from './found-defects';
 import { FLEET_UNIVERSE, fleetGroupOf, fleetGroupWhere } from './fleet-group';
-import { lastKmDay } from './km-through';
+import { BREAKDOWN_WHERE, lastKmDay, mkbfThrough } from './km-through';
 import { realEventLabel } from '../events/events.service';
 
 /**
@@ -303,6 +303,17 @@ function breakdownRecords(prisma: PrismaService, from: string, to: string, vehic
   });
 }
 
+/**
+ * Até onde valem as quebras e o MKBF dentro do período: o corte dos cartões MKBF e Quebras (o
+ * último dia com km e fichas de quebra, `mkbfThrough`). O período da tela segue até o último dia
+ * com km (custo, km e disponibilidade não dependem das fichas); só a parte das quebras termina
+ * antes. `through` vem preenchido quando esse dia é anterior ao fim do período.
+ */
+async function breakdownsCut(prisma: Pick<PrismaService, 'odometerReading' | 'failureEvent'>, to: string): Promise<{ to: string; through: string | null }> {
+  const cut = await mkbfThrough(prisma, addDays(to, 1));
+  return cut.day && cut.day < to ? { to: cut.day, through: cut.day } : { to, through: null };
+}
+
 // --- Carros críticos ----------------------------------------------------------------
 
 export interface CriticalCarsInput {
@@ -351,13 +362,19 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
   const idFilter = all ? {} : { vehicleId: { in: ids } };
   const idSql = all ? Prisma.empty : Prisma.sql`AND r."vehicleId" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})`;
 
-  const [breaks, km, cost, records, impact] = await Promise.all([
-    deps.prisma.failureEvent.groupBy({ by: ['vehicleId'], where: { isUnscheduledReturn: true, reportedAt: { gte: localStart(from), lte: localEnd(to) }, ...idFilter }, _count: { _all: true } }),
+  // As quebras são as do cartão Quebras (mesmo universo, sem cancelada) e contam até o mesmo dia.
+  const bCut = await breakdownsCut(deps.prisma, to);
+  const kmBy = (until: string) =>
     deps.prisma.odometerReading.groupBy({
       by: ['vehicleId'],
-      where: { readAt: { gte: localStart(from), lte: localEnd(to) }, status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' }, ...idFilter },
+      where: { readAt: { gte: localStart(from), lte: localEnd(until) }, status: { not: OdometerStatus.REJECTED }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' }, ...idFilter },
       _sum: { deltaKm: true },
-    }),
+    });
+  const [breaks, km, kmCut, cost, records, impact] = await Promise.all([
+    deps.prisma.failureEvent.groupBy({ by: ['vehicleId'], where: { ...BREAKDOWN_WHERE, reportedAt: { gte: localStart(from), lte: localEnd(bCut.to) }, ...idFilter }, _count: { _all: true } }),
+    kmBy(to),
+    // O km do MKBF é o dos mesmos dias das quebras; sem corte, é o km do período.
+    bCut.through ? kmBy(bCut.to) : Promise.resolve(null),
     deps.prisma.$queryRaw<{ vehicleId: string; corrective: number; preventive: number }[]>`
       SELECT r."vehicleId" AS "vehicleId",
              coalesce(sum(m."totalCost") FILTER (WHERE (${costSideSql}) = 'corrective'), 0)::float AS corrective,
@@ -376,6 +393,7 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
   const inScope = new Set(ids);
   const breaksOf = new Map(breaks.map((b) => [b.vehicleId, b._count._all]));
   const kmOf = new Map(km.map((k) => [k.vehicleId, k._sum.deltaKm ?? 0]));
+  const kmMkbfOf = kmCut ? new Map(kmCut.map((k) => [k.vehicleId, k._sum.deltaKm ?? 0])) : kmOf;
   const costOf = new Map(cost.map((c) => [c.vehicleId, { corrective: Number(c.corrective), preventive: Number(c.preventive) }]));
   const reinc = reincidenceByVehicle(records, from, to);
   const downOf = new Map((impact?.cars ?? []).filter((c) => inScope.has(c.vehicleId)).map((c) => [c.vehicleId, c]));
@@ -393,10 +411,11 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
   const ranked = rankCritical(inputs, criteria);
 
   const running = [...kmOf.entries()].filter(([id, k]) => inScope.has(id) && k > 0).length;
-  const totals = { breakdowns: 0, km: 0, correctiveCost: 0, returns: 0, downHours: 0 };
+  const totals = { breakdowns: 0, km: 0, kmMkbf: 0, correctiveCost: 0, returns: 0, downHours: 0 };
   for (const id of ids) {
     totals.breakdowns += breaksOf.get(id) ?? 0;
     totals.km += kmOf.get(id) ?? 0;
+    totals.kmMkbf += kmMkbfOf.get(id) ?? 0;
     totals.correctiveCost += costOf.get(id)?.corrective ?? 0;
     totals.returns += reinc.get(id)?.returns ?? 0;
     totals.downHours += (downOf.get(id)?.minutes ?? 0) / 60;
@@ -420,7 +439,7 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
       score: Math.round(r.score * 100) / 100,
       breakdowns: b,
       km: Math.round(k),
-      mkbf: b > 0 ? Math.round(k / b) : null,
+      mkbf: b > 0 ? Math.round((kmMkbfOf.get(r.vehicleId) ?? 0) / b) : null,
       correctiveCost: Math.round((co?.corrective ?? 0) * 100) / 100,
       preventiveCost: Math.round((co?.preventive ?? 0) * 100) / 100,
       correctivePerKm: k > 0 && co ? co.corrective / k : null,
@@ -432,7 +451,8 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
       main: mainCriterion(r, criteria),
     };
   });
-  if (!rows.length) return { ...empty, criteria, running, km: Math.round(totals.km) };
+  const breakdownsThrough = bCut.through ? { breakdownsThrough: bCut.through } : {};
+  if (!rows.length) return { ...empty, ...breakdownsThrough, criteria, running, km: Math.round(totals.km) };
 
   // A fatia dos primeiros: somada no servidor sobre os valores exatos (as horas, em minutos).
   const top = { count: rows.length, breakdowns: 0, correctiveCost: 0, returns: 0, downHours: 0 };
@@ -445,6 +465,7 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
   const per = (n: number) => (running > 0 ? n / running : null);
   return {
     ...period,
+    ...breakdownsThrough,
     criteria,
     cars: ids.length,
     running,
@@ -473,7 +494,7 @@ export async function computeCriticalCars(deps: CriticalDeps, q: CriticalCarsInp
       correctiveCost: per(totals.correctiveCost),
       returns: per(totals.returns),
       downHours: impact ? per(totals.downHours) : null,
-      mkbf: totals.breakdowns > 0 ? Math.round(totals.km / totals.breakdowns) : null,
+      mkbf: totals.breakdowns > 0 ? Math.round(totals.kmMkbf / totals.breakdowns) : null,
     },
     cut: Math.max(10, q.limit),
     ranking: rows,
@@ -550,6 +571,8 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
   const groupName = [techLabel(v.technology), classLabel(v.vehicleClass)].filter(Boolean).join(' · ');
   const groupFilter = { technologies: [v.technology], ...(v.vehicleClass ? { classes: [v.vehicleClass] } : {}) };
 
+  // Quebras e MKBF pela conta dos cartões: mesmo universo e mesmo corte (o último dia com km e fichas).
+  const bCut = await breakdownsCut(deps.prisma, to);
   const [overview, requests, events, mkbfCar, mkbfGroup, mkbfFleet, costCar, costGroup, costFleet, records, availability, groupRunning, fleetRunning] = await Promise.all([
     deps.vehicles.overview(v.id, now),
     deps.prisma.materialRequest.findMany({
@@ -569,13 +592,13 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
       },
     }),
     deps.prisma.failureEvent.findMany({
-      where: { vehicleId: v.id, isUnscheduledReturn: true, reportedAt: { gte: localStart(from), lte: localEnd(to) } },
+      where: { ...BREAKDOWN_WHERE, vehicleId: v.id, reportedAt: { gte: localStart(from), lte: localEnd(bCut.to) } },
       orderBy: { reportedAt: 'desc' },
       select: { reportedAt: true, fichaKind: true, externalOs: true, ccoDefect: true, reportedDescription: true, isImported: true, lostTrips: true, catalogItem: { select: { description: true } } },
     }),
-    deps.metrics.mkbf(localStart(from), localEnd(to), v.id),
-    deps.metrics.mkbf(localStart(from), localEnd(to), groupIds),
-    deps.metrics.mkbf(localStart(from), localEnd(to)),
+    deps.metrics.mkbf(localStart(from), localEnd(bCut.to), v.id),
+    deps.metrics.mkbf(localStart(from), localEnd(bCut.to), groupIds),
+    deps.metrics.mkbf(localStart(from), localEnd(bCut.to)),
     deps.maintenanceCost.build({ from, to, vehicleId: v.id }),
     deps.maintenanceCost.build({ from, to, ...groupFilter }),
     deps.maintenanceCost.build({ from, to }),
@@ -631,7 +654,11 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
   // --- Componentes e preventiva
   const components = overview.components.filter((c) => c.status !== 'OK').map((c) => ({ label: c.label, lifePct: c.lifePct, remainingKm: c.remainingKm, status: c.status as 'NEAR' | 'OVER' }));
   const np = overview.nextPackage;
-  const preventive = np ? { name: np.name, windowKm: np.windowKm, kmToWindow: np.kmToWindow, daysToWindow: np.daysToWindow, overdue: np.kmToWindow < 0 } : null;
+  // Vencida = a faixa "Vencida" da lista Preventivas na tolerância (passou do limite da tolerância sem
+  // serviço), pela conta do cartão das preventivas; passar do gatilho dentro da tolerância não é vencer.
+  // Sem a situação (carro fora da conta do cartão, com parada programada), vale o km da parada já passado.
+  const sit = np?.situation ?? null;
+  const preventive = np ? { name: np.name, windowKm: np.windowKm, kmToWindow: np.kmToWindow, daysToWindow: np.daysToWindow, overdue: sit ? sit.state === 'overdue' : np.kmToWindow < 0, situation: sit } : null;
 
   // --- Alertas: fatos para o PCM (e a IA) decidirem a ação
   const alerts: VehicleScanAlert[] = [];
@@ -659,8 +686,28 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
   if (av && av.operational !== null && av.target !== null && av.operational * 100 < av.target * 100 - 5) {
     alerts.push({ kind: 'availability', text: `Disponibilidade ${fmtDec(av.operational * 100)}% contra meta de ${fmtDec(av.target * 100, 0)}%${av.downHours ? `; ${fmtInt(av.downHours)} h paradas por manutenção não programada` : ''}` });
   }
-  if (preventive?.overdue) alerts.push({ kind: 'preventiveOverdue', text: `Preventiva ${preventive.name} vencida há ${fmtInt(-preventive.kmToWindow)} km` });
-  else if (preventive && preventive.kmToWindow <= 1500) alerts.push({ kind: 'preventiveSoon', text: `Preventiva ${preventive.name} vence em ${fmtInt(preventive.kmToWindow)} km${preventive.daysToWindow !== null ? ` (~${preventive.daysToWindow} dias)` : ''}: dá para encaixar se o carro parar` });
+  if (preventive?.overdue) {
+    alerts.push({
+      kind: 'preventiveOverdue',
+      text: sit?.kmToLimit != null && sit.limitKm !== null
+        ? `Preventiva ${preventive.name} vencida: ${fmtInt(-sit.kmToLimit)} km além do limite da tolerância (${fmtInt(sit.limitKm)} km), sem serviço`
+        : `Preventiva ${preventive.name} vencida há ${fmtInt(-preventive.kmToWindow)} km`,
+    });
+  }
+  if (sit?.skipped) alerts.push({ kind: 'preventiveOverdue', text: `Pulou a preventiva ${sit.skipped.packageName} de ${fmtInt(sit.skipped.triggerKm)} km: ficou sem serviço e o carro já entrou na faixa da janela seguinte` });
+  if (preventive && !preventive.overdue) {
+    if (preventive.kmToWindow < 0) {
+      // Depois do gatilho sem estar vencida: na tolerância (o que falta é até o limite) ou parada programada com o km já passado.
+      alerts.push({
+        kind: 'preventiveSoon',
+        text: sit?.band && sit.kmToLimit !== null
+          ? `Preventiva ${preventive.name} na tolerância, ainda sem serviço: passou ${fmtInt(-preventive.kmToWindow)} km do gatilho e faltam ${fmtInt(sit.kmToLimit)} km até o limite`
+          : `Preventiva ${preventive.name} programada: o carro passou ${fmtInt(-preventive.kmToWindow)} km do km da parada`,
+      });
+    } else if (preventive.kmToWindow <= 1500) {
+      alerts.push({ kind: 'preventiveSoon', text: `Preventiva ${preventive.name} vence em ${fmtInt(preventive.kmToWindow)} km${preventive.daysToWindow !== null ? ` (~${preventive.daysToWindow} dias)` : ''}: dá para encaixar se o carro parar` });
+    }
+  }
   for (const c of components) alerts.push({ kind: 'component', text: `${c.label}: ${c.lifePct}% da vida esperada (${c.status === 'OVER' ? 'vida esperada vencida' : 'acima de 85% da vida'})` });
   if ((overview.daysSinceLastReading ?? 0) >= 3) alerts.push({ kind: 'data', text: `Sem leitura de km há ${overview.daysSinceLastReading} dias` });
 
@@ -668,6 +715,7 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
   const noData = mkbfCar.kmTraveled === 0 && mkbfCar.unscheduledReturns === 0 && costCar.total === 0 && (mine?.episodes ?? 0) === 0;
   return {
     ...period,
+    ...(bCut.through ? { breakdownsThrough: bCut.through } : {}),
     vehicle: {
       id: v.id,
       code: v.code,

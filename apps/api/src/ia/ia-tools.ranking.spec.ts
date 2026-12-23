@@ -97,6 +97,23 @@ describe('ranking_grupos', () => {
     expect(r2.label).toBe('Disponibilidade por lote · 01/12 a 14/12');
     const b2 = JSON.parse(r2.content) as { periodo: { usado: string; encurtado: boolean } };
     expect(b2.periodo).toMatchObject({ usado: '01/12/2026 a 12/12/2026', encurtado: true });
+    // Período encurtado: a frase da data vem pronta, para o modelo não explicar o corte por conta própria.
+    expect(b2).toMatchObject({ dadosAte: '12/12/2026', fraseParaOUsuario: 'Dados atualizados até 12/12.' });
+  });
+
+  it('janela que o cartão recuou inteira: "Sem dados para este período", e o ranking da outra janela não responde pelo pedido', async () => {
+    const { svc } = build(widgetFor({ E8: 85 }, { from: '2026-12-06', to: '2026-12-09' }));
+    const r = await svc.execute('ranking_grupos', { indicador: 'disponibilidade', por: 'lote', de: '2026-12-20', ate: '2026-12-23' });
+    const b = JSON.parse(r.content) as { semDados: string; dadosAte: string; notaInterna: string; periodo: unknown; grupos?: unknown; oCartaoMostra: { periodo: string; nota: string; grupos: unknown[] } };
+    expect(b.semDados).toBe('Sem dados para este período. Dados atualizados até 09/12.');
+    expect(b.dadosAte).toBe('09/12/2026');
+    expect(b.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\)/);
+    expect(b.periodo).toEqual({ pedido: '20/12/2026 a 23/12/2026' });
+    // Os grupos da outra janela só dentro de oCartaoMostra, com o período dela e a nota interna.
+    expect(b.grupos).toBeUndefined();
+    expect(b.oCartaoMostra.periodo).toBe('06/12/2026 a 09/12/2026');
+    expect(b.oCartaoMostra.nota).toMatch(/^Nota interna \(não repita ao usuário\): .*Este ranking não é do período pedido/);
+    expect(b.oCartaoMostra.grupos.length).toBeGreaterThan(0);
   });
 
   it('MKBF sem quebra no período: vai para o fim, marcado como sem quebra', async () => {

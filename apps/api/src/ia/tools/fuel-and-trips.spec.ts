@@ -341,8 +341,8 @@ describe('consumo_por_dia', () => {
     expect(byDay.get('2026-12-17')).toBe('Planilha');
     expect(byDay.get('2026-12-19')).toBe('Aplicativo (1 carro) + Planilha (2 carros)');
     expect(summary).toEqual([
-      { fonte: 'Planilha', carroDias: 8, consumo: 1350, dias: 3, de: '17/12/2026', ate: '19/12/2026' },
-      { fonte: 'Aplicativo', carroDias: 1, consumo: 150, dias: 1, de: '19/12/2026', ate: '19/12/2026' },
+      { origem: 'Planilha', carroDias: 8, consumo: 1350, dias: 3, de: '17/12/2026', ate: '19/12/2026' },
+      { origem: 'Aplicativo', carroDias: 1, consumo: 150, dias: 1, de: '19/12/2026', ate: '19/12/2026' },
     ]);
   });
 
@@ -352,7 +352,7 @@ describe('consumo_por_dia', () => {
     expect(consumption.fleet).toHaveBeenCalledWith({ energy: 'DIESEL', from: '2026-12-17', to: '2026-12-19', months: 12 });
     expect(out.totaisDaFrota).toMatchObject({ km: 3000, consumo: 1500, rendimento: 2, carrosComRegistro: 3 });
     expect(out.cobertura).toMatchObject({ consumoDaTecnologiaAte: '19/12/2026', ultimoDiaComKmNoPeriodo: '19/12/2026' });
-    expect(out.serie.itens.map((d: any) => [d.dia, d.fonte])).toEqual([
+    expect(out.serie.itens.map((d: any) => [d.dia, d.origem])).toEqual([
       ['17/12 qui', 'Planilha'],
       ['18/12 sex', 'Planilha'],
       ['19/12 sáb', 'Aplicativo (1 carro) + Planilha (2 carros)'],
@@ -380,7 +380,7 @@ describe('consumo_por_dia', () => {
   it('as listas de qualidade do dado vêm com o carro pelo prefixo', async () => {
     const { run } = world({ fleet: fleetOf(), readings: READINGS });
     const q = (await run('consumo_por_dia', { de: '2026-12-17', ate: '2026-12-19' })).qualidadeDoDado;
-    expect(q.diasSemPlanilha).toBe('18/12');
+    expect(q.diasSemLancamento).toBe('18/12');
     expect(q.odometroParado.itens).toEqual([{ carro: '81300', de: '10/12/2026', ate: '18/12/2026' }]);
     expect(q.rodaramSemRegistroDeConsumo.itens[0]).toEqual({ carro: '80015', dias: 3, datas: '19/12, 18/12, 17/12' });
   });
@@ -391,8 +391,8 @@ describe('consumo_por_dia', () => {
     const out = await run('consumo_por_dia', { de: '2026-10-01', ate: '2026-12-11' });
     expect(out.serie.granularidade).toMatch(/^mês/);
     expect(out.serie.itens).toEqual([
-      { mes: 'out/26', km: 2000, consumo: 1000, rendimento: 2, diasComDado: 2, fonte: 'Planilha' },
-      { mes: 'nov/26', km: 900, consumo: 300, rendimento: 3, diasComDado: 1, fonte: 'Sem origem registrada' },
+      { mes: 'out/26', km: 2000, consumo: 1000, rendimento: 2, diasComDado: 2, origem: 'Planilha' },
+      { mes: 'nov/26', km: 900, consumo: 300, rendimento: 3, diasComDado: 1, origem: 'Sem origem registrada' },
     ]);
   });
 
@@ -429,8 +429,8 @@ describe('consumo_por_dia', () => {
     expect(consumption.vehicle).toHaveBeenCalledWith('v759', { from: '2026-12-17', to: '2026-12-19' });
     expect(out.carro).toBe('81759');
     expect(out).toMatchObject({ situacao: 'Acima do grupo', desvioPct: 46.7, posicaoNoGrupo: '22º de 23 carros comparáveis (1º = o que menos gasta)' });
-    expect(out.serie.itens.map((d: any) => d.fonte)).toEqual(['Planilha', 'Planilha', 'Aplicativo']);
-    expect(out.fontes.map((f: any) => [f.fonte, f.dias])).toEqual([['Planilha', 2], ['Aplicativo', 1]]);
+    expect(out.serie.itens.map((d: any) => d.origem)).toEqual(['Planilha', 'Planilha', 'Aplicativo']);
+    expect(out.origens.map((f: any) => [f.origem, f.dias])).toEqual([['Planilha', 2], ['Aplicativo', 1]]);
   });
 
   it('lote que não existe e período recusado pelo serviço viram erro, nunca número', async () => {
@@ -516,10 +516,12 @@ describe('custo_pecas', () => {
     const { run } = world({ cost: costOf(), raw: RAW_OK });
     const out = await run('custo_pecas', { de: '2026-12-01', ate: '2026-12-22' });
     expect(out).toMatchObject({ periodoPedido: '01/12/2026 a 22/12/2026', periodoUsado: '01/12/2026 a 21/12/2026' });
-    expect(out.avisoPeriodo).toMatch(/até 21\/12\/2026/);
+    expect(out).toMatchObject({ dadosAte: '21/12/2026', fraseParaOUsuario: 'Peças aplicadas atualizadas até 21/12.' });
+    expect(out.avisoPeriodo).toBeUndefined();
     expect(out.cobertura).toMatchObject({ pecasAplicadasAte: '21/12/2026', kmAte: '17/12/2026' });
     expect(out.custoPorKm.calculadoAte).toBe('17/12/2026');
-    expect(out.custoPorKm.frase).toBe('Custo por km calculado de 01/12/2026 até 17/12/2026, último dia com km; as peças de 18/12/2026 a 21/12/2026 entram no valor e ficam fora do custo por km. Não refaça a divisão: use o custo por km de cada lado.');
+    expect(out.custoPorKm.frase).toBe('Custo por km calculado de 01/12/2026 até 17/12/2026. Não refaça a divisão: use o custo por km de cada lado.');
+    expect(out.custoPorKm.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\): as peças de 18\/12\/2026 a 21\/12\/2026 .*"Custo por km até 17\/12\."/);
     // O valor do trecho com km fecha com o custo por km do cartão: 0,2 × 10.000 km.
     expect(out.lados.Corretiva.valorAteOUltimoDiaComKm).toBe('R$ 2.000,00');
   });
@@ -611,7 +613,8 @@ describe('custo_pecas', () => {
     const zero = { cost: 0, perKm: null };
     const { run } = world({ cost: costOf({ preventive: zero, onCondition: zero, corrective: zero, total: 0, dataThrough: '2026-12-09', fellBack: false, used: { from: '2026-12-12', to: '2026-12-22' }, requested: { from: '2026-12-12', to: '2026-12-22' } }), raw: RAW_OK });
     const out = await run('custo_pecas', { de: '2026-12-12', ate: '2026-12-22' });
-    expect(out.semDados).toMatch(/há peça aplicada só até 09\/12\/2026.*não é R\$ 0,00/);
+    expect(out.semDados).toBe('Sem dados para este período. Dados atualizados até 09/12.');
+    expect(out.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\): .*não trate como R\$ 0,00/);
     expect(out.periodoUsado).toBeNull();
     expect(out).not.toHaveProperty('total');
     expect(out).not.toHaveProperty('totalDoPeriodoAnterior');
@@ -660,7 +663,9 @@ describe('viagens', () => {
     const { run } = world({ trips: TRIPS, events: EVENTS });
     const out = await run('viagens', { de: '2026-12-07', ate: '2026-12-22', limite: 2 });
     expect(out).toMatchObject({ periodoPedido: '07/12/2026 a 22/12/2026', periodoUsado: '07/12/2026 a 09/12/2026', diasComDado: '3 de 3 dias do período usado', nomeDaMedida: NOME_PLANILHA });
-    expect(out.avisoPeriodo).toMatch(/só tem dado até 09\/12\/2026/);
+    expect(out.dadosAte).toBe('09/12/2026');
+    expect(out.fraseParaOUsuario).toBe('Viagens atualizadas até 09/12.');
+    expect(out.avisoPeriodo).toMatch(/^Nota interna \(não repita ao usuário\)/);
     expect(out.cobertura).toMatchObject({ planilhaDeViagensDe: '07/12/2026', planilhaDeViagensAte: '09/12/2026' });
     expect(out.totais).toEqual({ programadas: 920, realizadasMonitoradas: 820, perdidas: 100, cumprimentoPct: 89.1 });
     expect(out.porPeriodo.itens).toEqual([
@@ -716,10 +721,16 @@ describe('viagens', () => {
     expect((await run('viagens', { de: '2026-12-07', ate: '2026-12-09', linha: '8050-99' })).erro).toMatch(/Parecidas: 8050-10, 8050-21/);
     const late = await run('viagens', { de: '2026-12-15', ate: '2026-12-20' });
     expect(late.semDados).toBe(SEM_DADOS);
-    expect(late.aviso).toBe('A planilha de viagens só tem dado até 09/12/2026.');
+    expect(late.fraseParaOUsuario).toBe('Sem dados para este período. Viagens atualizadas até 09/12.');
+    expect(late.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\)/);
     expect(late.totais).toBeUndefined();
     const empty = await world({}).run('viagens', { de: '2026-12-15', ate: '2026-12-20' });
-    expect(empty.aviso).toMatch(/ainda não foi carregada/);
+    // Sem viagem nenhuma no sistema: só "Sem dados para este período", sem data a citar e sem explicar a carga.
+    expect(empty.semDados).toBe(SEM_DADOS);
+    expect(empty.fraseParaOUsuario).toBeUndefined();
+    // A nota não manda citar uma data que não existe.
+    expect(empty.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\): não há viagem em data nenhuma, então não há data a citar/);
+    expect(empty.totais).toBeUndefined();
   });
 
   it('um dia só traz o dia aberto do quadro, com as quebras pelo prefixo do CCO', async () => {
@@ -779,8 +790,10 @@ describe('viagens_perdidas', () => {
     expect(same.semOcorrenciaDeManutencaoLigada).toMatchObject({ viagens: 85, parteDaPlanilha: '85%' });
     const beyond = await run('viagens_perdidas', { de: '2026-12-07', ate: '2026-12-20' });
     expect(beyond.semOcorrenciaDeManutencaoLigada.aviso).toMatch(/Não calculado/);
-    expect(beyond.contaDaPlanilhaDeViagens.avisoPeriodo).toMatch(/só chegou até 09\/12\/2026/);
-    expect(beyond.contaDoCCO.avisoPeriodo).toMatch(/não quer dizer zero perda/);
+    expect(beyond.contaDaPlanilhaDeViagens).toMatchObject({ dadosAte: '09/12/2026', fraseParaOUsuario: 'Viagens atualizadas até 09/12.' });
+    expect(beyond.contaDaPlanilhaDeViagens.avisoPeriodo).toMatch(/^Nota interna \(não repita ao usuário\)/);
+    expect(beyond.contaDoCCO.fraseParaOUsuario).toBe('Ocorrências do CCO atualizadas até 09/12.');
+    expect(beyond.contaDoCCO.avisoPeriodo).toMatch(/^Nota interna \(não repita ao usuário\): .*não trate como zero perda/);
   });
 
   it('avisa o que não é carregado, pela mesma lista da integração', async () => {
@@ -797,7 +810,8 @@ describe('viagens_perdidas', () => {
     expect(out.cartaoDaDaily.aviso).toBeUndefined();
     const stale = await world({ trips: TRIPS, events: EVENTS }).run('viagens_perdidas', { de: '2026-12-07', ate: '2026-12-09' });
     expect(stale.cartaoDaDaily).toMatchObject({ ontem: 0, ultimos30Dias: 15 });
-    expect(stale.cartaoDaDaily.aviso).toMatch(/só chegaram até 09\/12\/2026.*falta de dado/);
+    expect(stale.cartaoDaDaily).toMatchObject({ ocorrenciasDoCCOAte: '09/12/2026', fraseParaOUsuario: 'Ocorrências do CCO atualizadas até 09/12.' });
+    expect(stale.cartaoDaDaily.aviso).toMatch(/^Nota interna \(não repita ao usuário\): .*falta de dado/);
     const none = await world({ trips: TRIPS, events: [] }).run('viagens_perdidas', { de: '2026-12-07', ate: '2026-12-09' });
     expect(none.cartaoDaDaily.aviso).toMatch(/estimativa pelas janelas de reposição vencidas/);
     expect(none.contaDoCCO.semDados).toBe(SEM_DADOS);

@@ -60,7 +60,8 @@ function heatStyle(h: { tone: 'good' | 'bad' | 'flat'; strength: number }): Reac
 function dayValue(key: DailyKey, d: BoardDay): number | null {
   switch (key) {
     case BoardIndicator.FLEET_COMPLIANCE: return d.fleet.pct;
-    case BoardIndicator.FAILURES: return d.empty ? null : d.failures;
+    // Dia depois do último com km e fichas: em branco, nunca "zero quebra".
+    case BoardIndicator.FAILURES: return d.empty || d.mkbfPending ? null : d.failures;
     case BoardIndicator.MKBF_MTD: return d.mkbfToDate;
     case BoardIndicator.TRIP_COMPLIANCE: return d.trips.pct;
     default: return null;
@@ -98,7 +99,7 @@ function longValue(key: BoardIndicator, v: number | null): string {
   return formatNumber(v);
 }
 
-function cellTitle(key: DailyKey, d: BoardDay): string {
+function cellTitle(key: DailyKey, d: BoardDay, pending: string): string {
   const date = `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}${d.holiday ? ` · ${d.holiday}` : ''}`;
   if (d.empty) return `${date}: sem dado`;
   switch (key) {
@@ -106,8 +107,12 @@ function cellTitle(key: DailyKey, d: BoardDay): string {
       if (d.fleet.note === 'incomplete-sheet') return `${date}: planilha carro-linha-dia incompleta (${d.fleet.vehicles} de ${d.fleet.scheduled} carros com km em linha); sem percentual`;
       if (d.fleet.note === 'no-reference') return `${date}: tabela especial, sem dia comparável; ${d.fleet.covered} tabelas cobertas por ${d.fleet.vehicles} carros`;
       return `${date}: ${d.fleet.covered} de ${d.fleet.programmed ?? '—'} tabelas cobertas (${d.fleet.vehicles} carros) · programado estimado`;
-    case BoardIndicator.FAILURES: return `${date}: ${d.failures} ${d.failures === 1 ? 'quebra' : 'quebras'} (fichas A/S/T) · ${formatNumber(d.km)} km`;
-    case BoardIndicator.MKBF_MTD: return `${date}: ${formatNumber(d.kmToDate)} km ÷ ${d.failuresToDate} quebras desde o dia 1`;
+    case BoardIndicator.FAILURES:
+      if (d.mkbfPending) return `${date}: ${pending} · ${formatNumber(d.km)} km`;
+      return `${date}: ${d.failures} ${d.failures === 1 ? 'quebra' : 'quebras'} (fichas A/S/T) · ${formatNumber(d.km)} km`;
+    case BoardIndicator.MKBF_MTD:
+      if (d.mkbfPending) return `${date}: ${pending}`;
+      return `${date}: ${formatNumber(d.kmToDate)} km ÷ ${d.failuresToDate} quebras desde o dia 1`;
     case BoardIndicator.TRIP_COMPLIANCE: return `${date}: ${formatNumber(d.trips.planned - d.trips.lost)} de ${formatNumber(d.trips.planned)} viagens (${formatNumber(d.trips.lost)} perdidas)`;
     default: return date;
   }
@@ -131,6 +136,12 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
   const [hoverCol, setHoverCol] = useState<number | null>(null);
   const monthName = `${MONTHS_PT[Number(board.month.slice(5, 7)) - 1]} de ${board.month.slice(0, 4)}`;
   const withData = days.filter((d) => !d.empty).length;
+  // Quebras e MKBF param no último dia com km e fichas de quebra (o corte do cartão MKBF): a legenda
+  // diz qual fonte parou antes, e a célula dos dias seguintes fica em branco com a explicação.
+  const cut = board.mkbfThrough;
+  const cutShown = !!cut?.day && days.some((d) => !d.empty && d.mkbfPending);
+  const cutNote = cutShown && cut?.day ? `${cut.by === 'fichas' ? 'fichas de quebra' : 'km'} até ${fmtDay(cut.day)}` : '';
+  const pendingText = cut?.by === 'fichas' ? 'fichas de quebra ainda não recebidas; o dia fica fora das quebras e do MKBF' : 'km ainda não recebido; o dia fica fora das quebras e do MKBF';
   const hasAnyTarget = DAILY_ROWS.some((k) => board.targets[k].target !== null);
   const heats = Object.fromEntries(DAILY_ROWS.map((k) => [k, rowHeat(k, columns, board.targets[k].target, k === BoardIndicator.MKBF_MTD ? board.previous.mkbf : null)])) as Record<DailyKey, ReturnType<typeof rowHeat>>;
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -162,6 +173,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
           )}
           <span className="board__caption-sub">
             {withData === daysInMonth ? `${daysInMonth} dias com dado` : board.lastDataDate ? `dados até ${fmtDay(board.lastDataDate)} · ${withData} de ${daysInMonth} dias` : 'sem dado neste mês'}
+            {cutNote ? ` · ${cutNote}` : ''}
           </span>
           <FilterTools filters={filters} />
         </div>
@@ -209,7 +221,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
                   const heat = heats[key](v);
                   return (
                     <td key={i} className={`board__c is-${v === null ? 'blank' : status} is-heat-${heat.tone}${note ? ' is-note' : ''}${weekend ? ' is-weekend' : ''}${hoverCol === i ? ' is-hover' : ''}`} style={heatStyle(heat)} onMouseEnter={() => setHoverCol(i)}>
-                      <button type="button" className="board__v" title={cellTitle(key, d)} onClick={() => onOpenDay(d.date)}>
+                      <button type="button" className="board__v" title={cellTitle(key, d, pendingText)} onClick={() => onOpenDay(d.date)}>
                         {v === null ? (note ? '–' : '') : shortValue(key, v)}
                       </button>
                     </td>

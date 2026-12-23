@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import type { IaIndicatorsInput } from '@app/shared';
 import { FakeProvider } from './fake.provider';
 import { IaIndicatorsService, STREET_RULE } from './ia-indicators.service';
+import { COVERAGE_RULE_SHORT } from './coverage-guard';
 
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 
@@ -168,6 +169,10 @@ describe('a rua nas leituras dos indicadores', () => {
     const svc = new IaIndicatorsService(widgets as never, provider as never, {} as never, {} as never, {} as never, { build: jest.fn().mockResolvedValue(burndownData) } as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     await svc.card({ ...mkbfRef, force: true } as never);
     expect(seen[0]).toContain(STREET_RULE);
+    // Até quando há dado: a mesma regra do chat, curta (só a data), e nada de mandar citar a remessa.
+    expect(seen[0]).toContain(COVERAGE_RULE_SHORT);
+    expect(seen[0]).not.toContain('diga "a remessa de dados"');
+    expect(seen[0]).toContain('não descreva de onde nem como os dados entram no sistema');
   });
 
   it('diz que o sistema registra chuva e trânsito e separa o que ele não registra', () => {

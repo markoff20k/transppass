@@ -313,7 +313,7 @@ export class RecommendedActionsService implements OnApplicationBootstrap {
         })),
       timeline: timeline
         .filter((t) => ids.has(t.vehicleId))
-        .map((t) => ({ vehicleId: t.vehicleId, packageId: t.nextPackageId, packageName: t.nextPackageName, windowKm: t.nextWindowKm, kmToWindow: t.kmToWindow, scheduleId: t.scheduleId })),
+        .map((t) => ({ vehicleId: t.vehicleId, packageId: t.nextPackageId, packageName: t.nextPackageName, windowKm: t.nextWindowKm, kmToWindow: t.kmToWindow, overdue: t.alert === 'overdue', scheduleId: t.scheduleId })),
       parts,
       today,
       plannedDate: nextWorkday(today),

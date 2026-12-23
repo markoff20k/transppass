@@ -5,6 +5,7 @@ import { IaService, chatToolNamesInPrompt } from './ia.service';
 import { NOT_COVERED } from './ia-tools.service';
 import { periodSizes, seriesFacts, toneWithTarget } from './ia-indicators.service';
 import { IaReadingsService } from './ia-readings.service';
+import { COVERAGE_RULE_SHORT, usesCoverageJargon } from './coverage-guard';
 
 /**
  * O prompt do chat: a regra-raiz não pode mais transformar ponto cego em afirmação falsa. Em
@@ -29,8 +30,9 @@ describe('prompt do chat: a regra das três situações', () => {
     expect(text).toMatch(/2\. A consulta não achou registro no período\. Diga "Sem dados para este período"/);
     // Janela recuada do cartão nunca responde pelo período pedido.
     expect(text).toMatch(/Período deslocado:.*"oCartaoMostra".*situação 2/);
-    // A segunda situação diz até que dia há dado; a terceira aponta a tela e é limite da IA, não do sistema.
-    expect(text).toMatch(/até que dia há dado daquela fonte/);
+    // A segunda situação diz até que dia os dados vão, só com a data; a terceira aponta a tela e é limite da IA, não do sistema.
+    expect(text).toMatch(/2\. A consulta não achou registro no período\. Diga "Sem dados para este período" e, em seguida, até que dia os dados vão, só com a data \(ex\.: "Sem dados para este período\. Dados atualizados até 20\/12\."\)/);
+    expect(text).toMatch(/período sem registro não é zero e não quer dizer que nada aconteceu: nunca afirme o contrário, e também não explique isso à pessoa/);
     expect(text).toMatch(/"não tenho consulta para isso aqui no chat" e aponte a tela/);
     expect(text).toMatch(/Faltar uma consulta é limite SEU, nunca prova de que o dado não existe/);
     // Antes de dizer que não tem consulta, confere a lista de ferramentas e o mapa.
@@ -60,7 +62,8 @@ describe('prompt do chat: a regra das três situações', () => {
 
   it('número citado vem com período, recorte e cobertura; lista cortada é dita como parcial', () => {
     const text = prompt();
-    expect(text).toMatch(/Número citado é sempre o que a ferramenta devolveu, junto do período usado, do recorte e da cobertura/);
+    expect(text).toMatch(/Número citado é sempre o que a ferramenta devolveu, junto do período de fato usado e do recorte/);
+    expect(text).toMatch(/cite o número com o período usado e feche com a frase da data; não explique o corte/);
     expect(text).toMatch(/Lista com "mostrando N de M"[^.]*é parcial: diga "mostrando N de M"/);
     expect(text).toMatch(/nunca conte os itens da lista/);
     expect(text).toMatch(/Valor null, "sem dado" ou "Sem dados para este período" nunca vira zero/);
@@ -95,8 +98,9 @@ describe('prompt do chat: a regra das três situações', () => {
     for (const item of ['Greve, paralisação, obra, bloqueio de via e manifestação', 'Pedido de compra ao fornecedor', 'Custo de mão de obra em reais', 'Preço do combustível']) expect(notStored).toContain(item);
     // Mão de obra: só o valor em reais não existe; horas e mecânicos existem e têm ferramenta.
     expect(notStored).toMatch(/As horas e os mecânicos de cada serviço o sistema guarda \(equipe_tecnica/);
-    // Colisão e falta de frota: "não vem na carga", nunca "não ocorreu".
-    expect(notStored).toMatch(/"o dado não vem na carga", nunca "não ocorreu"/);
+    // Colisão e falta de frota: o sistema não guarda, nunca "não ocorreu"; e sem contar como o dado entra.
+    expect(notStored).toMatch(/"o sistema não guarda colisão, vandalismo, falta de frota nem carro lacrado", nunca "não ocorreu"/);
+    expect(text).not.toMatch(/não vem na carga|não são carregados/);
     // Chuva e trânsito NÃO estão na lista do que não se guarda.
     expect(notStored).not.toMatch(/chuva|trânsito/i);
   });
@@ -125,6 +129,82 @@ describe('prompt do chat: a regra das três situações', () => {
     const text = prompt();
     expect(text).toMatch(/"Sobre o indicador X \(período, escopo\)" vem do botão de um cartão do Dashboard: responda com indicador/);
     expect(text).toMatch(/Se o escopo vier como "um carro" sem o prefixo, pergunte qual carro/);
+  });
+});
+
+describe('prompt do chat: até quando há dado, em uma frase só com a data', () => {
+  const CLIENT_SAW = 'De 21/12 a 23/12 ainda é sem dado de km e de viagens, não zero; 44 fichas de quebra desses dias já chegaram e ficam fora da conta até a remessa de km.';
+  const section = () => /ATÉ QUANDO HÁ DADO \(como dizer ao usuário\)\n([\s\S]*?)\n\n/.exec(prompt())![1]!;
+
+  it('a forma padrão, a de duas datas e a do período sem dado', () => {
+    const s = section();
+    expect(s).toContain('"Dados atualizados até 20/12." (ou "Os números vão até 20/12.")');
+    expect(s).toMatch(/UMA frase curta, uma única vez na resposta, no fim do texto ou junto do período citado/);
+    expect(s).toContain('no máximo: "Km e viagens atualizados até 20/12; fichas de quebra até 23/12."');
+    expect(s).toContain('"Sem dados para este período. Dados atualizados até 20/12."');
+  });
+
+  it('a honestidade continua, em silêncio: dia sem dado não vira zero e nada é afirmado sobre ele', () => {
+    const s = section();
+    expect(s).toMatch(/dia sem dado nunca vira zero e você nunca afirma que algo não aconteceu num dia que ainda não tem dado/);
+    expect(s).toMatch(/Isso é regra do seu trabalho, não assunto da resposta/);
+    expect(prompt()).toMatch(/Valor null, "sem dado" ou "Sem dados para este período" nunca vira zero/);
+    expect(prompt()).toMatch(/Antes de afirmar que algo não aconteceu num dia recente, confira em cobertura_dos_dados/);
+  });
+
+  it('proíbe as expressões da mecânica e a contagem do que ficou de fora', () => {
+    const banned = /PROIBIDO no texto ao usuário: ([^\n]*)/.exec(section())![1]!;
+    for (const term of ['"não zero"', '"sem dado, não zero"', '"fora da conta"', '"remessa"', '"planilha"', '"fonte"', '"cobertura"', '"chegou"', '"chegaram"', '"ainda não chegou"']) expect(banned).toContain(term);
+    expect(banned).toMatch(/contar quantas fichas ou registros ficaram de fora/);
+    expect(banned).toMatch(/explicar por que o período foi cortado/);
+    expect(banned).toMatch(/como o sistema recebe, carrega ou cruza os dados/);
+  });
+
+  it('a frase que o cliente reprovou está no prompt como exemplo de errado, com o certo ao lado', () => {
+    const s = section();
+    expect(s).toContain(`Errado (resposta real que o cliente reprovou): "${CLIENT_SAW}" O certo: "Dados atualizados até 20/12."`);
+    expect(usesCoverageJargon(CLIENT_SAW)).toBe(true);
+    // Todo exemplo de "Certo" e de "O certo" passa pela trava; todo "Errado" é pego por ela.
+    const right = [...s.matchAll(/(?:- Certo|O certo): "([^"]+)"/g)].map((m) => m[1]!);
+    const wrong = [...s.matchAll(/- Errado[^:]*: "([^"]+)"/g)].map((m) => m[1]!);
+    expect(right.length).toBeGreaterThanOrEqual(4);
+    expect(wrong.length).toBeGreaterThanOrEqual(2);
+    for (const r of right) expect({ r, jargon: usesCoverageJargon(r) }).toEqual({ r, jargon: false });
+    for (const w of wrong) expect({ w, jargon: usesCoverageJargon(w) }).toEqual({ w, jargon: true });
+  });
+
+  it('só detalha quando a pessoa pergunta, e as notas internas das consultas nunca são copiadas', () => {
+    const s = section();
+    expect(s).toMatch(/Só detalhe quando a pessoa perguntar diretamente/);
+    expect(s).toMatch(/textos que começam com "Nota interna \(não repita ao usuário\)"[^\n]*nunca copie nem parafraseie/);
+    expect(s).toMatch(/Quando o resultado trouxer "fraseParaOUsuario", a frase da data é essa/);
+  });
+
+  it('o silêncio vale só para a nota interna: os demais avisos das consultas continuam sendo ditos', () => {
+    const s = section();
+    // "avisos", "notas", "alertas" e "periodoUsado" são nomes genéricos de ressalva: não podem estar na lista do que se cala.
+    const quiet = /campos de data de atualização \(([^)]*)\)/.exec(s)![1]!;
+    expect(quiet).toBe('cobertura, encurtado, dadosAte, kmAte, fichasDeQuebraAte');
+    expect(s).toMatch(/Os demais avisos e notas das consultas continuam valendo e devem ser ditos: número estimado, dia em andamento parcial, chuva provisória, projeção no lugar de medição, lista cortada/);
+    expect(s).toMatch(/guincho e carro de apoio fora do MKBF, preventivas herdadas fora da aderência/);
+    // Km à frente das fichas: a data e uma ressalva curta do número, que a trava deixa passar.
+    const late = 'Km atualizados até 19/12; fichas de quebra até 10/12. O MKBF pode cair quando as quebras desses dias entrarem.';
+    expect(s).toContain(`"${late}"`);
+    expect(usesCoverageJargon(late)).toBe(false);
+    expect(s).toMatch(/Não afirme melhora nem meta batida por esse número/);
+  });
+
+  it('o glossário guarda o corte do MKBF como conhecimento do modelo, não como fala', () => {
+    const line = /- MKBF: km rodados ÷ quebras\.[^\n]*/.exec(prompt())![0];
+    expect(line).toMatch(/Para você saber \(ao usuário, só a data\): a conta dos cartões termina no último dia que tem km e fichas de quebra/);
+  });
+
+  it('o prompt não manda mais narrar o que consultou nem citar a remessa de dados', () => {
+    const text = prompt();
+    expect(text).not.toMatch(/diga "a remessa de dados"/);
+    expect(text).not.toMatch(/com o que consultou/);
+    expect(text).not.toMatch(/diga o que consultou/i);
+    expect(text).toMatch(/não descreva de onde nem como os dados entram no sistema/);
   });
 });
 
@@ -199,5 +279,11 @@ describe('frase do dia: fluxo da garagem, meta de 93% e OS aberta à mão', () =
     expect(prompts[0]).toContain('abaixo da meta de 93%');
     expect(prompts[0]).toContain('Diga "indisponíveis"');
     expect(prompts[0]).toContain('Fila da garagem');
+    // Até quando há dado: só a data, na forma padrão; nada de remessa.
+    expect(prompts[0]).toContain('se "dataThrough" for antes de hoje, diga só a data, assim: "Dados atualizados até 20/12."');
+    expect(prompts[0]).not.toMatch(/remessa/);
+    const system = String((provider.complete.mock.calls[0]![0] as { system?: string }).system);
+    expect(system).toContain(COVERAGE_RULE_SHORT);
+    expect(system).not.toMatch(/diga "a remessa de dados"|"as planilhas"/);
   });
 });

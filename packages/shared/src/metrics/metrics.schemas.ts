@@ -26,6 +26,17 @@ export interface MkbfResult {
   mkbf: number | null;
   periodStart: string;
   periodEnd: string;
+  /**
+   * Só na conta que termina no último dia com km e fichas (cartões, "MKBF do mês", Indicadores):
+   * o km de todo o período pedido, inclusive dos dias depois do corte. `kmTraveled` é o km da conta.
+   */
+  kmReceived?: number;
+  /**
+   * Só quando a conta terminou antes do fim pedido: o dia (AAAA-MM-DD) e a fonte que parou nele.
+   * `beforePeriod`: o período inteiro vem depois desse dia. Não há conta (km e quebras da conta
+   * vêm zerados e o MKBF nulo): a tela mostra "sem dado", nunca "0 quebras".
+   */
+  through?: { day: string; by: 'km' | 'fichas'; beforePeriod?: true };
 }
 
 export interface DowntimeByCause {
@@ -105,13 +116,15 @@ export interface R1Metrics {
  */
 export interface DailyBoard {
   date: string;
-  mkbf: { last30: number | null; previous30: number | null; kmLast30: number; returnsLast30: number };
+  /** `through`: a conta dos 30 dias terminou antes de hoje, no último dia com km e fichas de quebra. */
+  mkbf: { last30: number | null; previous30: number | null; kmLast30: number; returnsLast30: number; through?: { day: string; by: 'km' | 'fichas'; beforePeriod?: true } };
   availability: { now: number; last7: number | null; target: number };
   rework: { rateLast30: number | null; inspectionsLast30: number; rejectionsLast30: number };
   /** Até a Operação apurar viagens perdidas, o sistema usa as janelas de reposição vencidas. */
   lostTrips: { yesterday: number; last7: number; last30: number; note: string };
   workOrders: { open: number; overdue: number; openedYesterday: number; releasedYesterday: number; waitingPart: number; inQueue: number };
-  events: { yesterday: number; last7: number; avgPerDay7: number };
+  /** `fichasThrough`: as fichas de quebra pararam antes de ontem (AAAA-MM-DD); zero depois desse dia é ficha que não chegou. */
+  events: { yesterday: number; last7: number; avgPerDay7: number; fichasThrough?: string };
   dailyChecks: { fleet: number; checked: number; nok: number };
   topFailures7d: { key: string; description: string; count: number }[];
   repeatVehicles30d: { vehicleId: string; vehicleCode: string; count: number; lastAt: string }[];
@@ -243,13 +256,22 @@ export interface BoardDay {
   failuresToDate: number;
   kmToDate: number;
   mkbfToDate: number | null;
+  /**
+   * Dia depois do último com km e fichas de quebra: fica fora das Quebras e do MKBF do mês
+   * (`failures` vem 0 e `mkbfToDate` nulo; a tela deixa os dois em branco, nunca "zero quebra").
+   */
+  mkbfPending?: true;
   trips: BoardTrips;
 }
 
 export interface BoardTotals {
   fleet: BoardFleet;
+  /** Quebras até o último dia com km e fichas (o corte do cartão MKBF). */
   failures: number;
+  /** Km da conta do MKBF: até o mesmo dia das quebras. */
   km: number;
+  /** Km de todos os dias do mês com leitura, inclusive depois do corte do MKBF. */
+  kmAll?: number;
   mkbf: number | null;
   trips: BoardTrips;
 }
@@ -293,6 +315,13 @@ export interface MetricsBoard {
   to: string;
   /** Último dia com alguma leitura (km, viagens ou carro-linha-dia). */
   lastDataDate: string | null;
+  /**
+   * Até que dia valem as Quebras e o MKBF do mês: o último dia com as duas fontes (km e fichas de
+   * quebra), o mesmo corte do cartão MKBF do Dashboard. `by` diz qual fonte parou nesse dia.
+   */
+  mkbfThrough?: { day: string | null; km: string | null; fichas: string | null; by: 'km' | 'fichas' | null };
+  /** Dias do mês anterior que entraram nas quebras e no km: o divisor da comparação por dia, quando o mês é parcial. */
+  previousDays?: { failures: number; km: number };
   days: BoardDay[];
   totals: BoardTotals;
   previous: BoardTotals;

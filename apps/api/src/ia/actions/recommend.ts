@@ -131,7 +131,16 @@ export interface EngineTimelineRow {
   packageName: string | null;
   windowKm: number | null;
   kmToWindow: number | null;
+  /** Vencida pela conta do cartão (passou do limite da tolerância sem serviço). Sem o campo, vale o km: gatilho já passado. */
+  overdue?: boolean;
   scheduleId: string | null;
+}
+
+/** Onde o carro está em relação à janela: vencida só com o limite da tolerância passado; depois do gatilho e antes dele, na tolerância. */
+function windowText(t: EngineTimelineRow, overdue: string, inTolerance: string, ahead: string): string {
+  const km = t.kmToWindow ?? 0;
+  if (t.overdue ?? km <= 0) return overdue;
+  return km <= 0 ? inTolerance : `${ahead} ${int(km)} km`;
 }
 
 export interface EngineParts {
@@ -432,19 +441,35 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
     .slice(0, ADVANCE_MAX_CARS);
   if (advance.length) {
     const breaks = advance.reduce((s, x) => s + x.car.breakdowns, 0);
-    const maxKm = Math.max(...advance.map((x) => x.t.kmToWindow as number));
     const n = advance.length;
+    // Com a conta do cartão, a janela do carro pode já estar vencida ou na tolerância (km depois do
+    // gatilho): aí não é "antecipar", e a frase diz quantos estão em cada situação.
+    const isOverdue = (t: EngineTimelineRow) => t.overdue ?? (t.kmToWindow ?? 0) <= 0;
+    const nOverdue = advance.filter((x) => isOverdue(x.t)).length;
+    const nTolerance = advance.filter((x) => !isOverdue(x.t) && (x.t.kmToWindow as number) <= 0).length;
+    const aheadKm = advance.filter((x) => !isOverdue(x.t) && (x.t.kmToWindow as number) > 0).map((x) => x.t.kmToWindow as number);
+    const allAhead = aheadKm.length === n;
+    const where = [
+      nOverdue ? `${int(nOverdue)} com a preventiva vencida` : null,
+      nTolerance ? `${int(nTolerance)} já na tolerância` : null,
+      aheadKm.length ? `${int(aheadKm.length)} com a preventiva em até ${int(Math.max(...aheadKm))} km` : null,
+    ].filter((x): x is string => !!x);
     out.push({
       key: `ADVANCE:${keyHash(advance.map((x) => x.car.vehicleId))}`,
       kind: 'ADVANCE',
-      title: n === 1 ? `Antecipar a preventiva do carro ${carName(advance[0]!.car)}` : `Antecipar a preventiva de ${n} carros que mais quebram`,
+      title:
+        n === 1
+          ? `${allAhead ? 'Antecipar a preventiva' : nOverdue ? 'Programar a preventiva vencida' : 'Programar a preventiva'} do carro ${carName(advance[0]!.car)}`
+          : `${allAhead ? 'Antecipar' : 'Programar'} a preventiva de ${n} carros que mais quebram`,
       reason:
         n === 1
-          ? `Quebrou ${int(breaks)} vezes em 90 dias, acima da frota no mesmo km, e a preventiva ${advance[0]!.t.kmToWindow! <= 0 ? 'já venceu' : `vence em ${int(advance[0]!.t.kmToWindow!)} km`}.`
-          : `Somam ${int(breaks)} quebras em 90 dias, acima da frota no mesmo km, e a preventiva de cada um vence em até ${int(Math.max(0, maxKm))} km.`,
+          ? `Quebrou ${int(breaks)} vezes em 90 dias, acima da frota no mesmo km, e a preventiva ${windowText(advance[0]!.t, 'já venceu', 'já está na tolerância', 'vence em')}.`
+          : allAhead
+            ? `Somam ${int(breaks)} quebras em 90 dias, acima da frota no mesmo km, e a preventiva de cada um vence em até ${int(Math.max(...aheadKm))} km.`
+            : `Somam ${int(breaks)} quebras em 90 dias, acima da frota no mesmo km: ${where.join(', ')}.`,
       button: n === 1 ? 'Programar preventiva' : `Programar ${n} preventivas`,
       vehicles: advance.map((x) =>
-        vehicleOf(x.car, `${x.car.breakdowns} quebras · ${x.t.packageName} ${x.t.kmToWindow! <= 0 ? 'vencida' : `em ${int(x.t.kmToWindow!)} km`}`),
+        vehicleOf(x.car, `${x.car.breakdowns} quebras · ${x.t.packageName} ${windowText(x.t, 'vencida', 'na tolerância', 'em')}`),
       ),
       steps: [
         `Programa a parada preventiva de cada carro marcado para ${dayBr(input.plannedDate)} (você pode trocar o dia).`,
@@ -456,7 +481,8 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
       shares: advance.map((x) => x.ex),
       urgent: false,
       facts: {
-        tipo: 'preventiva antecipada',
+        tipo: allAhead ? 'preventiva antecipada' : 'preventiva de carro que mais quebra (vencida, na tolerância ou próxima)',
+        ...(allAhead ? {} : { situacao: { vencidas: nOverdue, naTolerancia: nTolerance, aFrente: aheadKm.length } }),
         carros: advance.map((x) => ({ carro: carName(x.car), quebras90d: x.car.breakdowns, pacote: x.t.packageName, kmAteAPreventiva: x.t.kmToWindow })),
       },
     });

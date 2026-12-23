@@ -63,7 +63,8 @@ function world(opts: { widgets?: Record<string, WidgetOver | ((q: any) => Widget
       findFirst: jest.fn(async ({ where }: any) => (lastKm && new Date(`${lastKm}T12:00:00`) < where.readAt.lt ? { readAt: new Date(`${lastKm}T12:00:00`) } : lastKm ? { readAt: new Date(where.readAt.lt.getTime() - 43_200_000) } : null)),
       aggregate: jest.fn(async () => ({ _min: { readAt: new Date(2024, 0, 1, 12) } })),
     },
-    failureEvent: { aggregate: jest.fn(async () => ({ _min: { reportedAt: new Date(2024, 0, 1, 12) }, _max: { reportedAt: new Date(2026, 11, 20, 12) } })) },
+    // Sem ficha de quebra importada nesta base de mentira: o corte do MKBF (mkbfThrough) fica só pelo km.
+    failureEvent: { aggregate: jest.fn(async () => ({ _min: { reportedAt: new Date(2024, 0, 1, 12) }, _max: { reportedAt: new Date(2026, 11, 20, 12) } })), findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []) },
     lineTripDay: { aggregate: jest.fn(async () => ({ _min: { date: new Date('2024-01-01T00:00:00Z') } })) },
     consumptionReading: { aggregate: jest.fn(async () => ({ _min: { date: new Date('2024-01-01T00:00:00Z') } })) },
     vehicleLineDay: { aggregate: jest.fn(async () => ({ _min: { date: new Date('2024-01-01T00:00:00Z') }, _max: { date: opts.opThrough === null ? null : new Date(`${opts.opThrough ?? '2026-12-21'}T00:00:00Z`) } })) },
@@ -109,7 +110,7 @@ describe('ferramentas: declaração', () => {
 
 describe('cobertura_dos_dados', () => {
   it('a linha "Dados recebidos" é a do Dashboard: fontes do mesmo dia juntas, do dia mais antigo ao mais novo', () => {
-    expect(throughLine(THROUGH)).toBe('Dados recebidos: recarga dos elétricos até 16/12 · km e quebras, diesel até 17/12 · viagens, OS do histórico até 20/12 · socorros, fichas até 21/12');
+    expect(throughLine(THROUGH)).toBe('Dados recebidos: recarga dos elétricos até 16/12 · km, diesel até 17/12 · viagens, OS do histórico até 20/12 · socorros, fichas de quebra até 21/12');
     expect(throughLine({ km: null, failures: null })).toBeNull();
   });
 
@@ -119,17 +120,21 @@ describe('cobertura_dos_dados', () => {
     expect(dashboard.dataThroughAll).toHaveBeenCalledTimes(1);
     expect(out.hoje).toBe('22/12/2026');
     expect(out.linhaDoDashboard).toBe(throughLine(THROUGH));
-    const by = (start: string) => out.fontes.find((f: any) => f.fonte.startsWith(start));
-    expect(by('km rodado')).toMatchObject({ dadosDesde: '01/01/2024', dadosAte: '17/12/2026', diasSemDado: 5 });
-    expect(by('fichas de quebra')).toMatchObject({ dadosAte: '21/12/2026', diasSemDado: 1 });
+    const by = (start: string) => out.dados.find((f: any) => f.dado.startsWith(start));
+    expect(by('km rodado')).toMatchObject({ dadosDesde: '01/01/2024', dadosAte: '17/12/2026', diasDesdeAUltimaAtualizacao: 5 });
+    expect(by('fichas de quebra')).toMatchObject({ dadosAte: '21/12/2026', diasDesdeAUltimaAtualizacao: 1 });
     expect(by('eventos do CCO')).toMatchObject({ dadosAte: '20/12/2026' });
     expect(by('viagens')).toMatchObject({ dadosAte: '20/12/2026' });
     expect(by('consumo de diesel')).toMatchObject({ dadosAte: '17/12/2026' });
-    expect(by('consumo elétrico')).toMatchObject({ dadosAte: '16/12/2026', diasSemDado: 6 });
+    expect(by('consumo elétrico')).toMatchObject({ dadosAte: '16/12/2026', diasDesdeAUltimaAtualizacao: 6 });
     expect(by('operação')).toMatchObject({ dadosAte: '21/12/2026' });
     expect(by('disponibilidade')).toMatchObject({ dadosAte: '21/12/2026' });
     // Atrasadas: só quem está há mais de 1 dia sem dado.
-    expect(out.atrasadas.some((a: string) => a.startsWith('km rodado: até 17/12/2026 (5 dias sem dado)'))).toBe(true);
+    expect(out.atrasadas.some((a: string) => a === 'km rodado: até 17/12/2026')).toBe(true);
+    // A frase da data é a única pronta para o usuário; o resto é campo de trabalho ou nota interna.
+    expect(out.dadosAte).toBe('17/12/2026');
+    expect(out.fraseParaOUsuario).toBe('Dados atualizados até 17/12.');
+    expect(out.regra).toMatch(/^Nota interna \(não repita ao usuário\)/);
     expect(out.atrasadas.some((a: string) => a.startsWith('fichas de quebra'))).toBe(false);
     expect(out.abastecimentosPeloAplicativo).toEqual({ registros: 5, de: '19/12/2026', ate: '21/12/2026' });
     expect(out.fichaDeManutencaoMaisRecente).toBe('21/12/2026');
@@ -138,10 +143,10 @@ describe('cobertura_dos_dados', () => {
   it('fonte sem dado nunca vira data nem zero; sem remessa da integração, diz que não há contagem de recusadas', async () => {
     const { run } = world({ through: { consumptionEbus: null, trips: null } });
     const out = await run('cobertura_dos_dados', {});
-    const ebus = out.fontes.find((f: any) => f.fonte.startsWith('consumo elétrico'));
-    expect(ebus).toMatchObject({ dadosAte: null, diasSemDado: null, situacao: 'Sem dados desta fonte no sistema' });
+    const ebus = out.dados.find((f: any) => f.dado.startsWith('consumo elétrico'));
+    expect(ebus).toMatchObject({ dadosAte: null, diasDesdeAUltimaAtualizacao: null, situacao: 'Sem dados no sistema' });
     expect(out.linhaDoDashboard).not.toContain('recarga');
-    expect(out.remessasPelaIntegracao).toMatch(/^Nenhuma remessa registrada/);
+    expect(out.atualizacoesAutomaticas).toBe('Nenhuma atualização automática registrada.');
     expect(out.abastecimentosPeloAplicativo).toBe('Sem registros do aplicativo de abastecimento');
   });
 
@@ -149,8 +154,8 @@ describe('cobertura_dos_dados', () => {
     const batch = (h: number, rejected: number) => ({ endpoint: 'rodagem', receivedAt: new Date(2026, 11, 22, h, 5), finishedAt: new Date(2026, 11, 22, h, 6), received: 500, accepted: 500 - rejected, rejected });
     const { run } = world({ batches: [batch(6, 12), batch(5, 0)], batchCount: 40 });
     const out = await run('cobertura_dos_dados', {});
-    expect(out.remessasPelaIntegracao).toMatchObject({ total: 40, mostrando: '2 de 40' });
-    expect(out.remessasPelaIntegracao.ultimas[0]).toEqual({ tipo: 'rodagem', recebidaEm: '22/12/2026 06:05', linhasRecebidas: 500, aceitas: 488, recusadas: 12 });
+    expect(out.atualizacoesAutomaticas).toMatchObject({ total: 40, mostrando: '2 de 40' });
+    expect(out.atualizacoesAutomaticas.ultimas[0]).toEqual({ tipo: 'rodagem', em: '22/12/2026 06:05', linhas: 500, aceitas: 488, recusadas: 12 });
   });
 });
 
@@ -191,7 +196,10 @@ describe('mkbf_cartao', () => {
     // Segunda consulta: de 18/12 a 22/12, só para contar as fichas que esperam o km.
     const [from, to] = mkbf.mock.calls[1]!;
     expect([iso(from), iso(to)]).toEqual(['2026-12-18', '2026-12-22']);
-    expect(out.quebrasAindaSemKm).toMatch(/^150 ficha\(s\) de quebra de 18\/12\/2026 a 22\/12\/2026/);
+    // A contagem segue como dado (o modelo não soma ao número); a explicação é nota interna e a frase ao usuário é só a data.
+    expect(out.quebrasAindaSemKm).toMatchObject({ fichas: 150, de: '18/12/2026', ate: '22/12/2026' });
+    expect(out.quebrasAindaSemKm.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\): .*não cite essa contagem/);
+    expect(out.fraseParaOUsuario).toBe('Dados atualizados até 17/12.');
     expect(out.quebras).toBe(510); // nunca 660
     expect(out.fichasAtrasadas).toBeUndefined();
   });
@@ -229,15 +237,31 @@ describe('mkbf_cartao', () => {
     const { run } = world({ widgets: { mkbf: card({ value: 9091, used: { from: '2026-12-01', to: '2026-12-02' }, fellBack: false, series }) }, mkbf: () => ({ kmTraveled: 200_000, unscheduledReturns: 22 }) });
     const out = await run('mkbf_cartao', { de: '2026-12-01', ate: '2026-12-02' });
     expect(out.serie.nota).toContain('somam 20 quebra(s) e o cartão 22');
+    // A diferença é conta do modelo, não frase da resposta.
+    expect(out.serie.nota).toMatch(/^Nota interna \(não repita ao usuário\)/);
+  });
+
+  it('série mais longa que o período usado: a nota da diferença não sai (ela somaria outra janela)', async () => {
+    const series = kmSeries([['2026-12-01', 100_000, 100], ['2026-12-02', 100_000, 10]]);
+    const { run } = world({ widgets: { mkbf: card({ value: 9091, used: { from: '2026-12-02', to: '2026-12-02' }, fellBack: true, series }) }, mkbf: () => ({ kmTraveled: 100_000, unscheduledReturns: 11 }) });
+    const out = await run('mkbf_cartao', { de: '2026-12-02', ate: '2026-12-03' });
+    expect(out.serie?.nota).toBeUndefined();
   });
 
   it('sem km no período: "Sem dados para este período", com o que o cartão mostra no lugar; nunca zero', async () => {
     const { run } = world({ widgets: { mkbf: card({ value: 3900, used: { from: '2026-12-15', to: '2026-12-17' } }) }, mkbf: () => ({ kmTraveled: 390_000, unscheduledReturns: 100 }) });
     const out = await run('mkbf_cartao', { de: '2026-12-20', ate: '2026-12-22' });
-    expect(out.semDados).toBe(`${NO_DATA}: não há km lançado de 20/12/2026 a 22/12/2026.`);
+    expect(out.semDados).toBe(`${NO_DATA}. Dados atualizados até 17/12.`);
     expect(out.mkbfKm).toBeUndefined();
     expect(out.kmAte).toBe('17/12/2026');
     expect(out.oCartaoMostra).toMatchObject({ periodo: '15/12/2026 a 17/12/2026', mkbfKm: 3900 });
+    expect(out.dadosAte).toBe('17/12/2026');
+    // Km à frente do último dia que o cartão conta: a data dita é a do cartão, com a do km ao lado, nunca
+    // "Sem dados... atualizados até" um dia de dentro do próprio período perguntado.
+    const ahead = world({ through: { km: '2026-12-19' }, widgets: { mkbf: card({ value: 3900, used: { from: '2026-11-30', to: '2026-12-09' } }) }, mkbf: () => ({ kmTraveled: 390_000, unscheduledReturns: 100 }) });
+    const late = await ahead.run('mkbf_cartao', { de: '2026-12-11', ate: '2026-12-19' });
+    expect(late.semDados).toBe(`${NO_DATA}. Km atualizados até 19/12; fichas de quebra até 09/12.`);
+    expect(late.dadosAte).toBe('09/12/2026');
   });
 
   it('período sem km e sem ficha (antes do começo dos dados): sem dados, sem número', async () => {
@@ -372,14 +396,15 @@ describe('serie_diaria', () => {
     const { run } = world({ widgets: widgets(), availDays, mkbf });
     const out = await run('serie_diaria', { de: '2026-12-01', ate: '2026-12-22' });
     expect(out.cobertura).toEqual([
-      { fonte: 'km e quebras', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026', fichasDeQuebraAte: '21/12/2026' },
-      { fonte: 'viagens', usado: '01/12/2026 a 20/12/2026', encurtado: true, dadosAte: '20/12/2026' },
-      { fonte: 'disponibilidade e frota apta na saída', usado: '01/12/2026 a 21/12/2026', encurtado: true, dadosAte: '21/12/2026' },
-      { fonte: 'consumo de diesel', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026' },
-      { fonte: 'consumo elétrico', usado: '01/12/2026 a 16/12/2026', encurtado: true, dadosAte: '16/12/2026' },
+      { dado: 'km e quebras', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026', fichasDeQuebraAte: '21/12/2026' },
+      { dado: 'viagens', usado: '01/12/2026 a 20/12/2026', encurtado: true, dadosAte: '20/12/2026' },
+      { dado: 'disponibilidade e frota apta na saída', usado: '01/12/2026 a 21/12/2026', encurtado: true, dadosAte: '21/12/2026' },
+      { dado: 'consumo de diesel', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026' },
+      { dado: 'consumo elétrico', usado: '01/12/2026 a 16/12/2026', encurtado: true, dadosAte: '16/12/2026' },
     ]);
     expect(out.notas[0]).toBe('O período inclui hoje (22/12/2026): o dia em andamento é parcial.');
-    expect(out.notas[1]).toMatch(/^150 ficha\(s\) de quebra de 18\/12\/2026 a 22\/12\/2026 já chegaram/);
+    expect(out.notas[1]).toMatch(/^Nota interna \(não repita ao usuário\): há 150 ficha\(s\) de quebra em 18\/12\/2026 a 22\/12\/2026/);
+    expect(out.fraseParaOUsuario).toBe('Dados atualizados até 17/12.');
   });
 
   it('totais = os números dos cartões (metrics.mkbf no período usado; valor e meta do cartão de disponibilidade)', async () => {
@@ -423,7 +448,9 @@ describe('serie_diaria', () => {
     const out = await run('serie_diaria', { de: '2026-12-01', ate: '2026-12-17', metricas: ['quebras'] });
     expect(out.linhas[13]).toEqual(['2026-12-14', 'seg', 30, 90_000]);
     expect(out.linhas[14]).toEqual(['2026-12-15', 'ter', null, 90_000]);
-    expect(out.notas.find((n: string) => n.startsWith('ATENÇÃO'))).toContain('De 15/12/2026 a 17/12/2026 há km e nenhuma ficha');
+    const late = out.notas.find((n: string) => n.includes('há km e nenhuma ficha'));
+    expect(late).toMatch(/^Nota interna \(não repita ao usuário\): .*De 15\/12\/2026 a 17\/12\/2026 há km e nenhuma ficha/);
+    expect(late).toContain('Ao usuário, só: "Km atualizados até 17/12; fichas de quebra até 14/12. O MKBF pode cair quando as quebras desses dias entrarem."');
   });
 
   it('janela que o cartão recuou inteira (sem dado no período): "Sem dados para este período" e até onde há dado', async () => {
@@ -436,8 +463,8 @@ describe('serie_diaria', () => {
     });
     const out = await run('serie_diaria', { de: '2026-12-21', ate: '2026-12-22', metricas: ['quebras', 'viagens'] });
     expect(out.cobertura).toEqual([
-      { fonte: 'km e quebras', semDados: NO_DATA, dadosAte: '17/12/2026' },
-      { fonte: 'viagens', semDados: NO_DATA, dadosAte: '20/12/2026' },
+      { dado: 'km e quebras', semDados: NO_DATA, dadosAte: '17/12/2026' },
+      { dado: 'viagens', semDados: NO_DATA, dadosAte: '20/12/2026' },
     ]);
     expect(out.totais).toMatchObject({ km: null, quebras: null, mkbfKm: null });
     expect(out.totais.viagensPerdidas).toBeUndefined();
@@ -457,7 +484,7 @@ describe('serie_diaria', () => {
   it('operação que parou antes: avisa que os dias seguintes saem só das OS do sistema', async () => {
     const { run } = world({ widgets: widgets(), availDays, mkbf, opThrough: '2026-12-08' });
     const out = await run('serie_diaria', { de: '2026-12-01', ate: '2026-12-22', metricas: ['disponibilidade'] });
-    expect(out.notas.some((n: string) => n.startsWith('A planilha da operação (carro, linha e dia) vai até 08/12/2026. De 09/12/2026 a 21/12/2026'))).toBe(true);
+    expect(out.notas.some((n: string) => n.startsWith('Nota interna (não repita ao usuário): a operação por carro, linha e dia vai até 08/12/2026. De 09/12/2026 a 21/12/2026'))).toBe(true);
   });
 
   it('um carro pelo prefixo do CCO: o cartão recebe o carro; viagens perdidas são as das fichas dele', async () => {
@@ -479,7 +506,7 @@ describe('serie_diaria', () => {
     expect(out.recorte).toBe('carro 81759');
     expect(out.colunas).toEqual(['dia', 'diaDaSemana', 'quebras', 'km', 'viagensPerdidasPelasFichas', 'disponibilidadePct', 'frotaAptaNaSaidaPct', 'carrosRetidosNaSaida', 'dieselKmPorLitro']);
     expect(out.linhas[0]).toEqual(['2026-12-01', 'ter', 1, 250, 3, 100, 100, 0, 2.1]);
-    expect(out.cobertura.at(-1)).toMatchObject({ fonte: 'consumo elétrico', semDados: 'carro a diesel: sem recarga elétrica' });
+    expect(out.cobertura.at(-1)).toMatchObject({ dado: 'consumo elétrico', semDados: 'carro a diesel: sem recarga elétrica' });
     expect(out.totais.viagensPerdidasPelasFichas).toBe(3);
     expect(JSON.stringify(out)).not.toContain('"759"');
   });
@@ -585,7 +612,7 @@ describe('dia_da_operacao', () => {
     expect(out.quebras.lista[1][1]).toBe('80015');
     expect(out.viagens).toMatchObject({ programadas: 4490, perdidas: 295, cumpridasPct: 93.4, linhasComPerda: 2, linhasNoDia: 3 });
     expect(out.viagens.piores[0]).toEqual({ linha: '8701-10', programadas: 200, perdidas: 29, cumpridasPct: 90 });
-    expect(out.cumprimentoDeFrota).toMatchObject({ tabelasCobertas: 858, tabelasProgramadas: 903, pct: 95, aviso: 'planilha carro-linha-dia incompleta neste dia' });
+    expect(out.cumprimentoDeFrota).toMatchObject({ tabelasCobertas: 858, tabelasProgramadas: 903, pct: 95, aviso: 'lançamento da operação incompleto neste dia' });
     expect(out.cumprimentoDeFrota.nota).toContain('ESTIMADO');
     expect(out.disponibilidade).toMatchObject({ operacionalPct: 91.5, metaPct: 93, frotaAptaNaSaidaPct: 94.2, frotaEmOperacao: 452, horasDePreventivaApuradas: 14, metodo: 'estimada pela operação e pelas fichas' });
     expect(out.disponibilidade.retidosNaSaida).toMatchObject({ total: 1, carros: [{ carro: '81759', horasIndisponiveis: 21.3, ultimoDiaRodando: '05/12' }] });
@@ -616,10 +643,11 @@ describe('dia_da_operacao', () => {
   it('dia depois da remessa: "sem dados" com até onde há dado; quebra de dia sem km é avisada', async () => {
     const { run } = world({ day: { ...day([failure(1)]), date: '2026-12-21', trips: [], tripsTotal: { planned: 0, lost: 0, pct: null }, fleet: { covered: 0, programmed: null, estimated: true, vehicles: 0, scheduled: 0, pct: null, note: null } }, mkbf: () => ({ kmTraveled: 0, unscheduledReturns: 1 }) });
     const out = await run('dia_da_operacao', { data: '2026-12-21' });
-    expect(out.km.semDados).toBe('Sem dados de km para este dia: o km da frota vai até 17/12/2026.');
+    expect(out.km.semDados).toBe('Sem dados para este período. Km atualizado até 17/12/2026.');
+    expect(out.km.notaInterna).toMatch(/^Nota interna \(não repita ao usuário\)/);
     expect(out.km.rodados).toBeUndefined();
     expect(out.quebras.total).toBe(1);
-    expect(out.quebras.nota).toContain('Dia ainda sem km');
+    expect(out.quebras.nota).toMatch(/^Nota interna \(não repita ao usuário\): dia ainda sem km/);
     expect(out.viagens.semDados).toBe('Sem dados de viagens para este dia: as viagens vão até 20/12/2026.');
     expect(out.cumprimentoDeFrota.semDados).toBeDefined();
     expect(out.disponibilidade.semDados).toContain('21/12/2026');
@@ -629,7 +657,7 @@ describe('dia_da_operacao', () => {
     const { run } = world();
     expect((await run('dia_da_operacao', { data: '2026-12-22' })).parcial).toContain('Dia em andamento');
     // Dia depois da última ficha recebida (21/12) e sem ficha: sem dados, não zero quebra.
-    expect((await run('dia_da_operacao', { data: '2026-12-22' })).quebras).toEqual({ semDados: 'Sem dados de fichas de quebra para este dia: as fichas importadas vão até 21/12/2026. Não é "zero quebra".' });
+    expect((await run('dia_da_operacao', { data: '2026-12-22' })).quebras).toEqual({ semDados: 'Sem dados para este período. Fichas de quebra atualizadas até 21/12/2026.', notaInterna: 'Nota interna (não repita ao usuário): depois do último dia atualizado não há número: não trate como zero e não afirme que nada aconteceu. Ao usuário diga só a data, em uma frase.' });
     expect((await run('dia_da_operacao', { data: '2026-12-13' })).quebras.total).toBe(0);
     expect((await run('dia_da_operacao', { data: '2026-12-25' })).erro).toContain('ainda não aconteceu');
   });
