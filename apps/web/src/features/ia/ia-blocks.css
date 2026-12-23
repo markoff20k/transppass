@@ -55,32 +55,31 @@
   grid-template-columns: repeat(var(--ia-n, 3), minmax(0, 1fr));
   gap: 8px;
 }
+/* Nenhum texto do cartão é cortado: o rótulo quebra em quantas linhas precisar e os cartões
+   da mesma linha ficam da mesma altura, com o valor e a variação alinhados pela base. */
 .ia-b-num {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: grid;
+  grid-template-rows: 1fr auto minmax(16px, auto);
+  row-gap: 1px;
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--ia-b-line);
   border-radius: 10px;
 }
 .ia-b-num__label {
-  overflow: hidden;
   font-size: 12px;
+  line-height: 1.3;
   color: var(--ia-b-soft);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ia-b-num__value {
-  overflow: hidden;
   font-family: 'Barlow Condensed', var(--tp-font-display, sans-serif);
   font-size: 24px;
   font-weight: 600;
   line-height: 1.15;
   color: var(--ia-b-ink);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ia-b-num__delta { font-size: 12px; }
 
@@ -105,11 +104,7 @@
   color: var(--ia-b-ink);
 }
 .ia-b-bars__grid--no-delta { grid-template-columns: 112px minmax(0, 1fr) auto; }
-.ia-b-bars__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.ia-b-bars__label { line-height: 1.25; overflow-wrap: anywhere; }
 .ia-b-bars__track { position: relative; height: 14px; }
 .ia-b-bars__track--single { height: 6px; }
 .ia-b-bars__now,
