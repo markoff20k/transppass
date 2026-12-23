@@ -1182,19 +1182,19 @@
   font-weight: 600;
   color: var(--kc-sec);
 }
-/* leituras: uma linha cada, na mesma medida da leitura do Console */
+/* leituras: na mesma medida da leitura do Console; a que não cabe numa linha quebra e o cartão cresce
+   (o número fica no alto, então a fileira segue alinhada) */
 .tp-kpi--mat .tp-kpi__note {
   display: block;
   min-width: 0;
   font-size: 12.5px;
   line-height: 17px;
   color: var(--kc-sec);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .tp-kpi--mat .tp-kpi__note.metrics-delta {
   display: flex;
+  flex-wrap: wrap;
   font-weight: 600;
 }
 .tp-kpi--mat .tp-kpi__note.tp-muted {
@@ -1232,4 +1232,63 @@
   .tp-kpi--mat .tp-kpi__face--front {
     transition: none;
   }
+}
+
+/* ---- Console sem texto cortado -----------------------------------------------------------------
+   O nome e a leitura que não cabem numa linha quebram em vez de terminar em reticências. As linhas
+   da peça têm a medida de sempre como piso e crescem com o texto; a peça cresce junto e a fileira
+   inteira acompanha (as peças esticam à mesma altura), então os números seguem na mesma linha.
+   A medição da peça continua valendo: o nome só quebra depois de tentar a letra menor (data-tight)
+   e a leitura só quebra depois de abrir mão do complemento (sem data-x). */
+.kc-p {
+  height: auto;
+  min-height: var(--ph);
+}
+.kc-in {
+  grid-template-rows:
+    minmax(calc(19px * var(--k)), auto)
+    minmax(calc(17px * var(--k)), auto)
+    minmax(calc(19px * var(--k)), auto);
+}
+.kc[data-lay='stack'] .kc-in {
+  grid-template-rows:
+    minmax(calc(17px * var(--k)), auto)
+    minmax(calc(34px * var(--k)), auto)
+    minmax(calc(16px * var(--k)), auto);
+  padding-bottom: calc(6px * var(--k));
+}
+.kc[data-lay='grid'] .kc-in {
+  grid-template-rows: minmax(20px, auto) minmax(16px, auto);
+}
+/* lado a lado: as três linhas começam na altura de sempre (o bloco de 55 px centrado na peça) e o
+   que cresce vai para baixo; o número fica preso a essa altura. Nome e número seguem na mesma linha
+   em todas as peças da fileira, quebre o texto de uma delas ou não. */
+.kc[data-lay='side'] .kc-panel .kc-p .kc-in {
+  align-content: start;
+  padding-top: calc((var(--ph) - 55px * var(--k)) / 2);
+  padding-bottom: calc(8px * var(--k));
+}
+.kc[data-lay='side'] .kc-panel .kc-p .kc-v {
+  align-self: start;
+  height: calc(55px * var(--k));
+}
+.kc-p[data-tight] .kc-nm__t {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+/* a frase calma da linha de função (sem ação) também quebra em vez de cortar */
+.kc-st {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.kc-p:not([data-x]) .kc-me {
+  justify-self: start;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }

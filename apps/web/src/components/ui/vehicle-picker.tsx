@@ -167,6 +167,8 @@ export function VehiclePicker({ id, vehicles, value, onChange, placeholder = 'Pr
           aria-autocomplete="list"
           autoComplete="off"
           disabled={disabled}
+          // Campo de uma linha não quebra texto: o prefixo e o modelo inteiros ficam na dica.
+          title={shown || undefined}
           placeholder={shown || placeholder}
           value={open ? query : shown}
           // Abre no clique, ao digitar ou na seta para baixo; só receber o foco não abre (o diálogo

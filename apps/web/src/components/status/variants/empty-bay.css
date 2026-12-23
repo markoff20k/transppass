@@ -244,15 +244,14 @@
 }
 
 .st-vaga__item > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: var(--tp-weight-semibold);
   font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
 
-.st-vaga__item--code > span { letter-spacing: 0.04em; }
+.st-vaga__item--code > span { letter-spacing: 0.04em; white-space: nowrap; }
 
 /* "Copiar detalhes": a regra global de button escurece o fundo no hover; este define o seu. */
 button.st-vaga__copy {
@@ -344,8 +343,9 @@ button.st-vaga__copy:focus-visible {
   display: flex;
   align-items: center;
   gap: 0.85em;
-  height: 2.75em;
-  min-height: 36px;
+  min-height: max(2.75em, 36px);
+  padding-block: 0.3em;
+  box-sizing: border-box;
   font-size: 1.08em;
   font-weight: var(--tp-weight-semibold);
   border-radius: var(--tp-radius-md);
@@ -361,7 +361,7 @@ button.st-vaga__copy:focus-visible {
   transition: background-color var(--tp-duration-fast) var(--tp-ease);
 }
 
-.st-vaga__shortcut > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-vaga__shortcut > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
 
 .st-vaga__shortcut > svg {
   flex: none;

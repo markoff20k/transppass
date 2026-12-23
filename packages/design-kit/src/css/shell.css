@@ -496,9 +496,10 @@
   align-items: center;
   gap: 11px;
   box-sizing: border-box;
-  height: var(--shell-item-h);
+  /* A altura do item é piso: nome de tela que não cabe numa linha quebra e o item cresce. */
+  min-height: var(--shell-item-h);
   margin: 0 var(--shell-pad);
-  padding: 0 8px 0 15px;
+  padding: 6px 8px 6px 15px;
   border-radius: var(--tp-radius-md);
   color: var(--color-sidebar-text);
   text-decoration: none;
@@ -607,8 +608,9 @@
 .sidebar__label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 /* Contador: pequeno, numérico e neutro. Roxo só quando indica atraso (data-tone='late'). */
@@ -664,9 +666,10 @@
   justify-content: flex-start;
   gap: 10px;
   box-sizing: border-box;
-  height: 40px;
-  min-height: 0;
-  padding: 0 8px 0 10px;
+  /* 40 px é o piso: nome ou perfil comprido quebra em linhas e o bloco cresce. */
+  height: auto;
+  min-height: 40px;
+  padding: 4px 8px 4px 10px;
   border: 0;
   border-radius: var(--tp-radius-md);
   background: transparent;
@@ -718,16 +721,16 @@
   font-size: 0.84375rem;
   font-weight: var(--tp-weight-semibold);
   color: var(--color-sidebar-text-strong);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sidebar__user-role {
   font-size: 0.71875rem;
   font-weight: var(--tp-weight-normal);
   color: var(--shell-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sidebar__logout {
@@ -1132,6 +1135,8 @@
 }
 
 .header__crumbs a {
+  flex: none;
+  white-space: nowrap;
   color: var(--shell-muted);
   text-decoration: none;
   border-radius: var(--tp-radius-sm);
@@ -1144,9 +1149,9 @@
 .header__crumbs .is-current {
   color: var(--color-sidebar-text-strong);
   font-weight: var(--tp-weight-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .header__sep {
@@ -1923,8 +1928,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 36px;
-  padding: 0 10px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 10px;
   border-radius: var(--tp-radius-md);
   font-size: var(--tp-text-base);
   font-weight: var(--tp-weight-medium);
@@ -1943,9 +1949,8 @@
 .screen-palette__option span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 
 .screen-palette__option small {

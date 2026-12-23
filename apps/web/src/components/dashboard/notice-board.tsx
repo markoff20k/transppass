@@ -12,8 +12,6 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 
 /** Velocidade do letreiro, em pixels por segundo. */
 const SPEED = 64;
-/** Frase de cada aviso é cortada aqui para o giro não ficar longo demais. */
-const TEXT_MAX = 140;
 
 /** Avisos que seguem vermelhos mesmo no crítico: carro quebrado na rua e falha de segurança. */
 const RED_KINDS: ReadonlySet<DashboardNotice['kind']> = new Set(['rescue', 'safety']);
@@ -41,8 +39,6 @@ const CLEAR_ITEM = (title: string, text: string): DashboardNotice => ({
   at: null,
   vehicleCode: null,
 });
-
-const clip = (text: string) => (text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1).trimEnd()}…` : text);
 
 // O letreiro é o retrato do agora (PAM a caminho, no local, triagem esperando): busca de 15 em 15 s
 // e de novo ao voltar para a aba, em vez de ficar com o "há 0 min" do último minuto.
@@ -272,7 +268,7 @@ function Reel({ items }: { items: DashboardNotice[] }) {
           <Link to={n.to ?? '/indicadores'} className="ticker__link" tabIndex={-1} title={n.text}>
             <i className="ticker__dot" aria-hidden />
             <b className="ticker__area">[{n.area}]</b>
-            <span className="ticker__text">{clip(n.title)}</span>
+            <span className="ticker__text">{n.title}</span>
           </Link>
         </li>
       ))}

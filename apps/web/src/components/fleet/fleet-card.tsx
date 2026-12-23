@@ -44,6 +44,12 @@ function since(iso: string, now = Date.now()): string {
   return `há ${Math.floor(h / 24)} dias`;
 }
 
+/** Primeiro e último nome, sem cortar palavra no meio do nome ("Maria de Souza Lima" vira "Maria Lima"); o nome inteiro vai no title. */
+function shortPersonName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return parts.length <= 2 ? parts.join(' ') : `${parts[0]} ${parts[parts.length - 1]}`;
+}
+
 /** A OS aberta pinta o verso com a mesma família de cor do trilho da garagem. */
 const WO_FAMILY: Record<string, Family> = {
   OPEN: 'waiting',
@@ -107,8 +113,8 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
           </div>
           <div className="fleet-card__progress">
             <div className="fleet-card__progress-head">
-              {/* Uma linha só em todo cartão, com o texto inteiro: só o nome do pacote (a barra já é a da preventiva) e a distância. */}
-              <span className="fleet-card__ellipsis" title={row.nextPackageName ? `Preventiva ${row.nextPackageName}` : undefined}>{row.nextPackageName ?? 'Sem plano preventivo'}</span>
+              {/* Só o nome do pacote (a barra já é a da preventiva) e a distância; nome comprido quebra e a distância fica na linha de baixo. */}
+              <span title={row.nextPackageName ? `Preventiva ${row.nextPackageName}` : undefined}>{row.nextPackageName ?? 'Sem plano preventivo'}</span>
               {row.kmToNextPackage !== null && gap && (
                 <b className={gap.over ? 'tp-pending-text' : undefined} title={gapHint ?? undefined}>{estimated ? gap.short.replace(/\d/, (d) => `~${d}`) : gap.short}</b>
               )}
@@ -128,7 +134,7 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
             </div>
             <div>
               <dt>{row.openWorkOrderCode ? 'OS aberta' : 'Motorista'}</dt>
-              <dd className="fleet-card__ellipsis">{row.openWorkOrderCode ?? (row.driverName ? row.driverName.split(' ').slice(0, 2).join(' ') : '—')}</dd>
+              <dd title={!row.openWorkOrderCode && row.driverName ? row.driverName : undefined}>{row.openWorkOrderCode ?? (row.driverName ? shortPersonName(row.driverName) : '—')}</dd>
             </div>
           </dl>
           <footer className={`fleet-card__reading fleet-card__reading--${reading.tone}`}>
@@ -276,7 +282,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
               {o.lastDailyCheck
                 ? `checklist ${o.lastDailyCheck.result === 'OK' ? 'OK' : 'com defeito'} em ${formatDate(o.lastDailyCheck.at)}`
                 : 'sem checklist registrado'}
-              {!compact && o.driverToday ? ` · ${o.driverToday.name.split(' ').slice(0, 2).join(' ')}` : ''}
+              {!compact && o.driverToday ? ` · ${o.driverToday.name}` : ''}
             </span>
           </>
         )}
@@ -332,7 +338,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
               {alerts.map((c) => (
                 <li key={c.id} className={c.status === 'OVER' ? 'is-over' : 'is-near'}>
                   <AlertTriangle size={12} aria-hidden />
-                  <span className="fleet-card__ellipsis">{c.label}</span>
+                  <span>{c.label}</span>
                   <b>{c.lifePct}%</b>
                 </li>
               ))}
@@ -348,7 +354,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
                 {lastWos.map((w) => (
                   <li key={w.id}>
                     <Link to={`/os/${w.id}`} className="fleet-back__os">{w.code}</Link>
-                    <span className="fleet-back__muted fleet-card__ellipsis">{WORK_ORDER_TYPE_LABELS[w.type as WorkOrderType]}</span>
+                    <span className="fleet-back__muted">{WORK_ORDER_TYPE_LABELS[w.type as WorkOrderType]}</span>
                     <time className="fleet-back__muted" dateTime={w.openedAt}>{formatDate(w.openedAt)}</time>
                   </li>
                 ))}

@@ -140,6 +140,8 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           disabled={disabled}
           // O navegador não sugere o que já foi digitado: a sugestão vira texto sem escolher opção nenhuma.
           autoComplete="off"
+          // Campo de uma linha não quebra texto: a opção escolhida inteira fica na dica.
+          title={selected ? display(selected) : undefined}
           placeholder={selected ? display(selected) : placeholder}
           // No texto livre o campo mostra só o nome da opção: o que se digita depois continua o nome.
           value={open ? query : selected ? (free ? selected.label : display(selected)) : custom}

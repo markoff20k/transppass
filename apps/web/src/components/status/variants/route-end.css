@@ -217,9 +217,7 @@
 }
 
 .st-rota__ref-item > .st-rota__vl {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* O botão de copiar define repouso, hover e foco: a regra global de button escurece o fundo e o halo de foco usa box-shadow. */
@@ -566,18 +564,15 @@ button.st-rota__copy[data-copy='copied'] > svg { color: var(--color-success-text
 
 .st-rota__node:hover .st-rota__orb { color: var(--color-text); }
 
-/* nome da tela: até duas linhas, sem cortar */
+/* nome da tela: inteiro, em quantas linhas precisar (os de hoje cabem em duas) */
 .st-rota__nm {
   flex: 1;
-  display: -webkit-box;
+  display: block;
   min-width: 0;
-  overflow: hidden;
   font-size: max(13px, 1em);
   font-weight: var(--tp-weight-bold);
   line-height: 1.15;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .st-rota__go {

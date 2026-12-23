@@ -1862,8 +1862,8 @@ export function DowntimeDonut({
           const body = (
             <>
               <i className={`tp-swatch ${cls}`} />
-              {/* Legenda estreita: "Aguardando liberação" vira "Liberação" (o title traz o nome inteiro). */}
-              <span className="donut__name" title={DOWNTIME_CAUSE_LABELS[d.cause]} data-short={d.cause === 'RELEASE_WAIT' ? 'Liberação' : undefined}>
+              {/* O nome da causa aparece inteiro; em legenda estreita quebra em duas linhas. */}
+              <span className="donut__name">
                 {DOWNTIME_CAUSE_LABELS[d.cause]}
               </span>
               <span className="donut__hours">

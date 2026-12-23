@@ -770,7 +770,8 @@ function shortAgent(ua: string): string {
         ? `Firefox ${/Firefox\/(\d+)/.exec(ua)![1]}`
         : /Safari\/\d+/.test(ua)
           ? 'Safari'
-          : ua.slice(0, 40);
+          : // Navegador que não se reconhece: um nome inteiro, nunca o user agent cortado no meio.
+            'Navegador não identificado';
   return [browser, os].filter(Boolean).join(' · ');
 }
 

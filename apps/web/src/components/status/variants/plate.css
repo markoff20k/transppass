@@ -333,9 +333,7 @@
 .st-placa__fact > dd {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 0.95em;
   font-weight: var(--tp-weight-semibold);
   font-variant-numeric: tabular-nums;
@@ -450,8 +448,10 @@
   display: flex;
   align-items: center;
   gap: 0.55em;
-  height: 3.1em;
-  padding: 0 0.6em 0 0.5em;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 3.1em;
+  padding: 0.3em 0.6em 0.3em 0.5em;
   font-size: 0.875em;
   font-weight: var(--tp-weight-semibold);
   white-space: nowrap;
@@ -484,7 +484,8 @@
 
 .st-placa__key-icon > svg { width: 1.15em; max-width: none; height: 1.15em; }
 
-.st-placa__key > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* O nome da tela aparece inteiro: quebra em duas linhas e as teclas da fileira ficam da mesma altura. */
+.st-placa__key > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
 
 .st-placa a.st-placa__key:hover {
   color: var(--color-text);

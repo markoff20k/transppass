@@ -513,7 +513,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 }
 
 .tp-plate > svg { flex: none; width: 1.3em; height: 1.3em; }
-.tp-plate > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* O nome da situação aparece inteiro: em coluna estreita quebra em duas linhas, que cabem na altura mínima da placa. */
+.tp-plate > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
 
 /* Chip: contador, RE, "ao vivo", aviso de dado. Não é selo (situação) nem botão: 22 px, cantos
    de 6 px, fundo afundado, largura pelo texto. Selo suave ou selo com verbo não existem. */
@@ -1610,7 +1611,9 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 
 .tp-modal__close:hover { background: var(--color-surface-hover); color: var(--color-text); }
 
-.tp-modal__body { padding: var(--tp-space-5) var(--tp-space-6); overflow-y: auto; display: grid; gap: var(--tp-space-5); }
+/* Coluna única com piso zero (minmax(0, 1fr)): um filho largo (tabela, texto sem quebra) não estica o
+   corpo para fora do diálogo nem cria rolagem de lado; ele quebra ou rola dentro do próprio bloco. */
+.tp-modal__body { padding: var(--tp-space-5) var(--tp-space-6); overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--tp-space-5); }
 
 .tp-modal__foot {
   display: flex;
