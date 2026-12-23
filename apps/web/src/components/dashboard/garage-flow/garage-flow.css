@@ -514,7 +514,8 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
   .gfx-n[data-digits='3'] { font-size: 18px; }
   .gfx-txt { grid-area: t; }
   .gfx-node > .gfx-info { position: static; grid-area: i; justify-self: end; align-self: start; }
-  .gfx-nm { font-size: 11.5px; letter-spacing: 0.035em; }
+  /* nome de duas palavras ("Fila da garagem") quebra em duas linhas em vez de cortar */
+  .gfx-nm { font-size: 11.5px; letter-spacing: 0.035em; white-space: normal; line-height: 1.12; }
   .gfx-sb { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
   .gfx-lt { display: none; }
   .gfx-st { display: inline; }

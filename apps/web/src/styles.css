@@ -7679,6 +7679,26 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .fx-legend .tp-segmented__item.is-zero:not(.is-active) { opacity: 0.5; }
 .fx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--sit-bg); flex: none; }
 .fx-dot--late { background: var(--color-pending-solid); }
+/* Etapa do fluxo: o ponto do filtro e o selo do carro nas cores da legenda do diagrama. */
+.fx-dot[data-flow='waiting'] { background: var(--color-state-waiting); }
+.fx-dot[data-flow='working'] { background: var(--color-state-working); }
+.fx-dot[data-flow='stopped'] { background: var(--color-state-stopped); }
+.fx-dot[data-flow='running'] { background: var(--color-state-running); }
+/* O nome mais longo de etapa ("Fila da garagem", "Fora de operação") cabe numa linha só. */
+/* O cartão inteiro é um link (.flip__link, por cima de tudo): o selo sobe uma camada para o cursor
+   alcançá-lo e a dica abrir; o painel da dica fica acima dos cartões vizinhos. */
+.fx-flowtip { position: relative; z-index: 3; }
+.fx-flowtip:hover, .fx-flowtip:focus-within { z-index: 6; }
+/* A face do cartão corta o que passa da borda; com a dica aberta ela deixa passar, e o cartão
+   sobe acima dos vizinhos para o painel não ficar por baixo deles. */
+.fx-card:has(.fx-flowtip:hover), .fx-card:has(.fx-flowtip:focus-within) { z-index: 8; }
+.fx-card:has(.fx-flowtip:hover) .fx-front, .fx-card:has(.fx-flowtip:focus-within) .fx-front,
+.fx-card.is-flipped:has(.fx-flowtip:hover) .fx-back, .fx-card.is-flipped:has(.fx-flowtip:focus-within) .fx-back { overflow: visible; }
+.fx-flowbadge { white-space: nowrap; padding-inline: 6px; letter-spacing: -0.01em; cursor: help; }
+.fx-flowbadge[data-flow='waiting'] { --sit-bg: var(--color-waiting); --sit-fg: var(--color-on-waiting); }
+.fx-flowbadge[data-flow='working'] { --sit-bg: var(--color-info-solid); --sit-fg: var(--color-on-solid); }
+.fx-flowbadge[data-flow='stopped'] { --sit-bg: var(--color-warning-solid); --sit-fg: var(--color-on-solid); }
+.fx-flowbadge[data-flow='running'] { --sit-bg: var(--color-success-solid); --sit-fg: var(--color-on-solid); }
 .fx-search { flex: 0 1 172px; width: 172px; min-width: 120px; }
 .fx-search input.tp-input[type='search'] { height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: var(--tp-text-xs); padding-left: 28px; }
 .fx-search svg { left: 9px; width: 13px; height: 13px; }

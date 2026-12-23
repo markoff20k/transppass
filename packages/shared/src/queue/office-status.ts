@@ -30,6 +30,16 @@ export const OFFICE_STATUS_LABELS: Record<OfficeStatus, string> = {
   ENCERRADA: 'Encerrada',
 };
 
+/** O que cada status quer dizer, em uma frase: a dica do selo e do filtro em toda tela. */
+export const OFFICE_STATUS_HINTS: Record<OfficeStatus, string> = {
+  PENDENTE: 'Ficha aberta na oficina e nenhum serviço começou.',
+  SERVICO: 'Mecânico trabalhando no carro, ou uma das etapas seguintes: inspeção, limpeza ou liberação.',
+  AGUARDANDO: 'Há peça pedida ao almoxarifado, mas o carro não está travado: outro serviço segue andando.',
+  BACALHAU: 'Carro parado por falta de peça: nenhum serviço anda enquanto ela não chega.',
+  OPERACAO: 'Carro rodando na rua com a ficha aberta; o serviço será feito quando ele entrar na garagem.',
+  ENCERRADA: 'Serviço concluído e carro liberado para a operação.',
+};
+
 export type OfficeBox = 'O' | 'A' | 'B' | 'L';
 
 /** A caixinha que cada status marca; PENDENTE e SERVIÇO não marcam nenhuma. */

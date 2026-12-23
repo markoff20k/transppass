@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Package, Repeat2, Search, ShieldAlert, Undo2, Wrench } from 'lucide-react';
 import {
+  GARAGE_FLOW_STAGES,
   formatDuration,
+  type GarageFlowStageKey,
   type DashboardVehicle,
   type FleetPanelRow,
   type QueueEntryRow,
@@ -21,14 +23,12 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { overviewQuery } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
 import { ActiveFilters } from '@/components/ui/active-filters';
-import { OfficeStatusBadge } from '@/components/garage/office-status';
+import { officeStatusHint } from '@/components/garage/office-status-hint';
+import { ActionTip } from '@/components/ui/info-tip';
+import { useI18n } from '@/i18n/i18n.context';
+import { useGarageFlow } from './garage-flow/use-garage-flow';
 import { useOfficeStatus, type OfficeStatusOf } from '@/components/garage/use-office-status';
-import {
-  SITUATION_FAMILIES,
-  situationOf,
-  type SituationFamily,
-  type SituationFilter,
-} from '@/components/queue/situation';
+import { situationOf, type SituationFamily } from '@/components/queue/situation';
 
 /**
  * "A frota agora": o cartão-resumo da frota em operação e um mini cartão por carro fora dela.
@@ -69,6 +69,21 @@ const STATUS_SIT: Partial<Record<VehicleStatus, [string, SituationFamily, string
 };
 const FAM_ORDER: Record<SituationFamily, number> = { rework: 0, stuck: 1, ready: 2, wait: 3, run: 4 };
 
+/**
+ * Uma régua só no Dashboard: a ETAPA do carro no "Fluxo da garagem agora" (Triagem, Socorro, Fila,
+ * Oficina, Bacalhau, Inspeção, Limpeza, Liberação). Os botões de filtro, o selo de cada carro e o
+ * diagrama usam os mesmos nomes e fecham nos mesmos números, porque a etapa vem da mesma consulta
+ * do fluxo (GET /dashboard/flow). O status da ficha na Garagem (Pendente, Serviço, Aguardando...)
+ * fica na dica do selo, como detalhe. Carro indisponível sem etapa é "Fora de operação".
+ */
+type FlowKey = GarageFlowStageKey | 'none';
+/** A cor de cada etapa, a mesma da legenda do fluxo: esperando, em serviço, parado por peça, pronto. */
+const FLOW_TONE: Record<FlowKey, 'waiting' | 'working' | 'stopped' | 'running'> = {
+  triage: 'waiting', field: 'waiting', queue: 'waiting', shop: 'working', part: 'stopped', inspection: 'working', cleaning: 'working', release: 'running', none: 'waiting',
+};
+const NONE_LABEL = 'Fora de operação';
+const NONE_HELP = 'Carro indisponível sem ficha em andamento: não está em nenhuma etapa do fluxo.';
+
 interface Row {
   v: DashboardVehicle;
   q: QueueEntryRow | undefined;
@@ -83,6 +98,8 @@ interface Row {
   /** Travado por peça: o selo é Bacalhau e o "N em Bacalhau" não se repete nos avisos. */
   blocked: boolean;
   eta: number | null;
+  /** A etapa no fluxo da garagem; 'none' = indisponível sem etapa. */
+  flow: FlowKey;
   late: boolean;
   hours: number;
   safety: boolean;
@@ -187,7 +204,7 @@ function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: numbe
     const reason = full.replace(/\s*—\s*subsistema não identificado/i, '').trim();
     const [sym = '', ...rest] = reason.split(' · ');
     rows.push({
-      v, q, sit: off?.status ? off.label : sit, fam, stage, detail, owner, tech, action, bacalhau, blocked, eta, office: off?.status ? off : null,
+      v, q, sit: off?.status ? off.label : sit, fam, stage, detail, owner, tech, action, bacalhau, blocked, eta, flow: 'none', office: off?.status ? off : null,
       late: eta !== null && eta < now,
       hours: (now - since) / HOUR,
       safety: !!q?.isSafety,
@@ -253,7 +270,8 @@ function useCropBuses(root: React.RefObject<HTMLElement | null>, dep: unknown) {
 }
 
 export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; grip?: ReactNode }) {
-  const [filter, setFilter] = useUiState<SituationFilter>('dashboard.fleetSituation', 'all');
+  // 'all', 'late' (atrasados) ou o nome de um selo. Chave nova: a antiga guardava os estados da OS.
+  const [filter, setFilter] = useUiState<string>('dashboard.fleetStatus', 'all');
   const [search, setSearch] = useUiState<string>('dashboard.fleetSearch', '');
   const carLabel = useCarLabel();
   const root = useRef<HTMLDivElement>(null);
@@ -269,25 +287,40 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
 
   const now = useNow(queueQuery.dataUpdatedAt);
   const office = useOfficeStatus();
-  const rows = useMemo(() => rowsOf(vehicles, queueQuery.data ?? [], now, office), [vehicles, queueQuery.data, now, office]);
+  const { t } = useI18n();
+  // A etapa de cada carro vem da consulta do fluxo: o cartão de baixo nunca conta diferente do diagrama.
+  const flowQuery = useGarageFlow();
+  const stageOfCode = useMemo(() => {
+    const m = new Map<string, GarageFlowStageKey>();
+    for (const k of GARAGE_FLOW_STAGES) for (const c of flowQuery.data?.stages[k]?.cars ?? []) m.set(c.vehicleCode, k);
+    return m;
+  }, [flowQuery.data]);
+  const rows = useMemo(
+    () => rowsOf(vehicles, queueQuery.data ?? [], now, office).map((r) => ({ ...r, flow: (stageOfCode.get(r.v.code) ?? 'none') as FlowKey })),
+    [vehicles, queueQuery.data, now, office, stageOfCode],
+  );
 
   const q = search.trim().toLowerCase();
   const visible = rows.filter(
     (r) =>
-      (filter === 'all' || (filter === 'late' ? r.late : r.fam === filter)) &&
+      (filter === 'all' || (filter === 'late' ? r.late : r.flow === filter)) &&
       (!q || r.v.code.toLowerCase().includes(q) || carLabel(r.v.code).includes(q) || (r.os ?? '').toLowerCase().includes(q)),
   );
   const pager = usePager('dashboard.fleetNow', visible.length, `${filter}|${q}`);
   const page = pager.slice(visible);
   useCropBuses(root, page);
 
-  const count = (k: SituationFilter) => (k === 'all' ? rows.length : k === 'late' ? rows.filter((r) => r.late).length : rows.filter((r) => r.fam === k).length);
+  const count = (k: string) => (k === 'all' ? rows.length : k === 'late' ? rows.filter((r) => r.late).length : rows.filter((r) => r.flow === k).length);
+  // Os botões são as oito etapas do fluxo, sempre à vista (a vazia fica apagada); "Fora de operação" só aparece se houver.
+  const chips: FlowKey[] = [...GARAGE_FLOW_STAGES, ...(rows.some((r) => r.flow === 'none') || filter === 'none' ? (['none'] as const) : [])];
+  const flowLabel = (k: FlowKey) => (k === 'none' ? NONE_LABEL : t.dash.stages[k]);
+  const flowHelp = (k: FlowKey) => (k === 'none' ? NONE_HELP : t.dash.stageHelp[k]);
   const safety = rows.filter((r) => r.safety).length;
   const hint = rows.length
     ? `${rows.length} ${rows.length === 1 ? 'carro' : 'carros'} fora da operação${safety ? ` · ${safety} com falha de segurança` : ''}`
     : 'toda a frota está em operação';
 
-  const seg = (k: SituationFilter, label: string, tip?: string) => {
+  const seg = (k: string, label: string, tip?: string) => {
     const c = count(k);
     return (
       <button
@@ -298,7 +331,8 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
         title={tip}
         onClick={() => setFilter(filter === k && k !== 'all' ? 'all' : k)}
       >
-        {k !== 'all' && <i className="fx-dot" data-sit={k} aria-hidden />}
+        {k === 'late' && <i className="fx-dot fx-dot--late" aria-hidden />}
+        {k !== 'all' && k !== 'late' && <i className="fx-dot" data-flow={FLOW_TONE[k as FlowKey]} aria-hidden />}
         <span>{label}</span>
         <b>{c}</b>
       </button>
@@ -324,7 +358,7 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
             <span className="fx-filters">
               <span className="tp-segmented fx-legend" role="group" aria-label="Filtrar pela situação">
                 {seg('all', 'Todos')}
-                {SITUATION_FAMILIES.map((f) => seg(f.key, f.label, f.tip))}
+                {chips.map((k) => seg(k, flowLabel(k), flowHelp(k)))}
               </span>
               <span className="tp-segmented fx-legend fx-legend--late" role="group" aria-label="Filtrar pelos atrasados">
                 {seg('late', 'Atrasados', 'Previsão de volta vencida')}
@@ -468,6 +502,38 @@ function Summary({ vehicles, rows, panel, now }: { vehicles: DashboardVehicle[];
   );
 }
 
+/**
+ * O selo do carro: a etapa do fluxo, na cor da legenda do diagrama. A dica diz o que a etapa quer
+ * dizer e, como detalhe, o status da ficha na Garagem.
+ */
+function FlowBadge({ row: r }: { row: Row }) {
+  const { t } = useI18n();
+  const label = r.flow === 'none' ? NONE_LABEL : t.dash.stages[r.flow];
+  const help = r.flow === 'none' ? NONE_HELP : t.dash.stageHelp[r.flow];
+  const garage = r.office?.status ? `Ficha na Garagem: ${r.office.label}. ${officeStatusHint(r.office.status, r.office.label) ?? ''}` : null;
+  return (
+    <ActionTip
+      align="start"
+      className="fx-flowtip"
+      tip={
+        <>
+          <span className="tp-tip__title">
+            <i className="fx-dot" data-flow={FLOW_TONE[r.flow]} aria-hidden />
+            {label}
+          </span>
+          <span className="tp-tip__body">{help}</span>
+          {garage && <span className="tp-tip__meta">{garage}</span>}
+          {r.detail && <span className="tp-tip__meta">{r.detail}</span>}
+        </>
+      }
+    >
+      <span className="tp-badge fx-badge fx-flowbadge" data-flow={FLOW_TONE[r.flow]} tabIndex={0}>
+        {label}
+      </span>
+    </ActionTip>
+  );
+}
+
 function CarCard({ row: r, now }: { row: Row; now: number }) {
   const f = useFlip(r.v.id);
   const carLabel = useCarLabel();
@@ -502,13 +568,7 @@ function CarCard({ row: r, now }: { row: Row; now: number }) {
             <Wrench aria-hidden />
           </button>
           <div className="fx-state">
-            {r.office ? (
-              <OfficeStatusBadge of={r.office} title={r.detail ? `${r.stage} · ${r.detail}` : r.stage} />
-            ) : (
-              <span className="tp-badge fx-badge" data-sit={r.fam} title={r.detail ? `${r.stage} · ${r.detail}` : r.stage}>
-                {r.sit}
-              </span>
-            )}
+            <FlowBadge row={r} />
             <span className="fx-since" title={`Fora da operação há ${dur(r.hours)}`}>
               fora há <b>{dur(r.hours)}</b>
             </span>
@@ -596,7 +656,7 @@ function CarBack({
         <Undo2 aria-hidden />
       </button>
       <div className="fx-stage">
-        {r.office ? <OfficeStatusBadge of={r.office} /> : <span className="tp-badge fx-badge" data-sit={r.fam}>{r.sit}</span>}
+        <FlowBadge row={r} />
         {det && <span className="fx-stage__det" title={`${r.stage} · ${det}`}>{det}</span>}
       </div>
       <dl className="fx-todo">
