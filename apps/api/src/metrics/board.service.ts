@@ -411,7 +411,7 @@ function buildInsights(
 
   // Dados até quando.
   if (core.lastDataDate && core.lastDataDate < core.to) {
-    out.push({ kind: 'data', tone: 'info', date: core.lastDataDate, title: `Dados até ${fmtDay(core.lastDataDate)}`, text: `As planilhas cobrem o mês até ${fmtDay(core.lastDataDate)}; os dias seguintes ficam em branco até a próxima remessa.` });
+    out.push({ kind: 'data', tone: 'info', date: core.lastDataDate, title: `Dados até ${fmtDay(core.lastDataDate)}`, text: `Dados atualizados até ${fmtDay(core.lastDataDate)}.` });
   }
   // Quebras e MKBF param antes do resto: uma das duas fontes (km ou fichas) ainda não chegou.
   const cut = core.mkbfThrough.day;
@@ -423,7 +423,7 @@ function buildInsights(
       tone: 'info',
       date: cut,
       title: `${byFichas ? 'Fichas de quebra' : 'Km rodado'} até ${fmtDay(cut)}`,
-      text: `${byFichas ? `O km chegou até ${fmtDay(core.mkbfThrough.km as string)} e as fichas de quebra chegaram até ${fmtDay(cut)}` : `O km rodado chegou até ${fmtDay(cut)}`}: as quebras e o MKBF do mês contam até ${fmtDay(cut)}, o último dia com as duas fontes.`,
+      text: `${byFichas ? `Km atualizado até ${fmtDay(core.mkbfThrough.km as string)}; fichas de quebra até ${fmtDay(cut)}` : `Km atualizado até ${fmtDay(cut)}`}. As quebras e o MKBF do mês contam até ${fmtDay(cut)}.`,
     });
   }
 
@@ -432,7 +432,7 @@ function buildInsights(
     const f = d.fleet;
     const label = `${fmtDay(d.date)} (${WEEKDAYS_PT[d.weekday]}${d.holiday ? `, ${d.holiday}` : ''})`;
     if (f.note === 'incomplete-sheet') {
-      out.push({ kind: 'day', tone: 'warn', date: d.date, title: `${label}: planilha carro-linha-dia incompleta`, text: `A planilha escala ${fmtInt(f.scheduled)} carros, mas só ${fmtInt(f.vehicles)} aparecem com km em linha, enquanto as viagens perdidas ficaram em ${d.trips.pct === null ? '—' : fmtPct(100 - d.trips.pct)} e o km da frota foi de ${fmtInt(d.km)} km. É dado que faltou, não frota: o cumprimento de frota do dia fica em branco.` });
+      out.push({ kind: 'day', tone: 'warn', date: d.date, title: `${label}: dia com números incompletos`, text: `A escala tem ${fmtInt(f.scheduled)} carros, mas só ${fmtInt(f.vehicles)} aparecem com km em linha, enquanto as viagens perdidas ficaram em ${d.trips.pct === null ? '—' : fmtPct(100 - d.trips.pct)} e o km da frota foi de ${fmtInt(d.km)} km. O cumprimento de frota do dia fica em branco.` });
     } else if (f.note === 'no-reference') {
       out.push({ kind: 'day', tone: 'info', date: d.date, title: `${label}: tabela especial`, text: `${fmtInt(f.covered)} tabelas cobertas por ${fmtInt(f.vehicles)} carros e ${fmtInt(d.trips.planned)} viagens programadas. Sem outro dia comparável neste mês ou no anterior, o cumprimento de frota fica em branco em vez de um número falso.` });
     } else if (d.holiday && f.pct !== null) {
@@ -446,7 +446,7 @@ function buildInsights(
     const worst = rated.reduce((a, b) => ((b.fleet.pct as number) < (a.fleet.pct as number) ? b : a));
     if ((worst.fleet.pct as number) < core.totals.fleet.pct - 3) {
       const lastOfShipment = worst.date === core.lastDataDate && core.lastDataDate < lastDayOf(core.month);
-      out.push({ kind: 'fleet', tone: 'warn', date: worst.date, title: `${fmtDay(worst.date)}: pior dia da frota, ${fmtPct(worst.fleet.pct as number)}`, text: `${fmtInt(worst.fleet.covered)} de ${fmtInt(worst.fleet.programmed ?? 0)} tabelas cobertas, contra ${fmtPct(core.totals.fleet.pct)} no mês.${lastOfShipment ? ' É o último dia da remessa e pode ter vindo incompleto.' : ''} A programação é estimada pelos dias comparáveis até a escala chegar.` });
+      out.push({ kind: 'fleet', tone: 'warn', date: worst.date, title: `${fmtDay(worst.date)}: pior dia da frota, ${fmtPct(worst.fleet.pct as number)}`, text: `${fmtInt(worst.fleet.covered)} de ${fmtInt(worst.fleet.programmed ?? 0)} tabelas cobertas, contra ${fmtPct(core.totals.fleet.pct)} no mês.${lastOfShipment ? ' Os números desse dia podem estar incompletos.' : ''} A programação é estimada pelos dias comparáveis até a escala chegar.` });
     }
   }
 
