@@ -78,7 +78,7 @@ describe('IaReadingsService.generate (frase do dia)', () => {
     const svc = new IaReadingsService({ aiReading: { upsert } } as never, {} as never, config as never, provider, dashboard as never, burndown as never);
     await svc.generate('day', '2026-12-10');
     expect(burndown.build).toHaveBeenCalledWith({});
-    expect(dataOf(prompts[0]!).preventivas).toEqual({ mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', vencidas: 9, herdadasEmAberto: 3, herdadas: 'em dezembro, 3 seguem em aberto das 5 herdadas de meses anteriores', proximos7dias: 6 });
+    expect(dataOf(prompts[0]!).preventivas).toEqual({ mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', atrasadas: 9, herdadasEmAberto: 3, herdadas: 'em dezembro, 3 seguem em aberto das 5 herdadas de meses anteriores', proximos7dias: 6 });
     expect(prompts[0]).toContain('Quando vier "preventivas"');
     expect(upsert).toHaveBeenCalledTimes(1);
   });

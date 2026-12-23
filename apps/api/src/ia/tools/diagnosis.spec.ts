@@ -193,7 +193,9 @@ describe('diagnostico_falha', () => {
     const out = await run('diagnostico_falha', { codigo: 'PF-011-000' });
     expect(out.falha).toMatchObject({ codigo: 'PF-011-000', descricao: 'Motor · Perda de potência / sem força', reconhecidaPor: 'código da falha' });
     expect(out.historicoDaFrota).toMatchObject({ recorte: 'mesma falha codificada (PF-011-000)', ocorrencias: 50, carros: 30 });
-    expect(out.historicoDaFrota.reincidencia30Dias).toMatchObject({ pct: 39.5, dias: 38, voltaram: 15 });
+    expect(out.historicoDaFrota.repeticaoDaQueixaEm30Dias).toMatchObject({ pct: 39.5, dias: 38, voltaram: 15 });
+    // Não é a lista Falhas reincidentes: a saída aponta a ferramenta que tem a definição.
+    expect(out.historicoDaFrota.repeticaoDaQueixaEm30Dias.naoEAListaFalhasReincidentes).toMatch(/falhas_reincidentes/);
     expect(out.historicoDaFrota.carrosQueMaisRepetem[0]).toMatchObject({ carro: '81604', dias: 9 });
     // Só a queixa com peso entra (1600 tem 2 fichas de 30).
     expect(out.constatadoQuandoAlegada.queixas).toEqual(['1603 MOTOR SEM FORCA']);
@@ -310,7 +312,7 @@ describe('impacto_disponibilidade', () => {
       { vehicleId: 'v-100', ccoDefect: 'Mecânica', reportedDescription: null, isUnscheduledReturn: false, catalogItem: null },
     ]);
     const out = await run('impacto_disponibilidade', { de: '2026-11-01', ate: '2026-11-30' });
-    expect(out).toMatchObject({ periodo: 'nov/2026', disponibilidade: '90,4%', meta: '93% das horas exigidas', distanciaDaMeta: '−2,6 pp' });
+    expect(out).toMatchObject({ periodo: '01/11/2026 a 30/11/2026', totalDeCarrosComPerda: 3, mostrando: '3 de 3', disponibilidade: '90,4%', meta: '93% das horas exigidas', distanciaDaMeta: '−2,6 pp' });
     expect(out.carros.map((c: { carro: string }) => c.carro)).toEqual(['81200', '81100', '81300']);
     expect(out.carros[0]).toMatchObject({ motivo: expect.stringMatching(/parado o período todo/), horasPerdidas: 700, pontosPercentuais: 4.2, diasRetido: 30, rodouPelaUltimaVezEm: '03/09/2026' });
     expect(out.carros[1]).toMatchObject({ falhasNoPeriodo: 2, quebras: 1, principaisFalhas: ['Mecânica (2)'] });
@@ -332,6 +334,6 @@ describe('impacto_disponibilidade', () => {
   it('sem dado no período diz isso', async () => {
     const { run } = build({}, { impact: { ...impactData(), days: 0, operational: null } });
     const out = await run('impacto_disponibilidade', { de: '2026-11-01', ate: '2026-11-30' });
-    expect(out.aviso).toBe('Sem dados para este período');
+    expect(out.semDados).toBe('Sem dados para este período');
   });
 });

@@ -80,7 +80,8 @@ export interface PreventiveFacts {
   /** Das executadas, as feitas dentro da tolerância e as feitas depois dela. */
   executadasNoPrazo: number;
   executadasComAtraso: number;
-  vencidas: number;
+  /** Gatilho alcançado e sem serviço: o que o cartão mostra como "Atrasadas". "Vencida" é só a faixa da lista Preventivas na tolerância. */
+  atrasadas: number;
   aVencer: number;
   /** Mês em curso: o denominador e o numerador da aderência até hoje. */
   jaVenceram?: number;
@@ -118,7 +119,7 @@ export function burndownFacts(b: PreventiveBurndown): PreventiveFacts {
     executadas: k.executed,
     executadasNoPrazo: k.executedOnTime,
     executadasComAtraso: k.executedLate,
-    vencidas: k.overdue,
+    atrasadas: k.overdue,
     aVencer: k.pending,
     ...(b.closed ? {} : { jaVenceram: k.dueToDate, executadasDasQueJaVenceram: k.executedToDate }),
     herdadas: carriedFacts(b),
@@ -151,7 +152,8 @@ export interface PreventiveDayFacts {
   aderenciaAteHoje: number | null;
   meta: number;
   situacaoDaMeta: SituacaoDaMeta | null;
-  vencidas: number;
+  /** Gatilho alcançado e sem serviço (o "Atrasadas" do cartão). */
+  atrasadas: number;
   herdadasEmAberto: number;
   /** A frase das herdadas com o mês ("em dezembro, 74 seguem em aberto das 121 herdadas ..."). */
   herdadas: string;
@@ -165,7 +167,7 @@ export function burndownDayFacts(b: PreventiveBurndown): PreventiveDayFacts {
     aderenciaAteHoje: b.kpis.adherenceToDate,
     meta: b.goal,
     situacaoDaMeta: tone ? SITUACAO[tone] : null,
-    vencidas: b.kpis.overdue,
+    atrasadas: b.kpis.overdue,
     herdadasEmAberto: b.kpis.carriedOpen,
     herdadas: carriedFacts(b).texto,
     proximos7dias: b.kpis.upcoming,

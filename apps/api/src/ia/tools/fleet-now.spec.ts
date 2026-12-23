@@ -163,7 +163,7 @@ describe('frota_agora: os números do anel e do fluxo', () => {
     const { deps: d, flow } = deps(world());
     const out: any = await fleetNowOut(d, {});
 
-    const names = { triage: 'Triagem', field: 'Socorro', queue: 'Fila', shop: 'Oficina', part: 'Bacalhau', inspection: 'Inspeção', cleaning: 'Limpeza', release: 'Liberação' } as const;
+    const names = { triage: 'Triagem', field: 'Socorro', queue: 'Fila da garagem', shop: 'Oficina', part: 'Bacalhau', inspection: 'Inspeção', cleaning: 'Limpeza', release: 'Liberação' } as const;
     for (const key of GARAGE_FLOW_STAGES) {
       const e = stage(out, names[key]);
       expect(e.carros).toBe(flow.stages[key].count);

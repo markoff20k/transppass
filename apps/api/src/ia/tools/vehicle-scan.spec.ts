@@ -144,7 +144,7 @@ describe('raio_x_carro', () => {
     const { d, vehicles, maintenanceCost } = deps();
     const out = (await tool(d, 'raio_x_carro').run({ carro: '12345' })) as Record<string, unknown>;
     expect(out.encontrado).toBe(false);
-    expect(String(out.mensagem)).toContain('12345');
+    expect(String(out.erro)).toContain('12345');
     expect(vehicles.overview).not.toHaveBeenCalled();
     expect(maintenanceCost.build).not.toHaveBeenCalled();
   });
@@ -227,8 +227,13 @@ describe('carros_criticos', () => {
   }
 
   it('valida a entrada', () => {
-    expect(criticalCarsSchema.safeParse({ limite: 3 }).success).toBe(false);
-    expect(criticalCarsSchema.safeParse({ lote: '80' }).success).toBe(false);
+    // Pedido fora da faixa devolve o limite mais próximo, não erro: erro de entrada gasta uma rodada do chat.
+    expect(criticalCarsSchema.parse({ limite: 3 }).limite).toBe(5);
+    expect(criticalCarsSchema.parse({ limite: 99 }).limite).toBe(15);
+    // 80 e 81 são sinônimos de AR9 e E8; tecnologia aceita as duas grafias.
+    expect(criticalCarsSchema.parse({ lote: '80' }).lote).toBe('AR9');
+    expect(criticalCarsSchema.parse({ tecnologia: 'eletrico' }).tecnologia).toBe('EBUS');
+    expect(criticalCarsSchema.safeParse({ lote: 'X9' }).success).toBe(false);
     expect(criticalCarsSchema.parse({}).limite).toBe(10);
   });
 

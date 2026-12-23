@@ -45,6 +45,9 @@ import { FoundDefectsService } from '../dashboard/found-defects.service';
 import { MaintenanceCostService } from '../dashboard/maintenance-cost.service';
 import { CriticalCarsService } from '../dashboard/critical-cars.service';
 import { criticalOut } from './tools/vehicle-scan';
+import { cumulativeMkbf } from './tools/data-coverage';
+import { fichaCoverage } from './tools/common';
+import { preventiveCarOut } from './tools/preventive-insight';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { MaterialsService } from '../materials/materials.service';
@@ -78,7 +81,7 @@ const LABELS: Record<WidgetKind, string> = {
   fleetReady: 'Frota apta na saída (carros aptos às 4h ÷ frota em operação; estimada pela operação e pelas fichas)',
   lostTrips: 'Viagens perdidas',
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
-  downtime: 'Tempo parado por OS (média, da entrada na garagem à liberação; só OS de quebra ou preventiva: a aberta à mão não conta o carro como parado)',
+  downtime: 'Tempo parado por OS (média da quebra à liberação; MEDIDO nas OS liberadas pelo sistema ou, sem nenhuma no período, ESTIMADO pela operação e pelas fichas: o campo "metodo" diz qual; a OS aberta à mão não conta o carro como parado)',
   woReleased: 'OS liberadas',
   woOpened: 'OS abertas',
   rescues: 'Socorros',
@@ -182,7 +185,7 @@ Regras:
               : await this.workOrdersSnapshot();
       const subject =
         name === 'vehicle'
-          ? `o carro ${(data as { carro: { prefixo: string } }).carro.prefixo} (os últimos 30 dias contra a frota, as fichas de manutenção dos últimos 90 dias, a próxima preventiva e a OS que está com ele)`
+          ? `o carro ${(data as { carro: { prefixo: string } }).carro.prefixo} (os últimos 30 dias contra a frota, as fichas de manutenção dos últimos 90 dias, a situação da preventiva e a OS que está com ele)`
           : name === 'stock'
           ? 'o almoxarifado (estoque, reposição, solicitações das valetas, ferramentas, pool rotativo e consumo de peças)'
           : name === 'preventive'
@@ -200,7 +203,7 @@ Regras:
 - Seções vazias (sem OS aberta, sem solicitação pendente) valem no máximo um item, tom info.
 - "awaitingEntry", quando vier, são as OS aguardando atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "OS aguardando atuação: N".
 - Em "openInSystem", "manual" conta as OS abertas à mão já em atuação: são carga da oficina, mas nunca contam o carro como parado. Não as chame de carro parado nem some o tempo delas como indisponibilidade.
-- Na leitura de um carro: compare com a frota ("frota30") e diga se ele puxa o indicador para baixo; defeito que se repete nas fichas ("defeitosRepetidos") é o principal sinal de onde agir. Cite o carro só pelo prefixo; nunca pela placa.
+- Na leitura de um carro: compare com a frota só pelos pares de "carroXFrota" (MKBF em km e disponibilidade em %, já escritos; diga o período quando o do carro e o da frota diferirem) e diga se ele puxa o indicador para baixo; a preventiva vem em "preventiva" (use o "resumo"; nunca diga "em dia" sem "emDia" verdadeiro); o custo de peças vem em três lados, Pneus à parte; defeito que se repete nas fichas ("defeitosRepetidos") é o principal sinal de onde agir. Cite o carro só pelo prefixo; nunca pela placa.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <pagina>${JSON.stringify(data)}</pagina>`;
@@ -221,9 +224,15 @@ Regras:
     const to = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
     const from = new Date(Date.now() - 3 * 3_600_000 - 29 * 86_400_000).toISOString().slice(0, 10);
     const since90 = new Date(Date.now() - 90 * 86_400_000);
-    const [mkbfFleet, availFleet, recs] = await Promise.all([
+    const [mkbfFleet, availFleet, mkbfCar, availCar, cost, preventive, recs] = await Promise.all([
       this.widgets.build({ kind: 'mkbf', from, to }).catch(() => null),
       this.widgets.build({ kind: 'availability', from, to }).catch(() => null),
+      // O carro pela mesma consulta da frota (o cartão com o carro): mesmo corte no último dia com km, mesma unidade.
+      this.widgets.build({ kind: 'mkbf', from, to, vehicleId: id }).catch(() => null),
+      this.widgets.build({ kind: 'availability', from, to, vehicleId: id }).catch(() => null),
+      this.maintenanceCost.build({ from, to, vehicleId: id }).catch(() => null),
+      // A preventiva pela conta do cartão: "próxima em X km" não vê a janela que ficou sem serviço.
+      (preventiveCarOut({ prisma: this.prisma, burndown: this.burndown }, { carro: v.ccoPrefix ?? v.code }) as Promise<Record<string, unknown>>).catch(() => null),
       this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id, openedAt: { gte: since90 } }, select: { kind: true, foundText: true, allegedText: true, openedAt: true } }),
     ]);
     const byDefect = new Map<string, { n: number; quebras: number; ultima: string }>();
@@ -242,12 +251,32 @@ Regras:
     return {
       dataThrough: lastKm,
       carro: { prefixo: v.ccoPrefix ?? v.code, modelo: [v.manufacturer, v.model].filter(Boolean).join(' ') || null, tecnologia: v.technology, kmAtual: v.currentKm, mediaKmDia: o.avgDailyKm, situacao: v.status },
-      ultimos30: { ...o.last30, fichas: o.recordsLast30, custoPecas: Math.round(o.partsCostLast30) },
-      frota30: { mkbf: mkbfFleet?.value ?? null, disponibilidade: availFleet?.value ?? null },
+      ultimos30: { kmRodados: o.last30.kmTraveled, quebras: o.last30.returns, os: o.last30.workOrders, horasIndisponiveis: o.last30.downtimeHours, fichas: o.recordsLast30 },
+      // Carro e frota pela mesma consulta, já escritos em km e em %, cada um com o período de fato usado.
+      carroXFrota: {
+        mkbf: {
+          carro: mkbfCar ? (mkbfCar.value === null ? (mkbfCar.detail ?? 'sem dados para este período') : `${int(mkbfCar.value)} km`) : null,
+          frota: mkbfFleet?.value != null ? `${int(mkbfFleet.value)} km` : null,
+          periodoDoCarro: mkbfCar?.used ?? null,
+          periodoDaFrota: mkbfFleet?.used ?? null,
+        },
+        disponibilidade: {
+          carro: availCar?.value != null ? pctShort(availCar.value) : null,
+          frota: availFleet?.value != null ? pctShort(availFleet.value) : null,
+          meta: availCar?.target != null ? pctShort(availCar.target) : null,
+          periodoDoCarro: availCar?.used ?? null,
+          periodoDaFrota: availFleet?.used ?? null,
+        },
+        regra: 'Mesma conta dos cartões para os dois lados. Se os períodos usados diferirem, diga os dois; não compare com outro número do carro.',
+      },
+      custoPecas30: cost ? { preventiva: formatReaisShort(cost.preventive.cost), pneus: formatReaisShort(cost.onCondition.cost), corretiva: formatReaisShort(cost.corrective.cost), total: formatReaisShort(cost.total), regra: 'Só peças, nos três lados do cartão Custo de manutenção; Pneus sempre à parte.' } : null,
       fichas90: { total: recs.length, porTipo: kinds, quebrasAST: (kinds.A ?? 0) + (kinds.S ?? 0) + (kinds.T ?? 0) },
       defeitosRepetidos: [...byDefect.entries()].filter(([, x]) => x.n >= 2).sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([defeito, x]) => ({ defeito, fichas: x.n, quebras: x.quebras, ultima: x.ultima })),
       ultimasOcorrencias: o.recentEvents.slice(0, 6).map((e) => ({ quando: e.reportedAt.slice(0, 10), descricao: e.description.slice(0, 120), retornoNaoProgramado: e.isUnscheduledReturn })),
-      proximaPreventiva: o.nextPackage ? { pacote: o.nextPackage.name, faltamKm: o.nextPackage.kmToWindow, faltamDias: o.nextPackage.daysToWindow } : null,
+      preventiva:
+        preventive && preventive.encontrado === true
+          ? { situacao: preventive.situacao, emDia: preventive.emDia, resumo: preventive.resumo, regra: 'Conta do cartão das preventivas e da lista Preventivas na tolerância. Use "resumo"; não diga "em dia" se "emDia" não for true.' }
+          : null,
       osComOCarro: o.openWorkOrder ? { codigo: o.openWorkOrder.code, etapa: o.openWorkOrder.stage.label, desde: o.openWorkOrder.openedAt.slice(0, 10), bacalhau: o.openWorkOrder.bacalhau ?? false } : null,
       osAguardandoAtuacao: o.awaitingEntryWorkOrders.length,
       linhas30: o.lines30.slice(0, 5).map((l) => ({ linha: l.line, dias: l.days })),
@@ -514,7 +543,7 @@ Regras:
       const count = data.length < 3 ? 'Um item por cartão, do mais importante para o menos.' : 'De 3 a 6 itens, do mais importante para o menos.';
       const pbRule = pb
         ? `
-- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "vencidas" é o que o cartão mostra como 'Atrasadas': escreva 'atrasadas', nunca 'vencidas' (no cartão, 'vencidas' são as janelas que já venceram, "jaVenceram"). "herdadas" venceram antes do período e ficam fora da aderência: cite à parte, sem somar, como vem em "herdadas.texto" (ex.: "em dezembro, 74 seguem em aberto das 121 herdadas"; no período de vários meses o texto já diz o período). Com "periodoDeVariosMeses", os números somam os meses do período: diga o período como vem nele. Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
+- O cartão "preventiveBurndown" é o plano de preventivas por km do mês e não tem "previous": "planejadas" são as janelas que vencem no mês; "aderenciaAteHoje" = executadas ÷ janelas que já venceram (em mês fechado vem "aderencia", do mês inteiro). Compare com "meta" e siga "situacaoDaMeta": na meta = good, perto da meta = warn, abaixo da meta = bad. "atrasadas" são as janelas com o gatilho alcançado e sem serviço, como o cartão mostra: escreva 'atrasadas', nunca 'vencidas' ('Vencida' é só a faixa da lista Preventivas na tolerância; as janelas que já venceram no mês vêm em "jaVenceram"). "herdadas" venceram antes do período e ficam fora da aderência: cite à parte, sem somar, como vem em "herdadas.texto" (ex.: "em dezembro, 74 seguem em aberto das 121 herdadas"; no período de vários meses o texto já diz o período). Com "periodoDeVariosMeses", os números somam os meses do período: diga o período como vem nele. Para a tendência use "evolucao". Carro, só os de "carrosMaisAlemDoLimite", pelo número em "carro"; não invente número nem carro. Em "pioresPacotes", quando vier "jaVenceram", a aderência do pacote é "executadasDasQueJaVenceram" ÷ "jaVenceram", não sobre as planejadas.${
             pb.recorte
               ? `
 - O cartão "preventiveBurndown" está com recorte na tela ("recorte": o lote, a parte da frota em "frota" e/ou o pacote escolhidos): os números dele valem só para esse recorte. Diga no título do item de que parte da frota e/ou pacote eles são, com o que vem em "recorte", e não os apresente como da frota toda. "lotes" e "pioresPacotes" seguem sendo do mês inteiro, de todos os lotes e pacotes.`
@@ -529,9 +558,12 @@ Regras:
 - Use a variação contra o período anterior ("previous") e a série para apontar picos, quedas e o dia atípico.
 - Cartões com "neverHadData" (sem dado em data nenhuma): no máximo um item, tom info, juntando todos, dizendo que começam a contar quando o sistema for usado (OS liberada, triagem, inspeção).
 - Cartão sem "neverHadData" e com "value" nulo: no período escolhido não há dados; diga só isso (sem dados para este período), nunca que o indicador não tem registro no sistema. Exceção: com "semQuebraNoPeriodo", rodou sem quebrar (diga os km rodados, tom good).
+- Cartão com "fichasAtrasadas": diga que as fichas de quebra ainda não chegaram para parte do período, com as datas do campo; não diga que melhorou nem que rodou sem quebrar, e o tom não é good.
 - "scope" diz de quem é o número (frota inteira, recorte da frota ou carro pelo prefixo): diga no título do item quando não for a frota inteira; nunca apresente o número de um recorte ou de um carro como o da frota. Quando vier "noCartao", copie os números como estão escritos nele.
 - Cartão com "modo" está no modo Comparar: leia os dois lados ("lados"), começando por "comparacaoNoCartao", com os números exatamente como estão escritos; diga o recorte quando vier "recorteNosDoisLados". Cartão com "fixo" não compara (o recorte fixa um lado): no máximo um item info, ou pule.
-- "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter".
+- "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter". Cartão com "situacaoDaMeta" abaixo da meta nunca é good: melhorando é warn, sem melhora é bad.
+- Cartão com "tamanhosDiferentes": o período usado e o anterior não têm o mesmo número de dias; compare pela "mediaPorDia" quando vier e diga os dois períodos. Cartão com "medidoPeloSistemaDesde": antes desse dia é sem dado, nunca zero nem queda. Cartão com "metodo": diga se o tempo parado é medido ou estimado.
+- Em "series", o pico e o vale do período inteiro vêm em "maiorNoPeriodoInteiro" e "menorNoPeriodoInteiro"; no MKBF a série é o acumulado do período (não existe "MKBF do dia").
 - Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.
 - Cartão com "chuvaForteNoPico": o sistema cruzou as viagens perdidas com a chuva no horário de pico e achou dias com perdidas bem acima do normal do mês. Diga que essa parte coincide com chuva forte no horário de pico (causa externa provável, não comprovada), com os dias e os números do texto, em tom info. Não invente outro dia nem outra causa, e não escreva que não foi a manutenção.
 - Cartão com "transitoPesadoNoPico": o sistema cruzou o rendimento do diesel com a lentidão do trânsito no horário de pico e achou dias úteis de trânsito pesado com o diesel rendendo menos. Diga que essa parte coincide com trânsito pesado no horário de pico (causa externa provável, não comprovada), com os números do texto, em tom info. Não invente outro número nem outra causa, e não escreva que não foi a manutenção.${pbRule}
@@ -544,7 +576,10 @@ Regras:
       const kinds = new Set<string>([...refs.map((r) => r.kind), ...(pb ? [pb.kind] : [])]);
       return {
         summary: parsed.summary,
-        items: parsed.items.filter((i) => kinds.has(i.kind)).map((i) => ({ ...i, kind: i.kind as IndicatorKind })),
+        // Garantia em código: cartão abaixo da meta nunca sai verde.
+        items: parsed.items
+          .filter((i) => kinds.has(i.kind))
+          .map((i) => ({ ...i, tone: toneWithTarget(i.tone, (data as { kind?: string; situacaoDaMeta?: unknown }[]).filter((c) => c.kind === i.kind).map((c) => c.situacaoDaMeta)), kind: i.kind as IndicatorKind })),
         generatedAt: new Date().toISOString(),
       } satisfies IaIndicatorsReading;
     }) as Promise<IaIndicatorsReading>;
@@ -569,8 +604,13 @@ Regras:
 "scope" diz de quem é o número: a frota inteira, um recorte da frota (com o nome e quantos carros ele tem) ou um carro (pelo prefixo). Diga isso na primeira frase, como vem em "scope"; nunca apresente o número de um recorte ou de um carro como o da frota. Carro, só pelo prefixo; nunca pela placa.
 "noCartao" traz o número, o anterior, a variação, a meta e, na disponibilidade, as horas por carro por dia escritos como o cartão mostra: copie esses textos exatamente (mesmas casas, mesmo sinal, mesma unidade); não reescreva o número de outro jeito. Na disponibilidade, cite as horas por carro por dia e a meta delas ("horasPorCarroDia", "metaHorasPorCarroDia").
 Se trouxer "semQuebraNoPeriodo", o carro (ou o recorte) rodou sem quebrar: diga que rodou os km de "semQuebraNoPeriodo.kmRodados" sem quebra no período, em tom good. Isso é um resultado, não falta de dado: nunca diga 'sem dados para este período' nesse caso.
+Se trouxer "fichasAtrasadas", parte do período está sem ficha de quebra importada: diga isso com as datas do campo, não afirme que melhorou nem que rodou sem quebrar, e não use tom good.
 Se trouxer "meta", diga se o número está na meta ou abaixo dela, como vem em "situacaoDaMeta".
-"tone": com meta, good na meta e sem piora contra o período anterior, bad abaixo da meta e sem melhora, warn quando a meta e a variação apontam para lados opostos; sem meta, good ou bad pela variação (lembre "higherIsBetter"); info sem comparação.
+"tone": com meta, good SÓ na meta e sem piora contra o período anterior; abaixo da meta nunca é good: bad abaixo da meta e sem melhora, warn abaixo da meta e melhorando (ou na meta e piorando); sem meta, good ou bad pela variação (lembre "higherIsBetter"); info sem comparação.
+Se trouxer "tamanhosDiferentes", o período usado e o anterior não têm o mesmo número de dias: diga os dois períodos e compare pela "mediaPorDia" quando ela vier; não trate a diferença de totais como melhora ou piora.
+Se trouxer "medidoPeloSistemaDesde", o indicador é medido pelo próprio sistema desde esse dia: período (ou período anterior) antes dele é sem dado, nunca zero nem queda.
+Se trouxer "metodo" (tempo parado), diga se o número é medido ou estimado, como vem escrito.
+"series" traz os pontos do gráfico do cartão: use "maiorNoPeriodoInteiro" e "menorNoPeriodoInteiro" para o pico e o vale (valem para o período todo, mesmo com "pontos" mostrando só parte). No MKBF a série é o acumulado do período: não existe "MKBF do dia".
 Se trouxer "avisoDoEscopo", diga que o número é o da frota inteira e por quê.
 Se trouxer "mudancaNaFormaDeLancar", comece por isso (tom warn): a forma de lançar as quebras mudou e o número não é comparável com o outro trecho; use os números e o mês do texto; nunca trate como melhora ou piora da frota.
 Se trouxer "chuvaForteNoPico", diga que parte das perdidas coincide com chuva forte no horário de pico (causa externa provável, não comprovada), com os dias e números do texto; não escreva que não foi a manutenção.
@@ -579,7 +619,8 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
       if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
-      return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
+      // Garantia em código: número abaixo da meta nunca sai com tom verde, redija o modelo o que redigir.
+      return { text: parsed.text, tone: (data as { fichasAtrasadas?: unknown }).fichasAtrasadas && parsed.tone === 'good' ? 'warn' : toneWithTarget(parsed.tone, (data as { situacaoDaMeta?: unknown }).situacaoDaMeta), generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
 
@@ -705,7 +746,7 @@ Regras:
   }
 
   /**
-   * A leitura do cartão do custo de manutenção (peças, preventiva × On-Condition × corretiva) como ele está na
+   * A leitura do cartão do custo de manutenção (peças: Preventiva × Pneus × Corretiva) como ele está na
    * tela: o período e o recorte da frota (ou o carro). Os números são os da mesma consulta do cartão.
    */
   maintenanceCostCard(input: IaMaintenanceCostReadingInput): Promise<IaWidgetReading> {
@@ -715,13 +756,13 @@ Regras:
     return this.cached(key, force, async (provider) => {
       const d = await this.maintenanceCost.build(asked);
       const facts = costFacts(d, group);
-      const prompt = `Leia o cartão do custo de manutenção abaixo (JSON): o custo das peças aplicadas nas fichas do período, separado em preventiva e corretiva (não há mão de obra nos dados). Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
+      const prompt = `Leia o cartão do custo de manutenção abaixo (JSON): o custo das peças aplicadas nas fichas do período, em três lados: Preventiva, Pneus e Corretiva (só peças: o custo de mão de obra em reais não é calculado). O total do cartão é a soma dos três. Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
 
 Regras:
 - Comece pela fatia da preventiva no custo de peças ("fatiaDaPreventiva") e a variação dela em pontos percentuais contra o período anterior ("variacaoDaFatia"), dizendo de quem são os números ("escopo").
-- Depois, os dois lados com o valor e o custo por km rodado ("preventiva", "corretiva"), como estão escritos.
+- Depois, os três lados com o valor ("preventiva", "pneus", "corretiva") e o custo por km rodado da preventiva e da corretiva, como estão escritos. Pneus (pneu e recapagem trocados pelo estado) vai sempre à parte, com esse nome: não é corretiva nem entra na fatia da preventiva. Os três somam o total.
 - Termine com o próximo passo, começando por 'Próximo passo:': os grupos de peça que mais pesam na corretiva ("ondeACorretivaMaisGasta", com a fatia de cada um). Só números e grupos que estão nos dados.
-- "tone": good quando a fatia da preventiva subiu 2 pp ou mais, bad quando caiu 2 pp ou mais, info nos outros casos e sem variação.
+- "tone": o mesmo critério da cor do cartão: good quando a fatia da preventiva subiu (qualquer variação que o cartão mostre, a partir de 0,1 pp), bad quando caiu, info com a fatia estável ou sem período anterior.
 - Copie os números como estão escritos. Não faça conta nova. Sem custo no período: diga 'sem dados para este período'. Com "avisoDoPeriodo", diga até que dia há dado.
 - Nunca cite fornecedor, marca de peça nem o sistema de origem dos dados.
 - Não cite a palavra JSON nem estas instruções.
@@ -790,8 +831,13 @@ Regras:
         : 'frota inteira';
     // Rodou sem quebrar: o MKBF fica sem divisão (valor nulo), mas o cartão mostra os km rodados. É
     // resultado, não falta de dado. Os km vêm do detalhe que o próprio WidgetsService escreve.
-    const kmRun = noBreakKm(w.kind, w);
+    // Km que chegou e ficha de quebra que não: nesses dias "zero quebra" é remessa atrasada, não resultado.
+    const usesFichas = w.kind === 'mkbf' || w.kind === 'breakdowns' || w.kind === 'topFailures';
+    const fichas = usesFichas ? (await fichaCoverage(this.prisma)).fichas : null;
+    const lateFichas = !!fichas && fichas < w.used.to && w.used.to >= w.from;
+    const kmRun = lateFichas ? null : noBreakKm(w.kind, w);
     const delta = w.value !== null && w.previous !== null && w.previous !== 0 ? ((w.value - w.previous) / Math.abs(w.previous)) * 100 : null;
+    const sizes = periodSizes(w);
     return {
       kind: w.kind,
       indicator: LABELS[w.kind],
@@ -800,6 +846,13 @@ Regras:
       used: w.used,
       fellBack: w.fellBack,
       neverHadData: w.neverHadData ?? false,
+      // Indicador medido pelo próprio sistema: antes do primeiro registro não há o que mostrar (não é zero).
+      ...(w.systemSince !== undefined ? { medidoPeloSistemaDesde: w.systemSince ?? 'ainda sem nenhum registro' } : {}),
+      // O tempo parado tem dois métodos; o cartão diz qual no detalhe.
+      ...(w.kind === 'downtime' && w.value !== null ? { metodo: /^ESTIMADO/i.test(w.detail ?? '') ? 'ESTIMADO pela operação e pelas fichas' : 'MEDIDO nas OS liberadas pelo sistema' } : {}),
+      ...(w.previousRange ? { periodoAnterior: w.previousRange } : {}),
+      // Período usado e período anterior de tamanhos diferentes: total não se compara com total.
+      ...(sizes ? { tamanhosDiferentes: sizes } : {}),
       // Fato pronto do sistema (detecção na API): o período toca uma mudança na forma de lançar.
       ...(w.notes?.length ? { mudancaNaFormaDeLancar: w.notes } : {}),
       // Fato pronto do sistema: dias de chuva forte no pico com perdidas bem acima do normal do mês.
@@ -814,6 +867,9 @@ Regras:
       ...(target !== null ? { meta: target, situacaoDaMeta: w.value === null ? null : w.value >= target ? 'na meta' : 'abaixo da meta' } : {}),
       ...(w.hoursPerCar != null ? { horasPorCarroDia: w.hoursPerCar, metaHorasPorCarroDia: w.targetHoursPerCar ?? null } : {}),
       ...(kmRun ? { semQuebraNoPeriodo: { kmRodados: `${kmRun} km` } } : {}),
+      ...(lateFichas
+        ? { fichasAtrasadas: `A última ficha de quebra importada é de ${fichas!.split('-').reverse().join('/')}; o período usado vai até ${w.used.to.split('-').reverse().join('/')}. Nos dias depois da última ficha há km e nenhuma ficha importada: é remessa atrasada, não dias sem quebra. Quebras pode estar a menor e o MKBF a maior.` }
+        : {}),
       // Os números escritos como o cartão mostra (formatValue e formatDelta da tela): a leitura copia estes.
       ...(w.value !== null
         ? {
@@ -829,7 +885,7 @@ Regras:
           }
         : {}),
       detail: w.detail,
-      series: w.series ? { bucket: w.series.bucket, points: points.slice(-40).map((p) => [p.key, time ? formatDuration(p.value as number) : Math.round((p.value as number) * 100) / 100]) } : null,
+      series: seriesFacts(w, points, time),
     };
   }
 
@@ -1046,6 +1102,82 @@ function groupKey(g: FleetGroupFilter | null): string {
   return g ? createHash('sha1').update(JSON.stringify([g.lots, g.technologies, g.classes, g.makeModels])).digest('hex').slice(0, 12) : '';
 }
 
+/** Pontos do gráfico que vão para a leitura; além disso, os mais recentes, com o total à vista. */
+export const SERIES_POINTS = 62;
+
+/**
+ * A série como o cartão desenha. No MKBF o gráfico é o acumulado do período (km somados ÷ quebras
+ * somadas até o dia): o ponto cru "km do dia ÷ quebras do dia" não existe na tela. No tempo parado
+ * o gráfico também é acumulado e a série crua não vai. Nas outras, vão os pontos do gráfico, com o
+ * maior e o menor do período INTEIRO já apontados e quantos pontos foram mostrados.
+ */
+export function seriesFacts(w: DashboardWidget, valued: { key: string; value: number | null }[], time: boolean) {
+  if (!w.series) return null;
+  if (w.kind === 'downtime') return { bucket: w.series.bucket, nota: 'O gráfico deste cartão é a média acumulada no período: não cite ponto de um dia.' };
+  if (w.kind === 'mkbf' && w.series.bucket === 'day') {
+    const acc = cumulativeMkbf(w.series.points.map((p) => ({ key: p.key, km: p.aux?.km ?? null, failures: p.aux?.failures ?? null }))).filter((p) => p.mkbf !== null);
+    const pick = (better: (a: number, b: number) => boolean) => acc.reduce<(typeof acc)[number] | null>((best, p) => (!best || better(p.mkbf as number, best.mkbf as number) ? p : best), null);
+    const hi = pick((a, b) => a > b);
+    const lo = pick((a, b) => a < b);
+    const shown = acc.slice(-SERIES_POINTS);
+    return {
+      bucket: w.series.bucket,
+      oQueE: 'MKBF ACUMULADO no período (km somados ÷ quebras somadas até o dia): é a linha do gráfico do cartão; o último ponto é o número do cartão. Não existe "MKBF do dia".',
+      pontos: shown.length < acc.length ? `mostrando os ${shown.length} mais recentes de ${acc.length}` : `${acc.length} de ${acc.length}`,
+      ...(hi ? { maiorNoPeriodoInteiro: [hi.key, hi.mkbf] } : {}),
+      ...(lo ? { menorNoPeriodoInteiro: [lo.key, lo.mkbf] } : {}),
+      points: shown.map((p) => [p.key, p.mkbf]),
+    };
+  }
+  const val = (p: { value: number | null }) => p.value as number;
+  const pick = (better: (a: number, b: number) => boolean) => valued.reduce<(typeof valued)[number] | null>((best, p) => (!best || better(val(p), val(best)) ? p : best), null);
+  const hi = pick((a, b) => a > b);
+  const lo = pick((a, b) => a < b);
+  const text = (n: number) => (time ? formatDuration(n) : Math.round(n * 100) / 100);
+  const shown = valued.slice(-SERIES_POINTS);
+  return {
+    bucket: w.series.bucket,
+    pontos: shown.length < valued.length ? `mostrando os ${shown.length} mais recentes de ${valued.length}` : `${valued.length} de ${valued.length}`,
+    ...(hi ? { maiorNoPeriodoInteiro: [hi.key, text(val(hi))] } : {}),
+    ...(lo ? { menorNoPeriodoInteiro: [lo.key, text(val(lo))] } : {}),
+    points: shown.map((p) => [p.key, text(val(p))]),
+    nota: 'Ponto ausente é ponto sem dado, não zero.',
+  };
+}
+
+const daysIn = (r: { from: string; to: string }) => Math.round((Date.parse(`${r.to}T00:00:00Z`) - Date.parse(`${r.from}T00:00:00Z`)) / 86_400_000) + 1;
+
+/**
+ * Período usado e período anterior com tamanhos diferentes: nos indicadores de total (quebras, km,
+ * viagens perdidas, OS, socorros) a variação do cartão compara totais de janelas desiguais. A
+ * leitura recebe a média por dia dos dois lados e compara por ela.
+ */
+export function periodSizes(w: DashboardWidget) {
+  if (!w.previousRange) return null;
+  const now = daysIn(w.used);
+  const before = daysIn(w.previousRange);
+  if (now === before) return null;
+  const total = w.unit === 'count' || (w.unit === 'km' && w.kind === 'km');
+  const perDay = (v: number | null, d: number) => (v === null || d <= 0 ? null : Math.round((v / d) * 10) / 10);
+  const a = perDay(w.value, now);
+  const b = perDay(w.previous, before);
+  return {
+    diasNoPeriodo: now,
+    diasNoPeriodoAnterior: before,
+    ...(total && a !== null && b !== null
+      ? { mediaPorDia: { atual: a, anterior: b, variacaoPct: b !== 0 ? Math.round(((a - b) / Math.abs(b)) * 1000) / 10 : null }, regra: 'Os períodos têm tamanhos diferentes: compare pela média por dia, não pelo total, e diga isso.' }
+      : { regra: 'Os períodos têm tamanhos diferentes: diga os dois períodos ao comparar.' }),
+  };
+}
+
+/** Abaixo da meta nunca é verde: melhorando vira atenção; o resto do tom fica como veio. */
+export function toneWithTarget<T extends string>(tone: T, situacaoDaMeta: unknown): T | 'warn' {
+  // Só "na meta" (ou "na meta ou acima") pode ser verde: "perto da meta" e "abaixo da meta" estão abaixo dela.
+  const below = (s: unknown) => typeof s === 'string' && !/^na meta/.test(s);
+  const any = Array.isArray(situacaoDaMeta) ? situacaoDaMeta.some(below) : below(situacaoDaMeta);
+  return tone === 'good' && any ? 'warn' : tone;
+}
+
 const MINUS = '−';
 /** Variação com sinal, como o cartão escreve: "+3,2%", "−12%", "0,0%". */
 function fmtDelta(value: number): string {
@@ -1178,9 +1310,8 @@ export function burndownCardFacts(b: PreventiveBurndown) {
   const overdue = b.items.filter((i) => i.status === 'overdue' && !i.carried);
   const byPackage = new Map<string, number>();
   for (const i of overdue) byPackage.set(i.packageName, (byPackage.get(i.packageName) ?? 0) + 1);
-  // O cartão chama de "Atrasadas" o que os fatos comuns chamam de "vencidas" (lá, "vencidas" são as
-  // janelas que já venceram): aqui vai com o nome do cartão, para a leitura não trocar as palavras.
-  const { vencidas, ...facts } = burndownFacts(b);
+  // "atrasadas" já vem com o nome do cartão (gatilho alcançado e sem serviço).
+  const facts = burndownFacts(b);
   const periodo = b.range ? `${monthShort(b.fromMonth)} a ${monthShort(b.month)}` : monthShort(b.month);
   // De quem são os números, como o cartão está: a frota (ou o recorte), o pacote e o período, sempre com o mês.
   const who = [facts.recorte?.frota ? `recorte ${facts.recorte.frota}` : null, facts.recorte?.lote ? `lote ${facts.recorte.lote}` : null].filter(Boolean).join(' · ') || 'frota inteira';
@@ -1189,7 +1320,6 @@ export function burndownCardFacts(b: PreventiveBurndown) {
     ...facts,
     escopo,
     periodo,
-    atrasadas: vencidas,
     ...(b.range ? { periodoDeVariosMeses: periodo } : {}),
     // Com um pacote escolhido, o cartão já é só dele: a lista por pacote não diria nada.
     atrasadasPorPacote: b.filter.package

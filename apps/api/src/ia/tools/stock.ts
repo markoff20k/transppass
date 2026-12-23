@@ -1,14 +1,17 @@
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
-import { formatReaisShort, isAwaitingWithdrawal, isAwaitingWorkOrder, isRequestBlocking, type KanbanRow, type PoolComponentRow, type ToolRow } from '@app/shared';
+import { isAwaitingWithdrawal, isAwaitingWorkOrder, isRequestBlocking, type GarageFlow, type KanbanRow, type PoolComponentRow, type ToolRow } from '@app/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { MaterialsService } from '../../materials/materials.service';
 import type { IaToolDef } from '../ia-tools.service';
+import { carNotFound, carRefInput, carRefJsonSchema, lookupVehicleRef } from './car-ref';
+import { fmtDateTimeSP } from './common';
 
 /**
  * Ferramentas de estoque da ia.Transppass: o almoxarifado agora (reposição, balcão,
  * peças aguardando com prazo, ferramentas e pool) e o consumo de peças num período
- * (custo, quem mais consome e o que vai faltar). Só leitura; respostas compactas,
+ * (quantidades, quem mais consome e o que vai faltar; o custo em reais é de custo_pecas, a base
+ * única). Só leitura; respostas compactas,
  * com chaves em português e valores já formatados.
  */
 
@@ -19,6 +22,8 @@ export interface StockToolsDeps {
   materials: MaterialsService;
   /** Acha o carro pelo prefixo do CCO, número ou placa; sem ela, a busca é feita aqui. */
   findVehicle?: (code: string) => Promise<StockVehicleRef | null>;
+  /** O fluxo da garagem do Dashboard: a etapa Bacalhau daqui é a mesma de frota_agora. */
+  garageFlow?: { build(now?: Date): Promise<GarageFlow> };
   /** Relógio injetável para os testes. */
   now?: () => Date;
 }
@@ -40,6 +45,8 @@ const POOL_LABELS: Record<string, string> = { IN_STOCK: 'no almoxarifado', IN_US
 
 const carOf = (v: { code: string; ccoPrefix?: string | null } | null | undefined) => (v ? (v.ccoPrefix ?? v.code) : null);
 const num = (v: unknown) => Number(v ?? 0);
+/** "mostrando N de M" quando a lista foi cortada; "M de M" quando veio inteira. */
+const showing = (n: number, total: number) => (n < total ? `mostrando ${n} de ${total}` : `${total} de ${total}`);
 const qty = (v: number) => (Number.isInteger(v) ? v : Math.round(v * 100) / 100);
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const isoDay = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
@@ -140,6 +147,16 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
     };
   });
 
+  // Bacalhau = a etapa Bacalhau do fluxo da garagem (a regra única do Dashboard e de frota_agora):
+  // inclui o carro que o cadastro ainda mostra na fila e está travado por peça. Sem o fluxo
+  // injetado (testes), vale o status do carro.
+  const flow = deps.garageFlow ? await deps.garageFlow.build(now).catch(() => null) : null;
+  let flowBacalhau: string[] | null = null;
+  if (flow) {
+    const ids = flow.stages.part.cars.map((c) => c.vehicleId);
+    const labels = new Map((ids.length ? await deps.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, ccoPrefix: true } }) : []).map((v) => [v.id, carOf(v) as string]));
+    flowBacalhau = flow.stages.part.cars.map((c) => labels.get(c.vehicleId) ?? c.vehicleCode);
+  }
   const byStage = (s: ReturnType<typeof requestStage>) => rows.filter((x) => x.stage === s);
   const distinctCars = (list: typeof rows) => [...new Set(list.map((x) => carOf(x.vehicle)).filter((c): c is string => Boolean(c)))];
   const stopped = rows.filter((x) => x.segura);
@@ -175,9 +192,9 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
   if (overdueStopped.length) alertas.push(`${overdueStopped.length} peça${overdueStopped.length > 1 ? 's' : ''} com prazo vencido travando carro na oficina (${distinctCars(overdueStopped).join(', ')})`);
   const overdueOther = overdue.length - overdueStopped.length;
   if (overdueOther > 0) alertas.push(`${overdueOther} peça${overdueOther > 1 ? 's' : ''} aguardando com prazo vencido`);
-  if (bacalhau.length) {
-    const cars = distinctCars(bacalhau);
-    alertas.push(`${cars.length} carro${cars.length > 1 ? 's' : ''} parado${cars.length > 1 ? 's' : ''} aguardando peça (bacalhau): ${cars.join(', ')}`);
+  const bacalhauCars = flowBacalhau ?? distinctCars(bacalhau);
+  if (bacalhauCars.length) {
+    alertas.push(`${bacalhauCars.length} carro${bacalhauCars.length > 1 ? 's' : ''} em Bacalhau (parado${bacalhauCars.length > 1 ? 's' : ''} aguardando peça, a etapa Bacalhau do fluxo da garagem): ${bacalhauCars.join(', ')}`);
   }
   const zeroA = zeroKanban.filter((k) => k.abcClass === 'A');
   if (zeroA.length) alertas.push(`${zeroA.length} item${zeroA.length > 1 ? 's' : ''} curva A zerado${zeroA.length > 1 ? 's' : ''} no ponto de pedido: ${zeroA.slice(0, 4).map((k) => k.description).join('; ')}`);
@@ -191,14 +208,15 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
   }
 
   const out: Record<string, unknown> = {
-    agora: now.toISOString(),
+    agora: fmtDateTimeSP(now),
     alertas: alertas.length ? alertas : ['Nenhum risco no almoxarifado agora: nada zerado com pedido esperando, nenhuma peça com prazo vencido, nenhum carro parado por peça.'],
     resumo: {
       itensNoOuAbaixoDoPontoDePedido: kanban.length,
       zeradosNoPontoDePedido: zeroKanban.length,
       pedidosEmAberto: rows.length,
       carrosNaOficinaTravadosPorPeca: distinctCars(stopped).length,
-      bacalhau: distinctCars(bacalhau).length,
+      bacalhau: bacalhauCars.length,
+      bacalhauNota: 'Carros na etapa Bacalhau do fluxo da garagem: o mesmo número do Dashboard e de frota_agora (conta também o carro da fila travado por peça).',
       pecasComPrazoVencido: overdue.length,
       ferramentasComCalibracaoVencida: calExpired.length,
     },
@@ -206,8 +224,9 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
 
   if (foco === 'reposicao' || foco === 'tudo') {
     out.reposicao = {
-      nota: 'Lista do ponto de pedido (kanban): itens com saldo no ponto ou abaixo. "pedidosEsperando" conta pedidos da oficina e da triagem que esperam o item, não compras; o sistema não registra pedido de compra ao fornecedor. "prazoFornecedorDias" é o prazo cadastrado do fornecedor.',
+      nota: 'Lista do ponto de pedido (kanban): itens com saldo no ponto ou abaixo. "pedidosEsperando" conta pedidos da oficina e da triagem que esperam o item, não compras: pedido de compra ao fornecedor não é guardado no sistema. "slaGarantiaDias" é o prazo acordado com o fornecedor para responder a reclamação de GARANTIA; o prazo padrão de entrega de cada fornecedor não é cadastrado. O prazo de chegada de cada peça aguardada é guardado e vem em "pedidos" (prazoDaPeca).',
       total: kanban.length,
+      mostrando: showing(Math.min(20, kanban.length), kanban.length),
       zerados: zeroKanban.length,
       comPedidosEsperando: kanban.filter((k) => k.pendingRequests > 0).length,
       porCurva: Object.fromEntries(['A', 'B', 'C'].map((c) => [c, kanban.filter((k) => k.abcClass === c).length])),
@@ -219,7 +238,7 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
         ...(k.reorderQty ? { loteDeReposicao: k.reorderQty } : {}),
         curva: k.abcClass,
         fornecedor: k.supplierName,
-        prazoFornecedorDias: k.supplierSlaDays,
+        slaGarantiaDias: k.supplierSlaDays,
         ...(k.pendingRequests ? { pedidosEsperando: k.pendingRequests } : {}),
         ...(k.isPreventive ? { preventiva: true } : {}),
       })),
@@ -228,11 +247,13 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
 
   if (foco === 'pedidos' || foco === 'tudo') {
     out.pedidos = {
-      nota: 'Pedido preso à falha sem OS (feito na triagem) não deixa carro parado: o carro segue na rua. OS aberta à mão e preventiva encaixada também não contam o carro como parado. "carrosNaOficinaTravadosPorPeca" são os carros parados na oficina com algum serviço esperando peça do balcão; "bacalhau" são os que estão parados só por peça (nenhum serviço andando).',
+      nota: 'Pedido preso à falha sem OS (feito na triagem) não deixa carro parado: o carro segue na rua. OS aberta à mão e preventiva encaixada também não contam o carro como parado. "carrosNaOficinaTravadosPorPeca" são os carros parados na oficina com algum serviço esperando peça do balcão; "bacalhau" são os carros da etapa Bacalhau do fluxo da garagem (parados só por peça, nenhum serviço andando): a mesma lista de frota_agora. "prazoDaPeca" é a data prevista de chegada de cada peça aguardada.',
       porSituacao: Object.fromEntries((Object.keys(STAGE_LABEL) as (keyof typeof STAGE_LABEL)[]).map((s) => [STAGE_LABEL[s], byStage(s).length]).filter(([, n]) => n)),
       carrosNaOficinaTravadosPorPeca: distinctCars(stopped),
-      bacalhau: distinctCars(bacalhau),
+      bacalhau: bacalhauCars,
       comPrazoVencido: overdue.map((x) => x.out),
+      total: rows.length,
+      mostrando: `${showing(Math.min(10, rows.length), rows.length)} (os mais antigos primeiro)`,
       maisAntigos: rows.slice(0, 10).map((x) => x.out),
     };
   }
@@ -252,6 +273,8 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
     };
     out.poolRotativo = {
       porSituacao: Object.fromEntries(Object.entries(pool.reduce<Record<string, number>>((a, p) => ({ ...a, [POOL_LABELS[p.status] ?? p.status]: (a[POOL_LABELS[p.status] ?? p.status] ?? 0) + 1 }), {}))),
+      total: pool.length,
+      mostrando: showing(Math.min(15, pool.length), pool.length),
       itens: pool.slice(0, 15).map((p) => ({
         serie: p.serialNumber,
         componente: `${p.materialCode} ${p.materialDescription}`,
@@ -269,16 +292,6 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
 
 type ConsumoInput = { de: string; ate: string; carro?: string; grupo?: string; material?: string };
 
-async function defaultFindVehicle(prisma: PrismaService, code: string): Promise<StockVehicleRef | null> {
-  const c = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!c) return null;
-  return prisma.vehicle.findFirst({
-    where: { OR: [{ ccoPrefix: c }, { code: { equals: c, mode: 'insensitive' } }, { plate: { equals: c, mode: 'insensitive' } }, { code: { endsWith: c } }] },
-    orderBy: { code: 'asc' },
-    select: { id: true, code: true, ccoPrefix: true },
-  });
-}
-
 async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
   const { prisma } = deps;
   if (i.ate < i.de) return { erro: 'A data final vem antes da inicial' };
@@ -289,8 +302,14 @@ async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
 
   let vehicle: StockVehicleRef | null = null;
   if (i.carro) {
-    vehicle = deps.findVehicle ? await deps.findVehicle(i.carro) : await defaultFindVehicle(prisma, i.carro);
-    if (!vehicle) return { erro: `Carro ${i.carro} não encontrado na frota` };
+    if (deps.findVehicle) {
+      vehicle = await deps.findVehicle(i.carro);
+      if (!vehicle) return carNotFound(i.carro);
+    } else {
+      const found = await lookupVehicleRef(prisma, i.carro);
+      if (found.status !== 'found') return carNotFound(found);
+      vehicle = found.vehicle;
+    }
   }
   const material = i.material?.trim();
   const filter: Prisma.MaintenanceRecordMaterialWhereInput = {
@@ -308,7 +327,7 @@ async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
   const last = await prisma.maintenanceRecordMaterial.findFirst({ orderBy: { appliedAt: 'desc' }, select: { appliedAt: true } });
   const dadosAte = last ? fmtDay(isoDay(last.appliedAt)) : null;
   const where: Prisma.MaintenanceRecordMaterialWhereInput = { ...filter, ...carFilter, appliedAt: { gte: from, lt: to } };
-  const total = await prisma.maintenanceRecordMaterial.aggregate({ where, _sum: { totalCost: true, quantity: true }, _count: { _all: true } });
+  const total = await prisma.maintenanceRecordMaterial.aggregate({ where, _sum: { quantity: true }, _count: { _all: true } });
   if (!total._count._all) {
     return { ...recorte, semDados: 'Sem dados para este período', ...(dadosAte ? { dadosAte } : {}) };
   }
@@ -319,19 +338,13 @@ async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
   const days = Math.max(1, Math.round((effectiveTo.getTime() - from.getTime()) / DAY));
   const fleetWhere: Prisma.MaintenanceRecordMaterialWhereInput = { ...filter, appliedAt: { gte: from, lt: effectiveTo }, materialCode: { not: null } };
 
-  const [prev, mats, matsQty, classes, cars, fleetByMat] = await Promise.all([
-    prisma.maintenanceRecordMaterial.aggregate({ where: prevWhere, _sum: { totalCost: true }, _count: { _all: true } }),
-    prisma.maintenanceRecordMaterial.groupBy({ by: ['materialCode', 'description'], where, _sum: { totalCost: true, quantity: true }, orderBy: { _sum: { totalCost: 'desc' } }, take: 12 }),
-    prisma.maintenanceRecordMaterial.groupBy({ by: ['materialCode', 'description'], where, _sum: { totalCost: true, quantity: true }, orderBy: { _sum: { quantity: 'desc' } }, take: 8 }),
-    prisma.maintenanceRecordMaterial.groupBy({ by: ['className'], where, _sum: { totalCost: true }, orderBy: { _sum: { totalCost: 'desc' } }, take: 10 }),
-    vehicle ? Promise.resolve([]) : prisma.maintenanceRecordMaterial.groupBy({ by: ['vehicleId'], where: { ...where, vehicleId: { not: null } }, _sum: { totalCost: true }, _count: { _all: true }, orderBy: { _sum: { totalCost: 'desc' } }, take: 10 }),
-    prisma.maintenanceRecordMaterial.groupBy({ by: ['materialCode'], where: fleetWhere, _sum: { quantity: true, totalCost: true }, _count: { _all: true } }),
+  const [prev, matsQty, classes, cars, fleetByMat] = await Promise.all([
+    prisma.maintenanceRecordMaterial.aggregate({ where: prevWhere, _count: { _all: true } }),
+    prisma.maintenanceRecordMaterial.groupBy({ by: ['materialCode', 'description'], where, _sum: { quantity: true }, orderBy: { _sum: { quantity: 'desc' } }, take: 8 }),
+    prisma.maintenanceRecordMaterial.groupBy({ by: ['className'], where, _count: { _all: true }, orderBy: { _count: { className: 'desc' } }, take: 10 }),
+    vehicle ? Promise.resolve([]) : prisma.maintenanceRecordMaterial.groupBy({ by: ['vehicleId'], where: { ...where, vehicleId: { not: null } }, _count: { _all: true }, orderBy: { _count: { vehicleId: 'desc' } }, take: 10 }),
+    prisma.maintenanceRecordMaterial.groupBy({ by: ['materialCode'], where: fleetWhere, _sum: { quantity: true }, _count: { _all: true } }),
   ]);
-  const prevClasses = classes.length
-    ? await prisma.maintenanceRecordMaterial.groupBy({ by: ['className'], where: { ...prevWhere, className: { in: classes.map((c) => c.className).filter((c): c is string => c !== null) } }, _sum: { totalCost: true } })
-    : [];
-  const prevByClass = new Map(prevClasses.map((c) => [c.className, num(c._sum.totalCost)]));
-
   const carIds = (cars as { vehicleId: string | null }[]).map((c) => c.vehicleId as string);
   const carNames = new Map(
     carIds.length ? (await prisma.vehicle.findMany({ where: { id: { in: carIds } }, select: { id: true, code: true, ccoPrefix: true } })).map((v) => [v.id, carOf(v)]) : [],
@@ -353,49 +366,36 @@ async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
       const daily = num(m._sum.quantity) / days;
       const saldo = num(s.stockQty);
       const cobertura = saldo <= 0 ? 0 : saldo / daily;
-      return { m, s, daily, saldo, cobertura, custo: num(m._sum.totalCost) };
+      return { m, s, daily, saldo, cobertura };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null && x.cobertura < COVERAGE_RISK_DAYS)
-    .sort((a, b) => a.cobertura - b.cobertura || b.custo - a.custo);
+    .sort((a, b) => a.cobertura - b.cobertura || b.daily - a.daily);
 
-  const cur = num(total._sum.totalCost);
-  const prevCost = num(prev._sum.totalCost);
-  const matOut = (m: (typeof mats)[number]) => ({
-    codigo: m.materialCode,
-    material: m.description,
-    qtd: qty(num(m._sum.quantity)),
-    custo: formatReaisShort(num(m._sum.totalCost)),
-    participacao: cur > 0 ? `${(Math.round((num(m._sum.totalCost) / cur) * 1000) / 10).toLocaleString('pt-BR')}%` : null,
-  });
+  const matOut = (m: (typeof matsQty)[number]) => ({ codigo: m.materialCode, material: m.description, qtd: qty(num(m._sum.quantity)) });
+  const prevCount = prev._count._all;
 
   return {
     ...recorte,
     ...(dadosAte ? { dadosAte } : {}),
-    ...(effectiveTo < to ? { aviso: `As fichas vão só até ${dadosAte}: o período pedido está incompleto e a comparação com o anterior fica desigual.` } : {}),
-    total: { custo: formatReaisShort(cur), pecasAplicadas: total._count._all, quantidade: qty(num(total._sum.quantity)) },
+    ...(effectiveTo < to ? { aviso: `As peças aplicadas vão só até ${dadosAte}: o período pedido está incompleto e a comparação com o anterior fica desigual.` } : {}),
+    base: 'Toda peça aplicada no período (inclui veículo de apoio e peça sem ficha), porque o estoque é um só. Esta consulta dá QUANTIDADES e risco de faltar. Qualquer valor em reais (total, por grupo, por material, por carro, contra o período anterior) vem de custo_pecas, a base única do cartão Custo de manutenção.',
+    total: { pecasAplicadas: total._count._all, quantidade: qty(num(total._sum.quantity)) },
     periodoAnterior: {
       periodo: `${fmtDay(isoDay(prevFrom))} a ${fmtDay(isoDay(new Date(from.getTime() - DAY)))}`,
-      custo: prev._count._all ? formatReaisShort(prevCost) : 'Sem dados para este período',
-      ...(prev._count._all ? { variacao: pct(cur, prevCost) } : {}),
+      pecasAplicadas: prevCount ? prevCount : 'Sem dados para este período',
+      ...(prevCount ? { variacao: pct(total._count._all, prevCount) } : {}),
     },
-    maisCarosPorCusto: mats.map(matOut),
-    maisConsumidosPorQuantidade: matsQty.map(matOut),
-    gruposPorCusto: classes.map((c) => {
-      const p = prevByClass.get(c.className) ?? 0;
-      return { grupo: c.className ?? 'Sem grupo', custo: formatReaisShort(num(c._sum.totalCost)), ...(p > 0 ? { vsAnterior: pct(num(c._sum.totalCost), p) } : {}) };
-    }),
+    maisConsumidosPorQuantidade: { mostrando: `os ${matsQty.length} primeiros por quantidade`, itens: matsQty.map(matOut) },
+    gruposComMaisPecas: { mostrando: `os ${classes.length} grupos com mais peças aplicadas (não é a lista inteira de grupos)`, itens: classes.map((c) => ({ grupo: c.className ?? 'Sem grupo', pecasAplicadas: c._count._all })) },
     ...(vehicle
       ? {}
       : {
-          carrosPorCusto: (cars as { vehicleId: string | null; _sum: { totalCost: unknown }; _count: { _all: number } }[]).map((c) => ({
-            carro: carNames.get(c.vehicleId as string) ?? '?',
-            custo: formatReaisShort(num(c._sum.totalCost)),
-            pecas: c._count._all,
-          })),
+          carrosComMaisPecas: { mostrando: `os ${cars.length} carros com mais peças aplicadas (não é a lista inteira de carros)`, itens: (cars as { vehicleId: string | null; _count: { _all: number } }[]).map((c) => ({ carro: carNames.get(c.vehicleId as string) ?? '?', pecasAplicadas: c._count._all })) },
         }),
     riscoDeFaltar: {
-      nota: `Cobertura = saldo atual ÷ consumo médio diário da frota inteira em ${days} dia${days > 1 ? 's' : ''} do período${vehicle ? ' (o estoque é um só, então a cobertura não olha só o carro)' : ''}. Entra o item aplicado em 2 fichas ou mais e com cobertura abaixo de ${COVERAGE_RISK_DAYS} dias. Compare com o prazo do fornecedor para recomendar compra antecipada.`,
+      nota: `Cobertura = saldo atual ÷ consumo médio diário da frota inteira em ${days} dia${days > 1 ? 's' : ''} do período${vehicle ? ' (o estoque é um só, então a cobertura não olha só o carro)' : ''}. Entra o item aplicado em 2 fichas ou mais e com cobertura abaixo de ${COVERAGE_RISK_DAYS} dias. O prazo padrão de entrega do fornecedor não é cadastrado: a recomendação de compra parte só da cobertura.`,
       total: risk.length,
+      mostrando: showing(Math.min(15, risk.length), risk.length),
       porNivel: { zerado: risk.filter((x) => x.saldo <= 0).length, critico: risk.filter((x) => x.saldo > 0 && x.cobertura < COVERAGE_CRITICAL_DAYS).length, atencao: risk.filter((x) => x.cobertura >= COVERAGE_CRITICAL_DAYS).length },
       itens: risk.slice(0, 15).map((x) => ({
         codigo: x.s.code,
@@ -406,8 +406,7 @@ async function partsConsumption(deps: StockToolsDeps, i: ConsumoInput) {
         nivel: x.saldo <= 0 ? 'zerado' : x.cobertura < COVERAGE_CRITICAL_DAYS ? 'crítico' : 'atenção',
         paraCobrir30Dias: Math.max(0, Math.ceil(x.daily * 30 - x.saldo)),
         curva: x.s.abcClass,
-        ...(x.s.supplier ? { fornecedor: x.s.supplier.name, prazoFornecedorDias: x.s.supplier.claimSlaDays } : {}),
-        custoNoPeriodo: formatReaisShort(x.custo),
+        ...(x.s.supplier ? { fornecedor: x.s.supplier.name } : {}),
       })),
     },
   };
@@ -422,7 +421,7 @@ export function buildStockTools(deps: StockToolsDeps): IaToolDef[] {
     {
       name: 'almoxarifado',
       description:
-        'O almoxarifado e o balcão de peças AGORA, para avisar riscos: itens no ponto de pedido ou abaixo e zerados (curva ABC, fornecedor, prazo do fornecedor, quantos pedidos esperam cada item); pedidos da oficina e da triagem em aberto (a separar, a entregar, a retirar, aguardando peça com prazo e se venceu), os mais antigos com carro e OS ou falha; quais deixam carro parado e quais carros estão em bacalhau (parados aguardando peça); ferramentas com calibração vencida, a vencer em 30 dias e insuficientes; pool rotativo. Traz "alertas" prontos (ex.: item zerado com carros esperando, peça com prazo vencido segurando carro). Use para "como está o estoque", "o que está faltando", "tem carro parado por peça", "quais peças estão atrasadas", "ferramentas vencidas". Pedido preso a uma falha ainda sem OS não deixa carro parado (o carro está na rua). Para consumo e custo de peças num período, use consumo_pecas.',
+        'O almoxarifado e o balcão de peças AGORA, para avisar riscos: itens no ponto de pedido ou abaixo e zerados (curva ABC, fornecedor, SLA de garantia do fornecedor, quantos pedidos esperam cada item); pedidos da oficina e da triagem em aberto (a separar, a entregar, a retirar, aguardando peça com prazo e se venceu), os mais antigos com carro e OS ou falha; quais deixam carro parado, os carros da etapa Bacalhau (a mesma lista de frota_agora) e o prazo de chegada de cada peça aguardada; ferramentas com calibração vencida, a vencer em 30 dias e insuficientes; pool rotativo. Traz "alertas" prontos (ex.: item zerado com carros esperando, peça com prazo vencido segurando carro). QUANDO USAR: "como está o estoque", "o que está faltando", "tem carro parado por peça", "quais peças estão atrasadas", "ferramentas vencidas". Pedido preso a uma falha ainda sem OS não deixa carro parado (o carro está na rua). Para consumo e custo de peças num período, use consumo_pecas.',
       schema: z.object({ foco: z.enum(FOCOS).optional() }),
       inputSchema: {
         type: 'object',
@@ -435,11 +434,11 @@ export function buildStockTools(deps: StockToolsDeps): IaToolDef[] {
     {
       name: 'consumo_pecas',
       description:
-        'Consumo e custo de peças aplicadas nas fichas de manutenção num período: total gasto, materiais mais caros e mais consumidos, grupos de peça (ex.: FREIO, MOTOR, FUNILARIA) com variação, carros que mais consumiram, comparação com o período anterior de mesmo tamanho e, cruzando com o saldo atual e o consumo médio diário, os itens com risco de faltar (cobertura em dias = saldo ÷ consumo por dia), com quanto comprar para cobrir 30 dias. Use para "quanto gastamos de peça X", "quanto o carro Y gastou de peça", "o que mais consome", "qual grupo de peça mais pesa", "o que vai faltar / o que comprar antes". Filtros opcionais: carro (prefixo ou placa), grupo de peça e material (código ou parte do nome). Os dados das fichas vão até "dadosAte".',
+        'Consumo de peças em QUANTIDADE e risco de faltar: num período, quantas peças foram aplicadas, os materiais mais consumidos, os grupos de peça e os carros com mais peças, a comparação com o período anterior de mesmo tamanho e, cruzando com o saldo atual e o consumo médio diário, os itens com risco de faltar (cobertura em dias = saldo ÷ consumo por dia), com quanto comprar para cobrir 30 dias. QUANDO USAR: "o que mais consome", "o que vai faltar", "o que comprar antes", "quantas lonas de freio usamos em novembro". O QUE NÃO COBRE: qualquer valor em reais (quanto gastamos, custo por grupo, por material ou por carro): isso é custo_pecas, a base única do cartão Custo de manutenção; o saldo e os pedidos de agora (almoxarifado); pedido de compra e prazo padrão de entrega do fornecedor (não são guardados no sistema; o prazo de chegada de cada peça aguardada está em almoxarifado). Filtros opcionais: carro, grupo de peça e material (código ou parte do nome). A saída diz até que dia há peça aplicada ("dadosAte").',
       schema: z.object({
         de: day,
         ate: day,
-        carro: z.string().trim().min(2).max(12).optional(),
+        carro: carRefInput.optional(),
         grupo: z.string().trim().min(2).max(60).optional(),
         material: z.string().trim().min(2).max(80).optional(),
       }),
@@ -448,7 +447,7 @@ export function buildStockTools(deps: StockToolsDeps): IaToolDef[] {
         properties: {
           de: { type: 'string', description: 'Início, AAAA-MM-DD' },
           ate: { type: 'string', description: 'Fim, AAAA-MM-DD (inclusive)' },
-          carro: { type: 'string', description: 'Prefixo do carro (ex.: 81759) ou placa' },
+          carro: carRefJsonSchema,
           grupo: { type: 'string', description: 'Grupo de peça (ex.: FREIO, SUSPENSAO, FUNILARIA); parte do nome serve' },
           material: { type: 'string', description: 'Código do material ou parte da descrição (ex.: LONA DE FREIO)' },
         },

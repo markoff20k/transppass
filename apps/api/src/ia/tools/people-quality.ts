@@ -934,7 +934,7 @@ async function dailyChecklist(deps: PeopleQualityDeps, i: ChecklistInput) {
   const periodo = p.de === p.ate ? fmtKey(p.de) : `${fmtKey(p.de)} a ${fmtKey(p.ate)}`;
   const base = { fonte, periodo, ...(p.notes.length ? { avisos: p.notes } : {}), cobertura };
   const noData = {
-    semDados: `${NO_DATA}: nenhum checklist diário registrado em ${periodo}. Isto não quer dizer que os carros saíram sem conferência, só que não há registro no sistema.`,
+    semDados: `${NO_DATA}: nenhum checklist diário registrado em ${periodo}. Período sem registro não quer dizer que os carros saíram sem conferência.`,
   };
 
   if (car) {
@@ -1350,7 +1350,7 @@ async function componentsLife(deps: PeopleQualityDeps, i: ComponentsInput) {
       fonte,
       recorte,
       semDados:
-        'Nenhum componente rastreado no cadastro: a tela Componentes está vazia. Não é possível dizer que não há componente vencido, só que não há registro.',
+        'Nenhum componente rastreado no cadastro: a tela Vida de componentes está vazia. Não é possível dizer que não há componente vencido, só que não há registro.',
       regra: note,
     };
   }
@@ -1431,12 +1431,12 @@ async function partsLab(deps: PeopleQualityDeps, i: LabInput) {
     }),
   ]);
   const total = span._count._all;
-  const fonte = 'Tela Laboratório de peças (inspeção técnica de peças e fornecedores).';
+  const fonte = 'Tela Qualidade de peças (inspeção técnica de peças e fornecedores).';
   if (!total)
     return {
       fonte,
       semDados:
-        'Nenhuma inspeção de peça registrada no Laboratório de peças ainda. Não é possível dizer que não houve reprovação, só que não há registro.',
+        'Nenhuma inspeção de peça registrada na tela Qualidade de peças ainda. Não é possível dizer que não houve reprovação, só que não há registro.',
     };
 
   const fq = i.fornecedor ? norm(i.fornecedor) : null;
@@ -1738,6 +1738,8 @@ async function openPendings(deps: PeopleQualityDeps, i: PendingInput) {
       'O "Aguardando" do sininho: pendências abertas agora, pelo estado real (fecham sozinhas quando o estado muda).',
     retratoDe: fmtDateTime(everything.generatedAt),
     recorte,
+    rotulosDoSininho:
+      'Os tipos são os rótulos do sininho e não fecham com os indicadores. "Preventiva vencida" e "Preventiva no limite do km" são avisos do sininho (parada programada que passou da data; carro a ±500 km ou 7 dias do limite): o número de preventivas Vencidas é só o da lista Preventivas na tolerância (preventivas_na_tolerancia). "Carro na fila da oficina" inclui o carro da fila travado por peça, que no fluxo conta no Bacalhau: a fila e o Bacalhau do fluxo são os de frota_agora.',
     ...(items.length
       ? {}
       : {
@@ -1911,10 +1913,12 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       comPrevisaoVencida: d.workOrders.overdue,
       abertasOntem: d.workOrders.openedYesterday,
       liberadasOntem: d.workOrders.releasedYesterday,
-      naFila: d.workOrders.inQueue,
-      aguardandoPeca: d.workOrders.waitingPart,
+      osComStatusAberta: d.workOrders.inQueue,
+      osComStatusAguardandoPeca: d.workOrders.waitingPart,
       regra:
         'OS aberta conta a partir da entrada na garagem; a que aguarda atuação, a de limpeza e a OS ligada (preventiva encaixada) ficam fora.',
+      naoEOFluxo:
+        'Estes dois números são OS contadas pelo STATUS da OS, como a Daily mostra. Não são as etapas do fluxo da garagem: a OS com status Aberta inclui o carro da fila travado por peça (que no fluxo conta no Bacalhau), e o Bacalhau do fluxo inclui carros cuja OS não está com o status Aguardando peça. Para "quantos carros na fila" e "quantos em Bacalhau", o número é o de frota_agora. Para "quantas OS abertas agora", o número é o de os_lista.',
     },
     checklistDiarioHoje: checklist,
     falhasMaisFrequentes7Dias: d.topFailures7d.map((f) => ({
@@ -1940,7 +1944,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       ? {
           janela: w30,
           fichas: d.maintenanceRecords.last30,
-          custoDePecas: `R$ ${d.maintenanceRecords.partsCostLast30.toLocaleString('pt-BR')}`,
+          custoDePecas: 'Use custo_pecas com o mesmo período: é a base única de valores em reais (o cartão Custo de manutenção).',
           defeitosMaisConstatados: d.maintenanceRecords.topFound.map((f) => ({
             defeito: f.label,
             fichas: f.count,
@@ -2226,7 +2230,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: TEAM_TOOL_NAME,
       description:
-        'A equipe técnica da manutenção (tela Técnicos e alocação dos mecânicos da Garagem). Traz: quadro (técnicos ativos por especialidade e nível 1/2/3, inspetores, quem atua em elétrico), carga de serviço (serviços abertos por técnico), alocação AGORA (quem está em serviço, em qual carro, OS e serviço, desde quando; quem está livre; serviços sem mecânico), treinamentos (vencidos, a vencer em 30 dias, por tipo, e técnicos de elétrico SEM alta tensão válida) e, com foco "producao" e um período, os serviços concluídos por mecânico com horas de relógio e reaberturas. Use para "tem técnico de elétrico sem alta tensão?", "quais treinamentos vencem?", "quem está com mais serviço?", "quais mecânicos estão livres?", "quem está trabalhando no 81759?" (informe carro), "quantos eletricistas sênior temos?" (informe especialidade), "quem trabalhou no 81759 esta semana e quanto tempo levou?" (foco producao + carro + período). O sistema guarda mecânico, início e fim de cada serviço; só o custo de mão de obra em reais não é calculado.',
+        'A equipe técnica da manutenção (tela Técnicos e alocação dos mecânicos da Garagem). Traz: quadro (técnicos ativos por especialidade e nível 1/2/3, inspetores, quem atua em elétrico), carga de serviço (serviços abertos por técnico), alocação AGORA (quem está em serviço, em qual carro, OS e serviço, desde quando; quem está livre; serviços sem mecânico), treinamentos (vencidos, a vencer em 30 dias, por tipo, e técnicos de elétrico SEM alta tensão válida) e, com foco "producao" e um período, os serviços concluídos por mecânico com horas de relógio e reaberturas. QUANDO USAR: "tem técnico de elétrico sem alta tensão?", "quais treinamentos vencem?", "quem está com mais serviço?", "quais mecânicos estão livres?", "quem está trabalhando no 81759?" (informe carro), "quantos eletricistas sênior temos?" (informe especialidade), "quem trabalhou no 81759 esta semana e quanto tempo levou?" (foco producao + carro + período). O sistema guarda mecânico, início e fim de cada serviço; só o custo de mão de obra em reais não é calculado.',
       schema: teamSchema,
       inputSchema: {
         type: 'object',
@@ -2268,7 +2272,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: CHECKLIST_TOOL_NAME,
       description:
-        'Checklist diário de conservação (tela Checklist; o mesmo número da Daily). Num dia: frota, carros conferidos, aprovados, reprovados e sem checklist, os carros reprovados com os itens reprovados, o conferente e o evento corretivo aberto, os itens que mais reprovam, checklists por conferente e a lista dos carros sem checklist. Num intervalo (até 31 dias): dia a dia, itens que mais reprovam, carros reprovados e conferentes. Com carro: os checklists daquele carro (sem data, os últimos de qualquer dia). Sem data, vale hoje. Use para "quantos carros sem checklist hoje?", "quais itens mais reprovam este mês?", "o 81759 reprovou em quê ontem?", "qual conferente mais reprova?". A saída diz até que dia há checklist registrado; dia sem registro vem como "Sem dados para este período", não como zero.',
+        'Checklist diário de conservação (tela Checklist; o mesmo número da Daily). Num dia: frota, carros conferidos, aprovados, reprovados e sem checklist, os carros reprovados com os itens reprovados, o conferente e o evento corretivo aberto, os itens que mais reprovam, checklists por conferente e a lista dos carros sem checklist. Num intervalo (até 31 dias): dia a dia, itens que mais reprovam, carros reprovados e conferentes. Com carro: os checklists daquele carro (sem data, os últimos de qualquer dia). Sem data, vale hoje. QUANDO USAR: "quantos carros sem checklist hoje?", "quais itens mais reprovam este mês?", "o 81759 reprovou em quê ontem?", "qual conferente mais reprova?". A saída diz até que dia há checklist registrado; dia sem registro vem como "Sem dados para este período", não como zero.',
       schema: checklistSchema,
       inputSchema: {
         type: 'object',
@@ -2287,7 +2291,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: AUDITS_TOOL_NAME,
       description:
-        'Auditorias 5S (mensal) e de conformidade de POPs (trimestral), por área (tela Auditorias). Traz por área a nota atual (0 a 100), a anterior e a variação, a data da última, a próxima data e se está devendo (nunca auditada ou com a próxima data vencida); a nota média de cada tipo; o total devendo (o mesmo da Daily); e, da última auditoria de cada área, o plano de ação e os critérios com nota abaixo do máximo. Com área, traz também o histórico de notas dela. Use para "qual a nota do 5S do almoxarifado?", "como evoluiu?", "quais áreas estão com auditoria devendo?", "quais ações ficaram da última auditoria de conformidade?".',
+        'Auditorias 5S (mensal) e de conformidade de POPs (trimestral), por área (tela Auditorias). Traz por área a nota atual (0 a 100), a anterior e a variação, a data da última, a próxima data e se está devendo (nunca auditada ou com a próxima data vencida); a nota média de cada tipo; o total devendo (o mesmo da Daily); e, da última auditoria de cada área, o plano de ação e os critérios com nota abaixo do máximo. Com área, traz também o histórico de notas dela. QUANDO USAR: "qual a nota do 5S do almoxarifado?", "como evoluiu?", "quais áreas estão com auditoria devendo?", "quais ações ficaram da última auditoria de conformidade?".',
       schema: auditsSchema,
       inputSchema: {
         type: 'object',
@@ -2311,7 +2315,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     },
     {
       name: COMPONENTS_TOOL_NAME,
-      description: `Componentes rastreados com vida útil por km, na visão da frota (tela Componentes): compressor de ar, turbina, bicos injetores, cubos de roda, motor de partida, alternador e baterias de tração. Traz o total rastreado, quantos estão com a vida esperada vencida e quantos perto do fim (${COMPONENT_NEAR_LIFE_PCT}% da vida ou mais), o resumo por tipo (ativos, vencidos, perto do fim, trocas, trocas por falha, vida média real na retirada) e a lista carro a carro com % da vida usada, km restante, dias estimados, motivo da instalação e a vida real do componente anterior. Filtros: carro, tipo, situação e "vencem_em_dias". Com trocas=true, o histórico de trocas com o motivo (falha, preventiva, garantia), a vida real de cada uma e quantas falharam antes da vida esperada. Use para "quantos componentes com a vida vencida e em quais carros?", "qual a vida média real das turbinas?", "quantos alternadores trocados por falha?", "quais baterias de tração vencem nos próximos 30 dias?". Para um carro só dentro do raio-x, raio_x_carro mostra apenas os mais gastos; aqui vêm todos.`,
+      description: `Componentes rastreados com vida útil por km, na visão da frota (tela Vida de componentes): compressor de ar, turbina, bicos injetores, cubos de roda, motor de partida, alternador e baterias de tração. Traz o total rastreado, quantos estão com a vida esperada vencida e quantos perto do fim (${COMPONENT_NEAR_LIFE_PCT}% da vida ou mais), o resumo por tipo (ativos, vencidos, perto do fim, trocas, trocas por falha, vida média real na retirada) e a lista carro a carro com % da vida usada, km restante, dias estimados, motivo da instalação e a vida real do componente anterior. Filtros: carro, tipo, situação e "vencem_em_dias". Com trocas=true, o histórico de trocas com o motivo (falha, preventiva, garantia), a vida real de cada uma e quantas falharam antes da vida esperada. QUANDO USAR: "quantos componentes com a vida vencida e em quais carros?", "qual a vida média real das turbinas?", "quantos alternadores trocados por falha?", "quais baterias de tração vencem nos próximos 30 dias?". Para um carro só dentro do raio-x, raio_x_carro mostra apenas os mais gastos; aqui vêm todos.`,
       schema: componentsSchema,
       inputSchema: {
         type: 'object',
@@ -2346,7 +2350,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: LAB_TOOL_NAME,
       description:
-        'Laboratório de peças e qualidade de fornecedores (tela Laboratório de peças). Traz o resumo dos últimos 90 dias (peças inspecionadas, reprovadas, reclamações de garantia abertas, por fornecedor e por motivo: defeito de fabricação, fora da especificação, dano de transporte, falha prematura em uso, desgaste normal), os fornecedores com reprovação ou reclamação aberta (com o prazo de resposta da garantia) e a lista de inspeções com peça, fornecedor, carro, OS, resultado, motivo, km em serviço, se estava na garantia e a situação da reclamação. Filtros: fornecedor, material (código ou parte do nome), carro, resultado, garantia e período. Use para "qual fornecedor teve mais peça reprovada?", "quantas garantias abertas?", "a peça X tem histórico de falha prematura?", "o alternador que falhou no 81759 estava na garantia?". Antes de propor causa de falha repetida ligada a uma peça, confira aqui se ela já foi reprovada.',
+        'Laboratório de peças e qualidade de fornecedores (tela Qualidade de peças). Traz o resumo dos últimos 90 dias (peças inspecionadas, reprovadas, reclamações de garantia abertas, por fornecedor e por motivo: defeito de fabricação, fora da especificação, dano de transporte, falha prematura em uso, desgaste normal), os fornecedores com reprovação ou reclamação aberta (com o prazo de resposta da garantia) e a lista de inspeções com peça, fornecedor, carro, OS, resultado, motivo, km em serviço, se estava na garantia e a situação da reclamação. Filtros: fornecedor, material (código ou parte do nome), carro, resultado, garantia e período. QUANDO USAR: "qual fornecedor teve mais peça reprovada?", "quantas garantias abertas?", "a peça X tem histórico de falha prematura?", "o alternador que falhou no 81759 estava na garantia?". Antes de propor causa de falha repetida ligada a uma peça, confira aqui se ela já foi reprovada.',
       schema: labSchema,
       inputSchema: {
         type: 'object',
@@ -2374,13 +2378,13 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
         additionalProperties: false,
       },
       label: (i) =>
-        `Laboratório de peças${i.fornecedor ? ` · ${String(i.fornecedor)}` : ''}${i.material ? ` · ${String(i.material)}` : ''}${carLabel(i)}`,
+        `Qualidade de peças${i.fornecedor ? ` · ${String(i.fornecedor)}` : ''}${i.material ? ` · ${String(i.material)}` : ''}${carLabel(i)}`,
       run: (i) => partsLab(deps, i as LabInput),
     },
     {
       name: PENDING_TOOL_NAME,
       description:
-        'As pendências abertas AGORA no sininho ("Aguardando"), por time: o que cada time tem esperando, de qual carro, há quanto tempo, o prazo, quais estão com o prazo vencido e quais escalaram. Traz o total, por time, por tipo (com o prazo do catálogo de cada tipo) e a lista. Filtros: time (PCM, CCO, PLANTAO, SOCORRO, MANUTENCAO, MECANICO, INSPETOR, ESTOQUE = Almoxarifado, LIMPEZA, GESTAO), tipo, carro e so_atrasadas. Com prazos=true, o catálogo de prazos de todos os tipos (quem responde, prazo para resolver, para quem escala). Com avisos=true, os avisos enviados aos times nos últimos dias. Use para "o que está esperando a Manutenção agora?", "quais pendências estão com o prazo vencido e de quais carros?", "qual o prazo para a triagem responder?", "que avisos saíram ontem para o Almoxarifado?". Para estatística de tempo de resposta num período use tempo_de_resposta; para as pendências de serviço de um carro para a próxima parada use pendencias_do_carro. Você não sabe o time de quem pergunta: se a pessoa disser "meu time" sem dizer qual, pergunte.',
+        'As pendências abertas AGORA no sininho ("Aguardando"), por time: o que cada time tem esperando, de qual carro, há quanto tempo, o prazo, quais estão com o prazo vencido e quais escalaram. Traz o total, por time, por tipo (com o prazo do catálogo de cada tipo) e a lista. Filtros: time (PCM, CCO, PLANTAO, SOCORRO, MANUTENCAO, MECANICO, INSPETOR, ESTOQUE = Almoxarifado, LIMPEZA, GESTAO), tipo, carro e so_atrasadas. Com prazos=true, o catálogo de prazos de todos os tipos (quem responde, prazo para resolver, para quem escala). Com avisos=true, os avisos enviados aos times nos últimos dias. QUANDO USAR: "o que está esperando a Manutenção agora?", "quais pendências estão com o prazo vencido e de quais carros?", "qual o prazo para a triagem responder?", "que avisos saíram ontem para o Almoxarifado?". Para estatística de tempo de resposta num período use tempo_de_resposta; para as pendências de serviço de um carro para a próxima parada use pendencias_do_carro. Você não sabe o time de quem pergunta: se a pessoa disser "meu time" sem dizer qual, pergunte.',
       schema: pendingSchema,
       inputSchema: {
         type: 'object',
@@ -2422,7 +2426,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: DAILY_BOARD_TOOL_NAME,
       description:
-        'O quadro da Daily 15 min (tela Daily), com a janela de cada número escrita: MKBF dos últimos 30 dias corridos contra os 30 anteriores, disponibilidade agora e média de 7 dias contra a meta, retrabalho de 30 dias, viagens perdidas (ontem, 7 e 30 dias), quebras de ontem e dos 7 dias, OS abertas, com a previsão vencida, abertas e liberadas ontem, na fila e aguardando peça, checklist diário de hoje, as falhas mais frequentes da semana, os carros com 2 ou mais quebras em 30 dias, e a rotina do dia (carros sem km lançado há mais de 2 dias, materiais no ponto de pedido, componentes além da vida esperada, auditorias devendo). Use quando a pessoa estiver na tela Daily ou pedir "o resumo da Daily", "o que atacar hoje", e SEMPRE que a pergunta citar um número da Daily: as janelas dela não são o mês corrente, então não responda com mkbf nem quadro_mes.',
+        'O quadro da Daily 15 min (tela Daily), com a janela de cada número escrita: MKBF dos últimos 30 dias corridos contra os 30 anteriores, disponibilidade agora e média de 7 dias contra a meta, retrabalho de 30 dias, viagens perdidas (ontem, 7 e 30 dias), quebras de ontem e dos 7 dias, OS abertas, com a previsão vencida, abertas e liberadas ontem, na fila e aguardando peça, checklist diário de hoje, as falhas mais frequentes da semana, os carros com 2 ou mais quebras em 30 dias, e a rotina do dia (carros sem km lançado há mais de 2 dias, materiais no ponto de pedido, componentes além da vida esperada, auditorias devendo). QUANDO USAR: quando a pessoa estiver na tela Daily ou pedir "o resumo da Daily", "o que atacar hoje", e SEMPRE que a pergunta citar um número da Daily: as janelas dela não são o mês corrente, então não responda com mkbf_cartao nem quadro_mes.',
       schema: dailyBoardSchema,
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       label: () => 'Quadro da Daily',
@@ -2431,7 +2435,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: REWORK_TOOL_NAME,
       description:
-        'Retrabalho interno aberto em detalhe, num período: inspeções de serviço feitas, reprovadas e a taxa (o mesmo total do indicador Retrabalho), reprovações por motivo, por especialidade, por mecânico (com quantos serviços dele foram inspecionados) e por carro, e as últimas reprovações com carro, OS, serviço, mecânicos, inspetor, motivo, observação, as medições fora da faixa e quantas vezes o serviço foi reaberto. Use para "quais serviços foram reprovados na inspeção este mês e por quê?", "qual mecânico tem mais retrabalho?", "quais carros voltaram da inspeção mais de uma vez?". indicadores_oficina traz só o total; aqui vem o detalhe.',
+        'Retrabalho interno aberto em detalhe, num período: inspeções de serviço feitas, reprovadas e a taxa (o mesmo total do indicador Retrabalho), reprovações por motivo, por especialidade, por mecânico (com quantos serviços dele foram inspecionados) e por carro, e as últimas reprovações com carro, OS, serviço, mecânicos, inspetor, motivo, observação, as medições fora da faixa e quantas vezes o serviço foi reaberto. QUANDO USAR: "quais serviços foram reprovados na inspeção este mês e por quê?", "qual mecânico tem mais retrabalho?", "quais carros voltaram da inspeção mais de uma vez?". O cartão Retrabalho (indicador) traz só a taxa; aqui vem o detalhe.',
       schema: reworkSchema,
       inputSchema: {
         type: 'object',

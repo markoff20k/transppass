@@ -1,6 +1,7 @@
 import { iaName } from '../../common/brand';
 import { MaterialRequestStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { lotInput, lotJsonSchema, techJsonSchema, techUpperInput } from './common';
 import {
   VMRS_SUBSYSTEMS,
   VMRS_SYSTEMS,
@@ -686,9 +687,9 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
             carros: stat.carros,
             quebras: stat.quebras,
             viagensPerdidas: stat.perdidas,
-            reincidencia30Dias:
+            repeticaoDaQueixaEm30Dias:
               stat.base > 0
-                ? { pct: recurrence, dias: stat.base, voltaram: stat.reincidiu, regra: 'carro-dia com a mesma falha de novo no mesmo carro em até 30 dias (dias dos últimos 30 dias fora da conta)' }
+                ? { naoEAListaFalhasReincidentes: 'Medida própria deste diagnóstico: a mesma queixa de novo no mesmo carro. A definição de "falha reincidente" e a lista da Garagem são só as de falhas_reincidentes.', pct: recurrence, dias: stat.base, voltaram: stat.reincidiu, regra: 'carro-dia com a mesma falha de novo no mesmo carro em até 30 dias (dias dos últimos 30 dias fora da conta)' }
                 : 'sem base para medir',
             carrosQueMaisRepetem: topCars.map((c) => {
               const v = carById.get(c.id);
@@ -720,7 +721,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
       de: day,
       ate: day,
       carro: z.string().trim().min(1).max(16).optional(),
-      lote: z.enum(['E8', 'AR9']).optional(),
+      lote: lotInput.optional(),
       soQuebras: z.boolean().default(false),
     })
     .refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] });
@@ -736,10 +737,20 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     const i = defectsSchema.parse(raw);
     const q: FoundDefectsQuery = { from: i.de, to: i.ate, scope: i.soQuebras ? 'breakdowns' : 'all', ...(i.lote ? { lot: LOT_PREFIX[i.lote] } : {}) };
     const fleet = await foundDefects.build(q);
+    // O cartão recuou para outra janela, sem nenhum dia em comum com o período pedido: o número dela não responde pelo pedido.
+    if (fleet.used.to < i.de) {
+      return {
+        periodoPedido: `${br(i.de)} a ${br(i.ate)}`,
+        semDados: `Sem dados para este período: o cartão Defeitos constatados conta até o último dia com as fichas classificadas (com o código do defeito), que é ${br(fleet.used.to)}. As fichas mais recentes podem já ter chegado, mas ainda sem o código na maioria: não quer dizer que não houve defeito. Para as fichas do período, com o texto do defeito, use fichas_manutencao.`,
+        oCartaoMostra: { nota: 'Sem ficha classificada no período pedido, o cartão Defeitos constatados recua para a última janela com dado. Para ver esses números, consulte de novo com esse período; eles NÃO são do período pedido.', periodo: `${br(fleet.used.from)} a ${br(fleet.used.to)}`, fichasComDefeito: fleet.total },
+      };
+    }
+    const fichaNote = { fichasNota: 'Contagem de FICHAS com defeito constatado. Não é o número de quebras do cartão nem do MKBF (mkbf_cartao): uma quebra pode não ter defeito constatado, e o cartão soma os eventos registrados no próprio sistema.' };
     if (!i.carro) {
       const facts = defectsFacts(fleet, null);
       return {
         ...facts,
+        ...fichaNote,
         maioresFamilias: fleet.families.slice(0, 8).map((f, k) => (k < 4 ? facts.maioresFamilias[k] : { familia: f.label, fichas: f.count, parteDoTotal: `${num(round(f.share * 100, 1))}%`, carros: f.vehicles, antes: f.previous })),
         defeitosMaisFrequentes: topItems(fleet),
       };
@@ -783,6 +794,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
       carro: carOf(full ?? v),
       ...(full?.model ? { modelo: full.model } : {}),
       ...carFacts,
+      ...fichaNote,
       indicador: 'Defeitos constatados nas fichas do carro, agrupados por família de defeito semelhante',
       maioresFamilias: car.families.slice(0, 8).map((f) => ({ familia: f.label, fichas: f.count, parteDoTotal: `${num(round(f.share * 100, 1))}%`, antes: f.previous, variacao: change(f.count, f.previous) })),
       queMaisCresceram: (facts.queMaisCresceram as Record<string, unknown>[]).map(strip),
@@ -797,16 +809,26 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     .object({
       de: day,
       ate: day,
-      lote: z.enum(['E8', 'AR9']).optional(),
-      tecnologia: z.enum(['DIESEL', 'EBUS']).optional(),
-      limite: z.number().int().min(1).max(30).default(10),
+      lote: lotInput.optional(),
+      tecnologia: techUpperInput.optional(),
+      limite: z
+        .number()
+        .int()
+        .min(1)
+        .transform((n) => Math.min(n, 30))
+        .default(10),
     })
     .refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] });
 
   async function availabilityImpact(raw: Record<string, unknown>) {
     const i = impactSchema.parse(raw);
     const d: AvailabilityImpact = await impact.availability({ from: i.de, to: i.ate });
-    if (d.days === 0 || d.operational === null) return { periodo: periodLabel(i.de, i.ate), aviso: 'Sem dados para este período' };
+    if (d.days === 0 || d.operational === null) return { periodo: `${br(i.de)} a ${br(i.ate)}`, semDados: 'Sem dados para este período' };
+    if (d.used.to < i.de) {
+      return { periodoPedido: `${br(i.de)} a ${br(i.ate)}`, semDados: `Sem dados para este período: a disponibilidade tem dado até ${br(d.used.to)}. Não é zero.`, oCartaoMostra: { nota: 'O cartão recua para a última janela com dado; esse número NÃO é do período pedido.', periodo: `${br(d.used.from)} a ${br(d.used.to)}`, disponibilidade: `${num(round(d.operational * 100, 1))}%` } };
+    }
+    // Até que dia veio a planilha da operação: depois dela o número sai só das OS do sistema.
+    const operationThrough = await (async () => prisma.vehicleLineDay.aggregate({ _max: { date: true } }))().then((r) => (r?._max?.date ? r._max.date.toISOString().slice(0, 10) : null), () => null);
 
     const ids = d.cars.map((c) => c.vehicleId);
     const info = ids.length ? await prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, lot: true, technology: true, ccoPrefix: true } }) : [];
@@ -848,8 +870,12 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     const recorte = [i.lote ? `lote ${i.lote}` : null, i.tecnologia ? (i.tecnologia === 'EBUS' ? 'elétricos' : 'diesel') : null].filter(Boolean).join(' · ');
     return {
       indicador: 'Disponibilidade operacional (horas disponíveis ÷ horas exigidas), aberta por carro: o mesmo "Impacto por carro" do cartão',
-      periodo: periodLabel(d.used.from, d.used.to),
-      ...(d.fellBack ? { avisoDoPeriodo: `Pedido ${periodLabel(d.requested.from, d.requested.to)}; há dado até ${br(d.used.to)}` } : {}),
+      periodo: `${br(d.used.from)} a ${br(d.used.to)}`,
+      ...(d.fellBack ? { avisoDoPeriodo: `Pedido ${br(d.requested.from)} a ${br(d.requested.to)}; há dado até ${br(d.used.to)}` } : {}),
+      ...(operationThrough ? { operacaoRecebidaAte: br(operationThrough) } : {}),
+      ...(operationThrough && operationThrough < d.used.to
+        ? { semOperacaoRecebida: `A planilha da operação (carro, linha e dia) vai até ${br(operationThrough)}. Depois desse dia, até ${br(d.used.to)}, a disponibilidade sai só das OS do sistema e repete a última situação conhecida de cada carro: é projeção, não medição. "Parado o período todo" nesses dias quer dizer "sem operação recebida e com OS ou ficha em aberto". Diga isso ao citar o número.` }
+        : {}),
       dias: d.days,
       frotaMedia: round(d.fleet, 0),
       disponibilidade: `${num(round(d.operational * 100, 1))}%`,
@@ -869,6 +895,8 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
             avisoDoRecorte: 'Os pontos percentuais são da disponibilidade da frota inteira (o cartão não abre por lote/tecnologia)',
           }
         : {}),
+      totalDeCarrosComPerda: scoped.length,
+      mostrando: scoped.length > top.length ? `mostrando ${top.length} de ${scoped.length} (os que mais tiraram)` : `${scoped.length} de ${scoped.length}`,
       carros: top.map((c) => {
         const ev = evBy.get(c.vehicleId);
         return {
@@ -899,7 +927,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     {
       name: 'diagnostico_falha',
       description:
-        'Ponto de partida para a ação corretiva de uma falha: o item do catálogo de falhas que casa (causa provável, tempo estimado de reparo, resolução em campo, se é de segurança, kit corretivo com saldo livre), o histórico da frota com essa falha (ocorrências, carros, quebras, viagens perdidas, reincidência em 30 dias, carros que mais repetem), os defeitos que a oficina mais constatou quando essa queixa foi feita, as peças mais aplicadas nessa falha (com saldo livre no almoxarifado) e, com o carro, o histórico dele com essa falha (datas, constatado, ações e peças). Entrada: o texto da falha ("ar-condicionado não refrigera", "motor sem força"), OU o código composto (ex.: PF-011-000, NR-031), OU o código do catálogo (ex.: AC-CLI-01), OU o código da queixa da ficha (4 dígitos), OU o subsistema (031-002 ou o nome). Use para "o que fazer com a falha X", "o que costuma ser", "que peça separar", "por que o carro Y volta com Z", "esse defeito reincide?". As sugestões são ponto de partida, não diagnóstico: diga isso ao usuário.',
+        'Ponto de partida para a ação corretiva de uma falha: o item do catálogo de falhas que casa (causa provável, tempo estimado de reparo, resolução em campo, se é de segurança, kit corretivo com saldo livre), o histórico da frota com essa falha (ocorrências, carros, quebras, viagens perdidas, reincidência em 30 dias, carros que mais repetem), os defeitos que a oficina mais constatou quando essa queixa foi feita, as peças mais aplicadas nessa falha (com saldo livre no almoxarifado) e, com o carro, o histórico dele com essa falha (datas, constatado, ações e peças). Entrada: o texto da falha ("ar-condicionado não refrigera", "motor sem força"), OU o código composto (ex.: PF-011-000, NR-031), OU o código do catálogo (ex.: AC-CLI-01), OU o código da queixa da ficha (4 dígitos), OU o subsistema (031-002 ou o nome). QUANDO USAR: "o que fazer com a falha X", "o que costuma ser", "que peça separar", "por que o carro Y volta com Z", "esse defeito reincide?". As sugestões são ponto de partida, não diagnóstico: diga isso ao usuário.',
       schema: diagnosisSchema,
       inputSchema: {
         type: 'object',
@@ -918,7 +946,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     {
       name: 'defeitos_constatados',
       description:
-        'Os defeitos constatados nas fichas de manutenção num período (o número do cartão "Defeitos constatados" do Dashboard): total de fichas com defeito e variação contra o período anterior de mesmo tamanho, as famílias de defeito (fatia, carros distintos, variação, carros que mais repetem), as que mais cresceram e as novas, os defeitos item a item mais frequentes, as fichas que não confirmaram defeito e as sem código. Pode recortar por um carro (as fichas dele nas mesmas janelas, com a frota ao lado), por lote (E8, AR9) e só as quebras (fichas A, S e T). Use para "o que mais quebrou/apareceu na oficina", "quais defeitos cresceram", "que defeito o carro X mais teve". Em mês fechado use o primeiro e o último dia.',
+        'Os defeitos constatados nas fichas de manutenção num período (o número do cartão "Defeitos constatados" do Dashboard): total de fichas com defeito e variação contra o período anterior de mesmo tamanho, as famílias de defeito (fatia, carros distintos, variação, carros que mais repetem), as que mais cresceram e as novas, os defeitos item a item mais frequentes, as fichas que não confirmaram defeito e as sem código. Pode recortar por um carro (as fichas dele nas mesmas janelas, com a frota ao lado), por lote (E8, AR9) e só as quebras (fichas A, S e T). QUANDO USAR: "o que mais quebrou/apareceu na oficina", "quais defeitos cresceram", "que defeito o carro X mais teve". Em mês fechado use o primeiro e o último dia.',
       schema: defectsSchema,
       inputSchema: {
         type: 'object',
@@ -926,7 +954,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
           de: { type: 'string', description: 'AAAA-MM-DD' },
           ate: { type: 'string', description: 'AAAA-MM-DD' },
           carro: { type: 'string', description: 'Prefixo do carro (opcional)' },
-          lote: { type: 'string', enum: ['E8', 'AR9'], description: 'Só os carros do lote' },
+          lote: lotJsonSchema,
           soQuebras: { type: 'boolean', description: 'Só as quebras (fichas A, S e T); padrão: todas as fichas com defeito' },
         },
         required: ['de', 'ate'],
@@ -939,15 +967,15 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     {
       name: 'impacto_disponibilidade',
       description:
-        'Quais carros mais tiraram da disponibilidade operacional num período (o mesmo "Impacto por carro" do cartão Disponibilidade): a disponibilidade e a meta (93% das horas exigidas), as horas perdidas por motivo (parado o período todo, retido em parte dos dias, quebra em operação) e, carro a carro, as horas e dias de carro perdidos, os pontos percentuais que cada um tirou, os dias retido, o último dia em que rodou e as falhas registradas no período. Pode recortar por lote (E8, AR9) ou tecnologia (DIESEL, EBUS); os pontos continuam sendo da frota inteira. Use para "quem está derrubando a disponibilidade", "por que não batemos a meta", "quais carros atacar primeiro".',
+        'Quais carros mais tiraram da disponibilidade operacional num período (o mesmo "Impacto por carro" do cartão Disponibilidade): a disponibilidade e a meta (93% das horas exigidas), as horas perdidas por motivo (parado o período todo, retido em parte dos dias, quebra em operação) e, carro a carro, as horas e dias de carro perdidos, os pontos percentuais que cada um tirou, os dias retido, o último dia em que rodou e as falhas registradas no período. Pode recortar por lote (E8, AR9) ou tecnologia (DIESEL, EBUS); os pontos continuam sendo da frota inteira. QUANDO USAR: "quem está derrubando a disponibilidade", "por que não batemos a meta", "quais carros atacar primeiro".',
       schema: impactSchema,
       inputSchema: {
         type: 'object',
         properties: {
           de: { type: 'string', description: 'AAAA-MM-DD' },
           ate: { type: 'string', description: 'AAAA-MM-DD' },
-          lote: { type: 'string', enum: ['E8', 'AR9'], description: 'Só os carros do lote' },
-          tecnologia: { type: 'string', enum: ['DIESEL', 'EBUS'], description: 'Só diesel ou só elétricos' },
+          lote: lotJsonSchema,
+          tecnologia: techJsonSchema,
           limite: { type: 'integer', description: 'Quantos carros listar (1 a 30; padrão 10)' },
         },
         required: ['de', 'ate'],

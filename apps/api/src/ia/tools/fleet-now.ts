@@ -4,7 +4,6 @@ import {
   OFFICE_STATUS_LABELS,
   VEHICLE_STATUS_LABELS,
   VehicleStatus,
-  garageFlowOutOfFlow,
   garageFlowReading,
   garageFlowRunningPct,
   garageFlowStagedCars,
@@ -87,7 +86,7 @@ const STAGE_OF: Record<Etapa, GarageFlowStageKey> = {
 export const STAGE_LABEL: Record<GarageFlowStageKey, string> = {
   triage: 'Triagem',
   field: 'Socorro',
-  queue: 'Fila',
+  queue: 'Fila da garagem',
   shop: 'Oficina',
   part: 'Bacalhau',
   inspection: 'Inspeção',
@@ -319,7 +318,7 @@ function summary(d: Loaded, i: { etapa?: Etapa; statusGaragem?: StatusGaragem; l
       },
       liberadosHoje: flow.releasedToday,
       regraDoAtraso:
-        'Triagem: mais de 30 min sem decisão. Socorro: mais de 1 h na rua ou além do término estimado. Fila, Oficina, Inspeção, Limpeza e Liberação: previsão de saída da OS vencida. Bacalhau: prazo da peça vencido.',
+        'Triagem: mais de 30 min sem decisão. Socorro: mais de 1 h na rua ou além do término estimado. Fila da garagem, Oficina, Inspeção, Limpeza e Liberação: previsão de saída da OS vencida. Bacalhau: prazo da peça vencido.',
     },
     fila: {
       esperandoValeta: queue.count,
@@ -422,7 +421,7 @@ export function buildFleetNowTools(deps: FleetNowDeps): IaToolDef[] {
     {
       name: FLEET_NOW_TOOL_NAME,
       description:
-        'A frota NESTE INSTANTE, com os mesmos números do anel "Em operação agora" e do cartão "Fluxo da garagem agora" do Dashboard e da planilha da Garagem. Traz: frota, carros em operação, percentual e a meta de 93%; os indisponíveis por etapa (Triagem, Socorro, Fila, Oficina, Bacalhau, Inspeção, Limpeza, Liberação) com a lista de carros pelo prefixo do CCO, há quanto tempo cada um está na etapa, o atraso e o motivo; o gargalo escolhido pelo sistema; os carros fora de operação; os que rodam com a ficha aberta (deferidos); a fila da valeta com o mais antigo; o Bacalhau pela regra da Garagem; os liberados hoje; o placar da Garagem (Pendente, Serviço, Operação, Aguardando, Bacalhau, Encerrada, com os atrasados de cada um); e os veículos de apoio à parte. Só a frota conta (guincho e carro de treinamento ficam fora). O percentual é "em operação agora" (carros prontos ÷ frota), NÃO a Disponibilidade operacional por horas: para essa use a ferramenta de disponibilidade. Use para "como está a frota/garagem agora", "quantos carros em operação / indisponíveis", "qual o gargalo", "quantos em Bacalhau", "quem está na fila e há quanto tempo", "quantas fichas Pendentes / Aguardando na Garagem", "onde está o carro X agora". Cada lista vem com "mostrando N de M"; para ver todos os carros de uma etapa passe "etapa"; para as fichas de um status da Garagem passe "statusGaragem"; para um carro só passe "carro".',
+        'A frota NESTE INSTANTE, com os mesmos números do anel "Em operação agora" e do cartão "Fluxo da garagem agora" do Dashboard e da planilha da Garagem. Traz: frota, carros em operação, percentual e a meta de 93%; os indisponíveis por etapa (Triagem, Socorro, Fila da garagem, Oficina, Bacalhau, Inspeção, Limpeza, Liberação) com a lista de carros pelo prefixo do CCO, há quanto tempo cada um está na etapa, o atraso e o motivo; o gargalo escolhido pelo sistema; os carros fora de operação; os que rodam com a ficha aberta (deferidos); a fila da valeta com o mais antigo; o Bacalhau pela regra da Garagem; os liberados hoje; o placar da Garagem (Pendente, Serviço, Operação, Aguardando, Bacalhau, Encerrada, com os atrasados de cada um); e os veículos de apoio à parte. Só a frota conta (guincho e carro de treinamento ficam fora). O percentual é "em operação agora" (carros prontos ÷ frota), NÃO a Disponibilidade operacional por horas: para essa use indicador com tipo disponibilidade (o número do cartão) e impacto_disponibilidade (os carros que mais tiraram). QUANDO USAR: "como está a frota/garagem agora", "quantos carros em operação / indisponíveis", "qual o gargalo", "quantos em Bacalhau", "quem está na fila e há quanto tempo", "quantas fichas Pendentes / Aguardando na Garagem", "onde está o carro X agora". Cada lista vem com "mostrando N de M"; para ver todos os carros de uma etapa passe "etapa"; para as fichas de um status da Garagem passe "statusGaragem"; para um carro só passe "carro".',
       schema: fleetNowSchema,
       inputSchema: {
         type: 'object',

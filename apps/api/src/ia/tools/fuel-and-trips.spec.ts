@@ -558,7 +558,7 @@ describe('custo_pecas', () => {
     const out = await run('custo_pecas', { de: '2026-12-01', ate: '2026-12-22' });
     expect(out.foraDaBase.pecasSemFicha).toEqual({ linhas: 3, valor: 'R$ 120,50' });
     expect(out.foraDaBase.pecasDeVeiculosDeApoio).toEqual({ linhas: 5, valor: 'R$ 2.003,85' });
-    expect(out.regra).toMatch(/não há mão de obra/);
+    expect(out.regra).toMatch(/o custo de mão de obra em reais não é calculado/);
   });
 
   it('filtro de lado, grupo e material vale no detalhe e mostra a parte do total do cartão', async () => {
@@ -569,6 +569,17 @@ describe('custo_pecas', () => {
     expect(out.detalhe.periodoAnterior).toEqual({ periodo: '10/11/2026 a 30/11/2026', valor: 'R$ 400,00', variacao: '+25%' });
     expect(out.detalhe.conferencia).toBeUndefined();
     expect(rawCalls.find((s) => s.includes('custo:lados'))).toMatch(/ILIKE/);
+    // Com filtro, a resposta é o total do filtro, no topo; o número do cartão inteiro vai rotulado, e a evolução segue o filtro.
+    expect(out.totalDoFiltro).toBe('R$ 500,00');
+    expect(out.recorte.filtro).toEqual({ lado: 'Pneus', material: 'pneu novo' });
+    expect(out).not.toHaveProperty('total');
+    expect(out).not.toHaveProperty('lados');
+    expect(out).not.toHaveProperty('evolucao');
+    expect(out).toHaveProperty('totalDoCartaoSemOFiltro');
+    expect(out).toHaveProperty('evolucaoDoCartaoSemOFiltro');
+    expect(out.evolucaoDoFiltro).toBeDefined();
+    expect(rawCalls.find((s) => s.includes('custo:evolucaoDoFiltro'))).toMatch(/ILIKE/);
+    expect(out.atencao).toMatch(/SEM o filtro/);
   });
 
   it('carro pelo número interno vira o carro do cartão; classe por extenso vira a do cadastro', async () => {
@@ -594,6 +605,17 @@ describe('custo_pecas', () => {
     expect(out.semDados).toBe(SEM_DADOS);
     expect(out.total).toBeUndefined();
     expect(out.cobertura.pecasAplicadasAte).toBe('21/12/2026');
+  });
+
+  it('período inteiro depois da última peça aplicada: sem dados, nunca R$ 0,00 com queda de 100%', async () => {
+    const zero = { cost: 0, perKm: null };
+    const { run } = world({ cost: costOf({ preventive: zero, onCondition: zero, corrective: zero, total: 0, dataThrough: '2026-12-09', fellBack: false, used: { from: '2026-12-12', to: '2026-12-22' }, requested: { from: '2026-12-12', to: '2026-12-22' } }), raw: RAW_OK });
+    const out = await run('custo_pecas', { de: '2026-12-12', ate: '2026-12-22' });
+    expect(out.semDados).toMatch(/há peça aplicada só até 09\/12\/2026.*não é R\$ 0,00/);
+    expect(out.periodoUsado).toBeNull();
+    expect(out).not.toHaveProperty('total');
+    expect(out).not.toHaveProperty('totalDoPeriodoAnterior');
+    expect(out).not.toHaveProperty('evolucao');
   });
 
   it('compararPor lote chama o cartão uma vez por lote e ordena pelo custo', async () => {

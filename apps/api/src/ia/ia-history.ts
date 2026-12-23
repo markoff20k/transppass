@@ -56,3 +56,49 @@ export function sanitizeHistory(history: Message[]): Message[] {
   // Mensagem que é um texto só volta como texto simples, como foi gravada.
   return merged.map((m) => (m.content.length === 1 && m.content[0]!.type === 'text' ? { role: m.role, content: (m.content[0] as Anthropic.TextBlockParam).text } : m)) as Message[];
 }
+
+/** Quantos caracteres de resultados de consulta das respostas ANTERIORES voltam para o modelo. */
+export const HISTORY_RESULTS_BUDGET = 24_000;
+
+/**
+ * Os resultados de consulta das respostas anteriores, do mais novo para o mais antigo, até o teto:
+ * os que passam dele viram uma linha curta ("omitido; consulte de novo"). Sem isso cada pergunta
+ * reenvia todos os resultados já vistos (5 a 12 mil caracteres cada) e uma conversa longa estoura o
+ * contexto. Também serve à regra de dado "de agora" velho: o que saiu tem de ser consultado de novo.
+ * Só para o histórico: a resposta em andamento segue com os resultados inteiros.
+ */
+export function trimToolResults(history: Message[], budget = HISTORY_RESULTS_BUDGET): Message[] {
+  const names = new Map<string, string>();
+  for (const m of history) {
+    if (m.role !== 'assistant' || typeof m.content === 'string') continue;
+    for (const b of m.content) if (b.type === 'tool_use') names.set(b.id, b.name);
+  }
+  const sizeOf = (c: Anthropic.ToolResultBlockParam['content']) => (typeof c === 'string' ? c.length : JSON.stringify(c ?? '').length);
+  let used = 0;
+  const out: Message[] = new Array(history.length);
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const m = history[i]!;
+    if (m.role !== 'user' || typeof m.content === 'string') {
+      out[i] = m;
+      continue;
+    }
+    out[i] = {
+      ...m,
+      content: [...m.content]
+        .reverse()
+        .map((b): Block => {
+          if (b.type !== 'tool_result') return b;
+          const size = sizeOf(b.content);
+          if (used + size <= budget) {
+            used += size;
+            return b;
+          }
+          used = budget;
+          const name = names.get(b.tool_use_id);
+          return { ...b, content: JSON.stringify({ ...(name ? { tool: name } : {}), omitido: 'Resultado desta consulta saiu do histórico da conversa para caber. Se precisar do dado, consulte de novo: não responda de memória.' }) };
+        })
+        .reverse(),
+    };
+  }
+  return out;
+}

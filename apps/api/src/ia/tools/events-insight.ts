@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { lotInput, lotJsonSchema } from './common';
 import { EventOrigin, EventStatus, type Prisma } from '@prisma/client';
 import {
   EVENT_ORIGIN_LABELS,
@@ -151,7 +152,7 @@ export function fitOutput<T extends Record<string, unknown>>(out: T, lists: Cutt
     next.l.holder.mostrando = (next.l.label ?? shown)(keep, next.l.total);
     cut = true;
   }
-  if (cut) (out as Record<string, unknown>).avisoDeTamanho = 'Listas encurtadas para a resposta caber: cada uma diz "mostrando N de M". Para ver mais de uma parte, peça só ela em "secoes" ou aperte os filtros.';
+  if (cut) (out as Record<string, unknown>).avisoDeTamanho = 'Listas encurtadas para a resposta caber: cada uma diz "mostrando N de M". Para ver mais itens de uma parte, peça só ela em "secoes" (ex.: secoes ["lista"] com o limite desejado) ou aperte os filtros.';
   return out;
 }
 
@@ -547,6 +548,7 @@ async function eventsInsight(deps: EventsInsightDeps, input: EventosInput) {
     out.porTipoDeFicha = Object.fromEntries(byWeight(tally(rows, (r) => (r.fichaKind ? (FICHA_LABEL[r.fichaKind] ?? r.fichaKind) : SEM_FICHA))).map(([k, t]) => [k, { eventos: t.eventos, quebras: t.quebras }]));
     const grupos = byWeight(tally(rows, (r) => r.ccoGroup ?? 'sem grupo do CCO'));
     out.porGrupoDoCco = grupos.map(([k, t]) => ({ grupo: k, ...(CCO_GROUPS[k] ? { nome: CCO_GROUPS[k]!.label } : {}), eventos: t.eventos, quebras: t.quebras }));
+    out.socorrosNota = 'A contagem de fichas S e a do grupo SOS daqui NÃO são o número de socorros: o cartão Socorros soma os despachados no sistema, as fichas S e os chamados SOS sem ficha, sem repetir. Para "quantos socorros", use socorros.';
   }
 
   if (secoes.has('falhas')) {
@@ -899,10 +901,10 @@ export const EVENTOS_TOOL_NAME = 'eventos';
 export const PENDENCIAS_TOOL_NAME = 'pendencias_do_carro';
 
 export const EVENTOS_DESCRIPTION =
-  'Eventos e quebras (a tela de Eventos). Num período: total de eventos e de quebras separados, por estado, origem, tipo de ficha (A recolhida anormal, S socorro, T troca) e grupo do CCO (FRO, SOS, RAM, PAM, TRO, SUB); as falhas que mais derrubaram carro, por defeito e por família (os números do cartão Maiores falhas); as linhas e os carros com mais quebras; a série dia a dia; e a lista dos eventos (estado, falha, linha, local, triagem, OS). TODOS os filtros valem para a lista E para os totais: carro, falha (texto), codigoFalha, estado, origem, linha, ficha, grupoCco, lote, soQuebras. Com "recorte" devolve o cartão da tela com a lista de carros, do que espera há mais tempo para o mais novo: seguranca_em_aberto, aguardando_triagem ou deferidos (tempo de espera, destino e motivo da triagem); o recorte é a situação de agora e não precisa de datas. Sem datas e sem recorte usa os últimos 30 dias. A saída diz o período usado, até que dia há ficha, ocorrência do CCO e km ("cobertura"), o recorte aplicado e "mostrando N de M" em toda lista cortada. Quebra é o que conta no MKBF (ficha A/S/T ou evento do sistema não deferido); ocorrência do CCO sem ficha é evento e não é quebra. Carro não encontrado devolve erro, nunca zero. Use para "quantas quebras de X", "quebras do carro Y", "qual linha quebra mais", "quais falhas mais aparecem", "quantos socorros e quantas trocas", "em que dia houve mais quebra", "quais carros com falha de segurança em aberto", "o que espera triagem há mais tempo", "quais carros estão deferidos e por quê".';
+  'Eventos e quebras (a tela de Eventos). Num período: total de eventos e de quebras separados, por estado, origem, tipo de ficha (A recolhida anormal, S socorro, T troca) e grupo do CCO (FRO, SOS, RAM, PAM, TRO, SUB); as falhas que mais derrubaram carro, por defeito e por família (os números do cartão Maiores falhas); as linhas e os carros com mais quebras; a série dia a dia; e a lista dos eventos (estado, falha, linha, local, triagem, OS). TODOS os filtros valem para a lista E para os totais: carro, falha (texto), codigoFalha, estado, origem, linha, ficha, grupoCco, lote, soQuebras. Com "recorte" devolve o cartão da tela com a lista de carros, do que espera há mais tempo para o mais novo: seguranca_em_aberto, aguardando_triagem ou deferidos (tempo de espera, destino e motivo da triagem); o recorte é a situação de agora e não precisa de datas. Sem datas e sem recorte usa os últimos 30 dias. A saída diz o período usado, até que dia há ficha, ocorrência do CCO e km ("cobertura"), o recorte aplicado e "mostrando N de M" em toda lista cortada. Quebra é o que conta no MKBF (ficha A/S/T ou evento do sistema não deferido); ocorrência do CCO sem ficha é evento e não é quebra. Carro não encontrado devolve erro, nunca zero. QUANDO USAR: "quantas quebras de X", "quebras do carro Y", "qual linha quebra mais", "quais falhas mais aparecem", "quantas quebras por tipo de ficha", "em que dia houve mais quebra", "quais carros com falha de segurança em aberto", "o que espera triagem há mais tempo", "quais carros estão deferidos e por quê".';
 
 export const PENDENCIAS_DESCRIPTION =
-  'Pendências do carro para a próxima parada preventiva (o backlog do carro, a lista que o Planejamento usa para montar o escopo): itens em aberto por origem (deferido na triagem, apontado na inspeção, avaria da limpeza, constatado no socorro, manual), desde quando, se já entraram no escopo de uma parada aberta, e as falhas deferidas na triagem que seguem com o carro na linha. Com "carro", as pendências dele; sem carro, a frota: total, por origem, carros com mais pendências e as mais antigas (com "mostrando N de M"). É a situação de agora. Use para "o que está pendente no 81759", "o que fazer no carro na próxima preventiva", "quais carros rodam com falha deferida", "quantas pendências de limpeza em aberto".';
+  'Pendências do carro para a próxima parada preventiva (o backlog do carro, a lista que o Planejamento usa para montar o escopo): itens em aberto por origem (deferido na triagem, apontado na inspeção, avaria da limpeza, constatado no socorro, manual), desde quando, se já entraram no escopo de uma parada aberta, e as falhas deferidas na triagem que seguem com o carro na linha. Com "carro", as pendências dele; sem carro, a frota: total, por origem, carros com mais pendências e as mais antigas (com "mostrando N de M"). É a situação de agora. QUANDO USAR: "o que está pendente no 81759", "o que fazer no carro na próxima preventiva", "quais carros rodam com falha deferida", "quantas pendências de limpeza em aberto".';
 
 export function buildEventsInsightTools(deps: EventsInsightDeps): IaToolDef[] {
   return [
@@ -920,7 +922,7 @@ export function buildEventsInsightTools(deps: EventsInsightDeps): IaToolDef[] {
         linha: z.string().trim().min(1).max(16).optional(),
         ficha: z.enum(FICHAS).optional(),
         grupoCco: z.enum(GRUPOS_CCO).optional(),
-        lote: z.enum(['80', '81']).optional(),
+        lote: lotInput.transform((l) => (l === 'E8' ? ('81' as const) : ('80' as const))).optional(),
         soQuebras: z.boolean().optional(),
         recorte: z.enum(RECORTES).optional(),
         secoes: z.array(z.enum(SECOES)).max(SECOES.length).optional(),
@@ -940,7 +942,7 @@ export function buildEventsInsightTools(deps: EventsInsightDeps): IaToolDef[] {
           linha: { type: 'string', description: 'Código da linha, exato (ex.: 6030-10)' },
           ficha: { type: 'string', enum: [...FICHAS], description: 'Tipo de ficha: A recolhida anormal, S socorro, T troca de carro; sem_ficha = ocorrência do CCO ou registro no sistema' },
           grupoCco: { type: 'string', enum: [...GRUPOS_CCO], description: 'Grupo do CCO: FRO falha com retorno operacional, SOS aguardando socorro, RAM recolhida anormal, PAM ponto de atendimento, TRO troca, SUB substituição' },
-          lote: { type: 'string', enum: ['80', '81'], description: 'Carros 80 (lote AR9) ou 81 (lote E8)' },
+          lote: lotJsonSchema,
           soQuebras: { type: 'boolean', description: 'true = só o que conta como quebra (entra no MKBF)' },
           recorte: { type: 'string', enum: [...RECORTES], description: 'Cartão da tela de Eventos, com a lista de carros: situação de agora, do que espera há mais tempo para o mais novo' },
           secoes: {

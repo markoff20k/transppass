@@ -1,7 +1,12 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { FakeProvider } from './fake.provider';
 
-const tools: Anthropic.Tool[] = ['frota_resumo', 'carro', 'quadro_mes', 'mkbf', 'indicadores_oficina', 'consumo_frota', 'consumo_carro', 'fila', 'os_lista', 'eventos', 'preventivas', 'aderencia_preventivas', 'contexto_da_rua'].map((name) => ({
+const tools: Anthropic.Tool[] = [
+  'frota_agora', 'fila', 'os_lista', 'carro', 'raio_x_carro', 'carros_criticos', 'eventos', 'pendencias_do_carro', 'socorros', 'plano_de_hoje', 'falhas_reincidentes', 'carros_em_risco',
+  'fichas_manutencao', 'tempo_parado', 'indicador', 'cobertura_dos_dados', 'serie_diaria', 'dia_da_operacao', 'mkbf_cartao', 'quadro_mes', 'indicadores_oficina', 'tempo_de_resposta',
+  'preventivas_na_tolerancia', 'preventivas_aderencia', 'preventiva_carro', 'acoes_recomendadas', 'abastecimentos_app', 'consumo_por_dia', 'custo_pecas', 'viagens', 'viagens_perdidas',
+  'almoxarifado', 'consumo_pecas', 'equipe_tecnica', 'checklist_diario', 'auditorias', 'componentes', 'laboratorio_pecas', 'pendencias_abertas', 'quadro_daily', 'retrabalho', 'contexto_da_rua',
+].map((name) => ({
   name,
   description: name,
   input_schema: { type: 'object', properties: {} },
@@ -13,19 +18,29 @@ describe('FakeProvider', () => {
   const p = new FakeProvider();
 
   it.each([
-    ['Como está o MKBF do mês?', 'quadro_mes'],
+    ['Como está o MKBF do mês?', 'mkbf_cartao'],
     ['quem está na fila?', 'fila'],
     ['como está o carro 085?', 'carro'],
-    ['consumo diesel deste mês', 'consumo_frota'],
+    ['consumo diesel deste mês', 'consumo_por_dia'],
     ['quais OS estão atrasadas?', 'os_lista'],
     ['quantas quebras houve ontem?', 'eventos'],
-    ['preventivas vencidas', 'preventivas'],
-    ['quando é a próxima revisão do plano?', 'preventivas'],
-    ['como está a aderência das preventivas?', 'aderencia_preventivas'],
-    ['mostra o burndown de dezembro', 'aderencia_preventivas'],
-    ['preventivas planejadas x executadas', 'aderencia_preventivas'],
-    ['tempo parado por causa', 'indicadores_oficina'],
-    ['como está a frota agora?', 'frota_resumo'],
+    ['preventivas vencidas', 'preventivas_na_tolerancia'],
+    ['quando é a próxima revisão do plano?', 'preventivas_na_tolerancia'],
+    ['como está a aderência das preventivas?', 'preventivas_aderencia'],
+    ['mostra o burndown de dezembro', 'preventivas_aderencia'],
+    ['preventivas planejadas x executadas', 'preventivas_aderencia'],
+    ['tempo parado por causa', 'tempo_parado'],
+    ['como está a frota agora?', 'frota_agora'],
+    ['quantos socorros tivemos em dezembro?', 'socorros'],
+    ['quanto gastamos em peças na corretiva?', 'custo_pecas'],
+    ['quantos abastecimentos o aplicativo registrou ontem?', 'abastecimentos_app'],
+    ['quais carros têm mais risco de quebrar?', 'carros_em_risco'],
+    ['quais falhas estão voltando?', 'falhas_reincidentes'],
+    ['quantos carros sem checklist hoje?', 'checklist_diario'],
+    ['tem técnico de elétrico sem alta tensão?', 'equipe_tecnica'],
+    ['até que dia temos dados de km?', 'cobertura_dos_dados'],
+    ['Sobre o indicador Socorros (01/12 a 22/12, frota inteira): o que explica esse número?', 'indicador'],
+    ['o carro 81759 está com a preventiva em dia?', 'preventiva_carro'],
     ['teve algum evento extraordinário em dezembro para ter tido tantas perdas?', 'contexto_da_rua'],
     ['choveu forte no pico esta semana?', 'contexto_da_rua'],
     ['como estava o trânsito ontem?', 'contexto_da_rua'],
@@ -74,22 +89,22 @@ describe('FakeProvider', () => {
   it('o carro 085 vira entrada { code: "085" }', async () => {
     const r = await p.turn(ask('como está o carro 085?'));
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-    expect(use?.input).toEqual({ code: '085' });
+    expect(use?.input).toEqual({ carro: '085' });
   });
 
   it('aderência das preventivas de um lote vira entrada { lote }', async () => {
     const r = await p.turn(ask('aderência das preventivas do lote 81'));
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-    expect(use?.name).toBe('aderencia_preventivas');
-    expect(use?.input).toEqual({ lote: '81' });
+    expect(use?.name).toBe('preventivas_aderencia');
+    expect(use?.input).toEqual({ lote: 'E8' });
     const named = await p.turn(ask('aderência das preventivas do lote AR9'));
-    expect(named.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')?.input).toEqual({ lote: '80' });
+    expect(named.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')?.input).toEqual({ lote: 'AR9' });
   });
 
-  it('sem a ferramenta de aderência, a pergunta segue para preventivas', async () => {
-    const r = await p.turn({ ...ask('como está a aderência das preventivas?'), tools: tools.filter((t) => t.name !== 'aderencia_preventivas') });
+  it('sem a ferramenta de aderência, a pergunta segue para a lista da tolerância', async () => {
+    const r = await p.turn({ ...ask('como está a aderência das preventivas?'), tools: tools.filter((t) => t.name !== 'preventivas_aderencia') });
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-    expect(use?.name).toBe('preventivas');
+    expect(use?.name).toBe('preventivas_na_tolerancia');
   });
 
   it('depois do resultado, redige texto em streaming e encerra', async () => {
@@ -117,14 +132,14 @@ describe('FakeProvider', () => {
       ...ask('x'),
       messages: [
         { role: 'user', content: 'como está a frota agora?' },
-        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'frota_resumo', input: {} }] },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'frota_agora', input: {} }] },
         {
           role: 'user',
           content: [
             {
               type: 'tool_result',
               tool_use_id: 't1',
-              content: JSON.stringify({ tool: 'frota_resumo', total: 1234, prontos: 1100, byStatus: [{ status: 'Rodando', count: 900 }, { status: 'Fila', count: 12 }] }),
+              content: JSON.stringify({ tool: 'frota_agora', total: 1234, prontos: 1100, byStatus: [{ status: 'Rodando', count: 900 }, { status: 'Fila', count: 12 }] }),
             },
           ],
         },
@@ -138,7 +153,7 @@ describe('FakeProvider', () => {
     expect(text).toMatch(/```perguntas\n[^\n]+\n[^\n]+\n```$/);
   });
 
-  it('sem números no resultado, a resposta simulada usa exemplos com série', async () => {
+  it('sem números no resultado, a resposta simulada diz isso e NÃO inventa número de exemplo', async () => {
     const r = await p.turn({
       ...ask('x'),
       messages: [
@@ -148,9 +163,10 @@ describe('FakeProvider', () => {
       ],
     });
     const text = r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-    expect(text).toContain('```numeros\nKm rodados | 644 mil | −3% | neutro');
-    expect(text).toContain('```serie\n');
-    expect(text).toContain('meta: 4000');
+    expect(text).toContain('As consultas não devolveram número para mostrar aqui.');
+    expect(text).not.toContain('```numeros');
+    expect(text).not.toContain('```serie');
+    expect(text).not.toMatch(/644 mil|2\.342 km|exemplo\)/);
   });
 
   it('a leitura do mês devolve JSON com resumo e os itens de regra do prompt', async () => {
@@ -162,7 +178,7 @@ describe('FakeProvider', () => {
   });
 
   const card = { kind: 'mkbf', indicator: 'MKBF', value: 4000, previous: 3800, higherIsBetter: true, neverHadData: false, fellBack: false, used: { from: '2026-12-01', to: '2026-12-10' } };
-  const burndown = { kind: 'preventiveBurndown', mes: '2026-12', fechado: false, aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', planejadas: 40, executadas: 18, vencidas: 9, herdadas: { total: 5, feitas: 2, emAberto: 3 } };
+  const burndown = { kind: 'preventiveBurndown', mes: '2026-12', fechado: false, aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', planejadas: 40, executadas: 18, atrasadas: 9, herdadas: { total: 5, feitas: 2, emAberto: 3 } };
   const indicators = async (cards: unknown[]) => {
     const r = await p.complete({ system: 's', maxTokens: 100, prompt: `regras <indicadores>${JSON.stringify(cards)}</indicadores>` });
     return JSON.parse(r.text) as { summary: string; items: { kind: string; tone: string; title: string; text: string }[] };
@@ -205,14 +221,56 @@ describe('FakeProvider', () => {
   const dayPhrase = async (data: unknown) => (JSON.parse((await p.complete({ system: 's', maxTokens: 100, prompt: `regras <dados>${JSON.stringify(data)}</dados>` })).text) as { summary: string }).summary;
 
   it('a frase do dia cita as preventivas quando estão abaixo da meta ou com janela vencida', async () => {
-    const s = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', vencidas: 9, herdadasEmAberto: 3, proximos7dias: 6 } });
+    const s = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 62.5, meta: 90, situacaoDaMeta: 'abaixo da meta', atrasadas: 9, herdadasEmAberto: 3, proximos7dias: 6 } });
     expect(s).toBe('Leitura de teste: 180 de 200 carros prontos. Preventivas do mês com aderência de 62,5% (meta 90%) e 9 atrasadas.');
     expect(s.length).toBeLessThanOrEqual(360);
   });
 
   it('a frase do dia não força as preventivas: na meta e sem vencidas (ou sem o dado), ficam de fora', async () => {
-    const onGoal = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 100, meta: 90, situacaoDaMeta: 'na meta', vencidas: 0, herdadasEmAberto: 0, proximos7dias: 2 } });
+    const onGoal = await dayPhrase({ ...day, preventivas: { mes: '2026-12', aderenciaAteHoje: 100, meta: 90, situacaoDaMeta: 'na meta', atrasadas: 0, herdadasEmAberto: 0, proximos7dias: 2 } });
     expect(onGoal).toBe('Leitura de teste: 180 de 200 carros prontos.');
     expect(await dayPhrase(day)).toBe(onGoal);
+  });
+});
+
+/**
+ * O roteiro do provedor simulado contra as ferramentas DE VERDADE: toda entrada que o pickTool
+ * monta tem de passar na validação da ferramenta registrada. Com ferramentas de esquema vazio (o
+ * teste acima), um parâmetro com nome ou valor antigo passava sem ninguém ver.
+ */
+describe('pickTool contra as ferramentas registradas', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { IaToolsService } = require('./ia-tools.service') as typeof import('./ia-tools.service');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { pickTool } = require('./fake.provider') as typeof import('./fake.provider');
+  const none = {} as never;
+  const svc = new IaToolsService(none, none, none, none, none, none, none, none, none, none, none);
+  const QUESTIONS = [
+    'Como está o MKBF do mês?', 'quem está na fila?', 'como está o carro 81759?', 'consumo diesel deste mês', 'consumo dos elétricos', 'quais OS estão atrasadas?', 'quantas quebras houve ontem?',
+    'preventivas vencidas', 'como está a aderência das preventivas do lote 81?', 'a preventiva do carro 80013 está em dia?', 'quanto gastamos em peças?', 'como está o estoque?', 'qual o plano de hoje?',
+    'falhas reincidentes do carro 81759', 'carros em risco', 'carros críticos', 'raio-x do carro 81759', 'checklist de hoje', 'auditorias 5S', 'laboratório de peças', 'componentes além da vida útil',
+    'equipe técnica', 'retrabalho do mês', 'quadro da daily', 'tempo de resposta dos times', 'pendências do sininho', 'tempo parado em dezembro', 'socorros de dezembro', 'viagens perdidas em novembro',
+    'viagens por linha', 'fichas do carro 81759', 'SLA de triagem', 'operação dia a dia', 'quadro do mês', 'disponibilidade', 'choveu em dezembro?', 'até que dia temos dados?',
+    'Sobre o indicador MKBF (01/12 a 22/12, frota inteira)', 'abastecimentos na bomba', 'o que vai faltar de peça?', 'o que eu faço agora?', 'diagnóstico de motor sem força', 'defeitos constatados no mês',
+    'quem mais tirou da disponibilidade? impacto', 'MKBF por lote', 'dia aberto de hoje', 'a frota em 2026 rodou 500 km',
+  ];
+
+  it.each(QUESTIONS)('%s', (q) => {
+    const chosen = pickTool(q, svc.definitions);
+    expect(chosen).not.toBeNull();
+    const tool = svc.find(chosen!.name);
+    expect(tool).toBeDefined();
+    const parsed = tool!.schema.safeParse(chosen!.input);
+    expect({ tool: chosen!.name, input: chosen!.input, issues: parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) }).toEqual({ tool: chosen!.name, input: chosen!.input, issues: [] });
+  });
+
+  it('número solto não vira carro: "2026" e "500 km" não são prefixo do CCO', () => {
+    expect(pickTool('a frota em 2026 rodou 500 km', svc.definitions)?.input).not.toHaveProperty('carro');
+    expect(pickTool('eventos do 81759', svc.definitions)?.input).toMatchObject({ carro: '81759' });
+  });
+
+  it('o roteiro alcança as ferramentas que antes nunca eram escolhidas', () => {
+    const reached = new Set(QUESTIONS.map((q) => pickTool(q, svc.definitions)?.name));
+    for (const name of ['diagnostico_falha', 'defeitos_constatados', 'impacto_disponibilidade', 'dia_da_operacao', 'ranking_grupos']) expect(reached).toContain(name);
   });
 });

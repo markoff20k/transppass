@@ -13,6 +13,7 @@ import { addDays, daysBetween, isoDay } from '../../consumption/consumption.calc
 import type { VehicleScope } from '../../common/vehicle-scope';
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, formatCars, lookupVehicleRef, type VehicleRef } from './car-ref';
+import { FICHA_COVERAGE_NOTE, fichaCoverage, lotTextInput, techJsonSchema, techLowerInput } from './common';
 
 /**
  * Cobertura e série diária da ia.Transppass: até que dia chegou cada fonte, a operação dia a dia
@@ -152,12 +153,12 @@ async function resolveScope(deps: DataCoverageDeps, i: ScopeInput): Promise<Scop
 const scopeProps = {
   carro: carRefJsonSchema,
   lote: { type: 'string', description: 'Lote da frota (ex.: E8, AR9). Sem carro, lote nem tecnologia, vale a frota inteira.' },
-  tecnologia: { type: 'string', enum: Object.keys(TECH), description: 'diesel ou eletrico' },
+  tecnologia: techJsonSchema,
 } as const;
 const scopeShape = {
   carro: carRefInput.optional(),
-  lote: z.string().trim().min(1).max(12).optional(),
-  tecnologia: z.enum(['diesel', 'eletrico']).optional(),
+  lote: lotTextInput.optional(),
+  tecnologia: techLowerInput.optional(),
 };
 
 // ---------------------------------------------------------------------------
@@ -190,11 +191,12 @@ async function coverage(deps: DataCoverageDeps) {
   const { prisma } = deps;
   const today = isoDay(deps.now?.() ?? new Date());
   const quiet = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
+  const fichaCov = await fichaCoverage(prisma);
   const [through, bounds, kmFirst, failuresFirst, tripsFirst, dieselFirst, ebusFirst, cco, lineDays, ficha, app, batches, batchCount] = await Promise.all([
     deps.dashboard.dataThroughAll(),
     quiet(deps.availability.bounds()),
     quiet(prisma.odometerReading.aggregate({ where: { status: { not: 'REJECTED' }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, _min: { readAt: true } })),
-    quiet(prisma.failureEvent.aggregate({ where: { isUnscheduledReturn: true }, _min: { reportedAt: true } })),
+    quiet(prisma.failureEvent.aggregate({ where: { fichaKind: { not: null } }, _min: { reportedAt: true } })),
     quiet(prisma.lineTripDay.aggregate({ where: { planned: { gt: 0 } }, _min: { date: true } })),
     quiet(prisma.consumptionReading.aggregate({ where: { energy: 'DIESEL' }, _min: { date: true } })),
     quiet(prisma.consumptionReading.aggregate({ where: { energy: 'EBUS' }, _min: { date: true } })),
@@ -213,7 +215,8 @@ async function coverage(deps: DataCoverageDeps) {
   };
   const fontes = [
     source('km rodado (odômetro da frota)', through.km, localDay(kmFirst?._min.readAt), 'MKBF, Km rodados, Quebras e Maiores falhas: os quatro cartões terminam neste dia'),
-    source('fichas de quebra (A, S e T)', through.failures, localDay(failuresFirst?._min.reportedAt), 'quebras; a ficha chega antes do km, e quebra de dia sem km fica fora do MKBF'),
+    source('fichas de quebra importadas (A, S e T), por remessa', fichaCov.fichas ?? through.failures, localDay(failuresFirst?._min.reportedAt), 'quebras; dia com km e depois desta data ainda está sem as fichas: não é dia sem quebra. Quebra de dia sem km fica fora do MKBF'),
+    source('eventos registrados no próprio sistema', fichaCov.sistema, null, 'contam como quebra desde o registro, enquanto a triagem não deferir nem cancelar; entram na hora, sem remessa'),
     source('OS do histórico (fichas de manutenção), último dia completo', through.records, null, 'cartão OS abertas'),
     source('eventos do CCO (ocorrências com grupo do CCO)', localDay(cco?._max.reportedAt), localDay(cco?._min.reportedAt), 'viagens perdidas por ocorrência, grupo e defeito do CCO'),
     source('viagens programadas e perdidas por linha', through.trips, utcDay(tripsFirst?._min.date), 'cartões Viagens perdidas e Viagens cumpridas'),
@@ -230,6 +233,9 @@ async function coverage(deps: DataCoverageDeps) {
   return {
     hoje: fmtDay(today),
     linhaDoDashboard: throughLine(through) ?? 'Sem dados recebidos de nenhuma fonte',
+    ...(fichaCov.fichas && through.failures && fichaCov.fichas !== through.failures
+      ? { linhaDoDashboardNota: `Na linha do Dashboard, "fichas até ${fmtShort(through.failures)}" é o último evento de quebra de qualquer origem (inclui o registrado no próprio sistema). A última ficha de quebra IMPORTADA é de ${fmtDay(fichaCov.fichas)}: é esta a data que vale para dizer até quando há fichas. ${FICHA_COVERAGE_NOTE}` }
+      : {}),
     fontes,
     ...(fichaMaisRecente ? { fichaDeManutencaoMaisRecente: fmtDay(fichaMaisRecente) } : {}),
     abastecimentosPeloAplicativo:
@@ -265,6 +271,18 @@ export const SERIES_METRICS = ['quebras', 'viagens', 'disponibilidade', 'consumo
 type SeriesMetric = (typeof SERIES_METRICS)[number];
 type SeriesInput = ScopeInput & { de: string; ate: string; metricas?: SeriesMetric[] };
 type Bucket = 'day' | 'month';
+
+/** A linha "Dados recebidos" com a data das fichas IMPORTADAS em `failures` e, à parte, a do último evento registrado no sistema. */
+type Through = DashboardDataThrough & { sistema?: string | null; fichasCompletas?: string | null };
+const withFichas =
+  (deps: DataCoverageDeps) =>
+  async (t: DashboardDataThrough): Promise<Through> => {
+    const c = await fichaCoverage(deps.prisma);
+    const failures = c.fichas ?? t.failures;
+    // A remessa costuma trazer o último dia pela metade: o último dia COMPLETO de fichas é o das OS do histórico (a regra do cartão OS abertas).
+    const fichasCompletas = failures && t.records && t.records < failures ? t.records : failures;
+    return { ...t, failures, sistema: c.sistema, fichasCompletas };
+  };
 
 /** A fonte do cartão cobre o período pedido? O cartão recua a janela inteira quando não há dado nenhum nela. */
 const movedBack = (w: DashboardWidget, de: string) => w.used.to < de;
@@ -311,7 +329,7 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
     q('availability', 'disponibilidade'),
     q('consumptionDiesel', 'consumo'),
     q('consumptionEbus', 'consumo'),
-    deps.dashboard.dataThroughAll(),
+    deps.dashboard.dataThroughAll().then(withFichas(deps)),
     // Até que dia veio a planilha da operação: depois dela a disponibilidade sai só das OS do sistema.
     want.has('disponibilidade') ? deps.prisma.vehicleLineDay.aggregate({ _max: { date: true } }).catch(() => null) : null,
   ]);
@@ -418,7 +436,7 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
   }
   if (breakdowns && noFichaFrom) {
     notes.push(
-      `ATENÇÃO: a última ficha de quebra recebida é de ${fmtDay(through.failures as string)}. De ${fmtRange(noFichaFrom, breakdowns.used.to)} há km e nenhuma ficha: é provável remessa de fichas atrasada, não dias sem quebra${bucket === 'day' && !oneDay ? ' (por isso "quebras" vem null nesses dias)' : ''}. O cartão conta zero nesses dias, então Quebras pode estar a menor e o MKBF a maior. Diga isso ao citar o número.`,
+      `ATENÇÃO: a última ficha de quebra importada é de ${fmtDay(through.failures as string)}. De ${fmtRange(noFichaFrom, breakdowns.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): é provável remessa de fichas atrasada, não dias sem quebra${bucket === 'day' && !oneDay ? ' (por isso "quebras" vem null nesses dias)' : ''}. O cartão conta nesses dias só o que foi registrado no sistema, então Quebras pode estar a menor e o MKBF a maior. Diga isso ao citar o número.`,
     );
   }
   if (kmHasData && rows.length && seriesFailures !== mk!.unscheduledReturns) {
@@ -445,7 +463,7 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
       ...(breakdowns
         ? [
             kmHasData
-              ? { fonte: 'km e quebras', usado: fmtRange(breakdowns.used.from, breakdowns.used.to), encurtado: breakdowns.fellBack, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}), ...(through.failures ? { fichasAte: fmtDay(through.failures) } : {}) }
+              ? { fonte: 'km e quebras', usado: fmtRange(breakdowns.used.from, breakdowns.used.to), encurtado: breakdowns.fellBack, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}), ...(through.failures ? { fichasDeQuebraAte: fmtDay(through.failures) } : {}), ...(through.sistema ? { eventosRegistradosNoSistemaAte: fmtDay(through.sistema) } : {}) }
               : { fonte: 'km e quebras', semDados: NO_DATA, ...(through.km ? { dadosAte: fmtDay(through.km) } : {}) },
           ]
         : []),
@@ -507,7 +525,7 @@ async function dayDetail(deps: DataCoverageDeps, date: string) {
     deps.board.day(date),
     deps.availability.cars(date).catch(() => null),
     deps.metrics.mkbf(startOf(date), endOf(date)),
-    deps.dashboard.dataThroughAll(),
+    deps.dashboard.dataThroughAll().then(withFichas(deps)),
   ]);
   const ids = [...new Set([...detail.failures.map((f) => f.vehicleId), ...(cars?.cars ?? []).map((c) => c.vehicleId)])];
   const vehicles = ids.length ? await deps.prisma.vehicle.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, ccoPrefix: true } }) : [];
@@ -516,7 +534,17 @@ async function dayDetail(deps: DataCoverageDeps, date: string) {
     const v = byId.get(id);
     return v ? formatCar(v) : (code ?? '?');
   };
-  const kmKnown = !!through.km && date <= through.km;
+  // Dia antes da primeira carga: sem km e sem ficha não é "rodou zero" nem "zero quebra".
+  const emptyDay = mk.kmTraveled === 0 && detail.failures.length === 0;
+  const [kmFirst, fichaFirst] = emptyDay
+    ? await Promise.all([
+        (async () => deps.prisma.odometerReading.aggregate({ where: { status: { not: 'REJECTED' }, deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, _min: { readAt: true } }))().then((r) => localDay(r?._min?.readAt), () => null),
+        (async () => deps.prisma.failureEvent.aggregate({ where: { isUnscheduledReturn: true }, _min: { reportedAt: true } }))().then((r) => localDay(r?._min?.reportedAt), () => null),
+      ])
+    : [null, null];
+  const beforeKm = emptyDay && !!kmFirst && date < kmFirst;
+  const beforeFichas = emptyDay && !!fichaFirst && date < fichaFirst;
+  const kmKnown = !!through.km && date <= through.km && !beforeKm;
   const tripsKnown = !!through.trips && date <= through.trips;
   // Dia depois da última ficha recebida e sem ficha nenhuma: a remessa de fichas ainda não chegou.
   const noFichas = detail.failures.length === 0 && (!through.failures || date > through.failures);
@@ -537,11 +565,16 @@ async function dayDetail(deps: DataCoverageDeps, date: string) {
     diaDaSemana: weekday(date),
     ...(detail.holiday ? { feriado: detail.holiday } : {}),
     ...(date === today ? { parcial: 'Dia em andamento: os números ainda mudam.' } : {}),
-    km: kmKnown ? { rodados: int(mk.kmTraveled) } : { semDados: `Sem dados de km para este dia: o km da frota vai até ${through.km ? fmtDay(through.km) : 'nenhum dia'}.` },
-    quebras: noFichas
-      ? { semDados: `Sem dados de fichas de quebra para este dia: as fichas vão até ${through.failures ? fmtDay(through.failures) : 'nenhum dia'}. Não é "zero quebra".` }
+    km: kmKnown
+      ? { rodados: int(mk.kmTraveled) }
+      : { semDados: beforeKm ? `Sem dados de km para este dia: o km da frota começa em ${fmtDay(kmFirst as string)}.` : `Sem dados de km para este dia: o km da frota vai até ${through.km ? fmtDay(through.km) : 'nenhum dia'}.` },
+    quebras: beforeFichas
+      ? { semDados: `Sem dados de quebras para este dia: os registros começam em ${fmtDay(fichaFirst as string)}. Não é "zero quebra".` }
+      : noFichas
+      ? { semDados: `Sem dados de fichas de quebra para este dia: as fichas importadas vão até ${through.failures ? fmtDay(through.failures) : 'nenhum dia'}. Não é "zero quebra".` }
       : {
       total: detail.failures.length,
+      ...(through.failures && date > through.failures ? { soDoSistema: `As fichas de quebra importadas vão até ${fmtDay(through.failures)}: neste dia só há o que foi registrado no próprio sistema. O total pode estar a menor até a remessa chegar.` } : {}),
       ...(kmKnown ? {} : { nota: 'Dia ainda sem km: estas fichas já chegaram, mas ficam fora de Quebras e do MKBF dos cartões até a remessa de km chegar.' }),
       ...(outside > 0 ? { foraDaFrota: `${outside} ficha(s) de quebra de carro fora da frota (guincho, treinamento) contam no cartão Quebras e não nesta lista.` } : {}),
       ...shown(Math.min(detail.failures.length, DAY_MAX_FAILURES), detail.failures.length),
@@ -582,6 +615,11 @@ async function dayDetail(deps: DataCoverageDeps, date: string) {
           frotaEmOperacao: cars.fleet,
           horasDePreventivaApuradas: round(cars.plannedMinutes / 60, 1),
           metodo: cars.estimated ? 'estimada pela operação e pelas fichas' : 'medida pelas OS do sistema',
+          naoAptosNaSaida: {
+            total: cars.ready === null ? null : Math.round((1 - cars.ready) * cars.fleet),
+            abertura: `${retained.length} retido(s) por ficha ou OS; os demais são carros em preventiva (${planned.length} no dia) que não estavam aptos às 4h`,
+            nota: 'É este o número que fecha a frota apta na saída e a coluna carrosRetidosNaSaida de serie_diaria: carro em preventiva também não está apto às 4h.',
+          },
           retidosNaSaida: {
             total: retained.length,
             oQueE: 'não rodou no dia e tem ficha ou OS: não estava apto às 4h',
@@ -649,7 +687,7 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
   const view = i.abrir ?? 'periodo';
   const scope = await resolveScope(deps, i);
   if ('erro' in scope) return scope.erro;
-  const [w, through] = await Promise.all([deps.widgets.build({ kind: 'mkbf', from: i.de, to: i.ate, ...scope.query } as WidgetQuery), deps.dashboard.dataThroughAll()]);
+  const [w, through] = await Promise.all([deps.widgets.build({ kind: 'mkbf', from: i.de, to: i.ate, ...scope.query } as WidgetQuery), deps.dashboard.dataThroughAll().then(withFichas(deps))]);
   const moved = movedBack(w, i.de);
   // A mesma consulta do cartão (metrics.mkbf), no período que ele usou: km e quebras do número.
   const r = await deps.metrics.mkbf(startOf(w.used.from), endOf(w.used.to), scope.ids);
@@ -658,10 +696,11 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
   const note = mkbfNote(r.kmTraveled, r.unscheduledReturns);
   // Km que chegou e ficha que não: dia com km e depois da última ficha recebida não é "zero quebra".
   const lateFichas = !moved && !!through.failures && through.failures < w.used.to && r.unscheduledReturns + r.kmTraveled > 0;
-  const bothThrough = lateFichas && (through.failures as string) >= w.used.from ? await deps.metrics.mkbf(startOf(w.used.from), endOf(through.failures as string), scope.ids) : null;
+  const bothEnd = (through.fichasCompletas ?? through.failures) as string;
+  const bothThrough = lateFichas && bothEnd >= w.used.from ? await deps.metrics.mkbf(startOf(w.used.from), endOf(bothEnd), scope.ids) : null;
 
   const head = {
-    indicador: 'MKBF = km rodados ÷ quebras (fichas A, S e T). É a conta dos cartões MKBF do Dashboard.',
+    indicador: 'MKBF = km rodados ÷ quebras. Quebra = ficha A, S ou T, mais o evento registrado no próprio sistema enquanto a triagem não deferir nem cancelar. É a conta dos cartões MKBF do Dashboard.',
     recorte: scope.label,
     periodo: {
       pedido: fmtRange(i.de, i.ate),
@@ -669,7 +708,8 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
       ...(w.fellBack && !moved ? { motivo: `o km da frota vai até ${fmtDay(w.used.to)}: o cartão termina nesse dia` } : {}),
     },
     kmAte: through.km ? fmtDay(through.km) : null,
-    fichasAte: through.failures ? fmtDay(through.failures) : null,
+    fichasDeQuebraAte: through.failures ? fmtDay(through.failures) : null,
+    ...(through.sistema ? { eventosRegistradosNoSistemaAte: fmtDay(through.sistema) } : {}),
     metaKm: MKBF_TARGET_KM,
   };
   if (moved) {
@@ -696,9 +736,9 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
     ...(lateFichas
       ? {
           fichasAtrasadas: {
-            alerta: `ATENÇÃO: a última ficha de quebra recebida é de ${fmtDay(through.failures as string)}. De ${fmtRange(addDays(through.failures as string < w.used.from ? addDays(w.used.from, -1) : (through.failures as string), 1), w.used.to)} há km e nenhuma ficha: é provável remessa de fichas atrasada, não dias sem quebra. O cartão conta zero quebra nesses dias, então o MKBF mostrado pode estar a maior. Diga isso ao citar o número.`,
+            alerta: `ATENÇÃO: a última ficha de quebra importada é de ${fmtDay(through.failures as string)}. De ${fmtRange(addDays(through.failures as string < w.used.from ? addDays(w.used.from, -1) : (through.failures as string), 1), w.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): é provável remessa de fichas atrasada, não dias sem quebra. O cartão conta nesses dias só o que foi registrado no sistema, então o MKBF mostrado pode estar a maior. Diga isso ao citar o número.`,
             ...(bothThrough
-              ? { ateOUltimoDiaComKmEFicha: { periodo: fmtRange(w.used.from, through.failures as string), km: int(bothThrough.kmTraveled), quebras: bothThrough.unscheduledReturns, mkbfKm: bothThrough.mkbf, nota: 'a mesma conta, só nos dias em que as duas fontes chegaram' } }
+              ? { ateOUltimoDiaComKmEFicha: { periodo: fmtRange(w.used.from, bothEnd), km: int(bothThrough.kmTraveled), quebras: bothThrough.unscheduledReturns, mkbfKm: bothThrough.mkbf, nota: `a mesma conta, só nos dias em que as duas fontes chegaram completas${bothEnd < (through.failures as string) ? ` (as fichas de ${fmtDay(through.failures as string)} vieram pela metade na remessa: o último dia completo é ${fmtDay(bothEnd)})` : ''}` } }
               : {}),
           },
         }
@@ -839,7 +879,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'cobertura_dos_dados',
       description:
-        'Até que dia chegou cada fonte de dado: km rodado, fichas de quebra, OS do histórico, eventos do CCO, viagens por linha, socorros, consumo de diesel, consumo elétrico, operação (carro-linha-dia) e disponibilidade. Traz a mesma linha "Dados recebidos" do Dashboard, desde quando há dado de cada fonte, quais fontes estão atrasadas, os registros do aplicativo de abastecimento e as últimas remessas da integração (linhas recebidas, aceitas e recusadas). Use ANTES de afirmar que algo "não aconteceu" num dia recente, e para "até que dia temos dados", "a remessa de hoje entrou?", "esse número vale até quando?", "por que o cartão para no dia X?". Dia depois do último dado de uma fonte é "sem dado", nunca zero. Esta lista não inclui a chuva nem a lentidão do trânsito: o sistema também registra as duas, dia a dia, e até que dia há medição delas vem em contexto_da_rua (campo "cobertura"); nunca conclua daqui que elas não existem.',
+        'Até que dia chegou cada fonte de dado: km rodado, fichas de quebra, OS do histórico, eventos do CCO, viagens por linha, socorros, consumo de diesel, consumo elétrico, operação (carro-linha-dia) e disponibilidade. Traz a mesma linha "Dados recebidos" do Dashboard, desde quando há dado de cada fonte, quais fontes estão atrasadas, os registros do aplicativo de abastecimento e as últimas remessas da integração (linhas recebidas, aceitas e recusadas). QUANDO USAR: ANTES de afirmar que algo "não aconteceu" num dia recente, e para "até que dia temos dados", "a remessa de hoje entrou?", "esse número vale até quando?", "por que o cartão para no dia X?". Dia depois do último dado de uma fonte é "sem dado", nunca zero. Esta lista não inclui a chuva nem a lentidão do trânsito: o sistema também registra as duas, dia a dia, e até que dia há medição delas vem em contexto_da_rua (campo "cobertura"); nunca conclua daqui que elas não existem.',
       schema: coverageSchema,
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       label: () => 'Até que dia há dados de cada fonte',
@@ -848,7 +888,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'serie_diaria',
       description:
-        `A operação dia a dia num período, com os números dos cartões do Dashboard: quebras, km da frota, viagens programadas e perdidas, disponibilidade operacional, frota apta na saída, carros retidos na saída e consumo (diesel em km/l, elétrico em kWh/km). Uma linha por dia (até ${DAILY_MAX_DAYS} dias) ou por mês (períodos maiores, até ${SERIES_MAX_DAYS} dias), mais os totais do período, os destaques já calculados (dia com mais quebras, com mais viagens perdidas, pior disponibilidade) e os feriados. Cada fonte informa o período de fato usado e até que dia há dado; ponto sem dado vem null, nunca zero. Use para "quantas quebras por dia", "quanto a frota rodou por dia", "qual o pior dia de disponibilidade", "em que dias perdemos mais viagens", "como foi a semana passada dia a dia". Recorte opcional: um carro, um lote ou uma tecnologia. Para abrir um dia (quais carros quebraram, quais linhas perderam viagem, quais carros ficaram retidos), use dia_da_operacao. Não traz chuva, trânsito nem a comparação com o normal: pergunta de causa ou de "o que aconteceu" pede também contexto_da_rua.`,
+        `A operação dia a dia num período, com os números dos cartões do Dashboard: quebras, km da frota, viagens programadas e perdidas, disponibilidade operacional, frota apta na saída, carros retidos na saída e consumo (diesel em km/l, elétrico em kWh/km). Uma linha por dia (até ${DAILY_MAX_DAYS} dias) ou por mês (períodos maiores, até ${SERIES_MAX_DAYS} dias), mais os totais do período, os destaques já calculados (dia com mais quebras, com mais viagens perdidas, pior disponibilidade) e os feriados. Cada fonte informa o período de fato usado e até que dia há dado; ponto sem dado vem null, nunca zero. QUANDO USAR: "quantas quebras por dia", "quanto a frota rodou por dia", "qual o pior dia de disponibilidade", "em que dias perdemos mais viagens", "como foi a semana passada dia a dia". Recorte opcional: um carro, um lote ou uma tecnologia. Para abrir um dia (quais carros quebraram, quais linhas perderam viagem, quais carros ficaram retidos), use dia_da_operacao. Não traz chuva, trânsito nem a comparação com o normal: pergunta de causa ou de "o que aconteceu" pede também contexto_da_rua.`,
       schema: seriesSchema,
       inputSchema: {
         type: 'object',
@@ -866,7 +906,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'dia_da_operacao',
       description:
-        'Um dia aberto: as quebras do dia uma a uma (hora, carro pelo prefixo do CCO, linha, tipo de ficha, defeito), o km rodado, as viagens programadas e perdidas com as linhas que mais perderam, o cumprimento de frota (com o aviso de tabela especial ou planilha incompleta e de que o programado é estimado), o feriado, e a disponibilidade do dia com os carros por situação: retidos na saída, parada parcial, em preventiva, reserva sem ficha e imobilizados. Use para "o que aconteceu no dia 15/12", "quais carros quebraram ontem e em que linhas", "quais carros estavam retidos na saída no dia X", "teve feriado ou tabela especial". Listas longas vêm com "mostrando N de M". Não traz a chuva nem o trânsito do dia: para "o que aconteceu" e para causa, consulte também contexto_da_rua no mesmo dia.',
+        'Um dia aberto: as quebras do dia uma a uma (hora, carro pelo prefixo do CCO, linha, tipo de ficha, defeito), o km rodado, as viagens programadas e perdidas com as linhas que mais perderam, o cumprimento de frota (com o aviso de tabela especial ou planilha incompleta e de que o programado é estimado), o feriado, e a disponibilidade do dia com os carros por situação: retidos na saída, parada parcial, em preventiva, reserva sem ficha e imobilizados. QUANDO USAR: "o que aconteceu no dia 15/12", "quais carros quebraram ontem e em que linhas", "quais carros estavam retidos na saída no dia X", "teve feriado ou tabela especial". Listas longas vêm com "mostrando N de M". Não traz a chuva nem o trânsito do dia: para "o que aconteceu" e para causa, consulte também contexto_da_rua no mesmo dia.',
       schema: daySchema,
       inputSchema: { type: 'object', properties: { data: { type: 'string', description: 'O dia, AAAA-MM-DD' } }, required: ['data'], additionalProperties: false },
       label: (i) => `Dia ${ISO_DAY.test(String(i.data ?? '')) ? fmtShort(String(i.data)) : ''} aberto`.replace('  ', ' '),
@@ -875,7 +915,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'mkbf_cartao',
       description:
-        `O MKBF com exatamente a conta dos cartões do Dashboard: km rodados ÷ quebras (fichas A, S e T), terminando no último dia com km da frota (a ficha de quebra chega antes do km, e quebra de dia sem km não entra). Devolve o MKBF, o km, as quebras, o período de fato usado e se foi encurtado, até que dia há km e fichas, quantas fichas ainda estão sem km (fora da conta), a meta de ${MKBF_TARGET_KM.toLocaleString('pt-BR')} km, a comparação com o período anterior e os avisos de mudança na forma de lançar fichas. "abrir": periodo (padrão; traz a série do gráfico do cartão, o MKBF acumulado dia a dia), mes (um MKBF por mês, cada mês com a regra do cartão) ou grupo (por lote, tecnologia, classe ou modelo, em "por"). Recorte opcional: um carro, um lote ou uma tecnologia. Use SEMPRE esta ferramenta para qualquer pergunta de MKBF, quebras ou km rodado num período ("como está o MKBF de dezembro", "bateu a meta?", "MKBF mês a mês no ano", "MKBF por lote"): o número é o que a pessoa vê no cartão.`,
+        `O MKBF com exatamente a conta dos cartões do Dashboard: km rodados ÷ quebras (fichas A, S e T, mais o evento registrado no próprio sistema), terminando no último dia com km da frota (a ficha de quebra chega antes do km, e quebra de dia sem km não entra). Devolve o MKBF, o km, as quebras, o período de fato usado e se foi encurtado, até que dia há km e fichas, quantas fichas ainda estão sem km (fora da conta), a meta de ${MKBF_TARGET_KM.toLocaleString('pt-BR')} km, a comparação com o período anterior e os avisos de mudança na forma de lançar fichas. "abrir": periodo (padrão; traz a série do gráfico do cartão, o MKBF acumulado dia a dia), mes (um MKBF por mês, cada mês com a regra do cartão) ou grupo (por lote, tecnologia, classe ou modelo, em "por"). Recorte opcional: um carro, um lote ou uma tecnologia. QUANDO USAR: SEMPRE, para qualquer pergunta de MKBF, quebras ou km rodado num período ("como está o MKBF de dezembro", "bateu a meta?", "MKBF mês a mês no ano", "MKBF por lote"): o número é o que a pessoa vê no cartão.`,
       schema: mkbfSchema,
       inputSchema: {
         type: 'object',

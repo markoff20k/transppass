@@ -173,7 +173,7 @@ describe('mkbf_cartao', () => {
       recorte: 'frota inteira',
       periodo: { pedido: '01/12/2026 a 22/12/2026', usado: '01/12/2026 a 17/12/2026', encurtado: true },
       kmAte: '17/12/2026',
-      fichasAte: '21/12/2026',
+      fichasDeQuebraAte: '21/12/2026',
       metaKm: MKBF_TARGET_KM,
       mkbfKm: 3791,
       km: 17 * 142_943,
@@ -372,7 +372,7 @@ describe('serie_diaria', () => {
     const { run } = world({ widgets: widgets(), availDays, mkbf });
     const out = await run('serie_diaria', { de: '2026-12-01', ate: '2026-12-22' });
     expect(out.cobertura).toEqual([
-      { fonte: 'km e quebras', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026', fichasAte: '21/12/2026' },
+      { fonte: 'km e quebras', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026', fichasDeQuebraAte: '21/12/2026' },
       { fonte: 'viagens', usado: '01/12/2026 a 20/12/2026', encurtado: true, dadosAte: '20/12/2026' },
       { fonte: 'disponibilidade e frota apta na saída', usado: '01/12/2026 a 21/12/2026', encurtado: true, dadosAte: '21/12/2026' },
       { fonte: 'consumo de diesel', usado: '01/12/2026 a 17/12/2026', encurtado: true, dadosAte: '17/12/2026' },
@@ -629,7 +629,7 @@ describe('dia_da_operacao', () => {
     const { run } = world();
     expect((await run('dia_da_operacao', { data: '2026-12-22' })).parcial).toContain('Dia em andamento');
     // Dia depois da última ficha recebida (21/12) e sem ficha: sem dados, não zero quebra.
-    expect((await run('dia_da_operacao', { data: '2026-12-22' })).quebras).toEqual({ semDados: 'Sem dados de fichas de quebra para este dia: as fichas vão até 21/12/2026. Não é "zero quebra".' });
+    expect((await run('dia_da_operacao', { data: '2026-12-22' })).quebras).toEqual({ semDados: 'Sem dados de fichas de quebra para este dia: as fichas importadas vão até 21/12/2026. Não é "zero quebra".' });
     expect((await run('dia_da_operacao', { data: '2026-12-13' })).quebras.total).toBe(0);
     expect((await run('dia_da_operacao', { data: '2026-12-25' })).erro).toContain('ainda não aconteceu');
   });

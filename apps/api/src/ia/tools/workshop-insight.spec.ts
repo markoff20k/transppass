@@ -291,7 +291,10 @@ describe('fichas_manutencao', () => {
     expect(out.total).toBe(4); // a ficha de 30/11 às 23h30 entra; a de 01/12 à 0h10 não
     expect(out.quebras).toBe(screen.breakdowns);
     expect(out.comItemPreventivo).toBe(screen.preventive);
-    expect(out.custoDasPecasAplicadas).toBe(screen.partsCost);
+    // O valor é o das fichas do recorte, escrito em reais e rotulado: não é o total do cartão (custo_pecas).
+    expect(out.custoDasPecasDestasFichas.valor).toBe(`R$ ${screen.partsCost.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+    expect(out.custoDasPecasDestasFichas.nota).toMatch(/custo_pecas/);
+    expect(out.quebrasNota).toMatch(/mkbf_cartao/);
     expect(out.porTipo.tipos.map((k: any) => k.fichas)).toEqual(screen.kinds.map((k) => k.count));
     expect(out.periodo).toBe('01/11/2026 a 30/11/2026');
   });
@@ -461,7 +464,24 @@ describe('plano_de_hoje', () => {
     riskCars: [{ vehicleId: 'v412', vehicleCode: '412', workOrderId: 'w9', reason: '4 quebras em 30 dias, 9 em 90', level: 1, where: 'Em Bacalhau' }],
     riskHitPer20: 14.2,
   };
-  const deps = () => makeDeps({ advice: { plan: jest.fn(async () => plan), repeats: jest.fn(), vehicleRepeats: jest.fn(), risk: jest.fn() } as any });
+  // O plano de hoje já foi montado pela tela da Garagem (está guardado): o chat só lê.
+  const stored = () => {
+    const prisma: any = fakePrisma([]);
+    prisma.aiReading = { findUnique: jest.fn(async () => ({ kind: 'garage-plan' })) };
+    return prisma;
+  };
+  const deps = () => makeDeps({ prisma: stored(), advice: { plan: jest.fn(async () => plan), repeats: jest.fn(), vehicleRepeats: jest.fn(), risk: jest.fn() } as any });
+
+  it('sem plano guardado no dia, diz que ainda não foi montado e NÃO monta (montar grava e chama o provedor)', async () => {
+    const planFn = jest.fn(async () => plan);
+    const prisma: any = fakePrisma([]);
+    prisma.aiReading = { findUnique: jest.fn(async () => null) };
+    const out: any = await planOut(makeDeps({ prisma, advice: { plan: planFn } as any }));
+    expect(planFn).not.toHaveBeenCalled();
+    expect(out.aindaNaoMontado).toMatch(/ainda não foi montado/);
+    expect(out.enquantoIsso).toMatch(/frota_agora/);
+    expect(prisma.aiReading.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { kind_key: { kind: 'garage-plan', key: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } } }));
+  });
 
   it('entrega os números do serviço da Garagem, sem recalcular', async () => {
     const out: any = await planOut(deps());
@@ -490,7 +510,7 @@ describe('plano_de_hoje', () => {
 
   it('plano vazio é dito como plano vazio', async () => {
     const empty = { ...plan, items: [], total: 0, released: 0, riskCars: [], riskHitPer20: null };
-    const out: any = await planOut(makeDeps({ advice: { plan: async () => empty } as any }));
+    const out: any = await planOut(makeDeps({ prisma: stored(), advice: { plan: async () => empty } as any }));
     expect(out.carrosNoPlano).toBe(0);
     expect(out.aviso).toMatch(/Nenhum carro entrou no plano de hoje/);
     expect(out.acertoDoRisco).toBeNull();

@@ -11,6 +11,11 @@ import { DashboardModule } from '../dashboard/dashboard.module';
 import { MaterialsModule } from '../materials/materials.module';
 import { PendingModule } from '../pending/pending.module';
 import { GarageModule } from '../garage/garage.module';
+import { TechniciansModule } from '../technicians/technicians.module';
+import { DailyChecksModule } from '../daily-checks/daily-checks.module';
+import { AuditsModule } from '../audits/audits.module';
+import { ComponentsModule } from '../components/components.module';
+import { QualityModule } from '../quality/quality.module';
 import { WorkshopAdviceService } from '../garage/advice/workshop-advice.service';
 import { WorkshopAdviceController } from '../garage/advice/workshop-advice.controller';
 import { IaController } from './ia.controller';
@@ -31,7 +36,27 @@ import { RecommendedActionsController } from './actions/recommended-actions.cont
  * sem nenhum dos dois o agente fica desligado e a API diz isso no status.
  */
 @Module({
-  imports: [MetricsModule, ConsumptionModule, QueueModule, WorkOrdersModule, EventsModule, VehiclesModule, SchedulingModule, DashboardModule, MaterialsModule, PendingModule, GarageModule],
+  // Os módulos de pessoas e qualidade (técnicos, checklist, auditorias, componentes, laboratório) entram
+  // para as consultas do chat. O de abastecimento NÃO entra aqui: ele importa este módulo (a leitura
+  // das fotos usa o provedor), e o IaToolsService busca o FuelService na hora da consulta.
+  imports: [
+    MetricsModule,
+    ConsumptionModule,
+    QueueModule,
+    WorkOrdersModule,
+    EventsModule,
+    VehiclesModule,
+    SchedulingModule,
+    DashboardModule,
+    MaterialsModule,
+    PendingModule,
+    GarageModule,
+    TechniciansModule,
+    DailyChecksModule,
+    AuditsModule,
+    ComponentsModule,
+    QualityModule,
+  ],
   controllers: [IaController, RecommendedActionsController, WorkshopAdviceController],
   providers: [
     IaToolsService,

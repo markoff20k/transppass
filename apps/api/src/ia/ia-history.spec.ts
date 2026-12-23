@@ -3,7 +3,7 @@ import { sanitizeHistory } from './ia-history';
 
 type M = Anthropic.MessageParam;
 const thinking = { type: 'thinking', thinking: 'raciocínio', signature: 'assinatura-de-outra-conversa' } as unknown as Anthropic.ContentBlockParam;
-const toolUse = (id: string) => ({ type: 'tool_use', id, name: 'frota_resumo', input: {} }) as Anthropic.ContentBlockParam;
+const toolUse = (id: string) => ({ type: 'tool_use', id, name: 'frota_agora', input: {} }) as Anthropic.ContentBlockParam;
 const toolResult = (id: string) => ({ type: 'tool_result', tool_use_id: id, content: '{}' }) as Anthropic.ContentBlockParam;
 const text = (t: string) => ({ type: 'text', text: t }) as Anthropic.ContentBlockParam;
 

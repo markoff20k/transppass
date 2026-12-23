@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { clampedInt, lotTextInput, techLowerInput } from './common';
 import {
   PREVENTIVE_MAX_RANGE_MONTHS,
   PREVENTIVE_RANGE_BAND_LABELS,
@@ -115,9 +116,16 @@ export const fmtKm = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+
 const hours = (minutes: number) => `~${Math.round((minutes / 60) * 10) / 10} h`.replace('.', ',');
 
 /** A lista cortada diz o total: "mostrando 25 de 74". */
-export function shown<T>(all: readonly T[], limit: number): { total: number; mostrando: string; itens: T[] } {
-  const itens = all.slice(0, limit);
-  return { total: all.length, mostrando: itens.length === all.length ? `todos (${all.length})` : `mostrando ${itens.length} de ${all.length}`, itens };
+export function shown<T>(all: readonly T[], limit: number, from = 1): { total: number; mostrando: string; itens: T[]; proximos?: string } {
+  const start = Math.min(Math.max(1, from), Math.max(1, all.length)) - 1;
+  const itens = all.slice(start, start + limit);
+  const end = start + itens.length;
+  return {
+    total: all.length,
+    mostrando: itens.length === all.length ? `todos (${all.length})` : start > 0 ? `mostrando ${itens.length} de ${all.length} (do ${start + 1}º ao ${end}º)` : `mostrando ${itens.length} de ${all.length}`,
+    itens,
+    ...(end < all.length ? { proximos: `para ver os seguintes, repita a consulta com aPartirDe = ${end + 1}` } : {}),
+  };
 }
 
 /** Os nomes das faixas na tela (PREVENTIVE_RANGE_BAND_LABELS) e a chave de entrada de cada uma. */
@@ -145,8 +153,8 @@ const TECH_OF = { diesel: 'DIESEL', eletrico: 'EBUS' } as const;
 const LOT_BY_PREFIX: Record<string, string> = { '80': 'AR9', '81': 'E8' };
 
 const recorteShape = {
-  lote: z.string().trim().min(1).max(20).optional(),
-  tecnologia: z.enum(TECNOLOGIAS).optional(),
+  lote: lotTextInput.optional(),
+  tecnologia: techLowerInput.optional(),
   classe: z.string().trim().min(2).max(40).optional(),
   modelo: z.string().trim().min(2).max(60).optional(),
 };
@@ -233,12 +241,27 @@ export const rangeSchema = z.object({
   faixa: z.enum(FAIXAS).optional(),
   ...recorteShape,
   soEncaixaveis: z.boolean().optional(),
-  limite: z.number().int().min(1).max(LIST_MAX).optional(),
+  limite: clampedInt(LIST_MAX).optional(),
+  aPartirDe: z.number().int().min(1).optional(),
 });
 type RangeInput = z.infer<typeof rangeSchema>;
 
 /** Uma linha da lista Preventivas na tolerância, com os nomes da tela. */
-export function rangeItemOut(it: PreventiveRangeItem) {
+export function rangeItemOut(it: PreventiveRangeItem, slim = false) {
+  // Lista longa: só o que identifica o carro e a situação; o detalhe de um carro está em preventiva_carro.
+  if (slim) {
+    return {
+      carro: carOf(it),
+      pacote: it.packageName,
+      faixa: bandLabel(it.band),
+      kmDoCarroHoje: it.kmNow,
+      limiteDaToleranciaKm: it.upperKm,
+      ...(it.kmToLimit >= 0 ? { faltamParaOLimiteKm: it.kmToLimit } : { passouDoLimiteKm: -it.kmToLimit }),
+      parada: scheduleLabel(it.schedule?.status),
+      ...(it.workOrder ? { osAberta: it.workOrder.code } : {}),
+      ...(it.seize ? { carroParadoOuComFalhaAgora: true } : {}),
+    };
+  }
   return {
     carro: carOf(it),
     modelo: [it.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[it.technology] ?? it.technology].filter(Boolean).join(' · '),
@@ -272,7 +295,7 @@ export function rangeItemOut(it: PreventiveRangeItem) {
   };
 }
 
-function rangeSummary(range: PreventiveRange, cov: Awaited<ReturnType<typeof coverage>>, recorte: Extract<Recorte, { ok: true }>, i: RangeInput, limit: number) {
+function rangeSummary(range: PreventiveRange, cov: Awaited<ReturnType<typeof coverage>>, recorte: Extract<Recorte, { ok: true }>, i: RangeInput, limit: number, slim = false) {
   const inGroup = recorte.ids ? range.items.filter((it) => recorte.ids!.has(it.vehicleId)) : range.items;
   const count = (list: PreventiveRangeItem[]) => ({
     carrosNaTolerancia: list.length,
@@ -300,7 +323,8 @@ function rangeSummary(range: PreventiveRange, cov: Awaited<ReturnType<typeof cov
     lista: {
       ...(filtros.length ? { filtro: filtros.join(' · ') } : {}),
       ordem: 'quem está parado ou com falha em aberto primeiro; depois, do mais além (ou mais perto) do limite da tolerância para o mais longe',
-      ...shown(list.map(rangeItemOut), limit),
+      ...shown(list.map((x) => rangeItemOut(x, slim)), limit, i.aPartirDe),
+      ...(slim ? { itensResumidos: 'Lista longa: cada item vem resumido. O detalhe de um carro (gatilho, tamanho, encaixe) está em preventiva_carro, ou repita com limite menor.' } : {}),
     },
     ...(running.length ? { encaixadasEmAndamento: running.length } : {}),
     regra: `Entra na lista o carro cujo km já está na tolerância de baixo de uma janela do plano e ainda não tem serviço casado com ela. Próximo ao prazo = mais de ${range.pointKm} km antes do gatilho; Dentro do prazo = até ${range.pointKm} km antes ou depois do gatilho; Próximo do limite = passou disso e segue na tolerância; Vencida = passou do limite de cima da tolerância sem serviço. O km de hoje, com leitura nos últimos ${TOLERANCE_FRESH_DAYS} dias, é o km projetado pela média diária do carro desde a última leitura; sem ela, o último km lido. Carro fora da lista: ou a janela atual já tem serviço, ou ele ainda não entrou na tolerância (use preventiva_carro para saber qual).`,
@@ -313,20 +337,27 @@ export async function preventiveRangeOut(deps: PreventiveInsightDeps, i: RangeIn
   if (!recorte.ok) return { encontrado: false, erro: recorte.erro, opcoes: recorte.opcoes };
   const [range, cov] = await Promise.all([deps.burndown.range(now), coverage(deps.prisma, now)]);
   const asked = i.limite ?? LIST_DEFAULT;
-  return fit(asked, (limit) => rangeSummary(range, cov, recorte, i, limit));
+  return fit(asked, (limit, slim) => rangeSummary(range, cov, recorte, i, limit, slim));
 }
 
 /** Encolhe as listas até a saída caber, e diz que encolheu. */
-function fit<T extends object>(asked: number, make: (limit: number) => T): T & { listasReduzidas?: string } {
-  let limit = asked;
-  let out = make(limit);
-  while (JSON.stringify(out).length > MAX_OUT_CHARS && limit > 1) {
-    limit = Math.max(1, Math.floor(limit / 2));
-    out = make(limit);
+function fit<T extends object>(asked: number, make: (limit: number, slim: boolean) => T): T & { listasReduzidas?: string } {
+  const fits = (o: T) => JSON.stringify(o).length <= MAX_OUT_CHARS;
+  const full = make(asked, false);
+  if (fits(full)) return full;
+  // Não coube com o item completo: primeiro o item resumido, depois o maior limite que cabe.
+  let out = make(asked, true);
+  if (fits(out)) return out;
+  let lo = 1;
+  let hi = asked - 1;
+  let limit = 1;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (fits(make(mid, true))) [limit, lo] = [mid, mid + 1];
+    else hi = mid - 1;
   }
-  return limit < asked
-    ? { ...out, listasReduzidas: `Para caber na resposta, a lista foi limitada a ${limit} itens (pedido: ${asked}). Os totais seguem completos; filtre por faixa, lote, tecnologia, classe ou modelo para ver os demais.` }
-    : out;
+  out = make(limit, true);
+  return { ...out, listasReduzidas: `Para caber na resposta, a lista foi limitada a ${limit} itens (pedido: ${asked}). Os totais seguem completos; para ver os demais, repita com "aPartirDe" (veja "proximos" na lista) ou filtre por faixa, lote, tecnologia, classe ou modelo.` };
 }
 
 // --- 2. Aderência: o cartão do Dashboard, com a lista de carros ----------------------
@@ -350,7 +381,8 @@ export const adherenceSchema = z.object({
   ...recorteShape,
   pacote: z.string().trim().min(1).max(120).optional(),
   lista: z.enum(LISTAS).optional(),
-  limite: z.number().int().min(1).max(LIST_MAX).optional(),
+  limite: clampedInt(LIST_MAX).optional(),
+  aPartirDe: z.number().int().min(1).optional(),
 });
 type AdherenceInput = z.infer<typeof adherenceSchema>;
 
@@ -371,6 +403,12 @@ export function burndownItemOut(it: PreventiveBurndownItem) {
     ...(it.superseded ? { janelaPerdida: 'o carro já entrou na faixa da janela seguinte: esta não tem mais como ser executada' } : {}),
     ...(open ? { parada: scheduleLabel(it.scheduleStatus) } : {}),
   };
+}
+
+/** A janela resumida para lista longa: carro, pacote, vencimento, situação e quanto passou do limite. */
+function slimBurndownItem(o: ReturnType<typeof burndownItemOut>) {
+  const { gatilhoKm: _g, janelaPerdida: _j, ...rest } = o as ReturnType<typeof burndownItemOut> & { janelaPerdida?: string };
+  return { ...rest, ...(_j ? { janelaPerdida: true } : {}) };
 }
 
 const beyondFirst = (a: PreventiveBurndownItem, b: PreventiveBurndownItem) =>
@@ -396,7 +434,7 @@ export function pickList(b: PreventiveBurndown, lista: Lista): PreventiveBurndow
   }
 }
 
-function adherenceSummary(b: PreventiveBurndown, cov: Awaited<ReturnType<typeof coverage>>, recorte: Extract<Recorte, { ok: true }>, i: AdherenceInput, asked: { mes: string; deMes: string | null }, today: string, limit: number) {
+function adherenceSummary(b: PreventiveBurndown, cov: Awaited<ReturnType<typeof coverage>>, recorte: Extract<Recorte, { ok: true }>, i: AdherenceInput, asked: { mes: string; deMes: string | null }, today: string, limit: number, slim = false) {
   const k = b.kpis;
   const planned = b.items.filter((x) => !x.carried);
   const late = planned.filter((x) => x.status === 'overdue');
@@ -474,7 +512,8 @@ function adherenceSummary(b: PreventiveBurndown, cov: Awaited<ReturnType<typeof 
     ...(b.range ? {} : { porMesNota: 'Evolução dos últimos 6 meses no mesmo recorte; a linha do mês pedido é a do cartão.' }),
     porLoteNaFrotaInteira: b.breakdown.lots.map((l) => ({ lote: l.key, planejadas: l.planned, executadas: l.executed, atrasadas: l.overdue, aderencia: l.adherence })),
     porPacoteNaFrotaInteira: shown(b.breakdown.packages.map((p) => ({ pacote: p.key, planejadas: p.planned, executadas: p.executed, atrasadas: p.overdue, aderencia: p.adherence })), 8),
-    lista: { qual: LISTA_LABEL[lista], ...(lista === 'atrasadas' || lista === 'herdadas_em_aberto' ? { ordem: 'da que mais passou do limite da tolerância para a que menos passou' } : { ordem: 'por data de vencimento' }), ...shown(list.map(burndownItemOut), limit) },
+    lista: { qual: LISTA_LABEL[lista], ...(lista === 'atrasadas' || lista === 'herdadas_em_aberto' ? { ordem: 'da que mais passou do limite da tolerância para a que menos passou' } : { ordem: 'por data de vencimento' }), ...shown(list.map((x) => (slim ? slimBurndownItem(burndownItemOut(x)) : burndownItemOut(x))), limit, i.aPartirDe) },
+    atrasadasNaoSaoAsVencidasDeHoje: 'As "atrasadas" daqui são janelas DESTE período que passaram do limite da tolerância sem serviço. Não fecham com a faixa Vencida da lista Preventivas na tolerância, que é a situação de hoje de cada carro (preventivas_na_tolerancia): para "quantas preventivas vencidas temos", o número é o de lá.',
     vocabulario: VOCABULARIO,
   };
 }
@@ -491,14 +530,14 @@ export async function preventiveAdherenceOut(deps: PreventiveInsightDeps, i: Adh
   if (i.pacote && !b.packages.includes(i.pacote)) {
     return { encontrado: false, erro: `Pacote "${i.pacote}" não tem janela neste período. Use o nome exato.`, opcoes: b.packages };
   }
-  return fit(i.limite ?? LIST_DEFAULT, (limit) => adherenceSummary(b, cov, recorte, i, { mes: month, deMes: i.deMes ?? null }, today, limit));
+  return fit(i.limite ?? LIST_DEFAULT, (limit, slim) => adherenceSummary(b, cov, recorte, i, { mes: month, deMes: i.deMes ?? null }, today, limit, slim));
 }
 
 // --- 3. A preventiva de um carro ----------------------------------------------------
 
 export const carSchema = z.object({
   carro: z.string().trim().min(1).max(24),
-  meses: z.number().int().min(1).max(CAR_MONTHS_MAX).optional(),
+  meses: clampedInt(CAR_MONTHS_MAX).optional(),
 });
 
 export type SituacaoDoCarro = 'VENCIDA' | 'JANELA_ANTERIOR_SEM_SERVICO' | 'NA_TOLERANCIA_SEM_SERVICO' | 'JANELA_ATUAL_COM_SERVICO' | 'ANTES_DA_TOLERANCIA' | 'SEM_DADO';
@@ -748,7 +787,7 @@ export function buildPreventiveInsightTools(deps: PreventiveInsightDeps): IaTool
     {
       name: PREVENTIVE_RANGE_TOOL_NAME,
       description:
-        'A lista "Preventivas na tolerância" de HOJE, com os mesmos números das telas de Eventos e de Preventiva: cada carro que já entrou na tolerância de uma janela de km do plano e ainda não tem serviço, com a faixa (Próximo ao prazo, Dentro do prazo, Próximo do limite, Vencida), o pacote, o km do carro e de quando é a leitura, quanto falta para o gatilho e para o limite da tolerância (ou quanto passou), o dia estimado do limite, a parada programada, a OS e o evento abertos, se o carro está parado agora e em qual OS dá para encaixar a preventiva, o tamanho do serviço e o andamento da preventiva encaixada. Traz os contadores por faixa e a lista com "mostrando N de M". É a ÚNICA fonte de "preventiva vencida": Vencida = passou do limite de cima da tolerância sem serviço. Use para "quantas preventivas vencidas hoje", "quais carros estão próximos do limite", "quantos em cada faixa", "que carros parados dá para encaixar a preventiva", "até que dia o carro pode rodar". Filtre por faixa, lote, tecnologia, classe ou modelo. Para um carro só use preventiva_carro; para a aderência do mês ou do período use preventivas_aderencia.',
+        'A lista "Preventivas na tolerância" de HOJE, com os mesmos números das telas de Eventos e de Preventiva: cada carro que já entrou na tolerância de uma janela de km do plano e ainda não tem serviço, com a faixa (Próximo ao prazo, Dentro do prazo, Próximo do limite, Vencida), o pacote, o km do carro e de quando é a leitura, quanto falta para o gatilho e para o limite da tolerância (ou quanto passou), o dia estimado do limite, a parada programada, a OS e o evento abertos, se o carro está parado agora e em qual OS dá para encaixar a preventiva, o tamanho do serviço e o andamento da preventiva encaixada. Traz os contadores por faixa e a lista com "mostrando N de M". É a ÚNICA fonte de "preventiva vencida": Vencida = passou do limite de cima da tolerância sem serviço. QUANDO USAR: "quantas preventivas vencidas hoje", "quais carros estão próximos do limite", "quantos em cada faixa", "que carros parados dá para encaixar a preventiva", "até que dia o carro pode rodar". Filtre por faixa, lote, tecnologia, classe ou modelo. Para um carro só use preventiva_carro; para a aderência do mês ou do período use preventivas_aderencia.',
       schema: rangeSchema,
       inputSchema: {
         type: 'object',
@@ -756,7 +795,8 @@ export function buildPreventiveInsightTools(deps: PreventiveInsightDeps): IaTool
           faixa: { type: 'string', enum: [...FAIXAS], description: 'Lista só os carros desta faixa (os contadores seguem completos).' },
           ...recorteJson,
           soEncaixaveis: { type: 'boolean', description: 'Só os carros parados ou com falha em aberto agora (a hora de fazer a preventiva junto).' },
-          limite: { type: 'integer', minimum: 1, maximum: LIST_MAX, description: `Máximo de carros na lista (padrão ${LIST_DEFAULT}).` },
+          limite: { type: 'integer', minimum: 1, maximum: LIST_MAX, description: `Máximo de carros na lista (padrão ${LIST_DEFAULT}, até ${LIST_MAX}; lista longa vem com os itens resumidos).` },
+          aPartirDe: { type: 'integer', minimum: 1, description: 'Posição do primeiro item da lista (padrão 1). Use o valor que a consulta anterior devolveu em "proximos" para ver os seguintes.' },
         },
         additionalProperties: false,
       },
@@ -766,7 +806,7 @@ export function buildPreventiveInsightTools(deps: PreventiveInsightDeps): IaTool
     {
       name: PREVENTIVE_ADHERENCE_TOOL_NAME,
       description:
-        'O cartão "Preventivas planejadas x executadas" do Dashboard e a gaveta "Ver carros", com os mesmos números: aderência contra a meta, planejadas, executadas (no prazo e com atraso, por origem: ficha ou OS do sistema), atrasadas (quantas ainda dentro da tolerância, quantas passaram do limite, quantas são janelas perdidas, quantas sem parada programada, por pacote), a vencer, herdadas (total, feitas, em aberto), o que vence nos próximos 7 dias, a evolução mês a mês, e a LISTA DE CARROS de uma dessas situações com "mostrando N de M" (carro, pacote, gatilho, vencimento, data e km do serviço, quanto passou do limite, parada programada). Aceita um mês ("mes") ou um período de vários meses ("deMes" a "mes", até 24: trimestre, semestre, ano) e o recorte da frota por lote, tecnologia, classe e modelo, além do pacote. No período de vários meses a aderência é a do cartão (soma mês a mês), nunca a média das porcentagens. Aqui a palavra é "atrasada" (gatilho alcançado sem serviço); "vencida" é só a faixa da lista Preventivas na tolerância. Use para "qual a aderência de dezembro / do trimestre / dos elétricos", "quais são as herdadas em aberto", "lista das atrasadas", "o que vence nos próximos 7 dias", "quantas executadas vieram de OS do sistema".',
+        'O cartão "Preventivas planejadas x executadas" do Dashboard e a gaveta "Ver carros", com os mesmos números: aderência contra a meta, planejadas, executadas (no prazo e com atraso, por origem: ficha ou OS do sistema), atrasadas (quantas ainda dentro da tolerância, quantas passaram do limite, quantas são janelas perdidas, quantas sem parada programada, por pacote), a vencer, herdadas (total, feitas, em aberto), o que vence nos próximos 7 dias, a evolução mês a mês, e a LISTA DE CARROS de uma dessas situações com "mostrando N de M" (carro, pacote, gatilho, vencimento, data e km do serviço, quanto passou do limite, parada programada). Aceita um mês ("mes") ou um período de vários meses ("deMes" a "mes", até 24: trimestre, semestre, ano) e o recorte da frota por lote, tecnologia, classe e modelo, além do pacote. No período de vários meses a aderência é a do cartão (soma mês a mês), nunca a média das porcentagens. Aqui a palavra é "atrasada" (gatilho alcançado sem serviço); "vencida" é só a faixa da lista Preventivas na tolerância. QUANDO USAR: "qual a aderência de dezembro / do trimestre / dos elétricos", "quais são as herdadas em aberto", "lista das atrasadas", "o que vence nos próximos 7 dias", "quantas executadas vieram de OS do sistema".',
       schema: adherenceSchema,
       inputSchema: {
         type: 'object',
@@ -776,7 +816,8 @@ export function buildPreventiveInsightTools(deps: PreventiveInsightDeps): IaTool
           ...recorteJson,
           pacote: { type: 'string', description: 'Só as janelas deste pacote (nome exato, como vem em porPacoteNaFrotaInteira).' },
           lista: { type: 'string', enum: [...LISTAS], description: 'Qual lista de carros trazer (padrão: atrasadas).' },
-          limite: { type: 'integer', minimum: 1, maximum: LIST_MAX, description: `Máximo de janelas na lista (padrão ${LIST_DEFAULT}).` },
+          limite: { type: 'integer', minimum: 1, maximum: LIST_MAX, description: `Máximo de janelas na lista (padrão ${LIST_DEFAULT}, até ${LIST_MAX}).` },
+          aPartirDe: { type: 'integer', minimum: 1, description: 'Posição do primeiro item da lista (padrão 1). Use o valor que a consulta anterior devolveu em "proximos" para ver os seguintes.' },
         },
         additionalProperties: false,
       },
@@ -790,7 +831,7 @@ export function buildPreventiveInsightTools(deps: PreventiveInsightDeps): IaTool
     {
       name: PREVENTIVE_CAR_TOOL_NAME,
       description:
-        'A preventiva de UM carro pela mesma conta do cartão das preventivas e da lista Preventivas na tolerância. Responde "o carro está com a preventiva em dia?": "situacao" (VENCIDA, JANELA_ANTERIOR_SEM_SERVICO = pulou a preventiva, NA_TOLERANCIA_SEM_SERVICO, JANELA_ATUAL_COM_SERVICO, ANTES_DA_TOLERANCIA, SEM_DADO), "emDia" (true, false ou null quando o sistema não tem como afirmar) e a frase pronta em "resumo". Traz a janela atual com a faixa (Próximo ao prazo, Dentro do prazo, Próximo do limite, Vencida), quanto falta ou passou do gatilho e do limite, as janelas puladas, a última preventiva executada (data, km, pacote, origem), todas as janelas do carro nos últimos meses com a situação de cada uma, os serviços que fecham janela, a parada programada e o próximo gatilho de cada pacote do plano. Use SEMPRE esta ferramenta para dizer se a preventiva de um carro está em dia, vencida ou atrasada: "próxima preventiva em X km" de outras ferramentas olha só o gatilho à frente e não vê a janela que ficou sem serviço.',
+        'A preventiva de UM carro pela mesma conta do cartão das preventivas e da lista Preventivas na tolerância. Responde "o carro está com a preventiva em dia?": "situacao" (VENCIDA, JANELA_ANTERIOR_SEM_SERVICO = pulou a preventiva, NA_TOLERANCIA_SEM_SERVICO, JANELA_ATUAL_COM_SERVICO, ANTES_DA_TOLERANCIA, SEM_DADO), "emDia" (true, false ou null quando o sistema não tem como afirmar) e a frase pronta em "resumo". Traz a janela atual com a faixa (Próximo ao prazo, Dentro do prazo, Próximo do limite, Vencida), quanto falta ou passou do gatilho e do limite, as janelas puladas, a última preventiva executada (data, km, pacote, origem), todas as janelas do carro nos últimos meses com a situação de cada uma, os serviços que fecham janela, a parada programada e o próximo gatilho de cada pacote do plano. QUANDO USAR: SEMPRE, para dizer se a preventiva de um carro está em dia, vencida ou atrasada: "próxima preventiva em X km" de outras ferramentas olha só o gatilho à frente e não vê a janela que ficou sem serviço.',
       schema: carSchema,
       inputSchema: {
         type: 'object',

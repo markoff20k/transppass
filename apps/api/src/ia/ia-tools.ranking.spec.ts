@@ -39,7 +39,7 @@ function build(build: jest.Mock) {
   const prisma = { vehicle: { findMany: jest.fn().mockResolvedValue(facets) } };
   const metrics = { mkbf: jest.fn().mockResolvedValue({ kmTraveled: 50_000, unscheduledReturns: 10, mkbf: 5000 }) };
   const none = {} as never;
-  const svc = new IaToolsService(prisma as never, metrics as never, none, none, none, none, none, none, none, none, none, { build } as never);
+  const svc = new IaToolsService(prisma as never, metrics as never, none, none, none, none, none, none, none, none, { build } as never);
   return { svc, metrics, prisma };
 }
 
@@ -89,14 +89,14 @@ describe('ranking_grupos', () => {
   it('respeita o período pedido e só mostra encurtado quando o cartão encurtou', async () => {
     const { svc } = build(widgetFor({ E8: 85 }));
     const r = await svc.execute('ranking_grupos', { indicador: 'disponibilidade', por: 'lote', de: '2026-11-01', ate: '2026-11-30' });
-    const body = JSON.parse(r.content) as { periodo: { pedido: { de: string; ate: string }; usado: { de: string; ate: string }; encurtado: boolean } };
-    expect(body.periodo).toEqual({ pedido: { de: '2026-11-01', ate: '2026-11-30' }, usado: { de: '2026-11-01', ate: '2026-11-30' }, encurtado: false });
+    const body = JSON.parse(r.content) as { periodo: { pedido: string; usado: string; encurtado: boolean } };
+    expect(body.periodo).toEqual({ pedido: '01/11/2026 a 30/11/2026', usado: '01/11/2026 a 30/11/2026', encurtado: false });
 
     const { svc: svc2 } = build(widgetFor({ E8: 85 }, { from: '2026-12-01', to: '2026-12-12' }));
     const r2 = await svc2.execute('ranking_grupos', { indicador: 'disponibilidade', por: 'lote', de: '2026-12-01', ate: '2026-12-14' });
     expect(r2.label).toBe('Disponibilidade por lote · 01/12 a 14/12');
-    const b2 = JSON.parse(r2.content) as { periodo: { usado: { de: string; ate: string }; encurtado: boolean } };
-    expect(b2.periodo).toMatchObject({ usado: { de: '2026-12-01', ate: '2026-12-12' }, encurtado: true });
+    const b2 = JSON.parse(r2.content) as { periodo: { usado: string; encurtado: boolean } };
+    expect(b2.periodo).toMatchObject({ usado: '01/12/2026 a 12/12/2026', encurtado: true });
   });
 
   it('MKBF sem quebra no período: vai para o fim, marcado como sem quebra', async () => {

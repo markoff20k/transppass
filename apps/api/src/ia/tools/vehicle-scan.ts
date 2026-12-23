@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { fmtDateTimeSP, lotInput, lotJsonSchema, techJsonSchema, techUpperInput } from './common';
+
+/** Quantos carros críticos cabem numa resposta sem cortar a lista. */
+export const CRITICAL_MAX_LIST = 15;
 import {
   formatReaisPerKm,
   formatReaisShort,
@@ -9,6 +13,7 @@ import {
   type VehicleScan,
 } from '@app/shared';
 import type { IaToolDef } from '../ia-tools.service';
+import { carNotFound, carRefInput, carRefJsonSchema } from './car-ref';
 import {
   carLabel,
   classLabel,
@@ -88,16 +93,21 @@ const periodRefine = <T extends { de?: string; ate?: string }>(x: T) => !x.de ||
 const spanRefine = <T extends { de?: string; ate?: string }>(x: T) => !x.de || !x.ate || dayNum(x.ate) - dayNum(x.de) + 1 <= SCAN_MAX_DAYS;
 
 export const vehicleScanSchema = z
-  .object({ carro: z.string().trim().min(2).max(16), ...periodSchema })
+  .object({ carro: carRefInput, ...periodSchema })
   .refine(periodRefine, { message: 'de deve ser antes de ate', path: ['ate'] })
   .refine(spanRefine, { message: `Período de no máximo ${SCAN_MAX_DAYS} dias`, path: ['de'] });
 
 export const criticalCarsSchema = z
   .object({
     ...periodSchema,
-    lote: z.enum(['E8', 'AR9']).optional(),
-    tecnologia: z.enum(['DIESEL', 'EBUS']).optional(),
-    limite: z.number().int().min(5).max(30).default(10),
+    lote: lotInput.optional(),
+    tecnologia: techUpperInput.optional(),
+    limite: z
+      .number()
+      .int()
+      .min(1)
+      .transform((n) => Math.min(Math.max(n, 5), CRITICAL_MAX_LIST))
+      .default(10),
   })
   .refine(periodRefine, { message: 'de deve ser antes de ate', path: ['ate'] })
   .refine(spanRefine, { message: `Período de no máximo ${SCAN_MAX_DAYS} dias`, path: ['de'] });
@@ -120,9 +130,9 @@ export function buildVehicleScanTools(deps: VehicleScanDeps): IaToolDef[] {
   async function scan(i: Record<string, unknown>) {
     const code = String(i.carro);
     const found = await deps.findVehicle(code);
-    if (!found) return { encontrado: false, mensagem: `Nenhum carro com prefixo ou placa "${code}" na frota` };
+    if (!found) return carNotFound(code);
     const s = await scanOf(found.id, i.de as string | undefined, i.ate as string | undefined);
-    if (!s) return { encontrado: false, mensagem: `Nenhum carro com prefixo ou placa "${code}" na frota` };
+    if (!s) return carNotFound(code);
     return scanOut(s);
   }
 
@@ -141,11 +151,11 @@ export function buildVehicleScanTools(deps: VehicleScanDeps): IaToolDef[] {
     {
       name: 'raio_x_carro',
       description:
-        'Raio-x completo de UM carro (prefixo do CCO, número ou placa) para o PCM decidir o que fazer: situação agora (estado, OS que segura o carro e a etapa, OS aguardando atuação, pedidos de material em aberto, Bacalhau), quebras e MKBF do carro contra o grupo (mesma tecnologia e classe) e a frota, reincidência (o mesmo sistema quebrando de novo em até 30 dias, pelo defeito constatado nas fichas), custo de peças preventiva × pneus (pneu, recapagem) × corretiva e R$/km contra o grupo e a frota, disponibilidade e horas paradas, a próxima preventiva (ou vencida) e componentes perto do fim da vida. Traz "alertas": fatos objetivos para você propor ações (corretiva, encaixar preventiva, cobrar peça, investigar causa raiz). Use para "faça um raio-x / full scan do carro X", "o que fazer com o carro X", "por que o carro X quebra tanto", "o carro X está caro?". Sem período, os últimos 90 dias até o último dia com km.',
+        'Raio-x completo de UM carro (prefixo do CCO, número ou placa) para o PCM decidir o que fazer: situação agora (estado, OS que segura o carro e a etapa, OS aguardando atuação, pedidos de material em aberto, Bacalhau), quebras e MKBF do carro contra o grupo (mesma tecnologia e classe) e a frota, reincidência NO PERÍODO (o mesmo sistema quebrando de novo em até 30 dias, pelo defeito constatado nas fichas; não é a lista Falhas reincidentes da Garagem, que é falhas_reincidentes), custo de peças preventiva × pneus (pneu, recapagem) × corretiva e R$/km contra o grupo e a frota, disponibilidade e horas paradas, a situação da preventiva pela conta do cartão (em dia, na tolerância, vencida ou janela pulada) e componentes perto do fim da vida. Traz "alertas": fatos objetivos para você propor ações (corretiva, encaixar preventiva, cobrar peça, investigar causa raiz). QUANDO USAR: "faça um raio-x / full scan do carro X", "o que fazer com o carro X", "por que o carro X quebra tanto", "o carro X está caro?". Sem período, os últimos 90 dias até o último dia com km.',
       schema: vehicleScanSchema,
       inputSchema: {
         type: 'object',
-        properties: { carro: { type: 'string', description: 'Prefixo do CCO (ex.: 81759), número do carro (759) ou placa' }, ...periodJson },
+        properties: { carro: carRefJsonSchema, ...periodJson },
         required: ['carro'],
         additionalProperties: false,
       },
@@ -155,15 +165,15 @@ export function buildVehicleScanTools(deps: VehicleScanDeps): IaToolDef[] {
     {
       name: 'carros_criticos',
       description:
-        'Ranking dos carros que mais pesam num período, cruzando quebras (retornos não programados), custo corretivo de peças, reincidência (o mesmo sistema voltando em até 30 dias) e horas paradas por manutenção não programada. Cada carro vem com os números, a posição em cada critério (1 = o pior), a situação agora e um motivo curto; "referencia" traz a média por carro do recorte para comparar. Use para "quais carros estão dando mais problema/custo", "onde atacar primeiro", "piores carros do mês", "carros críticos". Pode recortar por lote (E8, AR9) ou tecnologia (DIESEL, EBUS). Para aprofundar um carro da lista, chame raio_x_carro. Sem período, os últimos 90 dias até o último dia com km.',
+        'Carros críticos (o cartão do Dashboard): ranking dos carros que mais pesaram NUM PERÍODO, pelo que já aconteceu, cruzando quebras (retornos não programados), custo corretivo de peças, reincidência (o mesmo sistema voltando em até 30 dias) e horas paradas por manutenção não programada. Cada carro vem com os números, a posição em cada critério (1 = o pior), a situação agora e um motivo curto; "referencia" traz a média por carro do recorte para comparar. QUANDO USAR: "quais carros estão dando mais problema/custo", "onde atacar primeiro", "piores carros do mês", "carros críticos". Pode recortar por lote (E8, AR9) ou tecnologia (DIESEL, EBUS). Para aprofundar um carro da lista, chame raio_x_carro. NÃO é a lista Carros em risco (chance de quebrar nos próximos dias: carros_em_risco) nem a de Falhas reincidentes (falhas_reincidentes). Sem período, os últimos 90 dias até o último dia com km.',
       schema: criticalCarsSchema,
       inputSchema: {
         type: 'object',
         properties: {
           ...periodJson,
-          lote: { type: 'string', enum: ['E8', 'AR9'], description: 'Só os carros do lote' },
-          tecnologia: { type: 'string', enum: ['DIESEL', 'EBUS'], description: 'Só diesel ou só elétricos' },
-          limite: { type: 'integer', minimum: 5, maximum: 30, description: 'Quantos carros (5 a 30, padrão 10)' },
+          lote: lotJsonSchema,
+          tecnologia: techJsonSchema,
+          limite: { type: 'integer', minimum: 5, maximum: CRITICAL_MAX_LIST, description: `Quantos carros (5 a ${CRITICAL_MAX_LIST}, padrão 10; acima disso vem o máximo, com o total)` },
         },
         additionalProperties: false,
       },
@@ -191,8 +201,8 @@ export function scanOut(s: VehicleScan) {
     estado: VEHICLE_STATUS_LABELS[n.status] ?? n.status,
     parado: n.stopped,
     bacalhau: n.bacalhau,
-    osAberta: wo ? { codigo: wo.code, desde: wo.openedAt.slice(0, 10), etapa: wo.stage, detalhe: wo.detail, comQuem: wo.owner, proximoPasso: wo.action, bacalhau: wo.bacalhau } : null,
-    osAguardandoAtuacao: n.awaitingEntry.map((w) => ({ codigo: w.code, desde: w.openedAt.slice(0, 10), motivo: w.reason })),
+    osAberta: wo ? { codigo: wo.code, desde: fmtDateTimeSP(wo.openedAt), etapa: wo.stage, detalhe: wo.detail, comQuem: wo.owner, proximoPasso: wo.action, bacalhau: wo.bacalhau } : null,
+    osAguardandoAtuacao: n.awaitingEntry.map((w) => ({ codigo: w.code, desde: fmtDateTimeSP(w.openedAt), motivo: w.reason })),
     notaOsAguardando: n.awaitingEntry.length ? 'OS aberta à mão aguardando atuação: o carro segue disponível e não conta como parado.' : undefined,
     pedidosMaterialEmAberto: n.requests.map((r) => ({
       material: `${r.material} (${r.materialCode})`,
@@ -244,7 +254,7 @@ export function scanOut(s: VehicleScan) {
     frota: { corretiva: formatReaisShort(c.fleet.corrective), corretivaPorKm: perKm(c.fleet.correctivePerKm), corretivaPorCarro: c.fleet.correctivePerCar === null ? null : formatReaisShort(c.fleet.correctivePerCar) },
     ondeACorretivaMaisGasta: c.topCorrective.map((t) => ({ grupoDePeca: t.label, valor: formatReaisShort(t.cost) })),
     ...(c.car.total === 0 ? { aviso: NO_DATA } : {}),
-    nota: 'Só peças (mão de obra não entra). Preventiva = ficha com item de KM LIM > 0; corretiva = todas as outras.',
+    nota: 'Só peças, nos três lados do cartão Custo de manutenção: Pneus (pneu e recapagem trocados pelo estado, fora de ficha de quebra), Preventiva (as outras peças de ficha com item de KM LIM > 0) e Corretiva (todas as outras). O custo de mão de obra em reais não é calculado. O detalhe e a evolução estão em custo_pecas com o carro.',
   };
   const a = s.availability;
   const disponibilidade = !a
@@ -277,7 +287,9 @@ export function scanOut(s: VehicleScan) {
     reincidencia,
     custoPecas: custo,
     disponibilidade,
-    preventiva: p ? { pacote: p.name, janelaKm: p.windowKm, kmParaJanela: p.kmToWindow, diasEstimados: p.daysToWindow, vencida: p.overdue } : null,
+    // Só o plano à frente do km atual: quem diz se a preventiva está em dia é a conta do cartão (preventiva_carro),
+    // que o serviço das ferramentas põe no lugar deste bloco.
+    preventiva: p ? { proximoGatilho: { pacote: p.name, gatilhoKm: p.windowKm, faltamKm: p.kmToWindow, diasEstimados: p.daysToWindow }, nota: 'Próximo gatilho do plano à frente do km atual. NÃO diz se a janela anterior foi cumprida: para "está em dia?" use preventiva_carro.' } : null,
     componentesEmAtencao: s.components.map((x) => ({ componente: x.label, vidaUsadaPct: x.lifePct, kmRestantes: x.remainingKm, situacao: x.status === 'OVER' ? 'Vida esperada vencida' : 'Acima de 85% da vida' })),
     alertas: s.alerts.map((x) => x.text),
   };
@@ -341,7 +353,7 @@ export function criticalOut(d: CriticalCars, lot: string | null = null, tech: st
     criterios: criteria.map((x) => CRITERION_TEXT[x]),
     ...(hasDown ? {} : { aviso: 'Horas paradas indisponíveis nesta consulta: o ranking usa quebras, custo corretivo e reincidência.' }),
     regra:
-      'Nota = soma, em cada critério, do valor do carro ÷ o maior valor do recorte (o pior vale 1). Posição 1 = o pior no critério. Quebra = retorno não programado (fichas A/S/T); custo = só peças das fichas corretivas; volta = quebra do mesmo sistema em até 30 dias; horas paradas = só manutenção não programada (OS aberta à mão não conta).',
+      'Nota = soma, em cada critério, do valor do carro ÷ o maior valor do recorte (o pior vale 1). Posição 1 = o pior no critério. Quebra = retorno não programado (fichas A/S/T); custo = só peças do lado Corretiva (pneu e recapagem trocados pelo estado ficam no lado Pneus, fora daqui); volta = quebra do mesmo sistema em até 30 dias; horas paradas = só manutenção não programada (OS aberta à mão não conta).',
     carros: out,
   };
 }

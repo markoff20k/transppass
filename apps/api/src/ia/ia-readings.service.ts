@@ -4,11 +4,14 @@ import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { formatDuration, IA_DAY_READING_TTL_MINUTES, IA_NAME, type BoardInsight, type IaReading, type IaReadingKind, type IaUsage } from '@app/shared';
+import { formatDuration, garageFlowReading, garageFlowRunningPct, IA_DAY_READING_TTL_MINUTES, IA_NAME, type BoardInsight, type GarageFlow, type IaReading, type IaReadingKind, type IaUsage } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { BoardService } from '../metrics/board.service';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
+import { GarageFlowService } from '../dashboard/garage-flow.service';
+import { STOPS_VEHICLE, ROOT_WORK_ORDER } from '../common/manual-work-order';
+import { RUNNING_TARGET_PCT, STAGE_LABEL, ringSituation } from './tools/fleet-now';
 import { IA_PROVIDER, describeProviderError, type IaProvider } from './ia-provider';
 import { burndownDayFacts, type PreventiveDayFacts } from './preventive-facts';
 import { STREET_RULE_SHORT } from './street-guard';
@@ -171,7 +174,7 @@ Regras:
   private async generateDay(key: string): Promise<IaReading> {
     const provider = this.provider as IaProvider;
     const now = new Date();
-    const [d, preventivas] = await Promise.all([this.dashboard.build({ days: 30, back: 0 }), this.preventiveDayFacts()]);
+    const [d, preventivas, flow, holding] = await Promise.all([this.dashboard.build({ days: 30, back: 0 }), this.preventiveDayFacts(), this.flowNow(now), this.ordersHoldingCars()]);
     // O carro vai pelo prefixo do CCO, como a tela mostra; nunca pelo código interno.
     const late = d.backs.workOrders.mostOverdue?.vehicleCode ? d.backs.workOrders.mostOverdue : null;
     const lateCar = late ? await this.prisma.vehicle.findUnique({ where: { code: late.vehicleCode }, select: { ccoPrefix: true } }) : null;
@@ -183,10 +186,30 @@ Regras:
       now: now.toISOString(),
       weekday: WEEKDAYS_PT[now.getDay()],
       hour: now.getHours(),
-      fleet: { total: d.fleet.total, ready: d.fleet.available, availabilityPct: Math.round(d.fleet.availabilityRate * 1000) / 10, deltaVs7DaysPp: d.fleet.availabilityDelta, stoppedByStatus: stopped },
+      // O anel "Em operação agora": carros prontos ÷ frota, contra a meta de 93%.
+      fleet: {
+        total: d.fleet.total,
+        ready: d.fleet.available,
+        availabilityPct: Math.round(d.fleet.availabilityRate * 1000) / 10,
+        metaPct: RUNNING_TARGET_PCT,
+        situacaoDaMeta: Math.round(d.fleet.availabilityRate * 1000) / 10 >= RUNNING_TARGET_PCT ? 'na meta ou acima' : 'abaixo da meta',
+        deltaVs7DaysPp: d.fleet.availabilityDelta,
+        ...(flow ? {} : { stoppedByStatus: stopped }),
+      },
+      // O cartão "Fluxo da garagem agora": os indisponíveis por etapa (um carro, uma etapa), o gargalo
+      // e os que rodam com a ficha aberta (que NÃO são carros parados).
+      ...(flow ? { fluxoDaGaragem: flow } : {}),
       // Fila e oficina como o fluxo da garagem conta (sem os carros em Bacalhau); o tempo já vem escrito.
       queue: { waiting: d.queue.waiting, inService: d.queue.inService, oldestWaiting: d.queue.oldestWaitingHours === null ? null : formatDuration(d.queue.oldestWaitingHours * 60) },
-      workOrders: { open: d.workOrders.open, overdue: d.workOrders.overdue, releasedToday: d.workOrders.releasedToday, byStage: d.backs.workOrders.byStage, mostOverdue },
+      // "open" e "overdue" contam TODA OS aberta, inclusive a aberta à mão, que não para carro: OS aberta não é carro parado.
+      workOrders: {
+        open: d.workOrders.open,
+        ...(holding !== null ? { seguramCarro: holding, abertasAMaoOuLigadas: Math.max(0, d.workOrders.open - holding) } : {}),
+        overdue: d.workOrders.overdue,
+        releasedToday: d.workOrders.releasedToday,
+        byStage: d.backs.workOrders.byStage,
+        mostOverdue,
+      },
       parts: d.materials,
       mkbfMonth: d.mkbf.month,
       mkbfPreviousMonth: d.mkbf.previousMonth,
@@ -200,10 +223,13 @@ Regras:
 Regras:
 - Carro sempre pelo prefixo que vem nos dados (ex.: 80035). Tempo sempre como vem escrito nos dados (ex.: "32h15", "45 min", "1.240 h"); nunca converta para minutos ou horas decimais.
 - Datas sempre no formato dd/mm, com dois dígitos no dia e no mês (ex.: 08/12, nunca 8/12).
-- Comece pelo que mais importa agora: carros parados e onde estão segurando (fila, peça, OS atrasada, socorro na rua), com números.
+- Comece pelo que mais importa agora: quantos carros estão indisponíveis e em que etapa estão segurando, com números. Quando vier "fluxoDaGaragem", os carros indisponíveis e as etapas são os dele (Triagem, Socorro, Fila da garagem, Oficina, Bacalhau, Inspeção, Limpeza, Liberação) e o "gargalo" é a etapa a citar; use os nomes das etapas como vêm.
+- Diga "indisponíveis", não "fora da rua". Carro aguardando peça é "em Bacalhau".
+- "fleet.availabilityPct" é o anel "Em operação agora" (carros prontos ÷ frota), com meta de 93% ("metaPct"): quando "situacaoDaMeta" for abaixo da meta, diga o percentual e que está abaixo da meta de 93%; na meta, não precisa citar a meta.
+- OS aberta NÃO é carro parado: "workOrders.open" inclui as OS abertas à mão, que só sinalizam e não param carro. Nunca escreva que N OS seguram N carros; para carro parado valem os números de "fluxoDaGaragem" (ou "seguramCarro", as OS que de fato seguram carro). "rodandoComFichaAberta" são carros em operação, não parados. A OS mais atrasada ("mostOverdue") só entra como "OS atrasada", sem dizer que o carro está parado.
 - Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), dizendo até que dia há dado se a remessa não chegou até hoje (dataThrough).
 - Garagem sem carro parado e sem pendência: diga isso em uma frase e vá para o MKBF.
-- Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta; ao citá-las, use o mês como vem em "herdadas"): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "vencidas". Aí diga a aderência contra a "meta" e quantas estão vencidas, com os números como vêm. Na meta, não cite.
+- Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta; ao citá-las, use o mês como vem em "herdadas"): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "atrasadas". Aí diga a aderência contra a "meta" e quantas estão atrasadas (gatilho alcançado e sem serviço; não escreva "vencidas", que é a faixa da lista Preventivas na tolerância), com os números como vêm. Na meta, não cite.
 - Prazo, previsão e janela "vencem"; OS, serviço e carro "atrasam": escreva "prazo vencido" e "OS atrasada", sem gíria para atraso.
 - Sem "hoje", sem "neste momento", sem listas, sem títulos.
 
@@ -247,6 +273,44 @@ Regras:
     });
     this.log.log(`frase do dia ${key} redigida (${provider.kind}, ${Math.round((Date.now() - started) / 100) / 10} s)`);
     return toReading(row);
+  }
+
+  /**
+   * O cartão "Fluxo da garagem agora" para a frase do dia: a mesma conta do cartão (GarageFlowService),
+   * com as etapas pelos nomes da tela. Se a conta falhar, a frase sai com o resumo por estado.
+   */
+  private async flowNow(now: Date) {
+    try {
+      const f: GarageFlow = await new GarageFlowService(this.prisma).build(now);
+      const pct = garageFlowRunningPct(f);
+      const neck = garageFlowReading(f).neck;
+      return {
+        frota: f.fleet,
+        emOperacao: f.running,
+        emOperacaoPct: pct,
+        metaPct: RUNNING_TARGET_PCT,
+        situacaoDaMeta: ringSituation(pct, f.fleet),
+        indisponiveis: f.out,
+        etapas: Object.values(f.stages)
+          .filter((st) => st.count > 0)
+          .map((st) => ({ etapa: STAGE_LABEL[st.key], carros: st.count, atrasados: st.late, ...(st.oldestMinutes !== null ? { maisAntigoHa: formatDuration(st.oldestMinutes) } : {}) })),
+        gargalo: f.bottleneck ? { etapa: STAGE_LABEL[f.bottleneck], ...(neck ? { carros: neck.count, atrasados: neck.late } : {}) } : null,
+        rodandoComFichaAberta: f.runningWithOpenOrder.count,
+        liberadosHoje: f.releasedToday,
+      };
+    } catch (err) {
+      this.log.warn(`frase do dia: fluxo da garagem fora da leitura (${err instanceof Error ? err.message.slice(0, 200) : String(err)})`);
+      return null;
+    }
+  }
+
+  /** As OS que de fato seguram carro agora (sem as abertas à mão nem as ligadas); null se a conta falhar. */
+  private async ordersHoldingCars(): Promise<number | null> {
+    try {
+      return await this.prisma.workOrder.count({ where: { status: { notIn: ['RELEASED', 'CANCELLED', 'AWAITING_ENTRY'] }, ...STOPS_VEHICLE, ...ROOT_WORK_ORDER } });
+    } catch {
+      return null;
+    }
   }
 
   /** As preventivas do mês para a frase do dia; se a conta falhar, a frase sai sem elas. */

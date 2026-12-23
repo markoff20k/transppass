@@ -490,7 +490,9 @@ describe('preventive-insight: cobertura, texto e declaração', () => {
   it('formata km e lista cortada', () => {
     expect(fmtKm(322500)).toBe('322.500');
     expect(fmtKm(950)).toBe('950');
-    expect(shown([1, 2, 3], 2)).toEqual({ total: 3, mostrando: 'mostrando 2 de 3', itens: [1, 2] });
+    expect(shown([1, 2, 3], 2)).toEqual({ total: 3, mostrando: 'mostrando 2 de 3', itens: [1, 2], proximos: 'para ver os seguintes, repita a consulta com aPartirDe = 3' });
+    // A partir do terceiro: a lista segue de onde parou.
+    expect(shown([1, 2, 3], 2, 3)).toEqual({ total: 3, mostrando: 'mostrando 1 de 3 (do 3º ao 3º)', itens: [3] });
     expect(shown([1], 5)).toEqual({ total: 1, mostrando: 'todos (1)', itens: [1] });
   });
 
@@ -508,7 +510,9 @@ describe('preventive-insight: cobertura, texto e declaração', () => {
     expect(adherenceSchema.safeParse({ mes: '2026-13' }).success).toBe(false);
     expect(adherenceSchema.safeParse({ mes: '2026-12', deMes: '2026-01', lista: 'herdadas_em_aberto' }).success).toBe(true);
     expect(carSchema.safeParse({}).success).toBe(false);
-    expect(carSchema.safeParse({ carro: '81759', meses: 13 }).success).toBe(false);
+    // Acima do máximo vale o máximo (não é erro de entrada).
+    expect(carSchema.parse({ carro: '81759', meses: 99 }).meses).toBe(12);
+    expect(rangeSchema.parse({ limite: 500 }).limite).toBe(80);
     expect(tools[0]!.label({ faixa: 'vencida' })).toBe('Preventivas na tolerância · Vencida');
     expect(tools[1]!.label({ mes: '2026-12', deMes: '2026-10' })).toBe('Aderência das preventivas · out/2026 a dez/2026');
     expect(tools[2]!.label({ carro: '81759' })).toBe('Preventiva do carro 81759');

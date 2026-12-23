@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { lotTextInput, techJsonSchema, techUpperInput } from './common';
 import { Prisma } from '@prisma/client';
 import {
   CONSUMPTION_FLAG_LABELS,
@@ -557,7 +558,7 @@ const SIDE_KEY: Record<CustoLado, MaintenanceCostSideKey> = { preventiva: 'preve
 /** Os nomes dos três lados como o cartão os mostra. */
 export const SIDE_LABEL: Record<MaintenanceCostSideKey, string> = { preventive: 'Preventiva', onCondition: 'Pneus', corrective: 'Corretiva' };
 export const CUSTO_REGRA =
-  'Base do cartão Custo de manutenção: só peças (não há mão de obra nos dados) aplicadas em ficha de manutenção, pelo carro da ficha, só carros da frota (guincho e carro de treinamento ficam fora), no dia de São Paulo. Três lados: Pneus = pneu e recapagem fora de ficha de quebra; Preventiva = as outras peças de ficha preventiva; Corretiva = todo o resto.';
+  'Base do cartão Custo de manutenção: só peças (o custo de mão de obra em reais não é calculado) aplicadas em ficha de manutenção, pelo carro da ficha, só carros da frota (guincho e carro de treinamento ficam fora), no dia de São Paulo. Três lados: Pneus = pneu e recapagem fora de ficha de quebra; Preventiva = as outras peças de ficha preventiva; Corretiva = todo o resto.';
 
 /** Os mesmos dias civis de São Paulo do cartão (`MaintenanceCostService.rangeSql`). */
 const costRangeSql = (from: string, to: string) => Prisma.sql`m."appliedAt" >= (${from}::date + interval '3 hours') AND m."appliedAt" < (${to}::date + interval '1 day 3 hours')`;
@@ -666,6 +667,15 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
     nota: `Ficam fora do cartão e de todos os totais desta ferramenta${group ? ' (valores da frota inteira, sem o recorte de grupo)' : ''}.`,
   };
   if (c.total === 0 && c.previous.total === 0) return { ...head, semDados: SEM_DADOS, foraDaBase };
+  // Período inteiro depois da última peça aplicada: não é R$ 0,00 nem queda de 100%, é remessa que ainda não chegou.
+  if (c.dataThrough && c.dataThrough < used.from) {
+    return {
+      ...head,
+      periodoUsado: null,
+      semDados: `${SEM_DADOS}: há peça aplicada só até ${fmtDay(c.dataThrough)}. De ${fmtRange(used.from, used.to)} ainda não chegou nenhuma peça: não é R$ 0,00 e não houve queda.`,
+      ultimoPeriodoComDado: `Para o último trecho com dado, consulte um período que termine em ${fmtDay(c.dataThrough)}.`,
+    };
+  }
 
   const serie = {
     granularidade: c.bucket === 'day' ? 'dia' : c.bucket === 'week' ? 'semana (segunda a domingo, recortada no período)' : 'mês',
@@ -684,7 +694,7 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
     ${material ? Prisma.sql`AND (m."materialCode" = ${material} OR m.description ILIKE ${`%${material}%`})` : Prisma.empty}`;
   const where = (from: string, to: string) => Prisma.sql`AND ${costRangeSql(from, to)} ${costScopeSql(scope)} ${filters}`;
   const filtered = !!(lado || grupo || material);
-  const [sides, classes, materials, cars, prev] = await Promise.all([
+  const [sides, classes, materials, cars, prev, filteredDays] = await Promise.all([
     prisma.$queryRaw<{ side: MaintenanceCostSideKey; cost: number; n: number }[]>(Prisma.sql`/* custo:lados */ SELECT ${costSideSql} AS side, coalesce(sum(m."totalCost"), 0)::float AS cost, count(*)::int AS n ${COST_BASE} ${where(used.from, used.to)} GROUP BY 1`),
     prisma.$queryRaw<{ className: string | null; side: MaintenanceCostSideKey; cost: number }[]>(Prisma.sql`/* custo:grupos */ SELECT upper(trim(coalesce(m."className", ''))) AS "className", ${costSideSql} AS side, coalesce(sum(m."totalCost"), 0)::float AS cost ${COST_BASE} ${where(used.from, used.to)} GROUP BY 1, 2`),
     prisma.$queryRaw<{ code: string | null; description: string; cost: number; qty: number; total: number }[]>(Prisma.sql`/* custo:materiais */ SELECT m."materialCode" AS code, max(m.description) AS description, coalesce(sum(m."totalCost"), 0)::float AS cost, coalesce(sum(m.quantity), 0)::float AS qty, (count(*) OVER())::int AS total ${COST_BASE} ${where(used.from, used.to)} GROUP BY coalesce(m."materialCode", m.description), m."materialCode" ORDER BY cost DESC LIMIT 12`),
@@ -694,7 +704,18 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
     filtered
       ? prisma.$queryRaw<{ cost: number }[]>(Prisma.sql`/* custo:anterior */ SELECT coalesce(sum(m."totalCost"), 0)::float AS cost ${COST_BASE} ${where(c.previousRange.from, c.previousRange.to)}`)
       : Promise.resolve([] as { cost: number }[]),
+    // A evolução no MESMO filtro: o gráfico do cartão é da frota inteira e não segue lado, grupo nem material.
+    filtered
+      ? prisma.$queryRaw<{ d: string; cost: number }[]>(Prisma.sql`/* custo:evolucaoDoFiltro */ SELECT to_char(m."appliedAt" - interval '3 hours', 'YYYY-MM-DD') AS d, coalesce(sum(m."totalCost"), 0)::float AS cost ${COST_BASE} ${where(used.from, used.to)} GROUP BY 1`)
+      : Promise.resolve([] as { d: string; cost: number }[]),
   ]);
+  const filteredSeries = filtered
+    ? c.series.map((p) => {
+        const inPoint = (d: string) => (c.bucket === 'week' ? d >= p.from && d <= p.to : c.bucket === 'month' ? d.startsWith(p.key.slice(0, 7)) : d === p.key);
+        return { ponto: c.bucket === 'week' ? `${fmtShort(p.from)} a ${fmtShort(p.to)}` : costPointLabel(p.key), valor: round(filteredDays.filter((r) => inPoint(r.d)).reduce((s, r) => s + Number(r.cost), 0), 2) };
+      })
+    : [];
+  const filteredPeak = filteredSeries.reduce<{ ponto: string; valor: number } | null>((m, p) => (p.valor > (m?.valor ?? 0) ? p : m), null);
   const detailTotal = round(sides.reduce((s, r) => s + Number(r.cost), 0), 2);
   const names = await carNames(prisma, cars.map((r) => r.vehicleId));
 
@@ -715,11 +736,26 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
   const closes = Math.abs(detailTotal - c.total) < 0.01;
   const prevFiltered = filtered ? round(Number(prev[0]?.cost ?? 0), 2) : null;
 
+  const filtro = filtered ? { ...(i.lado ? { lado: SIDE_LABEL[lado!] } : {}), ...(grupo ? { grupoDePeca: grupo } : {}), ...(material ? { material } : {}) } : null;
   const out: Out = {
     ...head,
-    total: reais(c.total),
-    totalDoPeriodoAnterior: { periodo: fmtRange(c.previousRange.from, c.previousRange.to), valor: reais(c.previous.total), variacao: delta(c.total, c.previous.total) },
-    lados: costSides(c),
+    ...(filtro
+      ? {
+          recorte: { ...head.recorte, filtro },
+          // Com filtro, a resposta é o total do filtro: o número do cartão inteiro vai à parte, rotulado.
+          totalDoFiltro: reais(detailTotal),
+          totalDoFiltroNoPeriodoAnterior: { periodo: fmtRange(c.previousRange.from, c.previousRange.to), valor: reais(prevFiltered!), variacao: delta(detailTotal, prevFiltered!) },
+          evolucaoDoFiltro: {
+            granularidade: c.bucket === 'day' ? 'dia' : c.bucket === 'week' ? 'semana (segunda a domingo, recortada no período)' : 'mês',
+            ...shown(filteredSeries.map((p) => ({ ponto: p.ponto, valor: reais(p.valor) })), 24),
+            ...(filteredPeak ? { maiorValor: { ponto: filteredPeak.ponto, valor: reais(filteredPeak.valor) } } : {}),
+          },
+          atencao: 'Os campos "totalDoCartaoSemOFiltro", "ladosDoCartaoSemOFiltro" e "evolucaoDoCartaoSemOFiltro" são do recorte de frota inteiro, SEM o filtro de lado, grupo ou material: não os cite como se fossem do filtro.',
+        }
+      : {}),
+    [filtro ? 'totalDoCartaoSemOFiltro' : 'total']: reais(c.total),
+    totalDoPeriodoAnterior: { periodo: fmtRange(c.previousRange.from, c.previousRange.to), valor: reais(c.previous.total), variacao: delta(c.total, c.previous.total), ...(filtro ? { semOFiltro: true } : {}) },
+    [filtro ? 'ladosDoCartaoSemOFiltro' : 'lados']: costSides(c),
     parteDaPreventiva: c.preventiveShare === null ? null : `${round(c.preventiveShare * 100, 1).toLocaleString('pt-BR')}%${c.shareDelta === null ? '' : ` (${c.shareDelta >= 0 ? '+' : '−'}${Math.abs(round(c.shareDelta, 1)).toLocaleString('pt-BR')} pontos contra o período anterior)`}`,
     custoPorKm: c.perKmThrough
       ? {
@@ -729,11 +765,11 @@ async function partsCost(deps: FuelAndTripsDeps, i: CustoInput): Promise<Out> {
         }
       : 'Sem km no período: o custo por km não é calculado.',
     ...(c.topCorrective.length ? { ondeACorretivaMaisGasta: c.topCorrective.map((t) => ({ grupo: t.label, valor: reais(t.cost), parteDaCorretiva: `${round(t.share * 100, 1).toLocaleString('pt-BR')}%` })) } : {}),
-    evolucao: serie,
+    [filtro ? 'evolucaoDoCartaoSemOFiltro' : 'evolucao']: serie,
     detalhe: {
       ...(filtered
         ? {
-            filtro: { ...(i.lado ? { lado: SIDE_LABEL[lado!] } : {}), ...(grupo ? { grupoDePeca: grupo } : {}), ...(material ? { material } : {}) },
+            filtro,
             totalDoFiltro: reais(detailTotal),
             parteDoTotalDoCartao: pct(detailTotal, c.total),
             linhasDePeca: sides.reduce((s, r) => s + Number(r.n), 0),
@@ -1087,14 +1123,14 @@ const labelRange = (i: Record<string, unknown>) => {
   return ISO_DAY.test(de) && ISO_DAY.test(ate) ? ` de ${de === ate ? fmtShort(de) : `${fmtShort(de)} a ${fmtShort(ate)}`}` : '';
 };
 const periodProps = { de: { type: 'string', description: 'Início, AAAA-MM-DD' }, ate: { type: 'string', description: 'Fim, AAAA-MM-DD (inclusive)' } } as const;
-const energySchema = z.enum(['DIESEL', 'EBUS']);
+const energySchema = techUpperInput;
 
 export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
   return [
     {
       name: 'abastecimentos_app',
       description:
-        'Abastecimentos registrados pelo APLICATIVO de abastecimento na bomba (tela Consumo › Abastecimentos do aplicativo): num período, o total de registros, litros e carros (os números da tela), por dia, por carro e por pessoa que abasteceu, e a lista dos registros com hora, carro, pessoa, litros, hodômetro e a leitura da bomba no início e no fim. Mostra o que foi DIGITADO no lugar da leitura da foto (número do carro, hodômetro, leitura do início, leitura do fim) e o que a foto tinha lido. Traz também os turnos da bomba com divergência, quando existem (aplicativo antigo). Filtros: carro, abastecedor (parte do nome) e soDigitados. A saída diz até que dia há registro do aplicativo e "mostrando N de M". Use para "quantos abastecimentos ontem e quantos litros", "quem abasteceu o 81759 e com que hodômetro", "quantos tiveram valor digitado em vez da foto", "teve divergência na bomba". Sem registro no período responde "Sem dados para este período": antes do aplicativo o consumo vinha só da planilha (use consumo_por_dia).',
+        'Abastecimentos registrados pelo APLICATIVO de abastecimento na bomba (tela Consumo › Abastecimentos do aplicativo): num período, o total de registros, litros e carros (os números da tela), por dia, por carro e por pessoa que abasteceu, e a lista dos registros com hora, carro, pessoa, litros, hodômetro e a leitura da bomba no início e no fim. Mostra o que foi DIGITADO no lugar da leitura da foto (número do carro, hodômetro, leitura do início, leitura do fim) e o que a foto tinha lido. Traz também os turnos da bomba com divergência, quando existem (aplicativo antigo). Filtros: carro, abastecedor (parte do nome) e soDigitados. A saída diz até que dia há registro do aplicativo e "mostrando N de M". QUANDO USAR: "quantos abastecimentos ontem e quantos litros", "quem abasteceu o 81759 e com que hodômetro", "quantos tiveram valor digitado em vez da foto", "teve divergência na bomba". Sem registro no período responde "Sem dados para este período": antes do aplicativo o consumo vinha só da planilha (use consumo_por_dia).',
       schema: z.object({ de: day, ate: day, carro: carRefInput.optional(), abastecedor: z.string().trim().min(2).max(60).optional(), soDigitados: z.boolean().optional(), limite: z.number().int().min(1).max(FUEL_LIST_MAX).optional() }),
       inputSchema: {
         type: 'object',
@@ -1114,13 +1150,13 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'consumo_por_dia',
       description:
-        'Consumo de diesel (km/l) ou de energia (kWh/km) com a série POR DIA e a FONTE de cada dia: "Aplicativo" (aplicativo de abastecimento) ou "Planilha" (planilha importada), e quantos carros de cada fonte quando o dia tem as duas. São os números da tela Consumo: totais do período e do período anterior, por grupo de carros comparáveis, pior e melhor dia, carros ordenados (piores = mais gastam acima do grupo, melhores, mais_consumo) e as listas de qualidade do dado (dias sem planilha, odômetro parado, carros que rodaram sem registro, consumo sem km). No ranking de piores e melhores só entram carros comparáveis: quem tem poucos dias de registro fica fora, como na tela. Com "carro" devolve o dia a dia daquele carro com a fonte de cada dia, a posição no grupo e os trechos de odômetro parado. Com "lote" (E8, AR9) devolve os totais e os carros do lote. Período acima de 62 dias sai mês a mês; máximo de 400 dias. A saída diz até que dia há consumo carregado e "mostrando N de M". Use para "em que dia a frota rendeu pior", "o consumo de dezembro veio do aplicativo ou da planilha", "quanto o 81759 abasteceu no dia 15", "quais carros estão com odômetro parado", "os 10 mais econômicos", "km/l do lote E8".',
-      schema: z.object({ de: day, ate: day, energia: energySchema.optional(), carro: carRefInput.optional(), lote: z.string().trim().min(1).max(12).optional(), ordem: z.enum(CONSUMO_ORDENS).optional(), limite: z.number().int().min(1).max(40).optional() }),
+        'Consumo de diesel (km/l) ou de energia (kWh/km) com a série POR DIA e a FONTE de cada dia: "Aplicativo" (aplicativo de abastecimento) ou "Planilha" (planilha importada), e quantos carros de cada fonte quando o dia tem as duas. São os números da tela Consumo: totais do período e do período anterior, por grupo de carros comparáveis, pior e melhor dia, carros ordenados (piores = mais gastam acima do grupo, melhores, mais_consumo) e as listas de qualidade do dado (dias sem planilha, odômetro parado, carros que rodaram sem registro, consumo sem km). No ranking de piores e melhores só entram carros comparáveis: quem tem poucos dias de registro fica fora, como na tela. Com "carro" devolve o dia a dia daquele carro com a fonte de cada dia, a posição no grupo e os trechos de odômetro parado. Com "lote" (E8, AR9) devolve os totais e os carros do lote. Período acima de 62 dias sai mês a mês; máximo de 400 dias. A saída diz até que dia há consumo carregado e "mostrando N de M". QUANDO USAR: "em que dia a frota rendeu pior", "o consumo de dezembro veio do aplicativo ou da planilha", "quanto o 81759 abasteceu no dia 15", "quais carros estão com odômetro parado", "os 10 mais econômicos", "km/l do lote E8".',
+      schema: z.object({ de: day, ate: day, energia: energySchema.optional(), carro: carRefInput.optional(), lote: lotTextInput.optional(), ordem: z.enum(CONSUMO_ORDENS).optional(), limite: z.number().int().min(1).max(40).optional() }),
       inputSchema: {
         type: 'object',
         properties: {
           ...periodProps,
-          energia: { type: 'string', enum: ['DIESEL', 'EBUS'], description: 'DIESEL (padrão) ou EBUS (elétricos). Com "carro", vale a tecnologia do carro.' },
+          energia: { type: 'string', enum: ['diesel', 'eletrico'], description: 'diesel (padrão) ou eletrico. Com "carro", vale a tecnologia do carro.' },
           carro: carRefJsonSchema,
           lote: { type: 'string', description: 'Lote da frota: E8 ou AR9' },
           ordem: { type: 'string', enum: [...CONSUMO_ORDENS], description: 'Ordem da lista de carros: piores (padrão), melhores ou mais_consumo' },
@@ -1135,12 +1171,12 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'custo_pecas',
       description:
-        'Custo e consumo de PEÇAS com UMA base só, a do cartão Custo de manutenção do Dashboard: total do período e os três lados com os nomes da tela (Preventiva, Pneus, Corretiva), a parte de cada um, os valores do período anterior e a variação em reais, o custo por km de cada lado com o dia até onde ele foi calculado (o último dia com km), a evolução por dia, semana ou mês, onde a corretiva mais gasta e, pela mesma base, os grupos de peça, os materiais mais caros (com a quantidade) e os carros que mais gastaram. Recortes: carro, lote, tecnologia, classe, modelo; filtros do detalhe: lado (preventiva, pneus, corretiva), grupo de peça (ex.: FREIO) e material (código ou parte do nome). Com "compararPor" (lote, tecnologia, classe, modelo) devolve o custo e o custo por km grupo a grupo. Diz à parte quanto ficou FORA da base (peças sem ficha e peças de veículos de apoio) e até que dia há peça aplicada. Só peças: não há mão de obra nos dados. Use para QUALQUER total em reais de peça ou de manutenção: "quanto gastamos em peças em novembro", "quanto o 81759 gastou", "a corretiva subiu contra o mês passado", "em que semana a corretiva subiu", "qual modelo tem o maior custo por km", "quanto gastamos de lona de freio". Para o saldo do almoxarifado e o risco de faltar, use almoxarifado e consumo_pecas.',
+        'Custo e consumo de PEÇAS com UMA base só, a do cartão Custo de manutenção do Dashboard: total do período e os três lados com os nomes da tela (Preventiva, Pneus, Corretiva), a parte de cada um, os valores do período anterior e a variação em reais, o custo por km de cada lado com o dia até onde ele foi calculado (o último dia com km), a evolução por dia, semana ou mês, onde a corretiva mais gasta e, pela mesma base, os grupos de peça, os materiais mais caros (com a quantidade) e os carros que mais gastaram. Recortes: carro, lote, tecnologia, classe, modelo; filtros do detalhe: lado (preventiva, pneus, corretiva), grupo de peça (ex.: FREIO) e material (código ou parte do nome). Com "compararPor" (lote, tecnologia, classe, modelo) devolve o custo e o custo por km grupo a grupo. Diz à parte quanto ficou FORA da base (peças sem ficha e peças de veículos de apoio) e até que dia há peça aplicada. Só peças: o custo de mão de obra em reais não é calculado (as horas e os mecânicos de cada serviço estão em equipe_tecnica com foco producao). QUANDO USAR: QUALQUER total em reais de peça ou de manutenção: "quanto gastamos em peças em novembro", "quanto o 81759 gastou", "a corretiva subiu contra o mês passado", "em que semana a corretiva subiu", "qual modelo tem o maior custo por km", "quanto gastamos de lona de freio". Para o saldo do almoxarifado e o risco de faltar, use almoxarifado e consumo_pecas.',
       schema: z.object({
         de: day,
         ate: day,
         carro: carRefInput.optional(),
-        lote: z.string().trim().min(1).max(12).optional(),
+        lote: lotTextInput.optional(),
         tecnologia: energySchema.optional(),
         classe: z.string().trim().min(2).max(40).optional(),
         modelo: z.string().trim().min(2).max(60).optional(),
@@ -1155,7 +1191,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
           ...periodProps,
           carro: carRefJsonSchema,
           lote: { type: 'string', description: 'Lote da frota: E8 ou AR9' },
-          tecnologia: { type: 'string', enum: ['DIESEL', 'EBUS'], description: 'DIESEL ou EBUS (elétricos)' },
+          tecnologia: techJsonSchema,
           classe: { type: 'string', description: 'Classe do carro, como no cadastro ou por extenso (ex.: PADRON_15M ou "Padron 15 m")' },
           modelo: { type: 'string', description: 'Modelo do carro; parte do nome serve' },
           lado: { type: 'string', enum: [...CUSTO_LADOS], description: 'Filtra o detalhe por um lado: preventiva, pneus ou corretiva' },
@@ -1172,7 +1208,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'viagens',
       description:
-        'Viagens programadas, realizadas e perdidas da planilha de viagens por linha, em QUALQUER intervalo de datas: total e cumprimento (os números dos cartões Viagens perdidas e Viagens cumpridas do Dashboard e do quadro dos Indicadores), a série dia a dia com dia da semana e feriado (mês a mês acima de 62 dias), os dias com mais viagens perdidas e TODAS as linhas ordenadas pelas perdidas (com "mostrando N de M"; "limite" até 80). Com "linha" (ex.: 8050-10; "8050" pega as variações) devolve a linha por dia e por sentido, os carros que rodaram nela e as ocorrências de manutenção anotadas nela. Com um dia só (de = ate) devolve também o dia aberto do quadro: as quebras do dia com carro, linha, tipo de ficha e defeito. A saída diz até que dia a planilha de viagens chegou e encurta o período quando ela parou antes. Traz também, com o nome próprio, o total da OUTRA conta (viagens perdidas apuradas pelo CCO) e o aviso do que não é carregado (colisão, vandalismo, falta de frota). Use para "em que dias perdemos mais viagens", "como foi a linha 8050-10 na semana passada", "o que aconteceu no dia 15/12", "quais linhas perdem mais viagem". Para abrir as perdas por defeito, grupo do CCO e carro, use viagens_perdidas.',
+        'Viagens programadas, realizadas e perdidas da planilha de viagens por linha, em QUALQUER intervalo de datas: total e cumprimento (os números dos cartões Viagens perdidas e Viagens cumpridas do Dashboard e do quadro dos Indicadores), a série dia a dia com dia da semana e feriado (mês a mês acima de 62 dias), os dias com mais viagens perdidas e TODAS as linhas ordenadas pelas perdidas (com "mostrando N de M"; "limite" até 80). Com "linha" (ex.: 8050-10; "8050" pega as variações) devolve a linha por dia e por sentido, os carros que rodaram nela e as ocorrências de manutenção anotadas nela. Com um dia só (de = ate) devolve também o dia aberto do quadro: as quebras do dia com carro, linha, tipo de ficha e defeito. A saída diz até que dia a planilha de viagens chegou e encurta o período quando ela parou antes. Traz também, com o nome próprio, o total da OUTRA conta (viagens perdidas apuradas pelo CCO) e o aviso do que não é carregado (colisão, vandalismo, falta de frota). QUANDO USAR: "em que dias perdemos mais viagens", "como foi a linha 8050-10 na semana passada", "o que aconteceu no dia 15/12", "quais linhas perdem mais viagem". Para abrir as perdas por defeito, grupo do CCO e carro, use viagens_perdidas.',
       schema: z.object({ de: day, ate: day, linha: z.string().trim().min(2).max(16).optional(), limite: z.number().int().min(1).max(80).optional() }),
       inputSchema: {
         type: 'object',
@@ -1190,7 +1226,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'viagens_perdidas',
       description:
-        'As DUAS contas de viagens perdidas do sistema, lado a lado e cada uma com o nome certo: (1) "Viagens perdidas da planilha de viagens": programadas não realizadas por linha, por QUALQUER causa (cartões Viagens perdidas e Viagens cumpridas do Dashboard, quadro dos Indicadores); (2) "Viagens perdidas apuradas pelo CCO": as anotadas em cada ocorrência de manutenção (cartão da Daily e cartão do Dashboard filtrado por um carro). Abre a conta do CCO por defeito, por grupo do CCO (SOS, RAM, TRO, PAM, FRO, SUB), por linha, por carro e por dia, separa o que veio de quebra, e dá a diferença entre as duas como "sem ocorrência de manutenção ligada" quando as duas cobrem os mesmos dias. Traz o cartão da Daily (ontem, 7 e 30 dias) e até que dia cada fonte chegou. AVISA o que NÃO é carregado: colisão, vandalismo, falta de frota, atraso por falta de frota e carro lacrado ou suspenso; sobre eles a resposta é "o dado não vem na carga", nunca "não ocorreu". Filtros: carro (só a conta do CCO existe por carro) e linha. Use para "por que perdemos tantas viagens ontem", "das viagens perdidas de dezembro, quantas foram por quebra e por qual defeito", "teve colisão ou falta de frota pesando", "quantas viagens o 81759 derrubou".',
+        'As DUAS contas de viagens perdidas do sistema, lado a lado e cada uma com o nome certo: (1) "Viagens perdidas da planilha de viagens": programadas não realizadas por linha, por QUALQUER causa (cartões Viagens perdidas e Viagens cumpridas do Dashboard, quadro dos Indicadores); (2) "Viagens perdidas apuradas pelo CCO": as anotadas em cada ocorrência de manutenção (cartão da Daily e cartão do Dashboard filtrado por um carro). Abre a conta do CCO por defeito, por grupo do CCO (SOS, RAM, TRO, PAM, FRO, SUB), por linha, por carro e por dia, separa o que veio de quebra, e dá a diferença entre as duas como "sem ocorrência de manutenção ligada" quando as duas cobrem os mesmos dias. Traz o cartão da Daily (ontem, 7 e 30 dias) e até que dia cada fonte chegou. AVISA o que NÃO é carregado: colisão, vandalismo, falta de frota, atraso por falta de frota e carro lacrado ou suspenso; sobre eles a resposta é "o dado não vem na carga", nunca "não ocorreu". Filtros: carro (só a conta do CCO existe por carro) e linha. QUANDO USAR: "por que perdemos tantas viagens ontem", "das viagens perdidas de dezembro, quantas foram por quebra e por qual defeito", "teve colisão ou falta de frota pesando", "quantas viagens o 81759 derrubou".',
       schema: z.object({ de: day, ate: day, carro: carRefInput.optional(), linha: z.string().trim().min(2).max(16).optional() }),
       inputSchema: {
         type: 'object',

@@ -255,6 +255,18 @@ describe('socorros: mesma conta do cartão', () => {
     expect(out.avisos).toHaveLength(1);
   });
 
+  it('período depois do último socorro carregado: sem dados, e a janela recuada do cartão vai à parte', async () => {
+    // O cartão troca a janela inteira (08/12 a 14/12) quando não há socorro de 16/12 a 22/12.
+    const { tool } = setup({ events, fields, card: () => ({ used: { from: '2026-12-08', to: '2026-12-14' }, fellBack: true, value: 45 }) });
+    const out: any = await tool.run({ de: '2026-12-16', ate: '2026-12-22' });
+    expect(out.socorros).toBe(RESCUE_NO_DATA);
+    expect(out.periodoUsado).toBeNull();
+    expect(out.semDados).toMatch(/consultei os socorros de 16\/12\/2026 a 22\/12\/2026 e não há registro/);
+    expect(out.oCartaoMostra).toMatchObject({ periodo: '08/12/2026 a 14/12/2026', total: 45 });
+    expect(out.oCartaoMostra.nota).toMatch(/NÃO é do período pedido/);
+    expect(out.avisos).toBeUndefined();
+  });
+
   it('período sem dado: "Sem dados para este período", nunca zero', async () => {
     const { tool } = setup({ events, fields, card: { value: null } });
     const out: any = await tool.run({ de: '2023-01-01', ate: '2023-01-31' });

@@ -285,10 +285,12 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
   const pedido = fmtRange(de, ate);
   const usado = fmtRange(used.from, used.to);
   const avisos: string[] = [];
-  if (!semDado && (used.from !== de || used.to !== ate)) {
+  // O cartão recuou para outra janela, sem nenhum dia em comum com o período pedido.
+  const moved = !semDado && used.to < de;
+  if (!semDado && !moved && (used.from !== de || used.to !== ate)) {
     avisos.push(`O período pedido (${pedido}) vai além do último dia com socorro carregado: os números são de ${usado}.`);
   }
-  if (!semDado && sum !== card.value) {
+  if (!semDado && !moved && sum !== card.value) {
     avisos.push(`A abertura por fonte soma ${sum} e o cartão Socorros mostra ${card.value}: vale o número do cartão; a diferença vem de registro lançado entre as duas leituras ou de filtro do cartão.`);
   }
 
@@ -301,11 +303,26 @@ async function rescues(deps: FieldRescueDeps, input: RescuesInput) {
 
   const base = {
     periodoPedido: pedido,
-    periodoUsado: semDado ? null : usado,
+    periodoUsado: semDado || moved ? null : usado,
     recorte: vehicle ? `carro ${carOf(vehicle)}` : 'frota inteira',
     cobertura,
     ...(avisos.length ? { avisos } : {}),
   };
+
+  if (moved) {
+    const ultimo = [importedSpan._max.reportedAt, dispatchedSpan._max.dispatchedAt].filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime()).pop();
+    return {
+      ...base,
+      socorros: RESCUE_NO_DATA,
+      semDados: `${RESCUE_NO_DATA}: consultei os socorros de ${pedido} e não há registro; os socorros carregados vão até ${fmtDate(ultimo) ?? usado}. Não é zero.`,
+      oCartaoMostra: {
+        nota: 'Sem socorro no período pedido, o cartão do Dashboard recua para a última janela com dado, do mesmo tamanho. Esse número NÃO é do período pedido: só cite se disser de que dias ele é.',
+        periodo: usado,
+        total: card.value,
+      },
+      emAbertoAgora: open,
+    };
+  }
 
   if (semDado) {
     return {
@@ -415,7 +432,7 @@ export function buildFieldRescueTools(deps: FieldRescueDeps): IaToolDef[] {
     {
       name: 'socorros',
       description:
-        'Socorros e atendimentos na rua (PAM e Socorro), pela mesma conta do cartão Socorros do Dashboard: total do período = atendimentos despachados no sistema + fichas de socorro (S) e chamados SOS do histórico importado, aberto por fonte e comparado com o período anterior. Para os despachados no sistema traz PAM x Socorro e quantos PAM foram reclassificados para Socorro (passaram de 30 min), os desfechos (resolvido na rua, rebocado, voltou rodando, carro não localizado, cancelado) com a taxa de resolvidos na rua, as medianas de tempo (registro da falha ao despacho, despacho à chegada, chegada ao fim, despacho ao fim), carro de apoio e material aplicado. Traz também os atendimentos EM ABERTO AGORA (carro, ficha, linha, local, há quanto tempo, se o socorro já chegou), os carros com mais socorros no período (ou, com "carro", os socorros dele) e a cobertura: até que dia há socorro carregado em cada fonte e desde quando o desfecho é registrado no sistema. Use para "quantos socorros tivemos", "quanto tempo o socorro leva para chegar", "quantos terminaram em guincho/reboque", "quantos resolvemos na rua", "tem carro quebrado na rua agora", "socorros do carro X". O histórico importado entra na contagem mas não tem horário de atendimento nem desfecho: quando a resposta disser "sem dado", diga isso, nunca zero. Sem "de" e "ate" vale o mês corrente até hoje. Cite sempre o período usado.',
+        'Socorros e atendimentos na rua (PAM e Socorro), pela mesma conta do cartão Socorros do Dashboard: total do período = atendimentos despachados no sistema + fichas de socorro (S) e chamados SOS do histórico importado, aberto por fonte e comparado com o período anterior. Para os despachados no sistema traz PAM x Socorro e quantos PAM foram reclassificados para Socorro (passaram de 30 min), os desfechos (resolvido na rua, rebocado, voltou rodando, carro não localizado, cancelado) com a taxa de resolvidos na rua, as medianas de tempo (registro da falha ao despacho, despacho à chegada, chegada ao fim, despacho ao fim), carro de apoio e material aplicado. Traz também os atendimentos EM ABERTO AGORA (carro, ficha, linha, local, há quanto tempo, se o socorro já chegou), os carros com mais socorros no período (ou, com "carro", os socorros dele) e a cobertura: até que dia há socorro carregado em cada fonte e desde quando o desfecho é registrado no sistema. QUANDO USAR: "quantos socorros tivemos", "quanto tempo o socorro leva para chegar", "quantos terminaram em guincho/reboque", "quantos resolvemos na rua", "tem carro quebrado na rua agora", "socorros do carro X". O histórico importado entra na contagem mas não tem horário de atendimento nem desfecho: quando a resposta disser "sem dado", diga isso, nunca zero. Sem "de" e "ate" vale o mês corrente até hoje. Cite sempre o período usado.',
       schema: rescuesSchema,
       inputSchema: {
         type: 'object',

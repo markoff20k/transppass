@@ -65,7 +65,10 @@ describe('almoxarifado', () => {
     const out = (await tool.run({ foco: 'reposicao' })) as Record<string, any>;
     expect(out.alertas[0]).toBe('Óleo motor 15W40 (OLEO-15W40) zerado e 3 carros esperando (80133, 80407, 81206), todos na oficina com o serviço travado');
     expect(out.alertas.some((a: string) => a.includes('curva A zerado'))).toBe(true);
-    expect(out.reposicao.itens[0]).toMatchObject({ codigo: 'OLEO-15W40', saldo: '0 l', fornecedor: 'Shell', prazoFornecedorDias: 7, pedidosEsperando: 3 });
+    expect(out.reposicao.itens[0]).toMatchObject({ codigo: 'OLEO-15W40', saldo: '0 l', fornecedor: 'Shell', slaGarantiaDias: 7, pedidosEsperando: 3 });
+    // O prazo cadastrado é o da garantia, não o de entrega: a nota diz isso e não chama de prazo do fornecedor.
+    expect(out.reposicao.nota).toContain('reclamação de GARANTIA');
+    expect(JSON.stringify(out)).not.toContain('prazoFornecedorDias');
     expect(out.pedidos).toBeUndefined();
   });
 
@@ -96,7 +99,7 @@ describe('almoxarifado', () => {
     const { tool } = almox({ requests: [r] });
     const out = (await tool.run({ foco: 'pedidos' })) as Record<string, any>;
     expect(out.alertas).toContain('1 peça com prazo vencido travando carro na oficina (80002)');
-    expect(out.alertas).toContain('1 carro parado aguardando peça (bacalhau): 80002');
+    expect(out.alertas).toContain('1 carro em Bacalhau (parado aguardando peça, a etapa Bacalhau do fluxo da garagem): 80002');
     expect(out.pedidos.comPrazoVencido[0]).toMatchObject({ carro: '80002', prazoVencidoHa: '2 dias', motivo: 'Sem saldo em estoque' });
   });
 });
@@ -108,8 +111,8 @@ function consumo(opts: { empty?: boolean; stock?: number } = {}) {
   const groupBy = jest.fn().mockImplementation((args: { by: string[]; orderBy?: { _sum: Record<string, string> } }) => {
     const by = args.by.join(',');
     if (by === 'materialCode,description') return Promise.resolve([{ materialCode: '006302', description: 'PASTILHA FREIO', _sum: { totalCost: 6000, quantity: 60 } }]);
-    if (by === 'className') return Promise.resolve([{ className: 'FREIO', _sum: { totalCost: 6000 } }]);
-    if (by === 'vehicleId') return Promise.resolve([{ vehicleId: 'v1', _sum: { totalCost: 3000 }, _count: { _all: 10 } }]);
+    if (by === 'className') return Promise.resolve([{ className: 'FREIO', _count: { _all: 20 } }]);
+    if (by === 'vehicleId') return Promise.resolve([{ vehicleId: 'v1', _count: { _all: 10 } }]);
     // Frota por material, para a cobertura: 60 pastilhas em 30 dias = 2 por dia.
     return Promise.resolve([
       { materialCode: '006302', _sum: { quantity: 60, totalCost: 6000 }, _count: { _all: 20 } },
@@ -135,11 +138,18 @@ describe('consumo_pecas', () => {
     const { tool } = consumo({ stock: 10 });
     const input = tool.schema.parse({ de: '2026-11-01', ate: '2026-11-30' });
     const out = (await tool.run(input)) as Record<string, any>;
-    expect(out.total.custo).toBe('R$ 6,0 mil');
-    expect(out.periodoAnterior).toMatchObject({ periodo: '02/10/2026 a 31/10/2026', custo: 'R$ 4,0 mil', variacao: '+50%' });
-    expect(out.carrosPorCusto[0]).toMatchObject({ carro: '81759', custo: 'R$ 3,0 mil' });
+    expect(out.total).toEqual({ pecasAplicadas: 20, quantidade: 60 });
+    expect(out.periodoAnterior).toMatchObject({ periodo: '02/10/2026 a 31/10/2026', pecasAplicadas: 10, variacao: '+100%' });
+    expect(out.carrosComMaisPecas.itens[0]).toEqual({ carro: '81759', pecasAplicadas: 10 });
+    expect(out.carrosComMaisPecas.mostrando).toMatch(/não é a lista inteira/);
+    expect(out.riscoDeFaltar.mostrando).toMatch(/de \d+/);
+    expect(out.maisConsumidosPorQuantidade.itens[0]).toEqual({ codigo: '006302', material: 'PASTILHA FREIO', qtd: 60 });
+    // Uma base só para reais: esta consulta não devolve valor nenhum em dinheiro e aponta custo_pecas.
+    expect(JSON.stringify(out)).not.toMatch(/R\$/);
+    expect(out.base).toContain('custo_pecas');
     expect(out.riscoDeFaltar.total).toBe(1); // o item de uma ficha só fica de fora
-    expect(out.riscoDeFaltar.itens[0]).toMatchObject({ codigo: '006302', consumoPorDia: 2, coberturaDias: 5, nivel: 'crítico', paraCobrir30Dias: 50, prazoFornecedorDias: 15 });
+    expect(out.riscoDeFaltar.itens[0]).toMatchObject({ codigo: '006302', consumoPorDia: 2, coberturaDias: 5, nivel: 'crítico', paraCobrir30Dias: 50, fornecedor: 'Fras-le' });
+    expect(out.riscoDeFaltar.nota).toContain('O prazo padrão de entrega do fornecedor não é cadastrado');
     expect(out.aviso).toBeUndefined();
   });
 
@@ -160,7 +170,7 @@ describe('consumo_pecas', () => {
     const out = (await tool.run({ de: '2026-11-01', ate: '2026-11-30', carro: '81759', grupo: 'freio', material: 'pastilha' })) as Record<string, any>;
     expect(findVehicle).toHaveBeenCalledWith('81759');
     expect(out.carro).toBe('81759');
-    expect(out.carrosPorCusto).toBeUndefined();
+    expect(out.carrosComMaisPecas).toBeUndefined();
     const where = prisma.maintenanceRecordMaterial.aggregate.mock.calls[0][0].where;
     expect(where).toMatchObject({ vehicleId: 'v1', className: { contains: 'freio', mode: 'insensitive' } });
     expect(where.OR).toEqual([{ materialCode: 'pastilha' }, { description: { contains: 'pastilha', mode: 'insensitive' } }]);

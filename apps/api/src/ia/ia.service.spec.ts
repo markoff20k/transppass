@@ -248,6 +248,47 @@ describe('IaService.send', () => {
     });
   });
 
+  describe('a trava geral: "o sistema não registra X" fora da lista declarada', () => {
+    const DENIAL = 'O carro 81759 rodou em 3 linhas em novembro. O sistema não registra viagens por carro.';
+
+    it('a resposta é refeita antes de ser gravada, com o pedido de correção citando o trecho', async () => {
+      const prisma = memoryPrisma();
+      const fixed = 'O carro 81759 rodou em 3 linhas em novembro. Não tenho consulta para o total de viagens por carro aqui no chat; a operação por carro está na ficha do carro.';
+      const provider = scripted([
+        { content: [textBlock(DENIAL)], stopReason: 'end_turn', usage },
+        { content: [textBlock(fixed)], stopReason: 'end_turn', usage },
+      ]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(prisma as never, tools as never, provider).send('u1', 'c1', { text: 'quantas viagens o 81759 fez em novembro?' }, (e) => events.push(e));
+      expect(provider.calls).toHaveLength(2);
+      const retry = provider.calls[1] as IaTurnRequest;
+      expect(retry.tools).toEqual([]);
+      expect(String(retry.messages[retry.messages.length - 1]?.content)).toContain('O sistema não registra viagens por carro.');
+      expect(String(retry.messages[retry.messages.length - 1]?.content)).toContain('não tenho consulta para isso aqui no chat');
+      expect((events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text).toBe(fixed);
+    });
+
+    it('se a refeita ainda negar, a frase sai e entra o limite certo', async () => {
+      const provider = scripted([{ content: [textBlock(DENIAL)], stopReason: 'end_turn', usage }]);
+      const events: IaStreamEvent[] = [];
+      await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'quantas viagens o 81759 fez?' }, (e) => events.push(e));
+      const text = (events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text;
+      expect(text).toContain('O carro 81759 rodou em 3 linhas em novembro.');
+      expect(text).not.toMatch(/não registra viagens/);
+      expect(text).toContain('Não tenho consulta para isso aqui no chat; isso não quer dizer que o sistema não guarde o dado.');
+    });
+
+    it('o que está na lista declarada e a frase de cobertura passam sem segunda rodada', async () => {
+      for (const ok of ['Greve e paralisação o sistema não registra.', 'O sistema não guarda pedido de compra ao fornecedor.', 'Sem dados para este período: consultei as viagens de 15/12 a 20/12 e a planilha vai até 09/12.']) {
+        const provider = scripted([{ content: [textBlock(ok)], stopReason: 'end_turn', usage }]);
+        const events: IaStreamEvent[] = [];
+        await new IaService(memoryPrisma() as never, tools as never, provider).send('u1', 'c1', { text: 'quantas quebras no mês?' }, (e) => events.push(e));
+        expect(provider.calls).toHaveLength(1);
+        expect((events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text).toBe(ok);
+      }
+    });
+  });
+
   it('modelo que não para de consultar é obrigado a concluir', async () => {
     const prisma = memoryPrisma();
     let n = 0;

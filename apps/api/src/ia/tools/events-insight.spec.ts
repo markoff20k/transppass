@@ -196,6 +196,8 @@ describe('eventos: os filtros valem para a lista e para os totais', () => {
     const out = (await setup({ events: rows }).eventos.run(DEZ)) as any;
     expect(out.totais).toMatchObject({ eventos: 4, quebras: 2, carrosComEvento: 2, carrosComQuebra: 1 });
     expect(out.porTipoDeFicha['S (socorro)']).toEqual({ eventos: 1, quebras: 1 });
+    // Ficha S e grupo SOS não são o cartão Socorros: a saída diz isso e aponta a ferramenta.
+    expect(out.socorrosNota).toMatch(/NÃO são o número de socorros.*use socorros/);
     expect(out.porTipoDeFicha['sem ficha (ocorrência do CCO ou registro no sistema)']).toEqual({ eventos: 2, quebras: 0 });
     expect(out.porGrupoDoCco.find((g: any) => g.grupo === 'FRO')).toMatchObject({ nome: 'Falha com retorno operacional', eventos: 2, quebras: 0 });
     expect(out.porOrigem.Operador).toEqual({ eventos: 1, quebras: 1 });

@@ -315,67 +315,112 @@ const today = () => new Date().toISOString().slice(0, 10);
 const monthKey = () => today().slice(0, 7);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-/** Escolha de ferramenta por palavras-chave, na ordem do mais específico para o mais geral. */
-function pickTool(
+/**
+ * Escolha de ferramenta por palavras-chave, na ordem do mais específico para o mais geral. É o
+ * roteiro do provedor simulado: usa os nomes e os parâmetros das ferramentas registradas hoje
+ * (ia-tools.service.ts). Só escolhe ferramenta que veio na lista do pedido.
+ */
+export function pickTool(
   q: string,
   tools: Anthropic.Tool[],
 ): { name: string; input: Record<string, unknown> } | null {
   const has = (name: string) => tools.some((t) => t.name === name);
   const s = q.toLowerCase();
   const car =
-    s.match(/\b(?:carro|prefixo|ônibus|onibus|veículo|veiculo)\s*(\d{3,5})\b/) ??
-    s.match(/\b(\d{3,5})\b/);
-  // "O que eu faço agora?": as ações recomendadas da Preventiva.
-  if (/recomend|o que (?:eu )?(?:fa[cç]o|fazer)|qual a[cç][aã]o|que a[cç][oõ]es/.test(s) && has('acoes_recomendadas')) return { name: 'acoes_recomendadas', input: {} };
-  // A rua: chuva, trânsito, feriado e "o que aconteceu" pedem o contexto do período antes de qualquer leitura.
-  if (/chuva|chove|choveu|tr[âa]nsito|lentid[ãa]o|feriado|extraordin[áa]ri|at[íi]pic|causa externa|o que aconteceu|o que houve/.test(s) && has('contexto_da_rua')) {
-    return { name: 'contexto_da_rua', input: { de: `${monthKey()}-01`, ate: today() } };
+    s.match(/\b(?:carro|prefixo|ônibus|onibus|veículo|veiculo)\s*(\d{2,5})\b/) ??
+    // Número solto só é carro quando tem cara de prefixo do CCO (80xxx ou 81xxx): "2026" e "500 km" não são.
+    s.match(/\b(8[01]\d{3})\b/);
+  const carro = car ? { carro: car[1] } : {};
+  const period = { de: `${monthKey()}-01`, ate: today() };
+  const pick = (name: string, input: Record<string, unknown> = {}) => (has(name) ? { name, input } : null);
+  const rules: [RegExp, () => { name: string; input: Record<string, unknown> } | null][] = [
+    // "O que eu faço agora?": as ações recomendadas da Preventiva.
+    [/recomend|o que (?:eu )?(?:fa[cç]o|fazer)|qual a[cç][aã]o|que a[cç][oõ]es/, () => pick('acoes_recomendadas')],
+    // A rua: chuva, trânsito, feriado e "o que aconteceu" pedem o contexto do período antes de qualquer leitura.
+    [/chuva|chove|choveu|tr[âa]nsito|lentid[ãa]o|feriado|extraordin[áa]ri|at[íi]pic|causa externa|o que aconteceu|o que houve/, () => pick('contexto_da_rua', period)],
+    [/at[ée] que dia|remessa|dados? at[ée]|cobertura dos dados/, () => pick('cobertura_dos_dados')],
+    [/sobre o indicador/, () => pick('indicador', { tipo: indicatorOf(s), ...period, ...carro })],
+    [/abastec|bomba|hod[ôo]metro digitad/, () => pick('abastecimentos_app', period)],
+    [/consumo de pe[cç]a|vai faltar|o que comprar/, () => pick('consumo_pecas', period)],
+    [/consumo|diesel|km\/l|litros|kwh|rendimento/, () => pick('consumo_por_dia', { energia: /el[ée]tric|kwh|energia/.test(s) ? 'eletrico' : 'diesel', ...period, ...carro })],
+    [/custo|gast(?:o|amos|ou)|reais|r\$/, () => pick('custo_pecas', { ...period, ...carro })],
+    [/estoque|almoxarifado|balc[ãa]o|ferramenta/, () => pick('almoxarifado')],
+    [/plano de hoje|plano do dia|libera hoje/, () => pick('plano_de_hoje')],
+    [/diagn[óo]stico|causa prov[áa]vel|o que costuma ser|que pe[cç]a separar/, () => pick('diagnostico_falha', { falha: clip(q.trim(), 150), ...carro })],
+    [/defeitos? constatad|fam[íi]lias? de defeito/, () => pick('defeitos_constatados', period)],
+    [/impacto|tiraram da disponibilidade|tirou da disponibilidade/, () => pick('impacto_disponibilidade', period)],
+    [/\bpor (modelo|classe|lote|tecnologia)\b/, () => pick('ranking_grupos', { indicador: /quebra/.test(s) ? 'quebras' : /disponibilidade/.test(s) ? 'disponibilidade' : 'mkbf', por: s.match(/\bpor (modelo|classe|lote|tecnologia)\b/)?.[1] ?? 'lote', ...period })],
+    [/dia aberto|o dia de ontem|no dia de hoje/, () => pick('dia_da_operacao', { data: today() })],
+    [/reincident|voltando|voltou com a mesma/, () => pick('falhas_reincidentes', carro)],
+    [/em risco|risco de quebrar|chance de quebrar/, () => pick('carros_em_risco', carro)],
+    [/cr[íi]ticos?|onde atacar|piores carros/, () => pick('carros_criticos')],
+    [/raio-?x|full scan|varredura/, () => (car ? pick('raio_x_carro', carro) : null)],
+    // Preventivas: um carro, a aderência do plano, ou a lista da tolerância (a única fonte de "vencida").
+    [/preventiv|revis[ãa]o|plano de manuten|burndown/, () => {
+      if (car && /em dia|carro|prefixo/.test(s)) return pick('preventiva_carro', carro);
+      if (/burndown|planejad\w*\s+(?:x|vs\.?|versus|e|contra)\s+executad|ader[êe]ncia|herdad/.test(s)) {
+        // O lote vem pelo nome (E8, AR9) ou pelo começo do prefixo do carro (81, 80).
+        const lot = s.match(/\blote\s*(80|81|e8|ar9)\b/i)?.[1]?.toLowerCase();
+        const lote = lot === '81' ? 'E8' : lot === '80' ? 'AR9' : lot?.toUpperCase();
+        return pick('preventivas_aderencia', lote ? { lote } : {}) ?? pick('preventivas_na_tolerancia');
+      }
+      return pick('preventivas_na_tolerancia', /vencid/.test(s) ? { faixa: 'vencida' } : {});
+    }],
+    [/checklist/, () => pick('checklist_diario', carro)],
+    [/auditoria|5s\b/, () => pick('auditorias')],
+    [/laborat[óo]rio|fornecedor|garantia/, () => pick('laboratorio_pecas')],
+    [/componente|vida [úu]til/, () => pick('componentes', carro)],
+    [/t[ée]cnico|mec[âa]nico|treinamento|alta tens[ãa]o|equipe/, () => pick('equipe_tecnica')],
+    [/retrabalho|reprovad/, () => pick('retrabalho', period)],
+    [/daily/, () => pick('quadro_daily')],
+    [/tempo de resposta/, () => pick('tempo_de_resposta', period)],
+    [/pend[êe]ncia|sininho|escalad/, () => (car ? pick('pendencias_do_carro', carro) : pick('pendencias_abertas'))],
+    [/tempo parado|indisponibilidade/, () => pick('tempo_parado', { ...period, ...carro })],
+    [/socorro|pam\b|reboque|guincho/, () => pick('socorros', { ...period, ...carro })],
+    [/viagens? perdid/, () => pick('viagens_perdidas', { ...period, ...carro })],
+    [/viagens?|linha \d/, () => pick('viagens', period)],
+    [/ficha|hist[óo]rico/, () => pick('fichas_manutencao', carro)],
+    [/\bfila\b|valeta|esperando/, () => pick('fila')],
+    [/\bos\b|ordens? de servi[cç]o|atrasad/, () => pick('os_lista', /atrasad/.test(s) ? { soAtrasadas: true, ...carro } : carro)],
+    [/triagem|sla|processo da oficina/, () => pick('indicadores_oficina', period)],
+    [/quebra|evento|falha|defeito/, () => pick('eventos', { de: daysAgo(7), ate: today(), ...carro })],
+    [/mkbf/, () => pick('mkbf_cartao', period)],
+    [/dia a dia|por dia/, () => pick('serie_diaria', period)],
+    [/quadro|m[êe]s|indicadores/, () => pick('quadro_mes', { mes: monthKey() })],
+    [/disponibilidade/, () => pick('indicador', { tipo: 'disponibilidade', ...period })],
+    [/carro|prefixo|ônibus|onibus|veículo|veiculo/, () => (car ? pick('carro', carro) : null)],
+    [/frota|garagem|dispon[íi]vel|rodando|agora|bacalhau|gargalo/, () => pick('frota_agora')],
+  ];
+  for (const [re, make] of rules) {
+    if (!re.test(s)) continue;
+    const chosen = make();
+    if (chosen) return chosen;
   }
-  if (/consumo|diesel|km\/l|litros|kwh|rendimento/.test(s) && has('consumo_frota')) {
-    return {
-      name: 'consumo_frota',
-      input: {
-        energy: /el[ée]tric|kwh|energia/.test(s) ? 'EBUS' : 'DIESEL',
-        from: `${monthKey()}-01`,
-        to: today(),
-      },
-    };
-  }
-  if (car && has('carro') && /carro|prefixo|ônibus|onibus|veículo|veiculo/.test(s))
-    return { name: 'carro', input: { code: car[1] } };
-  if (/tempo de resposta|pend[êe]ncia|escalad|prazo vencido|atrasad/.test(s) && has('tempo_de_resposta'))
-    return { name: 'tempo_de_resposta', input: { from: `${monthKey()}-01`, to: today() } };
-  if (/\bfila\b|valeta|esperando/.test(s) && has('fila')) return { name: 'fila', input: {} };
-  if (/\bos\b|ordens? de servi[cç]o|atrasad/.test(s) && has('os_lista'))
-    return { name: 'os_lista', input: { onlyOpen: true } };
-  // Antes da regra geral de preventivas: aderência, burndown e planejadas x executadas são do plano do mês.
-  if (
-    /burndown|planejad\w*\s+(?:x|vs\.?|versus|e|contra)\s+executad|ader[êe]ncia\b.*preventiv|preventiv.*\bader[êe]ncia/.test(
-      s,
-    ) &&
-    has('aderencia_preventivas')
-  ) {
-    // O lote vem pelo nome (E8, AR9) ou pelo começo do prefixo do carro (81, 80).
-    const lot = s.match(/\blote\s*(80|81|e8|ar9)\b/i)?.[1]?.toLowerCase();
-    const code = lot === 'e8' ? '81' : lot === 'ar9' ? '80' : lot;
-    return { name: 'aderencia_preventivas', input: code ? { lote: code } : {} };
-  }
-  if (/preventiv|revis[ãa]o|plano de manuten/.test(s) && has('preventivas'))
-    return { name: 'preventivas', input: {} };
-  if (
-    /oficina|retrabalho|triagem|sla|indisponibilidade|tempo parado/.test(s) &&
-    has('indicadores_oficina')
-  ) {
-    return { name: 'indicadores_oficina', input: { from: `${monthKey()}-01`, to: today() } };
-  }
-  if (/quebra|evento|socorro|falha|defeito/.test(s) && has('eventos'))
-    return { name: 'eventos', input: { from: daysAgo(7), to: today() } };
-  if (/mkbf|quadro|m[êe]s|indicador/.test(s) && has('quadro_mes'))
-    return { name: 'quadro_mes', input: { month: monthKey() } };
-  if (/frota|garagem|dispon[íi]vel|rodando|agora/.test(s) && has('frota_resumo'))
-    return { name: 'frota_resumo', input: {} };
-  if (has('frota_resumo')) return { name: 'frota_resumo', input: {} };
-  return null;
+  return pick('frota_agora');
+}
+
+/** O tipo do cartão citado em "Sobre o indicador X (...)" (o botão Perguntar mais). */
+function indicatorOf(s: string): string {
+  const map: [RegExp, string][] = [
+    [/mkbf/, 'mkbf'],
+    [/quebras/, 'quebras'],
+    [/km rodad/, 'km_rodados'],
+    [/frota apta/, 'frota_apta_na_saida'],
+    [/disponibilidade/, 'disponibilidade'],
+    [/viagens perdidas/, 'viagens_perdidas'],
+    [/viagens cumpridas/, 'viagens_cumpridas'],
+    [/tempo parado/, 'tempo_parado'],
+    [/os liberadas/, 'os_liberadas'],
+    [/os abertas/, 'os_abertas'],
+    [/socorros/, 'socorros'],
+    [/resolvidos na rua/, 'resolvidos_na_rua'],
+    [/triagem/, 'sla_de_triagem'],
+    [/retrabalho/, 'retrabalho'],
+    [/el[ée]tric|ebus|kwh/, 'consumo_eletrico'],
+    [/diesel|consumo/, 'consumo_diesel'],
+    [/maiores falhas/, 'maiores_falhas'],
+  ];
+  return map.find(([re]) => re.test(s))?.[1] ?? 'mkbf';
 }
 
 function describe(json: string): string {
@@ -403,7 +448,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
  * A resposta simulada do chat no contrato dos blocos que o painel desenha:
  * um parágrafo curto, um bloco de números, um de barras ou de série, o próximo
  * passo e as perguntas de continuação. Os números saem do que as consultas
- * devolveram; quando o resultado não tem o bastante, entram exemplos coerentes.
+ * devolveram; quando o resultado não tem o bastante, a resposta diz isso, sem número de exemplo.
  */
 function chatAnswer(results: { name: string; content: string }[]): string {
   const street = results.find((r) => r.name === 'contexto_da_rua');
@@ -416,30 +461,19 @@ function chatAnswer(results: { name: string; content: string }[]): string {
   const numRows =
     nums.length >= 2
       ? nums.map((n) => `${cell(n.label)} | ${fmtBr(n.value)}`)
-      : ['Km rodados | 644 mil | −3% | neutro', 'Quebras | 275 | +61% | ruim', 'MKBF | 2.342 km | −40% | ruim'];
+      : null;
 
   const bars = parsed.flatMap(categoryBars).slice(0, 6);
   const visual =
     bars.length >= 2
       ? ['```barras', 'titulo: O que as consultas devolveram', ...bars.map((b) => `${cell(b.label)} | ${fmtBr(b.value)}`), '```']
-      : [
-          '```serie',
-          'titulo: MKBF por dia, em km (exemplo)',
-          'meta: 4000',
-          '01/12 | 3900',
-          '02/12 | 3950',
-          '03/12 | 4120',
-          '04/12 | 3780',
-          '05/12 | 4060',
-          '```',
-        ];
+      : [];
 
   return [
     intro,
     '',
-    '```numeros',
-    ...numRows,
-    '```',
+    // Sem número na consulta, a resposta simulada diz isso: nunca inventa número de exemplo.
+    ...(numRows ? ['```numeros', ...numRows, '```'] : ['As consultas não devolveram número para mostrar aqui.']),
     '',
     ...visual,
     '',
@@ -597,7 +631,7 @@ interface FakeBurndown {
   situacaoDaMeta: string | null;
   planejadas: number;
   executadas: number;
-  vencidas: number;
+  atrasadas: number;
   herdadas: { emAberto: number; mes?: string; texto?: string };
   periodoDeVariosMeses?: string;
 }
@@ -624,9 +658,8 @@ function burndownTitle(b: FakeBurndown): string {
     : `${name}: aderência ${pct1(rate)}${b.fechado ? '' : ' até hoje'} (meta ${fmt(b.meta)}%)`;
 }
 function burndownLine(b: FakeBurndown): string {
-  // "vencidas" dos fatos é o que o cartão mostra como "Atrasadas": a frase usa o nome do cartão.
   const carried = b.herdadas.texto ?? `${int(b.herdadas.emAberto)} herdadas em aberto`;
-  return `${int(b.executadas)} de ${int(b.planejadas)} preventivas ${b.periodoDeVariosMeses ? 'do período' : 'do mês'} executadas e ${int(b.vencidas)} atrasadas; ${carried}${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
+  return `${int(b.executadas)} de ${int(b.planejadas)} preventivas ${b.periodoDeVariosMeses ? 'do período' : 'do mês'} executadas e ${int(b.atrasadas)} atrasadas; ${carried}${b.situacaoDaMeta ? `; ${b.situacaoDaMeta}` : ''}.`;
 }
 
 /** A frase do dia como o serviço manda: só o que a frase de teste usa. */
@@ -637,7 +670,7 @@ interface FakeDay {
     aderenciaAteHoje: number | null;
     meta: number;
     situacaoDaMeta: string | null;
-    vencidas: number;
+    atrasadas: number;
     herdadasEmAberto: number;
   };
 }
@@ -648,10 +681,10 @@ function dayLine(d: FakeDay): string {
   const p = d.preventivas;
   // As preventivas só entram quando pesam: abaixo da meta ou com janela vencida.
   const heavy =
-    p && p.aderenciaAteHoje !== null && (p.situacaoDaMeta === 'abaixo da meta' || p.vencidas > 0);
+    p && p.aderenciaAteHoje !== null && (p.situacaoDaMeta === 'abaixo da meta' || p.atrasadas > 0);
   const prev =
     p && heavy
-      ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${int(p.vencidas)} atrasadas.`
+      ? ` Preventivas do mês com aderência de ${fmt(p.aderenciaAteHoje)}% (meta ${fmt(p.meta)}%) e ${int(p.atrasadas)} atrasadas.`
       : '';
   return `Leitura de teste: ${fleet}.${prev}`;
 }
@@ -734,7 +767,7 @@ function compareReading(c: FakeCompare): { text: string; tone: Tone } {
 }
 
 /** O cartão das preventivas como o serviço manda (burndownCardFacts): só o que a frase de teste usa. */
-interface FakeBurndownCard extends Omit<FakeBurndown, 'vencidas'> {
+interface FakeBurndownCard extends FakeBurndown {
   recorte?: { lote: string | null; frota?: string; pacote: string | null };
   /** "frota inteira · pacote Inspeção — 5.000 km · nov/2026": de quem são os números, com o período. */
   escopo: string;
