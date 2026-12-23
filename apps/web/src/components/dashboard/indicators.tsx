@@ -612,6 +612,9 @@ function IndicatorCard({
   const beforeSystem = !!w && w.systemSince !== undefined && (w.systemSince === null || resolveWidgetPeriod(pref.period).to < w.systemSince);
   // Viagens cumpridas é da linha: por carro não existe.
   const fleetOnly = pref.kind === 'tripsDone' && !!vehicleId;
+  // O sistema já mede o indicador e o período pedido é anterior ao primeiro registro: é período sem
+  // dado, com o texto de todo cartão. "Disponível após a implantação" fica só para quem nunca mediu.
+  const beforeFirstRecord = beforeSystem && !!w?.systemSince;
   const blank = beforeSystem || fleetOnly || !!w?.neverHadData;
   const value = w && !blank ? formatValue(w.value, w.unit) : null;
   const delta = w && w.value !== null && w.previous !== null && w.previous !== 0 ? ((w.value - w.previous) / Math.abs(w.previous)) * 100 : null;
@@ -647,13 +650,15 @@ function IndicatorCard({
   }, [seen, settled, grouped, vehicleId, comparing, pref.kind, from, to, usedFrom, usedTo, detail, qc]);
   const noteMain = fleetOnly
     ? 'disponível só para a frota'
-    : w?.neverHadData || beforeSystem
-      ? t.dash.widgets.notStarted
-      : w && w.value === null
-        ? (w.detail ?? t.dash.widgets.noData)
-        : w
-          ? (w.detail ?? meta.hint)
-          : '';
+    : beforeFirstRecord
+      ? t.dash.widgets.noData
+      : w?.neverHadData || beforeSystem
+        ? t.dash.widgets.notStarted
+        : w && w.value === null
+          ? (w.detail ?? t.dash.widgets.noData)
+          : w
+            ? (w.detail ?? meta.hint)
+            : '';
   const scopeText = fleetOnlyNotice ? (byLine ? t.dash.widgets.scope.byLineNote : t.dash.widgets.scope.notPerCarNote) : '';
   // Disponibilidade operacional: o detalhe da API já abre com as horas por carro ("≈ 20,4 h/dia por carro · …"),
   // que vão em negrito; o resto do detalhe segue normal.
@@ -753,6 +758,8 @@ function IndicatorCard({
         <RefreshVeil active={query.isPlaceholderData && !hasOwnVeil(pref.kind, vehicleId ?? (grouped ? 'recorte' : null))} delay={0}>
           {fleetOnly ? (
             <NoSeries text={t.dash.widgets.fleetOnly} />
+          ) : beforeFirstRecord ? (
+            <NoSeries text={t.dash.widgets.noChart} />
           ) : beforeSystem ? (
             <NoSeries text={t.dash.widgets.startsWith[pref.kind as keyof typeof t.dash.widgets.startsWith] ?? t.dash.widgets.startsWith.default} />
           ) : !seen ? (

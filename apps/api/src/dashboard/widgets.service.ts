@@ -10,7 +10,7 @@ import { type AvailabilityDay, AvailabilityService, summarizeAvailability } from
 import { ConsumptionService } from '../consumption/consumption.service';
 import { DashboardService } from './dashboard.service';
 import { FLEET_UNIVERSE, resolveFleetGroup } from './fleet-group';
-import { BREAKDOWN_WHERE, lastKmDay, mkbfThrough } from './km-through';
+import { BREAKDOWN_WHERE, KM_READING_WHERE, lastKmDay, mkbfThrough, rescuesThroughOf } from './km-through';
 import { previousRangeOf } from './previous-range';
 import { lastFullOpenedDay, openedCountsByDay } from './opened-full-day';
 import { breakNotes, detectRecordingBreaks, type RecordingBreak } from './recording-breaks';
@@ -237,7 +237,7 @@ export class WidgetsService {
     if (hit && Date.now() - hit.at < 6 * 3_600_000) return hit.value;
     let dates: (Date | null | undefined)[] = [];
     if (kind === 'km') {
-      const r = await this.prisma.odometerReading.findFirst({ where: { deltaKm: { gt: 0 }, vehicle: { application: 'FROTA' } }, orderBy: { readAt: 'asc' }, select: { readAt: true } });
+      const r = await this.prisma.odometerReading.findFirst({ where: KM_READING_WHERE, orderBy: { readAt: 'asc' }, select: { readAt: true } });
       dates = [r?.readAt];
     } else if (kind === 'breakdowns') {
       const r = await this.prisma.failureEvent.findFirst({ where: BREAKDOWN_WHERE, orderBy: { reportedAt: 'asc' }, select: { reportedAt: true } });
@@ -339,7 +339,13 @@ export class WidgetsService {
     // REMESSA do período ainda não chegou, medida na frota inteira — nunca pelo último evento do
     // carro ou do recorte. Período com dado e sem evento (carro que não quebrou em março) mostra
     // esse período, com "sem quebra", e nunca outro período no lugar.
-    const last = await this.lastDataDay(q.kind, addDaysIso(q.to, 1), undefined, q.from);
+    // EXCEÇÃO: o indicador medido pelo próprio sistema (triagem, inspeção, desfecho do socorro, OS
+    // liberada) não depende de remessa. Período sem registro é zero no período pedido, sem recuar
+    // nem encurtar; período anterior ao primeiro registro não tem número (nunca zero).
+    const systemKind = SYSTEM_KINDS.includes(q.kind);
+    const systemSince = systemKind ? await this.systemSince(q.kind) : undefined;
+    const beforeSystem = systemKind && (!systemSince || q.to < systemSince);
+    const last = systemKind ? null : await this.lastDataDay(q.kind, addDaysIso(q.to, 1), undefined, q.from);
     // MKBF, Quebras e Maiores falhas: quando quem parou antes foram as fichas de quebra (e não o
     // km), o cartão diz "fichas até dd/mm".
     // O tempo parado estimado divide pelas mesmas quebras: quando termina no dia das fichas, diz o mesmo.
@@ -352,14 +358,18 @@ export class WidgetsService {
       used = { from: q.from, to: last };
       fellBack = true;
     }
-    const [current, previous] = await window(used.from, used.to);
+    const none: Computed = { value: null, detail: null };
+    const [current, measuredPrevious] = beforeSystem ? [none, none] : await window(used.from, used.to);
+    if (beforeSystem) previousRange = previousRangeOf({ from: q.from, to: q.to }, used);
+    // Período anterior todo antes do primeiro registro: sem variação (não é "zero antes").
+    const previous = systemKind && systemSince && previousRange.to < systemSince ? { ...measuredPrevious, value: null } : measuredPrevious;
     // "Nunca teve registro" só quando o indicador não tem dado em dia nenhum, nem depois do
     // período. Período anterior ao começo dos dados (ex.: set/2025 com remessa a partir de 2026)
     // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
-    const everHad = last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null);
+    const everHad = systemKind ? systemSince : (last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null));
     const [vehicle, series, breaks, weatherNotes, trafficNotes] = await Promise.all([
       typeof v === 'string' ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
-      this.series(q.kind, used.from, used.to, v, current.method).catch(() => null),
+      beforeSystem ? null : this.series(q.kind, used.from, used.to, v, current.method).catch(() => null),
       // MKBF e quebras contam as fichas A/S/T: quando o período toca a virada na forma de lançar, o cartão avisa.
       q.kind === 'mkbf' || q.kind === 'breakdowns' ? this.recordingBreaks().catch(() => []) : [],
       // Viagens perdidas da frota: dia útil com chuva forte no pico e perdidas bem acima do normal = causa externa provável.
@@ -369,7 +379,6 @@ export class WidgetsService {
       q.kind === 'consumptionDiesel' && v === undefined && current.value !== null ? this.trafficOnDiesel(used.from, used.to).catch(() => []) : [],
     ]);
     const notes = breakNotes(breaks, 'quebras', used, previousRange.from);
-    const systemSince = SYSTEM_KINDS.includes(q.kind) ? await this.systemSince(q.kind) : undefined;
     return {
       kind: q.kind,
       from: q.from,
@@ -430,10 +439,10 @@ export class WidgetsService {
   }
 
   /**
-   * Último dia, antes de `before`, em que este indicador tem dado. Só para os
-   * indicadores que dependem de remessa ou planilha; contagens (OS, socorro,
-   * triagem) valem zero e não recuam. `from` é o começo do período pedido, quando a regra do
-   * indicador depende dele (OS abertas).
+   * Último dia, antes de `before`, em que este indicador tem dado. O cartão só recua ou encurta
+   * nos indicadores que dependem de remessa; os medidos pelo próprio sistema (`SYSTEM_KINDS`) valem
+   * zero no período pedido e não passam por aqui em `build`. `from` é o começo do período pedido,
+   * quando a regra do indicador depende dele (OS abertas).
    */
   /** O carro é da tecnologia do cartão de consumo? Carro sem cadastro conta como não. */
   private async sameTechnology(vehicleId: string, energy: VehicleTechnology): Promise<boolean> {
@@ -486,13 +495,15 @@ export class WidgetsService {
       }
       case 'rescues': {
         // O último dia é o da remessa da frota, também no recorte: recorte sem socorro no período
-        // responde 0 no período pedido, sem recuar para o último socorro dele.
+        // responde 0 no período pedido, sem recuar para o último socorro dele. Havendo socorro
+        // importado, vale o dia dele (`rescuesThroughOf`): despacho do sistema depois da remessa não
+        // faz os dias sem remessa contarem zero socorro importado. Período pedido inteiro depois da
+        // remessa mostra o que há (os despachos do sistema), sem recuar.
         const [f, e] = await Promise.all([
           this.prisma.fieldService.findFirst({ where: { dispatchedAt: { lt } }, orderBy: { dispatchedAt: 'desc' }, select: { dispatchedAt: true } }),
           this.prisma.failureEvent.findFirst({ where: importedRescueWhere(new Date(0), lt), orderBy: { reportedAt: 'desc' }, select: { reportedAt: true } }),
         ]);
-        const d = [f?.dispatchedAt, e?.reportedAt].filter((x): x is Date => !!x).sort((a, b) => b.getTime() - a.getTime())[0];
-        return d ? isoDay(d) : null;
+        return rescuesThroughOf(f ? isoDay(f.dispatchedAt) : null, e ? isoDay(e.reportedAt) : null, from);
       }
       case 'downtime':
       case 'woReleased': {

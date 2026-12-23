@@ -43,7 +43,7 @@ import { FLEET_UNIVERSE, fleetFacets, resolveFleetGroup } from './fleet-group';
 import { previousRangeOf } from './previous-range';
 import { bacalhauVehicles } from './bacalhau';
 import { fleetNow } from './garage-flow';
-import { BREAKDOWN_WHERE, mkbfEnd, mkbfThrough } from './km-through';
+import { BREAKDOWN_WHERE, mkbfEnd, mkbfThrough, rescuesThroughOf } from './km-through';
 import { recordsThrough } from './opened-full-day';
 import { MetricsService } from '../metrics/metrics.service';
 import { EventsService } from '../events/events.service';
@@ -269,7 +269,8 @@ export class DashboardService {
       this.prisma.consumptionReading.aggregate({ where: { energy: 'EBUS' }, _max: { date: true } }),
       this.fleetAvailability.bounds(),
     ]);
-    const rescues = [localDay(dispatched._max.dispatchedAt), localDay(importedRescue._max.reportedAt)].filter((d): d is string => !!d).sort().pop() ?? null;
+    // A mesma regra do cartão Socorros: havendo socorro importado, vale o dia da remessa.
+    const rescues = rescuesThroughOf(localDay(dispatched._max.dispatchedAt), localDay(importedRescue._max.reportedAt));
     return {
       ...base,
       trips: utcDay(trips._max.date),

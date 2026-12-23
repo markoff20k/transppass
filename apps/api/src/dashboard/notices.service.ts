@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { EventStatus, InspectionResult, OdometerStatus, QueueStatus, ReplacementDemandStatus, ScheduleStatus, WorkOrderStatus } from '@prisma/client';
+import { EventStatus, InspectionResult, QueueStatus, ReplacementDemandStatus, ScheduleStatus, VehicleTechnology, WorkOrderStatus } from '@prisma/client';
 import { formatDuration, VehicleStatus, type DashboardNotice, type DashboardNotices, type NoticeSeverity } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { NOT_CLEANING, QUEUE_STOPS_VEHICLE, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
@@ -8,6 +8,7 @@ import { RainService } from './rain.service';
 import { TrafficService } from './traffic.service';
 import { streetNotices } from './street-notices';
 import { bacalhauVehicles } from './bacalhau';
+import { BREAKDOWN_WHERE, consumptionThroughOf, fichasThrough, lastKmDay } from './km-through';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -489,20 +490,29 @@ export class NoticesService {
 
   // --- até quando os dados importados chegaram (só no payload, não vira linha) -----------
 
+  /**
+   * As mesmas definições da linha "Dados recebidos" do Dashboard (`DashboardService.dataThroughAll`),
+   * para as duas telas nunca dizerem dias diferentes: o km é o último dia com km rodado da frota
+   * (`lastKmDay`); as fichas, o último dia completo com ficha de quebra importada (`fichasThrough`;
+   * base sem ficha importada: o último evento de quebra); o consumo, o último dia em que as duas
+   * tecnologias com leitura (diesel e elétrico, cada uma na sua remessa) têm dado.
+   */
   private async freshness(): Promise<{ items: DashboardNotice[]; dataThrough: DashboardNotices['dataThrough'] }> {
-    const [km, consumption, failures, lineDays] = await Promise.all([
-      this.prisma.odometerReading.aggregate({ where: { status: { not: OdometerStatus.REJECTED }, vehicle: { application: 'FROTA' } }, _max: { readAt: true } }),
-      this.prisma.consumptionReading.aggregate({ _max: { date: true } }),
-      this.prisma.failureEvent.aggregate({ where: { isUnscheduledReturn: true }, _max: { reportedAt: true } }),
+    const utcDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+    const [km, diesel, ebus, fichas, anyOrigin, lineDays] = await Promise.all([
+      lastKmDay(this.prisma, isoDay(new Date(Date.now() + 86_400_000))),
+      this.prisma.consumptionReading.aggregate({ where: { energy: VehicleTechnology.DIESEL }, _max: { date: true } }),
+      this.prisma.consumptionReading.aggregate({ where: { energy: VehicleTechnology.EBUS }, _max: { date: true } }),
+      fichasThrough(this.prisma),
+      this.prisma.failureEvent.aggregate({ where: BREAKDOWN_WHERE, _max: { reportedAt: true } }),
       this.prisma.vehicleLineDay.aggregate({ _max: { date: true } }),
     ]);
     const dataThrough = {
-      km: km._max.readAt ? isoDay(km._max.readAt) : null,
-      consumption: consumption._max.date ? consumption._max.date.toISOString().slice(0, 10) : null,
-      failures: failures._max.reportedAt ? isoDay(failures._max.reportedAt) : null,
-      lineDays: lineDays._max.date ? lineDays._max.date.toISOString().slice(0, 10) : null,
+      km,
+      consumption: consumptionThroughOf(utcDay(diesel._max.date), utcDay(ebus._max.date)),
+      failures: fichas ?? (anyOrigin._max.reportedAt ? isoDay(anyOrigin._max.reportedAt) : null),
+      lineDays: utcDay(lineDays._max.date),
     };
     return { items: [], dataThrough };
-
   }
 }

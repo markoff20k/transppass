@@ -1,4 +1,4 @@
-import { EventStatus, type Prisma } from '@prisma/client';
+import { EventStatus, OdometerStatus, type Prisma } from '@prisma/client';
 import { byVehicle, type VehicleScope } from '../common/vehicle-scope';
 import type { PrismaService } from '../prisma/prisma.service';
 import { FLEET_UNIVERSE } from './fleet-group';
@@ -61,12 +61,22 @@ export function lastKmDay(prisma: Pick<PrismaService, 'odometerReading'>, before
 const LAST_KM_TTL_MS = 15_000;
 const lastKmCache = new WeakMap<object, Map<string, { at: number; value: Promise<string | null> }>>();
 
+/**
+ * A leitura de km que conta como km rodado da frota: a mesma das somas do MKBF e do quadro do mês
+ * (leitura não rejeitada, com km rodado, de carro da frota). Uma definição só para "km até": o dia
+ * de uma leitura rejeitada não soma km em conta nenhuma e não pode dizer que o km chegou.
+ */
+export const KM_READING_WHERE = {
+  status: { not: OdometerStatus.REJECTED },
+  deltaKm: { gt: 0 },
+  vehicle: { application: 'FROTA' },
+} satisfies Prisma.OdometerReadingWhereInput;
+
 async function readLastKmDay(prisma: Pick<PrismaService, 'odometerReading'>, before: string, scope?: VehicleScope): Promise<string | null> {
   const r = await prisma.odometerReading.findFirst({
     where: {
       readAt: { lt: new Date(`${before}T00:00:00`) },
-      deltaKm: { gt: 0 },
-      vehicle: { application: 'FROTA' },
+      ...KM_READING_WHERE,
       ...byVehicle(scope),
     },
     orderBy: { readAt: 'desc' },
@@ -154,6 +164,31 @@ export function fichasThrough(prisma: FichaPrisma): Promise<string | null> {
 export function forgetThrough(prisma: object): void {
   lastKmCache.delete(prisma);
   fichasCache.delete(prisma);
+}
+
+/**
+ * Até que dia vale o cartão Socorros, dadas as duas fontes: o último despacho registrado no sistema
+ * e o último socorro recebido por remessa (ficha de socorro ou chamado SOS). O despacho do sistema
+ * entra na hora e não diz que a remessa chegou: havendo socorro importado, vale o dia dele, e os
+ * dias depois da remessa não contam zero socorro importado. Base sem socorro importado: o sistema.
+ *
+ * `from` é o começo do período pedido no cartão. Período pedido inteiro depois da remessa, com
+ * despacho do sistema dentro dele, mostra o que há (os despachos do sistema), como o cartão OS
+ * abertas: o socorro registrado na semana não some até a próxima remessa. Sem `from` (a linha
+ * "Dados recebidos"), vale sempre o dia da remessa.
+ */
+export function rescuesThroughOf(system: string | null, imported: string | null, from?: string): string | null {
+  if (!imported) return system;
+  if (from && system && imported < from && system >= from) return system;
+  return imported;
+}
+
+/**
+ * Até que dia há consumo, com diesel e elétrico em remessas separadas: o último dia em que as
+ * tecnologias com leitura têm dado (o menor entre elas). Tecnologia sem leitura nenhuma não conta.
+ */
+export function consumptionThroughOf(diesel: string | null, ebus: string | null): string | null {
+  return [diesel, ebus].filter((d): d is string => !!d).sort()[0] ?? null;
 }
 
 /** Até que dia vale a conta do MKBF e das Quebras, e qual fonte decidiu. */

@@ -84,7 +84,7 @@ const LABELS: Record<WidgetKind, string> = {
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
   downtime: 'Tempo parado por OS (média da quebra à liberação; MEDIDO nas OS liberadas pelo sistema ou, sem nenhuma no período, ESTIMADO pela operação e pelas fichas: o campo "metodo" diz qual; a OS aberta à mão não conta o carro como parado)',
   woReleased: 'OS liberadas',
-  woOpened: 'OS abertas',
+  woOpened: 'OS abertas no período',
   rescues: 'Socorros',
   fieldResolution: 'Resolvidos na rua',
   triageSla: 'SLA de triagem (mediana do registro à decisão)',
