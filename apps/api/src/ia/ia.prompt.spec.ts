@@ -206,6 +206,17 @@ describe('prompt do chat: até quando há dado, em uma frase só com a data', ()
     expect(text).not.toMatch(/diga o que consultou/i);
     expect(text).toMatch(/não descreva de onde nem como os dados entram no sistema/);
   });
+
+  // Em 23/12/2026 o raio-x falhou, a IA repetiu a mesma consulta, remontou a resposta com outras doze
+  // (248 s) e escreveu "A consulta do raio-x falhou, então...".
+  it('consulta que falhou não se repete igual, e a resposta diz o que ficou de fora sem narrar a falha', () => {
+    const text = prompt();
+    expect(text).toMatch(/Qualquer outro erro, inclusive "Tempo esgotado": NUNCA repita a mesma consulta com os mesmos argumentos/);
+    expect(text).toMatch(/não tente remontar o resultado à mão com uma série de outras consultas/);
+    expect(text).toMatch(/diga em UMA frase simples o que ficou de fora, sem narrar a mecânica/);
+    expect(text).toMatch(/No texto ao usuário não entram "a consulta falhou", "erro", "tempo esgotado"/);
+    expect(text).not.toMatch(/diga que a consulta falhou/);
+  });
 });
 
 describe('leituras dos cartões: garantias em código', () => {

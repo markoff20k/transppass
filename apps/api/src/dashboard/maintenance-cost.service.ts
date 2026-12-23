@@ -10,7 +10,7 @@ import { costSideSql } from './maintenance-cost-sql';
 import { computeMaintenanceCost, costPeriod, type CostClassRow, type CostDayRow } from './maintenance-cost';
 import { previousRangeOf } from './previous-range';
 import { fleetGroupOf, resolveFleetGroup } from './fleet-group';
-import { lastKmDay } from './km-through';
+import { forgetThrough, lastKmDay } from './km-through';
 import type { VehicleScope } from '../common/vehicle-scope';
 
 /** Trocar o recorte do cartão e voltar não vai ao banco de novo. */
@@ -29,6 +29,8 @@ const RELATED_AREAS = new Set(['integracao', 'vehicles']);
 @Injectable()
 export class MaintenanceCostService implements OnModuleInit, OnModuleDestroy {
   private readonly memo = new Map<string, { at: number; value: Promise<MaintenanceCost> }>();
+  /** O último dia com peça da frota: a mesma resposta para o carro, o grupo e a frota do mesmo pedido. */
+  private lastDayMemo: { today: string; at: number; value: Promise<string | null> } | null = null;
   private sub?: Subscription;
 
   constructor(
@@ -39,7 +41,12 @@ export class MaintenanceCostService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.sub = this.live.stream.subscribe((c) => {
-      if (RELATED_AREAS.has(c.area)) this.memo.clear();
+      if (RELATED_AREAS.has(c.area)) {
+        this.memo.clear();
+        this.lastDayMemo = null;
+        // O corte por km e por fichas também: a conta refeita agora não pode sair com o corte de antes.
+        forgetThrough(this.prisma);
+      }
     });
   }
 
@@ -115,7 +122,18 @@ export class MaintenanceCostService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Último dia com peça aplicada (em ficha) na frota inteira, até hoje: a remessa, nunca a do recorte. */
-  private async lastDay(today: string): Promise<string | null> {
+  private lastDay(today: string): Promise<string | null> {
+    const hit = this.lastDayMemo;
+    if (hit && hit.today === today && Date.now() - hit.at < TTL_MS) return hit.value;
+    const entry = { today, at: Date.now(), value: this.readLastDay(today) };
+    this.lastDayMemo = entry;
+    entry.value.catch(() => {
+      if (this.lastDayMemo === entry) this.lastDayMemo = null;
+    });
+    return entry.value;
+  }
+
+  private async readLastDay(today: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<{ d: string | null }[]>`
       SELECT to_char(max(m."appliedAt") - interval '3 hours', 'YYYY-MM-DD') AS d
       FROM maintenance_record_materials m

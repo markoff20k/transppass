@@ -91,7 +91,12 @@ const MAX_CHARS = 14_000;
 export const TOOL_TIMEOUT_MS = 30_000;
 /** Período máximo de qualquer consulta com "de" e "ate" (24 meses e folga). */
 export const TOOL_MAX_PERIOD_DAYS = 800;
-export const TOOL_FAILED = 'A consulta falhou por um erro interno. Não é falta de dado. Tente de novo com outro período ou outro recorte (o carro pelo prefixo do CCO).';
+/** Acima disso a consulta vai para o log do servidor, com o tempo: é como se acha a lenta sem esperar ela estourar. */
+export const TOOL_SLOW_MS = 10_000;
+/** O que o modelo faz depois de uma consulta que falhou: não repete igual e não narra a falha. */
+const AFTER_FAILURE = 'NÃO repita esta consulta com os mesmos argumentos: o resultado será o mesmo. Só refaça se mudar o período ou o recorte; senão, responda com o que as outras consultas já trouxeram e diga em uma frase simples o que ficou de fora, sem falar em consulta, erro nem tempo.';
+export const TOOL_FAILED = `A consulta falhou por um erro interno. Não é falta de dado. ${AFTER_FAILURE}`;
+export const TOOL_TIMED_OUT = `Tempo esgotado: a consulta passou de ${TOOL_TIMEOUT_MS / 1000} segundos e foi interrompida. Não é falta de dado. ${AFTER_FAILURE}`;
 
 export interface IaToolDef {
   name: string;
@@ -512,11 +517,17 @@ export class IaToolsService {
       }
     }
     let timer: NodeJS.Timeout | undefined;
+    const startedAt = Date.now();
     try {
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new IaToolReply({ erro: `A consulta passou de ${TOOL_TIMEOUT_MS / 1000} segundos e foi interrompida. Não é falta de dado: refaça com um período menor ou um recorte (carro, lote).` })), TOOL_TIMEOUT_MS);
+        timer = setTimeout(() => {
+          this.logger.warn(`Ferramenta ${name} passou de ${TOOL_TIMEOUT_MS / 1000} s e foi interrompida: ${JSON.stringify(input).slice(0, 300)}`);
+          reject(new IaToolReply({ erro: TOOL_TIMED_OUT, tempoEsgotado: true }));
+        }, TOOL_TIMEOUT_MS);
       });
       const result = await Promise.race([tool.run(input), timeout]);
+      const took = Date.now() - startedAt;
+      if (took >= TOOL_SLOW_MS) this.logger.warn(`Ferramenta ${name} levou ${Math.round(took / 1000)} s: ${JSON.stringify(input).slice(0, 300)}`);
       return { ok: true, content: compact({ tool: name, ...(result as object) }), label };
     } catch (err) {
       // Resposta de negócio lançada pela própria consulta (ex.: referência de carro ambígua).
@@ -658,13 +669,16 @@ export class IaToolsService {
         : {
             ...t,
             run: async (i) => {
-              const out = (await t.run(i)) as Record<string, unknown>;
-              if (out.encontrado !== true) return out;
+              // A etapa do fluxo e a preventiva da conta do cartão não dependem do raio-x: saem junto com
+              // ele, não uma depois da outra (as três esperas somadas pesavam no teto de tempo da consulta).
               // O estado do carro é a etapa do fluxo da garagem (a de frota_agora), não o rótulo do cadastro.
-              const found = await lookupVehicleRef(this.prisma, String(i.carro)).catch(() => null);
-              const stage = found?.status === 'found' ? ((await this.stagesNow()).byId.get(found.vehicle.id) ?? null) : null;
+              const stageOfCar = lookupVehicleRef(this.prisma, String(i.carro)).then(
+                async (found) => (found.status === 'found' ? ((await this.stagesNow()).byId.get(found.vehicle.id) ?? null) : null),
+                () => null,
+              );
+              const [out, stage, preventiva] = await Promise.all([t.run(i) as Promise<Record<string, unknown>>, stageOfCar, this.preventiveOf(String(i.carro))]);
+              if (out.encontrado !== true) return out;
               if (stage && out.situacaoAgora && typeof out.situacaoAgora === 'object') out.situacaoAgora = { ...(out.situacaoAgora as object), estado: stage, estadoNota: 'etapa do fluxo da garagem agora (a mesma de frota_agora)' };
-              const preventiva = await this.preventiveOf(String(i.carro));
               // Os alertas de preventiva do raio-x saem da conta antiga: valem os da conta do cartão.
               const alertas = (Array.isArray(out.alertas) ? (out.alertas as string[]) : []).filter((a) => !/^Preventiva .*(vencida há|vence em) /.test(a));
               if (preventiva.emDia === false && typeof preventiva.resumo === 'string') alertas.push(preventiva.resumo);

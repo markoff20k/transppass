@@ -40,7 +40,8 @@ import { realEventLabel } from '../events/events.service';
 
 export interface CriticalDeps {
   prisma: PrismaService;
-  vehicles: VehiclesService;
+  /** `scanOverview` é a parte da ficha que o raio-x usa; sem ele (testes), vale a ficha inteira. */
+  vehicles: Pick<VehiclesService, 'overview'> & Partial<Pick<VehiclesService, 'scanOverview'>>;
   metrics: MetricsService;
   maintenanceCost: MaintenanceCostService;
   /** Horas paradas e disponibilidade por carro. Sem ele, o raio-x usa só a % do MetricsService e o ranking sai sem o critério de horas paradas. */
@@ -548,6 +549,30 @@ async function availabilityOf(deps: CriticalDeps, vehicleId: string, groupIds: s
   };
 }
 
+/** Quantos ramos do raio-x vão ao banco ao mesmo tempo. */
+const SCAN_PARALLEL = 4;
+
+/** Roda as tarefas com no máximo `limit` ao mesmo tempo; o resultado sai na ordem das tarefas. Falhou uma, as que não começaram não começam. */
+async function limited<T extends readonly (() => PromiseLike<unknown>)[]>(limit: number, tasks: readonly [...T]): Promise<{ -readonly [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  const out: unknown[] = new Array(tasks.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < tasks.length) {
+      const i = next;
+      next += 1;
+      try {
+        out[i] = await (tasks[i] as () => PromiseLike<unknown>)();
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return out as { -readonly [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
+
 /**
  * Tudo o que o PCM precisa para decidir o que fazer com UM carro, ao lado do grupo dele (mesma
  * tecnologia e classe) e da frota, no mesmo período. Nulo quando o carro não existe.
@@ -573,9 +598,12 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
 
   // Quebras e MKBF pela conta dos cartões: mesmo universo e mesmo corte (o último dia com km e fichas).
   const bCut = await breakdownsCut(deps.prisma, to);
-  const [overview, requests, events, mkbfCar, mkbfGroup, mkbfFleet, costCar, costGroup, costFleet, records, availability, groupRunning, fleetRunning] = await Promise.all([
-    deps.vehicles.overview(v.id, now),
-    deps.prisma.materialRequest.findMany({
+  // Os ramos saem poucos de cada vez, não todos juntos: uma rajada de mais de cem consultas num conjunto
+  // pequeno de conexões faz as últimas esperarem até o banco recusar, e o raio-x inteiro falha.
+  const [overview, requests, events, mkbfCar, mkbfGroup, mkbfFleet, costCar, costGroup, costFleet, records, availability, groupRunning, fleetRunning] = await limited(SCAN_PARALLEL, [
+    // Só a parte da ficha que o raio-x usa (a mesma conta, sem as leituras da página do carro).
+    () => deps.vehicles.scanOverview ? deps.vehicles.scanOverview(v.id, now) : deps.vehicles.overview(v.id, now),
+    () => deps.prisma.materialRequest.findMany({
       where: { status: { in: OPEN_REQUEST }, OR: [{ workOrder: { vehicleId: v.id } }, { event: { vehicleId: v.id } }] },
       orderBy: { requestedAt: 'asc' },
       take: 15,
@@ -591,21 +619,21 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
         partWaiting: { select: { expectedAt: true, resolvedAt: true } },
       },
     }),
-    deps.prisma.failureEvent.findMany({
+    () => deps.prisma.failureEvent.findMany({
       where: { ...BREAKDOWN_WHERE, vehicleId: v.id, reportedAt: { gte: localStart(from), lte: localEnd(bCut.to) } },
       orderBy: { reportedAt: 'desc' },
       select: { reportedAt: true, fichaKind: true, externalOs: true, ccoDefect: true, reportedDescription: true, isImported: true, lostTrips: true, catalogItem: { select: { description: true } } },
     }),
-    deps.metrics.mkbf(localStart(from), localEnd(bCut.to), v.id),
-    deps.metrics.mkbf(localStart(from), localEnd(bCut.to), groupIds),
-    deps.metrics.mkbf(localStart(from), localEnd(bCut.to)),
-    deps.maintenanceCost.build({ from, to, vehicleId: v.id }),
-    deps.maintenanceCost.build({ from, to, ...groupFilter }),
-    deps.maintenanceCost.build({ from, to }),
-    breakdownRecords(deps.prisma, from, to, groupIds),
-    availabilityOf(deps, v.id, groupIds, from, to),
-    runningCars(deps.prisma, groupIds, from, to),
-    runningCars(deps.prisma, undefined, from, to),
+    () => deps.metrics.mkbf(localStart(from), localEnd(bCut.to), v.id),
+    () => deps.metrics.mkbf(localStart(from), localEnd(bCut.to), groupIds),
+    () => deps.metrics.mkbf(localStart(from), localEnd(bCut.to)),
+    () => deps.maintenanceCost.build({ from, to, vehicleId: v.id }),
+    () => deps.maintenanceCost.build({ from, to, ...groupFilter }),
+    () => deps.maintenanceCost.build({ from, to }),
+    () => breakdownRecords(deps.prisma, from, to, groupIds),
+    () => availabilityOf(deps, v.id, groupIds, from, to),
+    () => runningCars(deps.prisma, groupIds, from, to),
+    () => runningCars(deps.prisma, undefined, from, to),
   ]);
 
   // --- Situação agora

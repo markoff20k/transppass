@@ -48,6 +48,9 @@ interface FleetEntry {
   cars: Map<string, FuelledCar>;
 }
 
+/** Por quanto tempo vale a origem do último registro de consumo (ver `source`). */
+const SOURCE_TTL_MS = 15_000;
+
 @Injectable()
 export class ConsumptionService {
   /** Além do resultado, as lacunas da planilha e os odômetros parados na janela inteira (período + comparação), que a tela do carro reaproveita. */
@@ -240,7 +243,25 @@ export class ConsumptionService {
     return first ? first.date.toISOString().slice(0, 7) : null;
   }
 
-  private async source(): Promise<string | null> {
+  /**
+   * A origem do último registro de consumo. A série por dia de um cartão (e a serie_diaria da
+   * ia.Transppass) pede o consumo da frota dia a dia, e cada pedido refazia esta leitura, que varre
+   * a tabela: uma leitura só por alguns segundos, dividida por quem chega junto.
+   */
+  private source(): Promise<string | null> {
+    const hit = this.sourceMemo;
+    if (hit && Date.now() - hit.at < SOURCE_TTL_MS) return hit.value;
+    const entry = { at: Date.now(), value: this.readSource() };
+    this.sourceMemo = entry;
+    entry.value.catch(() => {
+      if (this.sourceMemo === entry) this.sourceMemo = null;
+    });
+    return entry.value;
+  }
+
+  private sourceMemo: { at: number; value: Promise<string | null> } | null = null;
+
+  private async readSource(): Promise<string | null> {
     const last = await this.prisma.consumptionReading.findFirst({ orderBy: { createdAt: 'desc' }, select: { source: true } });
     return last?.source ?? null;
   }

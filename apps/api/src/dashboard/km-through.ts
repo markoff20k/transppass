@@ -36,7 +36,32 @@ const IMPORTED_BREAKDOWN_WHERE = { ...BREAKDOWN_WHERE, isImported: true } satisf
  * carros dele. É o dia em que vale o cartão Km; MKBF, Quebras e Maiores falhas ainda conferem as
  * fichas de quebra (`mkbfThrough`).
  */
-export async function lastKmDay(prisma: Pick<PrismaService, 'odometerReading'>, before: string, scope?: VehicleScope): Promise<string | null> {
+export function lastKmDay(prisma: Pick<PrismaService, 'odometerReading'>, before: string, scope?: VehicleScope): Promise<string | null> {
+  // Com escopo, a resposta é do recorte: lê sempre.
+  if (scope !== undefined) return readLastKmDay(prisma, before, scope);
+  // Frota inteira: a mesma pergunta chega várias vezes no mesmo pedido (período, corte do MKBF, custo
+  // do carro, do grupo e da frota no raio-x) e cada uma varre as leituras de km. Uma leitura só por
+  // alguns segundos; quem chega junto divide a mesma.
+  const now = Date.now();
+  let byDay = lastKmCache.get(prisma);
+  if (!byDay) lastKmCache.set(prisma, (byDay = new Map()));
+  for (const [k, e] of byDay) if (now - e.at >= LAST_KM_TTL_MS) byDay.delete(k);
+  const hit = byDay.get(before);
+  if (hit) return hit.value;
+  const value = readLastKmDay(prisma, before);
+  const entry = { at: now, value };
+  byDay.set(before, entry);
+  // Falha de banco não fica guardada: a próxima chamada tenta de novo.
+  value.catch(() => {
+    if (byDay.get(before) === entry) byDay.delete(before);
+  });
+  return value;
+}
+
+const LAST_KM_TTL_MS = 15_000;
+const lastKmCache = new WeakMap<object, Map<string, { at: number; value: Promise<string | null> }>>();
+
+async function readLastKmDay(prisma: Pick<PrismaService, 'odometerReading'>, before: string, scope?: VehicleScope): Promise<string | null> {
   const r = await prisma.odometerReading.findFirst({
     where: {
       readAt: { lt: new Date(`${before}T00:00:00`) },
@@ -112,10 +137,23 @@ export function fichasThrough(prisma: FichaPrisma): Promise<string | null> {
     for (const r of rows) counts.set(isoDay(r.reportedAt), (counts.get(isoDay(r.reportedAt)) ?? 0) + 1);
     return lastFullFichaDay(counts, last);
   })();
-  fichasCache.set(prisma, { at: Date.now(), value });
+  const entry = { at: Date.now(), value };
+  fichasCache.set(prisma, entry);
   // Falha de banco não fica guardada: a próxima chamada tenta de novo.
-  value.catch(() => fichasCache.delete(prisma));
+  value.catch(() => {
+    if (fichasCache.get(prisma) === entry) fichasCache.delete(prisma);
+  });
   return value;
+}
+
+/**
+ * Esquece o último dia com km e o último dia de fichas guardados. Quem guarda uma conta que depende
+ * deles (custo, carros críticos) chama isto quando chega dado novo: senão a conta refeita na hora do
+ * aviso sairia com o corte antigo e ficaria guardada assim.
+ */
+export function forgetThrough(prisma: object): void {
+  lastKmCache.delete(prisma);
+  fichasCache.delete(prisma);
 }
 
 /** Até que dia vale a conta do MKBF e das Quebras, e qual fonte decidiu. */

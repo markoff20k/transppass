@@ -9,11 +9,14 @@ import { VehiclesService } from '../vehicles/vehicles.service';
 import { MaintenanceCostService } from './maintenance-cost.service';
 import { computeCriticalCars, computeVehicleScan, localDay, type CriticalDeps } from './critical-cars';
 import { fleetGroupOf } from './fleet-group';
+import { forgetThrough } from './km-through';
 
 /** Trocar a visão do cartão e voltar (ou a IA pedir o mesmo período) não vai ao banco de novo. */
 const TTL_MS = 60_000;
 /** Fichas, peças e km chegam pela integração; OS, pedidos e situação mudam no dia a dia. */
 const RELATED_AREAS = new Set(['integracao', 'vehicles', 'work-orders', 'materials', 'events', 'queue']);
+/** As áreas que mudam até que dia há km e fichas (o corte do MKBF e do custo). */
+const THROUGH_AREAS = new Set(['integracao', 'vehicles']);
 
 /**
  * Carros críticos (cartão do Dashboard) e Raio-x do carro (ficha do carro): a conta de
@@ -39,7 +42,11 @@ export class CriticalCarsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.sub = this.live.stream.subscribe((c) => {
-      if (RELATED_AREAS.has(c.area)) this.memo.clear();
+      if (!RELATED_AREAS.has(c.area)) return;
+      this.memo.clear();
+      // Dado novo de km ou de fichas: o corte guardado também vai embora, senão o raio-x refeito agora
+      // sairia com o corte de antes e ficaria guardado assim.
+      if (THROUGH_AREAS.has(c.area)) forgetThrough(this.deps.prisma);
     });
   }
 

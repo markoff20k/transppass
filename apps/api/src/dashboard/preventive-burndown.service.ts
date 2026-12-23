@@ -40,6 +40,8 @@ import {
 const GOAL_KEY = 'dashboard.preventiveBurndown.goal';
 /** A carga do km é a parte cara: trocar o recorte do cartão não vai ao banco de novo. */
 const LOAD_TTL_MS = 60_000;
+/** A carga de um carro só: segundos, o bastante para as leituras de uma mesma consulta dividirem uma. */
+const CAR_LOAD_TTL_MS = 15_000;
 /** O sininho reconcilia toda hora; o km do carro muda uma vez por dia. */
 const NEAR_TTL_MS = 10 * 60_000;
 /**
@@ -82,6 +84,7 @@ interface Loaded {
 @Injectable()
 export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy {
   private readonly loads = new Map<string, { at: number; value: Promise<Loaded> }>();
+  private readonly carLoads = new Map<string, { at: number; value: Promise<Loaded> }>();
   private near: { key: string; at: number; value: Promise<NearToleranceWindow[]> } | null = null;
   private sub?: Subscription;
 
@@ -103,6 +106,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
   /** Esquece as cargas e a conta do sininho: o próximo pedido lê o banco de novo. */
   forget(): void {
     this.loads.clear();
+    this.carLoads.clear();
     this.near = null;
   }
 
@@ -199,9 +203,15 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
     }
   }
 
-  async range(now = new Date()): Promise<PreventiveRange> {
+  /**
+   * Com `vehicleId`, a lista sai só com a linha daquele carro (a mesma linha da lista inteira: cada
+   * janela depende só das leituras, dos serviços e das OS do próprio carro), lendo só os dados
+   * dele: quem quer UM carro (preventiva_carro, raio-x) não espera a carga da frota. Os contadores
+   * dessa resposta são só do carro, não os da tela.
+   */
+  async range(now = new Date(), vehicleId?: string): Promise<PreventiveRange> {
     const today = brtDay(now);
-    const [loaded, schedules] = await Promise.all([this.loadCached(today.slice(0, 7), now, 0), this.openSchedules()]);
+    const [loaded, schedules] = await Promise.all([vehicleId ? this.load(today.slice(0, 7), now, 0, vehicleId) : this.loadCached(today.slice(0, 7), now, 0), this.openSchedules()]);
     const windows = preventiveRangeWindows({ today, vehicles: withSchedules(loaded.vehicles, schedules), services: loaded.services });
     const ids = windows.map((w) => w.vehicleId);
     const [orders, events, cars] = await Promise.all([
@@ -377,7 +387,24 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
    * pedido até hoje. `monthsBack` são os meses anteriores que a evolução mostra. Com `vehicleId`,
    * a carga é só daquele carro (a ficha do carro não lê a frota inteira); a conta é a mesma.
    */
-  async load(month: string, now = new Date(), monthsBack = 0, vehicleId?: string): Promise<Loaded> {
+  load(month: string, now = new Date(), monthsBack = 0, vehicleId?: string): Promise<Loaded> {
+    if (!vehicleId) return this.read(month, now, monthsBack);
+    // A carga de um carro é pedida mais de uma vez na mesma consulta (a situação da ficha do carro e
+    // a preventiva do carro, no raio-x): quem chega junto divide a mesma leitura por alguns segundos.
+    const key = `${month}|${monthsBack}|${brtDay(now)}|${vehicleId}`;
+    const at = Date.now();
+    for (const [k, e] of this.carLoads) if (at - e.at >= CAR_LOAD_TTL_MS) this.carLoads.delete(k);
+    const hit = this.carLoads.get(key);
+    if (hit) return hit.value;
+    const value = this.read(month, now, monthsBack, vehicleId);
+    this.carLoads.set(key, { at, value });
+    value.catch(() => {
+      if (this.carLoads.get(key)?.value === value) this.carLoads.delete(key);
+    });
+    return value;
+  }
+
+  private async read(month: string, now: Date, monthsBack: number, vehicleId?: string): Promise<Loaded> {
     const one = vehicleId ? { vehicleId } : {};
     const { from } = monthBounds(shiftMonth(month, -monthsBack));
     const since = brtStart(dayOf(dayNum(from) - HISTORY_DAYS - MATCH_MARGIN_DAYS));

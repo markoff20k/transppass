@@ -187,6 +187,9 @@ describe('preventive-insight: o carro que pulou a preventiva', () => {
   it('VENCIDA: passou do limite da tolerância sem serviço, com a mesma faixa e os mesmos km da tela', async () => {
     const d = deps(world());
     const out = await d.run('preventiva_carro', { carro: '81759' });
+    // Um carro lê só os dados dele: a carga e a lista vão com o id do carro, nunca a frota inteira.
+    expect(d.burndown.load).toHaveBeenCalledWith('2026-12', expect.any(Date), 5, 'v-skip');
+    expect(d.burndown.range).toHaveBeenCalledWith(expect.any(Date), 'v-skip');
     const row = (await d.screenRange()).items.find((x) => x.vehicleId === 'v-skip')!;
     expect(out).toMatchObject({ encontrado: true, carro: '81759', situacao: 'VENCIDA', emDia: false, vencida: true, kmDoCarroHoje: 26150, ultimaLeituraDeKmEm: '20/12/2026' });
     expect(out.janelaAtual).toMatchObject({ faixa: 'Vencida', pacote: 'Inspeção I', gatilhoKm: row.triggerKm, limiteDaToleranciaKm: row.upperKm, passouDoGatilhoKm: -row.kmToTrigger, passouDoLimiteKm: -row.kmToLimit });

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import 'reflect-metadata';
-import { IaToolsService, compact, type IaToolDef } from './ia-tools.service';
+import { IaToolsService, TOOL_FAILED, TOOL_TIMED_OUT, TOOL_TIMEOUT_MS, compact, type IaToolDef } from './ia-tools.service';
 
 /** As ferramentas que saíram: cada uma tinha uma irmã nova dando o número da tela. */
 const RETIRED = ['frota_resumo', 'mkbf', 'consumo_frota', 'consumo_carro', 'preventivas', 'aderencia_preventivas', 'custo_manutencao'];
@@ -177,6 +177,27 @@ describe('IaToolsService: a caixa de ferramentas do chat', () => {
     const r = await svc.execute('quadro_mes', { mes: '2026-11' });
     expect(r.ok).toBe(false);
     expect(r.content).toContain('banco fora');
+  });
+
+  it('consulta que passa do teto de tempo diz que o tempo esgotou e que repetir igual não adianta', async () => {
+    jest.useFakeTimers();
+    try {
+      const { svc } = build({ board: { board: jest.fn().mockReturnValue(new Promise(() => undefined)) } });
+      const pending = svc.execute('quadro_mes', { mes: '2026-11' });
+      await jest.advanceTimersByTimeAsync(TOOL_TIMEOUT_MS + 1);
+      const r = await pending;
+      expect(r.ok).toBe(false);
+      const out = parse(r);
+      expect(out.tempoEsgotado).toBe(true);
+      expect(out.erro).toBe(TOOL_TIMED_OUT);
+      expect(out.erro).toMatch(/^Tempo esgotado: a consulta passou de 30 segundos e foi interrompida\. Não é falta de dado\./);
+      expect(out.erro).toMatch(/NÃO repita esta consulta com os mesmos argumentos/);
+      expect(out.erro).toMatch(/diga em uma frase simples o que ficou de fora, sem falar em consulta, erro nem tempo/);
+      // O erro interno leva a mesma orientação.
+      expect(TOOL_FAILED).toMatch(/^A consulta falhou por um erro interno\. Não é falta de dado\. NÃO repita esta consulta com os mesmos argumentos/);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

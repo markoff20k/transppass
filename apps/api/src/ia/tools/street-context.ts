@@ -283,8 +283,8 @@ async function streetContext(deps: StreetContextDeps, input: Record<string, unkn
     deps.traffic ? deps.traffic.oestePeakByDay(addDays(from, -NORMAL_WEEKS * 7), to).catch(() => null) : null,
     deps.rain && to === today ? within(deps.rain.now(), RAIN_WAIT_MS) : undefined,
   ]);
-  if (rainRows === null) notas.push(internalNote('a consulta da chuva não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. Tente de novo; ao usuário, diga só que a consulta da chuva falhou.'));
-  if (readings === null) notas.push(internalNote('a consulta da lentidão do trânsito não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. Tente de novo; ao usuário, diga só que a consulta do trânsito falhou.'));
+  if (rainRows === null) notas.push(internalNote('a consulta da chuva não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. NÃO repita esta consulta com os mesmos argumentos; ao usuário, diga em uma frase simples o que ficou de fora ("Não consegui trazer a chuva desses dias agora"), sem falar em consulta, erro nem falha.'));
+  if (readings === null) notas.push(internalNote('a consulta da lentidão do trânsito não respondeu agora: os dias vêm "sem dado" por falha da consulta, não por falta de medição. NÃO repita esta consulta com os mesmos argumentos; ao usuário, diga em uma frase simples o que ficou de fora ("Não consegui trazer o trânsito desses dias agora"), sem falar em consulta, erro nem falha.'));
   if (slowOrNull === null && readings !== null) notas.push('A relação do trânsito com o normal não pôde ser calculada agora: a lentidão vem só com os km medidos.');
   const slow = slowOrNull ?? new Map<string, number>();
   const rainOf = new Map((rainRows ?? []).map((r) => [isoOf(r.date), r]));
@@ -835,7 +835,7 @@ export function buildStreetContextTools(deps: StreetContextDeps): IaToolDef[] {
         return `Chuva, trânsito e calendário${span}`;
       },
       // Falha inesperada vira um erro em português, sem detalhe técnico para a IA repetir.
-      run: (i) => streetContext(deps, i).catch(() => ({ erro: 'A consulta da chuva, do trânsito e do calendário não respondeu agora. Tente de novo em instantes; isso não quer dizer que o sistema não tem esses dados.' })),
+      run: (i) => streetContext(deps, i).catch(() => ({ erro: 'A consulta da chuva, do trânsito e do calendário não respondeu agora; isso não quer dizer que o sistema não tem esses dados. NÃO repita esta consulta com os mesmos argumentos; responda com o que as outras consultas já trouxeram e diga em uma frase simples o que ficou de fora ("Não consegui trazer a chuva e o trânsito desses dias agora"), sem falar em consulta, erro nem falha.' })),
     },
   ];
 }

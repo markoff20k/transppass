@@ -431,6 +431,8 @@ describe('contexto_da_rua', () => {
       const r = await run(NOVEMBER);
       expect(r.cobertura.chuva).toEqual({ consultaIndisponivelAgora: true });
       expect(r.notas.join(' ')).toContain('a consulta da chuva não respondeu agora');
+      expect(r.notas.join(' ')).toContain('NÃO repita esta consulta com os mesmos argumentos');
+      expect(r.notas.join(' ')).not.toMatch(/tente de novo|diga só que a consulta/i);
       expect(dayOf(r, '2026-11-10').marcas).toBe('trânsito pesado');
       expect(JSON.stringify(r)).not.toContain('connection terminated');
     });
@@ -441,6 +443,9 @@ describe('contexto_da_rua', () => {
       const r = await run(NOVEMBER);
       expect(r.erro).toContain('não respondeu agora');
       expect(r.erro).toContain('não quer dizer que o sistema não tem esses dados');
+      // A mesma orientação das outras consultas: não repetir igual e não narrar a falha ao usuário.
+      expect(r.erro).toContain('NÃO repita esta consulta com os mesmos argumentos');
+      expect(r.erro).not.toMatch(/tente de novo/i);
       expect(JSON.stringify(r)).not.toMatch(/TypeError|undefined|null \(/);
     });
   });

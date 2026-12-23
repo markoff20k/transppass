@@ -38,6 +38,9 @@ import { BREAKDOWN_WHERE } from '../dashboard/km-through';
 
 const DAY_MS = 86_400_000;
 
+/** O que o raio-x do carro lê da ficha (ver `VehiclesService.scanOverview`). */
+export type VehicleScanOverview = Pick<VehicleOverview, 'openWorkOrder' | 'awaitingEntryWorkOrders' | 'components' | 'nextPackage' | 'projectedKm' | 'daysSinceLastReading'>;
+
 /** RF-35 (cadastro da frota) e RF-37 (painel com estados ao vivo e KPIs). */
 @Injectable()
 export class VehiclesService {
@@ -289,7 +292,23 @@ export class VehiclesService {
     return rows.map(toEventRow);
   }
 
-  async overview(id: string, now: Date = new Date()): Promise<VehicleOverview> {
+  overview(id: string, now: Date = new Date()): Promise<VehicleOverview> {
+    return this.buildOverview(id, now, false);
+  }
+
+  /**
+   * Só o que o raio-x do carro lê da ficha: a OS que segura o carro, as que aguardam atuação, os
+   * componentes, a preventiva e o km. A conta é a de `overview` (o mesmo código); ficam de fora as
+   * leituras que o raio-x não usa (fichas com itens e peças, eventos e OS recentes, linhas, checklist
+   * e a disponibilidade de 30 dias), que eram a parte lenta da consulta de um carro.
+   */
+  async scanOverview(id: string, now: Date = new Date()): Promise<VehicleScanOverview> {
+    const o = await this.buildOverview(id, now, true);
+    return { openWorkOrder: o.openWorkOrder, awaitingEntryWorkOrders: o.awaitingEntryWorkOrders, components: o.components, nextPackage: o.nextPackage, projectedKm: o.projectedKm, daysSinceLastReading: o.daysSinceLastReading };
+  }
+
+  /** `lean`: só as leituras de `scanOverview`; os outros campos saem vazios e não deixam esta classe. */
+  private async buildOverview(id: string, now: Date, lean: boolean): Promise<VehicleOverview> {
     const v = await this.prisma.vehicle.findUnique({ where: { id }, include: { kmProjection: true, garage: { select: { name: true } } } });
     if (!v) throw new NotFoundException('Carro não encontrado');
     const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -300,12 +319,12 @@ export class VehiclesService {
       this.activePackages(now),
       // Só este carro: abrir a ficha não espera a carga da frota inteira (a conta é a mesma).
       this.situations.car(id, now),
-      this.prisma.odometerReading.findMany({ where: { vehicleId: id, readAt: { gte: d30 }, status: { not: OdometerStatus.REJECTED } }, select: { readAt: true, deltaKm: true } }),
+      lean ? [] : this.prisma.odometerReading.findMany({ where: { vehicleId: id, readAt: { gte: d30 }, status: { not: OdometerStatus.REJECTED } }, select: { readAt: true, deltaKm: true } }),
       // As quebras do cartão Quebras: sem ficha cancelada, só carro da frota.
-      this.prisma.failureEvent.count({ where: { ...BREAKDOWN_WHERE, vehicleId: id, reportedAt: { gte: d30 } } }),
-      this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
+      lean ? 0 : this.prisma.failureEvent.count({ where: { ...BREAKDOWN_WHERE, vehicleId: id, reportedAt: { gte: d30 } } }),
+      lean ? [] : this.prisma.failureEvent.findMany({ where: { vehicleId: id }, orderBy: { reportedAt: 'desc' }, take: 8, include: { catalogItem: { select: { description: true } } } }),
       // Sem as OS ligadas (limpeza, preventiva encaixada): a lista e a conta de 30 dias ficam como antes.
-      this.prisma.workOrder.findMany({ where: { vehicleId: id, ...ROOT_WORK_ORDER }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
+      lean ? [] : this.prisma.workOrder.findMany({ where: { vehicleId: id, ...ROOT_WORK_ORDER }, orderBy: { openedAt: 'desc' }, take: 40, select: { id: true, code: true, type: true, status: true, openedAt: true, releasedAt: true } }),
       // A OS que segura o carro e as que só aguardam a entrada dele, lidas à parte: a lista acima é cortada em 40.
       this.prisma.workOrder.findFirst({
         where: { vehicleId: id, status: { notIn: NOT_HOLDING }, ...ROOT_WORK_ORDER },
@@ -330,11 +349,11 @@ export class VehiclesService {
         },
       }),
       this.prisma.vehicleComponent.findMany({ where: { vehicleId: id, removedAt: null } }),
-      this.prisma.dailyCheck.findFirst({ where: { vehicleId: id }, orderBy: { checkedAt: 'desc' }, include: { operator: { select: { name: true, registration: true } } } }),
+      lean ? null : this.prisma.dailyCheck.findFirst({ where: { vehicleId: id }, orderBy: { checkedAt: 'desc' }, include: { operator: { select: { name: true, registration: true } } } }),
       this.prisma.scheduledMaintenance.findFirst({ where: { vehicleId: id, status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION] } }, select: { targetKm: true, package: { select: { name: true, intervalKm: true } } } }),
-      this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id }, orderBy: { openedAt: 'desc' }, take: 8, include: { items: true, materials: true } }),
-      this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id, openedAt: { gte: d30 } }, select: { id: true, materials: { select: { totalCost: true } } } }),
-      this.prisma.vehicleLineDay.findMany({ where: { vehicleId: id, date: { gte: d30 } }, select: { line: true, date: true, kmInLine: true, kmIdle: true, trips: true } }),
+      lean ? [] : this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id }, orderBy: { openedAt: 'desc' }, take: 8, include: { items: true, materials: true } }),
+      lean ? [] : this.prisma.maintenanceRecord.findMany({ where: { vehicleId: id, openedAt: { gte: d30 } }, select: { id: true, materials: { select: { totalCost: true } } } }),
+      lean ? [] : this.prisma.vehicleLineDay.findMany({ where: { vehicleId: id, date: { gte: d30 } }, select: { line: true, date: true, kmInLine: true, kmIdle: true, trips: true } }),
     ]);
     // OS do carro com as tarefas da preventiva encaixada somadas.
     const holding = openWo ? { ...openWo, tasks: [...openWo.tasks, ...openWo.linked.flatMap((l) => l.tasks)] } : null;
@@ -363,8 +382,8 @@ export class VehiclesService {
 
     // Disponibilidade operacional (horas disponíveis ÷ horas exigidas): os dias com dado dos últimos 30; sem nenhum, os 30 até o último dia do carro na frota.
     const today = localDate(now);
-    let avail = await this.fleetAvailability.summary(localDate(d30), today, id);
-    if (avail.days === 0) {
+    let avail = lean ? null : await this.fleetAvailability.summary(localDate(d30), today, id);
+    if (avail && avail.days === 0) {
       const last = await this.fleetAvailability.lastDay(today, id);
       if (last) avail = await this.fleetAvailability.summary(localDate(new Date(new Date(`${last}T12:00:00`).getTime() - 29 * DAY_MS)), last, id);
     }
@@ -408,10 +427,10 @@ export class VehiclesService {
         // A OS conta da entrada na garagem: a que ainda aguarda (ou foi cancelada) não é OS do período.
         workOrders: workOrders.filter((w) => w.openedAt >= d30 && w.status !== WorkOrderStatus.AWAITING_ENTRY && w.status !== WorkOrderStatus.CANCELLED).length,
         mkbf: events30 > 0 ? Math.round(kmTraveled / events30) : null,
-        downtimeHours: Math.round(avail.downMinutes / 60),
-        availability: avail.operational,
-        availabilityTarget: avail.target,
-        hoursPerDay: avail.hoursPerCar === null ? null : Math.round(avail.hoursPerCar * 10) / 10,
+        downtimeHours: avail ? Math.round(avail.downMinutes / 60) : 0,
+        availability: avail ? avail.operational : null,
+        availabilityTarget: avail ? avail.target : null,
+        hoursPerDay: !avail || avail.hoursPerCar === null ? null : Math.round(avail.hoursPerCar * 10) / 10,
       },
       kmByDay: [...byDay.entries()].map(([date, km]) => ({ date, km })),
       components: components

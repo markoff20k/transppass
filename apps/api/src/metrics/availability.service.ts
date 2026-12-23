@@ -8,11 +8,13 @@ import {
   availabilityTargetRate,
   daysInMonthOf,
 } from '@app/shared';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import type { Subscription } from 'rxjs';
 import { Prisma, WorkOrderStatus, WorkOrderType } from '@prisma/client';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { scopeMatcher, type VehicleScope } from '../common/vehicle-scope';
 import { PrismaService } from '../prisma/prisma.service';
+import { LiveService } from '../live/live.service';
 import {
   type AvailabilityModel,
   type DayEstimate,
@@ -28,6 +30,8 @@ const MIN_MS = 60_000;
 const DAY_MS = 86_400_000;
 /** De quanto em quanto tempo se confere se chegou dado novo de operação ou de fichas. */
 const RECHECK_MS = 60_000;
+/** Espera depois do último aviso da integração para refazer o retrato: uma carga chega em vários envios. */
+const WARM_AFTER_IMPORT_MS = 5_000;
 /**
  * O sistema só é a fonte de um dia quando a oficina de fato trabalhou nele por OS: abaixo desta
  * parte da frota com OS no dia, são OS soltas (teste, treinamento) e não entram na conta.
@@ -264,12 +268,43 @@ export interface DayContext {
  * confere se chegou dado novo.
  */
 @Injectable()
-export class AvailabilityService {
+export class AvailabilityService implements OnApplicationBootstrap, OnModuleDestroy {
   private loaded: Loaded | null = null;
   private checkedAt = 0;
   private pending: Promise<Loaded> | null = null;
+  private sub?: Subscription;
+  private warmTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly live?: LiveService,
+  ) {}
+
+  /**
+   * Monta o retrato da operação ao subir, em segundo plano. Sem isso, depois de publicar uma versão
+   * o primeiro pedido (um cartão do Dashboard ou uma consulta da ia.Transppass) pagava a carga
+   * inteira da operação e das fichas, e com o banco longe isso passa do teto de tempo da consulta.
+   * Falhou (banco fora do ar na subida): o primeiro pedido tenta de novo, como antes.
+   */
+  onApplicationBootstrap(): void {
+    void this.load().catch(() => undefined);
+    // Chegou dado pela integração: o retrato é refeito inteiro (a assinatura muda). Refaz em segundo
+    // plano, pouco depois do último aviso da carga, em vez de deixar a conta para o primeiro pedido.
+    this.sub = this.live?.stream.subscribe((c) => {
+      if (c.area !== 'integracao') return;
+      clearTimeout(this.warmTimer);
+      this.warmTimer = setTimeout(() => {
+        this.checkedAt = 0;
+        void this.load().catch(() => undefined);
+      }, WARM_AFTER_IMPORT_MS);
+      this.warmTimer.unref?.();
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.sub?.unsubscribe();
+    clearTimeout(this.warmTimer);
+  }
 
   /**
    * Um ponto por dia com dado, de `fromIso` a `toIso`. Dia sem dado fica de fora. Com escopo, a
