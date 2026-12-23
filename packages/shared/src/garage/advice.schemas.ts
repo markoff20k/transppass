@@ -137,7 +137,10 @@ export interface RepeatChain {
 
 export interface RepeatFailures {
   generatedAt: string;
-  /** Até que dia o histórico chegou (as fichas importadas). */
+  /**
+   * O último dia completo com ficha de quebra (AAAA-MM-DD): o "hoje" da conta. A cadeia é aberta
+   * quando a última vez tem até 30 dias contados dele, e o resumo termina nele. Nulo sem ficha.
+   */
   dataThrough: string | null;
   chains: RepeatChain[];
   /** Nos últimos 6 meses: quebras com defeito constatado, voltas e socorros entre as voltas. */
@@ -227,6 +230,10 @@ export interface RiskBacktest {
 
 export interface BreakdownRisk {
   generatedAt: string;
+  /**
+   * O último dia completo com ficha de quebra (AAAA-MM-DD): as janelas de 30, 60 e 90 dias terminam
+   * nele e a lista vale para os 14 dias seguintes. Não é o dia de hoje nem o último dia com km.
+   */
   dataThrough: string | null;
   cars: RiskCar[];
   /** Carros da lista por modelo. */

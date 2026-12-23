@@ -74,7 +74,7 @@ export function BreakdownRiskCard({ grip }: { grip?: ReactNode }) {
                 </span>
               ))}
             </div>
-            {data.dataThrough && <small className="wa-foot">Pelas quebras até {dm(data.dataThrough)}.</small>}
+            {data.dataThrough && <small className="wa-foot">Dados atualizados até {dm(data.dataThrough)}.</small>}
           </div>
         )}
       </CollapsibleCard>

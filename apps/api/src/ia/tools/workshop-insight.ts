@@ -106,8 +106,8 @@ export const RECORDS_TOOL_NAME = 'fichas_manutencao';
 export const DOWNTIME_TOOL_NAME = 'tempo_parado';
 
 /** A definição única de reincidência, a da tela Falhas reincidentes. */
-export const REPEAT_RULE = `Falha reincidente = a mesma família de defeito constatado voltando no mesmo carro em até ${REPEAT_WINDOW_DAYS} dias (fichas de quebra: recolhida anormal, socorro e troca). Fichas da mesma família a menos de 48 h uma da outra são a mesma vez. A cadeia aparece enquanto a última vez tem até ${REPEAT_RECENT_DAYS} dias; com ${CLOSED_AFTER_DAYS} dias sem nova volta ela se encerra e a última ficha é a que resolveu. Só carros da frota.`;
-export const RISK_RULE = `Pontos do carro = 3 × quebras nos últimos 30 dias + quebras nos últimos 90 dias + 2 × falhas voltando nos últimos 60 dias (a mesma definição de Falhas reincidentes). Quebra = ficha de recolhida anormal, socorro ou troca, a régua do MKBF. Entram só os carros rodando (pelo menos ${MIN_KM_14D} km nos 14 dias anteriores). A lista traz os ${RISK_LIST_SIZE} carros com mais pontos e aponta quem tem mais chance de quebrar nos próximos ${RISK_HORIZON_DAYS} dias. É diferente de "Carros críticos", que é o ranking do que já aconteceu no período.`;
+export const REPEAT_RULE = `Falha reincidente = a mesma família de defeito constatado voltando no mesmo carro em até ${REPEAT_WINDOW_DAYS} dias (fichas de quebra: recolhida anormal, socorro e troca). Fichas da mesma família a menos de 48 h uma da outra são a mesma vez. A cadeia aparece enquanto a última vez tem até ${REPEAT_RECENT_DAYS} dias; com ${CLOSED_AFTER_DAYS} dias sem nova volta ela se encerra e a última ficha é a que resolveu. Os dias são contados do último dia completo com ficha de quebra ("contaValeAte"), não do dia de hoje. Só carros da frota.`;
+export const RISK_RULE = `Pontos do carro = 3 × quebras nos últimos 30 dias + quebras nos últimos 90 dias + 2 × falhas voltando nos últimos 60 dias (a mesma definição de Falhas reincidentes), todos contados até o último dia completo com ficha de quebra ("contaValeAte"). Quebra = ficha de recolhida anormal, socorro ou troca, a régua do MKBF. Entram só os carros rodando (pelo menos ${MIN_KM_14D} km nos 14 dias anteriores). A lista traz os ${RISK_LIST_SIZE} carros com mais pontos e aponta quem tem mais chance de quebrar nos próximos ${RISK_HORIZON_DAYS} dias. É diferente de "Carros críticos", que é o ranking do que já aconteceu no período.`;
 export const PLAN_RULE = `Plano de hoje = até ${DAY_PLAN_MAX_CARS} carros parados na oficina que dá para liberar hoje, em ordem, cada um com a meta de horário (${Object.values(DAY_PLAN_SLOTS)
   .map((s) => s.label.toLowerCase())
   .join(', ')}). Carro em Bacalhau fica fora do plano. Horas que voltam = horas de operação que o carro recupera hoje se sair na meta; os pontos são essas horas ÷ horas exigidas da frota no dia. O plano é montado na primeira leitura do dia e fica o mesmo até alguém usar "Refazer o plano" na Garagem; os status são os de agora.`;
@@ -319,23 +319,26 @@ function chainDetailOut(c: RepeatChainDetail, car: (id: string) => string) {
 }
 
 /**
- * Cobertura das duas fontes do apoio à oficina: as fichas de quebra (de onde saem as cadeias e os
- * pontos de risco) e o km (o dia em que a conta de risco se apoia). Quando as fichas param antes
- * do "hoje" da conta, os últimos dias da janela estão sem ficha, e a saída avisa.
+ * Cobertura do apoio à oficina. As duas contas (falhas reincidentes e carros em risco) valem até o
+ * último dia COMPLETO com ficha de quebra (`dataThrough`, o "hoje" da conta): as janelas terminam
+ * nele, não no dia de hoje nem no último dia com km. Quando esse dia fica dias antes de hoje, o que
+ * aconteceu depois ainda não entrou, e a saída avisa. Sem `dataThrough` (detalhe de um carro), vale
+ * a última ficha de quebra carregada.
  */
-async function adviceCoverage(deps: WorkshopInsightDeps, r: { generatedAt: string; dataThrough: string | null }, anchor: string | null) {
+async function adviceCoverage(deps: WorkshopInsightDeps, r: { generatedAt: string; dataThrough: string | null }, today: string) {
   const last = await deps.prisma.maintenanceRecord.aggregate({ where: { kind: { in: [...MAINTENANCE_BREAKDOWN_KINDS] } }, _max: { openedAt: true } });
   const lastBreak = last._max.openedAt ? isoDay(last._max.openedAt) : null;
-  const gap = lastBreak && anchor && lastBreak < anchor ? Math.round((startOfDay(anchor).getTime() - startOfDay(lastBreak).getTime()) / 86_400_000) : 0;
+  const through = r.dataThrough ?? lastBreak;
+  const gap = through && through < today ? Math.round((startOfDay(today).getTime() - startOfDay(through).getTime()) / 86_400_000) : 0;
   return {
     ultimaFichaDeQuebraCarregada: fmtDayOrNull(lastBreak),
-    kmCarregadoAte: fmtDayOrNull(r.dataThrough),
+    contaValeAte: fmtDayOrNull(r.dataThrough),
     lidoEm: fmtStamp(r.generatedAt),
-    ...(gap >= GAP_WARN_DAYS
+    ...(through && gap >= GAP_WARN_DAYS
       ? {
-          fichasDeQuebraAte: fmtDay(lastBreak!),
-          fraseParaOUsuario: `Fichas de quebra atualizadas até ${shortDay(lastBreak!)}.`,
-          aviso: internalNote(`as janelas da conta vão até ${fmtDay(anchor!)} e os últimos ${gap} dias delas não têm ficha de quebra: quebras e voltas recentes podem estar contadas a menos. Não afirme queda nem que a falha parou de voltar. Ao usuário, só a frase de "fraseParaOUsuario".`),
+          fichasDeQuebraAte: fmtDay(through),
+          fraseParaOUsuario: `Fichas de quebra atualizadas até ${shortDay(through)}.`,
+          aviso: internalNote(`a conta vale até ${fmtDay(through)}, o último dia completo com ficha de quebra, ${gap} dias antes de hoje: quebras e voltas depois desse dia ainda não entraram. Não afirme queda nem que a falha parou de voltar. Ao usuário, só a frase de "fraseParaOUsuario".`),
         }
       : {}),
   };
@@ -407,7 +410,7 @@ type RiskInput = z.infer<typeof riskSchema>;
 
 export async function riskOut(deps: WorkshopInsightDeps, i: RiskInput) {
   const r = await deps.advice.risk();
-  const [car, coverage] = await Promise.all([carLabels(deps.prisma, r.cars.map((c) => ({ vehicleId: c.vehicleId, code: c.vehicleCode }))), adviceCoverage(deps, r, r.dataThrough)]);
+  const [car, coverage] = await Promise.all([carLabels(deps.prisma, r.cars.map((c) => ({ vehicleId: c.vehicleId, code: c.vehicleCode }))), adviceCoverage(deps, r, isoDay((deps.now ?? (() => new Date()))()))]);
   const line = (c: BreakdownRisk['cars'][number], pos: number) => ({
     posicao: pos,
     carro: car(c.vehicleId),
@@ -424,10 +427,10 @@ export async function riskOut(deps: WorkshopInsightDeps, i: RiskInput) {
     fonte: 'A mesma lista do cartão Carros em risco do Dashboard e do Plano de hoje.',
     regra: RISK_RULE,
     cobertura: {
-      kmCarregadoAte: coverage.kmCarregadoAte,
+      contaValeAte: coverage.contaValeAte,
       ultimaFichaDeQuebraCarregada: coverage.ultimaFichaDeQuebraCarregada,
       ...(coverage.aviso ? { fichasDeQuebraAte: coverage.fichasDeQuebraAte, fraseParaOUsuario: coverage.fraseParaOUsuario, aviso: coverage.aviso } : {}),
-      listaValePara: r.dataThrough ? `os ${RISK_HORIZON_DAYS} dias a partir de ${fmtDay(addDaysIso(r.dataThrough, 1))} (o dia seguinte ao último com km)` : null,
+      listaValePara: r.dataThrough ? `os ${RISK_HORIZON_DAYS} dias a partir de ${fmtDay(addDaysIso(r.dataThrough, 1))} (o dia seguinte ao último dia completo com ficha de quebra)` : null,
       lidoEm: fmtStamp(r.generatedAt),
     },
     acertoMedidoNoHistorico: r.backtest
@@ -441,7 +444,7 @@ export async function riskOut(deps: WorkshopInsightDeps, i: RiskInput) {
       : 'Sem histórico suficiente para medir o acerto.',
   };
   if (r.cars.length === 0) {
-    return { ...base, total: 0, resultado: `${NO_DATA}: nenhum carro com pontos de risco${r.dataThrough ? ` até ${fmtDay(r.dataThrough)}` : ' (não há km carregado)'}.` };
+    return { ...base, total: 0, resultado: `${NO_DATA}: nenhum carro com pontos de risco${r.dataThrough ? ` até ${fmtDay(r.dataThrough)}` : ' (não há ficha de quebra carregada)'}.` };
   }
   if (i.carro) {
     const v = await findCar(deps, i.carro);

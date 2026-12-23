@@ -27,8 +27,7 @@ import { GarageService } from '../garage.service';
 import { IA_PROVIDER, type IaProvider } from '../../ia/ia-provider';
 import { numbersIn } from '../../ia/actions/recommended-actions.service';
 import { STREET_RULE_SHORT } from '../../ia/street-guard';
-import { lastKmDay } from '../../dashboard/km-through';
-import { addDays, backtest, indexBreaks, rankAt, riskReason, type Backtest, type RiskBreak, type RiskIndex } from './breakdown-risk';
+import { addDays, backtest, breakdownsThrough, indexBreaks, rankAt, riskReason, type Backtest, type RiskBreak, type RiskIndex } from './breakdown-risk';
 import { bestFix, brtDay, causeLadder, closedChains, openChains, partBaseKey, repeatSummary, returnRates, serviceKey, type CausePool, type Chain, type RepeatRecord } from './repeat-failures';
 import { buildPlanItems, isParked, planHeadline } from './day-plan';
 
@@ -54,11 +53,14 @@ interface AdviceVehicle {
 interface History {
   at: number;
   today: string;
+  /** O último dia completo com ficha de quebra: o "hoje" de Carros em risco e de Falhas reincidentes. */
   dataThrough: string | null;
   vehicles: Map<string, AdviceVehicle>;
   records: RepeatRecord[];
   idx: RiskIndex;
   km: Map<string, Map<string, number>>;
+  /** O último dia com km lido (nulo sem km): de onde a régua de "carro rodando" conta os 14 dias quando o km parou antes das fichas. */
+  kmThrough: string | null;
   test: Backtest | null;
 }
 
@@ -120,7 +122,7 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
 
   private async read(today: string): Promise<History> {
     const since = new Date(`${addDays(today, -HISTORY_DAYS)}T03:00:00Z`);
-    const [vehicles, records, dataThrough] = await Promise.all([
+    const [vehicles, loaded] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { isActive: true, application: 'FROTA' },
         select: { id: true, code: true, model: true, technology: true, manufacturer: true, chassisCode: true },
@@ -130,8 +132,11 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
         select: { id: true, vehicleId: true, openedAt: true, kind: true, kindLabel: true, foundCode: true, foundText: true, actions: true },
         orderBy: { openedAt: 'asc' },
       }),
-      lastKmDay(this.prisma, addDays(today, 1)),
     ]);
+    // O "hoje" das duas contas: o último dia completo com ficha de quebra. O que veio depois dele
+    // (o último dia pela metade) espera a próxima carga, para a conta inteira valer até a mesma data.
+    const dataThrough = breakdownsThrough(loaded.map((r) => brtDay(r.openedAt)), today);
+    const records = dataThrough ? loaded.filter((r) => brtDay(r.openedAt) <= dataThrough) : [];
     const kmFrom = addDays(dataThrough ?? today, -(BACKTEST_WEEKS * 7 + 14 + 21));
     const kmRows = await this.prisma.$queryRaw<{ vehicleId: string; d: string; km: number }[]>(Prisma.sql`
       SELECT "vehicleId", to_char(("readAt" AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS d, SUM("deltaKm")::float AS km
@@ -139,7 +144,9 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
       WHERE "readAt" >= ${new Date(`${kmFrom}T03:00:00Z`)} AND "deltaKm" > 0
       GROUP BY 1, 2`);
     const km = new Map<string, Map<string, number>>();
+    let kmThrough: string | null = null;
     for (const r of kmRows) {
+      if (!kmThrough || r.d > kmThrough) kmThrough = r.d;
       const m = km.get(r.vehicleId) ?? new Map<string, number>();
       m.set(r.d, Number(r.km));
       km.set(r.vehicleId, m);
@@ -155,16 +162,18 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
       records,
       idx,
       km,
+      kmThrough,
       test,
     };
   }
 
   // --- Carros em risco ------------------------------------------------------------------------
 
-  /** A lista de risco no dia seguinte ao último dia com km (o "hoje" da conta). */
+  /** A lista de risco no dia seguinte ao último dia completo com ficha de quebra (o "hoje" da conta). */
   private ranked(h: History) {
     const day = addDays(h.dataThrough ?? h.today, 1);
-    return rankAt(h.idx, h.km, [...h.vehicles.keys()], day).filter((r) => r.score > 0);
+    // Km parado antes das fichas: os 14 dias de "carro rodando" contam até o último dia com km.
+    return rankAt(h.idx, h.km, [...h.vehicles.keys()], day, h.kmThrough ? addDays(h.kmThrough, 1) : day).filter((r) => r.score > 0);
   }
 
   async risk(): Promise<BreakdownRisk> {
@@ -203,7 +212,7 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
   async repeats(): Promise<RepeatFailures> {
     const [h, sheet] = await Promise.all([this.load(), this.garage.sheet()]);
     const parked = parkedByCar(sheet);
-    const chains = openChains(h.records, h.today).map((c) => this.chainView(h, c, parked));
+    const chains = openChains(h.records, h.dataThrough ?? h.today).map((c) => this.chainView(h, c, parked));
     const to = h.dataThrough ?? h.today;
     const from = addDays(to, -182);
     return { generatedAt: new Date().toISOString(), dataThrough: h.dataThrough, chains, summary: { from, to, ...repeatSummary(h.records, from, to) } };
@@ -217,9 +226,11 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
       if (!exists) throw new NotFoundException('Veículo não encontrado');
       return { vehicleId, chains: [] };
     }
+    // Aberta ou encerrada se decide pelo último dia com ficha, não pelo calendário.
+    const asOf = h.dataThrough ?? h.today;
     const mine = openChains(
       h.records.filter((r) => r.vehicleId === vehicleId),
-      h.today,
+      asOf,
     );
     if (!mine.length) return { vehicleId, chains: [] };
     const sheet = await this.garage.sheet();
@@ -230,7 +241,7 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
     const families = new Set(mine.map((m) => m.family));
     const closed = closedChains(
       h.records.filter((r) => r.vehicleId !== vehicleId && h.vehicles.has(r.vehicleId)),
-      h.today,
+      asOf,
     ).filter((c) => families.has(c.family));
     const pools: CausePool<RepeatScope>[] = groups.map((g) => ({ scope: g.scope, scopeLabel: g.scopeLabel, closed: closed.filter((c) => g.ids.has(c.vehicleId)) }));
     // Carros iguais (mesmo chassi): a peça do conserto que encerrou e a taxa de volta de cada serviço.

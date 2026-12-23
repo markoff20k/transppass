@@ -1,5 +1,6 @@
 import { RISK_HORIZON_DAYS, RISK_LIST_SIZE } from '@app/shared';
 import { classifyFoundDefect, type FoundDefectFamilyKey } from '../../dashboard/found-defects';
+import { lastFullFichaDay } from '../../dashboard/km-through';
 
 /**
  * Carros em risco de quebra, sem banco.
@@ -39,6 +40,25 @@ export const MIN_KM_14D = 500;
 const dayNum = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
 const isoOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 export const addDays = (iso: string, n: number) => isoOf(dayNum(iso) + n);
+
+/**
+ * Até que dia vale a conta: o último dia COMPLETO com ficha de quebra, pelos dias das próprias
+ * fichas (um por ficha, AAAA-MM-DD). É o "hoje" de Carros em risco e de Falhas reincidentes: o dia
+ * do calendário e o último dia com km passam do que as fichas cobrem, e aí as janelas de 30, 60 e
+ * 90 dias contam dias sem ficha como dias sem quebra, e a cadeia some só pelo passar dos dias.
+ * O último dia pela metade fica de fora, pela mesma regra do MKBF (`lastFullFichaDay`). Fichas com
+ * data depois de `today` não contam. Nulo sem ficha nenhuma.
+ */
+export function breakdownsThrough(days: readonly string[], today: string): string | null {
+  const counts = new Map<string, number>();
+  let last: string | null = null;
+  for (const d of days) {
+    if (d > today) continue;
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+    if (!last || d > last) last = d;
+  }
+  return last ? lastFullFichaDay(counts, last) : null;
+}
 
 /** Quebras indexadas por carro, com o número do dia e a família, em ordem. */
 export interface RiskIndex {
@@ -88,10 +108,14 @@ export function scoreAt(idx: RiskIndex, vehicleId: string, day: string): RiskSco
   return { vehicleId, score: 3 * b30 + b90 + 2 * returns, b30, b90, returns };
 }
 
-/** Lista do dia: os carros rodando, do maior risco para o menor. */
-export function rankAt(idx: RiskIndex, km: KmByCarDay, vehicleIds: readonly string[], day: string): RiskScore[] {
+/**
+ * Lista do dia: os carros rodando, do maior risco para o menor. `kmDay` é o dia de onde se contam
+ * os 14 dias de km para trás, quando o km parou antes de `day` (o km chega em carga própria): sem
+ * ele, os dias ainda sem km contariam zero e o carro rodando sairia da lista.
+ */
+export function rankAt(idx: RiskIndex, km: KmByCarDay, vehicleIds: readonly string[], day: string, kmDay: string = day): RiskScore[] {
   return vehicleIds
-    .filter((id) => kmBefore(km, id, day, 14) >= MIN_KM_14D)
+    .filter((id) => kmBefore(km, id, kmDay < day ? kmDay : day, 14) >= MIN_KM_14D)
     .map((id) => scoreAt(idx, id, day))
     .sort((a, b) => b.score - a.score || b.b90 - a.b90 || a.vehicleId.localeCompare(b.vehicleId));
 }

@@ -535,9 +535,9 @@ describe('falhas_reincidentes', () => {
     openWorkOrder: k === 0 ? { id: 'w1', code: 'OS-0101' } : null,
     ...over,
   });
-  const repeats = (count: number): RepeatFailures => ({
+  const repeats = (count: number, through = '2026-12-21'): RepeatFailures => ({
     generatedAt: NOW.toISOString(),
-    dataThrough: '2026-12-17',
+    dataThrough: through,
     chains: Array.from({ length: count }, (_, k) => chain(k)),
     summary: { from: '2026-06-18', to: '2026-12-17', breakdowns: 900, returns: 120, rescueReturns: 31 },
   });
@@ -559,17 +559,20 @@ describe('falhas_reincidentes', () => {
     ]);
     expect(out.regra).toMatch(/mesma família de defeito constatado voltando no mesmo carro em até 30 dias/);
     // A última ficha de QUEBRA (a de garagem do dia 22 não conta).
-    expect(out.cobertura).toMatchObject({ ultimaFichaDeQuebraCarregada: '21/12/2026', kmCarregadoAte: '17/12/2026' });
+    // A conta vale até o último dia completo com ficha de quebra (não é o último dia com km).
+    expect(out.cobertura).toMatchObject({ ultimaFichaDeQuebraCarregada: '21/12/2026', contaValeAte: '21/12/2026' });
+    expect(out.cobertura.kmCarregadoAte).toBeUndefined();
     expect(out.cobertura.aviso).toBeUndefined();
   });
 
   it('avisa quando as fichas de quebra param dias antes de hoje (janela sem ficha)', async () => {
     n = 0;
     const old = [rec({ vehicleId: 'v759', openedAt: at('2026-12-10'), kind: 'A' })];
-    const out: any = await repeatsOut(makeDeps({ records: old, advice: { repeats: async () => repeats(3) } as any }), {});
+    // Último dia com ficha em 10/12, pela metade: a conta vale até 09/12 (o último dia completo).
+    const out: any = await repeatsOut(makeDeps({ records: old, advice: { repeats: async () => repeats(3, '2026-12-09') } as any }), {});
     expect(out.cobertura.ultimaFichaDeQuebraCarregada).toBe('10/12/2026');
-    expect(out.cobertura).toMatchObject({ fichasDeQuebraAte: '10/12/2026', fraseParaOUsuario: 'Fichas de quebra atualizadas até 10/12.' });
-    expect(out.cobertura.aviso).toMatch(/^Nota interna \(não repita ao usuário\): as janelas da conta vão até 22\/12\/2026 e os últimos 12 dias delas não têm ficha de quebra/);
+    expect(out.cobertura).toMatchObject({ contaValeAte: '09/12/2026', fichasDeQuebraAte: '09/12/2026', fraseParaOUsuario: 'Fichas de quebra atualizadas até 09/12.' });
+    expect(out.cobertura.aviso).toMatch(/^Nota interna \(não repita ao usuário\): a conta vale até 09\/12\/2026, o último dia completo com ficha de quebra, 13 dias antes de hoje/);
     expect(out.cobertura.aviso).not.toMatch(/diga isso ao responder/);
     expect(out.resumoDosUltimos6Meses).toMatchObject({ periodo: '18/06/2026 a 17/12/2026', quebrasComDefeitoConstatado: 900, voltas: 120, voltasQueForamSocorroNaRua: 31 });
   });
@@ -663,13 +666,15 @@ describe('carros_em_risco', () => {
     expect(out.naOficinaAgora).toEqual({ total: 2, porStatus: [{ status: 'Bacalhau', carros: 1 }, { status: 'Serviço', carros: 1 }] });
     expect(out.rodando).toBe(1);
     expect(out.porModelo).toEqual([{ modelo: 'O500 U', carros: 2 }, { modelo: 'D9W', carros: 1 }]);
-    expect(out.cobertura.kmCarregadoAte).toBe('17/12/2026');
+    // A lista é ancorada no último dia completo com ficha de quebra: o rótulo diz isso, não "km".
+    expect(out.cobertura.contaValeAte).toBe('17/12/2026');
+    expect(out.cobertura.kmCarregadoAte).toBeUndefined();
     expect(out.cobertura.ultimaFichaDeQuebraCarregada).toBeNull();
-    n = 0;
-    const late: any = await riskOut(makeDeps({ records: [rec({ vehicleId: 'v759', openedAt: at('2026-12-08'), kind: 'S' })], advice: { risk: async () => risk() } as any }), {});
-    expect(late.cobertura).toMatchObject({ fichasDeQuebraAte: '08/12/2026', fraseParaOUsuario: 'Fichas de quebra atualizadas até 08/12.' });
-    expect(late.cobertura.aviso).toMatch(/^Nota interna \(não repita ao usuário\): as janelas da conta vão até 17\/12\/2026 e os últimos 9 dias/);
-    expect(out.cobertura.listaValePara).toMatch(/14 dias a partir de 18\/12\/2026/);
+    expect(out.cobertura).toMatchObject({ fichasDeQuebraAte: '17/12/2026', fraseParaOUsuario: 'Fichas de quebra atualizadas até 17/12.' });
+    expect(out.cobertura.aviso).toMatch(/^Nota interna \(não repita ao usuário\): a conta vale até 17\/12\/2026, o último dia completo com ficha de quebra, 5 dias antes de hoje/);
+    const fresh: any = await riskOut(deps({ ...risk(), dataThrough: '2026-12-21' }), {});
+    expect(fresh.cobertura.aviso).toBeUndefined();
+    expect(out.cobertura.listaValePara).toMatch(/14 dias a partir de 18\/12\/2026 \(o dia seguinte ao último dia completo com ficha de quebra\)/);
     expect(out.acertoMedidoNoHistorico.acerto).toMatch(/de cada 20 carros apontados, 14,2 quebraram em até 14 dias/);
     expect(out.acertoMedidoNoHistorico.normalDaFrota).toMatch(/6,1/);
     expect(out.regra).toMatch(/3 × quebras nos últimos 30 dias/);

@@ -516,6 +516,7 @@ export function RepeatFailuresCard() {
               {s.rescueReturns.toLocaleString('pt-BR')} delas viraram socorro na rua.
             </p>
           )}
+          {data?.dataThrough && <small className="wa-foot">Dados atualizados até {dm(data.dataThrough)}.</small>}
           {chains.length === 0 ? (
             <div className="tp-table__empty">
               <b>Nenhuma falha voltando agora</b>

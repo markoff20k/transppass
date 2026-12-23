@@ -562,7 +562,7 @@ export const BATTERY: Question[] = [
       expect(o.acertoMedidoNoHistorico.acerto).toContain('13,7');
     },
     periodo: (o) => expect(o.cobertura.listaValePara).toContain('20/12/2026'),
-    cobertura: (o) => expect(o.cobertura.kmCarregadoAte).toBe('19/12/2026'),
+    cobertura: (o) => expect(o.cobertura.contaValeAte).toBe('19/12/2026'),
     corte: has(/20 de 20/),
   },
   {
@@ -573,7 +573,7 @@ export const BATTERY: Question[] = [
     entrada: { soNaOficina: true },
     dado: (o) => expect(o.naOficinaAgora.total).toBe(1),
     periodo: (o) => expect(o.cobertura.lidoEm).toContain('22/12/2026'),
-    cobertura: (o) => expect(o.cobertura.kmCarregadoAte).toBe('19/12/2026'),
+    cobertura: (o) => expect(o.cobertura.contaValeAte).toBe('19/12/2026'),
     corte: null,
   },
   {
@@ -588,7 +588,7 @@ export const BATTERY: Question[] = [
       expect(o.resumoDosUltimos6Meses).toMatchObject({ quebrasComDefeitoConstatado: 3251, voltas: 590 });
     },
     periodo: (o) => expect(o.resumoDosUltimos6Meses.periodo).toBe('20/06/2026 a 19/12/2026'),
-    cobertura: (o) => expect(o.cobertura.kmCarregadoAte).toBe('19/12/2026'),
+    cobertura: (o) => expect(o.cobertura.contaValeAte).toBe('19/12/2026'),
     corte: (o) => expect(o.lista.mostrando).toBe('mostrando 15 de 58 (página 1 de 4)'),
   },
   {
