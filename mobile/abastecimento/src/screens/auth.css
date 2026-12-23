@@ -11,7 +11,7 @@
   flex: none;
   padding: calc(22px + env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 14px max(22px, env(safe-area-inset-left));
   color: var(--ink-1);
-  background: radial-gradient(120% 90% at 18% 0, var(--key-1) 0, var(--bar-2) 62%);
+  background: var(--grain), radial-gradient(120% 90% at 18% 0, var(--hero-glow) 0, var(--bar-2) 62%);
   box-shadow: var(--bar-shadow);
 }
 .hero__logo { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; }
@@ -45,7 +45,7 @@
   color: var(--ink-3);
   transition: background var(--tap);
 }
-.server:active { background: var(--hl-06); }
+.server:active { background: var(--press-soft); }
 .server span { flex: 1; min-width: 0; }
 .server b { font-weight: 600; color: var(--ink-1); }
 
@@ -74,7 +74,7 @@
 .entry-screen .key { height: 60px; }
 
 .entry { position: relative; }
-.entry.is-now .pin:not(.is-error) { box-shadow: var(--sunken), var(--focus); }
+.entry.is-now .pin:not(.is-error) { box-shadow: var(--lens-shadow), var(--focus); }
 
 /* Um mostrador só: os pontos no centro, maiores. O recuo à esquerda compensa o olho à direita. */
 .entry--solo .pin { padding-left: calc(var(--touch) + var(--s-1)); }
@@ -150,6 +150,12 @@
 @media (max-width: 350px) {
   .who-status .status b, .who-status .status--count b { display: none; }
   .who-status .status > span { padding: 0 13px; }
+}
+/* Celular de até 380 px sem ligação: "Sem resposta" e "Sem internet" são mais largos que "Online".
+   O indicador aperta um pouco e o título desce dois pontos, para a pergunta caber inteira. */
+@media (min-width: 351px) and (max-width: 380px) {
+  .who-status .status--off > span { gap: 6px; padding: 0 8px; font-size: 14px; }
+  .top__row:has(.who-status .status--off) .top__titles strong { font-size: 19px; }
 }
 /* Com voltar e o indicador ao lado, o título fica com o que sobra da largura. */
 .top__row:has(.back-key):has(.who-status) { gap: var(--s-2); }

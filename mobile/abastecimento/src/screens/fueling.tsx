@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, Bus, Camera, CameraOff, Fuel, Gauge, Keyboard, List, LoaderCircle, Pencil, Search } from 'lucide-react';
 import { fuelPumpLiters, type FuelVehicle } from '@app/shared';
 import { photoSrc, takePhoto, type Photo } from '../lib/camera';
+import { LINK_TEXT, type Link } from '../lib/link';
 import { PUMP_READING_MAX } from '../lib/ocr';
 import { readOdometerPhoto, readPumpPhoto, readVehiclePhoto } from '../lib/remote-read';
 import { Button, CarName, EditKey, Field, IconButton, Led, Lens, MainAction, Notice, Panel, Piece, Screen, Sphere, StepRail, TopBar, asKm, asLiters, carLabel, fmtDay, fmtKm, fmtL, parseNum } from '../ui';
@@ -950,13 +951,14 @@ export function litersHint(liters: number | null, typical: number | null): React
 
 export function ReviewStep({
   draft,
-  online,
+  link,
   onBack,
   onEdit,
   onConfirm,
 }: {
   draft: Draft;
-  online: boolean;
+  /** A ligação com o servidor: sem ela, o registro fica guardado e sobe sozinho. */
+  link: Link;
   onBack: () => void;
   onEdit: (s: Step) => void;
   onConfirm: () => void;
@@ -970,7 +972,7 @@ export function ReviewStep({
   return (
     <Screen
       top={<TopBar eyebrow="Pronto para registrar" title="Confira as leituras" onBack={onBack} />}
-      footer={<MainAction label="Registrar abastecimento" onClick={onConfirm} note={online ? 'Confirma com o seu PIN.' : 'Sem sinal: fica guardado e sobe sozinho.'} />}
+      footer={<MainAction label="Registrar abastecimento" onClick={onConfirm} note={link === 'online' ? 'Confirma com o seu PIN.' : `${LINK_TEXT[link]}: fica guardado e sobe sozinho.`} />}
     >
       <Panel className="fl fl--review">
         <StepRail current={3} />

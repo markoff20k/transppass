@@ -1,15 +1,21 @@
 /*
- * Aplicativo de abastecimento · tema escuro "Bomba".
+ * Aplicativo de abastecimento · dois temas: escuro "Bomba" e claro "Painel de bomba".
  *
- * Material: um chassi grafite, painéis afundados nele, peças em relevo dentro dos painéis
- * e mostradores com vidro para os números. A luz vem de cima: toda peça tem um fio claro
+ * Material: um chassi, painéis afundados nele, peças em relevo dentro dos painéis e
+ * mostradores com vidro para os números. A luz vem de cima: toda peça tem um fio claro
  * na borda de cima e sombra embaixo; todo encaixe tem sombra em cima e um fio claro embaixo.
  * Laranja só no botão de ação (texto grafite) e no ponto do logotipo.
  *
- * Organização: 1 variáveis · 2 base · 3 utilitárias · 4 moldura da tela · 5 material ·
- * 6 controles · 7 indicadores e avisos · 8 PIN · 9 abertura.
+ * Tema: o atributo data-theme do <html> ("dark" ou "light"), posto antes do primeiro quadro
+ * (index.html) e mantido por src/lib/theme.ts. O :root traz o tema escuro; o bloco
+ * html[data-theme='light'] (1b) troca os valores. No claro, o cabeçalho é uma faixa grafite:
+ * dentro de .top e .hero as tintas e os encaixes voltam aos valores escuros (1c).
+ *
+ * Organização: 1 variáveis (1 escuro · 1b claro · 1c faixa grafite) · 2 base · 3 utilitárias ·
+ * 4 moldura da tela · 5 material · 6 controles · 7 indicadores e avisos · 8 PIN · 9 abertura.
  * O que é só de uma tela fica no CSS dela (src/screens/*.css, prefixos sh-, st-, fl-).
- * Nenhuma cor fora do :root: regra nova usa as variáveis.
+ * Nenhuma cor fora dos blocos de variáveis: regra nova usa as variáveis, e variável nova
+ * nasce nos dois temas (no escuro, com o valor que a regra já tinha).
  */
 
 /* ========================================================================
@@ -26,7 +32,8 @@
   --bar-2: #212221;
   --bar: linear-gradient(180deg, var(--bar-1), var(--bar-2));
   --foot-1: #1c1d1c;
-  --foot: linear-gradient(180deg, var(--foot-1), var(--chassis-2));
+  --foot-2: #171817;
+  --foot: linear-gradient(180deg, var(--foot-1), var(--foot-2));
   --panel-1: #111211; /* painel afundado */
   --panel-2: #161716;
   --panel: linear-gradient(180deg, var(--panel-1), var(--panel-2));
@@ -39,19 +46,52 @@
   --key-1: #3e3f3e; /* tecla e botão secundário */
   --key-2: #2e2f2e;
   --key-face: linear-gradient(180deg, var(--key-1), var(--key-2));
-  --key-face-pressed: linear-gradient(180deg, var(--piece-1), var(--bar-1));
+  --key-down-1: #333433; /* tecla no fundo do curso */
+  --key-down-2: #2a2b2a;
+  --key-face-pressed: linear-gradient(180deg, var(--key-down-1), var(--key-down-2));
   --sheet-1: #2c2d2c;
-  --sheet: linear-gradient(180deg, var(--sheet-1), var(--foot-1));
+  --sheet-2: #1c1d1c;
+  --sheet: linear-gradient(180deg, var(--sheet-1), var(--sheet-2));
   --socket: #131413; /* encaixe: só o botão apagado e a esfera vazia */
   --slot: #7d807c; /* aro do ponto vazio do PIN: 4,6:1 sobre o mostrador, para ler no sol */
-  --well: #0c0d0c;
+  --well: #0c0d0c; /* canal e ranhura */
+  --inset-bg: #0c0d0c; /* encaixe com texto dentro (a conta da bomba, lista vazia) */
+  --tint-base: var(--socket); /* base do encaixe que leva véu de estado (aviso dentro de peça, "o que fazer") */
+  --tint-shadow: var(--sunken-soft);
   --lens-1: #080908; /* mostrador */
   --lens-2: #0e0f0e;
   --lens: linear-gradient(180deg, var(--lens-1), var(--lens-2));
+  --bezel: transparent; /* moldura do mostrador: só no tema claro */
+  --bezel-w: 0px;
+  --bezel-round: 0; /* 1 quando há moldura: o vidro ganha o canto de dentro dela */
+  --lens-grid: none; /* linhas do cristal */
+  --lens-unit: #a3a6a2; /* unidade ("L", "km") dentro do mostrador */
+  --lens-unit-weight: 500;
+  --lens-z: auto; /* no claro o conteúdo fica acima do reflexo do vidro */
+  --slot-bg: #0c0d0c; /* fundo do ponto vazio do PIN */
+  --pin-on: radial-gradient(circle at 35% 28%, var(--ink-on-solid), var(--ink-2) 55%, var(--ink-3)); /* ponto cheio do PIN */
+  --field: linear-gradient(180deg, var(--lens-1), var(--lens-2)); /* campo de texto (e-mail, senha, endereço, busca) */
+  --field-fill: #0e0f0e; /* preenchimento automático do Android */
   --edge: #060706; /* lateral das teclas e dos botões */
   --scrim: rgb(8 9 8 / 0.72);
   --photo-bg: #0a0b0a;
   --photo-chip: rgb(22 23 22 / 0.88);
+  /* Sobre a foto e dentro da moldura de foto a tinta é sempre clara, nos dois temas. */
+  --photo-ink: #a3a6a2;
+  --photo-ink-strong: #f4f4f2;
+  --photo-run: #7cb5fb;
+  --photo-run-soft: rgb(96 165 250 / 0.22);
+  --photo-run-glow: rgb(96 165 250 / 0.6);
+  --grain: none; /* textura da chapa: só no tema claro */
+  --hero-glow: #3e3f3e; /* clarão do cabeçalho de entrar */
+  --sphere-ink: #3e3f3e; /* esfera neutra (iniciais) */
+  --sphere-ink-text: #f4f4f2;
+  --sphere-off-text: #a3a6a2;
+  /* Barras do Android (lidas por src/lib/shell.ts): com cabeçalho na tela e na abertura. */
+  --sys-status: #171817;
+  --sys-status-boot: #171817;
+  --sys-nav: #171817;
+  --sys-nav-boot: #171817;
 
   /* ---- Tinta ---- */
   --ink-1: #f4f4f2; /* texto e números */
@@ -60,6 +100,7 @@
   --ink-digit: #f6f5ee; /* dígito do mostrador */
   --ink-on-action: #232423; /* texto sobre o laranja */
   --ink-on-solid: #ffffff; /* texto sobre selo sólido */
+  --key-ink: #f4f4f2; /* ícone da tecla de voltar: tem nome próprio porque --ink-1 muda dentro da faixa */
 
   /* ---- Luz e sombra (a luz vem de cima) ---- */
   --hl-03: rgb(255 255 255 / 0.035);
@@ -80,6 +121,11 @@
   --sh-95: rgb(0 0 0 / 0.95);
   --sh-full: #000000;
   --line: var(--hl-08); /* fio entre linhas de uma mesma peça */
+  --outline: var(--hl-08); /* fio de peça ainda sem relevo */
+  --lip-strong: var(--hl-14); /* fio de luz de cima de peça solta */
+  --rim: var(--hl-06); /* contorno de peça solta */
+  --press: var(--hl-08); /* véu do toque em botão sem relevo */
+  --press-soft: var(--hl-06); /* véu do toque em linha */
   --glass: linear-gradient(172deg, var(--hl-08) 0, var(--hl-03) 40%, transparent 41%);
 
   /* ---- Marca: só no botão de ação e no ponto do logotipo ---- */
@@ -97,6 +143,8 @@
   --run-on: #ffffff;
   --run-glow: rgb(96 165 250 / 0.6);
   --run-soft: rgb(96 165 250 / 0.22);
+  --run-veil: rgb(96 165 250 / 0.22); /* véu azul de aviso */
+  --run-on-panel: #7cb5fb; /* azul escrito direto no painel */
   --wait: #b5b8b4; /* espera, sem sinal */
   --wait-solid: #575957;
   --wait-on: #ffffff;
@@ -123,6 +171,14 @@
   --crit-on: #ffffff;
   --crit-glow: rgb(240 113 113 / 0.5);
   --crit-soft: rgb(240 113 113 / 0.1);
+  --state-weight: 600; /* peso do estado em texto */
+  /* Sem internet em aviso e fila parada com o servidor respondendo: no escuro seguem como na 1.2.1
+     (âmbar e azul); no claro já saem em cinza de espera. Para o escuro acompanhar, basta trocar aqui. */
+  --nonet: var(--part);
+  --nonet-soft: var(--part-soft);
+  --parked-solid: var(--run-solid);
+  --parked-glow: var(--run-glow);
+  --parked-sphere-glow: var(--sphere-run-glow);
 
   /* ---- Sombras prontas ---- */
   --relief: inset 0 1px 0 var(--hl-10), 0 0 0 1px var(--hl-03), 0 16px 26px -16px var(--sh-95);
@@ -142,6 +198,64 @@
   --focus: 0 0 0 1.5px var(--run), 0 0 0 4px var(--run-soft);
   --focus-crit: 0 0 0 1.5px var(--crit), 0 0 0 4px var(--crit-soft);
   --digit-glow: 0 0 16px var(--hl-22);
+  --math-out-glow: 0 0 16px var(--hl-22); /* brilho do total da conta, fora do mostrador */
+  --sunken-soft: inset 0 2px 7px var(--sh-85), inset 0 0 0 1px var(--sh-55), 0 1px 0 var(--hl-06); /* encaixe raso, dentro de peça */
+  --lens-shadow: inset 0 2px 7px var(--sh-85), inset 0 0 0 1px var(--sh-55), 0 1px 0 var(--hl-06); /* encaixe do mostrador (no claro, com a moldura) */
+  --field-shadow: inset 0 2px 7px var(--sh-85), inset 0 0 0 1px var(--sh-55), 0 1px 0 var(--hl-06); /* encaixe do campo de texto */
+  --photo-shadow: inset 0 2px 7px var(--sh-85), inset 0 0 0 1px var(--sh-55), 0 1px 0 var(--hl-06); /* encaixe da moldura de foto */
+  --chip-shadow: inset 0 1px 0 var(--hl-14), 0 0 0 1px var(--sh-55); /* selo sobre a foto */
+  --groove: inset 0 1px 3px var(--sh-full), 0 1px 0 var(--hl-08); /* ranhura do canal */
+  --groove-sm: inset 0 1px 2px var(--sh-full), 0 1px 0 var(--hl-08); /* ranhura da alça da folha */
+  --led-ring: 0 0 0 0 transparent; /* aro do ponto de luz: só sobre a chapa clara */
+  --pin-on-shadow: 0 0 12px var(--hl-50), inset 0 -1px 2px var(--sh-25);
+  --sphere-run-glow: 0 0 14px -2px var(--run-glow);
+  --sphere-ok-glow: 0 0 14px -2px var(--ok-glow);
+  --rail-sphere-shadow: none; /* esferas dos passos: sem sombra no escuro */
+  --bar-key: inset 0 1px 0 var(--hl-14), 0 3px 0 var(--edge), 0 12px 14px -10px var(--sh-full); /* tecla de voltar sobre o cabeçalho */
+  --bar-key-pressed: inset 0 2px 4px var(--sh-45), 0 1px 0 var(--edge);
+  --flash-shadow: inset 0 1px 0 var(--lip-strong), inset 0 0 0 1px var(--rim);
+  /* Botão de ação sem volta (Descartar): no escuro, só o fio vermelho; no claro, tecla com o fio por dentro. */
+  --crit-key-face: transparent;
+  --crit-key-down: var(--crit-soft);
+  --crit-key: inset 0 0 0 1.5px var(--crit);
+  --crit-key-pressed: inset 0 0 0 1.5px var(--crit);
+
+  /* ---- Canal dos passos e da fila ---- */
+  --channel-fill: var(--ok-led);
+  --channel-fill-shadow: 0 0 8px var(--ok-glow);
+  --channel-run: var(--run); /* traço azul que corre; arco do passo com duas fotos */
+  --channel-run-head: var(--ink-1);
+  --channel-busy: var(--ink-2);
+
+  /* ---- Seletor segmentado (Ajustes › Tema) ---- */
+  --seg-rail: var(--well);
+  --seg-rail-shadow: var(--sunken);
+  --seg-ink: var(--ink-2);
+  --seg-on: var(--key-face);
+  --seg-on-ink: var(--ink-1);
+  --seg-on-shadow: var(--key-low);
+
+  /* ---- Abertura ---- */
+  --boot-ink: #f4f4f2; /* símbolo, TRANSPPASS e o anel que acende */
+  --boot-glow: #2a2b2a; /* clarão atrás do símbolo */
+  --boot-sheet: none; /* chapa da abertura: entra depois do primeiro quadro */
+  --boot-lip: var(--hl-10);
+  --boot-cut: var(--well);
+  --boot-hair-1: transparent; /* fios finos do anel: só no claro */
+  --boot-hair-2: transparent;
+  --boot-arc-glow: drop-shadow(0 0 6px var(--hl-70));
+  --boot-disc-content: none; /* disco atrás do símbolo: só no claro */
+  --boot-disc: none;
+  --boot-disc-shadow: none;
+  --boot-groove: inset 0 1px 2px var(--sh-full), 0 1px 0 var(--hl-10);
+  --boot-fill: linear-gradient(90deg, var(--ink-3), var(--ink-1));
+  --boot-fill-shadow: 0 0 8px var(--hl-70);
+  /* Tom da janela de abertura do Android, quando ela abriu no outro tema (iguais nos dois temas:
+     são as cores de res/values/colors.xml). */
+  --splash-dark: #171817;
+  --splash-dark-ink: #f4f4f2;
+  --splash-light: #dfe2dc;
+  --splash-light-ink: #232423;
 
   /* ---- Escalas ---- */
   --s-1: 4px;
@@ -172,11 +286,223 @@
   --tap: 0.06s;
 }
 
+/* ------------------------------------------------------------------------
+   1b. Tema claro "Painel de bomba": chapa clara, faixa grafite no cabeçalho, números em
+   cristal com moldura grafite. Só valores: as regras são as mesmas do escuro.
+   Contraste medido (WCAG): texto 4,5:1 no mínimo; número e rótulo principal acima de 7:1.
+   ------------------------------------------------------------------------ */
+html[data-theme='light'] {
+  color-scheme: light;
+
+  /* ---- Superfícies ---- */
+  --chassis-1: #e9ebe6;
+  --chassis-2: #dfe2dc; /* também a abertura e a janela de abertura do Android */
+  --bar-1: #343735; /* faixa grafite; também a barra de status */
+  --bar-2: #252827;
+  --foot-1: #f1f2ee;
+  --foot-2: #e2e5df;
+  --panel-1: #c3c8c0;
+  --panel-2: #ced2cb;
+  --piece-1: #fbfcfa;
+  --piece-2: #eff1ec;
+  --piece-low-1: #f6f7f4;
+  --piece-low-2: #eaede7;
+  --key-1: #ffffff;
+  --key-2: #e8ebe5;
+  --key-down-1: #e3e6e0;
+  --key-down-2: #eef0eb;
+  --sheet-1: #f6f7f4;
+  --sheet-2: #e4e7e1;
+  /* A textura entra aqui, e não na regra da folha: uma camada "none" a mais muda o pontilhado do degradê no escuro. */
+  --sheet: var(--grain), linear-gradient(180deg, var(--sheet-1), var(--sheet-2));
+  --socket: #d3d7d0;
+  --slot: #3f4a3b;
+  --well: #b4bab1;
+  --inset-bg: #d3d7d0;
+  --tint-base: #f8f9f6; /* base clara: o véu vira creme, rosado ou cinza limpo, nunca cáqui */
+  --tint-shadow: inset 0 1px 3px rgb(21 24 22 / 0.2), inset 0 0 0 1px rgb(21 24 22 / 0.2), 0 1px 0 #ffffff;
+  --lens-1: #cad3c1; /* cristal */
+  --lens-2: #d7decf;
+  --bezel: #2f3331;
+  --bezel-w: 2px;
+  --bezel-round: 1;
+  --lens-grid: repeating-linear-gradient(0deg, rgb(16 21 15 / 0.045) 0 1px, transparent 1px 3px);
+  --lens-unit: #2f382c;
+  --lens-unit-weight: 600;
+  --lens-z: 1;
+  --slot-bg: transparent;
+  --pin-on: #10150f;
+  --field: linear-gradient(180deg, #dde1da, #eaede7);
+  --field-fill: #e4e7e1;
+  --edge: #9ea59b;
+  --scrim: rgb(21 24 22 / 0.62);
+  --photo-bg: #1a1c1b; /* vidro de câmera: continua escuro */
+  --photo-chip: rgb(250 251 249 / 0.94);
+  --photo-ink: #c9cdc8;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.16'/%3E%3C/svg%3E");
+  --hero-glow: #4a4e4b;
+  --sphere-ink: #3d413e;
+  --sphere-ink-text: #ffffff;
+  --sphere-off-text: #343936;
+  --sys-status: #343735;
+  --sys-status-boot: #dfe2dc;
+  /* A barra de navegação copia a cor que a tela tem de fato na borda de baixo: a textura da chapa
+     escurece o rodapé (--foot-2) e a base da abertura (--chassis-2) em cerca de 10 níveis. */
+  --sys-nav: #d8dbd5;
+  --sys-nav-boot: #d5d8d2;
+
+  /* ---- Tinta ---- */
+  --ink-1: #151816;
+  --ink-2: #343936;
+  --ink-3: #4b514c;
+  --ink-digit: #10150f;
+  --key-ink: #151816;
+
+  /* ---- Luz e sombra: a escala crua (--hl-*, --sh-*) não muda; mudam os papéis ---- */
+  --line: rgb(21 24 22 / 0.14);
+  --outline: rgb(21 24 22 / 0.2);
+  --lip-strong: #ffffff;
+  --rim: rgb(40 46 40 / 0.2);
+  --press: rgb(21 24 22 / 0.08);
+  --press-soft: rgb(21 24 22 / 0.06);
+  --glass: linear-gradient(172deg, rgb(255 255 255 / 0.42) 0, rgb(255 255 255 / 0.14) 40%, transparent 41%);
+
+  /* ---- Marca: o laranja é o mesmo; muda a lateral e a sombra, que caem sobre chapa clara ---- */
+  --brand-edge: #a04504;
+  --brand-glow: rgb(160 69 4 / 0.7);
+
+  /* ---- Estados: X = texto sobre o claro ---- */
+  --run: #1a46c4;
+  --run-glow: rgb(37 99 235 / 0.55);
+  --run-soft: rgb(37 99 235 / 0.2);
+  --run-veil: rgb(37 99 235 / 0.12);
+  --run-on-panel: #12339a;
+  --wait: #454b46;
+  --wait-solid: #6b716c;
+  --wait-glow: rgb(21 24 22 / 0.15);
+  --wait-soft: rgb(21 24 22 / 0.06);
+  --part: #744400;
+  --part-glow: rgb(245 179 42 / 0.7);
+  --part-soft: rgb(245 179 42 / 0.16);
+  --late: #5b21b6;
+  --late-glow: rgb(109 40 217 / 0.45);
+  --late-soft: rgb(109 40 217 / 0.1);
+  --ok: #075530;
+  --ok-led: #14a05f;
+  --ok-glow: rgb(20 160 95 / 0.55);
+  --ok-soft: rgb(15 127 76 / 0.12);
+  --crit: #96170f; /* 7:1 também sobre o véu vermelho do aviso dentro de peça */
+  --crit-glow: rgb(180 35 24 / 0.45);
+  --crit-soft: rgb(180 35 24 / 0.1);
+  --state-weight: 700;
+  --nonet: var(--wait);
+  --nonet-soft: var(--wait-soft);
+  --parked-solid: var(--wait-solid);
+  --parked-glow: transparent;
+  --parked-sphere-glow: 0 0 0 0 transparent;
+
+  /* ---- Sombras prontas: fio de luz branco cheio, sombra grafite e contorno em toda peça ---- */
+  --relief: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgb(21 24 22 / 0.05), 0 0 0 1px rgb(40 46 40 / 0.2), 0 2px 2px -1px rgb(21 24 22 / 0.22), 0 14px 18px -12px rgb(21 24 22 / 0.55);
+  --relief-low: inset 0 1px 0 #ffffff, 0 0 0 1px rgb(40 46 40 / 0.18), 0 6px 9px -7px rgb(21 24 22 / 0.5);
+  --sunken: inset 0 2px 6px rgb(21 24 22 / 0.34), inset 0 0 0 1px rgb(21 24 22 / 0.2), 0 1px 0 rgb(255 255 255 / 0.95);
+  --key: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgb(21 24 22 / 0.08), 0 0 0 1px rgb(40 46 40 / 0.28), 0 5px 0 var(--edge), 0 5px 0 1px rgb(40 46 40 / 0.3), 0 13px 12px -7px rgb(21 24 22 / 0.55);
+  --key-pressed: inset 0 2px 5px rgb(21 24 22 / 0.35), 0 0 0 1px rgb(40 46 40 / 0.3), 0 1px 0 var(--edge);
+  --key-low: inset 0 1px 0 #ffffff, 0 0 0 1px rgb(40 46 40 / 0.26), 0 3px 0 var(--edge), 0 3px 0 1px rgb(40 46 40 / 0.28), 0 11px 12px -8px rgb(21 24 22 / 0.5);
+  --key-low-pressed: inset 0 2px 4px rgb(21 24 22 / 0.3), 0 0 0 1px rgb(40 46 40 / 0.28), 0 1px 0 var(--edge);
+  --action-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -2px 0 rgb(0 0 0 / 0.1), 0 0 0 1px rgb(124 51 5 / 0.55), 0 5px 0 var(--brand-edge), 0 5px 0 1px rgb(90 38 3 / 0.6), 0 18px 18px -12px var(--brand-glow);
+  --action-pressed: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 0 0 1px rgb(124 51 5 / 0.55), 0 1px 0 var(--brand-edge);
+  --bar-shadow: inset 0 -1px 0 #0d0e0d, 0 1px 0 rgb(255 255 255 / 0.85), 0 12px 14px -10px rgb(21 24 22 / 0.6);
+  --foot-shadow: inset 0 1px 0 #ffffff, 0 -1px 0 rgb(21 24 22 / 0.22), 0 -12px 16px -12px rgb(21 24 22 / 0.45);
+  --sheet-shadow: inset 0 1px 0 #ffffff, 0 -1px 0 rgb(21 24 22 / 0.5), 0 -22px 36px -8px rgb(0 0 0 / 0.6);
+  --float: inset 0 1px 0 #ffffff, 0 0 0 1px rgb(40 46 40 / 0.2), 0 18px 26px -12px rgb(21 24 22 / 0.55);
+  --sphere: inset 0 1px 1px rgb(255 255 255 / 0.5), inset 0 -4px 7px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(21 24 22 / 0.2), 0 5px 8px -4px rgb(21 24 22 / 0.6);
+  --focus: 0 0 0 2px var(--run-solid), 0 0 0 5px var(--run-soft);
+  --focus-crit: 0 0 0 2px var(--crit-solid), 0 0 0 5px var(--crit-soft);
+  --digit-glow: 1.5px 2px 0 rgb(16 21 15 / 0.13); /* no cristal, o "fantasma" do dígito */
+  --math-out-glow: none;
+  --sunken-soft: inset 0 1px 3px rgb(21 24 22 / 0.28), inset 0 0 0 1px rgb(21 24 22 / 0.14), 0 1px 0 rgb(255 255 255 / 0.9);
+  --lens-shadow: inset 0 0 0 2px var(--bezel), inset 0 0 0 3px rgb(16 21 15 / 0.3), inset 0 5px 6px rgb(16 21 15 / 0.38), 0 1px 0 rgb(255 255 255 / 0.95), 0 -1px 0 rgb(21 24 22 / 0.25);
+  --field-shadow: inset 0 2px 4px rgb(21 24 22 / 0.3), inset 0 0 0 1px rgb(21 24 22 / 0.52), 0 1px 0 #ffffff; /* contorno a 3:1 ou mais sobre a peça */
+  --photo-shadow: inset 0 2px 5px rgb(0 0 0 / 0.6), inset 0 0 0 1px rgb(0 0 0 / 0.5), 0 1px 0 #ffffff;
+  --chip-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgb(0 0 0 / 0.45), 0 3px 6px rgb(0 0 0 / 0.4);
+  --groove: inset 0 1px 3px rgb(21 24 22 / 0.6), inset 0 0 0 1px rgb(21 24 22 / 0.18), 0 1px 0 rgb(255 255 255 / 0.9);
+  --groove-sm: inset 0 1px 2px rgb(21 24 22 / 0.6), 0 1px 0 #ffffff;
+  --led-ring: 0 0 0 1px rgb(21 24 22 / 0.3);
+  --pin-on-shadow: 1.5px 2px 0 rgb(16 21 15 / 0.13);
+  --sphere-run-glow: 0 0 12px -1px var(--run-glow);
+  --sphere-ok-glow: 0 0 0 0 transparent;
+  --rail-sphere-shadow: var(--sphere);
+  --bar-key: inset 0 1px 0 #ffffff, 0 3px 0 #8b9288, 0 10px 10px -6px #000000;
+  --bar-key-pressed: inset 0 2px 4px rgb(21 24 22 / 0.3), 0 1px 0 #8b9288;
+  --crit-key-face: var(--key-face);
+  --crit-key-down: linear-gradient(var(--crit-soft), var(--crit-soft)), var(--key-face-pressed);
+  --crit-key: inset 0 0 0 1.5px var(--crit), var(--key-low);
+  --crit-key-pressed: inset 0 0 0 1.5px var(--crit), var(--key-low-pressed);
+
+  /* ---- Canal dos passos e da fila ---- */
+  --channel-fill: linear-gradient(180deg, #1bb56d, var(--ok-solid));
+  --channel-fill-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 0 0 1px rgb(6 70 40 / 0.55);
+  --channel-run: var(--run-solid);
+  --channel-run-head: #ffffff;
+  --channel-busy: var(--run-solid); /* o traço do envio é azul: branco some no canal claro */
+
+  /* ---- Seletor segmentado: a opção ativa é uma placa grafite com ponto de luz ---- */
+  --seg-rail: var(--socket);
+  --seg-rail-shadow: var(--sunken-soft);
+  --seg-ink: var(--ink-2);
+  --seg-on: linear-gradient(180deg, #343735, #252827);
+  --seg-on-ink: #f4f4f2;
+  --seg-on-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 0 0 1px #131514, 0 3px 0 #0c0d0c, 0 8px 8px -6px rgb(0 0 0 / 0.6);
+
+  /* ---- Abertura: clara de ponta a ponta ---- */
+  --boot-ink: #232423;
+  --boot-glow: rgb(255 255 255 / 0.85);
+  --boot-sheet: linear-gradient(180deg, #e9ebe6, #dfe2dc);
+  --boot-lip: #ffffff;
+  --boot-cut: #b4bab1;
+  --boot-hair-1: rgb(21 24 22 / 0.28);
+  --boot-hair-2: rgb(21 24 22 / 0.12);
+  --boot-arc-glow: none;
+  --boot-disc-content: '';
+  --boot-disc: linear-gradient(180deg, #ffffff, #eceee9);
+  --boot-disc-shadow: inset 0 1px 0 #ffffff, inset 0 -2px 3px rgb(21 24 22 / 0.08), 0 0 0 1px rgb(40 46 40 / 0.2), 0 3px 3px -1px rgb(21 24 22 / 0.25), 0 22px 26px -14px rgb(21 24 22 / 0.6);
+  --boot-groove: inset 0 1px 2px rgb(21 24 22 / 0.6), inset 0 0 0 1px rgb(21 24 22 / 0.2), 0 1px 0 #ffffff;
+  --boot-fill: linear-gradient(180deg, #4a4e4b, #232423);
+  --boot-fill-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+
+/* ------------------------------------------------------------------------
+   1c. Faixa grafite: no tema claro, dentro do cabeçalho (.top) e do cabeçalho de entrar (.hero)
+   as tintas, o encaixe e os pontos de luz voltam aos valores de superfície escura. A tecla de
+   voltar é a exceção: tecla clara sobre a faixa (--key-face, --key-ink e --bar-key não mudam aqui).
+   A placa ativa do seletor segmentado (.seg__opt.is-on) é grafite também: mesmo ponto de luz.
+   ------------------------------------------------------------------------ */
+html[data-theme='light'] :is(.top, .hero) {
+  --ink-1: #f4f4f2; /* título, símbolo, número do carro, texto do indicador de sinal */
+  --ink-2: #f4f4f2;
+  --ink-3: #c9cdc8; /* sobretítulo, assinatura do logotipo, versão */
+  --well: #131514; /* placa do símbolo, indicador de sinal */
+  --sunken: inset 0 2px 6px rgb(0 0 0 / 0.85), inset 0 0 0 1px rgb(0 0 0 / 0.55), 0 1px 0 rgb(255 255 255 / 0.1);
+  --wait-solid: #575957;
+  --parked-solid: #575957;
+}
+html[data-theme='light'] :is(.top, .hero, .seg__opt.is-on) {
+  --ok-led: #3bbb7c;
+  --ok-glow: rgb(59 187 124 / 0.8);
+  --run-glow: rgb(96 165 250 / 0.6);
+  --part-glow: rgb(245 179 42 / 0.55);
+  --late-glow: rgb(167 139 250 / 0.55);
+  --crit-glow: rgb(240 113 113 / 0.5);
+  --led-ring: 0 0 0 0 transparent;
+}
+
 /* ========================================================================
    2. Base
    ======================================================================== */
 *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #root, .stage { height: 100%; }
+/* Tela que abre por cima da atual sem desmontá-la (o diagnóstico de conexão): voltar devolve a pessoa de onde veio. */
+.stage--over { position: fixed; inset: 0; z-index: 10; }
 body {
   margin: 0;
   background: var(--chassis-2);
@@ -233,7 +559,7 @@ input:focus-visible { outline: none; }
 /* ========================================================================
    4. Moldura da tela
    ======================================================================== */
-.screen { display: flex; flex-direction: column; height: 100%; background: var(--chassis); }
+.screen { display: flex; flex-direction: column; height: 100%; background: var(--grain), var(--chassis); }
 .screen__body {
   flex: 1;
   min-height: 0;
@@ -258,7 +584,7 @@ input:focus-visible { outline: none; }
   flex-direction: column;
   gap: var(--s-2);
   padding: var(--s-3) max(var(--gutter), env(safe-area-inset-right)) calc(var(--s-3) + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
-  background: var(--foot);
+  background: var(--grain), var(--foot);
   box-shadow: var(--foot-shadow);
 }
 .foot__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
@@ -271,7 +597,9 @@ input:focus-visible { outline: none; }
   z-index: 3;
   flex: none;
   padding-top: env(safe-area-inset-top);
-  background: var(--bar);
+  /* A cor é declarada aqui (e não herdada do body) porque no tema claro --ink-1 muda dentro da faixa. */
+  color: var(--ink-1);
+  background: var(--grain), var(--bar);
   box-shadow: var(--bar-shadow);
 }
 .top__row { display: flex; align-items: center; gap: var(--s-3); height: 68px; padding: 0 var(--s-3); }
@@ -311,9 +639,15 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
   overflow: hidden;
   border-radius: var(--r);
   background: var(--lens);
-  box-shadow: var(--sunken);
+  box-shadow: var(--lens-shadow);
 }
-.lens::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--glass); }
+/* Linhas do cristal e reflexo do vidro: ficam dentro da moldura (--bezel-w), que é desenhada pela sombra interna.
+   Sem moldura (tema escuro) não têm canto próprio: quem recorta é o mostrador (--bezel-round: 0). */
+.lens::before, .lens::after { content: ''; position: absolute; inset: var(--bezel-w); border-radius: calc((var(--r) - var(--bezel-w)) * var(--bezel-round)); pointer-events: none; }
+.lens--sm::before, .lens--sm::after { border-radius: calc((var(--r-sm) - var(--bezel-w)) * var(--bezel-round)); }
+.lens::before { background: var(--lens-grid); }
+.lens::after { background: var(--glass); }
+.lens > * { position: relative; z-index: var(--lens-z); }
 .lens__value, .lens input {
   font: 600 var(--fs-6) / 74px var(--disp);
   letter-spacing: 0.02em;
@@ -322,7 +656,7 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
   text-shadow: var(--digit-glow);
   white-space: nowrap;
 }
-.lens__unit { font: 500 22px var(--disp); color: var(--ink-3); }
+.lens__unit { font: var(--lens-unit-weight) 22px var(--disp); color: var(--lens-unit); }
 .lens--center { justify-content: center; }
 .lens--start { justify-content: flex-start; }
 .lens--md { height: 58px; padding: 0 var(--s-3); }
@@ -354,39 +688,52 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
   background: radial-gradient(circle at 33% 24%, var(--hl-50) 0, transparent 46%), radial-gradient(circle at 62% 92%, var(--sh-25), transparent 60%), var(--tone);
   box-shadow: var(--sphere);
 }
-.sphere--run { --tone: var(--run-solid); box-shadow: var(--sphere), 0 0 14px -2px var(--run-glow); }
-.sphere--ok { --tone: var(--ok-solid); box-shadow: var(--sphere), 0 0 14px -2px var(--ok-glow); }
+.sphere--run { --tone: var(--run-solid); box-shadow: var(--sphere), var(--sphere-run-glow); }
+.sphere--ok { --tone: var(--ok-solid); box-shadow: var(--sphere), var(--sphere-ok-glow); }
 .sphere--wait { --tone: var(--wait-solid); }
 .sphere--part { --tone: var(--part-solid); color: var(--part-on); }
 .sphere--late { --tone: var(--late-solid); }
 .sphere--crit { --tone: var(--crit-solid); }
-.sphere--ink { --tone: var(--key-1); color: var(--ink-1); font-weight: 600; }
-.sphere--off { background: var(--socket); box-shadow: var(--sunken); color: var(--ink-3); font-weight: 600; }
+.sphere--ink { --tone: var(--sphere-ink); color: var(--sphere-ink-text); font-weight: 600; }
+.sphere--run.sphere--parked { --tone: var(--parked-solid); box-shadow: var(--sphere), var(--parked-sphere-glow); }
+.sphere--off { background: var(--socket); box-shadow: var(--sunken-soft); color: var(--sphere-off-text); font-weight: 600; }
 
 /* Passos das fotos: três esferas ligadas por um canal entalhado que acende. */
-.rail { --sphere: 44px; --halo: 5px; --rail-pad: var(--s-2); position: relative; display: grid; grid-template-columns: repeat(var(--rail-n, 3), minmax(0, 1fr)); padding: var(--rail-pad) 0 2px; }
-.rail__channel { position: absolute; top: calc(var(--rail-pad) + var(--sphere) / 2 + var(--halo) - 4px); left: calc(50% / var(--rail-n, 3)); right: calc(50% / var(--rail-n, 3)); height: 8px; border-radius: var(--r-full); background: var(--well); box-shadow: inset 0 1px 3px var(--sh-full), 0 1px 0 var(--hl-08); }
-.rail__fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--fill, 0%); overflow: hidden; border-radius: var(--r-full); background: var(--ok-led); box-shadow: 0 0 8px var(--ok-glow); transition: width 0.4s ease; }
+.rail { --rail-sphere: 44px; --halo: 5px; --rail-pad: var(--s-2); position: relative; display: grid; grid-template-columns: repeat(var(--rail-n, 3), minmax(0, 1fr)); padding: var(--rail-pad) 0 2px; }
+.rail__channel { position: absolute; top: calc(var(--rail-pad) + var(--rail-sphere) / 2 + var(--halo) - 4px); left: calc(50% / var(--rail-n, 3)); right: calc(50% / var(--rail-n, 3)); height: 8px; border-radius: var(--r-full); background: var(--well); box-shadow: var(--groove); }
+.rail__fill { position: absolute; left: 0; top: 0; bottom: 0; width: var(--fill, 0%); overflow: hidden; border-radius: var(--r-full); background: var(--channel-fill); box-shadow: var(--channel-fill-shadow); transition: width 0.4s ease; }
 .rail__fill::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 36%; background: linear-gradient(90deg, transparent, var(--hl-70), transparent); animation: run 2.2s linear infinite; }
 .rail__next { position: absolute; top: 1px; bottom: 1px; left: var(--fill, 0%); width: var(--seg, 50%); overflow: hidden; border-radius: var(--r-full); }
-.rail__next::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 34%; border-radius: var(--r-full); background: linear-gradient(90deg, transparent, var(--run), var(--ink-1)); box-shadow: 0 0 8px var(--run-glow); animation: run 1.7s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+.rail__next::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 34%; border-radius: var(--r-full); background: linear-gradient(90deg, transparent, var(--channel-run), var(--channel-run-head)); box-shadow: 0 0 8px var(--run-glow); animation: run 1.7s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
 .rail__step { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: var(--fs-1); font-weight: 500; line-height: 1.15; color: var(--ink-3); text-align: center; }
 .rail__step.is-now { font-weight: 700; color: var(--ink-1); }
 .rail__step.is-done { color: var(--ink-2); }
-.rail__step small { display: block; font-size: var(--fs-1); font-weight: 600; color: var(--run); }
+.rail__step small { display: block; font-size: var(--fs-1); font-weight: 600; color: var(--run-on-panel); }
 /* Aro em volta da esfera: o chassi recorta o canal; no passo com duas fotos, o aro mostra a parte. */
 .rail__halo { display: grid; place-items: center; padding: var(--halo); border-radius: 50%; background: var(--panel-1); }
-.rail__halo--part { background: conic-gradient(var(--ok-led) 0 var(--part-done, 0deg), var(--panel-1) var(--part-done, 0deg) calc(var(--part-done, 0deg) + 8deg), var(--run) calc(var(--part-done, 0deg) + 8deg) calc(var(--part-end, 180deg) - 8deg), var(--panel-1) calc(var(--part-end, 180deg) - 8deg) var(--part-end, 180deg), var(--well) var(--part-end, 180deg) 352deg, var(--panel-1) 352deg); }
+.rail__halo--part { background: conic-gradient(var(--ok-led) 0 var(--part-done, 0deg), var(--panel-1) var(--part-done, 0deg) calc(var(--part-done, 0deg) + 8deg), var(--channel-run) calc(var(--part-done, 0deg) + 8deg) calc(var(--part-end, 180deg) - 8deg), var(--panel-1) calc(var(--part-end, 180deg) - 8deg) var(--part-end, 180deg), var(--well) var(--part-end, 180deg) 352deg, var(--panel-1) 352deg); }
 .rail__halo--part .sphere { outline: 2px solid var(--panel-1); }
+/* As esferas dos passos têm a sombra própria do trilho (no escuro, nenhuma). */
+.rail .sphere--run, .rail .sphere--ok { box-shadow: var(--rail-sphere-shadow); }
 
 /* Canal solto: fila de envio, progresso */
-.channel { position: relative; height: 8px; overflow: hidden; border-radius: var(--r-full); background: var(--well); box-shadow: inset 0 1px 3px var(--sh-full), 0 1px 0 var(--hl-08); }
-.channel > i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--fill, 0%); border-radius: var(--r-full); background: var(--ok-led); box-shadow: 0 0 8px var(--ok-glow); }
-.channel--busy::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; border-radius: var(--r-full); background: linear-gradient(90deg, transparent, var(--ink-2), transparent); animation: run 2.4s ease-in-out infinite; }
+.channel { position: relative; height: 8px; overflow: hidden; border-radius: var(--r-full); background: var(--well); box-shadow: var(--groove); }
+.channel > i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--fill, 0%); border-radius: var(--r-full); background: var(--channel-fill); box-shadow: var(--channel-fill-shadow); }
+.channel--busy::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; border-radius: var(--r-full); background: linear-gradient(90deg, transparent, var(--channel-busy), transparent); animation: run 2.4s ease-in-out infinite; }
 
 /* ========================================================================
    6. Controles
    ======================================================================== */
+/* Seletor segmentado (ui.tsx, Segmented): opções exclusivas num trilho afundado; a ativa é uma
+   placa em relevo com o ponto de luz. Cada opção ganha a largura do próprio texto e nenhuma corta. */
+.seg { display: flex; gap: 4px; padding: 4px 4px 7px; border-radius: var(--r); background: var(--seg-rail); box-shadow: var(--seg-rail-shadow); }
+.seg__opt { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 7px; height: 48px; padding: 0 var(--s-1); border-radius: var(--r-sm); font-size: var(--fs-1); font-weight: 600; white-space: nowrap; color: var(--seg-ink); transition: transform var(--tap); }
+.seg__opt:active:not(.is-on) { background: var(--press); }
+.seg__opt.is-on { font-weight: 700; color: var(--seg-on-ink); background: var(--seg-on); box-shadow: var(--seg-on-shadow); }
+/* Celular estreito: sem o ponto de luz, para "Automático" caber inteiro. */
+@media (max-width: 350px) { .seg__opt .led { display: none; } }
+
+
 /* Botão de ação: o único laranja da tela. */
 .action {
   display: flex;
@@ -409,7 +756,7 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 .action:active:not(.is-off) { transform: translateY(4px); box-shadow: var(--action-pressed); }
 .action.is-busy { transform: translateY(4px); box-shadow: var(--action-pressed); filter: saturate(0.85); }
 /* Apagado: vira um encaixe cinza, com o texto ainda legível. */
-.action.is-off { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken); font-weight: 700; }
+.action.is-off { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken-soft); font-weight: 700; }
 
 .btn {
   display: inline-flex;
@@ -429,24 +776,27 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
   transition: transform var(--tap), box-shadow var(--tap);
 }
 .btn:active:not(:disabled) { transform: translateY(2px); box-shadow: var(--key-low-pressed); }
-.btn:disabled { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken); }
+.btn:disabled { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken-soft); }
 .btn svg { color: var(--ink-2); }
 .btn--full { display: flex; width: 100%; }
 /* Ação sem volta (descartar): sem relevo, fio e texto em vermelho. A ação segura ao lado fica em relevo. */
-.btn--crit, .btn--crit:active:not(:disabled) { color: var(--crit); background: transparent; box-shadow: inset 0 0 0 1.5px var(--crit); }
+.btn--crit, .btn--crit:active:not(:disabled) { color: var(--crit); background: var(--crit-key-face); box-shadow: var(--crit-key); }
 .btn--crit svg { color: var(--crit); }
-.btn--crit:active:not(:disabled) { background: var(--crit-soft); }
+.btn--crit:active:not(:disabled) { background: var(--crit-key-down); box-shadow: var(--crit-key-pressed); }
 .btn--tall { min-height: 64px; margin-bottom: 5px; box-shadow: var(--key); }
 .btn--tall:active:not(:disabled) { transform: translateY(4px); box-shadow: var(--key-pressed); }
 .icon-btn { flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: var(--r); color: var(--ink-2); transition: background var(--tap); }
-.icon-btn:active { background: var(--hl-08); }
+.icon-btn:active { background: var(--press); }
 .icon-btn--key { margin-bottom: 3px; color: var(--ink-1); background: var(--key-face); box-shadow: var(--key-low); }
 .icon-btn--key:active:not(:disabled) { transform: translateY(2px); background: var(--key-face); box-shadow: var(--key-low-pressed); }
-.icon-btn--key:disabled { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken); }
+.icon-btn--key:disabled { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken-soft); }
+/* Voltar, sobre o cabeçalho: no tema claro é uma tecla clara sobre a faixa grafite. */
+.icon-btn--key.back-key { color: var(--key-ink); box-shadow: var(--bar-key); }
+.icon-btn--key.back-key:active:not(:disabled) { box-shadow: var(--bar-key-pressed); }
 /* Tecla de corrigir (lápis): a mesma em todo o fluxo. 56 px de largura; a altura acompanha o mostrador ao lado. */
 .edit-key { flex: none; display: grid; place-items: center; width: var(--touch); height: 51px; margin-bottom: 5px; border-radius: var(--r); color: var(--ink-1); background: var(--key-face); box-shadow: var(--key); transition: transform 0.05s, box-shadow 0.05s; }
 .edit-key:active:not(:disabled) { transform: translateY(4px); background: var(--key-face-pressed); box-shadow: var(--key-pressed); }
-.edit-key:disabled { margin-bottom: 0; color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken); }
+.edit-key:disabled { margin-bottom: 0; color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken-soft); }
 
 /* Tecla com curso: sobe 5 px do painel e afunda ao tocar. */
 .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px 10px; padding: var(--s-3) var(--s-3) 17px; border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--sunken); }
@@ -458,22 +808,26 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 /* Campo: a borda do próprio campo acende, com o halo colado. Vermelho só depois da tentativa. */
 .field { display: flex; flex-direction: column; gap: 7px; }
 .field__label { font-size: var(--fs-1); font-weight: 600; color: var(--ink-2); }
-.field__box { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 14px; border-radius: var(--r); background: var(--lens); box-shadow: var(--sunken); transition: box-shadow 0.12s; }
+.field__box { --box: var(--field-shadow); display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 14px; border-radius: var(--r); background: var(--field); box-shadow: var(--box); transition: box-shadow 0.12s; }
 .field__box > svg { color: var(--ink-3); }
-.field__box:focus-within { box-shadow: var(--sunken), var(--focus); }
+.field__box:focus-within { box-shadow: var(--box), var(--focus); }
 .field__box input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; font: 500 17px var(--sans); color: var(--ink-1); caret-color: var(--run); }
 .field__box input:disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
 .field__box input::placeholder { color: var(--ink-3); opacity: 1; }
-.field__box input:-webkit-autofill { -webkit-text-fill-color: var(--ink-1); -webkit-box-shadow: 0 0 0 40px var(--lens-2) inset; caret-color: var(--run); }
-.field__unit { font: 500 18px var(--disp); color: var(--ink-3); }
+.field__box input:-webkit-autofill { -webkit-text-fill-color: var(--ink-1); -webkit-box-shadow: 0 0 0 40px var(--field-fill) inset; caret-color: var(--run); }
+.field__unit { font: var(--lens-unit-weight) 18px var(--disp); color: var(--lens-unit); }
 .field__eye { flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); margin-right: -14px; color: var(--ink-2); }
 .field__hint { font-size: var(--fs-1); line-height: 1.4; color: var(--ink-3); }
 .field__error { display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs-1); font-weight: 600; line-height: 1.35; color: var(--crit); }
 .field__error svg { margin-top: 2px; }
-.field.is-missing .field__box, .field.is-error .field__box { box-shadow: var(--sunken), var(--focus-crit); }
+.field.is-missing .field__box, .field.is-error .field__box { box-shadow: var(--box), var(--focus-crit); }
 /* Campo de número: o próprio mostrador recebe a digitação. */
-.field--big .field__box { position: relative; align-items: baseline; height: 74px; padding: 0 var(--s-4); overflow: hidden; }
-.field--big .field__box::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--glass); }
+/* É um mostrador: o mesmo cristal, a mesma moldura e o mesmo vidro de .lens. */
+.field--big .field__box { --box: var(--lens-shadow); position: relative; align-items: baseline; height: 74px; padding: 0 var(--s-4); overflow: hidden; background: var(--lens); }
+.field--big .field__box::before, .field--big .field__box::after { content: ''; position: absolute; inset: var(--bezel-w); border-radius: calc((var(--r) - var(--bezel-w)) * var(--bezel-round)); pointer-events: none; }
+.field--big .field__box::before { background: var(--lens-grid); }
+.field--big .field__box::after { background: var(--glass); }
+.field--big .field__box > * { position: relative; z-index: var(--lens-z); }
 .field--big .field__box input { text-align: right; font: 600 var(--fs-6) / 74px var(--disp); letter-spacing: 0.02em; font-variant-numeric: tabular-nums; color: var(--ink-digit); }
 .field--big .field__unit { font-size: 22px; }
 .field--big .field__eye { position: relative; z-index: 1; align-self: center; }
@@ -497,44 +851,56 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 /* ========================================================================
    7. Indicadores e avisos
    ======================================================================== */
-.led { --tone: var(--ok-led); --glow: var(--ok-glow); flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--hl-70) 0, transparent 55%), var(--tone); box-shadow: 0 0 8px var(--glow); }
+.led { --tone: var(--ok-led); --glow: var(--ok-glow); flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--hl-70) 0, transparent 55%), var(--tone); box-shadow: var(--led-ring), 0 0 8px var(--glow); }
 .led--run { --tone: var(--run-solid); --glow: var(--run-glow); }
-.led--wait { --tone: var(--wait-solid); box-shadow: inset 0 1px 1px var(--sh-45); }
+.led--wait { --tone: var(--wait-solid); box-shadow: var(--led-ring), inset 0 1px 1px var(--sh-45); }
 .led--part { --tone: var(--part-solid); --glow: var(--part-glow); }
 .led--late { --tone: var(--late-solid); --glow: var(--late-glow); }
 .led--crit { --tone: var(--crit-solid); --glow: var(--crit-glow); }
+/* Fila parada, esperando a próxima tentativa (StatusPill). */
+.led--run.led--parked { --tone: var(--parked-solid); --glow: var(--parked-glow); }
 
 /* Indicador de sinal do cabeçalho: um encaixe com a luz do estado. Cantos de 6 px, nunca pílula. */
 .status { flex: none; display: flex; align-items: center; justify-content: center; min-width: var(--touch); height: var(--touch); }
 .status > span { display: flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 11px 0 10px; border-radius: var(--r); font-size: var(--fs-1); font-weight: 600; white-space: nowrap; color: var(--ink-2); background: var(--well); box-shadow: var(--sunken); }
 .status b { font-weight: inherit; }
-.status em i { font-style: normal; }
+.status em i, .status__tail { font-style: normal; }
+/* "Sem resposta do servidor" inteiro só onde cabe ao lado do título (tablet); no celular, "Sem resposta". */
+@media (max-width: 560px) {
+  .status__tail { display: none; }
+}
 .status em { margin-left: 1px; padding-left: var(--s-2); font-style: normal; font-weight: 500; color: var(--ink-3); box-shadow: inset 1px 0 0 var(--hl-10); }
-/* Celular de até 380 px: com fila, fica só "1 na fila" (o ponto de luz já diz se há sinal), para o
-   título do cabeçalho caber inteiro e o número não ficar sozinho. */
+/* Celular de até 380 px: com fila e com ligação, fica só "1 na fila", para o título do cabeçalho
+   caber inteiro e o número não ficar sozinho. Sem ligação, o nome do estado é o que importa:
+   fica "Sem resposta | 3" (ou "Sem internet | 3"), e somem as palavras "na fila". */
 @media (max-width: 380px) {
-  .status--count b { display: none; }
-  .status--count em { margin-left: 0; padding-left: 0; font-weight: 600; color: var(--ink-2); box-shadow: none; }
+  .status--count:not(.status--off) b { display: none; }
+  .status--count:not(.status--off) em { margin-left: 0; padding-left: 0; font-weight: 600; color: var(--ink-2); box-shadow: none; }
+  .status--off em i { display: none; }
 }
 
 /* Estado em texto: ponto de luz + palavra ("enviado", "na fila"). */
-.state { --tone: var(--wait); display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-1); font-weight: 600; color: var(--tone); }
+.state { --tone: var(--wait); display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-1); font-weight: var(--state-weight); color: var(--tone); }
 .state--run { --tone: var(--run); }
 .state--ok { --tone: var(--ok); }
 .state--part { --tone: var(--part); }
 .state--late { --tone: var(--late); }
 .state--crit { --tone: var(--crit); }
 
-.notice { --tone: var(--run); --veil: var(--run-soft); display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) 14px; border-radius: var(--r-lg); background: linear-gradient(var(--veil), var(--veil)), var(--piece); box-shadow: var(--relief); font-size: var(--fs-1); line-height: 1.4; color: var(--ink-2); }
+.notice { --tone: var(--run); --veil: var(--run-veil); display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) 14px; border-radius: var(--r-lg); background: linear-gradient(var(--veil), var(--veil)), var(--piece); box-shadow: var(--relief); font-size: var(--fs-1); line-height: 1.4; color: var(--ink-2); }
+/* Quando a tela rola até o aviso (ui.tsx, reveal), ele para acima da faixa que some no rodapé. */
+.notice { scroll-margin-bottom: var(--s-5); }
 .notice > svg { margin-top: 2px; color: var(--tone); }
 .notice strong { display: block; margin-bottom: 2px; font-size: 17px; font-weight: 700; color: var(--ink-1); }
 .notice--info { --veil: transparent; }
 .notice--warn { --tone: var(--part); --veil: var(--part-soft); }
 .notice--crit { --tone: var(--crit); --veil: var(--crit-soft); }
 .notice--ok { --tone: var(--ok); --veil: var(--ok-soft); }
+/* Sem internet (o aparelho está sem rede): não é "sem resposta do servidor". */
+.notice--warn.notice--nonet { --tone: var(--nonet); --veil: var(--nonet-soft); }
 .notice--crit strong { color: var(--crit); }
 /* Dentro de uma peça: encaixe com o véu da cor, no lugar de relevo sobre relevo. */
-.notice--inset { padding: var(--s-3); border-radius: var(--r); background: linear-gradient(var(--veil), var(--veil)), var(--socket); box-shadow: var(--sunken); }
+.notice--inset { padding: var(--s-3); border-radius: var(--r); background: linear-gradient(var(--veil), var(--veil)), var(--tint-base); box-shadow: var(--tint-shadow); }
 
 /* Faixa de aviso (Registrado, erro): fica no fluxo, no topo do corpo da tela.
    Entra abrindo espaço e empurra o painel; não cobre título nem mostrador. Com a tela rolada,
@@ -542,13 +908,13 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 .flash { --veil: var(--ok-soft); position: sticky; top: 0; z-index: 4; display: grid; grid-template-rows: 1fr; animation: flash-in 0.24s ease-out both; }
 .flash.is-leaving { grid-template-rows: 0fr; margin-bottom: calc(-1 * var(--s-4)); opacity: 0; transition: grid-template-rows 0.22s ease-in, margin-bottom 0.22s ease-in, opacity 0.16s ease-in; }
 .flash__clip { min-height: 0; overflow: hidden; border-radius: var(--r-lg); }
-.flash__piece { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; padding: 10px var(--s-4) 10px 10px; border-radius: var(--r-lg); background: linear-gradient(var(--veil), var(--veil)), var(--piece); box-shadow: inset 0 1px 0 var(--hl-14), inset 0 0 0 1px var(--hl-06); }
+.flash__piece { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; padding: 10px var(--s-4) 10px 10px; border-radius: var(--r-lg); background: linear-gradient(var(--veil), var(--veil)), var(--piece); box-shadow: var(--flash-shadow); }
 .flash__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: var(--fs-1); line-height: 1.3; color: var(--ink-2); }
 .flash__text strong { font-size: var(--fs-2); font-weight: 700; line-height: 1.2; color: var(--ink-1); }
 .flash__text span { font-variant-numeric: tabular-nums; }
-.flash--info { --veil: var(--run-soft); }
+.flash--info { --veil: var(--run-veil); }
 .flash--error { --veil: var(--crit-soft); }
-.flash--error .flash__piece { box-shadow: inset 0 1px 0 var(--hl-14), inset 0 0 0 1.5px var(--crit); }
+.flash--error .flash__piece { box-shadow: inset 0 1px 0 var(--lip-strong), inset 0 0 0 1.5px var(--crit); }
 @keyframes flash-in { from { grid-template-rows: 0fr; margin-bottom: calc(-1 * var(--s-4)); opacity: 0; } to { grid-template-rows: 1fr; margin-bottom: 0; opacity: 1; } }
 
 /* ========================================================================
@@ -557,21 +923,23 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 .sheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; background: var(--scrim); animation: fade-in 0.16s ease-out both; }
 .sheet__panel:focus { outline: none; }
 .sheet__panel { width: 100%; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: 10px var(--gutter) calc(var(--s-3) + env(safe-area-inset-bottom)); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--sheet); box-shadow: var(--sheet-shadow); animation: sheet-in 0.22s ease-out both; }
-.sheet__grab { align-self: center; width: 40px; height: 4px; border-radius: var(--r-full); background: var(--well); box-shadow: inset 0 1px 2px var(--sh-full), 0 1px 0 var(--hl-08); }
+.sheet__grab { align-self: center; width: 40px; height: 4px; border-radius: var(--r-full); background: var(--well); box-shadow: var(--groove-sm); }
 .sheet__head { display: flex; flex-direction: column; gap: var(--s-1); }
 .sheet__head strong { font: 600 25px / 1.1 var(--disp); letter-spacing: 0.01em; }
 .sheet__head span { font-size: var(--fs-1); line-height: 1.35; color: var(--ink-2); }
 .sheet__row { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 10px; align-items: start; }
 .sheet__row .action { height: 64px; }
 
-.pin { position: relative; display: flex; align-items: center; gap: var(--s-4); height: 68px; padding: 0 var(--s-1) 0 var(--s-5); overflow: hidden; border-radius: var(--r); background: var(--lens); box-shadow: var(--sunken); }
-.pin::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--glass); }
-.pin.is-error { box-shadow: var(--sunken), var(--focus-crit); }
-.pin__dots { flex: 1; display: flex; align-items: center; gap: 18px; }
+.pin { position: relative; display: flex; align-items: center; gap: var(--s-4); height: 68px; padding: 0 var(--s-1) 0 var(--s-5); overflow: hidden; border-radius: var(--r); background: var(--lens); box-shadow: var(--lens-shadow); }
+.pin::before, .pin::after { content: ''; position: absolute; inset: var(--bezel-w); border-radius: calc((var(--r) - var(--bezel-w)) * var(--bezel-round)); pointer-events: none; }
+.pin::before { background: var(--lens-grid); }
+.pin::after { background: var(--glass); }
+.pin.is-error { box-shadow: var(--lens-shadow), var(--focus-crit); }
+.pin__dots { position: relative; z-index: var(--lens-z); flex: 1; display: flex; align-items: center; gap: 18px; }
 /* Ponto vazio: um aro claro (4,6:1 sobre o mostrador), para contar no sol quantos números faltam. */
-.pin__dots i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--well); box-shadow: inset 0 0 0 2px var(--slot); font: 600 30px / 1 var(--disp); font-style: normal; color: var(--ink-digit); }
+.pin__dots i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--slot-bg); box-shadow: inset 0 0 0 2px var(--slot); font: 600 30px / 1 var(--disp); font-style: normal; color: var(--ink-digit); }
 .pin__dots i.is-extra { width: 10px; height: 10px; margin: 0 3px; }
-.pin__dots i.is-on { width: 16px; height: 16px; margin: 0; background: radial-gradient(circle at 35% 28%, var(--ink-on-solid), var(--ink-2) 55%, var(--ink-3)); box-shadow: 0 0 12px var(--hl-50), inset 0 -1px 2px var(--sh-25); }
+.pin__dots i.is-on { width: 16px; height: 16px; margin: 0; background: var(--pin-on); box-shadow: var(--pin-on-shadow); }
 /* Número à mostra: a fonte condensada assenta abaixo do meio da linha; sobe para o centro do mostrador. */
 .pin__dots.is-shown i.is-on { background: none; box-shadow: none; text-shadow: var(--digit-glow); transform: translateY(-0.16em); }
 .pin__eye { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); color: var(--ink-2); }
@@ -581,30 +949,42 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 
 /* ========================================================================
    9. Abertura
-   O primeiro quadro é idêntico à janela de abertura do Android: fundo --chassis-2 e o
+   O primeiro quadro é idêntico à janela de abertura do Android: fundo --chassis-2, liso, e o
    símbolo com 60 px de largura no centro da janela (--boot-shift corrige a diferença entre
    o centro da janela e o da área do aplicativo). Depois o anel acende e o nome sobe.
+   Textura, chapa, clarão e disco só entram depois do primeiro quadro (com .is-live).
+   Se a janela do Android abriu no outro tema (ver src/lib/theme.ts), a abertura nasce no tom
+   dela e passa para o tema do aplicativo em 0,3 s, junto com a animação: nunca num corte.
    ======================================================================== */
-.boot { position: fixed; inset: 0; z-index: 40; overflow: hidden; background: var(--chassis-2); color: var(--ink-1); }
+.boot { position: fixed; inset: 0; z-index: 40; overflow: hidden; background: var(--chassis-2); color: var(--boot-ink); }
+/* A passagem do tom da janela para o tema só anima depois do primeiro quadro: antes dele, o tom entra seco. */
+.boot.is-live { transition: background-color 0.3s ease-out, color 0.3s ease-out; }
+.boot[data-tone='dark'] { background: var(--splash-dark); color: var(--splash-dark-ink); }
+.boot[data-tone='light'] { background: var(--splash-light); color: var(--splash-light-ink); }
 /* Enquanto a janela do sistema cobre a tela, a animação espera no primeiro quadro. */
 .boot:not(.is-live) * { animation-play-state: paused !important; }
-.boot.is-leaving { opacity: 0; pointer-events: none; transition: opacity 0.22s ease-out; }
-.boot__glow { position: absolute; inset: 0; background: radial-gradient(80% 46% at 50% calc(50% + var(--boot-shift, 0px)), var(--bar-1), transparent 72%); animation: fade-in 0.5s ease-out both; }
+.boot.is-leaving { opacity: 0; pointer-events: none; transition: opacity 0.22s ease-out, background-color 0.3s ease-out, color 0.3s ease-out; }
+.boot__glow { position: absolute; inset: 0; background: radial-gradient(80% 46% at 50% calc(50% + var(--boot-shift, 0px)), var(--boot-glow), transparent 72%), var(--grain), var(--boot-sheet); animation: fade-in 0.5s ease-out both; }
 .boot__center { position: absolute; left: 50%; top: calc(50% + var(--boot-shift, 0px)); width: 0; height: 0; }
 .boot__ring { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; overflow: visible; }
-.boot__socket { animation: fade-in 0.3s ease-out both; }
-.boot__socket-lip { stroke: var(--hl-10); }
-.boot__socket-cut { stroke: var(--well); }
-.boot__arc { stroke: var(--ink-1); stroke-dasharray: 578; stroke-dashoffset: 578; filter: drop-shadow(0 0 6px var(--hl-70)); animation: boot-arc 0.62s cubic-bezier(0.5, 0, 0.2, 1) 0.12s both; }
+.boot__socket, .boot__hair { animation: fade-in 0.3s ease-out both; }
+.boot__socket-lip { stroke: var(--boot-lip); }
+.boot__socket-cut { stroke: var(--boot-cut); }
+.boot__socket-hair-1 { stroke: var(--boot-hair-1); }
+.boot__socket-hair-2 { stroke: var(--boot-hair-2); }
+.boot__arc { stroke: var(--boot-ink); stroke-dasharray: 578; stroke-dashoffset: 578; filter: var(--boot-arc-glow); animation: boot-arc 0.62s cubic-bezier(0.5, 0, 0.2, 1) 0.12s both; }
+/* Disco atrás do símbolo: só existe no tema claro (no escuro, content: none não gera a peça). */
+.boot__mark::before { content: var(--boot-disc-content); position: absolute; left: -50px; top: -40.3px; width: 160px; height: 160px; border-radius: 50%; background: var(--boot-disc); box-shadow: var(--boot-disc-shadow); animation: fade-in 0.3s ease-out both; }
+.boot:not(.is-live) .boot__mark::before { animation-play-state: paused; }
 .boot__mark { position: absolute; left: -30px; top: -39.7px; width: 60px; height: 79.4px; }
-.boot__mark svg { width: 100%; height: 100%; }
+.boot__mark svg { position: relative; width: 100%; height: 100%; }
 .boot__brand { position: absolute; left: -160px; top: 128px; width: 320px; display: flex; flex-direction: column; align-items: center; gap: 7px; animation: rise 0.3s ease-out 0.3s both; }
 .boot__brand b { padding-left: 0.1em; font: 700 33px / 1 var(--disp); letter-spacing: 0.1em; }
 .boot__brand span { font: 500 15.5px / 1 var(--sans); letter-spacing: 0.02em; color: var(--ink-3); }
 .boot__app { position: absolute; left: -160px; top: 222px; width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; animation: rise 0.3s ease-out 0.42s both; }
-.boot__app strong { font: 600 27px / 1 var(--disp); letter-spacing: 0.03em; color: var(--ink-1); }
-.boot__channel { position: relative; width: 132px; height: 6px; overflow: hidden; border-radius: var(--r-full); background: var(--well); box-shadow: inset 0 1px 2px var(--sh-full), 0 1px 0 var(--hl-10); }
-.boot__channel i { position: absolute; inset: 0; border-radius: var(--r-full); background: linear-gradient(90deg, var(--ink-3), var(--ink-1)); box-shadow: 0 0 8px var(--hl-70); transform-origin: left; animation: boot-fill 0.45s ease-out 0.45s both; }
+.boot__app strong { font: 600 27px / 1 var(--disp); letter-spacing: 0.03em; color: inherit; }
+.boot__channel { position: relative; width: 132px; height: 6px; overflow: hidden; border-radius: var(--r-full); background: var(--boot-cut); box-shadow: var(--boot-groove); }
+.boot__channel i { position: absolute; inset: 0; border-radius: var(--r-full); background: var(--boot-fill); box-shadow: var(--boot-fill-shadow); transform-origin: left; animation: boot-fill 0.45s ease-out 0.45s both; }
 .boot__version { position: absolute; left: 0; right: 0; bottom: calc(28px + env(safe-area-inset-bottom)); text-align: center; font-size: var(--fs-1); font-weight: 500; color: var(--ink-3); animation: fade-in 0.3s ease-out 0.5s both; }
 @keyframes boot-arc { to { stroke-dashoffset: 0; } }
 @keyframes boot-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }

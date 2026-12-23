@@ -1,33 +1,73 @@
 import { useEffect, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { AlertTriangle, ChevronRight, Plus, Settings as Gear, WifiOff } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Plus, ServerOff, Settings as Gear, WifiOff } from 'lucide-react';
 import { isWeakPin, PIN_MAX_LENGTH, PIN_MIN_LENGTH, type AuthResponse, type FuelDeviceKey, type PublicUser } from '@app/shared';
 import { ApiError, call, currentServer, type Tokens } from '../lib/api';
+import { explain, LINK_TEXT, type Failure as LinkFailure, type LastCall } from '../lib/link';
 import { sealSecret } from '../lib/pin-crypto';
 import type { DeviceUser } from '../lib/device';
 import { TransppassLogo } from '../brand/transppass-logo';
 import { BackKey, Button, Field, MainAction, Notice, Panel, Piece, PinDisplay, PinPad, Screen, SecretInput, Sphere, TopBar, initials } from '../ui';
+import { ConnectionTest, useLastCall } from './connection';
 import './auth.css';
 
 const ALLOWED = ['ABASTECEDOR', 'ADMIN'];
 const PASSWORD_MIN = 8;
-const errText = (err: unknown, fallback: string) => (err instanceof ApiError ? (err.offline ? 'Sem sinal. Para entrar pela primeira vez, o celular precisa de internet.' : err.message) : fallback);
+/**
+ * O texto da falha. Sem ligação, diz qual das duas foi: sem internet (o aparelho está sem
+ * rede) ou sem resposta do servidor (há rede, mas a chamada falhou), esta com o motivo.
+ */
+function linkText(failure: LinkFailure | null): string {
+  if (failure?.kind === 'no-network') return `${LINK_TEXT['no-network']}. Para entrar pela primeira vez, ligue o Wi-Fi ou os dados do aparelho.`;
+  const reason = failure ? explain(failure, currentServer()).reason : 'falha de conexão';
+  return `${LINK_TEXT['no-server']}. Motivo: ${reason}.`;
+}
+function errText(err: unknown, fallback: string): string {
+  if (!(err instanceof ApiError)) return fallback;
+  return err.offline ? linkText(err.failure) : err.message;
+}
 
 interface Failure {
   text: string;
-  /** Falta de sinal não é erro da pessoa: sai em âmbar, com o ícone de sem sinal. */
+  /** Falta de ligação não é erro da pessoa: sai em âmbar, com o ícone da situação. */
   offline: boolean;
+  /** O motivo da falta de ligação, quando houve. */
+  link: LinkFailure | null;
+  /** Quando foi: uma resposta do servidor depois disso desfaz o aviso de falta de ligação. */
+  at: number;
 }
 
-/** O que deu errado na última tentativa, dentro do painel da tela. */
-function FailureNotice({ failure }: { failure: Failure }) {
+/**
+ * O que deu errado na última tentativa, dentro do painel da tela. Sem ligação, `test` põe o
+ * teste de conexão no próprio aviso, com o diagnóstico completo: quem não consegue entrar não chega aos Ajustes.
+ */
+function FailureNotice({ failure, test, onDiagnose }: { failure: Failure; test?: boolean; onDiagnose?: () => void }) {
+  const last = useLastCall();
+  /** O teste feito aqui: o motivo do título passa a ser o dele, e fica até o próximo toque. */
+  const [tested, setTested] = useState<LastCall | null>(null);
+  // O aviso segue a ligação, não só a última tentativa: o servidor respondeu depois da falha
+  // (no teste ou na verificação automática), então já dá para tentar de novo.
+  const back = failure.offline ? (tested?.ok ? tested : last?.ok && last.at >= failure.at ? last : null) : null;
+  if (back) {
+    return (
+      <Notice tone="ok" title="Servidor alcançado.">
+        {back.ms != null && `Respondeu em ${back.ms.toLocaleString('pt-BR')} ms. `}Já pode tentar de novo.
+      </Notice>
+    );
+  }
+  const link = tested?.failure ?? failure.link;
+  let text = failure.offline ? linkText(link) : failure.text;
+  // Sem o teste na tela (PIN, com o teclado), o aviso diz o próximo passo.
+  if (failure.offline && !test && link?.kind !== 'no-network') text += ' Volte e toque em Testar conexão.';
   // A primeira frase é o título; o resto, a orientação ("Confira e tente novamente.").
-  const cut = failure.text.indexOf('. ');
-  const title = cut < 0 ? failure.text : failure.text.slice(0, cut + 1);
-  const rest = cut < 0 ? null : failure.text.slice(cut + 2);
+  const cut = text.indexOf('. ');
+  const title = cut < 0 ? text : text.slice(0, cut + 1);
+  const rest = cut < 0 ? null : text.slice(cut + 2);
+  const icon = !failure.offline ? undefined : link?.kind === 'no-network' ? <WifiOff size={22} aria-hidden /> : <ServerOff size={22} aria-hidden />;
   return (
-    <Notice tone={failure.offline ? 'warn' : 'crit'} title={title} icon={failure.offline ? <WifiOff size={22} aria-hidden /> : undefined}>
+    <Notice tone={failure.offline ? 'warn' : 'crit'} title={title} icon={icon} className={failure.offline && link?.kind === 'no-network' ? 'notice--nonet' : undefined} reveal={test && failure.offline}>
       {rest}
+      {test && failure.offline && <ConnectionTest detail pair onResult={setTested} onDiagnose={onDiagnose} />}
     </Notice>
   );
 }
@@ -71,12 +111,15 @@ export function LoginFlow({
   onCancel,
   onReady,
   onSettings,
+  onDiagnose,
   backRef,
 }: {
   hasUsers: boolean;
   onCancel: () => void;
   onReady: (u: DeviceUser) => void;
   onSettings: () => void;
+  /** Abre o diagnóstico de conexão (funciona sem login). */
+  onDiagnose: () => void;
   /** Botão voltar do Android: a entrada diz se voltou um passo dela (true) ou se já está no começo. */
   backRef?: MutableRefObject<(() => boolean) | null>;
 }) {
@@ -95,8 +138,9 @@ export function LoginFlow({
   /** A pessoa tocou no botão apagado: só então o que falta fica vermelho. */
   const [tried, setTried] = useState(false);
 
-  const go = (next: typeof step) => {
-    setFailure(null);
+  /** `keep`: voltar do PIN sem ligação leva o aviso junto, e com ele o teste de conexão. */
+  const go = (next: typeof step, keep = false) => {
+    if (!(keep && failure?.offline)) setFailure(null);
     setTried(false);
     setRepeating(false);
     setStep(next);
@@ -106,7 +150,7 @@ export function LoginFlow({
     if (!backRef) return;
     backRef.current = () => {
       if (step === 'login') return false;
-      if (!busy) go('login');
+      if (!busy) go('login', true);
       return true;
     };
     return () => {
@@ -128,7 +172,7 @@ export function LoginFlow({
     try {
       await fn();
     } catch (err) {
-      setFailure({ text: errText(err, fallback), offline: err instanceof ApiError && err.offline });
+      setFailure({ text: errText(err, fallback), offline: err instanceof ApiError && err.offline, link: err instanceof ApiError ? err.failure : null, at: Date.now() });
       onFail?.(err);
     } finally {
       setBusy(false);
@@ -187,7 +231,7 @@ export function LoginFlow({
             <SecretInput label="Senha nova" value={newPassword} onChange={setNewPassword} required tried={tried} error={short} autoFocus autoComplete="new-password" />
             <SecretInput label="Repita a senha nova" value={newPassword2} onChange={setNewPassword2} required tried={tried} error={mismatchShown} autoComplete="new-password" />
           </Piece>
-          {failure && <FailureNotice failure={failure} />}
+          {failure && <FailureNotice failure={failure} test onDiagnose={onDiagnose} />}
         </Panel>
       </Screen>
     );
@@ -240,7 +284,7 @@ export function LoginFlow({
       );
     return (
       <Screen
-        top={<TopBar eyebrow={session?.user.name ?? ''} title={creating ? 'Crie o seu PIN' : 'Digite o seu PIN'} onBack={() => go('login')} />}
+        top={<TopBar eyebrow={session?.user.name ?? ''} title={creating ? 'Crie o seu PIN' : 'Digite o seu PIN'} onBack={() => go('login', true)} />}
         footer={
           toRepeat ? (
             <MainAction label="Repetir o PIN" onClick={() => setRepeating(true)} note="Repita o mesmo PIN para confirmar." />
@@ -307,7 +351,7 @@ export function LoginFlow({
           <Field label="E-mail" type="email" inputMode="email" big={false} value={email} onChange={setEmail} required tried={tried} autoComplete="username" />
           <SecretInput label="Senha" value={password} onChange={setPassword} required tried={tried} autoComplete="current-password" />
         </Piece>
-        {failure && <FailureNotice failure={failure} />}
+        {failure && <FailureNotice failure={failure} test onDiagnose={onDiagnose} />}
       </Panel>
       {Capacitor.isNativePlatform() && (
         <button type="button" className="server" onClick={onSettings} aria-label={`Servidor: ${server}. Abrir os ajustes`}>

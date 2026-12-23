@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Símbolo da janela de abertura no tema "Automático" (o mesmo de ic_splash_mark.xml; o "TP" segue o modo do aparelho). A janela desenha este vetor com 288 dp (108 unidades), então o símbolo sai com 60 dp de largura, o mesmo tamanho e o mesmo ponto do primeiro quadro da abertura do aplicativo (.boot__mark em src/styles.css).
+     Mesmos caminhos de src/brand/transppass-logo.tsx (viewBox "70 48 130 172"). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="42.75" android:translateY="39.115" android:scaleX="0.173077" android:scaleY="0.173077">
+        <group android:translateX="-70" android:translateY="-48">
+            <path android:fillColor="#F87509"
+                android:pathData="M99.5,72 A18.5,18.5 0 1,0 136.5,72 A18.5,18.5 0 1,0 99.5,72 Z" />
+            <path android:fillColor="@color/splash_auto_ink"
+                android:pathData="M84 95 H170 C184 95 194 106 194 122 V134 C194 152 184 164 168 167 L152 169 Q144 170 146 162 L150 150 H162 C168 150 170 144 170 136 V128 C170 122 166 120 160 120 H130 V208 Q130 215 123 215 H115 Q108 215 108 208 V120 H84 Q76 120 76 112 V103 Q76 95 84 95 Z" />
+        </group>
+    </group>
+</vector>

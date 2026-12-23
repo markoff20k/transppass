@@ -11,4 +11,27 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
+
+    <!-- Janela de abertura do tema claro e do "Automático". O Android 13 em diante passa a abrir com
+         uma delas quando a pessoa escolhe o tema em Ajustes (AppFramePlugin.setSplash); o padrão do
+         manifesto continua sendo a grafite acima, que é a de quem nunca escolheu. -->
+    <style name="AppTheme.Launch.Light" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/chassis_light</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark_light</item>
+        <item name="android:statusBarColor">@color/chassis_light</item>
+        <item name="android:navigationBarColor">@color/chassis_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+
+    <style name="AppTheme.Launch.Auto" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_auto</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark_auto</item>
+        <item name="android:statusBarColor">@color/splash_auto</item>
+        <item name="android:navigationBarColor">@color/splash_auto</item>
+        <item name="android:windowLightStatusBar">@bool/splash_auto_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/splash_auto_light_bars</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
 </resources>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type MutableRefObject, type ReactNode } from 'react';
-import { AlertTriangle, ChevronRight, CloudOff, CloudUpload, Fuel, Trash2, Users } from 'lucide-react';
+import { AlertTriangle, ChevronRight, CloudOff, CloudUpload, Fuel, ServerOff, Trash2, Users } from 'lucide-react';
 import { dayTotals, type DayRecord } from '../lib/today';
+import { LINK_TEXT, UPLOAD_REFUSED } from '../lib/link';
 import type { QueueState } from '../lib/sync';
 import { Button, CarName, Led, Lens, MainAction, Notice, Panel, Piece, Screen, Sphere, State, fmtKm, fmtL, fmtTime } from '../ui';
 import './home.css';
@@ -16,6 +17,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 function QueueLine({ queue, onQueue }: { queue: QueueState; onQueue?: () => void }) {
   const n = queue.pending;
   const rejected = queue.rejected.length;
+  const back = queue.link === 'no-network' ? 'quando a internet voltar' : 'quando o servidor responder';
   return (
     <>
       {rejected > 0 && (
@@ -28,23 +30,39 @@ function QueueLine({ queue, onQueue }: { queue: QueueState; onQueue?: () => void
           {onQueue && <ChevronRight size={22} aria-hidden />}
         </Piece>
       )}
-      {!queue.online ? (
-        <Piece row className="hm-queue">
-          <Sphere tone="wait" size={48}>
-            <CloudOff size={24} />
+      {queue.link !== 'online' ? (
+        // Sem internet (cinza) ou sem resposta do servidor (âmbar): o trabalho continua igual. O toque leva à Conexão, nos Ajustes.
+        <Piece row onClick={onQueue} className="hm-queue" ariaLabel={`${LINK_TEXT[queue.link]}. Pode continuar. Ver a conexão nos ajustes`}>
+          <Sphere tone={queue.link === 'no-network' ? 'wait' : 'part'} size={48}>
+            {queue.link === 'no-network' ? <CloudOff size={24} /> : <ServerOff size={24} />}
           </Sphere>
           <span className="hm-queue__text" role="status">
-            <strong>Sem sinal. Pode continuar.</strong>
+            <strong>{LINK_TEXT[queue.link]}</strong>
             <span>
               {n > 0
-                ? `${plural(n, 'registro guardado', 'registros guardados')} no celular. ${n === 1 ? 'Sobe' : 'Sobem'} quando o sinal voltar.`
-                : 'O que você registrar fica guardado no celular e sobe quando o sinal voltar.'}
+                ? `Pode continuar. ${plural(n, 'registro guardado', 'registros guardados')} no aparelho: ${n === 1 ? 'sobe' : 'sobem'} ${back}.`
+                : `Pode continuar. O que você registrar fica guardado no aparelho e sobe ${back}.`}
             </span>
           </span>
+          {onQueue && <ChevronRight size={22} aria-hidden />}
+        </Piece>
+      ) : n > 0 && queue.stuck ? (
+        // O servidor responde, mas recusou o envio (registro grande demais): não é falta de sinal. Cinza de espera; o toque leva aos Ajustes.
+        <Piece row onClick={onQueue} className="hm-queue" ariaLabel={`${UPLOAD_REFUSED.title}. ${plural(n, 'registro guardado', 'registros guardados')} no aparelho. Ver nos ajustes`}>
+          <Sphere tone="wait" size={48}>
+            <CloudUpload size={24} />
+          </Sphere>
+          <span className="hm-queue__text" role="status">
+            <strong>{UPLOAD_REFUSED.title}</strong>
+            <span>
+              Pode continuar. {plural(n, 'registro guardado', 'registros guardados')} no aparelho: {n === 1 ? 'sobe sozinho' : 'sobem sozinhos'} quando o servidor for ajustado. Avise o suporte.
+            </span>
+          </span>
+          {onQueue && <ChevronRight size={22} aria-hidden />}
         </Piece>
       ) : n > 0 ? (
         <Piece row className="hm-queue">
-          <Sphere tone="run" size={48}>
+          <Sphere tone="run" size={48} className={queue.syncing ? undefined : 'sphere--parked'}>
             <CloudUpload size={24} />
           </Sphere>
           <span className="hm-queue__text" role="status">

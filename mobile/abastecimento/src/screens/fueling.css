@@ -46,16 +46,30 @@
 .fl-guide__body { fill: none; stroke: var(--ink-3); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .fl-guide__mark { fill: var(--run-soft); stroke: var(--run); stroke-width: 2.2; }
 .fl-guide__digits { font: 700 15px / 1 var(--disp); letter-spacing: 0.08em; fill: var(--run); }
+/* Tema claro: o visor vazio é vidro de câmera, escuro como a moldura de foto, e não cristal de
+   número. Dentro dele as tintas voltam a ser as de cima de foto (claras nos dois temas). */
+html[data-theme='light'] .fl-finder {
+  --ink-1: var(--photo-ink-strong);
+  --ink-2: var(--photo-ink);
+  --ink-3: var(--photo-ink);
+  --run: var(--photo-run);
+  --run-soft: var(--photo-run-soft);
+  --glass: linear-gradient(172deg, var(--hl-10) 0, var(--hl-03) 40%, transparent 41%);
+  background: var(--photo-bg);
+  box-shadow: var(--photo-shadow);
+}
+/* As cantoneiras e o traço do desenho ficam um tom abaixo do texto. */
+html[data-theme='light'] .fl-finder > i, html[data-theme='light'] .fl-guide__body, html[data-theme='light'] .fl-finder--failed > svg { opacity: 0.72; }
 
 /* ---- Foto tirada ----
    Ocupa a moldura inteira (4:3, a proporção da câmera), sem faixas; em tela baixa a moldura
    fica mais larga que alta e a foto é cortada em cima e embaixo, nunca nas laterais. */
-.fl-shot { position: relative; overflow: hidden; border-radius: var(--r); background: var(--photo-bg); box-shadow: var(--sunken); }
+.fl-shot { position: relative; overflow: hidden; border-radius: var(--r); background: var(--photo-bg); box-shadow: var(--photo-shadow); }
 .fl-shot img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; max-height: clamp(150px, 28vh, 330px); object-fit: cover; }
 /* Tirar de novo: tecla de 56 px no canto de cima, longe do número que a pessoa confere. */
 .fl-shot__key { position: absolute; right: var(--s-2); top: var(--s-2); margin: 0; box-shadow: var(--key-low), 0 0 0 1px var(--sh-55); }
 .fl-shot.is-reading img { filter: brightness(0.62); }
-.fl-shot__scan { position: absolute; left: 0; right: 0; top: 0; height: 34%; background: linear-gradient(180deg, transparent, var(--run-soft) 82%, var(--run) 100%); box-shadow: 0 2px 12px var(--run-glow); animation: fl-scan 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
+.fl-shot__scan { position: absolute; left: 0; right: 0; top: 0; height: 34%; background: linear-gradient(180deg, transparent, var(--photo-run-soft) 82%, var(--photo-run) 100%); box-shadow: 0 2px 12px var(--photo-run-glow); animation: fl-scan 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
 @keyframes fl-scan { from { transform: translateY(-100%); } to { transform: translateY(294%); } }
 
 /* ---- Número lido: mostrador + tecla ---- */
@@ -69,6 +83,12 @@
 .fl-model { display: flex; min-width: 0; white-space: nowrap; }
 .fl-model > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fl-model > span + span { flex: none; white-space: pre; }
+/* Na conferência nada é cortado: sem largura, o combustível desce para a linha de baixo e o modelo quebra.
+   0.61em é a largura de " · ": na linha de baixo o separador fica fora da peça e é recortado; na mesma
+   linha, as duas margens se anulam e o texto fica onde sempre esteve. */
+.fl-sum__sub.fl-model { flex-wrap: wrap; }
+.fl-sum__sub.fl-model > span:first-child { margin-right: 0.61em; white-space: normal; overflow: visible; }
+.fl-sum__sub.fl-model > span + span { margin-left: -0.61em; }
 
 /* Campo digitável: a dica e o erro respiram um pouco mais abaixo do mostrador. */
 .fl .field--keyed .field__hint, .fl .field--keyed .field__error { margin-top: 3px; }
@@ -83,13 +103,13 @@
 
 /* A conta: fim − início = abastecido */
 .fl-calc { display: flex; flex-direction: column; gap: var(--s-2); }
-.fl-math { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px var(--s-2); padding: 9px var(--s-3) 10px; border-radius: var(--r); background: var(--well); box-shadow: var(--sunken); }
+.fl-math { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px var(--s-2); padding: 9px var(--s-3) 10px; border-radius: var(--r); background: var(--inset-bg); box-shadow: var(--sunken-soft); }
 .fl-math__term { display: flex; flex-direction: column; gap: 3px; }
 .fl-math__term small { font-size: var(--fs-1); font-weight: 500; line-height: 1; color: var(--ink-3); }
 .fl-math__term b { font: 600 22px / 1 var(--disp); letter-spacing: 0.015em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); }
 .fl-math > i { font: 500 20px / 22px var(--disp); font-style: normal; color: var(--ink-3); }
 .fl-math__term--out { margin-left: auto; align-items: flex-end; }
-.fl-math__term--out b { font-size: 26px; font-weight: 700; color: var(--ink-digit); text-shadow: var(--digit-glow); }
+.fl-math__term--out b { font-size: 26px; font-weight: 700; color: var(--ink-digit); text-shadow: var(--math-out-glow); }
 
 .fl-math--long { gap: 6px 5px; padding-left: 10px; padding-right: 10px; }
 .fl-math--long .fl-math__term b { font-size: 18px; }
@@ -102,19 +122,21 @@
 .fl-missed .notice > svg { display: none; }
 .fl-missed .notice strong { margin-bottom: 3px; font-size: var(--fs-1); line-height: 1.25; }
 .fl-missed .notice--warn strong { color: var(--part); }
-.fl-thumb { position: relative; flex: none; display: grid; place-items: center; width: 60px; height: 60px; overflow: hidden; border-radius: var(--r); color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken); }
+.fl-thumb { position: relative; flex: none; display: grid; place-items: center; width: 60px; height: 60px; overflow: hidden; border-radius: var(--r); color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken-soft); }
 .fl-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fl-thumb--lg { width: 76px; height: auto; min-height: 76px; }
 .fl-thumb--sm { width: 48px; height: 48px; border-radius: var(--r-sm); }
-.fl-thumb__chip { position: absolute; right: 3px; top: 3px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--ink-1); background: var(--photo-chip); box-shadow: inset 0 1px 0 var(--hl-14), 0 0 0 1px var(--sh-55); }
+.fl-thumb__chip { position: absolute; right: 3px; top: 3px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--ink-1); background: var(--photo-chip); box-shadow: var(--chip-shadow); }
 button.fl-thumb:active { filter: brightness(1.2); }
+/* Tema claro: fio em volta da miniatura, para a foto clara não se perder na peça clara. */
+html[data-theme='light'] .fl-thumb::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--outline); pointer-events: none; }
 
 /* ---- Lista de carros ---- */
 .fl-picker { transition: box-shadow 0.12s; }
-.fl-picker.is-missing .fl-search { box-shadow: var(--sunken), var(--focus-crit); }
+.fl-picker.is-missing .fl-search { box-shadow: var(--field-shadow), var(--focus-crit); }
 .fl-picker__bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); align-items: start; }
-.fl-search { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 14px; border-radius: var(--r); color: var(--ink-3); background: var(--lens); box-shadow: var(--sunken); transition: box-shadow 0.12s; }
-.fl-search:focus-within { box-shadow: var(--sunken), var(--focus); }
+.fl-search { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 14px; border-radius: var(--r); color: var(--ink-3); background: var(--field); box-shadow: var(--field-shadow); transition: box-shadow 0.12s; }
+.fl-search:focus-within { box-shadow: var(--field-shadow), var(--focus); }
 .fl-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; font: 500 17px var(--sans); color: var(--ink-1); caret-color: var(--run); }
 .fl-search input:not(:placeholder-shown) { font: 600 26px var(--disp); letter-spacing: 0.02em; }
 .fl-search input::placeholder { color: var(--ink-3); opacity: 1; }
@@ -123,8 +145,10 @@ button.fl-thumb:active { filter: brightness(1.2); }
 .fl-grid__car .car { font-size: 25px; }
 .fl-grid__car:active { transform: translateY(4px); background: var(--key-face-pressed); box-shadow: var(--key-pressed); }
 .fl-grid__car.is-on { transform: translateY(4px); background: var(--key-face-pressed); box-shadow: var(--key-pressed), var(--focus); }
-.fl-empty { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r); background: var(--well); box-shadow: var(--sunken); font-size: var(--fs-1); line-height: 1.4; color: var(--ink-2); }
+.fl-empty { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r); background: var(--inset-bg); box-shadow: var(--sunken-soft); font-size: var(--fs-1); line-height: 1.4; color: var(--ink-2); }
 .fl-empty b { font-weight: 700; color: var(--ink-1); }
+/* Tema claro: a esfera vazia sobe do encaixe (as duas tinham a mesma cor). */
+html[data-theme='light'] .fl-empty .sphere--off { background: var(--piece-low); box-shadow: var(--relief-low); }
 
 /* ---- Seguir sem o km ---- */
 .fl-nokm { display: flex; align-items: center; gap: var(--s-3); }
@@ -139,19 +163,23 @@ button.fl-thumb:active { filter: brightness(1.2); }
 button.fl-tile { transition: transform var(--tap), filter var(--tap); }
 button.fl-tile:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.92); }
 .fl-tile.is-now { box-shadow: var(--relief), var(--focus); }
-.fl-tile--later { background: none; box-shadow: inset 0 0 0 1px var(--hl-08); }
-.fl-tile__pic { position: relative; display: grid; place-items: center; height: clamp(78px, 11vh, 124px); overflow: hidden; border-radius: var(--r); color: var(--ink-3); background: var(--photo-bg); box-shadow: var(--sunken); }
-.fl-tile.is-now .fl-tile__pic { color: var(--ink-1); }
+.fl-tile--later { background: none; box-shadow: inset 0 0 0 1px var(--outline); }
+.fl-tile__pic { position: relative; display: grid; place-items: center; height: clamp(78px, 11vh, 124px); overflow: hidden; border-radius: var(--r); color: var(--photo-ink); background: var(--photo-bg); box-shadow: var(--photo-shadow); }
+.fl-tile.is-now .fl-tile__pic { color: var(--photo-ink-strong); }
 .fl-tile__pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Selo da câmera no canto de cima da miniatura: o número do visor, no meio, fica à vista. */
-.fl-tile__chip { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--ink-1); background: var(--photo-chip); box-shadow: inset 0 1px 0 var(--hl-14), 0 0 0 1px var(--sh-55); }
-.fl-tile__veil { position: absolute; inset: 0; display: grid; place-items: center; color: var(--run); background: var(--scrim); }
+.fl-tile__chip { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--ink-1); background: var(--photo-chip); box-shadow: var(--chip-shadow); }
+.fl-tile__veil { position: absolute; inset: 0; display: grid; place-items: center; color: var(--photo-run); background: var(--scrim); }
 .fl-tile__row { display: flex; align-items: center; min-height: 26px; justify-content: space-between; gap: var(--s-2); padding: 0 var(--s-1); }
 .fl-tile__row > span { font-size: var(--fs-1); font-weight: 700; }
 .fl-tile__row b { font: 600 25px / 1 var(--disp); letter-spacing: 0.015em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fl-tile__row b.is-long { font-size: 19px; }
 .fl-tile__row em { font-size: var(--fs-1); font-style: normal; color: var(--ink-3); }
 .fl-tile--later .fl-tile__row > span { color: var(--ink-2); }
+/* Tema claro: a moldura da vez é vidro de câmera, com o reflexo do vidro; a da foto que ainda
+   não é a da vez é um encaixe vazio na chapa, sem o bloco escuro. */
+html[data-theme='light'] .fl-tile__pic { background: linear-gradient(172deg, var(--hl-10) 0, var(--hl-03) 40%, transparent 41%), var(--photo-bg); }
+html[data-theme='light'] .fl-tile--later .fl-tile__pic { color: var(--ink-3); background: var(--socket); box-shadow: var(--sunken-soft); }
 .fl-prompt { padding: var(--s-3) var(--s-4) var(--s-4); text-align: center; font-size: 17px; line-height: 1.4; color: var(--ink-2); }
 .fl-prompt b { font-weight: 700; color: var(--ink-1); }
 
@@ -230,7 +258,7 @@ button.fl-tile:active:not(:disabled) { transform: translateY(1px); filter: brigh
   .fl-math { padding-top: 7px; padding-bottom: 7px; }
   /* Na conferência os três passos já estão feitos: em tela baixa ficam só as três esferas,
      pequenas e ligadas pelo canal aceso, e o espaço vai para as leituras. */
-  .fl--review > .rail { --sphere: 24px; --halo: 3px; --rail-pad: 2px; padding-bottom: 0; }
+  .fl--review > .rail { --rail-sphere: 24px; --halo: 3px; --rail-pad: 2px; padding-bottom: 0; }
   .fl--review > .rail .sphere { width: 24px; height: 24px; }
   .fl--review > .rail .sphere svg { width: 14px; height: 14px; }
   .fl--review > .rail .rail__label { display: none; }

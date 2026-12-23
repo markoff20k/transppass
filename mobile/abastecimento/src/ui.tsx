@@ -3,7 +3,8 @@
  *
  *  Screen      moldura da tela: cabeçalho, corpo que rola e rodapé preso, com a área segura.
  *  TopBar      cabeçalho: símbolo da Transppass na placa afundada, sobretítulo, título, voltar (tecla de 56 px) e o lado direito.
- *  StatusPill  indicador de sinal do cabeçalho: Online (verde), Enviando ou N na fila (azul), Sem sinal (cinza).
+ *  StatusPill  indicador de sinal do cabeçalho: Online (verde), Enviando ou N na fila (azul), Sem internet (cinza),
+ *              Sem resposta do servidor (âmbar). Servidor recusou o envio (registro grande demais): N na fila, cinza de espera.
  *  Panel       painel afundado: um por tela, recebe as peças.
  *  Piece       peça em relevo dentro do painel (vira botão quando recebe onClick).
  *  Lens        número em mostrador com vidro (litros, km).
@@ -18,6 +19,7 @@
  *  EditKey     tecla de corrigir (lápis, 56 px de largura): a mesma no carro, no hodômetro, na bomba e na conferência.
  *  Notice      aviso dentro da tela: informação, atenção (âmbar), crítico (vermelho discreto), pronto. `inset` é o aviso dentro de uma peça.
  *  State, Led  estado em texto com ponto de luz, ponto de luz.
+ *  Segmented   opção exclusiva num trilho afundado (Ajustes › Tema): a ativa é a placa em relevo com o ponto de luz.
  *  PinSheet    folha do PIN: mostrador de 6 pontos com o olho e teclado 3 x 4 de teclas com curso.
  *  Flash       faixa de aviso no topo do corpo da tela (Registrado, erro): empurra o conteúdo, não cobre nada, e some sozinha.
  *  CarName     prefixo do carro com o lote em negrito.
@@ -26,6 +28,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { AlertTriangle, ArrowLeft, Check, Delete, Eye, EyeOff, Info, LoaderCircle, Pencil, X } from 'lucide-react';
 import { PIN_MAX_LENGTH, PIN_MIN_LENGTH, type FuelVehicle } from '@app/shared';
 import { TransppassMark } from './brand/transppass-logo';
+import { LINK_TEXT } from './lib/link';
 import type { QueueState } from './lib/sync';
 
 /** Cores de estado: execução azul, espera cinza, peça âmbar, atraso roxo, pronto verde, crítico vermelho. */
@@ -223,8 +226,8 @@ export function StepRail({
 // ---------------------------------------------------------------------------
 // Indicadores
 
-export function Led({ tone = 'ok' }: { tone?: Tone }) {
-  return <i className={cx('led', tone !== 'ok' && `led--${tone}`)} aria-hidden />;
+export function Led({ tone = 'ok', className }: { tone?: Tone; className?: string }) {
+  return <i className={cx('led', tone !== 'ok' && `led--${tone}`, className)} aria-hidden />;
 }
 
 /** Estado em texto, com o ponto de luz na frente: "enviado", "na fila". */
@@ -237,18 +240,49 @@ export function State({ tone = 'wait', children }: { tone?: Tone; children: Reac
   );
 }
 
+/** Opção exclusiva: um trilho afundado com as opções lado a lado; a ativa é a placa em relevo com o ponto de luz. */
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={cx('seg__opt', o.value === value && 'is-on')} onClick={() => o.value !== value && onChange(o.value)}>
+          {o.value === value && <Led />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Indicador de sinal do cabeçalho. O toque abre os Ajustes (fila de envio). */
 export function StatusPill({ q, onClick }: { q: QueueState; onClick?: () => void }) {
-  const offline = !q.online;
+  const offline = q.link !== 'online';
   // Com sinal e fila parada (o servidor devolveu erro e a fila espera a próxima tentativa), não diz "Enviando".
-  const waiting = !offline && q.pending > 0 && !q.syncing;
-  const label = offline ? 'Sem sinal' : waiting ? `${q.pending} na fila` : q.pending ? 'Enviando' : 'Online';
+  const waiting = !offline && q.pending > 0 && (!q.syncing || !!q.stuck);
+  // Ao abrir, até o servidor responder (ou o Android dizer que não há rede), ninguém disse "Online" ainda.
+  const checking = !offline && !q.checked && q.pending === 0;
+  const label = offline ? LINK_TEXT[q.link] : checking ? 'Verificando' : waiting ? `${q.pending} na fila` : q.pending ? 'Enviando' : 'Online';
   const count = q.pending > 0 && !waiting;
+  // O servidor responde, mas recusou o envio (registro grande demais): não é falta de sinal. A fila parada fica em cinza de espera.
+  const stuck = waiting && !!q.stuck;
   return (
-    <button type="button" className={cx('status', count && 'status--count')} onClick={onClick} aria-label={`${label}${count ? `, ${q.pending} na fila` : ''}. Abrir os ajustes`}>
+    <button
+      type="button"
+      className={cx('status', count && 'status--count', offline && 'status--off')}
+      onClick={onClick}
+      aria-label={`${label}${count ? `, ${q.pending} na fila` : ''}${stuck ? ': o servidor recusou o envio' : ''}. Abrir os ajustes`}
+    >
       <span>
-        <Led tone={offline ? 'wait' : q.pending ? 'run' : 'ok'} />
-        <b>{label}</b>
+        {/* Sem internet é cinza (não há o que esperar do servidor); sem resposta do servidor é âmbar. */}
+        <Led tone={q.link === 'no-network' || checking || stuck ? 'wait' : q.link === 'no-server' ? 'part' : q.pending ? 'run' : 'ok'} className={waiting && !stuck ? 'led--parked' : undefined} />
+        {q.link === 'no-server' ? (
+          // Em tela estreita fica "Sem resposta"; o nome inteiro vai para o leitor de tela e para os Ajustes.
+          <b>
+            Sem resposta<i className="status__tail"> do servidor</i>
+          </b>
+        ) : (
+          <b>{label}</b>
+        )}
         {count && (
           <em>
             {q.pending}
@@ -612,6 +646,8 @@ export function Notice({
   children,
   icon,
   inset,
+  className,
+  reveal,
 }: {
   tone?: 'info' | 'warn' | 'crit' | 'ok';
   title?: ReactNode;
@@ -619,10 +655,17 @@ export function Notice({
   icon?: ReactNode;
   /** Dentro de uma peça: o aviso vira um encaixe com o véu da cor, no lugar de relevo sobre relevo. */
   inset?: boolean;
+  className?: string;
+  /** Ao aparecer, a tela rola até o aviso inteiro ficar à vista (ele traz um botão dentro). */
+  reveal?: boolean;
 }) {
   const Icon = NOTICE_ICON[tone];
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reveal) box.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [reveal]);
   return (
-    <div className={cx('notice', `notice--${tone}`, inset && 'notice--inset')} role={tone === 'crit' ? 'alert' : undefined}>
+    <div ref={box} className={cx('notice', `notice--${tone}`, inset && 'notice--inset', className)} role={tone === 'crit' ? 'alert' : undefined}>
       {icon ?? <Icon size={22} aria-hidden />}
       <div className="grow">
         {title && <strong>{title}</strong>}

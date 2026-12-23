@@ -1,0 +1,85 @@
+/*
+ * Diagnóstico de conexão (prefixo dg-). Só o que as peças de ui.tsx não trazem prontas.
+ * Cores sempre pelas variáveis do tema (src/styles.css): nenhuma cor literal aqui, e a tela
+ * acompanha o tema escuro e o claro. Cantos de 8 e 6 px; 999 px só em ponto e barra.
+ */
+
+/* Um painel só: o resultado em cima, as verificações embaixo. Em tela larga, lado a lado. */
+.dg { gap: var(--s-3); }
+.dg-head { display: flex; flex-direction: column; min-width: 0; }
+.dg-list { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.dg-list__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-1) 0 6px; }
+/* Abrir ou recolher todos os detalhes: texto com 44 px de toque, sem relevo (a ação da tela é o relatório). */
+.dg-all { min-height: 44px; padding: 0 var(--s-2); border-radius: var(--r-sm); font-size: var(--fs-1); font-weight: 600; color: var(--ink-2); transition: background var(--tap); }
+.dg-all:active { background: var(--press); }
+.dg-steps { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+
+/* ---- Resultado (e o progresso, enquanto roda) ---- */
+.dg-verdict { --tone: var(--run); --veil: transparent; gap: 14px; background: linear-gradient(var(--veil), var(--veil)), var(--piece); }
+.dg-verdict--ok { --tone: var(--ok); --veil: var(--ok-soft); }
+.dg-verdict--part { --tone: var(--part); --veil: var(--part-soft); }
+.dg-verdict--wait { --tone: var(--wait); --veil: var(--wait-soft); }
+.dg-verdict__head { display: flex; align-items: center; gap: var(--s-3); }
+.dg-verdict__head .t-label { display: block; margin-bottom: 2px; }
+.dg-verdict__title { font: 600 26px / 1.12 var(--disp); letter-spacing: 0.01em; color: var(--ink-1); text-wrap: balance; }
+.dg-verdict .t-lead { color: var(--ink-1); }
+/* O que fazer: um encaixe dentro da peça, com o ponto da cor do resultado em cada linha. A base é a
+   do encaixe que leva véu (--tint-base): no escuro é o próprio encaixe; no claro, clara, para o
+   texto não ficar sobre cinza dentro da peça creme. */
+.dg-todo { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r); background: var(--tint-base); box-shadow: var(--tint-shadow); }
+.dg-advice { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-1); line-height: 1.4; color: var(--ink-1); }
+.dg-advice li { position: relative; padding-left: 18px; overflow-wrap: anywhere; }
+.dg-advice li::before { content: ''; position: absolute; left: 2px; top: 0.5em; width: 7px; height: 7px; border-radius: var(--r-full); background: var(--tone); }
+.dg-verdict__meta { font-size: var(--fs-1); color: var(--ink-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dg-progress { display: block; }
+
+/* ---- Cada verificação: uma linha em relevo, com o ponto de luz do resultado ---- */
+.dg-step { gap: 0; min-height: 0; padding: 0; }
+.dg-step__head { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 64px; padding: 11px 10px 11px var(--s-3); border-radius: var(--r); text-align: left; transition: background var(--tap); }
+button.dg-step__head:active { background: var(--press-soft); }
+/* A luz fica na altura da primeira linha do texto. */
+.dg-step__light { flex: none; display: grid; place-items: center; width: 18px; height: 22px; color: var(--run); }
+.dg-step__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dg-step__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.dg-step__top b { min-width: 0; font-size: var(--fs-1); font-weight: 700; line-height: 1.35; color: var(--ink-1); }
+.dg-step__top i { flex: none; font-style: normal; font-size: var(--fs-1); font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.dg-step__sum { font-size: var(--fs-1); line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.dg-step--pending .dg-step__top b { font-weight: 600; color: var(--ink-2); }
+.dg-step__chev { align-self: center; color: var(--ink-3); transition: transform 0.16s ease; }
+.dg-step.is-open .dg-step__chev { transform: rotate(180deg); }
+
+/* A palavra do resultado, na cor do estado: a cor nunca é o único sinal. */
+.dg-word { font-style: normal; font-weight: 700; color: var(--wait); }
+.dg-word--ok { color: var(--ok); }
+.dg-word--part { color: var(--part); }
+.dg-word--late { color: var(--late); }
+.dg-word--run { color: var(--run-on-panel); }
+
+/* Envio grande em rede medida: a tecla de confirmar fica na própria linha do passo. */
+.dg-step__ask { display: flex; flex-direction: column; margin: 0 10px 10px; }
+
+/* Detalhe técnico: letra de máquina menor, num encaixe, quebrando em qualquer ponto e copiável. */
+.dg-step__raw { display: flex; flex-direction: column; gap: 5px; margin: 0 10px 10px; padding: 10px var(--s-3); border-radius: var(--r-sm); background: var(--inset-bg); box-shadow: var(--sunken-soft); font: 500 13px / 1.45 ui-monospace, 'Roboto Mono', Menlo, Consolas, monospace; color: var(--ink-2); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; animation: fade-in 0.16s ease-out both; }
+
+/* Tablet deitado e telas largas: o resultado à esquerda, parado; as verificações à direita. */
+@media (min-width: 900px) {
+  .dg { display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; align-items: start; gap: var(--s-3); padding: var(--s-3); }
+  .dg-head { position: sticky; top: 0; }
+}
+
+/* Celular estreito: o tempo desce para a linha do resumo não espremer o nome do passo. */
+@media (max-width: 350px) {
+  .dg-step__top { flex-direction: column; gap: 0; }
+  .dg-verdict__title { font-size: 23px; }
+}
+
+/* ---- Rodapé: enxuto, para sobrar tela para o resultado ---- */
+/* Celular: a ação em cima, as duas teclas embaixo; o aviso só aparece quando há o que dizer. */
+.dg-foot { display: flex; flex-direction: column; gap: var(--s-2); }
+/* Tablet e telas largas: as três numa linha só, com a ação maior. */
+@media (min-width: 700px) {
+  .dg-foot { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: var(--s-3); row-gap: var(--s-2); }
+  .dg-foot .foot__row { display: contents; }
+  .dg-foot .btn { min-height: var(--action-h); }
+  .dg-foot .foot__note { grid-column: 1 / -1; grid-row: 2; }
+}

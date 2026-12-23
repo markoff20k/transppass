@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- O mesmo grafite da variável chassis-2 de src/styles.css: janela de abertura, fundo da janela,
-         barra de status e barra de navegação. Trocar aqui e lá juntos. -->
+    <!-- O mesmo grafite da variável chassis-2 de src/styles.css (tema escuro): janela de abertura, fundo da janela,
+         barra de status e barra de navegação. Trocar aqui e lá juntos (src/lib/theme.test.ts confere). -->
     <color name="chassis">#171817</color>
     <!-- O mesmo cinza claro da variável ink-2: realce dos controles do sistema (seleção de texto, rolagem). -->
     <color name="ink_soft">#CDD0CC</color>
+    <!-- Tema claro: a chapa (chassis-2 do tema claro) e a tinta do símbolo na janela de abertura. -->
+    <color name="chassis_light">#DFE2DC</color>
+    <color name="splash_ink_light">#232423</color>
+    <!-- Android 8.0 não escurece os ícones da barra de navegação: no tema claro ela fica grafite (bar-2). -->
+    <color name="nav_fallback">#252827</color>
+    <!-- Tema "Automático": a janela de abertura segue o aparelho. Aqui o modo claro; em values-night, o escuro. -->
+    <color name="splash_auto">#DFE2DC</color>
+    <color name="splash_auto_ink">#232423</color>
 </resources>

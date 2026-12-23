@@ -1,0 +1,39 @@
+/*
+ * Conexão: o bloco dos Ajustes e o teste da tela de entrar. Só o que as peças de ui.tsx não
+ * trazem prontas. Cores sempre pelas variáveis do tema (src/styles.css).
+ */
+
+/* Rede, servidor e última chamada: nome à esquerda, valor à direita, um fio entre as linhas. */
+.cx-facts { display: flex; flex-direction: column; margin: 0; }
+.cx-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); padding: 9px 0; }
+.cx-facts > div + div { box-shadow: inset 0 1px 0 var(--line); }
+.cx-facts > div:first-child { padding-top: 0; }
+.cx-facts > div:last-child { padding-bottom: 0; }
+.cx-facts dt { flex: none; font-size: var(--fs-1); font-weight: 600; color: var(--ink-2); }
+.cx-facts dd { min-width: 0; margin: 0; font-size: var(--fs-1); text-align: right; color: var(--ink-1); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* O que fazer e o detalhe técnico: um encaixe só, com o véu âmbar de atenção. */
+.cx-why { display: flex; flex-direction: column; gap: 10px; padding: var(--s-3); border-radius: var(--r); background: linear-gradient(var(--why-veil, var(--part-soft)), var(--why-veil, var(--part-soft))), var(--tint-base); box-shadow: var(--tint-shadow); }
+/* Sem internet: a orientação acompanha o estado (ver --nonet em styles.css). */
+.cx-why--nonet { --why-veil: var(--nonet-soft); --why-dot: var(--nonet); }
+/* O servidor recusou o envio: não é falta de sinal. Cinza de espera, como o selo e a fila. */
+.cx-why--wait { --why-veil: var(--wait-soft); --why-dot: var(--wait); }
+.cx-advice { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-1); line-height: 1.4; color: var(--ink-1); }
+.cx-advice li { position: relative; padding-left: 16px; }
+.cx-advice li::before { content: ''; position: absolute; left: 2px; top: 0.55em; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--why-dot, var(--part)); }
+/* Texto cru do erro, para fotografar: letra menor, de máquina, quebrando em qualquer ponto. */
+.cx-raw { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-top: 10px; box-shadow: inset 0 1px 0 var(--line); font: 500 13px / 1.4 ui-monospace, 'Roboto Mono', Menlo, Consolas, monospace; color: var(--ink-2); overflow-wrap: anywhere; user-select: text; }
+.cx-raw span + span { color: var(--ink-3); }
+
+.cx-test { display: flex; flex-direction: column; gap: var(--s-3); }
+/* As duas teclas lado a lado (aviso da tela de entrar): metade para cada uma. */
+.cx-pair { display: flex; gap: var(--s-2); }
+.cx-pair > .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+/* No aviso, usam a largura toda dele, por baixo do ícone (22 px + o vão). */
+.notice .cx-pair { margin-left: calc(-22px - var(--s-3)); }
+/* Em celular o nome ocupa a tecla inteira: sem o ícone. */
+@media (max-width: 480px) { .cx-pair > .btn svg { display: none; } }
+
+/* Dentro do aviso da tela de entrar: o teste vem logo abaixo do motivo. */
+.notice .cx-test { margin-top: 10px; }
+.notice .cx-why { background: var(--tint-base); }

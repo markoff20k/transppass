@@ -7,7 +7,8 @@ const config: CapacitorConfig = {
   android: {
     // Celular da bomba: sem depuração remota no APK de produção.
     webContentsDebuggingEnabled: process.env.FUEL_DEBUG === '1',
-    // O grafite do chassi (--chassis-2) atrás da página: sem clarão ao abrir.
+    // O grafite do chassi (--chassis-2 do tema escuro, o padrão) atrás da página: sem clarão ao abrir.
+    // Com o tema claro, o Android troca esse fundo ao abrir (MainActivity e AppFramePlugin).
     backgroundColor: '#171817',
   },
   plugins: {

@@ -18,7 +18,7 @@ const api = vi.hoisted(() => {
 });
 
 vi.mock('@capacitor/network', () => ({ Network: { getStatus: async () => ({ connected: true }), addListener: async () => ({ remove: async () => undefined }) } }));
-vi.mock('./api', () => ({ ApiError: api.ApiError, call: api.call }));
+vi.mock('./api', () => ({ ApiError: api.ApiError, call: api.call, ping: vi.fn(), onLastCall: () => () => undefined }));
 vi.mock('./storage', () => ({
   idb: {
     all: async () => [...db.rows.values()],

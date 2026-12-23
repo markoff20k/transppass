@@ -22,9 +22,11 @@ import { enqueue, onQueue, startSync, type QueueState } from './lib/sync';
 import { DRAFT_MAX_AGE_MS, addRecord, forgetLegacyShift, markRefused, recordsOfDay, resumableDraft, type DayRecord, type SavedDraft } from './lib/today';
 import { LoginFlow, WhoScreen } from './screens/auth';
 import { CarStep, OdometerStep, PumpEndStep, PumpStartStep, ReviewStep, draftLiters, draftView, emptyDraft, type Draft } from './screens/fueling';
+import { Diagnostics } from './screens/diagnostics';
 import { HomeScreen } from './screens/home';
 import { Settings } from './screens/settings';
 import { Boot, bootSeen } from './boot';
+import { showAppBars } from './lib/theme';
 import { Flash, FlashContext, PinSheet, StatusPill, TopBar, carLabel, fmtL, type FlashMessage, type FlashTone } from './ui';
 
 type View = 'boot' | 'login' | 'who' | 'home' | 'car' | 'odo' | 'pumpStart' | 'pumpEnd' | 'review' | 'settings';
@@ -67,6 +69,13 @@ export function App() {
   /** Quando o carro em andamento foi mexido pela última vez. */
   const draftAt = useRef(0);
   const settingsBack = useRef<View>('home');
+  /** Ajustes aberto pelo selo sem estar "Online": a tela já abre na Conexão. */
+  const [settingsFocus, setSettingsFocus] = useState<'connection' | null>(null);
+  /**
+   * Diagnóstico de conexão: fica por cima da tela em que a pessoa estava (entrar, Ajustes), sem
+   * login e sem desmontar nada. Voltar devolve a pessoa de onde veio, com o que já tinha digitado.
+   */
+  const [diagnosing, setDiagnosing] = useState(false);
 
   const home = useCallback((u: DeviceUser | null, list: DeviceUser[]) => setView(u ? 'home' : list.length ? 'who' : 'login'), []);
 
@@ -111,6 +120,8 @@ export function App() {
   }, [view]);
   useEffect(() => {
     if (boot !== 'leaving') return;
+    // As barras do Android passam da abertura para as das telas (no claro: barra de status grafite).
+    showAppBars();
     const t = setTimeout(() => setBoot('off'), 260);
     return () => clearTimeout(t);
   }, [boot]);
@@ -170,6 +181,8 @@ export function App() {
       if (!pinBusy) setPin(null);
       return;
     }
+    // O diagnóstico está por cima: voltar fecha só ele.
+    if (diagnosing) return setDiagnosing(false);
     if (view === 'boot') return;
     if (view === 'login') {
       // Dentro da entrada (criar a senha, PIN): volta para o e-mail e a senha.
@@ -236,20 +249,24 @@ export function App() {
   };
 
   const vehicles = useMemo(() => setup?.data.vehicles ?? [], [setup]);
-  const q = queue ?? { pending: 0, pendingIds: [], rejected: [], online: true, syncing: false, lastSyncAt: null, lastError: null };
+  const q: QueueState = queue ?? { pending: 0, pendingIds: [], rejected: [], link: 'online', online: true, checked: false, syncing: false, lastSyncAt: null, lastError: null, stuck: null };
   const queuedIds = useMemo(() => new Set(q.pendingIds), [q.pendingIds]);
   const today = useMemo(() => recordsOfDay(records, now), [records, now]);
 
-  const openSettings = () => {
+  const openSettings = (focus: 'connection' | null = null) => {
     settingsBack.current = view === 'settings' ? 'home' : view;
+    setSettingsFocus(focus);
     setView('settings');
   };
+  /** O toque no selo do cabeçalho. Sem estar "Online", os Ajustes abrem na Conexão: o diagnóstico fica a um toque. */
+  const fromPill = () => openSettings(q.link !== 'online' || q.stuck ? 'connection' : null);
+  const diagnose = () => setDiagnosing(true);
 
   const mainTop = (
     <TopBar
       eyebrow="Abastecimento"
       title={current ? `Olá, ${current.name.split(/\s+/)[0]}` : 'Abastecimento'}
-      right={<StatusPill q={q} onClick={openSettings} />}
+      right={<StatusPill q={q} onClick={fromPill} />}
     />
   );
 
@@ -334,7 +351,8 @@ export function App() {
       <LoginFlow
         hasUsers={users.length > 0}
         onCancel={() => home(current, users)}
-        onSettings={openSettings}
+        onSettings={() => openSettings()}
+        onDiagnose={diagnose}
         backRef={loginBack}
         onReady={async (u) => {
           const list = await upsertUser(u);
@@ -352,7 +370,7 @@ export function App() {
     screen = (
       <WhoScreen
         users={users}
-        right={<StatusPill q={q} onClick={openSettings} />}
+        right={<StatusPill q={q} onClick={fromPill} />}
         // "Trocar pessoa" com alguém já escolhido: dá para desistir e voltar à tela inicial dela.
         onBack={current && view === 'who' ? () => setView('home') : undefined}
         onPick={async (u) => {
@@ -374,6 +392,8 @@ export function App() {
         setup={setup}
         users={users}
         canEditServer={Capacitor.isNativePlatform() && q.pending === 0}
+        focus={settingsFocus}
+        onDiagnose={diagnose}
         onBack={() => setView(settingsBack.current === 'settings' ? 'home' : settingsBack.current)}
         onRefreshSetup={async () => {
           const s = await refreshSetup(current ?? users[0] ?? null);
@@ -450,7 +470,7 @@ export function App() {
     screen = (
       <ReviewStep
         draft={draft}
-        online={q.online}
+        link={q.link}
         onBack={() => setView('pumpEnd')}
         onEdit={setView}
         onConfirm={register}
@@ -463,7 +483,8 @@ export function App() {
         records={today}
         queuedIds={queuedIds}
         queue={q}
-        onQueue={openSettings}
+        // Registro recusado ou envio parado: a fila fica no topo dos Ajustes. Sem sinal: a Conexão.
+        onQueue={() => openSettings(q.rejected.length === 0 && q.link !== 'online' ? 'connection' : null)}
         // Carro em andamento (o aplicativo fechou ou a pessoa voltou até aqui): a tela oferece
         // continuar dele, e só descarta as leituras com a confirmação de quem está abastecendo.
         resume={draft.vehicle ? { car: carLabel(draft.vehicle), pumpStart: draft.pumpStart, next: draftView(draft), onContinue: () => setView(draftView(draft)) } : null}
@@ -479,9 +500,14 @@ export function App() {
   return (
     <>
       {/* Com a folha do PIN aberta, a tela de trás fica inerte: nem o toque nem o leitor de tela chegam nela. */}
-      <div className="stage" inert={pin ? true : undefined}>
+      <div className="stage" inert={pin || diagnosing ? true : undefined}>
         <FlashContext.Provider value={<Flash message={flash} onDone={clearFlash} />}>{screen}</FlashContext.Provider>
       </div>
+      {diagnosing && (
+        <div className="stage stage--over">
+          <Diagnostics onClose={() => setDiagnosing(false)} />
+        </div>
+      )}
       {pin && (
         <PinSheet
           title={pin.title}

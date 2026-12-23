@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema "Automático" com o aparelho no modo escuro: a janela de abertura é a do tema escuro. -->
+    <color name="splash_auto">#171817</color>
+    <color name="splash_auto_ink">#F4F4F2</color>
+</resources>

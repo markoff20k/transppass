@@ -6,8 +6,26 @@
     <meta name="theme-color" content="#171817" />
     <meta name="color-scheme" content="dark" />
     <title>Abastecimento</title>
-    <!-- O mesmo grafite da janela de abertura (--chassis-2), antes de o CSS chegar: sem clarão. -->
-    <style>html, body { background: #171817; }</style>
+    <!-- Tema antes do primeiro quadro: a escolha guardada no aparelho (cópia mantida por src/lib/theme.ts);
+         sem escolha, Escuro. "auto" segue o aparelho. Mesma regra de asChoice e resolveTheme. -->
+    <script>
+      (function () {
+        var c = 'dark';
+        try {
+          var v = JSON.parse(localStorage.getItem('CapacitorStorage.theme'));
+          if (v === 'light' || v === 'dark' || v === 'auto') c = v;
+        } catch (e) {}
+        var t = c === 'auto' ? (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : c;
+        document.documentElement.setAttribute('data-theme', t);
+        document.querySelector('meta[name="color-scheme"]').setAttribute('content', t);
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'light' ? '#dfe2dc' : '#171817');
+      })();
+    </script>
+    <!-- A mesma cor da janela de abertura (--chassis-2 do tema), antes de o CSS chegar: sem clarão. -->
+    <style>
+      html, body { background: #171817; }
+      html[data-theme='light'], html[data-theme='light'] body { background: #dfe2dc; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>Diagnóstico de conexão · prévia</title>
+    <!--
+      Página de prévia da tela "Diagnóstico de conexão", só para o navegador (npm run dev).
+      Não entra no APK: o build só leva o index.html.
+        /diag-preview.html?diag=<cenário>&theme=light
+      Cenários: ver SIM_SCENARIOS em src/lib/netdiag-sim.ts.
+    -->
+    <script>
+      document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') === 'light' ? 'light' : 'dark';
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/screens/diagnostics.preview.tsx"></script>
+  </body>
+</html>

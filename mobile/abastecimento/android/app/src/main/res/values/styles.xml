@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Tema do aplicativo: escuro, com as barras do sistema na cor do chassi. -->
+    <!-- Tema do aplicativo. As cores daqui são as do tema escuro, que é o de quem nunca escolheu; com o tema
+         claro, o aplicativo repinta as barras e o fundo da janela ao abrir (MainActivity, AppFramePlugin). -->
     <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">@color/chassis</item>
         <item name="colorPrimaryDark">@color/chassis</item>
@@ -29,6 +30,27 @@
         <item name="android:statusBarColor">@color/chassis</item>
         <item name="android:navigationBarColor">@color/chassis</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+
+    <!-- Janela de abertura do tema claro e do "Automático". O Android 13 em diante passa a abrir com
+         uma delas quando a pessoa escolhe o tema em Ajustes (AppFramePlugin.setSplash); o padrão do
+         manifesto continua sendo a grafite acima, que é a de quem nunca escolheu. -->
+    <style name="AppTheme.Launch.Light" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/chassis_light</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark_light</item>
+        <item name="android:statusBarColor">@color/chassis_light</item>
+        <item name="android:navigationBarColor">@color/chassis</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+
+    <style name="AppTheme.Launch.Auto" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_auto</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark_auto</item>
+        <item name="android:statusBarColor">@color/splash_auto</item>
+        <item name="android:navigationBarColor">@color/chassis</item>
+        <item name="android:windowLightStatusBar">@bool/splash_auto_light_bars</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>
