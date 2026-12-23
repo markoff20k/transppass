@@ -4400,6 +4400,89 @@ a.bus-card:hover { transform: translateY(-1px); }
 
 .header__btn--theme { width: 36px; padding: 0; }
 
+/*
+ * Perfil no cabeçalho: a foto da pessoa (ou as iniciais) num medalhão redondo de 32 px dentro
+ * do botão de 36 px, par da bandeira do idioma. O chassi é escuro nos dois temas e nas duas
+ * marcas, por isso as cores daqui são fixas: o aro usinado claro segura a foto escura; o fio
+ * escuro e a sombra interna seguram a foto clara.
+ */
+.header__profile,
+.header__profile:hover {
+  background: transparent;
+}
+
+.tp-avatar {
+  --avatar-size: 32px;
+  --avatar-rim: 2px;
+  position: relative;
+  flex: none;
+  display: block;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+  background: conic-gradient(from 215deg, #ffffff, #9fa29e 22%, #eef0ee 46%, #7f827e 70%, #d9dbd8 88%, #ffffff);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(255 255 255 / 0),
+    0 1px 2px rgb(0 0 0 / 0.6),
+    0 3px 8px -2px rgb(0 0 0 / 0.5);
+  transition: box-shadow var(--tp-duration-fast) var(--tp-ease);
+}
+
+/* Sem foto: grafite neutro, nunca a cor da marca. */
+.tp-avatar__img {
+  position: absolute;
+  inset: var(--avatar-rim);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tp-graphite-600) 70%, var(--tp-graphite-700)), var(--tp-graphite-700));
+}
+
+.tp-avatar__img img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+
+.tp-avatar::after {
+  content: '';
+  position: absolute;
+  inset: var(--avatar-rim);
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.45),
+    inset 0 2px 3px rgb(0 0 0 / 0.45);
+}
+
+.tp-avatar__ini {
+  font-family: var(--tp-font-display);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-indent: 0.04em;
+  color: #fff;
+}
+
+/* Hover próprio: o fundo do botão não acende; o aro clareia e ganha um halo, que fecha nos 36 px do botão. */
+.header__profile:hover .tp-avatar {
+  background: conic-gradient(from 215deg, #ffffff, #c3c6c2 22%, #ffffff 46%, #a3a6a2 70%, #f1f2f1 88%, #ffffff);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.55),
+    0 0 0 2px rgb(255 255 255 / 0.16),
+    0 1px 2px rgb(0 0 0 / 0.6),
+    0 3px 8px -2px rgb(0 0 0 / 0.5);
+}
+
+/* Foco de teclado: vale o anel do chassi (.header__btn:focus-visible), igual ao dos vizinhos. */
+
 .header__theme-icon {
   display: inline-flex;
   animation: theme-icon-in 0.35s var(--tp-ease) both;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, PanelLeft, Plus, Sun, UserRound } from 'lucide-react';
+import { ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, PanelLeft, Plus, Sun } from 'lucide-react';
 import { MAX_SHORTCUTS, type DemoPulseResult, type DemoStatus, type PublicUser } from '@app/shared';
 import { Theme } from '@app/design-kit';
 import { useAuth } from '@/features/auth/use-auth';
@@ -17,6 +17,7 @@ import { formatDateTime } from '@/lib/format';
 import { usePageHeaderSpec } from './page-header.context';
 import { navItemsFor, type NavItem } from './nav';
 import { Modal } from '@/components/ui/modal';
+import { Avatar } from '@/components/ui/avatar';
 import { AlertsCenter } from '@/features/alerts/alerts-center';
 
 interface Props {
@@ -85,11 +86,25 @@ export function Header({ onOpenDrawer, collapsed, onToggleCollapse, collapseHint
         <LanguageToggle />
         <ThemeToggle />
         <AlertsCenter />
-        <Link to="/perfil" className="header__btn header__profile" aria-label={t.header.profile} title={t.header.profile}>
-          <UserRound />
-        </Link>
+        <ProfileLink />
       </div>
     </header>
+  );
+}
+
+/**
+ * Meu perfil: a foto da pessoa num medalhão redondo dentro do botão, que segue do
+ * tamanho dos vizinhos (36 px). Sem foto, as iniciais. A conta vem do useAuth, então a
+ * foto trocada em Meu perfil aparece aqui assim que é salva.
+ */
+function ProfileLink() {
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const label = user?.name ? `${t.header.profile} · ${user.name}` : t.header.profile;
+  return (
+    <Link to="/perfil" className="header__btn header__profile" aria-label={label} title={label}>
+      <Avatar name={user?.name} src={user?.avatarUrl} />
+    </Link>
   );
 }
 
