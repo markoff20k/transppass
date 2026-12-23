@@ -683,7 +683,11 @@ describe('quadro_daily', () => {
     expect(out.disponibilidade).toMatchObject({ agora: '93,6%', media7Dias: '95,9%', meta: '93%' });
     expect(out.retrabalho).toMatchObject({ taxa: '25,0%', inspecoes: 12, reprovacoes: 3 });
     expect(out.quebras).toMatchObject({ ontem: 12, ultimos7Dias: 140, mediaPorDia7Dias: 20, ontemEh: '21/12/2026' });
-    expect(out.os).toMatchObject({ abertas: 20, comPrevisaoVencida: 5, liberadasOntem: 2 });
+    expect(out.os).toMatchObject({ abertas: 20, comPrevisaoVencida: 5, liberadasOntem: 2, carrosNaFilaDaGaragem: 8, carrosAguardandoPeca: 3 });
+    // Os dois números são o fluxo da garagem (carros), não OS contadas pelo status.
+    expect(out.os.filaEPecaSaoDoFluxo).toContain('frota_agora');
+    expect(JSON.stringify(out.os)).not.toMatch(/osComStatus|naoEOFluxo/);
+    expect(out.viagensPerdidas).toMatchObject({ ontem: 4, ultimos7Dias: 30, ultimos30Dias: 1378 });
     expect(out.checklistDiarioHoje).toEqual({ frota: 456, carrosComChecklistHoje: 200, reprovados: 3 });
     expect(out.carrosComDuasOuMaisQuebrasEm30Dias.lista).toEqual([{ carro: '81759', quebras: 4, ultima: '20/12/2026' }]);
     expect(out.carrosComDuasOuMaisQuebrasEm30Dias.nota).toContain('falhas_reincidentes');
@@ -693,15 +697,29 @@ describe('quadro_daily', () => {
   });
 
   it('remessa antiga: o zero de ontem e dos 7 dias vira "Sem dados para este período", com a última quebra', async () => {
-    const d = board({ events: { yesterday: 0, last7: 0, avgPerDay7: 0 }, lostTrips: { yesterday: 0, last7: 0, last30: 1378, note: 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)' } });
+    // A Daily devolve nulo na janela inteira depois da última ocorrência do CCO, com o último dia.
+    const d = board({ events: { yesterday: 0, last7: 0, avgPerDay7: 0 }, lostTrips: { yesterday: null, last7: null, last30: 1378, through: '2026-12-09', note: 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)' } });
     const out = await daily(d, at(-8)).run('quadro_daily');
     expect(out.quebras.ultimaQuebraRegistrada).toContain('14/12/2026');
     expect(out.quebras.ontem).toContain(NO_DATA);
     expect(out.quebras.ultimos7Dias).toMatch(/^Sem dados para este período\. Quebras atualizadas até 14\/12\. Nota interna \(não repita ao usuário\)/);
-    expect(out.viagensPerdidas.ontem).toMatch(/^Sem dados para este período\. Ocorrências do CCO atualizadas até \d{2}\/12\. Nota interna/);
+    expect(out.viagensPerdidas.ontem).toMatch(/^Sem dados para este período\. Ocorrências do CCO atualizadas até 09\/12\. Nota interna/);
+    expect(out.viagensPerdidas.ultimos7Dias).toContain(NO_DATA);
     expect(out.quebras.mediaPorDia7Dias).toBeUndefined();
     expect(out.viagensPerdidas.ontem).toContain(NO_DATA);
     expect(out.viagensPerdidas.ultimos30Dias).toBe(1378);
+  });
+
+  it('viagens perdidas: semana coberta em parte diz o último dia; a estimativa vem marcada; 30 dias sem ocorrência é sem dado', async () => {
+    const note = 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)';
+    const partial = await daily(board({ lostTrips: { yesterday: null, last7: 7, last30: 37, through: '2026-12-18', note } })).run('quadro_daily');
+    expect(partial.viagensPerdidas.ultimos7Dias).toBe(7);
+    expect(partial.viagensPerdidas.ocorrenciasDoCcoAte).toMatch(/^18\/12\/2026\./);
+    const estimated = await daily(board({ lostTrips: { yesterday: 3, last7: 3, last30: 3, estimated: true, note: 'janelas de reposição vencidas' } })).run('quadro_daily');
+    expect(estimated.viagensPerdidas.estimativa).toContain('estimativa');
+    const stale = await daily(board({ lostTrips: { yesterday: null, last7: null, last30: null, through: '2026-10-01', note } })).run('quadro_daily');
+    expect(stale.viagensPerdidas.ultimos30Dias).toMatch(/^Sem dados para este período\. Ocorrências do CCO atualizadas até 01\/10\./);
+    expect(stale.viagensPerdidas.estimativa).toBeUndefined();
   });
 
   it('sem base: MKBF, disponibilidade de 7 dias, checklist, fichas e viagens dizem "sem dados", não zero', async () => {

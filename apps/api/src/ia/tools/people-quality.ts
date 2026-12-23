@@ -1822,13 +1822,12 @@ export const dailyBoardSchema = z.object({});
 
 async function dailyBoard(deps: PeopleQualityDeps) {
   const now = nowOf(deps);
-  const [d, lastBreak, lastEvent] = await Promise.all([
+  const [d, lastBreak] = await Promise.all([
     deps.metrics.daily(now),
     deps.prisma.failureEvent.aggregate({
       where: { isUnscheduledReturn: true },
       _max: { reportedAt: true },
     }),
-    deps.prisma.failureEvent.aggregate({ _max: { reportedAt: true } }),
   ]);
   // Quebra chega por remessa: zero numa janela depois da última quebra registrada é falta de dado.
   const lastBreakAt = lastBreak._max.reportedAt;
@@ -1837,13 +1836,11 @@ async function dailyBoard(deps: PeopleQualityDeps) {
     !lastBreakAt || lastBreakAt.getTime() < windowStart.getTime()
       ? `${NO_DATA}.${lastBreakAt ? ` Quebras atualizadas até ${(fmtDate(lastBreakAt) as string).slice(0, 5)}.` : ''} ${AFTER_LAST_DAY_NOTE}`
       : null;
-  // As viagens perdidas apuradas pelo CCO vêm nas ocorrências: mesma regra, pela última ocorrência.
-  const lastEventAt = lastEvent._max.reportedAt;
-  const fromEvents = d.lostTrips.note.startsWith('viagens perdidas apuradas');
-  const noTripData = (windowStart: Date) =>
-    fromEvents && (!lastEventAt || lastEventAt.getTime() < windowStart.getTime())
-      ? `${NO_DATA}.${lastEventAt ? ` Ocorrências do CCO atualizadas até ${(fmtDate(lastEventAt) as string).slice(0, 5)}.` : ''} ${AFTER_LAST_DAY_NOTE}`
-      : null;
+  // As viagens perdidas apuradas pelo CCO vêm nas ocorrências. A Daily já devolve nulo na janela que
+  // fica inteira depois da última ocorrência recebida (`through`): aqui o nulo vira a frase, nunca zero.
+  const tripsThrough = d.lostTrips.through;
+  const tripValue = (value: number | null) =>
+    value ?? `${NO_DATA}.${tripsThrough ? ` Ocorrências do CCO atualizadas até ${fmtKey(tripsThrough).slice(0, 5)}.` : ''} ${AFTER_LAST_DAY_NOTE}`;
   const noDataYesterday = noBreakData(startYesterday);
   const noData7 = noBreakData(new Date(now.getTime() - 7 * DAY));
   const prefix = await prefixMap(
@@ -1903,9 +1900,15 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       reprovacoes: d.rework.rejectionsLast30,
     },
     viagensPerdidas: {
-      ontem: noTripData(startYesterday) ?? d.lostTrips.yesterday,
-      ultimos7Dias: noTripData(new Date(now.getTime() - 7 * DAY)) ?? d.lostTrips.last7,
-      ultimos30Dias: d.lostTrips.last30,
+      ontem: tripValue(d.lostTrips.yesterday),
+      ultimos7Dias: tripValue(d.lostTrips.last7),
+      ultimos30Dias: tripValue(d.lostTrips.last30),
+      ...(tripsThrough && d.lostTrips.last7 !== null
+        ? { ocorrenciasDoCcoAte: `${fmtKey(tripsThrough)}. ${internalNote('os números contam só até esse dia. Ao usuário, só "Dados atualizados até" e esse dia.')}` }
+        : {}),
+      ...(d.lostTrips.estimated
+        ? { estimativa: 'A base não tem viagem perdida apurada pelo CCO: os três números são uma estimativa pelas janelas de reposição vencidas. Diga "estimativa" ao citar.' }
+        : {}),
       fonteDoNumero: d.lostTrips.note,
     },
     quebras: {
@@ -1924,12 +1927,12 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       comPrevisaoVencida: d.workOrders.overdue,
       abertasOntem: d.workOrders.openedYesterday,
       liberadasOntem: d.workOrders.releasedYesterday,
-      osComStatusAberta: d.workOrders.inQueue,
-      osComStatusAguardandoPeca: d.workOrders.waitingPart,
+      carrosNaFilaDaGaragem: d.workOrders.inQueue,
+      carrosAguardandoPeca: d.workOrders.waitingPart,
       regra:
         'OS aberta conta a partir da entrada na garagem; a que aguarda atuação, a de limpeza e a OS ligada (preventiva encaixada) ficam fora.',
-      naoEOFluxo:
-        'Estes dois números são OS contadas pelo STATUS da OS, como a Daily mostra. Não são as etapas do fluxo da garagem: a OS com status Aberta inclui o carro da fila travado por peça (que no fluxo conta no Bacalhau), e o Bacalhau do fluxo inclui carros cuja OS não está com o status Aguardando peça. Para "quantos carros na fila" e "quantos em Bacalhau", o número é o de frota_agora. Para "quantas OS abertas agora", o número é o de os_lista.',
+      filaEPecaSaoDoFluxo:
+        'carrosNaFilaDaGaragem e carrosAguardandoPeca são CARROS, lidos do fluxo da garagem: os mesmos números de Fila da garagem e Bacalhau de frota_agora, do Dashboard e da Garagem. O carro da fila travado por peça conta em Bacalhau (aguardando peça). Não são contagem de OS: para "quantas OS abertas agora", o número é o de os_lista.',
     },
     checklistDiarioHoje: checklist,
     falhasMaisFrequentes7Dias: d.topFailures7d.map((f) => ({

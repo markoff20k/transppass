@@ -120,8 +120,17 @@ export interface DailyBoard {
   mkbf: { last30: number | null; previous30: number | null; kmLast30: number; returnsLast30: number; through?: { day: string; by: 'km' | 'fichas'; beforePeriod?: true } };
   availability: { now: number; last7: number | null; target: number };
   rework: { rateLast30: number | null; inspectionsLast30: number; rejectionsLast30: number };
-  /** Até a Operação apurar viagens perdidas, o sistema usa as janelas de reposição vencidas. */
-  lostTrips: { yesterday: number; last7: number; last30: number; note: string };
+  /**
+   * Viagens perdidas apuradas pelo CCO nas ocorrências, só de carro da frota. `through`: as ocorrências
+   * pararam antes de ontem (AAAA-MM-DD); a janela inteira depois desse dia vem nula (sem dado, não zero).
+   * `last30` nulo: as ocorrências pararam há mais de 30 dias. `estimated`: a base não tem ocorrência do
+   * CCO, e os números são as janelas de reposição vencidas (a tela dá título próprio à estimativa).
+   */
+  lostTrips: { yesterday: number | null; last7: number | null; last30: number | null; note: string; through?: string; estimated?: true };
+  /**
+   * `inQueue` e `waitingPart` são carros, lidos do fluxo da garagem (os mesmos números do Dashboard e da
+   * Garagem): na Fila da garagem e em Bacalhau. O carro da fila travado por peça conta em `waitingPart`.
+   */
   workOrders: { open: number; overdue: number; openedYesterday: number; releasedYesterday: number; waitingPart: number; inQueue: number };
   /** `fichasThrough`: as fichas de quebra pararam antes de ontem (AAAA-MM-DD); zero depois desse dia é ficha que não chegou. */
   events: { yesterday: number; last7: number; avgPerDay7: number; fichasThrough?: string };
@@ -135,8 +144,12 @@ export interface DailyBoard {
   kanbanBelow: number;
   /** Componentes rodando além da vida esperada. */
   componentsOverLife: number;
-  /** Fichas de manutenção reais (Transppass) nos últimos 30 dias, com o custo de peças; null sem base real. */
-  maintenanceRecords: { last30: number; partsCostLast30: number; topFound: { code: string; label: string; count: number }[] } | null;
+  /**
+   * Fichas de manutenção abertas nos últimos 30 dias; null sem base real. `partsCostLast30` é o total do
+   * cartão Custo de manutenção para hoje e os 29 dias anteriores (nulo sem peça recebida nesses dias);
+   * `partsThrough`: as peças pararam antes de hoje (AAAA-MM-DD) e o custo vai só até esse dia.
+   */
+  maintenanceRecords: { last30: number; partsCostLast30: number | null; partsThrough?: string; topFound: { code: string; label: string; count: number }[] } | null;
   /** Viagens por linha (SPTrans) nos últimos 30 dias: programadas × monitoradas; null sem base real. */
   trips: { planned30: number; monitored30: number; lost30: number } | null;
 }

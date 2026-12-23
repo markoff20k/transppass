@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional, type Type } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import type { Prisma } from '@prisma/client';
 import {
   CleaningStatus,
@@ -45,6 +46,8 @@ export class MetricsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly fleetAvailability: AvailabilityService,
+    // Só a Daily usa: o fluxo da garagem e o custo de manutenção moram no módulo do Dashboard, que já depende deste.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async r1(query: MetricsQuery): Promise<R1Metrics> {
@@ -92,6 +95,8 @@ export class MetricsService {
     const fichas = await fichasThrough(this.prisma);
     const yesterdayIso = isoDay(startYesterday);
     const fichasLate = fichas !== null && fichas < yesterdayIso ? fichas : null;
+    // Viagens perdidas apuradas pelo CCO: só de carro da frota (guincho e carro de treinamento ficam fora).
+    const fleetEvent = { vehicle: FLEET_UNIVERSE } satisfies Prisma.FailureEventWhereInput;
 
     const [
       mkbf30,
@@ -107,8 +112,7 @@ export class MetricsService {
       woOverdue,
       woOpenedY,
       woReleasedY,
-      waitingPart,
-      inQueue,
+      garage,
       evY,
       ev7,
       checks,
@@ -120,8 +124,10 @@ export class MetricsService {
       lostY,
       lost7,
       lost30,
+      lastCco,
       components,
       recs30,
+      partsCost,
       tripAgg,
     ] = await Promise.all([
       this.mkbfUntilData(mkbfFrom, now),
@@ -162,9 +168,8 @@ export class MetricsService {
       this.prisma.workOrder.count({
         where: { releasedAt: { gte: startYesterday, lt: startToday }, ...NOT_CLEANING, ...ROOT_WORK_ORDER },
       }),
-      // OS ligada (limpeza/preventiva encaixada) segue a de origem: não entra na contagem.
-      this.prisma.workOrder.count({ where: { status: WorkOrderStatus.WAITING_PART, ...ROOT_WORK_ORDER } }),
-      this.prisma.workOrder.count({ where: { status: WorkOrderStatus.OPEN, ...ROOT_WORK_ORDER } }),
+      // "Na fila" e "Aguardando peça" são as etapas do fluxo da garagem: o mesmo número do Dashboard e da Garagem.
+      this.garageStages(now),
       this.prisma.failureEvent.count({
         where: { ...BREAKDOWN_WHERE, reportedAt: { gte: startYesterday, lt: startToday } },
       }),
@@ -201,16 +206,22 @@ export class MetricsService {
         select: { stockQty: true, reorderPoint: true },
       }),
       this.prisma.failureEvent.aggregate({
-        where: { reportedAt: { gte: startYesterday, lt: startToday } },
+        where: { ...fleetEvent, reportedAt: { gte: startYesterday, lt: startToday } },
         _sum: { lostTrips: true },
       }),
       this.prisma.failureEvent.aggregate({
-        where: { reportedAt: { gte: d7 } },
+        where: { ...fleetEvent, reportedAt: { gte: d7 } },
         _sum: { lostTrips: true },
       }),
       this.prisma.failureEvent.aggregate({
-        where: { reportedAt: { gte: d30 } },
+        where: { ...fleetEvent, reportedAt: { gte: d30 } },
         _sum: { lostTrips: true },
+      }),
+      // A última ocorrência do CCO recebida: janela depois dela não tem dado, e isso não é zero viagem perdida.
+      this.prisma.failureEvent.findFirst({
+        where: { ...fleetEvent, reportedAt: { lte: now }, OR: [{ ccoGroup: { not: null } }, { lostTrips: { gt: 0 } }] },
+        orderBy: { reportedAt: 'desc' },
+        select: { reportedAt: true },
       }),
       this.prisma.vehicleComponent.findMany({
         where: { removedAt: null, vehicle: { isActive: true } },
@@ -222,8 +233,10 @@ export class MetricsService {
       }),
       this.prisma.maintenanceRecord.findMany({
         where: { openedAt: { gte: d30 } },
-        select: { foundCode: true, foundText: true, materials: { select: { totalCost: true } } },
+        select: { foundCode: true, foundText: true },
       }),
+      // As peças em reais saem da base do cartão Custo de manutenção, nos mesmos 30 dias do "MKBF 30 dias".
+      this.partsCostLast30(now),
       this.prisma.lineTripDay.aggregate({
         where: { date: { gte: d30 } },
         _sum: { planned: true, monitored: true, lost: true },
@@ -243,12 +256,8 @@ export class MetricsService {
     const maintenanceRecords = recs30.length
       ? {
           last30: recs30.length,
-          partsCostLast30: Math.round(
-            recs30.reduce(
-              (s, r) => s + r.materials.reduce((x, m) => x + Number(m.totalCost), 0),
-              0,
-            ),
-          ),
+          partsCostLast30: partsCost.total,
+          ...(partsCost.through ? { partsThrough: partsCost.through } : {}),
           topFound: [...foundTop.values()].sort((a, b) => b.count - a.count).slice(0, 5),
         }
       : null;
@@ -260,6 +269,9 @@ export class MetricsService {
             lost30: tripAgg._sum.lost ?? 0,
           }
         : null;
+    // Último dia com ocorrência do CCO; `ccoLate`: parou antes de ontem.
+    const ccoThrough = lastCco ? isoDay(lastCco.reportedAt) : '';
+    const ccoLate = ccoThrough !== '' && ccoThrough < yesterdayIso;
     const componentsOverLife = components.filter(
       (c) => c.vehicle.currentKm - c.installedAtKm >= c.expectedLifeKm,
     ).length;
@@ -316,28 +328,33 @@ export class MetricsService {
         inspectionsLast30: rework.inspections,
         rejectionsLast30: rework.rejections,
       },
-      // Viagens perdidas apuradas pelo CCO quando existem (base real); senão, o proxy das janelas vencidas.
+      // Viagens perdidas apuradas pelo CCO quando a base tem ocorrência do CCO (base real); senão, a
+      // estimativa pelas janelas vencidas, com título próprio. Ocorrências paradas há mais de 30 dias
+      // não viram estimativa: os três números ficam sem dado, com o último dia recebido.
       lostTrips:
-        (lost30._sum.lostTrips ?? 0) > 0
+        lastCco
           ? {
-              yesterday: lostY._sum.lostTrips ?? 0,
-              last7: lost7._sum.lostTrips ?? 0,
-              last30: lost30._sum.lostTrips ?? 0,
+              // Janela inteira depois da última ocorrência recebida: sem dado (nulo), nunca zero.
+              yesterday: ccoLate ? null : (lostY._sum.lostTrips ?? 0),
+              last7: ccoLate && ccoThrough < isoDay(d7) ? null : (lost7._sum.lostTrips ?? 0),
+              last30: ccoThrough < isoDay(d30) ? null : (lost30._sum.lostTrips ?? 0),
               note: 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)',
+              ...(ccoLate ? { through: ccoThrough } : {}),
             }
           : {
               yesterday: missedY,
               last7: missed7,
               last30: missed30,
               note: 'janelas de reposição vencidas, como estimativa até a Operação apurar as viagens perdidas',
+              estimated: true as const,
             },
       workOrders: {
         open: woOpen,
         overdue: woOverdue,
         openedYesterday: woOpenedY,
         releasedYesterday: woReleasedY,
-        waitingPart,
-        inQueue,
+        waitingPart: garage.part,
+        inQueue: garage.queue,
       },
       events: { yesterday: evY, last7: ev7, avgPerDay7: Math.round((ev7 / 7) * 10) / 10, ...(fichasLate ? { fichasThrough: fichasLate } : {}) },
       dailyChecks: { fleet, checked: checkedVehicles.size, nok: nokVehicles.size },
@@ -357,6 +374,46 @@ export class MetricsService {
       maintenanceRecords,
       trips,
     };
+  }
+
+  /** O serviço do contêiner do Nest, ou nulo quando ele não está lá (`ModuleRef.get` lança erro, não devolve vazio). */
+  private fromContainer<T>(token: Type<T>): T | null {
+    try {
+      return this.moduleRef?.get(token, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Carros na Fila da garagem e em Bacalhau agora, lidos do fluxo da garagem (GarageFlowService):
+   * o carro da fila travado por peça conta no Bacalhau, como no Dashboard e na Garagem.
+   */
+  private async garageStages(now: Date): Promise<{ queue: number; part: number }> {
+    // Import tardio: o módulo do Dashboard importa este serviço (o custo usa o km do MKBF).
+    const { GarageFlowService } = await import('../dashboard/garage-flow.service');
+    const flow = await (this.fromContainer(GarageFlowService) ?? new GarageFlowService(this.prisma)).build(now);
+    return { queue: flow.stages.queue.count, part: flow.stages.part.count };
+  }
+
+  /**
+   * Custo de peças de hoje e dos 29 dias anteriores, pela base do cartão Custo de manutenção
+   * (MaintenanceCostService: peça aplicada em ficha de carro da frota, no dia da aplicação).
+   * `total` nulo: nenhuma peça recebida nesses dias; `through`: as peças pararam antes de hoje.
+   */
+  private async partsCostLast30(now: Date): Promise<{ total: number | null; through: string | null }> {
+    const [{ MaintenanceCostService }, { brtDay, dayNum, dayOf }] = await Promise.all([
+      import('../dashboard/maintenance-cost.service'),
+      import('../dashboard/preventive-burndown'),
+    ]);
+    const to = brtDay(now);
+    const from = dayOf(dayNum(to) - 29);
+    const service = this.fromContainer(MaintenanceCostService);
+    // Sem o módulo do Dashboard no contêiner (script, teste de módulo): sem custo, nunca erro na Daily.
+    if (!service) return { total: null, through: null };
+    const cost = await service.build({ from, to }, now);
+    if (cost.dataThrough === null || cost.dataThrough < from) return { total: null, through: null };
+    return { total: Math.round(cost.total), through: cost.used.to < to ? cost.used.to : null };
   }
 
   /**
