@@ -19,6 +19,8 @@ import { IA_PROVIDER, type IaProvider } from '../ia/ia-provider';
  */
 
 const NONE: FuelPhotoReadResult = { value: null, confidence: 'low' };
+/** Maior foto (em caracteres de base64) que segue para a segunda leitura. */
+export const FUEL_READ_MAX_BASE64 = 6_000_000;
 
 /** O que o modelo devolve. */
 const answerSchema = z.object({
@@ -167,6 +169,9 @@ export class FuelPhotoReader {
     // Só JPEG, como no envio do registro (o celular comprime a foto antes de mandar).
     const head = Buffer.from(input.photo.slice(0, 8), 'base64');
     if (head.length < 2 || head[0] !== 0xff || head[1] !== 0xd8) throw new BadRequestException('A foto precisa ser JPEG');
+
+    // Foto acima de ~4,5 MB não vai para a segunda leitura (limite de imagem do leitor): vale a do celular.
+    if (input.photo.length > FUEL_READ_MAX_BASE64) return NONE;
 
     const provider = this.provider;
     if (!provider?.readImage) return NONE;

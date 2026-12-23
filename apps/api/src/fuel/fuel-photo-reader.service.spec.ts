@@ -155,7 +155,7 @@ describe('contrato e permissão da rota POST /fuel/read-photo', () => {
     expect(fuelPhotoReadSchema.safeParse({ kind: 'placa', photo: JPEG }).success).toBe(false);
     expect(fuelPhotoReadSchema.safeParse({ kind: 'pump' }).success).toBe(false);
     expect(fuelPhotoReadSchema.safeParse({ kind: 'pump', photo: 'data:image/jpeg;base64,xx' }).success).toBe(false);
-    expect(fuelPhotoReadSchema.safeParse({ kind: 'pump', photo: 'A'.repeat(900_001) }).success).toBe(false);
+    expect(fuelPhotoReadSchema.safeParse({ kind: 'pump', photo: 'A'.repeat(16_000_001) }).success).toBe(false);
   });
 
   const guard = new RolesGuard(new Reflector());

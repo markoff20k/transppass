@@ -27,10 +27,10 @@ export const FUEL_APP_SOURCE = 'Aplicativo';
 /** Erros de PIN seguidos que apagam a chave do celular (a pessoa entra de novo com a senha). */
 export const FUEL_PIN_MAX_TRIES = 5;
 
-/** Uma foto: JPEG em base64, sem o prefixo data:. Limite folgado para ~1280 px. */
+/** Uma foto: JPEG em base64, sem o prefixo data:. Até ~12 MB por foto: quatro cabem nos 50 MB do envio. */
 const photoSchema = z
   .string()
-  .max(900_000, 'Foto grande demais')
+  .max(16_000_000, 'Foto grande demais')
   .regex(/^[A-Za-z0-9+/=]+$/, 'Foto inválida');
 
 const isoDateTime = z.string().datetime({ offset: true });
