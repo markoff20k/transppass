@@ -20,7 +20,7 @@ import { MaintenancePendingCard } from '@/components/work-orders/maintenance-pen
 import { NewWorkOrderDrawer } from '@/components/work-orders/new-work-order-drawer';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { BusRender } from '@/components/bus/bus-render';
-import { CarCode, useCarLabel, useCcoPrefixes } from '@/components/ui/car-code';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
 import { BrandLoader } from '@/components/brand/brand-loader';
@@ -222,7 +222,6 @@ export function WorkOrdersPage() {
   const role = useAuth().user?.role;
   const canOpen = role === 'ADMIN' || role === 'PCM' || role === 'MANUTENCAO';
   const [creating, setCreating] = useState(false);
-  const prefixes = useCcoPrefixes();
   const carLabel = useCarLabel();
 
   usePageHeader({
@@ -278,11 +277,8 @@ export function WorkOrdersPage() {
   });
   const [awaitingOpen, setAwaitingOpen] = useUiState<boolean>('os.awaiting.open', true);
   const typed = useDeferredValue(search.trim());
-  // O servidor busca pelo número do carro: o prefixo do CCO digitado ("81759") vira o número.
-  const term = useMemo(() => {
-    for (const [code, prefix] of prefixes) if (prefix === typed) return code;
-    return typed;
-  }, [typed, prefixes]);
+  // O servidor entende o prefixo do CCO digitado ("81759" é só o 759 do lote E8): a busca vai como foi escrita.
+  const term = typed;
   // Ordenação pelo cabeçalho da tabela, salva na conta; o servidor ordena antes de paginar.
   const [sort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
   const paging = usePagerState('work-orders', `${range.from}|${range.to}|${status}|${type}|${term}|${onlyOverdue}|${groupQs}|${sort.key}:${sort.dir}`);

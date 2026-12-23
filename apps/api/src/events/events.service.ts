@@ -52,6 +52,7 @@ import { AuditService } from '../common/audit.service';
 import { DowntimeService } from '../common/downtime.service';
 import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
+import { carSearchWhere } from '../common/car-ref';
 import { createEventTask, eventTaskDescription, legacyEventTaskDescription } from '../work-orders/event-task';
 import { reconcileVehicle } from '../common/vehicle-status';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
@@ -979,7 +980,8 @@ export class EventsService {
     const and: Prisma.FailureEventWhereInput[] = [];
     if (query.vehicle)
       and.push({
-        vehicle: { OR: [{ code: contains(query.vehicle) }, { plate: contains(query.vehicle) }, { model: contains(query.vehicle) }, { lot: contains(query.vehicle) }] },
+        // Prefixo do CCO digitado ("81759"): soma o carro desse prefixo, por igualdade.
+        vehicle: { OR: [{ code: contains(query.vehicle) }, { plate: contains(query.vehicle) }, { model: contains(query.vehicle) }, { lot: contains(query.vehicle) }, ...carSearchWhere(query.vehicle)] },
       });
     // Carros 80 ou 81: começo do prefixo do CCO (somado à busca acima, não a substitui).
     if (query.lot) and.push({ vehicle: { ccoPrefix: { startsWith: query.lot } } });

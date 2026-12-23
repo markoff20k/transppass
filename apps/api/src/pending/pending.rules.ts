@@ -38,6 +38,21 @@ const fmtDay = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', mont
 const lowerFirst = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const short = (s: string | null | undefined, max = 80) => (s ? (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s) : null);
 
+/**
+ * O carro no texto da espera, como a tela mostra: "Carro 759 quebrado na rua" vira
+ * "Carro 81759 quebrado na rua". O aviso sai do servidor já com o prefixo do CCO (o Web Push
+ * e o aviso agrupado não passam pela tela); `vehicleCode` segue com o número do cadastro,
+ * que é a chave do carro. Carro sem prefixo (apoio) fica como está.
+ */
+export function withCarLabel<T extends Pick<DerivedPending, 'title' | 'detail' | 'vehicleCode'>>(item: T, prefixByCode: ReadonlyMap<string, string>): T {
+  const code = item.vehicleCode;
+  const prefix = code ? prefixByCode.get(code) : undefined;
+  if (!code || !prefix || prefix === code) return item;
+  const car = new RegExp(`\\b([Cc]arro )${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
+  const fix = (text: string) => text.replace(car, `$1${prefix}`);
+  return { ...item, title: fix(item.title), detail: item.detail ? fix(item.detail) : item.detail };
+}
+
 /** Do cartão da Manutenção para o catálogo; "material" e "backlog" ficam de fora (Estoque e plano). */
 const FROM_MAINTENANCE: Partial<Record<MaintenancePendingItem['kind'], PendingKind>> = {
   damage: 'damage',
@@ -81,7 +96,13 @@ export class PendingRules {
       this.preventive(now),
       this.tolerance(now),
     ]);
-    return parts.flat();
+    const items = parts.flat();
+    // Toda espera cita o carro pelo prefixo do CCO, como os avisos do Dashboard.
+    const codes = [...new Set(items.flatMap((i) => (i.vehicleCode ? [i.vehicleCode] : [])))];
+    if (!codes.length) return items;
+    const cars = await this.prisma.vehicle.findMany({ where: { code: { in: codes } }, select: { code: true, ccoPrefix: true } });
+    const prefixByCode = new Map(cars.flatMap((v) => (v.ccoPrefix ? [[v.code, v.ccoPrefix] as const] : [])));
+    return items.map((i) => withCarLabel(i, prefixByCode));
   }
 
   private async maintenance(): Promise<DerivedPending[]> {

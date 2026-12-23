@@ -60,6 +60,7 @@ import { nextSequentialCode } from '../common/sequence';
 import { holderOf } from '../common/linked-work-order';
 import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 import { reasonOf } from '../common/work-order-reason';
+import { carSearchWhere, ccoPrefixSearch } from '../common/car-ref';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { HOLDING_FIRST, isManualWorkOrder, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
@@ -2059,6 +2060,8 @@ export class WorkOrdersService {
               { code: { contains: query.search, mode: 'insensitive' } },
               { vehicle: { code: { contains: query.search } } },
               { vehicle: { plate: { contains: query.search, mode: 'insensitive' } } },
+              // O carro pelo prefixo do CCO, como a tela mostra ("817" enquanto se digita, "81759" inteiro).
+              ...carSearchWhere(query.search).map((vehicle) => ({ vehicle })),
             ],
           }
         : {}),
@@ -2127,9 +2130,16 @@ export class WorkOrdersService {
     }
     if (query.search) {
       const q = like(query.search);
-      wo.push(Prisma.sql`(w."code" ILIKE ${q} OR v."code" LIKE ${q} OR v."plate" ILIKE ${q})`);
+      // O carro pelo prefixo do CCO, como a tela mostra (a regra de carSearchWhere): o prefixo gravado
+      // que contém o texto (busca enquanto se digita) e, com o prefixo inteiro ("81759"), a igualdade.
+      const cco = ccoPrefixSearch(query.search);
+      const exact = cco
+        ? Prisma.sql` OR v."ccoPrefix" = ${cco.prefix} OR (v."ccoPrefix" IS NULL AND v."code" = ${cco.code} AND ${cco.e8 ? Prisma.sql`v."lot" = 'E8'` : Prisma.sql`v."lot" IS DISTINCT FROM 'E8'`})`
+        : Prisma.empty;
+      const car = Prisma.sql` OR v."ccoPrefix" ILIKE ${q}${exact}`;
+      wo.push(Prisma.sql`(w."code" ILIKE ${q} OR v."code" LIKE ${q} OR v."plate" ILIKE ${q}${car})`);
       lg.push(
-        Prisma.sql`(m."externalOs" ILIKE ${q} OR m."ficha" ILIKE ${q} OR v."code" LIKE ${q} OR v."plate" ILIKE ${q} OR m."allegedText" ILIKE ${q} OR m."foundText" ILIKE ${q})`,
+        Prisma.sql`(m."externalOs" ILIKE ${q} OR m."ficha" ILIKE ${q} OR v."code" LIKE ${q} OR v."plate" ILIKE ${q} OR m."allegedText" ILIKE ${q} OR m."foundText" ILIKE ${q}${car})`,
       );
     }
     if (end) {

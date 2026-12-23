@@ -12,10 +12,15 @@ import { withCarPrefix } from './car-text';
 
 type Tab = 'waiting' | 'news';
 
-/** "Carro 123: pronto para liberar" vira "Pronto para liberar": o carro já está em destaque na linha. */
-function withoutCar(title: string, car: string | null): string {
+/**
+ * "Carro 81123: pronto para liberar" vira "Pronto para liberar": o carro já está em destaque na linha.
+ * O título vem com o prefixo do CCO; o aviso gravado antes disso ainda traz o número do carro.
+ */
+function withoutCar(title: string, car: string | null, prefix?: string): string {
   if (!car) return title;
-  const rest = title.replace(new RegExp(`^Carro ${car.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:?\\s*`), '');
+  const names = [prefix, car].filter((s): s is string => Boolean(s)).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // Depois do carro vem ":" e/ou espaço, ou o título acaba ali: "Carro 759" nunca corta "Carro 7590".
+  const rest = title.replace(new RegExp(`^Carro (?:${names.join('|')})(?::?\\s+|:?$)`), '');
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
@@ -307,7 +312,7 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
           {showTeam && ` · ${USER_ROLE_LABELS[item.teams[0]!]}`}
           {item.escalatedAt && ' · escalado'}
         </span>
-        <b>{withCarPrefix(withoutCar(item.title, item.vehicleCode), prefixes)}</b>
+        <b>{withCarPrefix(withoutCar(item.title, item.vehicleCode, prefixes.get(item.vehicleCode ?? '')), prefixes)}</b>
         {item.detail && <span className="alerts__detail">{withCarPrefix(item.detail, prefixes)}</span>}
       </span>
       <span className="alerts__time">

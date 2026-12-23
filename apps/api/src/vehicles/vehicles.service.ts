@@ -31,6 +31,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AvailabilityService } from '../metrics/availability.service';
 import { reasonOf } from '../common/work-order-reason';
+import { carSearchWhere } from '../common/car-ref';
 import { HOLDING_FIRST, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 import { fleetGroupOf, fleetGroupWhere } from '../dashboard/fleet-group';
@@ -497,6 +498,8 @@ function buildWhere(query: VehicleQuery): Prisma.VehicleWhereInput {
           OR: [
             { code: { contains: query.search, mode: 'insensitive' as const } },
             { plate: { contains: query.search, mode: 'insensitive' as const } },
+            // Prefixo do CCO digitado ("81759"): o carro desse prefixo, por igualdade.
+            ...carSearchWhere(query.search),
           ],
         }
       : {}),

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownWideNarrow, Eye, Pencil, Plus } from 'lucide-react';
@@ -58,7 +58,7 @@ import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { eventStatusTone } from '@/components/events/event-status-tone';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { useOfficeStatus } from '@/components/garage/use-office-status';
-import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
+import { CarCode } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 import { FailureFlags } from '@/components/ui/failure-flags';
@@ -135,7 +135,6 @@ export function EventsPage() {
     );
   const codeQ = useDeferredValue(code.trim());
   const vehicleQ = useDeferredValue(vehicle.trim());
-  const prefixes = useCcoPrefixes();
   // O evento com OS na planilha da Garagem diz o status da Garagem ("Pendente", "Serviço", "Bacalhau"),
   // o mesmo dos Últimos eventos do Dashboard; sem OS (ou OS antiga), fica a situação do evento.
   const office = useOfficeStatus();
@@ -143,7 +142,6 @@ export function EventsPage() {
     const o = workOrderId ? office(workOrderId, '') : null;
     return o?.fromSheet ? o : null;
   };
-  const codeByPrefix = useMemo(() => new Map([...prefixes].map(([c, p]) => [p, c])), [prefixes]);
   const failureCodeQ = useDeferredValue(failureCode.trim());
   const failureQ = useDeferredValue(failure.trim());
   const filterKey = [status, only, codeQ, vehicleQ, failureCodeQ, failureQ, origin, from, to, wo, groupQs].join(
@@ -167,8 +165,8 @@ export function EventsPage() {
   if (only) qs.set('only', only);
   else if (status) qs.set('status', status);
   if (codeQ) qs.set('code', codeQ);
-  // Prefixo do CCO digitado ("81759") vira o número do carro que a API conhece.
-  if (vehicleQ) qs.set('vehicle', codeByPrefix.get(vehicleQ) ?? vehicleQ);
+  // O servidor entende o prefixo do CCO digitado ("81759" é só o 759 do lote E8): a busca vai como foi escrita.
+  if (vehicleQ) qs.set('vehicle', vehicleQ);
   if (failureCodeQ) qs.set('failureCode', failureCodeQ);
   if (failureQ) qs.set('failure', failureQ);
   if (origin) qs.set('origin', origin);

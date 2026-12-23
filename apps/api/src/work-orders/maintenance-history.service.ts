@@ -10,6 +10,7 @@ import {
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
+import { carSearchWhere } from '../common/car-ref';
 
 /**
  * Histórico das fichas do ERP-JB (`MaintenanceRecord`), importadas das
@@ -69,6 +70,8 @@ export class MaintenanceHistoryService {
         { ficha: contains },
         { vehicle: { code: contains } },
         { vehicle: { plate: contains } },
+        // Prefixo do CCO digitado ("81759"): o carro desse prefixo, por igualdade.
+        ...carSearchWhere(q.search).map((vehicle) => ({ vehicle })),
         { allegedText: contains },
         { foundText: contains },
       ];

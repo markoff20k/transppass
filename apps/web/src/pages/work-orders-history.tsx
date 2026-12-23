@@ -1,5 +1,5 @@
 import { brand } from '@/brand/brand';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
@@ -15,7 +15,7 @@ import { pagerOf, usePagerState } from '@/lib/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { ActiveFilters } from '@/components/ui/active-filters';
 import { useTableFilters } from '@/lib/table-filters';
-import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
+import { CarCode } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 
@@ -81,12 +81,8 @@ export function MaintenanceHistorySection() {
   const sortQs = `sort=${sort.key}&dir=${sort.dir}`;
 
   const typed = useDeferredValue(search.trim().slice(0, SEARCH_MAX));
-  // O servidor busca pelo número do carro: o prefixo do CCO digitado ("81759") vira o número.
-  const prefixes = useCcoPrefixes();
-  const term = useMemo(() => {
-    for (const [code, prefix] of prefixes) if (prefix === typed) return code;
-    return typed;
-  }, [typed, prefixes]);
+  // O servidor entende o prefixo do CCO digitado ("81759" é só o 759 do lote E8): a busca vai como foi escrita.
+  const term = typed;
   const hasFilters = Boolean(term || from || to || kind || onlyBreakdowns || onlyPreventive || group);
   // Os `min`/`max` dos inputs de data não impedem digitar uma data fora da faixa;
   // com o período invertido não consultamos a API (ela responderia 400) e avisamos.
