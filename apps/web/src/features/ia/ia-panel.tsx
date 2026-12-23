@@ -53,6 +53,27 @@ export function IaPanel() {
     return () => document.removeEventListener('keydown', onKey);
   }, [open, setOpen]);
 
+  // Conversas anteriores: fecha ao clicar fora (o botão do relógio abre e fecha sozinho) e no Esc.
+  useEffect(() => {
+    if (!historyOpen) return undefined;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest('.ia-history, .ia-panel__tool--history')) return;
+      setHistoryOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setHistoryOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [historyOpen]);
+
   const messages: IaMessage[] = chat.detail.data?.messages ?? [];
   const enabled = status?.enabled ?? false;
   // Conversa nova: a busca da conversa já traz a pergunta gravada enquanto a resposta chega; aí a otimista sai.
@@ -141,7 +162,7 @@ export function IaPanel() {
             {flag && <span className={`ia-panel__flag${!enabled ? ' is-off' : ''}`}>{flag}</span>}
           </span>
         </div>
-        <button type="button" className={`ia-panel__tool${historyOpen ? ' is-active' : ''}`} title={t.ia.history} aria-label={t.ia.history} aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>
+        <button type="button" className={`ia-panel__tool ia-panel__tool--history${historyOpen ? ' is-active' : ''}`} title={t.ia.history} aria-label={t.ia.history} aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>
           <History size={18} strokeWidth={1.7} aria-hidden />
         </button>
         <button type="button" className="ia-panel__tool" title={t.ia.newChat} aria-label={t.ia.newChat} onClick={newChat}>
