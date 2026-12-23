@@ -6386,6 +6386,23 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .ia-resume__row:hover { background: var(--ia-hover); }
 .ia-resume__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ia-resume__at { flex: none; font-size: 12px; color: var(--ia-mute); }
+/* Suas últimas perguntas: lista simples abaixo dos cartões; a pergunta em até duas linhas (o texto inteiro vai para a dica quando a segunda corta). */
+.ia-recent { display: flex; flex-direction: column; gap: 4px; animation: ia-rise 0.5s ease var(--ia-delay, 340ms) both; }
+.ia-recent__label { font-size: 13px; font-weight: 600; color: var(--ia-ink-2); }
+.ia-recent__list { display: flex; flex-direction: column; margin: 0 -8px; padding: 0; list-style: none; }
+.ia-recent__row { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; justify-content: stretch; gap: 12px; width: 100%; min-height: 0; padding: 9px 8px; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--ia-ink); font-size: 14px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; transition: background 0.15s ease; }
+.ia-recent__row:hover { background: var(--ia-hover); }
+.ia-recent__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.ia-recent__again { flex: none; max-width: none; color: var(--color-text-muted); transition: color 0.15s ease; }
+.ia-recent__row:hover .ia-recent__again, .ia-recent__row:focus-visible .ia-recent__again { color: var(--ia-ink); }
+/* Janela baixa (notebook): com as últimas perguntas na tela, o início aperta o respiro para elas ficarem à vista. */
+@media (max-height: 800px) {
+  .ia-panel__body.is-empty:has(.ia-recent) { padding-top: 16px; }
+  .ia-start:has(.ia-recent) { gap: 16px; }
+  .ia-start:has(.ia-recent) .ia-start__cards { gap: 8px; }
+  .ia-start:has(.ia-recent) .ia-card { padding: 10px 14px; }
+  .ia-start:has(.ia-recent) .ia-recent__row { padding: 7px 8px; }
+}
 
 /* --- Conversa ------------------------------------------------------------ */
 .ia-thread { display: flex; flex-direction: column; gap: 18px; }

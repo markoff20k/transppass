@@ -32,5 +32,6 @@ export * from './common/pagination.js';
 export * from './common/api-error.js';
 export * from './common/duration.js';
 export * from './ia/ia.schemas.js';
+export * from './ia/ia-recent.js';
 export * from './notifications/notification.schemas.js';
 export * from './fuel/fuel.schemas.js';

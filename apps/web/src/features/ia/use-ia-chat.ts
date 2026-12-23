@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IaConversation, IaConversationDetail, IaMessage, IaStreamEvent, IaToolCall } from '@app/shared';
+import type { IaConversation, IaConversationDetail, IaMessage, IaMessageOrigin, IaRecentQuestion, IaStreamEvent, IaToolCall } from '@app/shared';
 import { api, apiEventStream } from '@/lib/api-client';
 import { brandText } from '@/brand/brand';
 
@@ -36,6 +36,12 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
     enabled: Boolean(conversationId),
     retry: false,
   });
+  // As últimas perguntas digitadas pela pessoa: vêm da conta (das conversas gravadas), valem em qualquer aparelho.
+  const recent = useQuery({
+    queryKey: ['ia', 'recent-questions'],
+    queryFn: () => api.get<IaRecentQuestion[]>('/ia/recent-questions'),
+    staleTime: 60_000,
+  });
 
   // Conversa apagada ou de outra conta: volta para "nova".
   useEffect(() => {
@@ -47,7 +53,7 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
   }, []);
 
   const send = useCallback(
-    async (text: string, context: { route: string; label: string }) => {
+    async (text: string, context: { route: string; label: string }, origin: IaMessageOrigin = 'typed') => {
       const trimmed = text.trim();
       if (!trimmed || sending) return;
       setSending(true);
@@ -65,11 +71,14 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
         abortRef.current = abort;
         let final: IaMessage | null = null;
         let title: string | null = null;
-        await apiEventStream<IaStreamEvent>(`/ia/conversations/${id}/messages`, { text: trimmed, context }, {
+        await apiEventStream<IaStreamEvent>(`/ia/conversations/${id}/messages`, { text: trimmed, context, origin }, {
           signal: abort.signal,
           onEvent: (ev) => {
-            if (ev.type === 'start') setLive((l) => ({ ...l, messageId: ev.messageId }));
-            else if (ev.type === 'text') setLive((l) => ({ ...l, text: brandText(l.text + ev.delta) }));
+            if (ev.type === 'start') {
+              setLive((l) => ({ ...l, messageId: ev.messageId }));
+              // A pergunta já está gravada: as últimas perguntas se atualizam sem esperar a resposta.
+              if (origin === 'typed') void queryClient.invalidateQueries({ queryKey: ['ia', 'recent-questions'] });
+            } else if (ev.type === 'text') setLive((l) => ({ ...l, text: brandText(l.text + ev.delta) }));
             else if (ev.type === 'tool') {
               setLive((l) => {
                 const rest = l.tools.filter((t) => t.id !== ev.call.id);
@@ -111,9 +120,11 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
       await api.delete(`/ia/conversations/${id}`);
       queryClient.setQueryData<IaConversation[]>(['ia', 'conversations'], (old) => (old ?? []).filter((c) => c.id !== id));
       queryClient.removeQueries({ queryKey: ['ia', 'conversation', id] });
+      // As perguntas da conversa apagada saem das últimas perguntas.
+      void queryClient.invalidateQueries({ queryKey: ['ia', 'recent-questions'] });
     },
     [queryClient],
   );
 
-  return { conversations, detail, live, sending, optimistic, send, stop, remove };
+  return { conversations, detail, recent, live, sending, optimistic, send, stop, remove };
 }

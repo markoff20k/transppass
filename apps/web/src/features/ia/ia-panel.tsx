@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUp, Check, ChevronRight, Copy, History, MessageSquare, PenLine, Plus, Square, Trash2, X } from 'lucide-react';
-import type { DashboardData, IaConversation, IaMessage, IaToolCall, PreventiveBurndown } from '@app/shared';
+import { ArrowUp, Check, ChevronRight, Copy, History, MessageSquare, PenLine, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import { iaRecallStep, type DashboardData, type IaConversation, type IaMessage, type IaMessageOrigin, type IaRecallKey, type IaToolCall, type PreventiveBurndown } from '@app/shared';
 import { useI18n } from '@/i18n/i18n.context';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api-client';
@@ -25,15 +25,19 @@ import { AnswerBody, parseAnswer, plainAnswer } from './ia-blocks';
  * conta), resposta em streaming com as consultas que o agente fez como
  * etapas, perguntas de início conforme a tela aberta (com os números do
  * Dashboard quando eles já estão carregados). Enter envia, Shift+Enter quebra linha.
+ * As últimas perguntas digitadas pela pessoa ficam na conta: aparecem no início
+ * e, com o campo vazio, voltam pela seta para cima (como num terminal).
  */
 export function IaPanel() {
   const { t } = useI18n();
-  const { status, open, setOpen, conversationId, setConversationId, pendingQuestion, clearPendingQuestion } = useIa();
+  const { status, open, setOpen, conversationId, setConversationId, ask, pendingQuestion, pendingOrigin, clearPendingQuestion } = useIa();
   const location = useLocation();
   const screen = useMemo(() => screenOf(location.pathname), [location.pathname]);
   const onCreated = useCallback((id: string) => setConversationId(id || null), [setConversationId]);
   const chat = useIaChat(conversationId, onCreated);
   const [draft, setDraft] = useState('');
+  // Posição nas últimas perguntas enquanto a pessoa navega pela seta; null = fora do histórico.
+  const [recall, setRecall] = useState<number | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -102,16 +106,27 @@ export function IaPanel() {
     if (open) setTimeout(() => inputRef.current?.focus(), 50);
   }, [open, conversationId]);
 
-  const submit = (text: string) => {
+  const recentQuestions = useMemo(() => (chat.recent.data ?? []).map((q) => q.text), [chat.recent.data]);
+
+  // `origin`: só a pergunta digitada (ou repetida das últimas) entra nas últimas perguntas; sugestão e botão ficam de fora.
+  const submit = (text: string, origin: IaMessageOrigin = 'typed') => {
     if (!text.trim() || chat.sending || !enabled) return;
     setDraft('');
-    void chat.send(text, { route: location.pathname, label: screen.label });
+    setRecall(null);
+    void chat.send(text, { route: location.pathname, label: screen.label }, origin);
+  };
+  // Uma das últimas perguntas: sempre numa conversa nova.
+  const askAgain = (text: string) => {
+    if (chat.sending || !enabled) return;
+    setHistoryOpen(false);
+    if (conversationId === null) submit(text);
+    else ask(text, 'typed');
   };
   // "Perguntar" de um cartão: a conversa nova já está aberta; envia a pergunta montada uma vez.
   useEffect(() => {
     if (!pendingQuestion || conversationId !== null || chat.sending || !enabled) return;
     clearPendingQuestion();
-    void chat.send(pendingQuestion, { route: location.pathname, label: screen.label });
+    void chat.send(pendingQuestion, { route: location.pathname, label: screen.label }, pendingOrigin);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingQuestion, conversationId, enabled]);
 
@@ -123,7 +138,20 @@ export function IaPanel() {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit(draft);
+      return;
     }
+    // Histórico pela seta: só com o campo vazio ou enquanto se navega; texto digitado segue com as setas normais.
+    const key: IaRecallKey | null = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : e.key === 'Escape' ? 'escape' : null;
+    if (!key || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+    // Cursor fora do fim da pergunta trazida = a pessoa foi editar: as setas voltam a ser do campo.
+    const field = e.currentTarget;
+    const caretAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
+    const step = iaRecallStep({ key, draft, index: recall, questions: recentQuestions, caretAtEnd });
+    if (!step) return;
+    // O Esc aqui só esvazia o campo: não fecha o painel sobreposto.
+    e.preventDefault();
+    setRecall(step.index);
+    setDraft(step.draft);
   };
   const newChat = () => {
     setConversationId(null);
@@ -220,7 +248,7 @@ export function IaPanel() {
           {enabled && provider === 'fake' && <div className="ia-notice">{t.ia.simulatedHelp}</div>}
 
           {empty ? (
-            <Start screen={screen} enabled={enabled} pathname={location.pathname} conversations={conversations} onAsk={submit} onResume={openConversation} />
+            <Start screen={screen} enabled={enabled} pathname={location.pathname} conversations={conversations} recentQuestions={recentQuestions} onAsk={(q) => submit(q, 'suggestion')} onAskAgain={askAgain} onResume={openConversation} />
           ) : (
             <div className="ia-thread">
               {messages.map((m) => (
@@ -255,7 +283,7 @@ export function IaPanel() {
       {followUps.length > 0 && (
         <div className="ia-follow" role="group" aria-label={t.ia.followUps}>
           {followUps.map((q) => (
-            <button key={q} type="button" className="ia-follow__chip" disabled={!enabled} onClick={() => submit(q)}>
+            <button key={q} type="button" className="ia-follow__chip" disabled={!enabled} onClick={() => submit(q, 'suggestion')}>
               {q}
             </button>
           ))}
@@ -285,7 +313,14 @@ export function IaPanel() {
             </button>
           )}
         </div>
-        <p className="ia-panel__note">{t.ia.note}</p>
+        <p className="ia-panel__note">
+          {t.ia.note.split('{ia}').map((part, i) => (
+            <span key={i}>
+              {i > 0 && <IaName />}
+              {part}
+            </span>
+          ))}
+        </p>
       </form>
     </aside>
     </>
@@ -373,14 +408,19 @@ function Start({
   enabled,
   pathname,
   conversations,
+  recentQuestions,
   onAsk,
+  onAskAgain,
   onResume,
 }: {
   screen: IaScreen;
   enabled: boolean;
   pathname: string;
   conversations: IaConversation[];
+  /** As últimas perguntas digitadas pela pessoa (até 5, a mais recente primeiro). */
+  recentQuestions: string[];
   onAsk: (q: string) => void;
+  onAskAgain: (q: string) => void;
   onResume: (id: string) => void;
 }) {
   const { t } = useI18n();
@@ -421,7 +461,10 @@ function Start({
     return [...real, ...rest].slice(0, 3);
   }, [data, burndown, carLabel, screen.suggestions, t]);
 
-  const recent = conversations.slice(0, 3);
+  const showRecent = enabled && recentQuestions.length > 0;
+  // "Retomar" só sem as últimas perguntas: o título da conversa é a primeira pergunta dela, e os dois
+  // blocos repetiriam as mesmas frases. As conversas seguem no botão do relógio.
+  const recent = showRecent ? [] : conversations.slice(0, 3);
   const withData = cards.some((c) => c.sub);
 
   return (
@@ -452,6 +495,19 @@ function Start({
         </div>
       )}
 
+      {showRecent && (
+        <div className="ia-recent" role="group" aria-label={t.ia.start.recent} style={{ '--ia-delay': `${100 + Math.max(cards.length, 1) * 80}ms` } as CSSProperties}>
+          <span className="ia-recent__label">{t.ia.start.recent}</span>
+          <ul className="ia-recent__list">
+            {recentQuestions.map((q) => (
+              <li key={q}>
+                <RecentQuestion question={q} onAsk={onAskAgain} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {recent.length > 0 && (
         <div className="ia-resume" style={{ '--ia-delay': `${100 + Math.max(cards.length, 1) * 80}ms` } as CSSProperties}>
           <span className="ia-resume__label">{t.ia.start.resume}</span>
@@ -464,6 +520,34 @@ function Start({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Uma das últimas perguntas: o texto em até duas linhas (nunca cortado numa linha só) e o toque
+ * pergunta de novo. Só quando a segunda linha corta é que o texto inteiro vai para a dica do cursor.
+ */
+function RecentQuestion({ question, onAsk }: { question: string; onAsk: (q: string) => void }) {
+  const { t } = useI18n();
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return undefined;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    // O painel muda de largura (ao lado ou sobreposto): mede de novo.
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [question]);
+  return (
+    <button type="button" className="ia-recent__row" title={clipped ? question : undefined} aria-label={`${t.ia.start.askAgain}: ${question}`} onClick={() => onAsk(question)}>
+      <span ref={textRef} className="ia-recent__text">
+        {question}
+      </span>
+      <RotateCcw size={15} strokeWidth={1.8} className="ia-recent__again" aria-hidden />
+    </button>
   );
 }
 

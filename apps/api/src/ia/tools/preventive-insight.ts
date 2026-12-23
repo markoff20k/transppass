@@ -87,8 +87,10 @@ type VehicleRef = { id: string; code: string; ccoPrefix: string | null; plate: s
 /** O que as ferramentas usam do PreventiveBurndownService (o de verdade ou o de mentira dos testes). */
 export interface BurndownReader {
   build(query: PreventiveBurndownQuery, now?: Date): Promise<PreventiveBurndown>;
-  range(now?: Date): Promise<PreventiveRange>;
-  load(month: string, now?: Date, monthsBack?: number): Promise<{ vehicles: BurndownVehicle[]; services: BurndownService[] }>;
+  /** Com `vehicleId`, só a linha daquele carro, lendo só os dados dele. */
+  range(now?: Date, vehicleId?: string): Promise<PreventiveRange>;
+  /** Com `vehicleId`, a carga é só daquele carro (a conta é a mesma). */
+  load(month: string, now?: Date, monthsBack?: number, vehicleId?: string): Promise<{ vehicles: BurndownVehicle[]; services: BurndownService[] }>;
 }
 
 export interface PreventiveInsightDeps {
@@ -700,7 +702,9 @@ export async function preventiveCarOut(deps: PreventiveInsightDeps, i: { carro: 
   const found = await (deps.resolveVehicle ?? ((r: string) => resolveVehicleRef(deps.prisma, r)))(i.carro);
   if (!found) return carNotFound(i.carro);
   const carro = found.ccoPrefix ?? found.code;
-  const [loaded, range, schedule] = await Promise.all([deps.burndown.load(month, now, months - 1), deps.burndown.range(now), openSchedule(deps.prisma, found.id)]);
+  // Só os dados deste carro: a carga da frota inteira (um ano de leituras de km de todos os carros,
+  // duas vezes) levava a consulta de um carro a dezenas de segundos com o banco longe. A conta é a mesma.
+  const [loaded, range, schedule] = await Promise.all([deps.burndown.load(month, now, months - 1, found.id), deps.burndown.range(now, found.id), openSchedule(deps.prisma, found.id)]);
   const base = loaded.vehicles.find((x) => x.id === found.id);
   if (!base) {
     return {

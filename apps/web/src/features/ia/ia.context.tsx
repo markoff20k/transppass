@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { IaStatus } from '@app/shared';
+import type { IaMessageOrigin, IaStatus } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { useUiPref } from '@/features/auth/use-ui-pref';
 
@@ -11,10 +11,15 @@ interface IaContextValue {
   toggle: () => void;
   conversationId: string | null;
   setConversationId: (id: string | null) => void;
-  /** Abre o painel numa conversa nova e já envia esta pergunta (o "Perguntar" dos cartões). */
-  ask: (question: string) => void;
+  /**
+   * Abre o painel numa conversa nova e já envia esta pergunta (o "Perguntar" dos cartões). A origem
+   * padrão é 'system' (pergunta montada por botão, fora das últimas perguntas); o painel passa
+   * 'typed' ao repetir uma das últimas perguntas da pessoa.
+   */
+  ask: (question: string, origin?: IaMessageOrigin) => void;
   /** Pergunta esperando o painel enviar; o painel limpa depois de enviar. */
   pendingQuestion: string | null;
+  pendingOrigin: IaMessageOrigin;
   clearPendingQuestion: () => void;
 }
 
@@ -37,9 +42,11 @@ export function IaProvider({ children }: { children: ReactNode }) {
   const toggle = useCallback(() => setOpenPref((v) => !v), [setOpenPref]);
   const setConversationId = useCallback((id: string | null) => setConversationPref(id), [setConversationPref]);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [pendingOrigin, setPendingOrigin] = useState<IaMessageOrigin>('system');
   const ask = useCallback(
-    (question: string) => {
+    (question: string, origin: IaMessageOrigin = 'system') => {
       setConversationPref(null);
+      setPendingOrigin(origin);
       setPendingQuestion(question);
       setOpenPref(true);
     },
@@ -47,8 +54,8 @@ export function IaProvider({ children }: { children: ReactNode }) {
   );
   const clearPendingQuestion = useCallback(() => setPendingQuestion(null), []);
   const value = useMemo<IaContextValue>(
-    () => ({ status: status.data ?? null, open, setOpen, toggle, conversationId, setConversationId, ask, pendingQuestion, clearPendingQuestion }),
-    [status.data, open, setOpen, toggle, conversationId, setConversationId, ask, pendingQuestion, clearPendingQuestion],
+    () => ({ status: status.data ?? null, open, setOpen, toggle, conversationId, setConversationId, ask, pendingQuestion, pendingOrigin, clearPendingQuestion }),
+    [status.data, open, setOpen, toggle, conversationId, setConversationId, ask, pendingQuestion, pendingOrigin, clearPendingQuestion],
   );
   return <IaContext.Provider value={value}>{children}</IaContext.Provider>;
 }

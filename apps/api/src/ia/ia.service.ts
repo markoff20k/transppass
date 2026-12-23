@@ -3,10 +3,12 @@ import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableExcept
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Prisma } from '@prisma/client';
 import {
+  IA_RECENT_QUESTIONS_LIMIT,
   type IaConversation,
   type IaConversationDetail,
   type IaMessage,
   type IaMessageInput,
+  type IaRecentQuestion,
   type IaStatus,
   type IaStreamEvent,
   type IaToolCall,
@@ -18,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { IaToolsService } from './ia-tools.service';
 import { EMPTY_USAGE, IA_PROVIDER, addUsage, describeProviderError, type IaProvider } from './ia-provider';
 import { sanitizeHistory, trimToolResults } from './ia-history';
+import { RECENT_QUESTIONS_MAX_PAGES, RECENT_QUESTIONS_SCAN, type AnswerRow, type RecentQuestionRow, legacyCandidates, recentQuestionsOf } from './recent-questions';
 import { coverageJargonCorrection, coverageJargonIn, usesCoverageJargon } from './coverage-guard';
 import { deniedSystemData, deniesSystemData, stripSystemDenial, systemDenialCorrection } from './denial-guard';
 import { STREET_CORRECTION, asksAboutStreet, deniesStreetData, streetPeriodOf, streetPreamble, stripStreetDenial } from './street-guard';
@@ -97,6 +100,41 @@ export class IaService {
     await this.prisma.aiConversation.delete({ where: { id } });
   }
 
+  /**
+   * As últimas perguntas distintas que a pessoa digitou, da mais recente para a mais antiga. Saem
+   * das mensagens das conversas DELA (o filtro por dono está na consulta): nada novo é gravado, e
+   * apagar uma conversa tira as perguntas dela daqui. Como se separa a digitada da pergunta de
+   * botão: recent-questions.ts.
+   */
+  async recentQuestions(userId: string): Promise<IaRecentQuestion[]> {
+    const rows: RecentQuestionRow[] = [];
+    const answers: AnswerRow[] = [];
+    let out: IaRecentQuestion[] = [];
+    // Em páginas, até completar as cinco: quem pergunta mais pelos botões não perde as digitadas mais antigas.
+    for (let page = 0; page < RECENT_QUESTIONS_MAX_PAGES; page++) {
+      const batch = await this.prisma.aiMessage.findMany({
+        where: { role: 'user', conversation: { userId } },
+        orderBy: { createdAt: 'desc' },
+        skip: page * RECENT_QUESTIONS_SCAN,
+        take: RECENT_QUESTIONS_SCAN,
+        select: { conversationId: true, text: true, blocks: true, createdAt: true },
+      });
+      rows.push(...batch);
+      // Só as mensagens antigas (sem origem gravada) precisam da resposta anterior para a conferência.
+      const legacy = legacyCandidates(batch);
+      const pageAnswers = legacy.length
+        ? await this.prisma.aiMessage.findMany({
+            where: { role: 'assistant', conversationId: { in: [...new Set(legacy.map((r) => r.conversationId))] }, conversation: { userId } },
+            select: { conversationId: true, text: true, createdAt: true },
+          })
+        : [];
+      answers.push(...pageAnswers);
+      out = recentQuestionsOf(rows, answers);
+      if (out.length >= IA_RECENT_QUESTIONS_LIMIT || batch.length < RECENT_QUESTIONS_SCAN) break;
+    }
+    return out;
+  }
+
   // --- A resposta -------------------------------------------------------------
 
   /**
@@ -113,7 +151,9 @@ export class IaService {
     const userText = input.text.trim();
     const contextLine = input.context?.label ? `[Tela: ${input.context.label}${input.context.route ? ` (${input.context.route})` : ''}]\n` : '';
     const userBlocks: Anthropic.MessageParam[] = [{ role: 'user', content: `${contextLine}${userText}` }];
-    const userRow = await this.prisma.aiMessage.create({ data: { conversationId, role: 'user', text: userText, blocks: userBlocks as unknown as Prisma.InputJsonValue } });
+    // A origem (digitada, sugestão ou botão) fica junto da mensagem gravada, para as últimas perguntas; o modelo não a recebe.
+    const storedBlocks = input.origin ? userBlocks.map((b, i) => (i === 0 ? { ...b, origin: input.origin } : b)) : userBlocks;
+    const userRow = await this.prisma.aiMessage.create({ data: { conversationId, role: 'user', text: userText, blocks: storedBlocks as unknown as Prisma.InputJsonValue } });
     const isFirst = conv.messages.length === 0;
     const title = isFirst ? clipTitle(userText) : conv.title;
     if (isFirst) await this.prisma.aiConversation.update({ where: { id: conversationId }, data: { title } });
@@ -501,9 +541,9 @@ function toMessage(r: { id: string; role: string; text: string; toolCalls: unkno
   };
 }
 
-/** Os blocos gravados de uma mensagem voltam como as mensagens exatas da API. */
+/** Os blocos gravados de uma mensagem voltam como as mensagens exatas da API: só papel e conteúdo (a origem da pergunta fica no banco). */
 function replay(r: { blocks: unknown }): Anthropic.MessageParam[] {
-  return Array.isArray(r.blocks) ? (r.blocks as Anthropic.MessageParam[]) : [];
+  return Array.isArray(r.blocks) ? (r.blocks as Anthropic.MessageParam[]).map((b) => ({ role: b.role, content: b.content }) as Anthropic.MessageParam) : [];
 }
 
 /** Blocos de resposta viram parâmetros reenviáveis (texto, tool_use e pensamento preservados como vieram). */

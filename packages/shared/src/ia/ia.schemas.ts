@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BoardInsight } from '../metrics/metrics.schemas.js';
+import { IA_MESSAGE_ORIGINS } from './ia-recent.js';
 
 /**
  * ia.Transppass — o agente de PCM. O front conversa com a API (nunca com o
@@ -19,6 +20,8 @@ export const iaMessageInputSchema = z.object({
       label: z.string().trim().max(160).optional(),
     })
     .optional(),
+  /** De onde veio a pergunta (digitada, sugestão ou botão de outra tela); só as digitadas entram nas últimas perguntas. */
+  origin: z.enum(IA_MESSAGE_ORIGINS).optional(),
 });
 export type IaMessageInput = z.infer<typeof iaMessageInputSchema>;
 

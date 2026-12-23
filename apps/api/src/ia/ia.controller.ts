@@ -34,6 +34,7 @@ import {
   type IaMessageInput,
   type IaReading,
   type IaReadingParams,
+  type IaRecentQuestion,
   type IaStatus,
   type IaStreamEvent,
 } from '@app/shared';
@@ -69,6 +70,12 @@ export class IaController {
   @Get('conversations')
   list(@CurrentUser('sub') userId: string): Promise<IaConversation[]> {
     return this.ia.listConversations(userId);
+  }
+
+  @Get('recent-questions')
+  @ApiOperation({ summary: 'As últimas perguntas distintas que a própria pessoa digitou no painel (até 5, a mais recente primeiro)' })
+  recentQuestions(@CurrentUser('sub') userId: string): Promise<IaRecentQuestion[]> {
+    return this.ia.recentQuestions(userId);
   }
 
   @Post('conversations')
