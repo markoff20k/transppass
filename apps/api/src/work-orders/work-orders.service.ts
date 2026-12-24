@@ -62,7 +62,7 @@ import { STAGE_SELECT, stageOf } from '../common/work-order-stage';
 import { reasonOf } from '../common/work-order-reason';
 import { carSearchWhere, ccoPrefixSearch } from '../common/car-ref';
 import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
-import { HOLDING_FIRST, isManualWorkOrder, ROOT_WORK_ORDER } from '../common/manual-work-order';
+import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
 import { attachEventMaterials } from '../materials/material-request';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
@@ -2021,6 +2021,20 @@ export class WorkOrdersService {
           }
         : null,
     };
+  }
+
+  /**
+   * Contador do menu: as OS abertas e, delas, as de prazo vencido, pela mesma conta do Dashboard.
+   * A OS ligada (limpeza do encerramento, preventiva encaixada) e a OS de limpeza ficam fora da
+   * contagem; a lista (`list`) continua mostrando as duas.
+   */
+  async openCount(now: Date = new Date()): Promise<{ open: number; overdue: number }> {
+    const where = { status: HOLDING_WORK_ORDER, ...NOT_CLEANING, ...ROOT_WORK_ORDER };
+    const [open, overdue] = await Promise.all([
+      this.prisma.workOrder.count({ where }),
+      this.prisma.workOrder.count({ where: { ...where, estimatedCompletionAt: { lt: now } } }),
+    ]);
+    return { open, overdue };
   }
 
   /** `rootsOnly`: só as OS que seguram o carro (a ligada fica de fora), para contagens como a da ia.Transppass. */

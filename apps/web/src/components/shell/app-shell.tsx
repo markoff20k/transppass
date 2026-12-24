@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { EventStatus, type CleaningQueue, type Paginated, type FailureEventSummary, type WorkOrderSummary } from '@app/shared';
+import { EventStatus, type CleaningQueue, type Paginated, type FailureEventSummary } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { Sidebar } from './sidebar';
 import { Header } from './header';
@@ -181,20 +181,14 @@ function ShellInner() {
     enabled: seesCleaning,
     select: (d) => d.items.filter((i) => i.status !== 'DONE').length,
   });
+  // A conta é a do Dashboard: a OS ligada (limpeza do encerramento, preventiva encaixada) e a OS de
+  // limpeza ficam fora. Há OS com o prazo vencido: o contador fica roxo (atraso é roxo em toda tela).
   const openWorkOrders = useQuery({
     queryKey: ['work-orders', 'open', 'count'],
-    queryFn: () => api.get<Paginated<WorkOrderSummary>>('/work-orders?onlyOpen=true&perPage=1'),
+    queryFn: () => api.get<{ open: number; overdue: number }>('/work-orders/open-count'),
     refetchInterval: 30_000,
-    select: (d) => d.meta.total,
   });
-  // Há OS aberta com o prazo vencido: o contador do menu fica roxo (atraso é roxo em toda tela).
-  const overdueWorkOrders = useQuery({
-    queryKey: ['work-orders', 'open', 'overdue', 'count'],
-    queryFn: () => api.get<Paginated<WorkOrderSummary>>('/work-orders?onlyOpen=true&onlyOverdue=true&perPage=1'),
-    refetchInterval: 30_000,
-    select: (d) => d.meta.total,
-  });
-  const counts = { triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data ?? 0, cleaning: pendingCleaning.data ?? 0 };
+  const counts = { triage: pendingTriage.data ?? 0, field: fieldActive.data ?? 0, workOrders: openWorkOrders.data?.open ?? 0, cleaning: pendingCleaning.data ?? 0 };
 
   const classes = ['shell'];
   if (collapsed && !isNarrow) classes.push('shell--collapsed');
@@ -224,7 +218,7 @@ function ShellInner() {
           onSearch={() => setPalette(true)}
           searchHint={SEARCH_HINT}
           counts={counts}
-          late={{ workOrders: (overdueWorkOrders.data ?? 0) > 0 }}
+          late={{ workOrders: (openWorkOrders.data?.overdue ?? 0) > 0 }}
         />
         <div className="shell__scrim" onClick={() => setDrawer(false)} aria-hidden />
 

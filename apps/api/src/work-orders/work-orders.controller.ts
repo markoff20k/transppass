@@ -70,6 +70,12 @@ export class WorkOrdersController {
     return this.workOrders.list(query);
   }
 
+  /** Contador do menu: OS abertas e de prazo vencido, a mesma conta do Dashboard. Antes de ':id'. */
+  @Get('open-count')
+  openCount(): Promise<{ open: number; overdue: number }> {
+    return this.workOrders.openCount();
+  }
+
   // --- Histórico do ERP-JB ----------------------------------------------------
   // Fichas importadas das planilhas do cliente (`MaintenanceRecord`), só leitura:
   // não são a OS viva (`WorkOrder`) e não entram nos KPIs da garagem.

@@ -1186,7 +1186,8 @@ export class DashboardService {
 
   private async alerts() {
     const [degradedKm, pendingTriage, safetyEventsOpen] = await Promise.all([
-      this.prisma.kmProjection.count({ where: { isDegraded: true } }),
+      // Só a frota em operação, a mesma do total de carros: guincho e carro de treinamento ficam fora.
+      this.prisma.kmProjection.count({ where: { isDegraded: true, vehicle: { isActive: true, ...FLEET_UNIVERSE } } }),
       this.prisma.failureEvent.count({
         where: { status: EventStatus.REGISTERED, triage: null },
       }),
