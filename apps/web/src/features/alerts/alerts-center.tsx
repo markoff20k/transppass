@@ -8,10 +8,22 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { api } from '@/lib/api-client';
 import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
 import { EmptyState } from '@/components/ui/empty-state';
+import { useI18n } from '@/i18n/i18n.context';
+import type { Dictionary } from '@/i18n/dictionaries';
 import { waitLabel, useNow } from './alert-time';
 import { withCarPrefix } from './car-text';
 
 type Tab = 'waiting' | 'news';
+
+/** Troca {n}, {t}... do texto do dicionário pelos valores. */
+function fill(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all));
+}
+
+/** Nome do time na língua da tela; sem tradução, o nome cadastrado. */
+function roleLabel(h: Dictionary['header'], role: UserRole): string {
+  return h.alertsRoles[role] ?? USER_ROLE_LABELS[role];
+}
 
 /**
  * "Carro 81123: pronto para liberar" vira "Pronto para liberar": o carro já está em destaque na linha.
@@ -26,8 +38,8 @@ function withoutCar(title: string, car: string | null, prefix?: string): string 
 }
 
 /**
- * O sininho: duas abas. "Aguardando" é o que espera o time agora (some sozinho quando
- * se resolve), com o tempo de espera correndo e o prazo; "Avisos" é o que aconteceu,
+ * O sininho (Central de avisos): duas abas. "Aguardando" é o que espera o time agora (some sozinho quando
+ * se resolve), com o tempo de espera correndo e o prazo; "Novidades" é o que aconteceu,
  * cada pessoa marca como lido só para si. O número no sino é o que a pessoa ainda não
  * abriu: esperas novas mais avisos não lidos, cada espera uma vez só. Abrir uma espera
  * tira ela do número na hora ("já vi", ponto apagado) e lê os avisos dela, mas ela fica
@@ -36,6 +48,9 @@ function withoutCar(title: string, car: string | null, prefix?: string): string 
  */
 export function AlertsCenter() {
   const { user } = useAuth();
+  const { t: tr } = useI18n();
+  const h = tr.header;
+  const roleName = (r: UserRole) => roleLabel(h, r);
   const queryClient = useQueryClient();
   const location = useLocation();
   const enabled = user?.preferences.notifications !== false;
@@ -145,25 +160,25 @@ export function AlertsCenter() {
       <button
         type="button"
         className={`header__btn alerts__trigger${hot ? ' is-hot' : ''}${hot && !hotCritical ? ' is-pending' : ''}`}
-        aria-label={total ? `Avisos: ${total} novos (${fresh.length} de ${pending.length} esperas sem abrir, ${unread} avisos não lidos)` : 'Avisos'}
+        aria-label={total ? fill(h.alertsCount, { t: h.alertsCenter, n: total, f: fresh.length, p: pending.length, u: unread }) : h.alertsCenter}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Avisos"
+        title={tr.header.alertsCenter}
         onClick={() => setOpen((v) => !v)}
       >
         {enabled ? <Bell /> : <BellOff />}
         {total > 0 && <span className="alerts__count">{total > 99 ? '99+' : total}</span>}
       </button>
       {open && (
-        <div className="menu notif alerts" role="dialog" aria-label="Avisos">
+        <div className="menu notif alerts" role="dialog" aria-label={tr.header.alertsCenter}>
           <div className="alerts__head">
-            <span className="alerts__title">Avisos</span>
-            <div className="tp-segmented alerts__tabs" role="radiogroup" aria-label="O que ver">
+            <span className="alerts__title">{tr.header.alertsCenter}</span>
+            <div className="tp-segmented alerts__tabs" role="radiogroup" aria-label={h.alertsTabsLabel}>
               <button type="button" role="radio" aria-checked={tab === 'waiting'} className={`tp-segmented__item${tab === 'waiting' ? ' is-active' : ''}`} onClick={() => setTab('waiting')}>
-                Aguardando · {pending.length}
+                {tr.header.alertsWaiting} · {pending.length}
               </button>
               <button type="button" role="radio" aria-checked={tab === 'news'} className={`tp-segmented__item${tab === 'news' ? ' is-active' : ''}`} onClick={() => setTab('news')}>
-                Avisos · {unread}
+                {tr.header.alertsNews} · {unread}
               </button>
             </div>
           </div>
@@ -171,40 +186,40 @@ export function AlertsCenter() {
           {tab === 'waiting' ? (
             <>
               {manyTeams && pending.length > 0 && (
-                <div className="tp-segmented alerts__teams" role="radiogroup" aria-label="Filtrar por time">
+                <div className="tp-segmented alerts__teams" role="radiogroup" aria-label={h.alertsTeamsLabel}>
                   <button type="button" role="radio" aria-checked={team === ''} className={`tp-segmented__item${team === '' ? ' is-active' : ''}`} onClick={() => setTeam('')}>
-                    Todos · {pending.length}
+                    {h.alertsAll} · {pending.length}
                   </button>
                   {teams
                     .filter((t) => teamCounts.has(t))
                     .map((t) => (
                       <button key={t} type="button" role="radio" aria-checked={team === t} className={`tp-segmented__item${team === t ? ' is-active' : ''}`} onClick={() => setTeam(t)}>
-                        {USER_ROLE_LABELS[t]} · {teamCounts.get(t)}
+                        {roleName(t)} · {teamCounts.get(t)}
                       </button>
                     ))}
                 </div>
               )}
               {waiting.isPending ? (
-                <div className="notif__empty">Carregando</div>
+                <div className="notif__empty">{h.alertsLoading}</div>
               ) : shown.length === 0 ? (
                 <EmptyState
                   icon={<CheckCheck />}
-                  title={`Nenhuma pendência${!manyTeams && user ? ` para ${USER_ROLE_LABELS[user.role]}` : ''} agora`}
-                  hint="Quando algo chegar para o time, aparece aqui e no aviso na tela."
+                  title={!manyTeams && user ? fill(h.alertsNoneTeamTitle, { r: roleName(user.role) }) : h.alertsNoneTitle}
+                  hint={h.alertsNoneHint}
                 />
               ) : (
                 <>
                   <div className="alerts__summary">
                     {overdue > 0 ? (
                       <span className="alerts__summary-late">
-                        <i className="alerts__dot is-pending" /> {overdue === 1 ? '1 passou do prazo' : `${overdue} passaram do prazo`}
+                        <i className="alerts__dot is-pending" /> {overdue === 1 ? h.alertsLateOne : fill(h.alertsLateMany, { n: overdue })}
                       </span>
                     ) : (
                       <span />
                     )}
                     {fresh.length > 0 && (
                       <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => markAllSeen.mutate()} disabled={markAllSeen.isPending}>
-                        <CheckCheck size={14} /> Marcar todas como vistas
+                        <CheckCheck size={14} /> {h.alertsMarkAllSeen}
                       </button>
                     )}
                   </div>
@@ -213,7 +228,7 @@ export function AlertsCenter() {
                     {shownFresh.length > 0 && (
                       <>
                         <div className="alerts__group is-new">
-                          <i aria-hidden /> Novas · {shownFresh.length}
+                          <i aria-hidden /> {h.alertsFresh} · {shownFresh.length}
                         </div>
                         <ul className="alerts__list">
                           {shownFresh.map((p) => (
@@ -224,7 +239,7 @@ export function AlertsCenter() {
                     )}
                     {shownSeen.length > 0 && (
                       <>
-                        <div className="alerts__group">Já vistas · {shownSeen.length} <span>ficam aqui até se resolverem</span></div>
+                        <div className="alerts__group">{h.alertsSeen} · {shownSeen.length} <span>{h.alertsSeenHint}</span></div>
                         <ul className="alerts__list">
                           {shownSeen.map((p) => (
                             <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
@@ -239,21 +254,21 @@ export function AlertsCenter() {
           ) : !enabled ? (
             <EmptyState
               icon={<BellOff />}
-              title="Os avisos estão desligados"
-              hint="O que espera o seu time segue em Aguardando."
-              action={<Link to="/perfil#avisos" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setOpen(false)}>Ligar no perfil</Link>}
+              title={h.alertsOffTitle}
+              hint={fill(h.alertsOffHint, { w: h.alertsWaiting })}
+              action={<Link to="/perfil#avisos" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setOpen(false)}>{fill(h.alertsTurnOn, { p: h.profile })}</Link>}
             />
           ) : (
             <>
               {unread > 0 && (
                 <div className="alerts__tools">
                   <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => markAll.mutate()} disabled={markAll.isPending}>
-                    <CheckCheck size={14} /> Marcar todos como lidos
+                    <CheckCheck size={14} /> {h.alertsMarkAllRead}
                   </button>
                 </div>
               )}
               {news.length === 0 ? (
-                <EmptyState icon={<CheckCheck />} title="Nenhum aviso nos últimos 7 dias" hint="O que acontecer com o seu time aparece aqui." />
+                <EmptyState icon={<CheckCheck />} title={h.alertsNoNewsTitle} hint={h.alertsNoNewsHint} />
               ) : (
                 <ul className="alerts__list">
                   {news.map((n) => (
@@ -266,7 +281,7 @@ export function AlertsCenter() {
 
           <div className="alerts__foot">
             <Link to="/perfil#avisos" className="menu__link" onClick={() => setOpen(false)}>
-              <Settings2 size={14} /> Preferências de aviso
+              <Settings2 size={14} /> {h.alertsPrefs}
             </Link>
           </div>
         </div>
@@ -300,7 +315,9 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
   const waited = Math.max(0, Math.round((now - new Date(item.since).getTime()) / 60_000));
   const toDue = Math.round((new Date(item.dueAt).getTime() - now) / 60_000);
   const tone = pendingTone(item);
-  const due = item.overdue ? `atrasado ${waitLabel(-toDue)}` : toDue <= 24 * 60 ? `prazo em ${waitLabel(toDue)}` : null;
+  const h = useI18n().t.header;
+  const wait = (m: number) => waitLabel(m, h.alertsDays);
+  const due = item.overdue ? fill(h.alertsLate, { t: wait(-toDue) }) : toDue <= 24 * 60 ? fill(h.alertsDueIn, { t: wait(toDue) }) : null;
   const prefixes = useCcoPrefixes();
   const body = (
     <>
@@ -308,22 +325,22 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
       {item.vehicleCode ? <span className="alerts__car"><CarCode code={item.vehicleCode} /></span> : <span className="alerts__car is-empty" aria-hidden />}
       <span className="alerts__body">
         <span className={`alerts__kind is-${tone}`}>
-          {!item.seen && <em className="alerts__new">Nova</em>}
+          {!item.seen && <em className="alerts__new">{h.alertsNew}</em>}
           {pendingKindLabel(item)}
-          {showTeam && ` · ${USER_ROLE_LABELS[item.teams[0]!]}`}
-          {item.escalatedAt && ' · escalado'}
+          {showTeam && ` · ${roleLabel(h, item.teams[0]!)}`}
+          {item.escalatedAt && ` · ${h.alertsEscalated}`}
         </span>
         <b>{withCarPrefix(withoutCar(item.title, item.vehicleCode, prefixes.get(item.vehicleCode ?? '')), prefixes)}</b>
         {item.detail && <span className="alerts__detail">{withCarPrefix(item.detail, prefixes)}</span>}
       </span>
       <span className="alerts__time">
-        <b className={item.overdue ? 'is-pending' : undefined}>há {waitLabel(waited)}</b>
+        <b className={item.overdue ? 'is-pending' : undefined}>{fill(h.alertsAgo, { t: wait(waited) })}</b>
         {due && <span className={item.overdue ? 'is-pending' : undefined}>{due}</span>}
       </span>
     </>
   );
   return (
-    <li className={item.seen ? 'is-seen' : 'is-new'} title={item.seen ? 'Você já abriu; continua aqui até se resolver' : undefined}>
+    <li className={item.seen ? 'is-seen' : 'is-new'} title={item.seen ? h.alertsSeenTitle : undefined}>
       {item.href ? (
         <Link to={item.href} className={`alerts__row is-${tone}`} onClick={onOpen}>
           {body}
@@ -340,6 +357,7 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
 function NewsRow({ item, now, onOpen, onRead }: { item: NotificationItem; now: number; onOpen: () => void; onRead: () => void }) {
   const ago = Math.max(0, Math.round((now - new Date(item.createdAt).getTime()) / 60_000));
   const tone = newsTone(item);
+  const h = useI18n().t.header;
   const prefixes = useCcoPrefixes();
   const body = (
     <>
@@ -349,7 +367,7 @@ function NewsRow({ item, now, onOpen, onRead }: { item: NotificationItem; now: n
         <span className="alerts__detail">{withCarPrefix(item.body, prefixes)}</span>
       </span>
       <span className="alerts__time">
-        <span>{ago < 1 ? 'agora' : `há ${waitLabel(ago)}`}</span>
+        <span>{ago < 1 ? h.alertsNow : fill(h.alertsAgo, { t: waitLabel(ago, h.alertsDays) })}</span>
       </span>
     </>
   );

@@ -1928,8 +1928,9 @@ small.muted {
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: var(--tp-space-2);
   align-items: baseline;
-  font-size: var(--tp-text-xs);
-  line-height: 15px;
+  /* verso em 11 px (decisão do cliente em 24/12/2026): em 12 px o cartão crescia 8 a 16 px em 1280 */
+  font-size: var(--tp-text-2xs);
+  line-height: 1.2;
 }
 .kpi-back__label { color: var(--color-text-muted); min-width: 0; overflow-wrap: anywhere; }
 .kpi-back__value { font-weight: var(--tp-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -6530,10 +6531,10 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 /* Botão fantasma: transparente, hover em surface-hover, 28 px. */
 .tp-kpi__unflip, .tp-kpi__back-actions .kpi-back__open { display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 28px; line-height: 1; padding: 0; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--color-text-secondary); cursor: pointer; flex: none; transition: color 160ms ease, background 160ms ease; }
 .tp-kpi__unflip:hover, .tp-kpi__back-actions .kpi-back__open:hover { color: var(--color-text); background: var(--color-surface-hover); }
-/* A frase do robô no verso, inteira, e depois o apoio em números. Em 12 px o verso é o lado mais alto do
-   cartão: o ícone vai dentro da frase (o texto volta à margem do cartão, sem recuo) e a linha é de 15 px,
-   para o cartão estreito não crescer além do que a letra pede. */
-.kpi-ai { display: block; margin: 0; font-size: var(--tp-text-xs); line-height: 15px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+/* A frase do robô no verso, inteira, e depois o apoio em números. O verso fica em 11 px (decisão do
+   cliente em 24/12/2026: em 12 px o cartão crescia além da frente); o ícone vai dentro da frase, e o
+   texto volta à margem do cartão, sem recuo. */
+.kpi-ai { display: block; margin: 0; font-size: var(--tp-text-2xs); line-height: 1.3; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .kpi-ai svg { display: inline-block; vertical-align: -2px; margin-right: 5px; color: var(--color-brand); }
 .kpi-ai b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
 .kpi-ai .ia-name { color: var(--color-brand-text); }

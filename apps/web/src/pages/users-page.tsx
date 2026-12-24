@@ -394,10 +394,10 @@ function UserDrawer({
 
   const isSelf = editing?.id === me?.id;
   const drawerClient = useQueryClient();
-  // PIN de confirmação: o administrador só zera (a pessoa cadastra o novo em Meu perfil).
+  // PIN de confirmação: o administrador só zera (a pessoa cadastra o novo em Minha conta).
   const [pinCleared, setPinCleared] = useState(false);
   const pinMutation = useMutation({
-    meta: { success: 'PIN zerado: a pessoa cadastra outro em Meu perfil' },
+    meta: { success: 'PIN zerado: a pessoa cadastra outro em Minha conta' },
     mutationFn: () => api.delete<PublicUser>(`/users/${editing?.id}/pin`),
     onSuccess: () => {
       setPinCleared(true);
@@ -444,7 +444,7 @@ function UserDrawer({
       description={
         editing
           ? editing.email
-          : 'A pessoa recebe e-mail e senha de você; pode trocar a senha depois em Meu perfil.'
+          : 'A pessoa recebe e-mail e senha de você; pode trocar a senha depois em Minha conta.'
       }
       footer={
         <>
@@ -630,8 +630,8 @@ function UserDrawer({
             </div>
             <span className="tp-help">
               {hasPin
-                ? `Cadastrado${editing.pinSetAt && !pinCleared ? ` em ${formatDate(editing.pinSetAt)}` : ''}. Zere se a pessoa esqueceu ou se outra pessoa viu: ela cadastra outro em Meu perfil.`
-                : 'Ainda não cadastrado. A pessoa cadastra em Meu perfil; sem ele, não confirma as ações da Garagem.'}
+                ? `Cadastrado${editing.pinSetAt && !pinCleared ? ` em ${formatDate(editing.pinSetAt)}` : ''}. Zere se a pessoa esqueceu ou se outra pessoa viu: ela cadastra outro em Minha conta.`
+                : 'Ainda não cadastrado. A pessoa cadastra em Minha conta; sem ele, não confirma as ações da Garagem.'}
             </span>
           </div>
         )}

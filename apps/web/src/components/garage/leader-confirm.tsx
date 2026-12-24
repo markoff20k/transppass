@@ -297,7 +297,7 @@ export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
           </p>
         ) : c.leader && !c.leader.hasPin ? (
           <p id="gp-pass-help" className="gp-pass__error" role="alert">
-            {c.leader.name} ainda não cadastrou o PIN. Ele cadastra em Meu perfil, no item PIN de confirmação.
+            {c.leader.name} ainda não cadastrou o PIN. Ele cadastra em Minha conta, no item PIN de confirmação.
           </p>
         ) : (
           <p id="gp-pass-help" className="gp-hint">

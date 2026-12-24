@@ -186,7 +186,7 @@ export function DesignKitPage() {
       <section className="tp-card">
         <h2>Botões</h2>
         <p className="tp-muted">
-          {`A ação padrão é grafite. O ${TINT} fica para a ação principal da tela — no máximo uma por tela, senão deixa de significar alguma coisa. O amarelo é a oportunidade que pede ação agora (ex.: "Encaixar preventiva"). O texto de todos os botões é o cinza chumbo da ${brand.name} (#333433, o da barra do topo), nunca preto; no tema escuro, secundário e discreto seguem o texto claro. O discreto já tem fundo cinza em repouso; no hover o ${TINT} clareia e o cinza escurece. Botão cuja ação não é óbvia ganha a dica no hover (ActionTip): o que o clique faz, antes de clicar.`}
+          {`A ação padrão é grafite. O ${TINT} fica para a ação principal da tela — no máximo uma por tela, senão deixa de significar alguma coisa. O amarelo é a oportunidade que pede ação agora (ex.: "Encaixar preventiva"). O texto dos botões é o cinza chumbo da ${brand.name} (#333433, o da barra do topo), um tom mais escuro no principal (#232423, para passar de 4,5:1 sobre o laranja), nunca preto; no tema escuro, secundário e discreto seguem o texto claro. O discreto já tem fundo cinza em repouso; no hover o ${TINT} clareia e o cinza escurece. Botão cuja ação não é óbvia ganha a dica no hover (ActionTip): o que o clique faz, antes de clicar.`}
         </p>
         <div className="tp-btn-group">
           <button type="button" className="tp-btn">Ação padrão</button>
@@ -480,7 +480,7 @@ export function DesignKitPage() {
           <li><strong>O escuro não é preto.</strong> Preto puro com texto branco vibra e cansa em turno de 8 horas.</li>
           <li><strong>Um {TINT} por tela.</strong> A ação padrão é grafite; o {TINT} é a ação principal daquela tela.</li>
           <li><strong>Responsivo é inegociável.</strong> Sidebar vira gaveta abaixo de 1024px; abaixo de 640px, tudo que é ação vira alvo de largura cheia.</li>
-          <li><strong>Texto de botão é cinza chumbo.</strong> #333433 em todos os botões, o mesmo cinza da barra do topo; preto, nunca.</li>
+          <li><strong>Texto de botão é cinza chumbo.</strong> #333433, o mesmo cinza da barra do topo; no principal, sobre o laranja, um tom mais escuro (#232423); preto, nunca.</li>
           <li><strong>Painel é sempre centralizado.</strong> Nada de painel encostado na lateral.</li>
           <li><strong>Um selo por situação, uma cor por significado.</strong> Duas coisas diferentes na mesma tela nunca dividem a cor do selo.</li>
           <li><strong>Toda seção recolhe.</strong> O botão de recolher fica no mesmo lugar em todas as telas e larguras.</li>

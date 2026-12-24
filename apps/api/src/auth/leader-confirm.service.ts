@@ -87,7 +87,7 @@ export class LeaderConfirmService {
     if (isLeader && !user.pinHash) {
       throw new ForbiddenException({
         code: 'CONFIRM_PIN_NOT_SET',
-        message: `${user.name} ainda não cadastrou o PIN. Ele cadastra em Meu perfil, no item PIN de confirmação.`,
+        message: `${user.name} ainda não cadastrou o PIN. Ele cadastra em Minha conta, no item PIN de confirmação.`,
       });
     }
 

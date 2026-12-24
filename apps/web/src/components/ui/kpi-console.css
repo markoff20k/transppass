@@ -1152,7 +1152,7 @@
   padding: 11px 14px 12px;
 }
 .tp-kpi--mat .tp-kpi__face--back {
-  /* o verso leva a frase da IA e as linhas de apoio em 12 px: a folga menor segura a altura do cartão */
+  /* o verso leva a frase da IA e as linhas de apoio em 11 px: a folga menor segura a altura do cartão */
   padding: 8px 12px 9px 14px;
   background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
 }

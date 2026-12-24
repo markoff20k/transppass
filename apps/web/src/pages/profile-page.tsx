@@ -59,7 +59,7 @@ import { useRequired } from '@/lib/required';
 import { SecretInput } from '@/components/ui/secret-input';
 
 /**
- * Configurações da conta — tudo que a própria pessoa administra: perfil e
+ * Minha conta — tudo que a própria pessoa administra: perfil e
  * foto, resumo da atividade, preferências (tema, notificações, posição dos
  * avisos), senha e a trilha do que aconteceu na conta. E-mail, matrícula e
  * perfil de acesso são do administrador (RF-36) e aparecem só para leitura.

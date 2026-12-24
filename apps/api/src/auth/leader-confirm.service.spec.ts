@@ -71,7 +71,7 @@ describe('Confirmação com o PIN do Líder', () => {
     const { svc } = await build({ pinHash: null });
     const attempt = svc.confirm({ userId: LEADER, pin: '2580' }, SESSION);
     await expect(attempt).rejects.toThrow(ForbiddenException);
-    await expect(attempt).rejects.toThrow('Carlos Lima ainda não cadastrou o PIN. Ele cadastra em Meu perfil, no item PIN de confirmação.');
+    await expect(attempt).rejects.toThrow('Carlos Lima ainda não cadastrou o PIN. Ele cadastra em Minha conta, no item PIN de confirmação.');
   });
 
   it('somadas as sessões, 15 erros em 30 minutos travam o Líder em todo aparelho', async () => {
