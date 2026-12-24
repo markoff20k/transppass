@@ -123,7 +123,7 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
               <i style={{ width: `${Math.round((row.nextPackageProgress ?? 0) * 100)}%` }} />
             </span>
           </div>
-          <dl className="fleet-card__facts">
+          <dl className={`fleet-card__facts${row.openWorkOrderCode ? ' fleet-card__facts--os' : ''}`}>
             <div>
               <dt>Km atual</dt>
               <dd>{formatNumber(row.currentKm)}</dd>

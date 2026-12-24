@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Filter as FilterIcon, X } from 'lucide-react';
@@ -6,6 +6,7 @@ import { TASK_STATUS_LABELS, type GarageMechanicRow, type GarageMechanicStatus, 
 import { api } from '@/lib/api-client';
 import { taskStatusTone } from '@/lib/tones';
 import { usePager } from '@/lib/pager';
+import { useTvPages } from '@/lib/tv-pages';
 import { useTableFilters, type FilterCol } from '@/lib/table-filters';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { Pager } from '@/components/ui/pager';
@@ -33,12 +34,6 @@ const ago = (iso: string | null, now: number) => {
   const h = Math.floor(min / 60);
   return h < 24 ? `há ${h}h${pad(min % 60)}` : `há ${Math.floor(h / 24)}d ${h % 24}h`;
 };
-
-/** TV: tudo numa página; as linhas encolhem para caber e, se não couber, a página troca sozinha. */
-const TV_ROW_MAX = 50;
-const TV_ROW_MIN = 34;
-const TV_HEAD = 36;
-const TV_PAGE_MS = 15_000;
 
 /**
  * Alocação dos mecânicos: uma linha por mecânico, no mesmo desenho da Planilha da Garagem. O Líder
@@ -77,32 +72,11 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
   const filters = useTableFilters('garagem.mecanicos', byStatus, cols);
   const pager = usePager('garagem.mecanicos', filters.rows.length, `${filter}|${filters.resetKey}`);
 
-  // TV: a altura livre decide o tamanho da linha e quantas cabem.
+  // TV: as páginas saem da altura real de cada linha (o texto quebra), medida na tabela escondida.
   const tvBox = useRef<HTMLDivElement>(null);
-  const [tvHeight, setTvHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = tvBox.current;
-    if (!tv || !el) return;
-    const measure = () => setTvHeight(el.clientHeight);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [tv, query.isPending]);
-  const tvSpace = Math.max(0, tvHeight - TV_HEAD);
-  const tvFit = Math.max(1, Math.floor(tvSpace / TV_ROW_MIN));
-  const tvRows = Math.max(1, Math.min(filters.rows.length, tvFit));
-  const tvRowH = tvHeight ? Math.max(TV_ROW_MIN, Math.min(TV_ROW_MAX, Math.floor(tvSpace / tvRows))) : TV_ROW_MAX;
-  const tvPageRows = filters.rows.length <= tvFit ? Math.max(1, filters.rows.length) : tvFit;
-  const tvPages = Math.max(1, Math.ceil(filters.rows.length / tvPageRows));
-  const [tvPage, setTvPage] = useState(0);
-  useEffect(() => {
-    if (!tv || tvPages < 2) return;
-    const id = window.setInterval(() => setTvPage((p) => (p + 1) % tvPages), TV_PAGE_MS);
-    return () => window.clearInterval(id);
-  }, [tv, tvPages]);
-  const shownTvPage = Math.min(tvPage, tvPages - 1);
-  const page = tv ? filters.rows.slice(shownTvPage * tvPageRows, (shownTvPage + 1) * tvPageRows) : pager.slice([...filters.rows]);
+  const tvProbe = useRef<HTMLDivElement>(null);
+  const tvPages = useTvPages({ enabled: tv, box: tvBox, probe: tvProbe, count: filters.rows.length });
+  const page = tv ? tvPages.slice(filters.rows) : pager.slice([...filters.rows]);
 
   if (query.isPending) return <BrandLoader size={44} label="Carregando os mecânicos" />;
   if (!query.data)
@@ -131,7 +105,7 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
   return (
     <section
       className={`tp-card gs-card gm-card${tv ? ' gs-card--tv' : ''}`}
-      style={tv ? ({ '--tv-row': `${tvRowH}px`, '--tv-text': `${Math.max(13, Math.round((17 * tvRowH) / TV_ROW_MAX))}px` } as CSSProperties) : undefined}
+      style={tv ? tvPages.style : undefined}
     >
       <div className="gs-stats gm-stats" role="group" aria-label="Filtrar pela situação">
         {stats.map((s) => {
@@ -203,7 +177,32 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
         </div>
       )}
 
+      {/* TV: a mesma tabela com todas as linhas, escondida, só para medir a altura de cada uma. */}
+      {tv && (
+        <div ref={tvProbe} className="gs-tvprobe" aria-hidden>
+          {table(filters.rows)}
+        </div>
+      )}
       <div ref={tvBox} className="gs-scroll">
+        {table(page)}
+      </div>
+
+      {tv ? (
+        <div className="gs-foot gs-foot--tv">
+          <span>
+            <b>{filters.rows.length}</b> {filters.rows.length === 1 ? 'mecânico' : 'mecânicos'}
+          </span>
+        </div>
+      ) : (
+        <div className="gs-foot">
+          <Pager pager={pager} label="mecânicos" />
+        </div>
+      )}
+    </section>
+  );
+
+  function table(list: readonly GarageMechanicRow[]) {
+    return (
         <table className="tp-table gs-table gm-table">
           <colgroup>
             {/* Na TV a letra é maior: Desde e Tarefas ganham largura para nada encostar. */}
@@ -228,7 +227,7 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
             {showFilters && <FilterRow filters={filters} />}
           </thead>
           <tbody>
-            {page.map((r) => {
+            {list.map((r) => {
               const open = !tv && openRow === r.technicianId;
               const total = r.today.done + r.today.running + r.today.todo;
               return (
@@ -255,21 +254,8 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
             )}
           </tbody>
         </table>
-      </div>
-
-      {tv ? (
-        <div className="gs-foot gs-foot--tv">
-          <span>
-            <b>{filters.rows.length}</b> {filters.rows.length === 1 ? 'mecânico' : 'mecânicos'}
-          </span>
-        </div>
-      ) : (
-        <div className="gs-foot">
-          <Pager pager={pager} label="mecânicos" />
-        </div>
-      )}
-    </section>
-  );
+    );
+  }
 }
 
 function MechanicLine({

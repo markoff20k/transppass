@@ -328,7 +328,7 @@ export function SchedulingPage() {
                       {r.preventive?.skipped && <span className="wo-table__sub" title={skippedWindowText(r.preventive) ?? undefined}><span className="tp-pending-text">{skippedWindowText(r.preventive, true)}</span></span>}
                     </td>
                     {/* A situação vem da conta do cartão das preventivas: vencida só depois do limite da tolerância, sem serviço. */}
-                    <td className={`is-num ${r.alert === 'overdue' ? 'tp-pending-text' : ''}`}>
+                    <td className={`is-num tl-gap ${r.alert === 'overdue' ? 'tp-pending-text' : ''}`}>
                       {r.kmToWindow === null
                         ? '—'
                         : r.preventive?.state === 'overdue' && r.preventive.kmToLimit !== null
@@ -379,7 +379,7 @@ export function SchedulingPage() {
             <div className="tp-table__empty">Nenhuma parada programada.</div>
           ) : (
             <div className="tp-table-wrap">
-              <table className="tp-table tp-table--filters">
+              <table className="tp-table tp-table--filters tbl-stops">
                 <thead>
                   <tr>
                     <SortTh col="vehicle" sort={stopSort} onSort={toggleStopSort}>Carro</SortTh>
@@ -396,7 +396,7 @@ export function SchedulingPage() {
                   {schedulePager.slice(sortedSchedules).map((s) => (
                     <tr key={s.id} className="is-clickable" onClick={() => setPanel({ kind: 'detail', id: s.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'detail', id: s.id })}>
                       <td className="is-strong"><CarCode code={s.vehicleCode} /></td>
-                      <td>{s.packageName}</td>
+                      <td className="is-wrap">{s.packageName}</td>
                       <td className="tp-muted">{s.plannedDate ? formatDate(s.plannedDate) : `~${formatDate(s.projectedDate)}`}</td>
                       <td><Gate ok={s.kitReady} /></td>
                       <td><Gate ok={s.teamReserved} /></td>

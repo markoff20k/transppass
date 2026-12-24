@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useMemo, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { EventStatus, FAST_TRACK_ENABLED, FieldServiceKind, PAM_LIMIT_MINUTES, type FailureEventSummary, type FieldStep, type Paginated } from '@app/shared';
@@ -12,6 +12,7 @@ import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 import { FailureFlags } from '@/components/ui/failure-flags';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
+import { useTvRowPages } from '@/lib/tv-row-pages';
 import { sinceText } from '@/lib/since';
 import type { FilterCol } from '@/lib/table-filters';
 import { queueFilterText, useQueueFilters } from '@/lib/queue-filters';
@@ -52,10 +53,6 @@ const WAITING_FOR: Record<ReturnType<typeof stageOf>, string> = {
   started: 'Aguarda o fim do reparo',
   finished: 'Aguarda o desfecho',
 };
-
-/** Modo TV: sem rolagem; se as linhas não couberem, a página troca sozinha a cada 15 s. */
-const TV_PAGE_MS = 15_000;
-const TV_ROW_FALLBACK = 72;
 
 /**
  * Socorro: os atendimentos na rua em linhas, no padrão das filas do Almoxarifado e da Limpeza.
@@ -135,33 +132,17 @@ export function FieldQueue({ tv = false }: { tv?: boolean }) {
   const shown = q.filters.rows;
   const pager = usePager('socorro-fila', shown.length, `${active}|${q.filters.resetKey}`);
 
-  const hasRows = shown.length > 0;
-  // TV: quantas linhas cabem na altura livre da tabela (sem rolagem); o resto vai para as próximas páginas.
-  const tvBox = useRef<HTMLDivElement>(null);
-  const [tvFit, setTvFit] = useState(0);
-  useLayoutEffect(() => {
-    const el = tvBox.current;
-    if (!tv || !el) return;
-    const measure = () => {
-      const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-      const row = el.querySelector<HTMLTableRowElement>('tbody tr')?.getBoundingClientRect().height || TV_ROW_FALLBACK;
-      setTvFit(Math.max(1, Math.floor((el.clientHeight - head) / row)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [tv, query.isPending, hasRows]);
-  const tvPerPage = tvFit || Math.max(1, shown.length);
-  const tvPages = Math.max(1, Math.ceil(shown.length / tvPerPage));
-  const [tvPage, setTvPage] = useState(0);
-  useEffect(() => {
-    if (!tv || tvPages < 2) return;
-    const id = window.setInterval(() => setTvPage((p) => (p + 1) % tvPages), TV_PAGE_MS);
-    return () => window.clearInterval(id);
-  }, [tv, tvPages]);
-  const shownTvPage = Math.min(tvPage, tvPages - 1);
-  const page = tv ? shown.slice(shownTvPage * tvPerPage, (shownTvPage + 1) * tvPerPage) : pager.slice([...shown]);
+  // TV: o texto aparece inteiro e a linha cresce; as páginas saem da altura medida de cada linha.
+  // O que muda o texto das linhas (lista, leitura, hora, nomes dos carros) pede medida nova.
+  const tvIds = shown.map((e) => e.id).join(',');
+  const tvToken = useMemo(
+    () => [tvIds, now, query.dataUpdatedAt, carInfo, carLabel],
+    [tvIds, now, query.dataUpdatedAt, carInfo, carLabel],
+  );
+  const tvPager = useTvRowPages(tv, shown, tvToken);
+  const tvPages = tvPager.pages;
+  const shownTvPage = tvPager.page;
+  const page = tv ? tvPager.rows : pager.slice([...shown]);
   const tvFilter = tv ? queueFilterText(q.filters) : '';
 
   // O painel segue a linha viva: a cada apontamento o atendimento chega atualizado.
@@ -275,7 +256,7 @@ export function FieldQueue({ tv = false }: { tv?: boolean }) {
         ) : query.isError && !query.data ? (
           <div className="tp-table__empty">Não foi possível carregar a fila. Nova tentativa automática em instantes.</div>
         ) : (
-          <div className="sq-scroll" ref={tvBox}>
+          <div className="sq-scroll" ref={tvPager.ref}>
             <table className="sq-table sq-table--fixed">
               <thead>
                 <tr>
@@ -314,6 +295,7 @@ export function FieldQueue({ tv = false }: { tv?: boolean }) {
                   return (
                     <Fragment key={event.id}>
                       <tr
+                        data-tv-row={tv ? '' : undefined}
                         className={readOnly ? undefined : `fsq-row${panel?.id === event.id ? ' is-open' : ''}`}
                         onClick={open}
                         tabIndex={open ? 0 : undefined}

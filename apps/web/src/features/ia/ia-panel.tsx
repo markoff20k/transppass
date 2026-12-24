@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUp, Check, ChevronRight, Copy, History, MessageSquare, PenLine, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
@@ -524,26 +524,13 @@ function Start({
 }
 
 /**
- * Uma das últimas perguntas: o texto em até duas linhas (nunca cortado numa linha só) e o toque
- * pergunta de novo. Só quando a segunda linha corta é que o texto inteiro vai para a dica do cursor.
+ * Uma das últimas perguntas: o texto aparece inteiro (a linha quebra e cresce) e o toque pergunta de novo.
  */
 function RecentQuestion({ question, onAsk }: { question: string; onAsk: (q: string) => void }) {
   const { t } = useI18n();
-  const textRef = useRef<HTMLSpanElement>(null);
-  const [clipped, setClipped] = useState(false);
-  useLayoutEffect(() => {
-    const el = textRef.current;
-    if (!el) return undefined;
-    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    // O painel muda de largura (ao lado ou sobreposto): mede de novo.
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [question]);
   return (
-    <button type="button" className="ia-recent__row" title={clipped ? question : undefined} aria-label={`${t.ia.start.askAgain}: ${question}`} onClick={() => onAsk(question)}>
-      <span ref={textRef} className="ia-recent__text">
+    <button type="button" className="ia-recent__row" aria-label={`${t.ia.start.askAgain}: ${question}`} onClick={() => onAsk(question)}>
+      <span className="ia-recent__text">
         {question}
       </span>
       <RotateCcw size={15} strokeWidth={1.8} className="ia-recent__again" aria-hidden />

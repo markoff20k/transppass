@@ -1,5 +1,5 @@
 import { brandHref } from '@/brand/brand';
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +51,7 @@ import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { toast } from '@/lib/toast';
 import { taskStatusTone } from '@/lib/tones';
 import { PAGE_SIZES, usePager, type PagerModel } from '@/lib/pager';
+import { useTvPages } from '@/lib/tv-pages';
 import { useTableFilters, type FilterCol, type TableFilters } from '@/lib/table-filters';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { Pager } from '@/components/ui/pager';
@@ -257,15 +258,11 @@ export function GarageSheetTv() {
 }
 
 /**
- * TV: tudo numa página só (pedido do cliente, 08/12/2026). As linhas encolhem de TV_ROW_MAX até
- * TV_ROW_MIN pixels para caber; só se nem assim couber a página troca sozinha, sem contador.
+ * TV: tudo numa página só (pedido do cliente, 08/12/2026). As linhas encolhem para caber; só se nem
+ * assim couber a página troca sozinha, sem contador. A conta é pela altura real das linhas: useTvPages.
  */
-const TV_ROW_MAX = 50;
-const TV_ROW_MIN = 34;
-const TV_HEAD = 36;
-/** Título do grupo "Na rua com ficha aberta" na TV. */
-const TV_GROUP_H = 34;
-const TV_PAGE_MS = 15_000;
+/** Carro na rua com a ficha aberta: fica no grupo "Na rua com ficha aberta", que tem título próprio. */
+const inStreetGroup = (r: GarageSheetRow) => r.status === 'OPERACAO' && !r.historical;
 
 /** Por etapa: a visão em blocos, com os dados da fila e do placar. */
 function EtapasView() {
@@ -561,6 +558,8 @@ const PRESET_NAME: Partial<Record<WidgetPeriodPreset, string>> = {
  * Assim a planilha cabe sem rolar de lado, com as caixinhas do mesmo tamanho.
  */
 const COMPACT_BELOW = 1450;
+/** Na TV a planilha completa pede mais largura (colunas e letra maiores). */
+const TV_COMPACT_BELOW = 1740;
 const CompactCtx = createContext(false);
 const useCompact = () => useContext(CompactCtx);
 
@@ -672,13 +671,16 @@ function Planilha({ tv = false }: { tv?: boolean }) {
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
-    if (tv || !scrollEl) return;
-    const measure = () => setCompact(scrollEl.clientWidth < COMPACT_BELOW);
+    // Vale também na TV estreita (1280 px): as 16 colunas não cabem e o defeito ficava sem largura.
+    // Na TV as colunas fixas somam 1432 px (letra maior): abaixo de 1740 px o defeito teria menos de
+    // 300 px (em 1600x900 tinha 124 px e a linha passava de 170 px de altura).
+    if (!scrollEl) return;
+    const measure = () => setCompact(scrollEl.clientWidth < (tv ? TV_COMPACT_BELOW : COMPACT_BELOW));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(scrollEl);
     return () => ro.disconnect();
-  }, [tv, scrollEl]);
+  }, [scrollEl, tv]);
   // Uma coluna por <th>, na ordem da tabela.
   const cols: FilterCol<GarageSheetRow>[] = [
     { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.vehicleCode)} ${r.vehicleCode}${compact ? ` ${r.workOrderCode}` : ''}`, placeholder: compact ? 'Nº ou OS' : 'Nº' },
@@ -727,36 +729,18 @@ function Planilha({ tv = false }: { tv?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateSig]);
   const pager = usePager(key, filters.rows.length, `${filter}|${filters.resetKey}`);
-  // TV: a altura livre da tabela decide o tamanho da linha (e quantas cabem).
+  // TV: as páginas saem da altura real de cada linha (o texto quebra), medida na tabela escondida.
+  // O título do grupo "Na rua" também ocupa altura, no topo de toda página que começa dentro dele.
   const tvBox = useRef<HTMLDivElement>(null);
-  const [tvHeight, setTvHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = tvBox.current;
-    if (!tv || !el) return;
-    const measure = () => setTvHeight(el.clientHeight);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [tv, sheet.isPending]);
-  // O título do grupo "Na rua" também ocupa altura na TV.
-  const hasStreet = filters.rows.some((r) => r.status === 'OPERACAO' && !r.historical);
-  const tvSpace = Math.max(0, tvHeight - TV_HEAD - (hasStreet ? TV_GROUP_H : 0));
-  const tvFit = Math.max(1, Math.floor(tvSpace / TV_ROW_MIN));
-  const tvRows = Math.max(1, Math.min(filters.rows.length, tvFit));
-  const tvRowH = tvHeight ? Math.max(TV_ROW_MIN, Math.min(TV_ROW_MAX, Math.floor(tvSpace / tvRows))) : TV_ROW_MAX;
-  const TV_PAGE_ROWS = filters.rows.length <= tvFit ? Math.max(1, filters.rows.length) : tvFit;
-  const tvPages = Math.max(1, Math.ceil(filters.rows.length / TV_PAGE_ROWS));
-  const [tvPage, setTvPage] = useState(0);
-  useEffect(() => {
-    if (!tv || tvPages < 2) return;
-    const id = window.setInterval(() => setTvPage((p) => (p + 1) % tvPages), TV_PAGE_MS);
-    return () => window.clearInterval(id);
-  }, [tv, tvPages]);
-  const shownTvPage = Math.min(tvPage, tvPages - 1);
-  const page = tv
-    ? filters.rows.slice(shownTvPage * TV_PAGE_ROWS, (shownTvPage + 1) * TV_PAGE_ROWS)
-    : pager.slice([...filters.rows]);
+  const tvProbe = useRef<HTMLDivElement>(null);
+  const tvPages = useTvPages({
+    enabled: tv,
+    box: tvBox,
+    probe: tvProbe,
+    count: filters.rows.length,
+    inGroup: filters.rows.map(inStreetGroup),
+  });
+  const page = tv ? tvPages.slice(filters.rows) : pager.slice([...filters.rows]);
 
   if (sheet.isPending) return <BrandLoader size={44} label="Carregando a garagem" />;
   if (!sheet.data)
@@ -813,7 +797,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
     <>
       <section
         className={`tp-card gs-card${tv ? ' gs-card--tv' : ''}`}
-        style={tv ? ({ '--tv-row': `${tvRowH}px`, '--tv-text': `${Math.max(13, Math.round((17 * tvRowH) / TV_ROW_MAX))}px` } as CSSProperties) : undefined}
+        style={tv ? tvPages.style : undefined}
       >
         <div className="gs-stats" role="group" aria-label="Filtrar pelo status">
           <div className="gs-stat" title="Frota ativa">
@@ -990,6 +974,12 @@ function Planilha({ tv = false }: { tv?: boolean }) {
 
         <RefreshVeil active={sheet.isPlaceholderData} delay={0}>
         <CompactCtx.Provider value={compact}>
+        {/* TV: a mesma tabela com todas as linhas, escondida, só para medir a altura de cada uma. */}
+        {tv && (
+          <div ref={tvProbe} className="gs-tvprobe" aria-hidden>
+            {table(filters.rows)}
+          </div>
+        )}
         <div
           ref={(el) => {
             tvBox.current = el;
@@ -997,6 +987,29 @@ function Planilha({ tv = false }: { tv?: boolean }) {
           }}
           className={`gs-scroll${page.length >= 17 ? ' is-full' : ''}`}
         >
+          {table(page)}
+        </div>
+        </CompactCtx.Provider>
+        </RefreshVeil>
+
+        {tv ? (
+          <div className="gs-foot gs-foot--tv">
+            <span>
+              <b>{filters.rows.length}</b> {filters.rows.length === 1 ? 'ficha' : 'fichas'}
+              {tvFilterText && <span className="gs-foot__filters"> · filtrado na Planilha: {tvFilterText}</span>}
+            </span>
+          </div>
+        ) : (
+          <SheetFoot pager={pager} />
+        )}
+      </section>
+
+      {!tv && <GaragePanels action={action} onClose={() => setAction(null)} onSwitch={(kind) => setAction((a) => (a ? { ...a, kind, taskId: undefined, scope: undefined } : a))} />}
+    </>
+  );
+
+  function table(list: readonly GarageSheetRow[]) {
+    return (
           <table className={`tp-table gs-table${compact ? ' is-compact' : ''}`}>
             {compact ? (
               <colgroup>
@@ -1059,10 +1072,10 @@ function Planilha({ tv = false }: { tv?: boolean }) {
               {showFilters && !tv && <SheetFilterRow filters={filters} />}
             </thead>
             <tbody>
-              {page.map((r, i) => (
+              {list.map((r, i) => (
                 <Fragment key={r.workOrderId}>
                   {/* Os carros na rua com a ficha aberta ficam num grupo próprio, com título. */}
-                  {r.status === 'OPERACAO' && !r.historical && (i === 0 || page[i - 1]!.status !== 'OPERACAO') && (
+                  {inStreetGroup(r) && (i === 0 || !inStreetGroup(list[i - 1]!)) && (
                     <tr className="gs-group">
                       <td colSpan={compact ? 12 : 16}>
                         Na rua com ficha aberta <span>aguardam atuação da oficina</span>
@@ -1096,25 +1109,8 @@ function Planilha({ tv = false }: { tv?: boolean }) {
               )}
             </tbody>
           </table>
-        </div>
-        </CompactCtx.Provider>
-        </RefreshVeil>
-
-        {tv ? (
-          <div className="gs-foot gs-foot--tv">
-            <span>
-              <b>{filters.rows.length}</b> {filters.rows.length === 1 ? 'ficha' : 'fichas'}
-              {tvFilterText && <span className="gs-foot__filters"> · filtrado na Planilha: {tvFilterText}</span>}
-            </span>
-          </div>
-        ) : (
-          <SheetFoot pager={pager} />
-        )}
-      </section>
-
-      {!tv && <GaragePanels action={action} onClose={() => setAction(null)} onSwitch={(kind) => setAction((a) => (a ? { ...a, kind, taskId: undefined, scope: undefined } : a))} />}
-    </>
-  );
+    );
+  }
 }
 
 /** Uma ficha: os dados, o selo, as quatro caixinhas e a impressão. */
@@ -1277,6 +1273,8 @@ function SheetLine({
         </td>
       )}
       <td className="gs-st">
+        {/* gs-st__in só existe para a TV estreita pôr o selo e a barra lado a lado; fora dela não muda nada. */}
+        <span className="gs-st__in">
         <span className="gs-status" data-s={r.status} title={r.stage ? `Serviço · ${r.stage}` : undefined}>
           {statusLabel(r)}
         </span>
@@ -1287,6 +1285,7 @@ function SheetLine({
           </span>
         )}
         {compact && r.releasedAt && <span className="gs-two__sub gs-st__lib">liberada {dayTime(r.releasedAt)}</span>}
+        </span>
       </td>
       {BOXES.map((b) => {
         const on = r.boxes[b.box].checked;

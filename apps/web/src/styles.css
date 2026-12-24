@@ -2691,6 +2691,8 @@ button.dash-widgets__add:focus-visible { outline: none; border-color: var(--colo
 /* Contagem e "Limpar filtros" no topo do cartão: o lugar fica reservado para a tabela não pular. */
 .tp-filter-tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--tp-space-2) var(--tp-space-3); min-height: 28px; margin-left: auto; white-space: nowrap; }
 /* Filtro salvo na conta e ligado: a contagem "X de Y" se destaca do texto cinza, para nenhum filtro esquecido esconder item. */
+/* Seletor de período ao lado da contagem ("Últimos 30 dias" · "12 no período"): o mesmo respiro dos outros itens. */
+.tp-filter-tools > .tp-muted > .wperiod { margin-right: var(--tp-space-3); }
 .tp-filter-on { color: var(--color-warning-text, var(--color-text)); font-weight: var(--tp-weight-semibold); font-variant-numeric: tabular-nums; }
 /* No celular o seletor 80/81, a contagem e a dica quebram em linhas dentro do cartão, sem rolagem lateral. */
 @media (max-width: 480px) {
@@ -5726,6 +5728,9 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .fleet-card__bar.is-over i, .vpage__bar.is-over i { background: var(--color-pending); }
 .fleet-card__facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; padding-top: var(--tp-space-1); border-top: var(--tp-border-thin) solid var(--color-border-subtle); }
 .fleet-card__facts dd { overflow-wrap: anywhere; }
+/* Com OS aberta a terceira coluna tem a largura do número da OS: é um código, nunca quebra no meio. */
+.fleet-card__facts--os { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.fleet-card__facts--os > div:last-child dd { white-space: nowrap; overflow-wrap: normal; }
 .fleet-card__reading { margin-left: calc(-1 * var(--tp-space-4)); margin-right: calc(-1 * var(--tp-space-4)); padding-left: var(--tp-space-4); padding-right: var(--tp-space-4); }
 .fleet-card__reading .fleet-card__cta { position: relative; z-index: 2; }
 
@@ -8066,7 +8071,7 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .osf-page h3 { margin: 6px 0 0; font-size: var(--tp-text-xs); text-transform: uppercase; letter-spacing: .08em; }
 .osf-table { width: 100%; border-collapse: collapse; }
 .osf-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; text-align: left; color: #555; padding: 4px 6px; border-bottom: 1px solid #111; }
-.osf-table td { padding: 10px 6px; border-bottom: 1px solid #999; font-size: var(--tp-text-sm); height: 22px; }
+.osf-table td { padding: 10px 6px; border-bottom: 1px solid #999; font-size: var(--tp-text-sm); height: 22px; white-space: normal; overflow-wrap: anywhere; }
 .osf-n { width: 34px; font-weight: 700; }
 .osf-sq { width: 46px; }
 .osf-sq::before { content: ''; display: inline-block; width: 18px; height: 18px; border: 1.5px solid #111; border-radius: 3px; }
@@ -8244,16 +8249,16 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .gs-table .gs-t { text-align: center; padding: 0; }
 .gs-type { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--tp-radius-sm); background: var(--color-surface-sunken); font-size: var(--tp-text-xs); font-weight: 700; color: var(--color-text-secondary); }
 .gs-fail > span { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-muted); }
-/* Fora da TV, falha, mecânicos e nome aparecem inteiros: quebram dentro da coluna e a linha cresce (40 px é o piso).
-   EXCEÇÃO, só no Modo TV da Planilha e dos Mecânicos: a página é calculada pela altura fixa da linha e a área
-   não rola; ali cada célula segue numa linha só até a paginação da TV medir a altura real. */
-.gs-card:not(.gs-card--tv) .gs-table tbody td.gs-fail,
-.gs-card:not(.gs-card--tv) .gs-table tbody td.gs-mech,
-.gs-card:not(.gs-card--tv) .gs-table tbody td.gm-name { white-space: normal; padding-top: 4px; padding-bottom: 4px; }
-.gs-card:not(.gs-card--tv) .gs-fail > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
-.gs-card:not(.gs-card--tv) .gs-mech__t { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
-.gs-card:not(.gs-card--tv) .gm-name__t b { min-width: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
-.gs-card:not(.gs-card--tv) .gs-car__in { min-width: 0; }
+/* Falha, mecânicos e nome aparecem inteiros: quebram dentro da coluna e a linha cresce (40 px é o piso; na TV, --tv-row).
+   Vale também no Modo TV da Planilha e dos Mecânicos: a área não rola, e a página da TV sai da altura real de cada
+   linha, medida na tabela escondida .gs-tvprobe (useTvPages), então nenhum carro some no pé. */
+.gs-card .gs-table tbody td.gs-fail,
+.gs-card .gs-table tbody td.gs-mech,
+.gs-card .gs-table tbody td.gm-name { white-space: normal; padding-top: 4px; padding-bottom: 4px; }
+.gs-card .gs-fail > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.gs-card .gs-mech__t { overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.gs-card .gm-name__t b { min-width: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.gs-card .gs-car__in { min-width: 0; }
 .gs-fail b { font-weight: 600; color: var(--color-text); }
 /* Peça com saldo esperando o recebimento: botão âmbar (peça) à direita do defeito; o Líder confirma pela Garagem. */
 /* Serviço da preventiva encaixada (OS ligada) na lista da ficha. */
@@ -8325,7 +8330,7 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .gs-table thead tr.gs-frow th.gs-cb { background: var(--color-surface); }
 .gs-frow input.tp-input, .gs-frow select.tp-select { display: block; width: 100%; min-width: 0; height: 30px; min-height: 0; padding: 0 8px; font-size: var(--tp-text-sm); font-weight: var(--tp-weight-regular, 400); box-sizing: border-box; }
 .gs-table thead tr.gs-frow th.gs-t { padding: 0 4px; }
-/* Modo TV: a Planilha em letra de longe, só leitura (14 linhas por página, ver garage-sheet). */
+/* Modo TV: a Planilha em letra de longe, só leitura. As páginas saem da altura real das linhas (useTvPages, lib/tv-pages.ts). */
 .garage-tv--sheet .gs-card--tv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .garage-tv--sheet .gs-card--tv .refresh-veil, .garage-tv--sheet .gs-card--tv .refresh-veil__content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .garage-tv--sheet .gs-card--tv .gs-scroll { flex: 1; min-height: 0; overflow: hidden; }
@@ -8361,6 +8366,10 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .gm-card .gs-foot { padding: 8px 20px; }
 .gs-card--tv .gm-name__t b { font-size: calc(var(--tv-text, 17px) + 3px); }
 .garage-tv--sheet .gs-card--tv .gm-table.gs-table.tp-table { min-width: 0; }
+/* TV, visão completa: o Mecânico tinha 120 px fixos ao lado de um defeito com mais de 1500 px em 4K, e
+   três apelidos empilhavam em quatro linhas. A coluna cresce com a tela (120 px até 1600, 216 em 1920,
+   408 em 2560, 520 em 4K) e o defeito segue com a sobra. */
+.gs-card--tv .gs-table:not(.is-compact):not(.gm-table) col:nth-child(8) { width: clamp(120px, calc(120px + (100vw - 1600px) * 0.3), 520px) !important; }
 /* Planilha da Garagem, visão completa (16 colunas), fora da TV: as larguras fixas somavam 1520 px e o
    "Defeito alegado", que fica com a sobra, tinha 74 px em 1920 px com o menu aberto (o texto, agora
    inteiro, empilhava sílaba a sílaba). Data, previsão, mecânico, tarefas e liberação cedem a folga
@@ -8377,8 +8386,8 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .gs-card:not(.gs-card--tv) .gs-table.is-compact col:nth-child(1) { width: 118px !important; }
 /* Mecânicos, fora da TV: a especialidade vem do cadastro e pode ser comprida. Ela quebra dentro da
    coluna (antes passava por cima do selo da Situação), e o RE desce para baixo do apelido comprido. */
-.gm-card:not(.gs-card--tv) .gm-table tbody td.gs-num { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; padding-bottom: 4px; }
-.gm-card:not(.gs-card--tv) .gm-name__t { flex-wrap: wrap; gap: 2px 14px; }
+.gm-card .gm-table tbody td.gs-num { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; padding-bottom: 4px; }
+.gm-card .gm-name__t { flex-wrap: wrap; gap: 2px 14px; }
 /* Notebook: as larguras fixas das colunas (no <col>) somavam a tabela inteira em 1280 px e a "Tarefa
    atual", que fica com a sobra, tinha 0 px. As colunas fixas cedem a folga; a tarefa volta a aparecer. */
 @media (max-width: 1500px) {
@@ -8389,13 +8398,22 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
   .gm-card:not(.gs-card--tv) .gm-table col:nth-child(6) { width: 124px !important; }
 }
 /* TV dos Mecânicos: apelido e especialidade compridos escreviam por cima do RE, do selo e do carro.
-   As duas colunas ganham largura (a da tarefa tem folga) e, no que ainda não couber, o texto termina
-   na borda da própria coluna. EXCEÇÃO da TV: uma linha por mecânico, porque a página é calculada
-   pela altura fixa da linha. */
+   As duas colunas ganham largura (a da tarefa tem folga) e, no que ainda não couber, o texto quebra
+   dentro da própria coluna e a linha cresce. A tabela de medida (.gs-tvprobe) tem todas as linhas,
+   escondida e sem altura: dela sai a altura real de cada linha para montar as páginas da TV. */
 .gs-card--tv .gm-table col:nth-child(1) { width: 270px !important; }
 .gs-card--tv .gm-table col:nth-child(2) { width: 260px !important; }
 .gs-card--tv .gm-name .gs-car__in, .gs-card--tv .gm-name__t { display: flex; min-width: 0; }
-.gs-card--tv .gm-table tbody td.gs-num { overflow: hidden; text-overflow: ellipsis; }
+.gs-tvprobe { flex: none; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+/* TV estreita (1280 px): as colunas fixas somavam a tabela inteira e a "Tarefa atual" ficava com 34 px. */
+@media (max-width: 1500px) {
+  .gs-card--tv .gm-table col:nth-child(1) { width: 200px !important; }
+  .gs-card--tv .gm-table col:nth-child(2) { width: 170px !important; }
+  .gs-card--tv .gm-table col:nth-child(3) { width: 144px !important; }
+  .gs-card--tv .gm-table col:nth-child(4) { width: 96px !important; }
+  .gs-card--tv .gm-table col:nth-child(6) { width: 170px !important; }
+  .gs-card--tv .gm-table col:nth-child(7) { width: 132px !important; }
+}
 /* Ficha do histórico importado: selo neutro, só consulta. */
 .gs-card [data-s='HISTORICO'] { --c: var(--color-text-secondary); --on: var(--color-surface); }
 /* OS importada do sistema legado na tabela de OS: o mesmo selo cinza da Garagem. */
@@ -8500,6 +8518,38 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 @media (max-width: 1599px) {
   .tbl-timeline tr > :nth-child(2) { display: none; }
 }
+/* Tabelas largas no notebook (até 1366 px): cabem no cartão sem rolar de lado. A folga entre colunas
+   cai para 8 px (a borda do cartão segue com 12 px) e o texto cede: na linha do tempo a situação por
+   extenso ("1.495 km além do limite") quebra; no Painel da frota quebram o estado e os dois cabeçalhos
+   longos (Km projetado hoje, Fonte de km). */
+@media (max-width: 1440px) {
+  .tp-table.tbl-timeline, .tp-table.tbl-panel, .tp-table.pvr__table { --tp-cell-x: var(--tp-space-2); }
+  .tbl-timeline tr > :first-child, .tbl-panel tr > :first-child, .pvr__table tr > :first-child { padding-left: var(--tp-space-3); }
+  .tbl-timeline tr > :last-child, .tbl-panel tr > :last-child, .pvr__table tr > :last-child { padding-right: var(--tp-space-3); }
+  .tp-table.tbl-timeline td.tl-gap { white-space: normal; }
+  .tp-table.tbl-panel th:nth-child(7) .tp-th-sort, .tp-table.tbl-panel th:nth-child(9) .tp-th-sort { white-space: normal; text-align: left; }
+  /* O (i) da projeção fica na mesma linha do rótulo: o botão cede a largura dele. */
+  .tp-table.tbl-panel th.is-num:nth-child(7) .tp-th-sort { text-align: right; max-width: calc(100% - 22px); }
+  .tp-table.tbl-panel td .tp-state { white-space: normal; }
+}
+/* Preventiva entre 1501 e 1919 px (notebook Full HD com zoom do Windows, monitor de 1600 e 1680 px): as
+   três tabelas (Preventivas na tolerância, linha do tempo e Paradas programadas) ainda não cabem com o
+   texto numa linha só. O texto quebra dentro da coluna, como até 1500 px, em vez de rolar de lado.
+   Números, selos, botões, o número do carro e os códigos de OS e de evento seguem inteiros. */
+@media (min-width: 1501px) and (max-width: 1919px) {
+  .tp-table:is(.pvr__table, .tbl-timeline, .tbl-stops) { --tp-cell-x: var(--tp-space-3); }
+  .tp-table:is(.pvr__table, .tbl-timeline, .tbl-stops) td { white-space: normal; }
+  .tp-table:is(.pvr__table, .tbl-timeline, .tbl-stops) td:is(.is-num, .is-nowrap):not(.tl-gap),
+  .tp-table:is(.pvr__table, .tbl-timeline, .tbl-stops) td :is(.tp-badge, .tp-btn, .car-code, .ev-codelink, .tp-ref),
+  .tp-table:is(.pvr__table, .tbl-timeline, .tbl-stops) td > a { white-space: nowrap; }
+  .tp-table.tbl-stops td.is-wrap { min-width: 120px; }
+  .pvr__table .pvr__sub, .pvr__table .pvr__open, .pvr__table .pvr__gap, .pvr__table .tp-tip__trigger--text { white-space: normal; }
+}
+/* Painel da frota, visão Tabela, logo acima de 1500 px: a folga cheia entre colunas volta e a tabela
+   passava 33 px do cartão até 1534 px. A folga de 12 px segue até 1599 px. */
+@media (min-width: 1501px) and (max-width: 1599px) {
+  .tp-table.tbl-panel { --tp-cell-x: var(--tp-space-3); }
+}
 
 /* Planilha compacta (notebook): cabe sem rolar de lado. A OS vai embaixo do carro, o início embaixo
    da data do evento e a liberação embaixo do status; o defeito quebra em até duas linhas. As colunas
@@ -8520,6 +8570,31 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .gs-table.is-compact .gs-st { padding-right: 8px; }
 .gs-st__prog { display: block; margin-top: 5px; max-width: 124px; }
 .gs-table.is-compact .gs-start { padding-inline: 10px; }
+/* TV estreita (1280 px) usa a planilha compacta: as colunas são as do notebook, então a letra não passa de 14 px e o cabeçalho volta ao tamanho da compacta. */
+.gs-card--tv .gs-table.is-compact td { font-size: min(var(--tv-text, 17px), 14px); }
+.gs-card--tv .gs-table.is-compact thead th { font-size: var(--tp-text-2xs); }
+/* TV estreita, linha baixa: o selo e a barra das tarefas ficam lado a lado (empilhados davam 65 px por
+   linha e cinco carros por página); a coluna vazia da impressão cede a largura; o Mecânico ganha largura
+   para o apelido comprido não quebrar no meio da palavra. "liberada" segue embaixo do selo. */
+.gs-st__in { display: contents; }
+.gs-card--tv .gs-table.is-compact td { padding-top: 4px; padding-bottom: 4px; }
+.gs-card--tv .gs-table.is-compact col:nth-child(1) { width: 104px !important; }
+.gs-card--tv .gs-table.is-compact col:nth-child(5) { width: 108px !important; }
+.gs-card--tv .gs-table.is-compact col:nth-child(6) { width: 136px !important; }
+.gs-card--tv .gs-table.is-compact col:nth-child(7) { width: 256px !important; }
+.gs-card--tv .gs-table.is-compact col:nth-child(12) { width: 8px !important; }
+.gs-card--tv .gs-table.is-compact .gs-st__in { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+.gs-card--tv .gs-table.is-compact .gs-status { flex: none; height: 28px; }
+.gs-card--tv .gs-table.is-compact .gs-st__prog { flex: 1 1 0; min-width: 0; max-width: none; margin-top: 0; }
+.gs-card--tv .gs-table.is-compact .gs-st__lib { flex: 0 0 100%; margin-top: 0; }
+.gs-card--tv .gs-table.is-compact .gs-mech__t { overflow-wrap: break-word; }
+/* TV estreita: os contadores seguem numa fileira só (em duas, a tabela perdia 73 px de altura). */
+@media (max-width: 1280px) {
+  .garage-tv--sheet .gs-card--tv .gs-stats:not(.gm-stats) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .garage-tv--sheet .gs-card--tv .gs-stats.gm-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .garage-tv--sheet .gs-card--tv .gs-stat:nth-child(n + 5) { border-top: 0; }
+  .garage-tv--sheet .gs-card--tv .gs-stat + .gs-stat:nth-child(4n + 1)::before { display: block; }
+}
 
 /* Telas menores: os contadores quebram em duas ou quatro linhas e a tabela rola de lado. */
 @media (max-width: 1280px) {
@@ -8624,17 +8699,8 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .sq-table--fixed th.sq-c-act { width: 296px; }
 /* Texto das filas aparece inteiro: quebra dentro da coluna e a linha cresce (64 px é o piso). */
 .sq-table tbody td { padding-top: 6px; padding-bottom: 6px; }
-/* EXCEÇÃO, só na TV do Socorro e da Triagem: a página da TV é calculada pela altura fixa da linha e a
-   área não rola; soltar a quebra ali esconderia carros inteiros no pé da tela. Fica uma linha só até a
-   paginação da TV medir a altura real de cada linha. */
-.garage-tv--station .sq-card--field.sq-card--tv .sq-part b,
-.garage-tv--station .sq-card--field.sq-card--tv .sq-sub,
-.garage-tv--station .sq-card--field.sq-card--tv .sq-who,
-.garage-tv--station .tri-queue.sq-card--tv .sq-part b,
-.garage-tv--station .tri-queue.sq-card--tv .sq-sub,
-.garage-tv--station .tri-queue.sq-card--tv .sq-who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.garage-tv--station .sq-card--field.sq-card--tv .failure-flags,
-.garage-tv--station .tri-queue.sq-card--tv .failure-flags { flex-wrap: nowrap; overflow: hidden; }
+/* Vale também na TV do Socorro e da Triagem: a paginação da TV mede a altura real de cada linha
+   (lib/tv-row-pages.ts), então a linha cresce e nenhum carro fica escondido no pé da tela. */
 .sq-table th.sq-c-ck { width: 88px; padding: 6px 4px; text-align: center; white-space: normal; line-height: 1.2; height: 44px; }
 .sq-car { white-space: normal; }
 .sq-car .car-code { white-space: nowrap; font-family: var(--tp-font-display); font-size: var(--tp-text-xl); line-height: 1; letter-spacing: .015em; color: var(--color-text); }
@@ -9482,6 +9548,10 @@ input.tp-input.is-masked { -webkit-text-security: disc; text-security: disc; }
 }
 /* TV da Triagem: só leitura e sem rolagem; o que não cabe vai para a página seguinte (troca sozinha). */
 .garage-tv--station .tri-queue.sq-card--tv .sq-scroll { overflow: hidden; }
+/* TV da Triagem e do Socorro: o próximo passo é só uma frase curta (sem botões); a largura que
+   os botões pediam volta para a Falha, que quebra em menos linhas e cabe mais carro por página. */
+.garage-tv--station .tri-queue.sq-card--tv .sq-table--fixed th.sq-c-act,
+.garage-tv--station .sq-card--field.sq-card--tv .sq-table--fixed th.sq-c-act { width: 236px; }
 /* Triagem · fila — fim */
 /* Filas no notebook (janela até 1400 px, com o menu aberto). A tabela tem largura fixa por coluna e
    o texto livre fica com o que sobra: em 1280 px a Falha da Triagem tinha 22 px e a do Socorro 91 px
@@ -9501,8 +9571,8 @@ input.tp-input.is-masked { -webkit-text-security: disc; text-security: disc; }
   .sq-card--field:not(.sq-card--tv) .sq-act .tp-btn.sq-btn { display: flex; width: 100%; min-width: 0; }
   .sq-card--field:not(.sq-card--tv) .sq-act .tp-btn + .tp-btn { margin-left: 0; margin-top: 8px; }
   .sq-card:not(.sq-card--tv):not(.sq-card--field):not(.tri-queue):not(.sq-card--clean) .sq-table--fixed th.sq-c-who { width: 120px; }
-  .sq-card:not(.sq-card--tv):not(.sq-card--field):not(.tri-queue):not(.sq-card--clean) .sq-table--fixed th.sq-c-act { width: 256px; }
-  .sq-card:not(.sq-card--tv):not(.sq-card--field):not(.tri-queue):not(.sq-card--clean) .tp-btn.sq-btn { min-width: 0; padding: 0 12px; }
+  .sq-card:not(.sq-card--tv):not(.sq-card--field):not(.tri-queue):not(.sq-card--clean) .sq-table--fixed th.sq-c-act { width: 264px; }
+  .sq-card:not(.sq-card--tv):not(.sq-card--field):not(.tri-queue):not(.sq-card--clean) .tp-btn.sq-btn { min-width: 112px; padding: 0 12px; }
 }
 /* Filas · filtros — Triagem, Socorro, Limpeza e Almoxarifado: a mesma barra e a mesma linha de filtros da Planilha da Garagem */
 /* A divisória fica no que vem depois da barra, como na Garagem (gs-scroll): a barra tem os mesmos 48 px. */

@@ -411,7 +411,7 @@ export function FleetPanelPage() {
           </>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tbl-panel">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Prefixo</SortTh>

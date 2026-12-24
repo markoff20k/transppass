@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { EVENT_ORIGIN_LABELS, FAST_TRACK_ENABLED, VEHICLE_TECHNOLOGY_LABELS, type FailureEventSummary, type Paginated } from '@app/shared';
@@ -11,6 +11,7 @@ import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
 import { FailureFlags } from '@/components/ui/failure-flags';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
+import { useTvRowPages } from '@/lib/tv-row-pages';
 import { sinceText } from '@/lib/since';
 import type { FilterCol } from '@/lib/table-filters';
 import { queueFilterText, useQueueFilters } from '@/lib/queue-filters';
@@ -19,8 +20,6 @@ import { TRIAGE_QUEUE_KEY } from './triage-queue-key';
 
 /** SLA de decisão: passou disso, a espera fica roxa (prazo vencido). */
 const SLA_SECONDS = 30 * 60;
-/** TV: sem rolagem; se a fila não cabe na tela, a página troca sozinha a cada 15 s. */
-const TV_PAGE_MS = 15_000;
 
 /** A situação de cada evento: a placa da linha (cor e texto). */
 type Group = 'waiting' | 'late' | 'safety';
@@ -109,32 +108,17 @@ export function TriageQueue({
   const shown = q.filters.rows;
   const pager = usePager('triagem-fila', shown.length, `${active}|${q.filters.resetKey}`);
 
-  // TV: quantas linhas cabem na altura livre da tabela (cabeçalho e linha medidos na tela).
-  const tvBox = useRef<HTMLDivElement>(null);
-  const [tvFit, setTvFit] = useState(0);
-  useLayoutEffect(() => {
-    const el = tvBox.current;
-    if (!tv || !el) return;
-    const measure = () => {
-      const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 34;
-      const row = el.querySelector('tbody tr')?.getBoundingClientRect().height || 64;
-      setTvFit(Math.max(1, Math.floor((el.clientHeight - head) / row)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [tv, query.isPending]);
-  const tvSize = tvFit || shown.length || 1;
-  const tvPages = tv ? Math.max(1, Math.ceil(shown.length / tvSize)) : 1;
-  const [tvPage, setTvPage] = useState(0);
-  useEffect(() => {
-    if (!tv || tvPages < 2) return;
-    const id = window.setInterval(() => setTvPage((p) => (p + 1) % tvPages), TV_PAGE_MS);
-    return () => window.clearInterval(id);
-  }, [tv, tvPages]);
-  const tvAt = Math.min(tvPage, tvPages - 1);
-  const page = tv ? shown.slice(tvAt * tvSize, (tvAt + 1) * tvSize) : pager.slice([...shown]);
+  // TV: o texto aparece inteiro e a linha cresce; as páginas saem da altura medida de cada linha.
+  // O que muda o texto das linhas (lista, leitura, hora, nomes dos carros) pede medida nova.
+  const tvIds = shown.map((r) => r.e.id).join(',');
+  const tvToken = useMemo(
+    () => [tvIds, now, query.dataUpdatedAt, carInfo, carLabel],
+    [tvIds, now, query.dataUpdatedAt, carInfo, carLabel],
+  );
+  const tvPager = useTvRowPages(tv, shown, tvToken);
+  const tvPages = tvPager.pages;
+  const tvAt = tvPager.page;
+  const page = tv ? tvPager.rows : pager.slice([...shown]);
   const tvFilter = tv ? queueFilterText(q.filters) : '';
 
   return (
@@ -209,7 +193,7 @@ export function TriageQueue({
       ) : query.isError && !query.data ? (
         <div className="tp-table__empty">Não foi possível carregar a fila. Nova tentativa automática em instantes.</div>
       ) : (
-        <div className="sq-scroll" ref={tvBox}>
+        <div className="sq-scroll" ref={tvPager.ref}>
           <table className="sq-table sq-table--fixed">
             <thead>
               <tr>
@@ -246,6 +230,7 @@ export function TriageQueue({
                 return (
                   <tr
                     key={e.id}
+                    data-tv-row={tv ? '' : undefined}
                     className={`${readOnly ? '' : 'tri-row'}${selectedId === e.id ? ' is-open' : ''}`.trim() || undefined}
                     onClick={pick}
                     tabIndex={readOnly ? undefined : 0}
