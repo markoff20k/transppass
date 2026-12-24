@@ -19,6 +19,8 @@ import { ActiveFilters } from '@/components/ui/active-filters';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { useAuth } from '@/features/auth/use-auth';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BusRender } from '@/components/bus/bus-render';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
@@ -146,10 +148,10 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
     >
       {range.isPending ? (
         <BrandLoader size={44} label="Carregando" />
-      ) : range.isError ? (
-        <div className="tp-table__empty">Não foi possível carregar os dados. Nova tentativa automática em instantes.</div>
+      ) : range.isError && !range.data ? (
+        <QueryError onRetry={() => void range.refetch()} busy={range.isFetching} />
       ) : items.length === 0 ? (
-        <div className="tp-table__empty">Nenhum carro na oficina com preventiva na tolerância.</div>
+        <EmptyState title="Nenhum carro na oficina com preventiva na tolerância" hint="Quando um carro parado entrar na tolerância, ele aparece aqui." />
       ) : (
         <>
         {showBar && (
@@ -231,7 +233,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
           </div>
         )}
         {shown.length === 0 ? (
-          <div className="tp-table__empty">Nenhum carro com esses filtros.</div>
+          <EmptyState title="Nenhum carro com esses filtros" hint="Mude a busca ou limpe os filtros acima." />
         ) : (
         <div className="queue-cards">
           {shown.map((r) => {
@@ -311,7 +313,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                       <i className="is-run" style={{ width: `${pg.total ? (pg.running / pg.total) * 100 : 0}%` }} />
                     </div>
                     {pg.pending.length > 0 ? (
-                      <details className="pjoin__pending">
+                      <details className="tp-disclosure pjoin__pending">
                         <summary>
                           {pg.pending.length === 1 ? 'Falta 1 tarefa' : `Faltam ${pg.pending.length} tarefas`}
                         </summary>

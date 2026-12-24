@@ -81,7 +81,7 @@ export function PartInfoPanel({ row, onClose, onReceive }: { row: GarageSheetRow
       <div className="gp-block">
         <p className="gp-label">Peças pedidas</p>
         {requests.isLoading ? (
-          <Loading text="Carregando as peças pedidas…" />
+          <Loading text="Carregando as peças pedidas" />
         ) : requests.isError ? (
           <p className="gp-hint">Não foi possível carregar as peças. Feche o painel e tente novamente.</p>
         ) : open.length === 0 ? (
@@ -158,7 +158,7 @@ export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stop
   return (
     <PanelShell row={row} letter={stopCar ? 'B' : 'A'} title={title} onClose={onClose} footer={<ConfirmFooter c={c} label={label} onCancel={onClose} />}>
       {checking ? (
-        <Loading text="Abrindo as peças pedidas…" />
+        <Loading text="Abrindo as peças pedidas" />
       ) : onlyConfirm ? (
         <div className="gp-block">
           <p className="gp-label">Peças que o carro espera</p>
@@ -204,9 +204,9 @@ export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stop
                 />
               </div>
               {term.length < 2 && suggestions.isLoading ? (
-                <Loading text="Buscando as peças mais usadas neste defeito…" />
+                <Loading text="Buscando as peças mais usadas neste defeito" />
               ) : term.length >= 2 && catalog.isLoading ? (
-                <Loading text="Carregando o catálogo…" />
+                <Loading text="Carregando o catálogo" />
               ) : list.length === 0 ? (
                 <p className="gp-hint">
                   {term.length >= 2 ? 'Nenhuma peça com esse nome ou código.' : 'Sem histórico de peças para este defeito. Busque pelo nome ou código.'}
@@ -241,7 +241,7 @@ export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stop
           )}
           <div className="gp-row">
             <div className="gp-row__txt">
-              <p className="gp-row__v">Quantidade</p>
+              <p className="gp-label">Quantidade</p>
               {part && <p className="gp-row__k">{part.unit}</p>}
             </div>
             <Stepper
@@ -290,7 +290,7 @@ export function ReceivePartPanel({ row, onClose }: { row: GarageSheetRow; onClos
   return (
     <PanelShell row={row} title="Confirmar recebimento" onClose={onClose} footer={<ConfirmFooter c={c} label="Confirmar recebimento" onCancel={onClose} />}>
       {requests.isLoading ? (
-        <Loading text="Carregando as peças a retirar…" />
+        <Loading text="Carregando as peças a retirar" />
       ) : requests.isError ? (
         <p className="gp-hint">Não foi possível carregar as peças. Feche o painel e tente novamente.</p>
       ) : pending.length === 0 ? (

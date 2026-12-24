@@ -62,6 +62,17 @@ import { CarCode } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 import { FailureFlags } from '@/components/ui/failure-flags';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
+import type { WidgetPeriod, WidgetPeriodPreset } from '@app/shared';
+import { WidgetPeriodPicker, resolveWidgetPeriod } from '@/components/dashboard/widgets';
+import { rangeLabel } from '@/lib/period';
+
+/** Atalhos do filtro de data da tabela (o mesmo botão de período do Dashboard). */
+const EVENT_DATE_PRESETS: WidgetPeriodPreset[] = ['today', 'yesterday', 'last7', 'last30', 'thisMonth', 'lastMonth'];
+/** Três anos: cobre todo o histórico numa consulta. */
+const EVENT_DATE_MAX_DAYS = 1100;
 
 /**
  * RF-01/RF-02 — registro do evento pelo CCO.
@@ -269,6 +280,20 @@ export function EventsPage() {
     setOnly('');
     setStatus(next);
   };
+  // Data do registro: um campo só, que abre o painel de período. Sem data escolhida, a tabela traz todas:
+  // o painel abre com "Todas as datas" marcada (o dia de hoje só situa o calendário) e é por ela que o filtro sai.
+  // Um lado só também vale (o que os dois campos antigos e o endereço com `de` ou `ate` permitem): o campo
+  // e o painel dizem "Desde" ou "Até", que é o que a consulta pede, e nunca um dia só.
+  const dated = Boolean(from || to);
+  const openEnded = Boolean(from) !== Boolean(to);
+  const openLabel = (f: string, tt: string) => (f ? `Desde ${rangeLabel(f, f)}` : `Até ${rangeLabel(tt, tt)}`);
+  const dateLabel = !dated ? 'Todas as datas' : openEnded ? openLabel(from, to) : undefined;
+  const datePeriod: WidgetPeriod = dated ? { preset: 'custom', from: from || to, to: to || from } : { preset: 'today' };
+  const pickDates = (p: WidgetPeriod) => {
+    const r = resolveWidgetPeriod(p);
+    setFrom(r.from);
+    setTo(r.to);
+  };
 
   return (
     <>
@@ -312,8 +337,12 @@ export function EventsPage() {
             />
           </KpiRow>
 
-          <section className="tp-card">
-            <div className="tp-card__head">
+          <CollapsibleCard
+            id="eventos.lista"
+            className="tp-card wo-ccard"
+            label="Eventos"
+            head={
+              <>
               <div>
                 <h3>Eventos</h3>
                 <span className="chart__hint">
@@ -336,10 +365,13 @@ export function EventsPage() {
                   className="tp-muted tp-filter-tools"
                 />
               </div>
-            </div>
-
+              </>
+            }
+          >
             {events.isPending ? (
               <BrandLoader size={44} label="Carregando" />
+            ) : events.isError && !events.data ? (
+              <QueryError onRetry={() => void events.refetch()} busy={events.isFetching} />
             ) : (
               <div className="tp-table-wrap">
                 <table className="tp-table tp-table--filters tp-table--pin-action tbl-events">
@@ -373,7 +405,7 @@ export function EventsPage() {
                           className="tp-input"
                           value={vehicle}
                           onChange={(e) => setVehicle(e.target.value)}
-                          placeholder="Prefixo, modelo ou lote"
+                          placeholder="Carro"
                           aria-label="Filtrar por carro"
                         />
                       </th>
@@ -428,22 +460,35 @@ export function EventsPage() {
                         </select>
                       </th>
                       <th>
-                        <span className="tp-table__dates">
-                          <input
-                            type="date"
-                            className="tp-input"
-                            value={from}
-                            max={to || undefined}
-                            onChange={(e) => setFrom(e.target.value)}
-                            aria-label="Registrado de"
-                          />
-                          <input
-                            type="date"
-                            className="tp-input"
-                            value={to}
-                            min={from || undefined}
-                            onChange={(e) => setTo(e.target.value)}
-                            aria-label="Registrado até"
+                        <span className="ev-dates">
+                          <WidgetPeriodPicker
+                            value={datePeriod}
+                            onChange={pickDates}
+                            label={dateLabel}
+                            title={!dated ? 'Filtrar pela data do registro' : dateLabel}
+                            presetIds={EVENT_DATE_PRESETS}
+                            maxDays={EVENT_DATE_MAX_DAYS}
+                            tooLong="No máximo três anos por consulta."
+                            noCompare
+                            panelTitle="Data do registro"
+                            allOption={{
+                              label: 'Todas as datas',
+                              hint: 'sem filtro de data',
+                              active: !dated,
+                              onChoose: () => {
+                                setFrom('');
+                                setTo('');
+                              },
+                            }}
+                            openEnded={{
+                              from,
+                              to,
+                              label: openLabel,
+                              onChoose: (f, tt) => {
+                                setFrom(f);
+                                setTo(tt);
+                              },
+                            }}
                           />
                         </span>
                       </th>
@@ -465,8 +510,12 @@ export function EventsPage() {
                   <tbody>
                     {rows.length === 0 && (
                       <tr>
-                        <td colSpan={9} className="tp-table__empty-row">
-                          {anyFilter ? 'Nenhum evento com esses filtros.' : 'Nenhum evento registrado.'}
+                        <td colSpan={9}>
+                          {anyFilter ? (
+                            <EmptyState title="Nenhum evento com esses filtros" hint="Limpe os filtros para ver todos os eventos." />
+                          ) : (
+                            <EmptyState title="Nenhum evento registrado" hint="Registre o primeiro pelo botão Registrar evento, no alto da tela." />
+                          )}
                         </td>
                       </tr>
                     )}
@@ -486,8 +535,13 @@ export function EventsPage() {
                           {/* Prefixo do CCO numa linha (o lote já vem nele) e modelo · tecnologia na segunda, no máximo. */}
                           <CarCode code={event.vehicleCode} />
                           {(() => {
-                            const sub = [event.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]].filter(Boolean).join(' · ');
-                            return <span className="ev-car__sub" title={sub}>{sub}</span>;
+                            // O separador vai preso ao termo seguinte: a linha quebra antes do "·", nunca depois dele.
+                            const parts = [event.vehicleModel, VEHICLE_TECHNOLOGY_LABELS[event.vehicleTechnology]].filter(Boolean);
+                            return (
+                              <span className="ev-car__sub">
+                                {parts.flatMap((part, i) => [i > 0 ? ' ' : null, <span key={part} className="ev-car__part">{i > 0 ? `· ${part}` : part}</span>])}
+                              </span>
+                            );
                           })()}
                         </td>
                         <td className="is-wrap">
@@ -556,7 +610,7 @@ export function EventsPage() {
                 <Pager pager={pager} label="eventos" />
               </div>
             )}
-          </section>
+          </CollapsibleCard>
         </>
       )}
 

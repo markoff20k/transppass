@@ -179,7 +179,7 @@ export function FailureSearch({ id, value, onChange }: { id: string; value: Fail
             autoComplete="off"
             // Campo de uma linha não quebra texto: a falha escolhida inteira fica na dica.
             title={selected ? titleOf(selected) : undefined}
-            placeholder={selected ? titleOf(selected) : 'Digite como falaria: não dá partida, ar não gela, porta…'}
+            placeholder={selected ? titleOf(selected) : 'Digite como falaria: não dá partida, ar não gela, porta'}
             value={open ? query : selected ? titleOf(selected) : ''}
             // Já preenchido (ex.: o defeito alegado), o foco automático do painel não abre a lista por cima
             // dos outros campos; um clique abre.

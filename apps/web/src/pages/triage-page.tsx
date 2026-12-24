@@ -209,14 +209,14 @@ function TriageDrawer({
               });
             }}
           >
-            {mutation.isPending ? 'Registrando…' : 'Confirmar destino'}
+            {mutation.isPending ? 'Registrando' : 'Confirmar destino'}
           </button>
         </>
       }
     >
       {event.catalog ? (
         <div className="tp-stack">
-          <h3>O que o catálogo sabe</h3>
+          <h3 className="field-sec">O que o catálogo sabe</h3>
           <dl className="tp-facts">
             <div className="is-full">
               <dt>Causa provável</dt>
@@ -224,11 +224,11 @@ function TriageDrawer({
             </div>
             <div>
               <dt>Reparo estimado</dt>
-              <dd>{event.catalog.estimatedRepairMinutes ? `${event.catalog.estimatedRepairMinutes} min` : '—'}</dd>
+              <dd className="field-strong">{event.catalog.estimatedRepairMinutes ? `${event.catalog.estimatedRepairMinutes} min` : '—'}</dd>
             </div>
             <div>
               <dt>Resolve em campo</dt>
-              <dd>
+              <dd className="field-strong">
                 {event.catalog.fieldResolutionRate === null
                   ? 'sem histórico'
                   : `${(event.catalog.fieldResolutionRate * 100).toFixed(0)}% em ${event.catalog.fieldResolutionSamples}`}
@@ -302,7 +302,8 @@ function TriageDrawer({
       </div>
 
       <div className="tp-stack">
-        <h3>Saída da triagem</h3>
+        <h3 className="field-sec">Saída da triagem</h3>
+        <div className="tp-radio-list">
         {CHOICES.map((c) => {
           const disabled = c.key === 'DEFER' && deferBlocked;
           return (
@@ -316,14 +317,13 @@ function TriageDrawer({
                 onChange={() => setChoice(c.key)}
               />
               <span>
-                {c.label}
-                <span className="tp-help" style={{ display: 'block' }}>
-                  {disabled ? 'bloqueado pelo catálogo' : c.hint}
-                </span>
+                <b>{c.label}</b>
+                <small>{disabled ? 'bloqueado pelo catálogo' : c.hint}</small>
               </span>
             </label>
           );
         })}
+        </div>
       </div>
 
       {destination === TriageDestination.DEFER && (
@@ -332,7 +332,7 @@ function TriageDrawer({
             Motivo do deferimento <span className="tp-label__required">obrigatório</span>
           </label>
           <select id="tr-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
-            <option value="">Selecione…</option>
+            <option value="">Selecione</option>
             {(reasons.data ?? []).map((r) => (
               <option key={r.id} value={r.id}>
                 {r.code} — {r.description}
@@ -344,7 +344,7 @@ function TriageDrawer({
       )}
 
       <div className="tp-stack field-materials">
-        <h3>Peças para a oficina</h3>
+        <h3 className="field-sec">Peças para a oficina</h3>
         <span className="tp-help">
           {destination === TriageDestination.FIELD
             ? 'Ficam com a falha. Se o carro vier para a garagem, passam para a OS; resolvido na rua, o pedido é cancelado.'

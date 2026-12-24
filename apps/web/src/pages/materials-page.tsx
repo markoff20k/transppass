@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   createMaterialSchema,
-  MATERIAL_CLASS_GROUPS,
   materialGroupLabel,
   type CreateMaterialInput,
   type MaterialRow,
@@ -17,9 +16,13 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
-import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 
@@ -34,8 +37,6 @@ type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; material: 
 export function MaterialsPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>({ kind: 'closed' });
-  const [search, setSearch] = useUiState<string>('cad-materiais.search', '');
-  const [group, setGroup] = useUiState<string>('cad-materiais.group', '');
   const [onlyPreventive, setOnlyPreventive] = useUiState<boolean>(
     'cad-materiais.onlyPreventive',
     false,
@@ -57,21 +58,23 @@ export function MaterialsPage() {
     ),
   });
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['plans', 'materials'],
     queryFn: () => api.get<MaterialRow[]>('/plans/materials'),
   });
-  const q = search.trim().toLowerCase();
-  const rows = (data ?? [])
-    .filter(
-      (m) =>
-        !q ||
-        `${m.code} ${m.description} ${m.manufacturerRef ?? ''} ${m.location ?? ''}`
-          .toLowerCase()
-          .includes(q),
-    )
-    .filter((m) => !group || (m.classCode ?? '').startsWith(group))
-    .filter((m) => !onlyPreventive || m.isPreventive);
+  // "Só lista preventiva" é o recorte do indicador do topo; os filtros por coluna valem sobre ele.
+  const listed = (data ?? []).filter((m) => !onlyPreventive || m.isPreventive);
+  const filters = useTableFilters('cad-materiais', listed, [
+    { key: 'code', kind: 'text', label: 'código', get: (m) => m.code },
+    { key: 'description', kind: 'text', label: 'descrição ou referência', get: (m) => `${m.description} ${m.manufacturerRef ?? ''}`, placeholder: 'Descrição' },
+    { key: 'group', kind: 'select', label: 'grupo', get: (m) => materialGroupLabel(m.classCode) },
+    { key: 'location', kind: 'text', label: 'local', get: (m) => m.location, placeholder: 'Local' },
+    { key: 'stockQty', kind: 'number', label: 'saldo', get: (m) => m.stockQty, placeholder: '<10' },
+    { key: 'avgCost', kind: 'number', label: 'custo médio', get: (m) => m.avgCost },
+    { key: 'kitCount', kind: 'number', label: 'kits', get: (m) => m.kitCount, placeholder: '>0' },
+    { key: 'state', kind: 'select', label: 'situação', get: (m) => (m.isActive ? 'Ativo' : 'Desativado'), options: ['Ativo', 'Desativado'], all: 'Todas' },
+  ]);
+  const rows = filters.rows;
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['plans'] });
     void queryClient.invalidateQueries({ queryKey: ['materials'] });
@@ -103,85 +106,69 @@ export function MaterialsPage() {
     kitCount: (m) => m.kitCount,
     state: (m) => (m.isActive ? 'Ativo' : 'Desativado'),
   });
-  const pager = usePager('materiais', rows.length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('materiais', rows.length, `${filters.resetKey}|${onlyPreventive}|${sort.key}:${sort.dir}`);
   return (
     <>
       <KpiRow label="Indicadores dos materiais" loading={isPending}>
         <Kpi
           name="Materiais ativos"
-          value={activeAll.length}
-          reading={inactiveCount > 0 ? `${inactiveCount} ${inactiveCount === 1 ? 'desativado' : 'desativados'}` : 'nenhum desativado'}
+          value={isError ? null : activeAll.length}
+          reading={isError ? 'itens do cadastro' : inactiveCount > 0 ? `${inactiveCount} ${inactiveCount === 1 ? 'desativado' : 'desativados'}` : 'nenhum desativado'}
         />
-        <Kpi name="Em estoque" value={brl(stockValue)} tone="good" reading="a custo médio" readingExtra=" do inventário (saldo × custo)" />
+        <Kpi name="Em estoque" value={isError ? null : brl(stockValue)} reading="a custo médio" readingExtra=" do inventário (saldo × custo)" />
         <Kpi
           name="Lista preventiva"
-          value={preventive}
-          reading={`${inKits} em kits · ${serialized} com série`}
+          value={isError ? null : preventive}
+          reading={isError ? 'itens de kit ou com série' : `${inKits} em kits · ${serialized} com série`}
           action={{ label: 'Ver a lista preventiva', short: 'Ver', onClick: () => setOnlyPreventive(!onlyPreventive) }}
           selected={onlyPreventive}
         />
-        <Kpi name="Sem saldo" value={noStock} tone={noStock > 0 ? 'warn' : 'good'} reading="itens zerados no almoxarifado" />
+        <Kpi name="Sem saldo" value={isError ? null : noStock} tone={isError ? 'neutral' : noStock > 0 ? 'warn' : 'good'} reading="itens zerados no almoxarifado" />
       </KpiRow>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Materiais cadastrados</h3>
-            <span className="chart__hint">
-              o que kits, solicitações da valeta e o socorro escolhem — clique na linha para editar
-            </span>
-          </div>
-          <ActiveFilters
-            on={Boolean(q || group || onlyPreventive)}
-            shown={rows.length}
-            total={all.length}
-            unit={rows.length === 1 ? 'item' : 'itens'}
-            onClear={() => {
-              setSearch('');
-              setGroup('');
-              setOnlyPreventive(false);
-            }}
-          />
-        </div>
-        <div className="tp-toolbar">
-          <label className="tp-search">
-            <Search size={15} aria-hidden />
-            <input
-              type="search"
-              className="tp-input"
-              placeholder="Código, descrição, referência ou prateleira"
-              aria-label="Buscar material"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <select
-            className="tp-select"
-            aria-label="Grupo"
-            value={group}
-            onChange={(e) => setGroup(e.target.value)}
-          >
-            <option value="">Todos os grupos</option>
-            {Object.entries(MATERIAL_CLASS_GROUPS).map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <label className="tp-check tp-check--inline">
-            <input
-              type="checkbox"
-              checked={onlyPreventive}
-              onChange={(e) => setOnlyPreventive(e.target.checked)}
-            />
-            só lista preventiva
-          </label>
-        </div>
-        {isPending ? (
+      <CollapsibleCard
+        id="cad-materiais.lista"
+        className="tp-card"
+        label="Materiais cadastrados"
+        head={
+          <>
+            <div>
+              <h3>Materiais cadastrados</h3>
+              <span className="chart__hint">
+                o que kits, solicitações da valeta e o socorro escolhem — clique na linha para editar
+              </span>
+            </div>
+            <FilterTools filters={filters}>
+              {data ? `${formatNumber(listed.length)} ${listed.length === 1 ? 'material' : 'materiais'}` : null}
+            </FilterTools>
+            <label className="tp-check tp-check--inline" style={{ minHeight: 32 }}>
+              <input
+                type="checkbox"
+                checked={onlyPreventive}
+                onChange={(e) => setOnlyPreventive(e.target.checked)}
+              />
+              só lista preventiva
+            </label>
+          </>
+        }
+      >
+        {isError ? (
+          <QueryError onRetry={() => void refetch()} busy={isFetching} />
+        ) : isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : all.length === 0 ? (
+          <EmptyState
+            title="Nenhum material cadastrado"
+            hint="Cadastre o primeiro item para montar kits e atender às solicitações da valeta."
+            action={
+              <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}>
+                <Plus size={14} aria-hidden /> Novo material
+              </button>
+            }
+          />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters mat-table">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Código</SortTh>
@@ -192,10 +179,18 @@ export function MaterialsPage() {
                   <SortTh col="avgCost" sort={sort} onSort={toggleSort} className="is-num">Custo médio</SortTh>
                   <SortTh col="kitCount" sort={sort} onSort={toggleSort} className="is-num">Em kits</SortTh>
                   <SortTh col="state" sort={sort} onSort={toggleSort}>Situação</SortTh>
-                  <th className="is-action" aria-label="Ações" />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={8}>
+                  {onlyPreventive && !filters.active ? 'Nenhum material na lista preventiva.' : 'Nenhum material com esses filtros.'}
+                </FilterEmpty>
+                {listed.length === 0 && !filters.active && (
+                  <tr>
+                    <td colSpan={8} className="tp-table__empty-row">Nenhum material na lista preventiva.</td>
+                  </tr>
+                )}
                 {pager.slice(sorted).map((m) => (
                   <tr
                     key={m.id}
@@ -204,32 +199,27 @@ export function MaterialsPage() {
                     onClick={() => setMode({ kind: 'edit', material: m })}
                     onKeyDown={(e) => e.key === 'Enter' && setMode({ kind: 'edit', material: m })}
                   >
-                    <td className="is-strong tp-mono">
+                    <td className="is-strong tp-mono mat-code">
                       {m.code}
-                      {m.abcClass && (
-                        <span
-                          className={`mat-abc mat-abc--${m.abcClass.toLowerCase()}`}
-                          title={`Curva ABC: ${m.abcClass}`}
-                        >
-                          {m.abcClass}
+                      {/* Curva ABC e atributos do item (não são situação): marcas pequenas junto do código, nunca selo. */}
+                      {(m.abcClass || m.isPreventive || m.isSerialized) && (
+                        <span className="mat-marks">
+                          {m.abcClass && (
+                            <span
+                              className={`mat-abc mat-abc--${m.abcClass.toLowerCase()}`}
+                              title={`Curva ABC: ${m.abcClass}`}
+                            >
+                              {m.abcClass}
+                            </span>
+                          )}
+                          {m.isPreventive && <span className="mat-mark">Preventiva</span>}
+                          {m.isSerialized && <span className="mat-mark">Por série</span>}
                         </span>
                       )}
                     </td>
                     <td>
                       <span className="mat-desc">{m.description}</span>
-                      <span className="mat-sub">
-                        {m.manufacturerRef ?? 'sem referência'}
-                        {m.isPreventive && (
-                          <span className="tp-badge tp-badge--status">
-                            Preventiva
-                          </span>
-                        )}
-                        {m.isSerialized && (
-                          <span className="tp-badge tp-badge--status">
-                            Por série
-                          </span>
-                        )}
-                      </span>
+                      <span className="mat-sub">{m.manufacturerRef ?? 'sem referência'}</span>
                     </td>
                     <td className="tp-muted">
                       {materialGroupLabel(m.classCode)}
@@ -245,9 +235,7 @@ export function MaterialsPage() {
                     <td className={`is-num${m.stockQty <= 0 ? ' tp-warning-text' : ''}`}>
                       {formatNumber(m.stockQty)} <small className="tp-muted">{m.unit}</small>
                       {m.reorderPoint !== null && m.stockQty <= m.reorderPoint && (
-                        <span className="mat-sub">
-                          <span className="tp-badge tp-badge--status tp-badge--warning">repor</span>
-                        </span>
+                        <span className="mat-sub tp-warning-text" style={{ justifyContent: 'flex-end' }} title={`Saldo no ponto de pedido (${formatNumber(m.reorderPoint)} ${m.unit})`}>Repor</span>
                       )}
                     </td>
                     <td className="is-num tp-muted">
@@ -263,26 +251,14 @@ export function MaterialsPage() {
                         {m.isActive ? 'Ativo' : 'Desativado'}
                       </span>
                     </td>
-                    <td className="is-action">
-                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm">
-                        <Pencil size={14} aria-hidden /> Editar
-                      </button>
-                    </td>
                   </tr>
                 ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="tp-table__empty">
-                      Nenhum material.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
             <Pager pager={pager} label="materiais" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <MaterialDrawer
         mode={mode}
@@ -403,15 +379,15 @@ function MaterialDrawer({
       title={editing ? editing.description : 'Novo material'}
       description={
         editing && editing.kitCount > 0
-          ? `Está em ${editing.kitCount} kit(s) vigente(s).`
-          : undefined
+          ? `Está em ${editing.kitCount} ${editing.kitCount === 1 ? 'kit vigente' : 'kits vigentes'}.`
+          : 'Código, referência, prateleira e saldo do item no Almoxarifado.'
       }
       footer={
         <>
           {editing && (
             <button
               type="button"
-              className={`tp-btn ${editing.isActive ? 'tp-btn--danger' : 'tp-btn--secondary'}`}
+              className={`tp-btn ${editing.isActive ? 'tp-btn--ghost is-danger' : 'tp-btn--secondary'}`}
               disabled={toggle.isPending}
               onClick={() => toggle.mutate()}
             >
@@ -559,9 +535,7 @@ function MaterialDrawer({
           </div>
           <div className="tp-grid-2">
             <label className="tp-field">
-              <span className="tp-label">
-                Ponto de pedido <span className="tp-label__hint">kanban</span>
-              </span>
+              <span className="tp-label">Ponto de pedido</span>
               <input
                 className="tp-input tp-input--num"
                 type="number"
@@ -580,6 +554,7 @@ function MaterialDrawer({
                 onChange={(e) => setForm((f) => ({ ...f, reorderQty: e.target.value }))}
               />
             </label>
+            <span className="tp-help" style={{ gridColumn: '1 / -1' }}>Kanban: no ponto de pedido a tabela marca o item com Repor.</span>
           </div>
         </div>
         <label className="tp-check">

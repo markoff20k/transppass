@@ -210,10 +210,15 @@ function AllNotices({ open, items, meta, onClose }: { open: boolean; items: Dash
                 {list.map((n) => (
                   <li key={n.id} className="notices-all__item">
                     <div className="notices-all__body">
-                      <span className="notices-all__area">{n.area}</span>
                       <b>{n.title}</b>
                       <span className="notices-all__text">{n.text}</span>
-                      {n.at && <span className="notices-all__time">{formatRelative(n.at)}</span>}
+                      {/* Área e tempo numa linha só de metadado; com o filtro numa área, ela não se repete em cada aviso. */}
+                      {(!area || n.at) && (
+                        <span className="notices-all__meta">
+                          {!area && <span className="notices-all__area">{n.area}</span>}
+                          {n.at && <span className="notices-all__time">{formatRelative(n.at)}</span>}
+                        </span>
+                      )}
                     </div>
                     {n.to && (
                       <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => go(n.to!)}>

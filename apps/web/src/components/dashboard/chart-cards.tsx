@@ -17,6 +17,7 @@ import {
 import { canHover } from '@/components/charts/use-chart-zoom';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { QueryError } from '@/components/ui/query-error';
 import { formatValue } from './widgets';
 import { AvailabilityCarsDrawer, AvailabilityCarsFoot } from './availability-cars';
 import { AvailabilityEvents } from './availability-events';
@@ -39,10 +40,31 @@ export function NoSeries({ text }: { text?: string }) {
   return <p className="ind-empty tp-muted">{text ?? t.dash.widgets.noChart}</p>;
 }
 
+/** Erro de carga do cartão: o mesmo desenho de toda tela ("Não foi possível carregar." e "Tentar de novo"), no lugar do gráfico. */
+export function CardError({ onRetry, busy }: { onRetry?: () => void; busy?: boolean }) {
+  return <QueryError className="ind-empty--error" onRetry={onRetry} busy={busy} />;
+}
+
+/**
+ * A consulta falhou e segue sem dado próprio. Vale também durante a nova tentativa (a automática de
+ * cada minuto ou a do botão): nela a consulta volta a "pendente", e o cartão trocava o aviso pelo
+ * carregador, com o botão "Tentar de novo" sumindo sob o cursor. O aviso fica até um dado chegar.
+ *
+ * Só vale para a falha que o cartão mostrou. O `errorUpdatedAt` da consulta nunca zera: ao voltar a
+ * um período que falhou antes, a carga é normal (véu ou carregador), sem o aviso de erro. Por isso o
+ * cartão guarda a hora da falha que exibiu e só a mantém enquanto a consulta for a mesma.
+ */
+export function useQueryFailed(q: { data: unknown; isError: boolean; isPlaceholderData: boolean; errorUpdatedAt: number }): boolean {
+  const shown = useRef(0);
+  if (q.isError) shown.current = q.errorUpdatedAt;
+  else if (q.errorUpdatedAt !== shown.current) shown.current = 0;
+  const noData = q.data === undefined || q.isPlaceholderData;
+  return noData && (q.isError || (shown.current > 0 && q.errorUpdatedAt === shown.current));
+}
+
 /** Sem dado porque a consulta falhou (já com as novas tentativas): diz isso, nunca o loader para sempre. */
-export function ChartLoadingOr({ failed }: { failed: boolean }) {
-  const { t } = useI18n();
-  return failed ? <NoSeries text={t.dash.widgets.loadError} /> : <ChartLoading />;
+export function ChartLoadingOr({ failed, onRetry, busy }: { failed: boolean; onRetry?: () => void; busy?: boolean }) {
+  return failed ? <CardError onRetry={onRetry} busy={busy} /> : <ChartLoading />;
 }
 
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -138,7 +160,8 @@ export function MkbfBody({ from, to, through, vehicleId, series }: { from: strin
   });
   // Dias depois do último dia com dado (`through`) ficam em branco: o eixo cobre o período pedido
   // (`to`), sem linha inventada. A API pode parar no último dia com km: os dias que faltam entram vazios.
-  const raw = query.data;
+  const failed = useQueryFailed(query);
+  const raw = failed ? undefined : query.data;
   const s = (() => {
     if (!raw || !through || raw.bucket !== 'day') return raw;
     const known = new Map(raw.points.map((p) => [p.key, p]));
@@ -171,7 +194,7 @@ export function MkbfBody({ from, to, through, vehicleId, series }: { from: strin
       <NoSeries />
     )
   ) : !s ? (
-    <ChartLoadingOr failed={query.isError} />
+    <ChartLoadingOr failed={failed} onRetry={() => void query.refetch()} busy={query.isFetching} />
   ) : (
       <RefreshVeil active={query.isPlaceholderData} delay={0}>
         {s.bucket === 'hour' ? <MkbfHourChart points={s.points} dayTotal={s.dayTotal} /> : <MkbfTrendChart
@@ -257,7 +280,10 @@ export function AvailabilityBody({ from, to, vehicleId, series, targetPct }: { f
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const h = hours.data;
+  const hoursFailed = useQueryFailed(hours);
+  const daysFailed = useQueryFailed(days);
+  const h = hoursFailed ? undefined : hours.data;
+  const daysData = daysFailed ? undefined : days.data;
 
   if (!fleet) {
     return (
@@ -281,17 +307,17 @@ export function AvailabilityBody({ from, to, vehicleId, series, targetPct }: { f
             onPick={hDay ? () => setPickedDay(hDay) : undefined}
           />
         </RefreshVeil>
-      ) : <ChartLoadingOr failed={hours.isError} />
-    : days.data ? (
+      ) : <ChartLoadingOr failed={hoursFailed} onRetry={() => void hours.refetch()} busy={hours.isFetching} />
+    : daysData ? (
         <RefreshVeil active={days.isPlaceholderData} delay={0}>
           <AvailabilityByDayChart
-            data={days.data.points}
+            data={daysData.points}
             target={targetPct / 100}
             events={listOnHover ? (date, tip) => <AvailabilityEvents day={date} pinned={tip.pinned} onOpenAll={() => setPickedDay(date)} /> : undefined}
             onPickDay={setPickedDay}
           />
         </RefreshVeil>
-      ) : <ChartLoadingOr failed={days.isError} />;
+      ) : <ChartLoadingOr failed={daysFailed} onRetry={() => void days.refetch()} busy={days.isFetching} />;
   // Todas as etapas com tempo (no máximo 5): a faixa soma 100%, sem esconder etapa. Enquanto o
   // gráfico ou o tempo parado forem do período anterior, a faixa sai junto, como os piores dias do MKBF.
   const stale = downtime.isPlaceholderData || (single ? hours.isPlaceholderData : days.isPlaceholderData);

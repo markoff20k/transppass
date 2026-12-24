@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { createSupplierSchema, type CreateSupplierInput, type SupplierRow } from '@app/shared';
@@ -8,6 +8,9 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -36,7 +39,7 @@ export function SuppliersPage() {
       </button>
     ),
   });
-  const { data, isPending } = useQuery({ queryKey: ['suppliers'], queryFn: () => api.get<SupplierRow[]>('/suppliers') });
+  const { data, isPending, isError, isFetching, refetch } = useQuery({ queryKey: ['suppliers'], queryFn: () => api.get<SupplierRow[]>('/suppliers') });
   const rows = data ?? [];
   const active = rows.filter((s) => s.isActive);
   const withRejections = active.filter((s) => s.rejections90d > 0).length;
@@ -70,11 +73,11 @@ export function SuppliersPage() {
   return (
     <>
       <KpiRow label="Indicadores dos fornecedores" loading={isPending}>
-        <Kpi name="Fornecedores ativos" value={active.length} reading={`${linkedMaterials.toLocaleString('pt-BR')} ${linkedMaterials === 1 ? 'material vinculado' : 'materiais vinculados'}`} />
+        <Kpi name="Fornecedores ativos" value={isError ? null : active.length} reading={isError ? 'com materiais vinculados' : `${linkedMaterials.toLocaleString('pt-BR')} ${linkedMaterials === 1 ? 'material vinculado' : 'materiais vinculados'}`} />
         <Kpi
           name="Com peça reprovada"
-          value={withRejections}
-          tone={withRejections ? 'warn' : 'good'}
+          value={isError ? null : withRejections}
+          tone={isError ? 'neutral' : withRejections ? 'warn' : 'good'}
           reading="em 90 dias, no laboratório"
           readingExtra=" de inspeção"
           action={withRejections > 0 || rejectionsOn ? { label: 'Ver os fornecedores', short: 'Ver', onClick: () => toggleFilter('rejections90d') } : undefined}
@@ -82,30 +85,45 @@ export function SuppliersPage() {
         />
         <Kpi
           name="Reclamações de garantia"
-          value={claimsOpen}
-          tone={claimsOpen ? 'warn' : 'good'}
+          value={isError ? null : claimsOpen}
+          tone={isError ? 'neutral' : claimsOpen ? 'warn' : 'good'}
           reading="abertas, aguardando resposta"
           readingExtra=" do fornecedor"
           action={claimsOpen > 0 || claimsOn ? { label: 'Ver os fornecedores', short: 'Ver', onClick: () => toggleFilter('claimsOpen') } : undefined}
           selected={claimsOpen > 0 || claimsOn ? claimsOn : undefined}
         />
       </KpiRow>
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div><h3>Fornecedores</h3><span className="chart__hint">clique na linha para editar</span></div>
-          <FilterTools filters={filters}>{rows.length}</FilterTools>
-        </div>
-        {isPending ? <BrandLoader size={40} label="Carregando" /> : (
+      <CollapsibleCard
+        id="fornecedores.lista"
+        className="tp-card"
+        label="Fornecedores"
+        head={
+          <>
+            <div><h3>Fornecedores</h3><span className="chart__hint">clique na linha para editar</span></div>
+            <FilterTools filters={filters}>{data ? `${rows.length.toLocaleString('pt-BR')} ${rows.length === 1 ? 'fornecedor' : 'fornecedores'}` : null}</FilterTools>
+          </>
+        }
+      >
+        {isError ? (
+          <QueryError onRetry={() => void refetch()} busy={isFetching} />
+        ) : isPending ? <BrandLoader size={40} label="Carregando" /> : rows.length === 0 ? (
+          <EmptyState
+            title="Nenhum fornecedor cadastrado"
+            hint="Cadastre quem fornece as peças para acompanhar o SLA de garantia."
+            action={<button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}><Plus size={14} aria-hidden /> Novo fornecedor</button>}
+          />
+        ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
+              {/* Títulos curtos: as seis colunas cabem no notebook sem rolar de lado. O Contato pede a largura do próprio texto e só quebra, depois do @, quando a tela aperta. */}
               <thead>
                 <tr>
                   <SortTh col="name" sort={sort} onSort={toggleSort}>Fornecedor</SortTh>
                   <th>Contato</th>
-                  <SortTh col="claimSlaDays" sort={sort} onSort={toggleSort} className="is-num">SLA garantia (dias)</SortTh>
+                  <SortTh col="claimSlaDays" sort={sort} onSort={toggleSort} className="is-num">SLA (dias)</SortTh>
                   <SortTh col="materials" sort={sort} onSort={toggleSort} className="is-num">Materiais</SortTh>
-                  <SortTh col="rejections90d" sort={sort} onSort={toggleSort} className="is-num">Reprovações 90 d</SortTh>
-                  <SortTh col="claimsOpen" sort={sort} onSort={toggleSort} className="is-num">Reclamações abertas</SortTh>
+                  <SortTh col="rejections90d" sort={sort} onSort={toggleSort} className="is-num">Reprov. 90 d</SortTh>
+                  <SortTh col="claimsOpen" sort={sort} onSort={toggleSort} className="is-num">Reclamações</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
                 <FilterRow filters={filters} />
@@ -115,7 +133,7 @@ export function SuppliersPage() {
                 {pager.slice(sorted).map((s) => (
                   <tr key={s.id} className={`is-clickable${s.isActive ? '' : ' is-inactive'}`} tabIndex={0} onClick={() => setMode({ kind: 'edit', supplier: s })} onKeyDown={(e) => e.key === 'Enter' && setMode({ kind: 'edit', supplier: s })}>
                     <td className="is-strong">{s.name}{s.cnpj && <span className="mat-sub">{s.cnpj}</span>}</td>
-                    <td className="tp-muted">{s.contact ?? '—'}</td>
+                    <td className="tp-muted" style={{ whiteSpace: 'normal', overflowWrap: 'break-word', minWidth: 180 }}>{s.contact ? breakAtSign(s.contact) : '—'}</td>
                     <td className="is-num">{s.claimSlaDays ?? '—'}</td>
                     <td className="is-num">{s.materials}</td>
                     <td className={`is-num${s.rejections90d ? ' tp-error' : ''}`}>{s.rejections90d}</td>
@@ -123,16 +141,21 @@ export function SuppliersPage() {
                     <td className="is-action"><button type="button" className="tp-btn tp-btn--ghost tp-btn--sm"><Pencil size={14} aria-hidden /> Editar</button></td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={7} className="tp-table__empty">Nenhum fornecedor.</td></tr>}
               </tbody>
             </table>
             <Pager pager={pager} label="fornecedores" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
       <SupplierDrawer mode={mode} onClose={() => setMode({ kind: 'closed' })} onDone={() => { setMode({ kind: 'closed' }); invalidate(); }} />
     </>
   );
+}
+
+/** E-mail longo quebra depois do @, nunca no meio da palavra. */
+function breakAtSign(text: string) {
+  const parts = text.split('@');
+  return parts.map((part, i) => (i < parts.length - 1 ? <Fragment key={i}>{part}@<wbr /></Fragment> : part));
 }
 
 const EMPTY = { name: '', cnpj: '', contact: '', claimSlaDays: '' };
@@ -168,7 +191,7 @@ function SupplierDrawer({ mode, onClose, onDone }: { mode: Mode; onClose: () => 
     <Drawer open={mode.kind !== 'closed'} onClose={onClose} eyebrow={editing ? 'Fornecedor' : 'Novo fornecedor'} title={editing ? editing.name : 'Cadastrar fornecedor'}
       description="O SLA é o prazo acordado para o fornecedor responder a uma reclamação de garantia."
       footer={<>
-        {editing && <button type="button" className={`tp-btn ${editing.isActive ? 'tp-btn--danger' : 'tp-btn--secondary'}`} disabled={toggle.isPending} onClick={() => toggle.mutate()}>{editing.isActive ? 'Desativar' : 'Reativar'}</button>}
+        {editing && <button type="button" className={`tp-btn ${editing.isActive ? 'tp-btn--ghost is-danger' : 'tp-btn--secondary'}`} disabled={toggle.isPending} onClick={() => toggle.mutate()}>{editing.isActive ? 'Desativar' : 'Reativar'}</button>}
         <MissingHint req={req} />
         <span style={{ flex: 1 }} />
         <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { GraduationCap, Pencil, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { GraduationCap, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   createTechnicianSchema,
   createTrainingSchema,
@@ -11,6 +11,7 @@ import {
   type CreateTechnicianInput,
   type TechnicianLevel,
   type TechnicianRow,
+  type TrainingKind,
   type TrainingRow,
   type CreateTrainingInput,
 } from '@app/shared';
@@ -21,9 +22,13 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { formatDate } from '@/lib/format';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
-import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { Kpi, KpiParts, KpiRow } from '@/components/ui/kpi-console';
@@ -39,7 +44,6 @@ type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; technician
 export function TechniciansPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>({ kind: 'closed' });
-  const [search, setSearch] = useUiState<string>('cad-tecnicos.search', '');
   const [showInactive, setShowInactive] = useUiState<boolean>('cad-tecnicos.showInactive', false);
 
   usePageHeader({
@@ -58,16 +62,24 @@ export function TechniciansPage() {
     ),
   });
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['technicians', showInactive],
     queryFn: () =>
       api.get<TechnicianRow[]>(`/technicians?onlyActive=${showInactive ? 'false' : 'true'}`),
   });
   const all = data ?? [];
-  const q = search.trim().toLowerCase();
-  const rows = all.filter(
-    (t) => !q || `${t.name} ${t.registration} ${t.specialtyName}`.toLowerCase().includes(q),
-  );
+  // Filtros por coluna, salvos na conta: os números do topo contam todos os técnicos, a tabela só o que passa.
+  const filters = useTableFilters('cad-tecnicos', all, [
+    { key: 'registration', kind: 'text', label: 'matrícula', get: (t) => t.registration },
+    { key: 'name', kind: 'text', label: 'nome', get: (t) => t.name },
+    { key: 'specialty', kind: 'text', label: 'especialidade ou tecnologia', get: (t) => `${t.specialtyName} ${t.technologies.map((x) => VEHICLE_TECHNOLOGY_LABELS[x]).join(' ')}` },
+    { key: 'level', kind: 'text', label: 'nível', get: (t) => `N${t.level}`, placeholder: 'N1' },
+    { key: 'inspector', kind: 'select', label: 'inspetor', get: (t) => (t.isInspector ? 'Inspetor' : 'Não inspetor'), options: ['Inspetor', 'Não inspetor'] },
+    { key: 'trainings', kind: 'number', label: 'treinamentos', get: (t) => t.trainings },
+    { key: 'openTasks', kind: 'number', label: 'sub-OS abertas', get: (t) => t.openTasks, placeholder: '>0' },
+    { key: 'actions', kind: 'none' },
+  ]);
+  const rows = filters.rows;
   const active = all.filter((t) => t.isActive);
   const byLevel = (l: TechnicianLevel) => active.filter((t) => t.level === l).length;
   const inspectors = active.filter((t) => t.isInspector).length;
@@ -91,29 +103,29 @@ export function TechniciansPage() {
     trainings: (t) => t.trainings,
     openTasks: (t) => t.openTasks,
   });
-  const pager = usePager('tecnicos', rows.length, `${sort.key}:${sort.dir}`);
+  const pager = usePager('tecnicos', rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
   return (
     <>
       <KpiRow label="Indicadores dos técnicos" loading={isPending}>
         <Kpi
           name="Técnicos ativos"
-          value={active.length}
-          reading={`${specialties} ${specialties === 1 ? 'especialidade' : 'especialidades'}`}
+          value={isError ? null : active.length}
+          reading={isError ? 'por especialidade' : `${specialties} ${specialties === 1 ? 'especialidade' : 'especialidades'}`}
         />
         <Kpi
           name="Por nível"
-          value={active.length}
+          value={isError ? null : active.length}
           // A sigla fica colada ao número de cada nível.
-          valueSlot={<KpiParts items={([1, 2, 3] as TechnicianLevel[]).map((n) => ({ label: `N${n}`, value: byLevel(n) }))} />}
+          valueSlot={isError ? undefined : <KpiParts items={([1, 2, 3] as TechnicianLevel[]).map((n) => ({ label: `N${n}`, value: byLevel(n) }))} />}
           reading="critério da Manutenção"
         />
-        <Kpi name="Inspetores" value={inspectors} tone={inspectors > 0 ? 'good' : 'warn'} reading="quem aprova a sub-OS" />
+        <Kpi name="Inspetores" value={isError ? null : inspectors} tone={isError ? 'neutral' : inspectors > 0 ? 'good' : 'warn'} reading="quem aprova a sub-OS" />
         {/* O número é de habilitados: quem está sem alta tensão vai escrito, não pinta o número de crítico. */}
         <Kpi
           name="Habilitados em eBUS"
-          value={ebus}
-          tone={ebus > 0 ? 'good' : 'warn'}
-          reading={expiringText}
+          value={isError ? null : ebus}
+          tone={isError ? 'neutral' : ebus > 0 ? 'good' : 'warn'}
+          reading={isError ? 'com treinamento de alta tensão' : expiringText}
           readingExtra=" (vencido ou vence em 30 dias)"
         >
           {missingHv > 0 && (
@@ -122,48 +134,51 @@ export function TechniciansPage() {
         </Kpi>
       </KpiRow>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Técnicos cadastrados</h3>
-            <span className="chart__hint">
-              clique na linha para editar — técnico é desativado, nunca apagado
-            </span>
-          </div>
-          <label className="tp-check tp-check--inline">
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-            />{' '}
-            mostrar desativados
-          </label>
-        </div>
-        <div className="tp-toolbar">
-          <label className="tp-search">
-            <Search size={15} aria-hidden />
-            <input
-              type="search"
-              className="tp-input"
-              placeholder="Nome, matrícula ou especialidade"
-              aria-label="Buscar técnico"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <ActiveFilters
-            on={Boolean(q)}
-            shown={rows.length}
-            total={all.length}
-            unit={rows.length === 1 ? 'técnico' : 'técnicos'}
-            onClear={() => setSearch('')}
-          />
-        </div>
-        {isPending ? (
+      <CollapsibleCard
+        id="cad-tecnicos.lista"
+        className="tp-card"
+        label="Técnicos cadastrados"
+        head={
+          <>
+            <div>
+              <h3>Técnicos cadastrados</h3>
+              <span className="chart__hint">
+                clique na linha para editar — técnico é desativado, nunca apagado
+              </span>
+            </div>
+            <FilterTools filters={filters}>
+              {data ? `${all.length.toLocaleString('pt-BR')} ${all.length === 1 ? 'técnico' : 'técnicos'}` : null}
+            </FilterTools>
+            <label className="tp-check tp-check--inline" style={{ minHeight: 32 }}>
+              <input
+                type="checkbox"
+                checked={showInactive}
+                onChange={(e) => setShowInactive(e.target.checked)}
+              />{' '}
+              mostrar desativados
+            </label>
+          </>
+        }
+      >
+        {isError ? (
+          <QueryError onRetry={() => void refetch()} busy={isFetching} />
+        ) : isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : all.length === 0 ? (
+          <EmptyState
+            title="Nenhum técnico cadastrado"
+            hint="A base vem da Manutenção: cadastre quem executa e quem inspeciona."
+            action={
+              <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}>
+                <Plus size={14} aria-hidden /> Novo técnico
+              </button>
+            }
+          />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters">
+              {/* O nome guarda a sua parte da largura: é a coluna que identifica a linha. */}
+              <colgroup><col /><col style={{ width: '18%' }} /><col /><col /><col /><col /><col /><col /></colgroup>
               <thead>
                 <tr>
                   <SortTh col="registration" sort={sort} onSort={toggleSort}>Matrícula</SortTh>
@@ -171,12 +186,14 @@ export function TechniciansPage() {
                   <SortTh col="specialty" sort={sort} onSort={toggleSort}>Especialidade</SortTh>
                   <SortTh col="level" sort={sort} onSort={toggleSort}>Nível</SortTh>
                   <SortTh col="inspector" sort={sort} onSort={toggleSort}>Inspetor</SortTh>
-                  <SortTh col="trainings" sort={sort} onSort={toggleSort}>Treinamentos</SortTh>
+                  <SortTh col="trainings" sort={sort} onSort={toggleSort} className="is-num">Treinamentos</SortTh>
                   <SortTh col="openTasks" sort={sort} onSort={toggleSort} className="is-num">Sub-OS abertas</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={8}>Nenhum técnico com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((t) => (
                   <tr
                     key={t.id}
@@ -216,18 +233,21 @@ export function TechniciansPage() {
                         <span className="tp-muted">—</span>
                       )}
                     </td>
-                    <td>
-                      <span className={t.trainings ? '' : 'tp-muted'}>{t.trainings}</span>
-                      {t.missingHighVoltage && (
-                        <span className="tp-badge tp-badge--status tp-badge--danger td-badge-below">
-                          Sem alta tensão
-                        </span>
-                      )}
-                      {t.trainingsExpiring > 0 && (
-                        <span className="tp-badge tp-badge--status tp-badge--warning td-badge-below">
-                          {t.trainingsExpiring} vencendo
-                        </span>
-                      )}
+                    <td className="is-num">
+                      {/* Coluna de número, à direita como o campo de filtro: o selo fica ao lado do número; só o segundo selo desce de linha. */}
+                      <span style={{ display: 'inline-flex', flexFlow: 'row-reverse wrap', justifyContent: 'flex-start', alignItems: 'center', gap: '4px 8px' }}>
+                        <span className={t.trainings ? '' : 'tp-muted'} style={{ minWidth: 16, fontVariantNumeric: 'tabular-nums' }}>{t.trainings}</span>
+                        {t.missingHighVoltage && (
+                          <span className="tp-badge tp-badge--status tp-badge--danger">
+                            Sem alta tensão
+                          </span>
+                        )}
+                        {t.trainingsExpiring > 0 && (
+                          <span className="tp-badge tp-badge--status tp-badge--warning">
+                            {t.trainingsExpiring} vencendo
+                          </span>
+                        )}
+                      </span>
                     </td>
                     <td className="is-num">{t.openTasks}</td>
                     <td className="is-action">
@@ -237,19 +257,12 @@ export function TechniciansPage() {
                     </td>
                   </tr>
                 ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="tp-table__empty">
-                      Nenhum técnico. A base vem da Manutenção.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
             <Pager pager={pager} label="técnicos" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <TechnicianDrawer
         mode={mode}
@@ -352,7 +365,7 @@ function TechnicianDrawer({
           {editing && (
             <button
               type="button"
-              className={`tp-btn ${editing.isActive ? 'tp-btn--danger' : 'tp-btn--secondary'}`}
+              className={`tp-btn ${editing.isActive ? 'tp-btn--ghost is-danger' : 'tp-btn--secondary'}`}
               disabled={toggle.isPending}
               onClick={() => toggle.mutate()}
             >
@@ -425,7 +438,7 @@ function TechnicianDrawer({
             value={form.specialtyId}
             onChange={(e) => setForm((f) => ({ ...f, specialtyId: e.target.value }))}
           >
-            <option value="">Selecione…</option>
+            <option value="">Selecione</option>
             {(specialties.data ?? []).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -472,6 +485,19 @@ function TechnicianDrawer({
   );
 }
 
+/** Nome do tipo de treinamento sem reticências: a lista de normas termina em "e outras". */
+const trainingKindLabel = (kind: TrainingKind) => TRAINING_KINDS[kind].replace(/\s*(…|\.\.\.)\)/, ' e outras)');
+
+const TRAINING_LIST: CSSProperties = { margin: 0, padding: 0, listStyle: 'none', display: 'grid', fontSize: 'var(--tp-text-sm)' };
+const TRAINING_ROW: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1.1fr) 168px 32px',
+  alignItems: 'center',
+  gap: 'var(--tp-space-3)',
+  padding: 'var(--tp-space-2) 0',
+  borderBottom: 'var(--tp-border-thin) solid var(--color-border-subtle)',
+};
+
 /** Kaizen — matriz de treinamentos do técnico: o que fez, quando vence. */
 function Trainings({ technicianId }: { technicianId: string }) {
   const queryClient = useQueryClient();
@@ -506,7 +532,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
     onSuccess: refresh,
   });
   const req = useRequired([
-    { id: 'tr-title', label: 'Nome do treinamento', ok: form.title.trim().length >= 3 },
+    { id: 'tr-title', label: 'Treinamento', ok: form.title.trim().length >= 3 },
     { id: 'tr-done', label: 'Concluído em', ok: Boolean(form.completedAt) },
   ]);
   const submit = () => {
@@ -523,22 +549,27 @@ function Trainings({ technicianId }: { technicianId: string }) {
       <span className="tp-label">
         <GraduationCap size={13} /> Matriz de treinamentos
       </span>
-      <ul className="task-tools">
+      {/* Quatro colunas alinhadas (treinamento, tipo, datas, remover) em 13 px; o vencido leva o selo de prazo. */}
+      <ul style={TRAINING_LIST}>
         {(list.data ?? []).map((t) => (
-          <li key={t.id} className={t.isExpired ? 'tp-pending-text' : undefined}>
-            <span>{t.title}</span>
-            <code className="tp-mono">
-              {TRAINING_KINDS[t.kind]} · {formatDate(t.completedAt)}
-              {t.validUntil ? ` → ${formatDate(t.validUntil)}` : ''}
-              {t.isExpired ? ' · vencido' : ''}
-            </code>
+          <li key={t.id} style={TRAINING_ROW}>
+            <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{t.title}</span>
+            <span className="tp-muted" style={{ overflowWrap: 'anywhere' }}>{trainingKindLabel(t.kind)}</span>
+            <span style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+              <span className="tp-muted" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                {formatDate(t.completedAt)}
+                {t.validUntil ? ` → ${formatDate(t.validUntil)}` : ''}
+              </span>
+              {t.isExpired && <span className="tp-badge tp-badge--status tp-badge--pending">Vencido</span>}
+            </span>
             <button
               type="button"
               className="tp-btn tp-btn--ghost tp-btn--sm"
+              style={{ width: 32, padding: 0 }}
               aria-label={`Remover ${t.title}`}
               onClick={() => remove.mutate(t.id)}
             >
-              <Trash2 size={13} />
+              <Trash2 size={14} style={{ flex: 'none' }} aria-hidden />
             </button>
           </li>
         ))}
@@ -547,18 +578,24 @@ function Trainings({ technicianId }: { technicianId: string }) {
         )}
       </ul>
       <div className="tp-grid-2">
-        <select
-          className="tp-select"
-          value={form.kind}
-          onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}
-        >
-          {Object.entries(TRAINING_KINDS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <div className="tp-field" {...req.mark('tr-title')}>
+        <label className="tp-field">
+          <span className="tp-label">Tipo</span>
+          <select
+            className="tp-select"
+            value={form.kind}
+            onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}
+          >
+            {(Object.keys(TRAINING_KINDS) as TrainingKind[]).map((k) => [k, trainingKindLabel(k)] as const).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="tp-field" {...req.mark('tr-title')}>
+          <span className="tp-label">
+            Treinamento <span className="tp-label__required">obrigatório</span>
+          </span>
           <input
             id="tr-title"
             className="tp-input"
@@ -566,7 +603,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
             value={form.title}
             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
           />
-        </div>
+        </label>
       </div>
       <div className="tp-grid-2">
         <label className="tp-field" {...req.mark('tr-done')}>
@@ -595,7 +632,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
         <MissingHint req={req} />
         <button
           type="button"
-          className="tp-btn tp-btn--sm"
+          className="tp-btn tp-btn--secondary"
           disabled={!req.complete || add.isPending}
           onClick={submit}
         >

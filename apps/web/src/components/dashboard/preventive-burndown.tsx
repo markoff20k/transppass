@@ -24,7 +24,7 @@ import { useIa } from '@/features/ia/ia.context';
 import { CardIaButton, CardReadingPanel } from './indicators-reading';
 import { BURNDOWN_GROUP_PREF, burndownGroupKey, burndownGroupParams } from './preventive-burndown-group';
 import { AdherenceHistory, PreventiveBurndownChart, PreventiveMonthsChart } from '@/components/charts/charts';
-import { ChartLoading, NoSeries } from './chart-cards';
+import { CardError, ChartLoading, NoSeries, useQueryFailed } from './chart-cards';
 import { useSeen } from '@/lib/use-in-view';
 import { PreventiveBurndownDrawer, type PreventiveBurndownDrawerView } from './preventive-burndown-drawer';
 import { WidgetPeriodPicker, fmtDay, formatValue, resolveWidgetPeriod } from './widgets';
@@ -100,7 +100,8 @@ export function PreventiveBurndownCard({
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const d = query.data;
+  const failed = useQueryFailed(query);
+  const d = failed ? undefined : query.data;
   const stale = query.isPlaceholderData;
   const k = d?.kpis;
   useEffect(() => {
@@ -148,6 +149,8 @@ export function PreventiveBurndownCard({
           </InfoTip>
         </span>
         <span className="ind-card__range tp-muted" title={(range ? b.rangeHint : b.monthHint).replace('{m}', shownMonth)}>{range ? shownMonth : b.monthOf.replace('{m}', shownMonth)}</span>
+        {/* A leitura da ia.Transppass fica no cabeçalho, ao lado do fechar: a barra de filtros cabe numa linha. */}
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
@@ -161,29 +164,28 @@ export function PreventiveBurndownCard({
             <option key={p} value={p}>{p}</option>
           ))}
         </select>
-        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
       </div>
 
       <div className="ind-card__headline pbd__kpis">
         <div className="pbd__kpi">
           <span className="tp-kpi__label">{b.planned}</span>
-          {k ? <strong>{num(k.planned)}</strong> : <span className="skeleton pbd__sk" />}
+          {k ? <strong>{num(k.planned)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
         </div>
         <div className="pbd__kpi is-good">
           <span className="tp-kpi__label">{b.executed}</span>
-          {k ? <strong>{num(k.executed)}</strong> : <span className="skeleton pbd__sk" />}
+          {k ? <strong>{num(k.executed)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
           {k && <small>{b.split.replace('{a}', num(k.executedOnTime)).replace('{b}', num(k.executedLate))}</small>}
         </div>
         {/* O ponto do rótulo segue a meta: verde na meta, âmbar até 10 pontos abaixo, vermelho além disso. */}
         <div className={`pbd__kpi${tone ? ` is-${tone}` : ''}`}>
           <span className="tp-kpi__label" title={b.goalHint}>{closed ? (range ? b.adherencePeriod : b.adherenceMonth) : b.adherenceToDate}</span>
-          {k ? <strong>{pct(k.adherenceToDate)}</strong> : <span className="skeleton pbd__sk" />}
+          {k ? <strong>{pct(k.adherenceToDate)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
           {k && <small title={k.onTimeRateToDate === null ? undefined : b.onTime.replace('{v}', pct(k.onTimeRateToDate))}>{dueLine}</small>}
           {d && <AdherenceGoal goal={d.goal} canEdit={canEditGoal} />}
         </div>
         <div className={`pbd__kpi${k && k.overdue > 0 ? ' is-pending' : ''}`}>
           <span className="tp-kpi__label">{b.overdue}</span>
-          {k ? <strong>{num(k.overdue)}</strong> : <span className="skeleton pbd__sk" />}
+          {k ? <strong>{num(k.overdue)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
         </div>
       </div>
 
@@ -213,7 +215,7 @@ export function PreventiveBurndownCard({
           <ChartLoading />
         ) : !d || (stale && query.isError) ? (
           // Falhou o mês pedido: nada do mês anterior fica à mostra sob o subtítulo novo.
-          query.isError ? <NoSeries /> : <ChartLoading />
+          failed ? <CardError onRetry={() => void query.refetch()} busy={query.isFetching} /> : <ChartLoading />
         ) : (
           <RefreshVeil active={stale} delay={0}>
             {view === 'cuts' ? (
@@ -263,16 +265,16 @@ export function PreventiveBurndownCard({
             <button type="button" className="pbd__link" title={b.carriedHint} onClick={() => setDrawer('carried')}>
               <span>
                 {b.carried}: <b>{num(k.carried)}</b> · {(range ? b.carriedDetailRange : b.carriedDetail).replace('{a}', num(k.carriedExecuted)).replace('{b}', num(k.carriedOpen))}
+                <ChevronRight size={13} aria-hidden />
               </span>
-              <ChevronRight size={13} aria-hidden />
             </button>
           )}
           {k && k.upcoming > 0 && (
             <button type="button" className="pbd__link" title={b.upcomingHint} onClick={() => setDrawer('upcoming')}>
               <span>
                 {b.upcoming.replace('{d}', String(PREVENTIVE_UPCOMING_DAYS))}: <b>{num(k.upcoming)}</b>
+                <ChevronRight size={13} aria-hidden />
               </span>
-              <ChevronRight size={13} aria-hidden />
             </button>
           )}
         </div>

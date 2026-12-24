@@ -16,7 +16,6 @@ export function MechanicsPanel({ row, taskId, onClose }: { row: GarageSheetRow; 
   const technicians = useMechanicOptions();
   const before = task?.technicians.map((m) => m.id) ?? [];
   const [picked, setPicked] = useState<string[]>(before);
-  const names = picked.map((id) => technicians.options.find((o) => o.value === id)?.label ?? task?.technicians.find((m) => m.id === id)?.name ?? '');
   // Quem está no serviço e foi desativado no cadastro aparece na grade, para poder ser desmarcado.
   const options = [
     ...technicians.options,
@@ -54,10 +53,10 @@ export function MechanicsPanel({ row, taskId, onClose }: { row: GarageSheetRow; 
       </p>
       <div className="gp-block" {...c.mark('gp-mech')}>
         <p className="gp-label">
-          Mecânicos <small className="gp-label__hint">{picked.length ? namesText(names) : 'marque um ou mais'}</small>
+          Mecânicos <small className="gp-label__hint">{picked.length ? `· ${picked.length} ${picked.length === 1 ? 'marcado' : 'marcados'}` : 'marque um ou mais'}</small>
         </p>
         {technicians.isLoading ? (
-          <Loading text="Carregando os mecânicos…" />
+          <Loading text="Carregando os mecânicos" />
         ) : options.length === 0 ? (
           <p className="gp-hint">Nenhum mecânico ativo no cadastro de técnicos.</p>
         ) : (

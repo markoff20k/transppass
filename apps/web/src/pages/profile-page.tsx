@@ -50,6 +50,7 @@ import { useTheme } from '@/features/theme/use-theme';
 import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { Pager } from '@/components/ui/pager';
@@ -430,7 +431,7 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
       label="Avisos"
       head={<CardHead title="Avisos" hint="o que chega no sininho, no aviso na tela e no celular; o sininho sempre mostra o que espera o seu time" />}
     >
-      <div>
+      <div className="alerts-prefs">
         <div className="pref">
           <span className="pref__icon"><Bell size={16} /></span>
           <div className="pref__text">
@@ -457,7 +458,7 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
           <span className="pref__icon"><Smartphone size={16} /></span>
           <div className="pref__text">
             <b>Avisar neste aparelho com o sistema fechado</b>
-            <span>{push ? PUSH_HINT[push] : 'Verificando este aparelho…'}</span>
+            <span>{push ? PUSH_HINT[push] : 'Verificando este aparelho'}</span>
           </div>
           <button
             type="button"
@@ -508,6 +509,8 @@ function PasswordCard() {
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // A confirmação diferente da nova senha é erro do campo, não do formulário: aparece embaixo dele.
+  const [mismatch, setMismatch] = useState(false);
   const [done, setDone] = useState(false);
   // Trocar a senha é opcional: o aviso de obrigatório só aparece depois que a pessoa começa a preencher.
   const started = Boolean(current || next || confirm);
@@ -534,7 +537,8 @@ function PasswordCard() {
     e.preventDefault();
     setDone(false);
     if (next !== confirm) {
-      setError(t.profile.passwordMismatch);
+      setError(null);
+      setMismatch(true);
       return;
     }
     const parsed = changePasswordSchema.safeParse({ currentPassword: current, newPassword: next });
@@ -563,11 +567,22 @@ function PasswordCard() {
           </div>
           <div className="tp-field" {...mark('pw-next')}>
             <label className="tp-label" htmlFor="pw-next">{t.profile.newPassword}</label>
-            <SecretInput id="pw-next" className="tp-input" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
+            <SecretInput id="pw-next" className="tp-input" autoComplete="new-password" value={next} onChange={(e) => { setNext(e.target.value); setMismatch(false); }} minLength={8} required />
           </div>
           <div className="tp-field" {...mark('pw-confirm')}>
             <label className="tp-label" htmlFor="pw-confirm">{t.profile.confirmPassword}</label>
-            <SecretInput id="pw-confirm" className="tp-input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} required />
+            <SecretInput
+              id="pw-confirm"
+              className="tp-input"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => { setConfirm(e.target.value); setMismatch(false); }}
+              minLength={8}
+              required
+              aria-invalid={mismatch ? 'true' : undefined}
+              aria-describedby={mismatch ? 'pw-confirm-error' : undefined}
+            />
+            {mismatch && <span id="pw-confirm-error" className="tp-error" role="alert">{t.profile.passwordMismatch}</span>}
           </div>
         </div>
         {error && <p className="tp-error">{error}</p>}
@@ -598,7 +613,7 @@ function PinCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser)
   const [current, setCurrent] = useState('');
   const [error, setError] = useState<string | null>(null);
   const fueler = user.role === UserRole.ABASTECEDOR;
-  const pinUse = fueler ? 'Confirma cada abastecimento no aplicativo.' : 'Confirma as ações da Garagem no seu nome.';
+  const pinUse = fueler ? 'confirma cada abastecimento no aplicativo' : 'confirma as ações da Garagem no seu nome';
   const pinBlocked = fueler ? 'entra no aplicativo de abastecimento' : 'confirma as ações da Garagem';
   const started = Boolean(pin || confirm || current);
   const req = useRequired([
@@ -637,7 +652,7 @@ function PinCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser)
       className="tp-card"
       headClassName="tp-card__head"
       label="PIN de confirmação"
-      head={<CardHead title="PIN de confirmação" hint={`${pinUse} De ${PIN_MIN_LENGTH} a ${PIN_MAX_LENGTH} números.`} />}
+      head={<CardHead title="PIN de confirmação" hint={`${pinUse}; de ${PIN_MIN_LENGTH} a ${PIN_MAX_LENGTH} números`} />}
     >
       <form className="account__form" onSubmit={submit}>
         <p className={`account__pin-state${user.hasPin ? ' is-set' : ''}`}>
@@ -664,7 +679,7 @@ function PinCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser)
         <div className="account__foot">
           {started && <MissingHint req={req} />}
           <button type="submit" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending}>
-            {mutation.isPending ? 'Salvando…' : user.hasPin ? 'Trocar PIN' : 'Cadastrar PIN'}
+            {mutation.isPending ? 'Salvando' : user.hasPin ? 'Trocar PIN' : 'Cadastrar PIN'}
           </button>
         </div>
       </form>
@@ -706,7 +721,7 @@ function ActivityCard() {
       label={t.profile.activityTitle}
       head={<CardHead title={t.profile.activityTitle} hint={t.profile.activityHint} />}
     >
-      <div className="tp-segmented" role="radiogroup" aria-label={t.profile.activityTitle}>
+      <div className="tp-segmented activity__filter" role="radiogroup" aria-label={t.profile.activityTitle}>
         {(['all', ...ACCOUNT_ACTIVITY_CATEGORIES] as const).map((c) => (
           <button key={c} type="button" role="radio" aria-checked={category === c} className={`tp-segmented__item${category === c ? ' is-active' : ''}`} onClick={() => setCategory(c)}>
             {c === 'all' ? t.profile.activityAll : t.profile.categories[c]}
@@ -715,7 +730,11 @@ function ActivityCard() {
       </div>
 
       {rows.length === 0 ? (
-        <p className="tp-muted account__empty">{isPending ? '…' : t.profile.activityEmpty}</p>
+        isPending ? (
+          <p className="tp-muted account__empty">Carregando</p>
+        ) : (
+          <EmptyState title={t.profile.activityEmpty} hint={category === 'all' ? undefined : t.profile.activityEmptyHint} />
+        )
       ) : (
         groups.map((g) => (
           <div key={g.key} className="activity__day">
@@ -755,8 +774,8 @@ function activityDetail(a: AccountActivity, entities: Record<string, string>): s
   const label = entities[a.entity] ?? a.entity;
   // Código que já começa pelo nome da entidade ("OS-2026-0418") dispensa o rótulo, senão fica "OS OS-2026…".
   const subject = a.category === 'system' ? (a.detail && a.detail.toLowerCase().startsWith(label.toLowerCase()) ? a.detail : [label, a.detail].filter(Boolean).join(' ')) : a.detail;
-  const origin = [a.ip ? `IP ${a.ip}` : null, a.userAgent ? shortAgent(a.userAgent) : null].filter(Boolean).join(' • ');
-  return [subject, origin].filter(Boolean).join(' • ') || '—';
+  const origin = [a.ip ? `IP ${a.ip}` : null, a.userAgent ? shortAgent(a.userAgent) : null].filter(Boolean).join(' · ');
+  return [subject, origin].filter(Boolean).join(' · ') || '—';
 }
 
 /** "Chrome 130 · Windows" a partir do user agent, sem a sopa de letras inteira. */

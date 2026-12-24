@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import {
   PREVENTIVE_BURNDOWN_STATUSES,
   PREVENTIVE_UPCOMING_DAYS,
@@ -233,13 +233,13 @@ export function PreventiveBurndownDrawer({
   });
   const pager = usePager('dash.burndownCars', rows.length, `${filters.resetKey}|${data.month}|${view}|${statusFilter}|${sortBy}`);
   const sortHead = (key: SortKey, text: string) => (
-    <button type="button" className={`dtc__sort${sortBy === key ? ' is-active' : ''}`} onClick={() => setSortBy(key)}>
-      {text}
+    <button type="button" className={`dtc__sort${sortBy === key ? ' is-active' : ''}`} onClick={() => setSortBy(key)} aria-pressed={sortBy === key}>
+      {text} {sortBy === key && (key === 'past' ? <ArrowDown size={12} aria-hidden /> : <ArrowUp size={12} aria-hidden />)}
     </button>
   );
   const chip = (key: string, on: boolean, text: string, count: number, pick: () => void, title?: string) => (
-    <button key={key} type="button" className={`dtc__chip${on ? ' is-active' : ''}`} aria-pressed={on} title={title} onClick={pick}>
-      {text} <span>{formatNumber(count)}</span>
+    <button key={key} type="button" role="radio" aria-checked={on} className={`tp-segmented__item${on ? ' is-active' : ''}`} title={title} onClick={pick}>
+      {text} <b className="dtc__n">{formatNumber(count)}</b>
     </button>
   );
   const pickStatus = (s: StatusChip) => {
@@ -374,20 +374,21 @@ export function PreventiveBurndownDrawer({
               </div>
             </div>
 
-            {/* Uma lista por vez: os status valem para as janelas do mês; próximos dias e herdadas são listas à parte. */}
-            <div className="dtc__filters pbd__chips" role="group" aria-label={b.viewsLabel}>
+            {/* Uma lista por vez, no mesmo segmentado dos painéis irmãos: os status valem para as janelas do mês; próximos dias e herdadas são listas à parte. */}
+            <div className="dtc__filters pbd__chips">
+              <span className="tp-segmented tp-segmented--sm dtc__seg" role="radiogroup" aria-label={b.viewsLabel}>
               {chip('ALL', view === 'month' && statusFilter === 'ALL', b.allStatus, monthItems.length, () => pickStatus('ALL'), b.viewMonthHint)}
               {PREVENTIVE_BURNDOWN_STATUSES.map((s) => chip(s, view === 'month' && statusFilter === s, label(s), counts[s], () => pickStatus(s)))}
-              <i className="pbd__sep" aria-hidden />
               {current && chip('upcoming', view === 'upcoming', b.viewUpcoming.replace('{d}', days), data.upcoming.length, () => setView('upcoming'), b.upcomingHelp.replace('{d}', days))}
               {chip('carried', view === 'carried', b.viewCarried, data.kpis.carried, () => setView('carried'), b.carriedHelp)}
+              </span>
             </div>
             {view !== 'month' && <p className="pbd__help tp-muted">{view === 'carried' ? b.carriedHelp : b.upcomingHelp.replace('{d}', days)}</p>}
 
             <div className="pbd__bar">
               <button
                 type="button"
-                className={`dtc__chip${sortBy === 'priority' ? ' is-active' : ''}`}
+                className={`tp-btn tp-btn--secondary tp-btn--sm pbd__prio${sortBy === 'priority' ? ' is-active' : ''}`}
                 aria-pressed={sortBy === 'priority'}
                 title={b.sortPriorityHint}
                 onClick={() => setSortBy('priority')}

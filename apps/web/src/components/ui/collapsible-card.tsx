@@ -37,20 +37,20 @@ export function CollapsibleCard({
   const title = collapsed ? t.dash.expand : t.dash.collapse;
   // Durante a animação de altura o corpo precisa de overflow: hidden; depois,
   // aberto, fica livre, para menus e painéis do conteúdo passarem da borda.
+  // Vale também quando é a tela que abre o cartão (um botão que leva a algo dentro dele): o estado
+  // mudou, a animação começa no mesmo quadro, sem o conteúdo passar por cima do cartão de baixo.
   const [animating, setAnimating] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const toggle = () => {
+  const [seen, setSeen] = useState(collapsed);
+  if (seen !== collapsed) {
+    setSeen(collapsed);
     setAnimating(true);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setAnimating(false), 360);
-    setCollapsed(!collapsed);
-  };
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  }
+  useEffect(() => {
+    if (!animating) return;
+    const timer = setTimeout(() => setAnimating(false), 360);
+    return () => clearTimeout(timer);
+  }, [animating, collapsed]);
+  const toggle = () => setCollapsed(!collapsed);
   // Altura do cartão sempre em pixel inteiro, aberto, recolhido ou no meio da
   // animação: a fração que sobra (título com linha de 15,6 px, linha de tabela)
   // entra como margem do corpo. Sem isso o vão até o cartão de baixo aparece

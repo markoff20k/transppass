@@ -29,7 +29,7 @@ import { useIa } from '@/features/ia/ia.context';
 import { CardIaButton, CardReadingPanel } from './indicators-reading';
 import { burndownGroupParams } from './preventive-burndown-group';
 import { WidgetFleetPicker } from './fleet-picker';
-import { ChartLoading, NoSeries } from './chart-cards';
+import { CardError, ChartLoading, NoSeries, useQueryFailed } from './chart-cards';
 import { WidgetPeriodPicker, fmtDay, resolveWidgetPeriod } from './widgets';
 
 /** Os lados do custo, na ordem padrão; `tone` é a cor da série no gráfico (ponto do rótulo e barra). */
@@ -90,7 +90,8 @@ export function MaintenanceCostCard({
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const d = query.data;
+  const failed = useQueryFailed(query);
+  const d = failed ? undefined : query.data;
   const stale = query.isPlaceholderData;
   const settled = !!d && !stale;
   const iaOn = useIa().status?.enabled ?? false;
@@ -108,8 +109,7 @@ export function MaintenanceCostCard({
   // nunca "R$ 344 mil" nem "R$ 889 mil" ao lado de "Total R$ 1,21 mi".
   const has = !!d && !empty;
   // Sem resposta: carregando (esqueleto, sem nomear os lados: a ordem ainda não é conhecida) ou falha.
-  const loading = !d && !query.isError;
-  const failed = !d && query.isError;
+  const loading = !d && !failed;
   const sideLabel: Record<SideKey, string> = { preventive: b.preventive, onCondition: b.onCondition, corrective: b.corrective };
   const sorted = SIDES.map((s) => ({ ...s, cost: has ? d[s.key].cost : 0, perKm: has ? d[s.key].perKm : null })).sort((x, y) => y.cost - x.cost);
   // As fatias saem juntas, fechando 100; números, texto da barra e dica dos segmentos usam o mesmo trio.
@@ -142,6 +142,8 @@ export function MaintenanceCostCard({
           </InfoTip>
         </span>
         <span className="ind-card__range tp-muted" title={rangeLabel(shownFrom, shownTo)}>{rangeLabel(shownFrom, shownTo)}</span>
+        {/* A leitura da ia.Transppass fica no cabeçalho, ao lado do fechar: a barra de filtros cabe numa linha. */}
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
@@ -163,7 +165,6 @@ export function MaintenanceCostCard({
             onApplyGroupAll(g);
           }}
         />
-        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
       </div>
 
       {/* O maior gasto do período vem primeiro, em corpo maior; os três na mesma unidade (a do total). */}
@@ -236,7 +237,7 @@ export function MaintenanceCostCard({
           />
         )}
         {!d || (stale && query.isError) ? (
-          query.isError ? <NoSeries text={t.dash.widgets.loadError} /> : <ChartLoading />
+          failed ? <CardError onRetry={() => void query.refetch()} busy={query.isFetching} /> : <ChartLoading />
         ) : empty ? (
           <RefreshVeil active={stale} delay={0}>
             <NoSeries />

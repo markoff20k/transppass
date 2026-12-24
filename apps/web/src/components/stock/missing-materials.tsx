@@ -12,6 +12,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { Modal } from '@/components/ui/modal';
 import { Pager } from '@/components/ui/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 
 const TITLE = 'Materiais em falta';
 const NO_STOCK = 'Sem saldo';
@@ -34,7 +36,7 @@ const situation = (r: MaterialRequestRow) => (r.status === 'WAITING_PART' ? WAIT
  * aguardar peça; Manutenção e PCM são avisados. A entrega na valeta, que solta
  * a sub-OS, segue no painel do pedido. Clicar na linha abre esse painel.
  */
-export function MissingMaterials({ rows, onOpen, loading = false }: { rows: MaterialRequestRow[]; onOpen: (row: MaterialRequestRow) => void; /** Pedidos ainda chegando: o cartão fica no lugar com o próprio loader. */ loading?: boolean }) {
+export function MissingMaterials({ rows, onOpen, loading = false, error = false, onRetry }: { rows: MaterialRequestRow[]; onOpen: (row: MaterialRequestRow) => void; /** Pedidos ainda chegando: o cartão fica no lugar com o próprio loader. */ loading?: boolean; /** A carga dos pedidos falhou: erro no cartão, nunca "nenhum material em falta". */ error?: boolean; onRetry?: () => void }) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
   const qc = useQueryClient();
@@ -83,14 +85,16 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
             <h3>{TITLE}</h3>
             <span className="chart__hint">peças pedidas para OS que não há no almoxarifado; informe a chegada para liberar o serviço</span>
           </div>
-          <FilterTools filters={filters} />
+          {missing.length > 0 && <FilterTools filters={filters} />}
         </>
       }
     >
       {loading ? (
         <BrandLoader size={40} label="Carregando" />
+      ) : error ? (
+        <QueryError onRetry={onRetry} />
       ) : missing.length === 0 ? (
-        <div className="tp-table__empty">Nenhum material em falta: tudo o que as OS pediram tem saldo.</div>
+        <EmptyState title="Nenhum material em falta" hint="Tudo o que as OS pediram tem saldo." />
       ) : (
         <div className="tp-table-wrap">
           <table className="tp-table tp-table--filters">
@@ -128,8 +132,9 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
                     )}
                     {r.workOrderType ? <span className="mat-sub">{WORK_ORDER_TYPE_LABELS[r.workOrderType]}</span> : r.eventCode && <span className="mat-sub">sem OS</span>}
                   </td>
-                  <td>
-                    {r.materialCode} — {r.materialDescription}
+                  <td className="stock-mat">
+                    <span className="stock-mat__code">{r.materialCode}</span>
+                    <span className="stock-mat__name">{r.materialDescription}</span>
                     <span className={`mat-sub${r.availableQty <= 0 ? ' tp-warning-text' : ''}`}>saldo livre {formatNumber(r.availableQty)}</span>
                   </td>
                   <td className="is-num">{formatNumber(r.quantity)}</td>
@@ -140,13 +145,13 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
                     {r.partWaiting ? (
                       <>
                         {formatDate(r.partWaiting.expectedAt)}
-                        {r.partWaiting.isOverdue && <span className="mat-sub" style={{ color: 'var(--color-pending-text)' }}>vencido</span>}
+                        {r.partWaiting.isOverdue && <span className="mat-sub" style={{ color: 'var(--color-pending-text)' }}>Vencido</span>}
                       </>
                     ) : (
                       'sem prazo'
                     )}
                   </td>
-                  <td className="tp-muted">{formatDateTime(r.requestedAt)}</td>
+                  <td className="tp-muted stock-nowrap">{formatDateTime(r.requestedAt)}</td>
                   <td className="is-action" onClick={(e) => e.stopPropagation()}>
                     {canAct && (
                       <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setArriving(r)}>
@@ -174,7 +179,7 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
                 Cancelar
               </button>
               <button type="button" className="tp-btn tp-btn--primary" disabled={arrive.isPending} onClick={() => arrive.mutate(arriving)}>
-                {arrive.isPending ? 'Registrando…' : 'Registrar a chegada'}
+                {arrive.isPending ? 'Registrando' : 'Registrar a chegada'}
               </button>
             </>
           }

@@ -48,7 +48,7 @@ export function ForgotPasswordPage() {
             Se <b>{email}</b> tiver uma conta ativa, o link para definir uma nova senha chega em instantes e vale por 1 hora.
           </p>
           <p className="tp-muted">Não chegou? O administrador do sistema pode gerar o link para você em <i>Cadastros › Usuários</i>.</p>
-          <Link to="/login" className="tp-btn tp-btn--secondary"><ArrowLeft size={14} /> Voltar ao login</Link>
+          <Link to="/login" className="tp-btn tp-btn--secondary tp-btn--touch login__back"><ArrowLeft size={16} aria-hidden /> Voltar ao login</Link>
         </div>
       ) : (
         <form className="login__form" onSubmit={submit} noValidate>
@@ -64,8 +64,8 @@ export function ForgotPasswordPage() {
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
           {/* No grid do formulário o order: -1 do aviso o levaria ao topo: o invólucro o segura acima do botão. */}
           {!req.complete && <div><MissingHint req={req} /></div>}
-          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || pending}>{pending ? 'Enviando…' : 'Enviar link'}</button>
-          <Link to="/login" className="login__help"><ArrowLeft size={14} /> Voltar ao login</Link>
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || pending}>{pending ? 'Enviando' : 'Enviar link'}</button>
+          <Link to="/login" className="tp-btn tp-btn--secondary tp-btn--touch login__back"><ArrowLeft size={16} aria-hidden /> Voltar ao login</Link>
         </form>
       )}
     </PasswordShell>
@@ -111,13 +111,13 @@ export function ResetPasswordPage() {
           <CheckCircle2 size={28} className="password__ok" />
           <h1 className="login__title">Senha redefinida</h1>
           <p className="tp-muted">Entre com a nova senha. Suas outras sessões foram encerradas.</p>
-          <Link to="/login" className="tp-btn tp-btn--primary">Ir para o login</Link>
+          <Link to="/login" className="tp-btn tp-btn--primary tp-btn--touch login__back">Ir para o login</Link>
         </div>
       ) : !token ? (
         <div className="tp-stack">
           <h1 className="login__title">Link inválido</h1>
           <p className="tp-muted">Este endereço não tem um código de redefinição. Peça um link novo.</p>
-          <Link to="/esqueci-senha" className="tp-btn tp-btn--secondary">Pedir novo link</Link>
+          <Link to="/esqueci-senha" className="tp-btn tp-btn--secondary tp-btn--touch login__back">Pedir novo link</Link>
         </div>
       ) : (
         <form className="login__form" onSubmit={submit} noValidate>
@@ -136,7 +136,7 @@ export function ResetPasswordPage() {
           </div>
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
           {!req.complete && <div><MissingHint req={req} /></div>}
-          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || pending}>{pending ? 'Salvando…' : 'Salvar nova senha'}</button>
+          <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || pending}>{pending ? 'Salvando' : 'Salvar nova senha'}</button>
         </form>
       )}
     </PasswordShell>

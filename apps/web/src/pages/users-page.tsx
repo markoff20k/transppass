@@ -22,6 +22,9 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
@@ -71,7 +74,7 @@ export function UsersPage() {
     ),
   });
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['users', showInactive],
     queryFn: () =>
       api.get<Paginated<PublicUser>>(
@@ -133,7 +136,7 @@ export function UsersPage() {
     kpis: [
       { label: 'Contas ativas', value: activeRows.length, note: showInactive ? `${rows.length - activeRows.length} desativada(s) na lista` : 'desativadas ficam fora' },
       { label: 'Perfis em uso', value: `${roles} / ${Object.keys(USER_ROLE_LABELS).length}`, note: 'cada área enxerga só a sua tela' },
-      { label: 'Operação e oficina', value: operational, note: 'CCO, plantão, socorro, mecânicos, estoque…' },
+      { label: 'Operação e oficina', value: operational, note: 'CCO, plantão, socorro, mecânicos, estoque' },
       { label: 'Administradores', value: admins, note: 'quanto menos, melhor' },
     ],
     tableTitle: 'Contas',
@@ -161,24 +164,24 @@ export function UsersPage() {
       <KpiRow label="Indicadores das contas" loading={isPending}>
         <Kpi
           name="Contas ativas"
-          value={activeRows.length}
+          value={isError ? null : activeRows.length}
           reading={
-            showInactive
+            showInactive && !isError
               ? `${inactiveCount} ${inactiveCount === 1 ? 'desativada' : 'desativadas'} na lista`
               : 'sem contar as desativadas'
           }
         />
         <Kpi
           name="Perfis em uso"
-          value={roles}
+          value={isError ? null : roles}
           unit={`de ${roleTotal}`}
-          gauge={{ value: roles, total: roleTotal }}
+          gauge={isError ? undefined : { value: roles, total: roleTotal }}
           reading="cada área, a sua tela"
         />
-        <Kpi name="Operação e oficina" value={operational} reading="CCO, plantão, socorro" readingExtra=", oficina, estoque" />
+        <Kpi name="Operação e oficina" value={isError ? null : operational} reading="CCO, plantão, socorro" readingExtra=", oficina, estoque" />
         <Kpi
           name="Administradores"
-          value={admins}
+          value={isError ? null : admins}
           tone={admins > 2 ? 'warn' : 'neutral'}
           reading="quanto menos, melhor"
           readingExtra=": tudo passa por eles"
@@ -187,27 +190,51 @@ export function UsersPage() {
         />
       </KpiRow>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Contas</h3>
-            <span className="chart__hint">
-              clique na linha para editar nome, matrícula, perfil ou gerar link de nova senha
+      <CollapsibleCard
+        id="cad-usuarios.lista"
+        className="tp-card"
+        label="Contas"
+        head={
+          <>
+            {/* O título cede largura (a dica quebra em duas linhas no notebook) e a contagem guarda o lugar de
+                "N de M · filtros ligados" + "Limpar filtros": ligar um filtro não empurra PDF e Excel nem a tabela. */}
+            <div style={{ flex: '1 1 240px' }}>
+              <h3>Contas</h3>
+              <span className="chart__hint">
+                clique na linha para editar nome, matrícula, perfil ou gerar link de nova senha
+              </span>
+            </div>
+            <span style={{ display: 'inline-flex', justifyContent: 'flex-end', minWidth: 288 }}>
+              <FilterTools filters={filters}>
+                {data ? `${rows.length.toLocaleString('pt-BR')} ${rows.length === 1 ? 'conta' : 'contas'}` : null}
+              </FilterTools>
             </span>
-          </div>
-          <FilterTools filters={filters} />
-          <label className="tp-check tp-check--inline">
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-            />
-            mostrar desativadas
-          </label>
-          <ExportButtons build={report} disabled={isPending} />
-        </div>
-        {isPending ? (
+            <label className="tp-check tp-check--inline" style={{ minHeight: 32 }}>
+              <input
+                type="checkbox"
+                checked={showInactive}
+                onChange={(e) => setShowInactive(e.target.checked)}
+              />
+              mostrar desativadas
+            </label>
+            <ExportButtons build={report} disabled={isPending || isError} />
+          </>
+        }
+      >
+        {isError ? (
+          <QueryError onRetry={() => void refetch()} busy={isFetching} />
+        ) : isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            title="Nenhuma conta cadastrada"
+            hint="Não há auto-cadastro: crie a conta e escolha o perfil de acesso da pessoa."
+            action={
+              <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}>
+                <Plus size={14} aria-hidden /> Novo usuário
+              </button>
+            }
+          />
         ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
@@ -256,19 +283,12 @@ export function UsersPage() {
                     </td>
                   </tr>
                 ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="tp-table__empty">
-                      Nenhuma conta.
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
             <Pager pager={pager} label="usuários" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <UserDrawer
         mode={mode}
@@ -431,7 +451,7 @@ function UserDrawer({
           {editing && !isSelf && (
             <button
               type="button"
-              className={`tp-btn ${editing.isActive ? 'tp-btn--danger' : 'tp-btn--secondary'}`}
+              className={`tp-btn ${editing.isActive ? 'tp-btn--ghost is-danger' : 'tp-btn--secondary'}`}
               disabled={pending}
               onClick={() => update.mutate({ isActive: !editing.isActive })}
             >
@@ -449,7 +469,7 @@ function UserDrawer({
             disabled={!req.complete || pending}
             onClick={() => void submit()}
           >
-            {pending ? 'Salvando…' : editing ? (newPassword ? 'Salvar e redefinir senha' : 'Salvar') : 'Criar conta'}
+            {pending ? 'Salvando' : editing ? (newPassword ? 'Salvar e redefinir senha' : 'Salvar') : 'Criar conta'}
           </button>
         </>
       }
@@ -562,7 +582,7 @@ function UserDrawer({
                 disabled={resetMutation.isPending}
                 onClick={() => resetMutation.mutate()}
               >
-                {resetMutation.isPending ? 'Gerando…' : 'Gerar link de redefinição'}
+                {resetMutation.isPending ? 'Gerando' : 'Gerar link de redefinição'}
               </button>
             </div>
             {resetLink ? (
@@ -604,7 +624,7 @@ function UserDrawer({
               </span>
               {hasPin && (
                 <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" disabled={pinMutation.isPending} onClick={() => pinMutation.mutate()}>
-                  {pinMutation.isPending ? 'Zerando…' : 'Zerar PIN'}
+                  {pinMutation.isPending ? 'Zerando' : 'Zerar PIN'}
                 </button>
               )}
             </div>

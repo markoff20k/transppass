@@ -32,13 +32,18 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { ExportButtons } from '@/components/ui/export-buttons';
 import { Pager } from '@/components/ui/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
-import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { FilterEmpty, FilterRow } from '@/components/ui/table-filters';
+import { ActiveFilters } from '@/components/ui/active-filters';
+import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 import { RangeBandBadge } from '@/components/scheduling/range-band-tip';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
+import { PackageName } from '@/components/scheduling/package-name';
 
 type RangeSort = 'car' | 'package' | 'band' | 'km' | 'gap' | 'state';
 type Show = 'all' | 'seize' | 'week';
@@ -139,7 +144,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
       { key: 'km', kind: 'number', label: 'km atual', get: (r) => r.kmNow, placeholder: '>100000' },
       { key: 'gap', kind: 'number', label: 'km até a preventiva', get: (r) => r.kmToTrigger, placeholder: '<500' },
       { key: 'state', kind: 'select', label: 'carro agora', get: stateOf, all: 'Todos' },
-      { key: 'open', kind: 'text', label: 'em aberto', get: (r) => openText(r, officeLabel, vehicleOffice), placeholder: 'OS, evento, parada' },
+      { key: 'open', kind: 'text', label: 'em aberto', get: (r) => openText(r, officeLabel, vehicleOffice), placeholder: 'OS ou evento' },
       ...(canAct ? [{ key: 'action', kind: 'none' as const }] : []),
     ],
     { car: (r) => r.vehicleCode },
@@ -227,7 +232,12 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
           pela tolerância de cada plano; os carros parados vêm primeiro
         </span>
       </div>
-      <FilterTools filters={filters} />
+      {/* A contagem e o "Limpar filtros" ficam na faixa acima da tabela: o cabeçalho não muda de altura quando um filtro liga. */}
+      {filters.fleet && (
+        <span className="tp-filter-tools">
+          <FleetGroupFilter value={filters.fleet.group} onChange={filters.fleet.set} />
+        </span>
+      )}
       <span className="tp-segmented pvr__show" role="radiogroup" aria-label="Carros da lista">
         {shows.map((o) => (
           <button
@@ -251,9 +261,11 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     <>
     {query.isPending ? (
       <BrandLoader size={44} label="Carregando" />
-    ) : query.isError ? (
-      <p className="tp-table__empty-row">Não foi possível carregar a lista. Nova tentativa automática em instantes.</p>
+    ) : query.isError && !data ? (
+      <QueryError message="Não foi possível carregar a lista." onRetry={() => void query.refetch()} busy={query.isFetching} />
     ) : (
+      <>
+      <ActiveFilters on={filters.active} shown={filters.rows.length} total={viewRows.length} unit={(filters.active ? viewRows.length : filters.rows.length) === 1 ? 'carro' : 'carros'} onClear={filters.clear} className="pvr__count" />
       <div className="tp-table-wrap">
         <table className="tp-table tp-table--filters pvr__table">
           <thead>
@@ -279,7 +291,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                   </Link>
                 </td>
                 <td>
-                  {r.packageName}
+                  <PackageName name={r.packageName} className="pvr__pkg" />
                   <span className="pvr__sub">
                     aos {formatNumber(r.triggerKm)} km · <StepsTip packageId={r.packageId} scheduleId={r.schedule?.id} tasks={r.scope.tasks} minutes={r.scope.minutes} />
                   </span>
@@ -334,7 +346,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                     </span>
                   )}
                   {r.schedule && (
-                    <span className="pvr__open" title="O carro já tem parada preventiva em aberto">
+                    <span className="pvr__open pvr__open--stop" title="O carro já tem parada preventiva em aberto">
                       {stopText(r)}
                     </span>
                   )}
@@ -345,12 +357,17 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
             ))}
             {viewRows.length === 0 && !filters.active && (
               <tr>
-                <td colSpan={columns} className="tp-table__empty-row">
-                  {show === 'seize'
-                    ? 'Nenhum carro na tolerância está parado agora.'
-                    : show === 'week'
-                      ? `Nenhuma preventiva vencida ou próxima do limite até domingo, ${dayMonth(end)}.`
-                      : 'Nenhum carro na tolerância da preventiva.'}
+                <td colSpan={columns}>
+                  <EmptyState
+                    title={
+                      show === 'seize'
+                        ? 'Nenhum carro na tolerância está parado agora'
+                        : show === 'week'
+                          ? `Nenhuma preventiva vencida ou próxima do limite até domingo, ${dayMonth(end)}`
+                          : 'Nenhum carro na tolerância da preventiva'
+                    }
+                    hint={show === 'all' ? undefined : items.length > 0 ? 'Veja em Todas os outros carros na tolerância.' : undefined}
+                  />
                 </td>
               </tr>
             )}
@@ -363,6 +380,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
           </p>
         )}
       </div>
+      </>
     )}
     </>
   );

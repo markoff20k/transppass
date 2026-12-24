@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { DOWNTIME_CAUSE_LABELS, type DashboardDowntime, type DowntimeCause } from '@app/shared';
 import { Drawer } from '@/components/ui/drawer';
@@ -75,24 +76,6 @@ export function DowntimeCarsDrawer({
       description="Carros com OS que ficaram parados no período. A média divide as horas pelos carros distintos que pararam."
     >
       <div className="tp-stack">
-        <div className="dtc__filters" role="group" aria-label="Filtrar por causa">
-          <button type="button" className={`dtc__chip${cause === null ? ' is-active' : ''}`} onClick={() => onCause(null)}>
-            Todas as causas <span>{data.vehicleCount}</span>
-          </button>
-          {causes.map((p) => (
-            <button
-              key={p.cause}
-              type="button"
-              className={`dtc__chip${cause === p.cause ? ' is-active' : ''}`}
-              onClick={() => onCause(p.cause)}
-            >
-              <i className={`tp-swatch cause-${p.cause.toLowerCase()}`} />
-              {DOWNTIME_CAUSE_LABELS[p.cause]} <span>{p.vehicles}</span>
-            </button>
-          ))}
-          <FilterTools filters={filters} />
-        </div>
-
         <div className="dtc__summary">
           <div>
             <span className="tp-kpi__label">Média por carro</span>
@@ -108,20 +91,42 @@ export function DowntimeCarsDrawer({
           </div>
         </div>
 
+        <div className="dtc__filters">
+          <span className="tp-segmented tp-segmented--sm dtc__seg" role="radiogroup" aria-label="Filtrar por causa">
+            <button type="button" role="radio" aria-checked={cause === null} className={`tp-segmented__item${cause === null ? ' is-active' : ''}`} onClick={() => onCause(null)}>
+              Todas as causas <b className="dtc__n">{data.vehicleCount}</b>
+            </button>
+            {causes.map((p) => (
+              <button
+                key={p.cause}
+                type="button"
+                role="radio"
+                aria-checked={cause === p.cause}
+                className={`tp-segmented__item${cause === p.cause ? ' is-active' : ''}`}
+                onClick={() => onCause(p.cause)}
+              >
+                <i className={`tp-swatch cause-${p.cause.toLowerCase()}`} />
+                {DOWNTIME_CAUSE_LABELS[p.cause]} <b className="dtc__n">{p.vehicles}</b>
+              </button>
+            ))}
+          </span>
+          <FilterTools filters={filters} />
+        </div>
+
         <div className="tp-table-wrap">
           <table className="tp-table dtc__table tp-table--filters">
             <thead>
               <tr>
                 <th>
-                  <button type="button" className={`dtc__sort${sortBy === 'car' ? ' is-active' : ''}`} onClick={() => setSortBy('car')}>
-                    Carro
+                  <button type="button" className={`dtc__sort${sortBy === 'car' ? ' is-active' : ''}`} onClick={() => setSortBy('car')} aria-pressed={sortBy === 'car'}>
+                    Carro {sortBy === 'car' && <ArrowUp size={12} aria-hidden />}
                   </button>
                 </th>
                 <th className="is-num">OS no período</th>
                 <th>{cause ? 'Causas do carro' : 'Onde parou mais'}</th>
                 <th className="is-num">
-                  <button type="button" className={`dtc__sort${sortBy === 'hours' ? ' is-active' : ''}`} onClick={() => setSortBy('hours')}>
-                    Horas paradas
+                  <button type="button" className={`dtc__sort${sortBy === 'hours' ? ' is-active' : ''}`} onClick={() => setSortBy('hours')} aria-pressed={sortBy === 'hours'}>
+                    Horas paradas {sortBy === 'hours' && <ArrowDown size={12} aria-hidden />}
                   </button>
                 </th>
               </tr>

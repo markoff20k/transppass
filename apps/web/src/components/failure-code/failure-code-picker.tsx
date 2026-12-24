@@ -82,7 +82,7 @@ export function FailureCodePicker({
             <label className="tp-field">
               <span className="tp-label">Sistema</span>
               <select id={`${idPrefix}-system`} className="tp-select" value={systemCode} onChange={(e) => setSystem(e.target.value)}>
-                <option value="">Onde aconteceu…</option>
+                <option value="">Onde aconteceu</option>
                 {VMRS_SYSTEMS.map((s) => (
                   <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
                 ))}

@@ -14,7 +14,7 @@ export function useCleaningFilters(rows: readonly CleaningQueueRow[]): QueueFilt
   const carLabel = useCarLabel();
   const carInfo = useCarInfo();
   const cols: FilterCol<CleaningQueueRow>[] = [
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.vehicleCode)} ${r.vehicleCode} ${carInfo(r.vehicleCode)}`, placeholder: 'Prefixo ou modelo' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.vehicleCode)} ${r.vehicleCode} ${carInfo(r.vehicleCode)}`, placeholder: 'Prefixo' },
     {
       key: 'req',
       kind: 'text',

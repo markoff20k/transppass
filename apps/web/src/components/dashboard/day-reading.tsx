@@ -46,7 +46,7 @@ export function DayReading() {
   if (query.isPending) {
     return (
       <p className="dash-ia is-loading" aria-busy="true">
-        <IaBot size={26} live />
+        <IaBot size={28} live />
         <span className="dash-ia__text"><IaName /> <span className="tp-muted">{t.dash.iaDay.reading}</span></span>
       </p>
     );
@@ -55,7 +55,7 @@ export function DayReading() {
   if (!r) return null;
   return (
     <p className="dash-ia">
-      <IaBot size={26} />
+      <IaBot size={28} />
       <span className="dash-ia__text">
         <IaName /> {iaText(r.summary)}
         <time dateTime={r.generatedAt} title={t.dash.iaDay.atHint}> {t.dash.iaDay.at.replace('{t}', fmtTime(r.generatedAt))}</time>

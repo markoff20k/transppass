@@ -26,6 +26,8 @@ import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { MissingHint } from '@/components/ui/missing-hint';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
@@ -38,6 +40,7 @@ import { skippedWindowText } from '@/lib/preventive-situation';
 import { PageReading } from '@/features/ia/page-reading';
 import { PreventiveJoinSection } from '@/components/queue/preventive-join';
 import { RecommendedActionsCard } from '@/components/scheduling/recommended-actions';
+import { PackageName } from '@/components/scheduling/package-name';
 
 type TimelineSortKey = 'vehicle' | 'technology' | 'currentKm' | 'projectedKm' | 'window' | 'kmToWindow' | 'windowDate' | 'backlog' | 'schedule';
 type StopSortKey = 'vehicle' | 'package' | 'date' | 'kit' | 'team' | 'status';
@@ -111,7 +114,7 @@ export function SchedulingPage() {
 
   // Filtros por coluna, salvos na conta: os números do topo contam a frota inteira, a tabela só o que passa.
   const filters = useTableFilters('preventiva', rows, [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Prefixo, placa' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${r.vehiclePlate}`, placeholder: 'Carro' },
     { key: 'technology', kind: 'select', label: 'tecnologia', get: (r) => VEHICLE_TECHNOLOGY_LABELS[r.technology], all: 'Todas' },
     { key: 'currentKm', kind: 'number', label: 'km atual', get: (r) => r.currentKm },
     { key: 'odometer', kind: 'select', label: 'leitura do odômetro', get: (r) => (r.isKmDegraded ? ODOMETER_LATE : ODOMETER_OK), options: [ODOMETER_LATE, ODOMETER_OK] },
@@ -122,11 +125,11 @@ export function SchedulingPage() {
     { key: 'schedule', kind: 'select', label: 'parada', get: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP), all: 'Todas' },
   ], { car: (r) => r.vehicleCode });
   const stopFilters = useTableFilters('preventiva.paradas', schedules.data ?? [], [
-    { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => `${s.vehicleCode} ${carLabel(s.vehicleCode)}`, placeholder: 'Prefixo' },
+    { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => `${s.vehicleCode} ${carLabel(s.vehicleCode)}`, placeholder: 'Carro' },
     { key: 'package', kind: 'select', label: 'pacote', get: (s) => s.packageName },
     { key: 'date', kind: 'text', label: 'data', get: (s) => formatDate(s.plannedDate ?? s.projectedDate), placeholder: 'dd/mm' },
-    { key: 'kit', kind: 'select', label: 'kit', get: (s) => (s.kitReady ? 'ok' : 'pendente') },
-    { key: 'team', kind: 'select', label: 'equipe', get: (s) => (s.teamReserved ? 'ok' : 'pendente') },
+    { key: 'kit', kind: 'select', label: 'kit', get: (s) => gateText(s.kitReady), renamed: GATE_RENAMED },
+    { key: 'team', kind: 'select', label: 'equipe', get: (s) => gateText(s.teamReserved), renamed: GATE_RENAMED },
     { key: 'status', kind: 'select', label: 'estado', get: (s) => SCHEDULE_STATUS_LABELS[s.status] },
   ], { car: (s) => s.vehicleCode });
 
@@ -146,8 +149,8 @@ export function SchedulingPage() {
     vehicle: (s) => carLabel(s.vehicleCode),
     package: (s) => s.packageName,
     date: (s) => s.plannedDate ?? s.projectedDate,
-    kit: (s) => (s.kitReady ? 'ok' : 'pendente'),
-    team: (s) => (s.teamReserved ? 'ok' : 'pendente'),
+    kit: (s) => gateText(s.kitReady),
+    team: (s) => gateText(s.teamReserved),
     status: (s) => SCHEDULE_STATUS_LABELS[s.status],
   });
 
@@ -203,11 +206,11 @@ export function SchedulingPage() {
           name="Vencem em 1.000 km"
           value={dueSoon}
           tone="warn"
-          reading="faltam até 1.000 km ou já na tolerância"
+          reading="até 1.000 km ou na tolerância"
           readingExtra={dueSoon > 0 ? ` · ${dueSoonNoStop} sem parada` : undefined}
           action={dueSoon > 0 ? { label: `Ver ${cars(dueSoon)}`, short: 'Ver', onClick: () => toggleAlert('due-soon') } : undefined}
           selected={dueSoon > 0 ? alertFilter === WINDOW_ALERT_LABELS['due-soon'] : undefined}
-          status={dueSoon === 0 ? { label: 'Nenhuma a vencer' } : undefined}
+          status={dueSoon === 0 ? { label: 'Nenhuma a vencer', good: true } : undefined}
         />
         <Kpi
           name="Paradas programadas"
@@ -286,6 +289,8 @@ export function SchedulingPage() {
       >
         {timeline.isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : timeline.isError && !timeline.data ? (
+          <QueryError message="Não foi possível carregar a linha do tempo." onRetry={() => void timeline.refetch()} busy={timeline.isFetching} />
         ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters tbl-timeline">
@@ -305,6 +310,13 @@ export function SchedulingPage() {
               </thead>
               <tbody>
                 <FilterEmpty filters={filters} colSpan={9}>Nenhum carro com esses filtros.</FilterEmpty>
+                {rows.length === 0 && !filters.active && (
+                  <tr>
+                    <td colSpan={9}>
+                      <EmptyState title="Nenhum carro na linha do tempo" hint="Os carros aparecem aqui quando têm plano preventivo vigente e leitura de km." />
+                    </td>
+                  </tr>
+                )}
                 {pager.slice(sortedRows).map((r) => (
                   <tr
                     key={r.vehicleId}
@@ -320,10 +332,10 @@ export function SchedulingPage() {
                     <td className="is-num">{formatNumber(r.currentKm)}</td>
                     <td className="is-num">
                       {r.projectedKm === null ? '—' : formatNumber(r.projectedKm)}
-                      {r.isKmDegraded && <span className="tp-badge tp-badge--pending td-badge-below" title="Sem leitura de odômetro há mais de 2 dias — projeção desatualizada">odômetro atrasado</span>}
+                      {r.isKmDegraded && <span className="tp-badge tp-badge--pending td-badge-below" title="Sem leitura de odômetro há mais de 2 dias: a projeção está desatualizada">Odômetro atrasado</span>}
                     </td>
                     <td>
-                      {r.nextPackageName ?? '—'}
+                      {r.nextPackageName ? <PackageName name={r.nextPackageName} className="tl-pkg" /> : '—'}
                       {r.nextWindowKm !== null && <span className="wo-table__sub">aos {formatNumber(r.nextWindowKm)} km</span>}
                       {r.preventive?.skipped && <span className="wo-table__sub" title={skippedWindowText(r.preventive) ?? undefined}><span className="tp-pending-text">{skippedWindowText(r.preventive, true)}</span></span>}
                     </td>
@@ -338,7 +350,7 @@ export function SchedulingPage() {
                             : `${r.kmToWindow < 0 ? '−' : ''}${formatNumber(Math.abs(r.kmToWindow))} km`}
                       {r.preventive?.band && <span className="td-badge-below"><RangeBandBadge band={r.preventive.band} align="end" /></span>}
                     </td>
-                    <td className="tp-muted">
+                    <td className="tp-muted tl-arrive">
                       {/* Com o km no gatilho ou depois dele a janela já chegou: não há data a projetar. */}
                       {arrived(r) ? 'já chegou' : r.projectedWindowDate ? `${formatDate(r.projectedWindowDate)} · ${r.daysToWindow}d` : '—'}
                     </td>
@@ -370,13 +382,18 @@ export function SchedulingPage() {
             <>
               <div>
                 <h3>Paradas programadas</h3>
+                <span className="chart__hint">clique numa parada para ver travas e escopo</span>
               </div>
               <FilterTools filters={stopFilters} />
             </>
           }
         >
-          {(schedules.data ?? []).length === 0 ? (
-            <div className="tp-table__empty">Nenhuma parada programada.</div>
+          {schedules.isPending ? (
+            <BrandLoader size={44} label="Carregando" />
+          ) : schedules.isError && !schedules.data ? (
+            <QueryError message="Não foi possível carregar as paradas." onRetry={() => void schedules.refetch()} busy={schedules.isFetching} />
+          ) : (schedules.data ?? []).length === 0 ? (
+            <EmptyState title="Nenhuma parada programada" hint="Clique num carro da linha do tempo para programar a parada." />
           ) : (
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--filters tbl-stops">
@@ -397,7 +414,7 @@ export function SchedulingPage() {
                     <tr key={s.id} className="is-clickable" onClick={() => setPanel({ kind: 'detail', id: s.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'detail', id: s.id })}>
                       <td className="is-strong"><CarCode code={s.vehicleCode} /></td>
                       <td className="is-wrap">{s.packageName}</td>
-                      <td className="tp-muted">{s.plannedDate ? formatDate(s.plannedDate) : `~${formatDate(s.projectedDate)}`}</td>
+                      <td className="tp-muted">{s.plannedDate ? formatDate(s.plannedDate) : `prevista ${formatDate(s.projectedDate)}`}</td>
                       <td><Gate ok={s.kitReady} /></td>
                       <td><Gate ok={s.teamReserved} /></td>
                       <td><span className={`tp-badge tp-badge--status ${scheduleBadge(s.status)}`}>{SCHEDULE_STATUS_LABELS[s.status]}</span></td>
@@ -422,28 +439,33 @@ export function SchedulingPage() {
             </div>
           }
         >
-          {(kits.data ?? []).length === 0 ? (
-            <div className="tp-table__empty">Nenhum kit pendente.</div>
+          {kits.isPending ? (
+            <BrandLoader size={44} label="Carregando" />
+          ) : kits.isError && !kits.data ? (
+            <QueryError message="Não foi possível carregar os kits." onRetry={() => void kits.refetch()} busy={kits.isFetching} />
+          ) : (kits.data ?? []).length === 0 ? (
+            <EmptyState title="Nenhum kit pendente" hint="O kit entra aqui na véspera da parada programada." />
           ) : (
-            <div className="tp-stack tp-stack--tight">
-              {(kits.data ?? []).map((k) => (
-                <div key={k.id} className="tp-card" style={{ padding: 'var(--tp-space-3)' }}>
-                  <div className="tp-card__head">
-                    <div>
-                      <CarCode code={k.vehicleCode} /> <span className="tp-muted">· {k.kitName}</span>
+            <ul className="pvr-kits">
+              {(kits.data ?? []).map((k) => {
+                const pending = k.status === 'PENDING';
+                return (
+                  <li key={k.id} className="pvr-kits__row">
+                    <div className="pvr-kits__text">
+                      <span className="pvr-kits__name">
+                        <CarCode code={k.vehicleCode} /> <span className="tp-muted">· {k.kitName}</span>
+                      </span>
+                      <span className="pvr-kits__meta">
+                        {k.dueDate ? `separar até ${formatDate(k.dueDate)}` : 'sem data'} · {k.items.length} {k.items.length === 1 ? 'item' : 'itens'}
+                      </span>
                     </div>
-                    <span className={`tp-badge tp-badge--status ${k.status === 'PENDING' ? (k.isLate ? 'tp-badge--pending' : k.isDueToday ? 'tp-badge--warning' : '') : 'tp-badge--success'}`}>
-                      {KIT_STATUS_LABELS[k.status]}
+                    <span className={`tp-badge tp-badge--status ${pending ? (k.isLate ? 'tp-badge--pending' : k.isDueToday ? 'tp-badge--warning' : '') : k.status === 'CANCELLED' ? '' : 'tp-badge--success'}`}>
+                      {pending && k.isLate ? 'Kit atrasado' : pending && k.isDueToday ? 'Separar hoje' : KIT_STATUS_LABELS[k.status]}
                     </span>
-                  </div>
-                  <span className="tp-muted">
-                    {k.dueDate ? `separar até ${formatDate(k.dueDate)}` : 'sem data'} · {k.items.length} item(ns)
-                    {k.isLate && ' · atrasado'}
-                    {k.isDueToday && ' · hoje'}
-                  </span>
-                </div>
-              ))}
-            </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </CollapsibleCard>
       </div>
@@ -506,8 +528,13 @@ function scheduleBadge(s: ScheduleStatus): string {
   }
 }
 
+const gateText = (ok: boolean) => (ok ? 'Pronto' : 'Pendente');
+/** Como o kit, a equipe e a origem do escopo eram escritos antes: o filtro salvo na conta com esse texto segue valendo. */
+const GATE_RENAMED = { ok: 'Pronto', pendente: 'Pendente' };
+const SCOPE_RENAMED = { pacote: 'Pacote', backlog: 'Backlog' };
+
 function Gate({ ok }: { ok: boolean }) {
-  return <span className={`tp-gate${ok ? ' tp-gate--open' : ''}`} style={{ fontSize: 'var(--tp-text-sm)' }}>{ok ? 'ok' : 'pendente'}</span>;
+  return <span className={`tp-gate${ok ? ' tp-gate--open' : ''}`} style={{ fontSize: 'var(--tp-text-sm)' }}>{gateText(ok)}</span>;
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +548,17 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
   const [specialtyId, setSpecialtyId] = useState('');
   const [headcount, setHeadcount] = useState('1');
   const [error, setError] = useState<string | null>(null);
+  // Reprogramar e reservar equipe têm menos conteúdo que o detalhe: o corpo guarda a altura que tinha, e o painel não encolhe na troca.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [heldHeight, setHeldHeight] = useState<number | undefined>();
+  const enter = (next: 'reschedule' | 'team') => {
+    const box = bodyRef.current?.parentElement;
+    if (box) {
+      const cs = getComputedStyle(box);
+      setHeldHeight(Math.floor(box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)));
+    }
+    setMode(next);
+  };
 
   const detail = useQuery({ queryKey: ['scheduling', 'detail', id], queryFn: () => api.get<ScheduleDetail>(`/scheduling/${id}`), enabled: Boolean(id) });
   const reasons = useQuery({ queryKey: ['reason-codes', ReasonCodeList.SCHEDULE_RESCHEDULE], queryFn: () => api.get<ReasonCode[]>(`/catalog/reason-codes?list=${ReasonCodeList.SCHEDULE_RESCHEDULE}`), enabled: mode === 'reschedule' });
@@ -546,7 +584,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
   const scopeFilters = useTableFilters('preventiva.escopo', detail.data?.scope ?? [], [
     { key: 'item', kind: 'text', label: 'item', get: (s) => s.description, placeholder: 'Descrição' },
-    { key: 'kind', kind: 'select', label: 'origem', get: (s) => (s.kind === 'task' ? 'pacote' : 'backlog'), all: 'Todas' },
+    { key: 'kind', kind: 'select', label: 'origem', get: (s) => (s.kind === 'task' ? 'Pacote' : 'Backlog'), all: 'Todas', renamed: SCOPE_RENAMED },
     { key: 'specialty', kind: 'select', label: 'especialidade', get: (s) => s.specialtyName, all: 'Todas' },
     { key: 'minutes', kind: 'number', label: 'minutos', get: (s) => s.estimatedMinutes },
   ]);
@@ -576,22 +614,22 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
       onClose={close}
       wide
       eyebrow={d ? `${d.planName} · ${d.packageName}` : 'Parada preventiva'}
-      title={d ? `Carro ${carLabel(d.vehicleCode)} · ${formatNumber(d.targetKm)} km` : 'Carregando…'}
+      title={d ? `Carro ${carLabel(d.vehicleCode)} · ${formatNumber(d.targetKm)} km` : 'Carregando'}
       description={d ? `${VEHICLE_TECHNOLOGY_LABELS[d.technology]} · km atual ${formatNumber(d.currentKm)}` : undefined}
       footer={
         d && mode === 'view' ? (
           <>
-            <button type="button" className="tp-btn tp-btn--ghost" onClick={close}>Fechar</button>
+            <button type="button" className="tp-btn tp-btn--ghost pvr-foot__start" onClick={close}>Fechar</button>
             {d.status !== ScheduleStatus.IN_EXECUTION && d.status !== ScheduleStatus.DONE && canPcm && (
-              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? d.plannedDate.slice(0, 10) : ''); setMode('reschedule'); }}>
+              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? d.plannedDate.slice(0, 10) : ''); enter('reschedule'); }}>
                 Reprogramar
               </button>
             )}
             {d.status === ScheduleStatus.PLANNED && d.kit && !d.kitReady && canStock && (
-              <button type="button" className="tp-btn" disabled={call.isPending} onClick={() => call.mutate({ path: 'kit/separate' })}>Kit separado</button>
+              <button type="button" className="tp-btn tp-btn--secondary" disabled={call.isPending} onClick={() => call.mutate({ path: 'kit/separate' })}>Kit separado</button>
             )}
             {d.status === ScheduleStatus.PLANNED && !d.teamReserved && canMaint && (
-              <button type="button" className="tp-btn" onClick={() => setMode('team')}>Reservar equipe</button>
+              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => enter('team')}>Reservar equipe</button>
             )}
             {d.status === ScheduleStatus.PLANNED && canPcm && (
               <button type="button" className="tp-btn tp-btn--primary" disabled={!d.canLeaveSchedule || call.isPending} title={d.canLeaveSchedule ? undefined : d.blockingReasons.join('; ')} onClick={() => call.mutate({ path: 'confirm' })}>
@@ -626,7 +664,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
       {!d ? (
         <BrandLoader size={44} label="Carregando" />
       ) : (
-        <>
+        <div ref={bodyRef} className="pvr-stop" style={mode === 'view' ? undefined : { minHeight: heldHeight }}>
           <div className="tp-row">
             <span className={`tp-badge tp-badge--status ${scheduleBadge(d.status)}`}>{SCHEDULE_STATUS_LABELS[d.status]}</span>
             {d.workOrderId && <Link to={`/os/${d.workOrderId}`} className="tp-btn tp-btn--ghost tp-btn--sm">Abrir {d.workOrderCode}</Link>}
@@ -634,7 +672,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
           <dl className="tp-facts">
             <div><dt>Data programada</dt><dd>{d.plannedDate ? formatDate(d.plannedDate) : <span className="tp-muted">a definir</span>}</dd></div>
-            <div><dt>Chega à janela</dt><dd>~{formatDate(d.projectedDate)}</dd></div>
+            <div><dt>Chega à janela</dt><dd>prevista {formatDate(d.projectedDate)}</dd></div>
             <div><dt>Kit</dt><dd>{d.kit ? <>{KIT_STATUS_LABELS[d.kit.status]}{d.kit.dueDate && <span className="tp-muted"> · D-1 {formatDate(d.kit.dueDate)}</span>}</> : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
             <div><dt>Equipe</dt><dd>{d.reservations.length === 0 ? <span className="tp-muted">não reservada</span> : d.reservations.map((r) => `${r.headcount}× ${r.specialtyName}`).join(', ')}</dd></div>
           </dl>
@@ -652,7 +690,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
               <div className="tp-stack tp-stack--tight">
                 <div className="tp-card__head">
-                  <h3>Escopo — pacote + backlog · {d.scope.length} item(ns)</h3>
+                  <h3>Escopo: pacote e backlog · {d.scope.length} {d.scope.length === 1 ? 'item' : 'itens'}</h3>
                   <FilterTools filters={scopeFilters} />
                 </div>
                 <div className="tp-table-wrap">
@@ -666,7 +704,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
                       {scopeFilters.rows.map((s) => (
                         <tr key={s.id}>
                           <td className="is-wrap">{s.description}</td>
-                          <td><span className={`tp-badge ${s.kind === 'backlog' ? 'tp-badge--brand' : ''}`}>{s.kind === 'task' ? 'pacote' : 'backlog'}</span></td>
+                          <td className={s.kind === 'backlog' ? 'pvr-origin is-backlog' : 'pvr-origin'}>{s.kind === 'task' ? 'Pacote' : 'Backlog'}</td>
                           <td className="tp-muted">{s.specialtyName ?? '—'}</td>
                           <td className="is-num">{s.estimatedMinutes ?? '—'}</td>
                         </tr>
@@ -705,7 +743,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
               <div className="tp-field" {...rescheduleReq.mark('rs-reason')}>
                 <label className="tp-label" htmlFor="rs-reason">Motivo <span className="tp-label__required">obrigatório</span></label>
                 <select id="rs-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
-                  <option value="">Selecione…</option>
+                  <option value="">Selecione</option>
                   {(reasons.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.code} — {r.description}</option>)}
                 </select>
               </div>
@@ -723,20 +761,20 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
                 <div className="tp-field" {...teamReq.mark('tm-spec')}>
                   <label className="tp-label" htmlFor="tm-spec">Especialidade <span className="tp-label__required">obrigatório</span></label>
                   <select id="tm-spec" className="tp-select" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
-                    <option value="">Selecione…</option>
+                    <option value="">Selecione</option>
                     {(specialties.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </div>
                 <div className="tp-field" {...teamReq.mark('tm-n')}>
                   <label className="tp-label" htmlFor="tm-n">Pessoas <span className="tp-label__required">obrigatório</span></label>
-                  <input id="tm-n" className="tp-input tp-input--num" type="number" min={1} max={20} value={headcount} onChange={(e) => setHeadcount(e.target.value)} />
+                  <input id="tm-n" className="tp-input tp-input--num pvr-people" type="number" min={1} max={20} value={headcount} onChange={(e) => setHeadcount(e.target.value)} />
                 </div>
               </div>
             </div>
           )}
 
           {error && <div className="tp-alert tp-alert--danger">{error}</div>}
-        </>
+        </div>
       )}
     </Drawer>
   );

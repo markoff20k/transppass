@@ -88,7 +88,7 @@ export function StartPanel({ row, taskId, scope, onClose }: { row: GarageSheetRo
             Mecânicos <small className="gp-label__hint">marque um ou mais</small>
           </p>
           {technicians.isLoading ? (
-            <Loading text="Carregando os mecânicos…" />
+            <Loading text="Carregando os mecânicos" />
           ) : options.length === 0 ? (
             <p className="gp-hint">Nenhum mecânico ativo no cadastro de técnicos.</p>
           ) : (

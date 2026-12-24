@@ -30,6 +30,8 @@ import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { InfoTip } from '@/components/ui/info-tip';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
@@ -186,7 +188,7 @@ export function FleetPanelPage() {
     return recorte ? (base ? `${base}&${recorte}` : recorte) : base;
   }, [status, searchQ, recorte, application]);
 
-  const { data, isPending, isError, error, isPlaceholderData } = useQuery({
+  const { data, isPending, isError, isFetching, refetch, isPlaceholderData } = useQuery({
     queryKey: ['fleet-panel', query],
     queryFn: () => api.get<PanelResponse>(`/vehicles/panel${query ? `?${query}` : ''}`),
     placeholderData: keepPreviousData,
@@ -223,10 +225,18 @@ export function FleetPanelPage() {
   const tablePaging = usePagerState('frota-tabela', `${resetKey}|${sort.key}:${sort.dir}`);
 
   if (isPending) return <BrandLoader size={44} label="Carregando painel" />;
-  if (isError && !data) return <div className="tp-alert tp-alert--danger">{(error as Error).message}</div>;
+  if (isError && !data) {
+    return (
+      <section className="tp-card">
+        <QueryError message="Não foi possível carregar o painel da frota." onRetry={() => void refetch()} busy={isFetching} />
+      </section>
+    );
+  }
   if (!data) return <BrandLoader size={44} label="Carregando painel" />;
 
   const { summary, rows } = data;
+  // Busca ou filtro sem carro nenhum: os indicadores não têm o que contar.
+  const none = summary.total === 0;
   const availabilityPct = Math.round(summary.availabilityRate * 1000) / 10;
   const diesel = rows.filter((r) => r.technology === VehicleTechnology.DIESEL).length;
   const ebus = rows.length - diesel;
@@ -246,28 +256,31 @@ export function FleetPanelPage() {
         <Kpi
           name="Frota"
           value={summary.total}
-          reading={`${diesel} diesel · ${ebus} ${ebus === 1 ? 'elétrico' : 'elétricos'}`}
+          reading={none ? 'nenhum carro' : `${diesel} diesel · ${ebus} ${ebus === 1 ? 'elétrico' : 'elétricos'}`}
         />
         <Kpi
           name="Disponíveis"
           value={summary.available}
           unit={`de ${summary.total.toLocaleString('pt-BR')}`}
-          tone="good"
+          tone={none ? 'neutral' : 'good'}
           gauge={{ value: summary.available, total: summary.total }}
           reading="em linha ou prontos"
           readingExtra=" no pátio"
         />
         <Kpi
           name="Disponibilidade"
-          value={availabilityPct.toLocaleString('pt-BR')}
-          unit="%"
-          tone={availabilityTone}
-          gauge={{ value: availabilityPct, goal: AVAILABILITY_TARGET }}
+          // Sem carro no recorte não há taxa: travessão neutro, nunca 0% em vermelho.
+          value={none ? null : availabilityPct.toLocaleString('pt-BR')}
+          unit={none ? undefined : '%'}
+          tone={none ? 'neutral' : availabilityTone}
+          gauge={none ? undefined : { value: availabilityPct, goal: AVAILABILITY_TARGET }}
           reading={`meta ${AVAILABILITY_TARGET}%`}
           readingExtra={
-            availabilityPct >= AVAILABILITY_TARGET
-              ? ' · dentro da meta'
-              : ` · faltam ${(AVAILABILITY_TARGET - availabilityPct).toLocaleString('pt-BR')} pp`
+            none
+              ? undefined
+              : availabilityPct >= AVAILABILITY_TARGET
+                ? ' · dentro da meta'
+                : ` · faltam ${(AVAILABILITY_TARGET - availabilityPct).toLocaleString('pt-BR')} pp`
           }
         />
         {/* Odômetro atrasado é prazo vencido: roxo em toda tela (o cartão do carro e a Preventiva também).
@@ -277,10 +290,12 @@ export function FleetPanelPage() {
           tip={<ProjectionTip />}
           value={stale}
           unit={`de ${summary.total.toLocaleString('pt-BR')}`}
-          tone="pending"
+          tone={none ? 'neutral' : 'pending'}
           gauge={{ value: stale, total: summary.total }}
           reading={
-            stale === 0 ? (
+            none ? (
+              'nenhum carro'
+            ) : stale === 0 ? (
               `km lido nos últimos ${KM_DEGRADATION_DAYS} dias`
             ) : manualStale > 0 ? (
               <>
@@ -296,7 +311,7 @@ export function FleetPanelPage() {
               : undefined
           }
           selected={stale > 0 || onlyStale ? onlyStale : undefined}
-          status={stale === 0 && !onlyStale ? { label: 'Todos em dia', good: true } : undefined}
+          status={stale === 0 && !onlyStale && !none ? { label: 'Todos em dia', good: true } : undefined}
         />
       </KpiRow>
 
@@ -397,7 +412,10 @@ export function FleetPanelPage() {
 
         <RefreshVeil active={isPlaceholderData} label="Filtrando a frota">
         {visible.length === 0 ? (
-          <div className="tp-table__empty">Nenhum carro encontrado com esses filtros.</div>
+          <EmptyState
+            title="Nenhum carro com esses filtros"
+            hint="Confira o prefixo ou a placa, ou limpe os filtros para ver a frota inteira."
+          />
         ) : view === 'grid' ? (
           <>
             <div className="fleet-grid" data-focus={focus ?? undefined}>

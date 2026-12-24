@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUp, Check, ChevronRight, Copy, History, MessageSquare, PenLine, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronRight, Copy, History, PenLine, RotateCcw, Square, Trash2, TriangleAlert, X } from 'lucide-react';
 import { iaRecallStep, type DashboardData, type IaConversation, type IaMessage, type IaMessageOrigin, type IaRecallKey, type IaToolCall, type PreventiveBurndown } from '@app/shared';
 import { useI18n } from '@/i18n/i18n.context';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api-client';
+import { toast } from '@/lib/toast';
 import { formatDateTime, formatNumber, todayLocalIso } from '@/lib/format';
 import { formatHours } from '@/lib/figures';
 import { monthName } from '@/lib/period';
@@ -15,6 +16,9 @@ import { useIaChat } from './use-ia-chat';
 import { screenOf, type IaScreen } from './ia-suggestions';
 import { IaBot, IaName } from './ia-mark';
 import { AnswerBody, parseAnswer, plainAnswer } from './ia-blocks';
+
+/** Prazo do Desfazer depois de apagar uma conversa. */
+const UNDO_MS = 6000;
 
 /**
  * O painel da ia.Transppass: encosta à direita, abaixo do cabeçalho. Onde sobra
@@ -100,7 +104,7 @@ export function IaPanel() {
   useEffect(() => {
     const el = bodyRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, chat.live.text, chat.live.tools.length, chat.optimistic, open]);
+  }, [messages.length, chat.live.text, chat.live.tools.length, chat.optimistic, chat.sending, open]);
 
   useEffect(() => {
     if (open) setTimeout(() => inputRef.current?.focus(), 50);
@@ -163,6 +167,44 @@ export function IaPanel() {
     setHistoryOpen(false);
   };
 
+  // Apagar conversa: ela sai da lista na hora, com o aviso e o Desfazer; só é apagada de vez depois do prazo
+  // (ou quando outra é apagada, ou o painel sai da tela). Enquanto o pedido está no ar ela segue fora da lista;
+  // se o servidor recusar, volta com o aviso.
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; wasCurrent: boolean } | null>(null);
+  const [removing, setRemoving] = useState<string[]>([]);
+  const deleteFailedRef = useRef(t.ia.deleteFailed);
+  deleteFailedRef.current = t.ia.deleteFailed;
+  const pendingRef = useRef<{ id: string; timer: number } | null>(null);
+  const removeRef = useRef(chat.remove);
+  removeRef.current = chat.remove;
+  const commitDelete = useCallback(() => {
+    const p = pendingRef.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pendingRef.current = null;
+    setRemoving((ids) => [...ids, p.id]);
+    setPendingDelete(null);
+    void removeRef.current(p.id)
+      .catch(() => toast.error(deleteFailedRef.current))
+      .finally(() => setRemoving((ids) => ids.filter((id) => id !== p.id)));
+  }, []);
+  const askDelete = (id: string) => {
+    commitDelete();
+    const wasCurrent = id === conversationId;
+    pendingRef.current = { id, timer: window.setTimeout(commitDelete, UNDO_MS) };
+    setPendingDelete({ id, wasCurrent });
+    if (wasCurrent) setConversationId(null);
+  };
+  const undoDelete = () => {
+    const p = pendingRef.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pendingRef.current = null;
+    if (pendingDelete?.wasCurrent && conversationId === null) setConversationId(p.id);
+    setPendingDelete(null);
+  };
+  useEffect(() => commitDelete, [commitDelete]);
+
   // Perguntas de continuação: as da última resposta, como botões acima do campo.
   const followUps = useMemo(() => {
     if (chat.sending || !last || last.role !== 'assistant' || !last.text) return [];
@@ -171,7 +213,10 @@ export function IaPanel() {
 
   if (!open) return null;
 
-  const conversations = chat.conversations.data ?? [];
+  const conversations = (chat.conversations.data ?? []).filter((c) => c.id !== pendingDelete?.id && !removing.includes(c.id));
+  // "Perguntar de novo" no erro: a pergunta que ficou sem resposta volta como está.
+  const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.text ?? null;
+  const retry = lastQuestion && enabled && !chat.sending ? () => submit(lastQuestion, 'suggestion') : undefined;
   const provider = status?.provider;
   const statusLine = chat.sending ? t.ia.thinking : t.ia.start.reading.replace('{s}', screen.label);
   const flag = !status ? null : !enabled ? t.ia.off : provider === 'fake' ? t.ia.simulated : null;
@@ -211,48 +256,43 @@ export function IaPanel() {
           <div className="ia-history">
             <div className="ia-history__head">
               <span>{t.ia.history}</span>
-              <button type="button" className="ia-history__new" onClick={newChat}>
-                <Plus size={14} aria-hidden /> {t.ia.newChat}
-              </button>
             </div>
-            {conversations.length === 0 && <p className="ia-history__empty">{t.ia.noHistory}</p>}
+            {conversations.length === 0 && !pendingDelete && <p className="ia-history__empty">{t.ia.noHistory}</p>}
             <ul>
               {conversations.map((c) => (
                 <li key={c.id} className={c.id === conversationId ? 'is-active' : ''}>
                   <button type="button" className="ia-history__item" onClick={() => openConversation(c.id)}>
                     <span className="ia-history__title">{c.title}</span>
                     <span className="ia-history__meta">
-                      {formatDateTime(c.updatedAt)} · {c.messageCount} {t.ia.messages}
+                      {formatDateTime(c.updatedAt)} · {c.messageCount} {c.messageCount === 1 ? t.ia.messageOne : t.ia.messages}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="ia-history__del"
-                    title={t.ia.delete}
-                    aria-label={t.ia.delete}
-                    onClick={() => {
-                      void chat.remove(c.id);
-                      if (c.id === conversationId) setConversationId(null);
-                    }}
-                  >
+                  <button type="button" className="ia-history__del" title={t.ia.delete} aria-label={t.ia.delete} onClick={() => askDelete(c.id)}>
                     <Trash2 size={14} aria-hidden />
                   </button>
                 </li>
               ))}
             </ul>
+            {pendingDelete && (
+              <div className="ia-history__undo" role="status">
+                <span>{t.ia.deleted}</span>
+                <button type="button" className="ia-history__undo-btn" onClick={undoDelete}>
+                  {t.ia.undo}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
         <div ref={bodyRef} className={`ia-panel__body${empty ? ' is-empty' : ''}`}>
-          {!enabled && status && <div className="ia-notice">{t.ia.offHelp}</div>}
           {enabled && provider === 'fake' && <div className="ia-notice">{t.ia.simulatedHelp}</div>}
 
           {empty ? (
-            <Start screen={screen} enabled={enabled} pathname={location.pathname} conversations={conversations} recentQuestions={recentQuestions} onAsk={(q) => submit(q, 'suggestion')} onAskAgain={askAgain} onResume={openConversation} />
+            <Start screen={screen} enabled={enabled} off={!enabled && !!status} pathname={location.pathname} conversations={conversations} recentQuestions={recentQuestions} onAsk={(q) => submit(q, 'suggestion')} onAskAgain={askAgain} onResume={openConversation} />
           ) : (
             <div className="ia-thread">
               {messages.map((m) => (
-                <Message key={m.id} message={m} animate={animateOf(m)} />
+                <Message key={m.id} message={m} animate={animateOf(m)} onRetry={m === last ? retry : undefined} />
               ))}
               {optimistic && <Message message={optimistic} />}
               {chat.sending && (
@@ -272,23 +312,22 @@ export function IaPanel() {
                       </li>
                     </ol>
                   )}
-                  {chat.live.error && <p className="ia-msg__error">{chat.live.error}</p>}
+                  {chat.live.error && <ErrorNote text={chat.live.error} />}
                 </article>
               )}
             </div>
           )}
+          {followUps.length > 0 && (
+            <div className="ia-follow" role="group" aria-label={t.ia.followUps}>
+              {followUps.map((q) => (
+                <button key={q} type="button" className="ia-follow__chip" disabled={!enabled} onClick={() => submit(q, 'suggestion')}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
-
-      {followUps.length > 0 && (
-        <div className="ia-follow" role="group" aria-label={t.ia.followUps}>
-          {followUps.map((q) => (
-            <button key={q} type="button" className="ia-follow__chip" disabled={!enabled} onClick={() => submit(q, 'suggestion')}>
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
 
       <form className="ia-panel__foot" onSubmit={onSubmit}>
         <div className={`ia-composer${!enabled ? ' is-disabled' : ''}`}>
@@ -296,7 +335,7 @@ export function IaPanel() {
             ref={inputRef}
             className="ia-composer__input tp-field-bare"
             rows={1}
-            placeholder={enabled ? t.ia.placeholder : t.ia.off}
+            placeholder={enabled ? t.ia.placeholder : t.ia.offPlaceholder}
             value={draft}
             disabled={!enabled}
             onChange={(e) => setDraft(e.target.value)}
@@ -406,6 +445,7 @@ function dashboardCards(t: Dictionary, data: DashboardData, burndown: Preventive
 function Start({
   screen,
   enabled,
+  off,
   pathname,
   conversations,
   recentQuestions,
@@ -415,6 +455,8 @@ function Start({
 }: {
   screen: IaScreen;
   enabled: boolean;
+  /** Desligada nesta instalação (já com a resposta do servidor): o início diz isso no lugar da saudação. */
+  off: boolean;
   pathname: string;
   conversations: IaConversation[];
   /** As últimas perguntas digitadas pela pessoa (até 5, a mais recente primeiro). */
@@ -470,8 +512,17 @@ function Start({
   return (
     <section className="ia-start">
       <div className="ia-start__intro">
-        <h2 className="ia-start__title">{greetingOf(t, new Date().getHours())}</h2>
-        <p className="ia-start__lead">{withData ? t.ia.start.leadData : t.ia.start.lead}</p>
+        <h2 className="ia-start__title">
+          {!off
+            ? greetingOf(t, new Date().getHours())
+            : t.ia.offTitle.split('{ia}').map((part, i) => (
+                <span key={i}>
+                  {i > 0 && <IaName />}
+                  {part}
+                </span>
+              ))}
+        </h2>
+        <p className={`ia-start__lead${off ? ' is-off' : ''}`}>{off ? t.ia.offHelp : withData ? t.ia.start.leadData : t.ia.start.lead}</p>
       </div>
 
       {enabled && (
@@ -484,7 +535,7 @@ function Start({
               style={{ '--ia-delay': `${80 + i * 80}ms` } as CSSProperties}
               onClick={() => onAsk(c.question)}
             >
-              <CardThumb thumb={c.thumb} />
+              {c.thumb.kind !== 'generic' && <CardThumb thumb={c.thumb} />}
               <span className="ia-card__text">
                 <span className="ia-card__title">{c.question}</span>
                 {c.sub && <span className="ia-card__sub">{c.sub}</span>}
@@ -538,15 +589,8 @@ function RecentQuestion({ question, onAsk }: { question: string; onAsk: (q: stri
   );
 }
 
-/** Miniatura animada do cartão de início (76 × 40). */
-function CardThumb({ thumb }: { thumb: Thumb }) {
-  if (thumb.kind === 'generic') {
-    return (
-      <span className="ia-thumb ia-thumb--generic" aria-hidden>
-        <MessageSquare size={18} strokeWidth={1.7} />
-      </span>
-    );
-  }
+/** Miniatura animada do cartão de início (76 × 40). A pergunta sem número da tela não tem miniatura. */
+function CardThumb({ thumb }: { thumb: Exclude<Thumb, { kind: 'generic' }> }) {
   if (thumb.kind === 'trend') {
     const path = thumb.dir === 'down' ? 'M2 10 L14 8 L26 12 L38 11 L50 20 L62 27 L72 32' : thumb.dir === 'up' ? 'M2 32 L14 30 L26 27 L38 28 L50 19 L62 14 L72 9' : 'M2 21 L14 18 L26 22 L38 19 L50 22 L62 19 L72 20';
     const end = thumb.dir === 'down' ? 32 : thumb.dir === 'up' ? 9 : 20;
@@ -585,7 +629,23 @@ function CardThumb({ thumb }: { thumb: Thumb }) {
 
 // --- Conversa ----------------------------------------------------------------
 
-function Message({ message, animate = false }: { message: IaMessage; animate?: boolean }) {
+/** O erro de uma resposta: a frase com o ícone de aviso e, na última, o botão que pergunta de novo. */
+function ErrorNote({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  const { t } = useI18n();
+  return (
+    <p className="ia-msg__error" role="alert">
+      <TriangleAlert size={16} aria-hidden />
+      <span>{text}</span>
+      {onRetry && (
+        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm ia-msg__retry" onClick={onRetry}>
+          <RotateCcw size={14} aria-hidden /> {t.ia.start.askAgain}
+        </button>
+      )}
+    </p>
+  );
+}
+
+function Message({ message, animate = false, onRetry }: { message: IaMessage; animate?: boolean; onRetry?: () => void }) {
   const { t } = useI18n();
   // Fixado na entrada: a animação não é cortada quando o envio termina.
   const [anim] = useState(animate);
@@ -619,7 +679,7 @@ function Message({ message, animate = false }: { message: IaMessage; animate?: b
           <AnswerBody text={message.text} renderText={renderText} animate={anim} />
         </div>
       )}
-      {message.error && <p className="ia-msg__error">{message.error}</p>}
+      {message.error && <ErrorNote text={message.error} onRetry={onRetry} />}
       <div className="ia-msg__foot">
         <span className="ia-msg__source">{source}</span>
         {message.text && (

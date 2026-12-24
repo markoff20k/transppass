@@ -30,7 +30,7 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { Modal } from '@/components/ui/modal';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { DowntimeDonut, EventsPerDayChart, WidgetSeriesChart } from '@/components/charts/charts';
-import { AvailabilityBody, ChartLoading, ChartLoadingOr, MKBF_TARGET, MkbfBody, NoSeries, availabilityDaysQuery, availabilityHoursQuery, downtimeQuery, mkbfSeriesQuery } from './chart-cards';
+import { AvailabilityBody, ChartLoading, ChartLoadingOr, MKBF_TARGET, MkbfBody, NoSeries, useQueryFailed, availabilityDaysQuery, availabilityHoursQuery, downtimeQuery, mkbfSeriesQuery } from './chart-cards';
 import { availabilityTargetPct, formatTargetPct } from './availability-goal';
 import { TopFailuresBody } from './top-failures';
 import { AvailabilityCarsFoot } from './availability-cars';
@@ -312,8 +312,14 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
       const day = through[key] ?? null;
       if (day) byDay.set(day, [...(byDay.get(day) ?? []), names[key]]);
     }
-    const parts = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => `${list.join(', ')} ${names.until} ${fmtDay(day)}`);
-    return parts.length ? parts.join(' · ') : null;
+    const days = [...byDay.keys()].sort();
+    const parts = days.map((day) => `${byDay.get(day)!.join(', ')} ${names.until} ${fmtDay(day)}`);
+    if (!parts.length) return null;
+    // Uma linha no cabeçalho (o primeiro e o último dia recebidos); o dia de cada fonte fica na dica.
+    const first = days[0]!;
+    const last = days[days.length - 1]!;
+    const summary = first === last ? `${names.until} ${fmtDay(last)}` : names.span.replace('{a}', fmtDay(first)).replace('{b}', fmtDay(last));
+    return { summary, parts };
   }, [through, t]);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -378,9 +384,16 @@ export function IndicatorsSection({ vehicles }: { vehicles: DashboardVehicle[] }
         <div>
           <h2 id="dash-indicators">{t.dash.sections.indicators}</h2>
           {throughText && (
-            // A linha corta com reticências quando falta largura: o title traz o texto inteiro e a explicação.
-            <span className="dash-section__through" title={`${t.dash.sections.through.lead} ${throughText}\n${t.dash.sections.through.hint}`}>
-              <Database size={12} aria-hidden /> <span className="dash-section__through-text">{t.dash.sections.through.lead} {throughText}</span>
+            // Uma linha só: de quando a quando há dado. O dia de cada fonte e a explicação ficam na dica (i).
+            <span className="dash-section__through">
+              <Database size={12} aria-hidden /> <span className="dash-section__through-text">{t.dash.sections.through.lead} {throughText.summary}</span>
+              <InfoTip label={t.dash.sections.through.bySource} align="start" className="widget__info">
+                <span className="tp-tip__title"><i className="tp-tip__dot" aria-hidden />{t.dash.sections.through.bySource}</span>
+                {throughText.parts.map((p) => (
+                  <span key={p} className="tp-tip__body">{p}</span>
+                ))}
+                <span className="tp-tip__body">{t.dash.sections.through.hint}</span>
+              </InfoTip>
             </span>
           )}
         </div>
@@ -592,7 +605,8 @@ function IndicatorCard({
     refetchInterval: 60_000,
     placeholderData: keepPreviousData,
   });
-  const w = query.data;
+  const failed = useQueryFailed(query);
+  const w = failed ? undefined : query.data;
   useEffect(() => {
     if (w?.scopeUnsupported) setUnsupported(true);
   }, [w?.scopeUnsupported]);
@@ -682,22 +696,25 @@ function IndicatorCard({
           </InfoTip>
         </span>
         <span className="ind-card__range tp-muted" title={rangeLabel(usedFrom, usedTo)}>{rangeLabel(usedFrom, usedTo)}</span>
+        {/* A leitura da ia.Transppass fica no cabeçalho, ao lado do fechar: a barra de filtros cabe numa linha. */}
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
       </div>
       <div className="widget__filters">
+        <WidgetPeriodPicker value={pref.period} onChange={onPeriod} previousRange={settled ? (w.previousRange ?? null) : null} />
         {/* Indicador que não aceita recorte: o seletor diz "Toda a frota", que é o que o número mede. */}
         <WidgetFleetPicker vehicleId={vehicleId} group={fleetOnlyNotice ? null : group} vehicles={vehicles} count={grouped && !query.isPlaceholderData ? (w?.scope?.vehicles ?? null) : null} showCount={!fleetOnlyNotice} onChange={onScope} onApplyAll={onApplyGroupAll} />
-        <WidgetPeriodPicker value={pref.period} onChange={onPeriod} previousRange={settled ? (w.previousRange ?? null) : null} />
         {compareOk && <CompareControls mode={compareMode} onChange={onCompare} />}
         {impactKind && !vehicleId && !grouped && !comparing && !w?.neverHadData && (
           <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm widget__impact" onClick={() => setImpactOpen(true)} title="Quais carros mais pesaram no indicador">
             <Sparkles size={14} aria-hidden /> Impacto por carro
           </button>
         )}
-        {/* A leitura da ia.Transppass lê o que o cartão mostra: a frota, o recorte, o carro ou os dois lados do Comparar. */}
-        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
+        {/* Cartão pequeno em fileira estreita: o período mostrado desce para a segunda linha dos filtros (o CSS
+            escolhe qual das duas cópias aparece), e o cabeçalho fica só com o título. */}
+        {!large && <span className="ind-card__range ind-card__range--row tp-muted" aria-hidden>{rangeLabel(usedFrom, usedTo)}</span>}
       </div>
 
       {comparing ? (
@@ -705,7 +722,7 @@ function IndicatorCard({
       ) : (
       <>
       <div className="ind-card__headline">
-        {query.isPending && !w ? <span className="skeleton widget__sk" /> : <strong className="ind-card__value">{value ?? '—'}</strong>}
+        {query.isPending && !w && !failed ? <span className="skeleton widget__sk" /> : <strong className="ind-card__value">{value ?? '—'}</strong>}
         {w && !blank && w.value !== null && <span
           className={`dash-kpi__delta dash-kpi__delta--${deltaTone}`}
           title={w.previousRange ? (w.fellBack ? t.dash.widgets.vsPreviousHintShort : t.dash.widgets.vsPreviousHint).replace('{r}', rangeLabel(w.previousRange.from, w.previousRange.to)) : undefined}
@@ -766,7 +783,7 @@ function IndicatorCard({
             // O gráfico só é desenhado quando o cartão aparece na tela, para a animação de entrada ser vista.
             <ChartLoading />
           ) : (
-            <Body pref={pref} w={w} failed={query.isError && !w} from={usedFrom} to={usedTo} askedFrom={from} askedTo={to} vehicleId={vehicleId} gq={gq} />
+            <Body pref={pref} w={w} failed={failed} onRetry={() => void query.refetch()} retrying={query.isFetching} from={usedFrom} to={usedTo} askedFrom={from} askedTo={to} vehicleId={vehicleId} gq={gq} />
           )}
         </RefreshVeil>
         )}
@@ -824,7 +841,7 @@ function spreadDays(w: WidgetData, from: string, to: string, day: string | null)
 }
 
 /** O corpo de cada tipo: os grandes e os de corpo próprio têm o seu; o resto é a série genérica. */
-function Body({ pref, w, failed, from, to, askedFrom, askedTo, vehicleId, gq }: { pref: WidgetPref; w: WidgetData | undefined; failed: boolean; from: string; to: string; askedFrom: string; askedTo: string; vehicleId: string | null; gq: string }) {
+function Body({ pref, w, failed, onRetry, retrying, from, to, askedFrom, askedTo, vehicleId, gq }: { pref: WidgetPref; w: WidgetData | undefined; failed: boolean; onRetry: () => void; retrying: boolean; from: string; to: string; askedFrom: string; askedTo: string; vehicleId: string | null; gq: string }) {
   const { t } = useI18n();
   const meta = t.dash.widgets.kinds[pref.kind];
   // Com recorte da frota, os corpos próprios (que leem a frota inteira) dão lugar à série do recorte.
@@ -863,7 +880,7 @@ function Body({ pref, w, failed, from, to, askedFrom, askedTo, vehicleId, gq }: 
       }
       break;
   }
-  if (!w) return <ChartLoadingOr failed={failed} />;
+  if (!w) return <ChartLoadingOr failed={failed} onRetry={onRetry} busy={retrying} />;
   // O número do cartão só vale como ponto do gráfico quando o dado é de um dia só.
   const spread = collapsed && w.series ? spreadDays(w, askedFrom, askedTo, from === to ? to : null) : w.series;
   // MKBF de um recorte (ou de um carro): o do dia some nos dias sem quebra; a linha é o acumulado do período.
@@ -910,10 +927,11 @@ function DowntimeBody({ from, to }: { from: string; to: string }) {
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const d = query.data;
+  const failed = useQueryFailed(query);
+  const d = failed ? undefined : query.data;
   const [drill, setDrill] = useState<{ cause: DowntimeCause | null } | null>(null);
   const perCar = d ? Object.fromEntries(d.perCause.map((p) => [p.cause, { vehicles: p.vehicles, avgMinutes: p.avgMinutesPerVehicle }])) : undefined;
-  if (!d) return <ChartLoadingOr failed={query.isError} />;
+  if (!d) return <ChartLoadingOr failed={failed} onRetry={() => void query.refetch()} busy={query.isFetching} />;
   if (d.totalDowntimeMinutes === 0) return <NoSeries />;
   return (
     <>

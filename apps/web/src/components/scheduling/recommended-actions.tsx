@@ -19,6 +19,8 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { IaBot, IaName } from '@/features/ia/ia-mark';
 import { MissingHint } from '@/components/ui/missing-hint';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { useRequired } from '@/lib/required';
 
 /** As três formas de ver as ações (o cliente escolhe a definitiva depois). */
@@ -53,6 +55,8 @@ const hourOf = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('
 const dayHourOf = (iso: string | null) =>
   iso ? `${new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${hourOf(iso)}` : '';
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+/** Depois de "Fica de fora:" a frase segue em minúscula; sigla (OS) fica como veio. */
+const lowerFirst = (text: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text);
 
 /** O prefixo do CCO no texto (81759) sai com o 81/80 em negrito, como em toda tela. */
 function CarText({ text }: { text: string }) {
@@ -120,14 +124,14 @@ export function RecommendedActionsCard() {
               <div>
                 <h3>Ações recomendadas</h3>
                 <span className="chart__hint">
-                  A <IaName /> analisou quebras, custo de peças e preventivas dos últimos 90 dias.
+                  A <IaName /> analisou os últimos 90 dias de quebras, peças e preventivas.
                 </span>
               </div>
             </div>
             <div className="ract__tools">
               {d?.generatedAt && (
                 <span className="ract__when" title={d.nextAt ? `Próxima análise às ${hourOf(d.nextAt)}` : undefined}>
-                  {running ? 'Analisando…' : `Atualizado às ${hourOf(d.generatedAt)}`}
+                  {running ? 'Analisando' : `Atualizado às ${hourOf(d.generatedAt)}`}
                 </span>
               )}
               <span className="tp-segmented" role="tablist" aria-label="Forma de ver as ações">
@@ -147,9 +151,9 @@ export function RecommendedActionsCard() {
         {query.isPending ? (
           <BrandLoader size={44} label="Carregando as ações" />
         ) : query.isError ? (
-          <p className="tp-table__empty">Não foi possível carregar as ações. Tente Atualizar.</p>
+          <QueryError message="Não foi possível carregar as ações." onRetry={() => void query.refetch()} busy={query.isFetching} />
         ) : d?.status === 'never' ? (
-          <Empty title="A primeira análise ainda não rodou" text="Ela roda sozinha a cada 2 horas. Para ver as ações agora, rode a análise." action={<button type="button" className="tp-btn tp-btn--primary" onClick={() => refresh.mutate()} disabled={running}>{running ? 'Analisando…' : 'Analisar agora'}</button>} />
+          <Empty title="A primeira análise ainda não rodou" text="Ela roda sozinha a cada 2 horas. Para ver as ações agora, rode a análise." action={<button type="button" className="tp-btn tp-btn--primary" onClick={() => refresh.mutate()} disabled={running}>{running ? 'Analisando' : 'Analisar agora'}</button>} />
         ) : (
           <RefreshVeil active={running} label="Analisando" delay={0}>
             <div className="ract__body">
@@ -184,19 +188,9 @@ export function RecommendedActionsCard() {
   );
 }
 
+/** O visto só entra quando o vazio é boa notícia (nada a fazer); com ação a tomar, vale o botão. */
 function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
-  return (
-    <div className="ract__empty">
-      <span className="ract__empty-icon" aria-hidden>
-        <Check size={20} />
-      </span>
-      <div>
-        <strong>{title}</strong>
-        <p>{text}</p>
-      </div>
-      {action}
-    </div>
-  );
+  return <EmptyState icon={action ? undefined : <Check size={20} />} title={title} hint={text} action={action} />;
 }
 
 /** "Se você fizer as N ações": o ganho somado, sem contar o mesmo carro duas vezes. */
@@ -517,6 +511,7 @@ function ActionPanel({
     ...(pickable ? [{ id: 'ract-cars', label: 'pelo menos um carro', ok: picked.size > 0 }] : []),
     ...(action.kind === 'ADVANCE' ? [{ id: 'ract-day', label: 'dia da parada', ok: !!day && day >= today }] : []),
   ]);
+  const dismissReq = useRequired([{ id: 'ract-reason', label: 'motivo', ok: reason.trim().length >= 3 }]);
   const buttonText = action.kind === 'PARTS' ? action.button : buttonFor(action.kind, count, action.button);
 
   if (done) {
@@ -583,11 +578,12 @@ function ActionPanel({
         width={560}
         footer={
           <>
+            <MissingHint req={dismissReq} />
             <button type="button" className="tp-btn tp-btn--ghost" disabled={busy} onClick={() => onMode('confirm')}>
               Voltar
             </button>
-            <button type="button" className="tp-btn tp-btn--primary" disabled={busy || reason.trim().length < 3} onClick={() => dismiss.mutate()}>
-              {dismiss.isPending ? 'Dispensando…' : 'Dispensar'}
+            <button type="button" className="tp-btn tp-btn--primary" disabled={busy || !dismissReq.complete} onClick={() => dismiss.mutate()}>
+              {dismiss.isPending ? 'Dispensando' : 'Dispensar'}
             </button>
           </>
         }
@@ -601,7 +597,7 @@ function ActionPanel({
               </button>
             ))}
           </div>
-          <div className="tp-field">
+          <div className="tp-field" {...dismissReq.mark('ract-reason')}>
             <label className="tp-label" htmlFor="ract-reason">
               Ou escreva o motivo
             </label>
@@ -627,6 +623,7 @@ function ActionPanel({
       width={680}
       footer={
         <>
+          <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost ract-panel__dismiss" disabled={busy} onClick={() => onMode('dismiss')}>
             Dispensar
           </button>
@@ -635,7 +632,7 @@ function ActionPanel({
             Agora não
           </button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={busy || !req.complete} onClick={() => confirm.mutate()}>
-            {confirm.isPending ? 'Abrindo…' : buttonText}
+            {confirm.isPending ? 'Abrindo' : buttonText}
           </button>
         </>
       }
@@ -724,7 +721,7 @@ function ActionPanel({
                       <strong>
                         <CarText text={label} />
                       </strong>
-                      <small>{v.blocked ? `Fica de fora: ${v.blocked}` : v.note}</small>
+                      <small>{v.blocked ? `Fica de fora: ${lowerFirst(v.blocked)}` : v.note}</small>
                     </span>
                   </label>
                 );
@@ -755,7 +752,6 @@ function ActionPanel({
         </section>
 
         <p className="ract-panel__how">{HOW[action.kind]}</p>
-        <MissingHint req={req} />
       </div>
     </Modal>
   );

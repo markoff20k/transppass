@@ -28,6 +28,7 @@ import {
 import { ApiError, api } from '@/lib/api-client';
 import { formatDateTime, formatMinutes, toLocalInput } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
+import { useUiPref } from '@/features/auth/use-ui-pref';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
 import { FailureCodePicker } from '@/components/failure-code/failure-code-picker';
@@ -43,6 +44,8 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { DamageDecisionActions } from '@/components/work-orders/damage-decision';
 import { RepeatAlert } from '@/components/garage/workshop-advice';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
 
 type Panel =
   | { kind: 'closed' }
@@ -71,11 +74,14 @@ interface NextStep {
 }
 
 const settledStatuses: TaskStatus[] = [TaskStatus.DONE, TaskStatus.IN_INSPECTION, TaskStatus.APPROVED];
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 /** Atalhos da previsão: horas a partir de agora. */
 const QUICK_HOURS = [2, 4, 8, 24] as const;
 
 function scrollTo(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const el = document.getElementById(id);
+  // A âncora que fica no cabeçalho de um cartão vale pelo cartão inteiro.
+  (el?.closest('.ccard__head')?.parentElement ?? el)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 /**
@@ -86,7 +92,7 @@ function scrollTo(id: string) {
  */
 function nextStepFor(
   d: WorkOrderDetail,
-  ctx: { isInspector: boolean; canRelease: boolean; post: (path: string) => void; open: (p: Panel) => void },
+  ctx: { isInspector: boolean; canRelease: boolean; canEnter: boolean; post: (path: string) => void; open: (p: Panel) => void; reveal: (card: 'servicos' | 'limpeza', id: string) => void },
 ): NextStep {
   // OS aberta à mão nunca conta o carro como parado: os textos não falam de relógio nem de indisponibilidade.
   const manual = d.isManual;
@@ -108,7 +114,7 @@ function nextStepFor(
         ? { tone: 'brand', title: `Inicie a atuação junto com a ${holding.code}`, text: blocker, link }
         : { tone: 'brand', title: 'A atuação ainda não pode começar', text: blocker, link };
     }
-    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e não conta como parado em nenhum momento. A previsão começa no início da atuação, quando a OS entra na fila da garagem.' };
+    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e não conta como parado em nenhum momento. A previsão começa no início da atuação, quando a OS entra na fila da garagem.', action: ctx.canEnter ? { label: 'Iniciar atuação', run: () => ctx.open({ kind: 'enter' }) } : undefined };
   }
 
   const tasks = d.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
@@ -130,7 +136,7 @@ function nextStepFor(
   if (tasks.length === 0 && !cleaningOnly) {
     return d.eventCode
       ? { tone: 'brand', title: 'Registre o serviço do evento', text: `Esta OS foi aberta sem o serviço da falha. Um clique cria o S01 com a falha do evento ${d.eventCode}; depois é seguir no cartão: técnico, material, início e conclusão.`, action: { label: 'Criar o serviço do evento', run: () => ctx.post(`${d.id}/event-task`) } }
-      : { tone: 'brand', title: 'Acrescente o serviço a executar', text: 'A OS ainda não tem serviço. Cada especialidade (mecânica, elétrica, funilaria…) recebe o seu, com técnico, material e checklist.', action: { label: 'Adicionar serviço', run: () => ctx.open({ kind: 'add-task' }) } };
+      : { tone: 'brand', title: 'Acrescente o serviço a executar', text: 'A OS ainda não tem serviço. Cada especialidade (mecânica, elétrica, funilaria e as demais) recebe o seu, com técnico, material e checklist.', action: { label: 'Adicionar serviço', run: () => ctx.open({ kind: 'add-task' }) } };
   }
   const startable = tasks.find((t) => t.status === TaskStatus.PENDING && t.reopenedCount === 0);
   if (startable && tasks.some((t) => t.status === TaskStatus.BLOCKED_BY_MATERIAL)) {
@@ -152,14 +158,14 @@ function nextStepFor(
   if (inProgress) {
     const missing = inProgress.checklist.filter((c) => !c.isChecked).length;
     if (missing > 0) {
-      return { tone: 'brand', title: `Marque o checklist da ${inProgress.code}`, text: `${missing} item(ns) ainda não marcado(s). Com o checklist completo, o serviço pode ser concluído com a causa constatada.`, action: { label: `Ir para a ${inProgress.code}`, run: () => scrollTo(`task-${inProgress.id}`) } };
+      return { tone: 'brand', title: `Marque o checklist da ${inProgress.code}`, text: `${missing} ${plural(missing, 'item ainda não marcado', 'itens ainda não marcados')}. Com o checklist completo, o serviço pode ser concluído com a causa constatada.`, action: { label: `Ir para a ${inProgress.code}`, run: () => ctx.reveal('servicos', `task-${inProgress.id}`) } };
     }
     return { tone: 'brand', title: `Conclua o serviço ${inProgress.code}`, text: 'Registre a causa constatada: o serviço fica pronto para a inspeção.', action: { label: `Concluir ${inProgress.code}`, run: () => ctx.open({ kind: 'finish-task', task: inProgress }) } };
   }
   // OS de origem com a preventiva encaixada ainda em aberto: os serviços dela seguram o encerramento.
   const openLinked = d.linked.find((l) => l.type === 'PREVENTIVE' && l.status !== WorkOrderStatus.RELEASED && l.status !== WorkOrderStatus.CANCELLED);
   if (!d.techClosedAt && !origin && openLinked && !d.gates.allTasksSettled) {
-    return { tone: 'brand', title: `Conclua os serviços da preventiva ${openLinked.code}`, text: 'Os serviços desta OS terminaram; falta a preventiva encaixada, que sai junto com ela. Na Garagem eles aparecem na mesma ficha (P01, P02…).', link: { label: `Abrir a ${openLinked.code}`, to: `/os/${openLinked.id}` } };
+    return { tone: 'brand', title: `Conclua os serviços da preventiva ${openLinked.code}`, text: 'Os serviços desta OS terminaram; falta a preventiva encaixada, que sai junto com ela. Na Garagem eles aparecem na mesma ficha (P01, P02 e seguintes).', link: { label: `Abrir a ${openLinked.code}`, to: `/os/${openLinked.id}` } };
   }
   if (!d.techClosedAt && origin) {
     return { tone: 'brand', title: 'Serviços da preventiva concluídos', text: `O encerramento técnico, a inspeção e a liberação desta OS acontecem junto com a ${origin.code}, que segura o carro.`, link: toOrigin };
@@ -176,7 +182,7 @@ function nextStepFor(
   const pendingDamage = d.cleaning?.damageReports.filter((r) => r.decision === 'PENDING') ?? [];
   if (pendingDamage.length > 0) {
     return ctx.canRelease
-      ? { tone: 'brand', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => scrollTo('limpeza') } }
+      ? { tone: 'brand', title: pendingDamage.length === 1 ? 'Avaria vista na limpeza: decida antes de liberar' : `${pendingDamage.length} avarias vistas na limpeza: decida antes de liberar`, text: 'A equipe da limpeza registrou o que encontrou. Decida se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.', action: { label: 'Ver a avaria', run: () => ctx.reveal('limpeza', 'limpeza') } }
       : { tone: 'brand', title: 'Avaria da limpeza aguardando a Manutenção', text: 'A Manutenção decide se o carro volta à oficina agora ou se a avaria fica para a próxima preventiva.' };
   }
   const cleaning = d.cleaning;
@@ -211,6 +217,16 @@ export function WorkOrderPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
+  // O Próximo passo leva a algo dentro de um cartão que recolhe: recolhido, o cartão abre antes,
+  // e a tela só rola quando o conteúdo já tem altura (a abertura leva 320 ms).
+  const [tasksCollapsed, setTasksCollapsed] = useUiPref<boolean>('collapsed.os.detalhe.servicos', false);
+  const [cleaningCollapsed, setCleaningCollapsed] = useUiPref<boolean>('collapsed.os.detalhe.limpeza', false);
+  const reveal = (card: 'servicos' | 'limpeza', anchor: string) => {
+    const collapsed = card === 'servicos' ? tasksCollapsed : cleaningCollapsed;
+    if (!collapsed) return scrollTo(anchor);
+    (card === 'servicos' ? setTasksCollapsed : setCleaningCollapsed)(false);
+    window.setTimeout(() => scrollTo(anchor), 340);
+  };
   const [error, setError] = useState<string | null>(null);
   const carLabel = useCarLabel();
   const carInfo = useCarInfo();
@@ -299,7 +315,7 @@ export function WorkOrderPage() {
     // Voltar leva à lista como ela estava: visão, filtros e ordem ficam salvos na conta.
     actions: (
       <>
-        <Link to="/os" className="tp-btn tp-btn--secondary tp-btn--sm"><ArrowLeft size={14} /> Ordens de serviço</Link>
+        <Link to="/os" className="tp-btn tp-btn--ghost tp-btn--sm"><ArrowLeft size={14} /> Ordens de serviço</Link>
         {headerActions}
       </>
     ),
@@ -309,7 +325,7 @@ export function WorkOrderPage() {
   if (!data) return <div className="tp-alert tp-alert--danger">OS não encontrada.</div>;
 
   const isInspector = user?.role === 'INSPETOR' || user?.role === 'ADMIN';
-  const step = nextStepFor(data, { isInspector, canRelease, post: (path) => action.mutate(path), open: setPanel });
+  const step = nextStepFor(data, { isInspector, canRelease, canEnter, post: (path) => action.mutate(path), open: setPanel, reveal });
   const settledCount = data.tasks.filter((t) => settledStatuses.includes(t.status)).length;
   const approvedCount = data.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
   // Cancelada sem nunca ter entrado: sem relógio e sem previsão, como a que ainda aguarda.
@@ -321,9 +337,9 @@ export function WorkOrderPage() {
   const fullPath = [
     // OS aberta à mão: o início da atuação é o primeiro passo e põe a OS na fila da oficina; o carro segue disponível.
     ...(awaiting || manual ? [{ label: 'Início da atuação', done: !awaiting, hint: awaiting ? (data.entry?.activeWorkOrder ? `o carro já tem a ${data.entry.activeWorkOrder.code} em atuação` : 'o carro segue disponível') : formatDateTime(data.openedAt) }] : []),
-    { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} serviço(s) concluído(s)` : 'nenhum serviço ainda' },
+    { label: 'Serviço', done: data.tasks.length > 0 && data.gates.allTasksSettled, hint: data.tasks.length ? `${settledCount} de ${data.tasks.length} ${plural(data.tasks.length, 'serviço concluído', 'serviços concluídos')}` : 'nenhum serviço ainda' },
     { label: 'Encerramento técnico', done: Boolean(data.techClosedAt), hint: data.techClosedAt ? formatDateTime(data.techClosedAt) : 'manda o carro para a inspeção' },
-    { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} aprovada(s)` },
+    { label: 'Inspeção', done: data.tasks.length > 0 && data.gates.allInspectionsApproved, hint: `${approvedCount} de ${data.tasks.length} ${plural(data.tasks.length, 'aprovada', 'aprovadas')}` },
     { label: 'Limpeza', done: data.gates.cleaningDone, hint: data.cleaning ? (data.cleaning.status === 'DONE' ? 'checklist fechado' : data.cleaning.status === 'IN_PROGRESS' ? 'em andamento' : 'ainda não iniciada') : 'abre com o encerramento técnico' },
     { label: manual ? 'Conclusão' : 'Liberação', done: Boolean(data.releasedAt), hint: data.releasedAt ? `${formatDateTime(data.releasedAt)} · ${data.releasedByName ?? '—'}` : manual ? (canRelease ? 'a Manutenção conclui' : 'só a Manutenção conclui') : canRelease ? 'a Manutenção libera' : 'só a Manutenção libera' },
   ];
@@ -364,12 +380,12 @@ export function WorkOrderPage() {
         <dl className="wo-band__facts">
           <div className="wo-band__clock">
             <dt>Relógio</dt>
-            <dd className={data.isOverdue && !manual ? 'tp-pending-text' : undefined}>{manual || neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
+            <dd className={manual || neverEntered ? 'is-empty' : data.isOverdue ? 'tp-pending-text' : undefined}>{manual || neverEntered ? '—' : formatMinutes(data.downtimeMinutes)}</dd>
             <span>{manual ? 'OS aberta à mão não conta o carro como parado' : neverEntered ? 'o carro não chegou a parar' : data.releasedAt ? 'travado na liberação' : 'correndo desde a abertura'}</span>
           </div>
           <div className="wo-band__due">
             <dt>Previsão</dt>
-            <dd className={data.isOverdue ? 'tp-pending-text' : undefined}>{data.estimatedCompletionAt ? formatDateTime(data.estimatedCompletionAt) : '—'}</dd>
+            <dd className={!data.estimatedCompletionAt ? 'is-empty' : data.isOverdue ? 'tp-pending-text' : undefined}>{data.estimatedCompletionAt ? formatDateTime(data.estimatedCompletionAt) : '—'}</dd>
             {awaiting && <span className="wo-band__note">definida no início da atuação</span>}
           </div>
           <div>
@@ -386,23 +402,23 @@ export function WorkOrderPage() {
           <div className="wo-hero__chips">
             <OfficeStatusBadge of={office(data.id, data.status)} />
             {data.isOverdue && <span className="tp-badge tp-badge--status tp-badge--pending">Atrasada</span>}
-            {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="tp-badge tp-badge--warning">terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
+            {data.execution === WorkOrderExecution.THIRD_PARTY && <span className="tp-badge tp-badge--warning">Terceiro{data.supplierName ? ` · ${data.supplierName}` : ''}</span>}
           </div>
           <p className="wo-band__reason">
             <span>Motivo</span> {data.reason ?? '—'}
-            {data.eventCode && <span className="tp-mono"> · {data.eventCode}</span>}
+            {data.eventCode && <span className="wo-band__ev"> · {data.eventCode}</span>}
           </p>
           {/* OS ligada: a limpeza do encerramento e a preventiva encaixada saem junto com a OS de origem. */}
           {data.origin && (
             <p className="wo-band__link">
-              <span>Ligada à</span>{' '}
+              <span>Ligada à</span>
               <Link to={`/os/${data.origin.id}`}>{data.origin.code}</Link> ({WORK_ORDER_TYPE_LABELS[data.origin.type]}): sai junto com ela, e o
               relógio do carro corre nela.
             </p>
           )}
           {data.linked.length > 0 && (
             <p className="wo-band__link">
-              <span>{data.linked.length === 1 ? 'OS ligada' : 'OS ligadas'}</span>{' '}
+              <span>{data.linked.length === 1 ? 'OS ligada' : 'OS ligadas'}</span>
               {data.linked.map((l, i) => (
                 <span key={l.id}>
                   {i > 0 && ' · '}
@@ -419,18 +435,25 @@ export function WorkOrderPage() {
 
       <div className="wo-layout">
         <div className="tp-stack">
-          <section className="tp-card">
-            <div className="tp-card__head">
+          <CollapsibleCard
+            id="os.detalhe.servicos"
+            className="tp-card wo-ccard"
+            headClassName="wo-head"
+            label="Serviços desta OS"
+            head={
+              <>
               <div>
                 <h3>Serviços desta OS</h3>
-                <span className="chart__hint">{awaiting ? 'dá para preparar antes: sub-OS, técnico e material. A execução começa no início da atuação' : cancelled ? (data.tasks.length ? 'OS cancelada: os serviços ficam só para consulta' : 'OS cancelada: os serviços seguiram para a OS que recebeu o carro') : `${done} de ${data.tasks.length} concluído(s) · ${data.eventCode ? 'o serviço da falha já vem na OS; ' : ''}cada sub-OS segue o mesmo modelo`}</span>
+                <span className="chart__hint">{awaiting ? 'dá para preparar antes: sub-OS, técnico e material. A execução começa no início da atuação' : cancelled ? (data.tasks.length ? 'OS cancelada: os serviços ficam só para consulta' : 'OS cancelada: os serviços seguiram para a OS que recebeu o carro') : `${done} de ${data.tasks.length} ${plural(data.tasks.length, 'concluído', 'concluídos')} · ${data.eventCode ? 'o serviço da falha já vem na OS; ' : ''}cada sub-OS segue o mesmo modelo`}</span>
               </div>
               {canPrepare && (
-                <button type="button" className="tp-btn tp-btn--sm" onClick={() => setPanel({ kind: 'add-task' })}>
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'add-task' })}>
                   <Plus size={14} /> Sub-OS
                 </button>
               )}
-            </div>
+              </>
+            }
+          >
 
             {data.correctiveKit && !data.tasks.some((t) => t.isEventItem) && (
               <div className="wo-kit">
@@ -442,7 +465,10 @@ export function WorkOrderPage() {
               </div>
             )}
             {data.tasks.length === 0 ? (
-              <div className="tp-table__empty">{cancelled ? 'Nenhum serviço ficou nesta OS.' : 'Nenhum serviço registrado ainda.'}</div>
+              <EmptyState
+                title={cancelled ? 'Nenhum serviço ficou nesta OS' : 'Nenhum serviço registrado ainda'}
+                hint={cancelled ? undefined : canPrepare ? 'Acrescente o serviço pelo botão Sub-OS, no alto deste cartão.' : undefined}
+              />
             ) : (
               <div className="tp-stack">
                 {data.tasks.map((task) => (
@@ -465,19 +491,26 @@ export function WorkOrderPage() {
                 ))}
               </div>
             )}
-          </section>
+          </CollapsibleCard>
 
           {data.cleaning && (
-            <section className="tp-card" id="limpeza">
-              <div className="tp-card__head">
-                <div>
+            <CollapsibleCard
+              id="os.detalhe.limpeza"
+              className="tp-card wo-ccard"
+              headClassName="wo-head"
+              label="Limpeza"
+              head={
+                <>
+                <div id="limpeza">
                   <h3>Limpeza</h3>
                   <span className="chart__hint">feita pela equipe da limpeza, na tela Limpeza</span>
                 </div>
                 <span className={`tp-badge tp-badge--status ${data.cleaning.status === 'DONE' ? 'tp-badge--success' : data.cleaning.status === 'IN_PROGRESS' ? 'tp-badge--info' : 'tp-badge--warning'}`}>
                   {data.cleaning.status === 'DONE' ? 'Limpo' : data.cleaning.status === 'IN_PROGRESS' ? 'Em limpeza' : 'Esperando'}
                 </span>
-              </div>
+                </>
+              }
+            >
               <p className="tp-muted">
                 {data.cleaning.checklist.filter((c) => c.isChecked).length} de {data.cleaning.checklist.length} itens do checklist marcados
               </p>
@@ -491,7 +524,7 @@ export function WorkOrderPage() {
                         <span>
                           {formatDateTime(r.createdAt)} ·{' '}
                           {r.decision === 'PENDING'
-                            ? 'aguardando a decisão da Manutenção'
+                            ? <strong>aguardando a decisão da Manutenção</strong>
                             : r.decision === 'FIX_NOW'
                               ? 'consertar agora: virou serviço desta OS'
                               : 'pode rodar: vai para a próxima preventiva'}
@@ -516,7 +549,7 @@ export function WorkOrderPage() {
                   <Link to="/limpeza" className="tp-btn tp-btn--secondary tp-btn--sm">Abrir na Limpeza</Link>
                 </div>
               )}
-            </section>
+            </CollapsibleCard>
           )}
         </div>
 
@@ -527,7 +560,7 @@ export function WorkOrderPage() {
               <div className="tp-card__head">
                 <div>
                   <h3>{manual ? 'Caminho até concluir a OS' : 'Caminho até liberar o carro'}</h3>
-                  <span className="chart__hint">o passo atual está em laranja</span>
+                  <span className="chart__hint">o passo atual está em destaque</span>
                 </div>
               </div>
               <ol className="wo-gates">
@@ -548,7 +581,7 @@ export function WorkOrderPage() {
                 })}
               </ol>
               {!data.releasedAt && !awaiting && data.gates.blockingReasons.length > 0 && (
-                <details className="wo-blocking">
+                <details className="tp-disclosure wo-blocking">
                   <summary>O que ainda falta, em detalhe</summary>
                   <ul>
                     {data.gates.blockingReasons.map((r) => (
@@ -565,7 +598,7 @@ export function WorkOrderPage() {
               <div className="tp-card__head">
                 <div>
                   <h3>Tempo parado por etapa</h3>
-                  <span className="chart__hint">como o relógio de {formatMinutes(data.downtimeMinutes)} se divide entre fila, execução, peça, limpeza…</span>
+                  <span className="chart__hint">como o relógio de {formatMinutes(data.downtimeMinutes)} se divide entre fila, execução, peça e limpeza</span>
                 </div>
               </div>
               <div className="tp-bar">
@@ -602,7 +635,7 @@ export function WorkOrderPage() {
                 {data.awaitingSiblings.map((s) => (
                   <div key={s.id} className="wo-damage">
                     <div className="wo-damage__body">
-                      <b className="tp-mono">{s.code}</b>
+                      <b className="tp-ref">{s.code}</b>
                       <span>{s.reason ?? 'sem motivo registrado'}</span>
                     </div>
                     <Link to={`/os/${s.id}`} className="tp-btn tp-btn--ghost tp-btn--sm">Ver a OS</Link>
@@ -800,11 +833,13 @@ function TaskCard({
   return (
     <article className={`wo-task ${tone}`} id={`task-${task.id}`}>
       <div className="wo-task__head">
-        <span className="wo-task__code">{task.number}</span>
-        <span className="wo-task__kind">{task.isEventItem ? 'serviço do evento' : 'sub-OS'}</span>
-        <span className="tp-badge">{task.specialtyName}</span>
-        {task.reopenedCount > 0 && <span className="tp-badge tp-badge--danger">reaberta {task.reopenedCount}×</span>}
-        <span className={`tp-badge tp-badge--status ${taskStatusTone(task.status)}`} style={{ marginLeft: 'auto' }}>{TASK_STATUS_LABELS[task.status]}</span>
+        <div className="wo-task__ids">
+          <span className="wo-task__code">{task.number}</span>
+          <span className="wo-task__kind">{task.isEventItem ? 'serviço do evento' : 'sub-OS'}</span>
+          <span className="wo-task__spec">{task.specialtyName}</span>
+          {task.reopenedCount > 0 && <span className="tp-badge tp-badge--danger">Reaberta {task.reopenedCount}×</span>}
+        </div>
+        <span className={`tp-badge tp-badge--status ${taskStatusTone(task.status)}`}>{TASK_STATUS_LABELS[task.status]}</span>
       </div>
 
       <p className="wo-task__title">{task.description}</p>
@@ -813,7 +848,7 @@ function TaskCard({
         {task.isEventItem && eventCode && (
           <div className="wo-sheet__row">
             <dt>Evento</dt>
-            <dd><span className="wo-sheet__text">Falha registrada no evento <b className="tp-mono">{eventCode}</b></span></dd>
+            <dd><span className="wo-sheet__text">Falha registrada no evento <b className="tp-ref">{eventCode}</b></span></dd>
           </div>
         )}
         <div className="wo-sheet__row">
@@ -1392,7 +1427,7 @@ function FinishTaskDrawer({
       }
     >
       {pending > 0 && (
-        <div className="tp-alert tp-alert--warning">Faltam {pending} item(ns) do checklist. Marque todos antes de concluir.</div>
+        <div className="tp-alert tp-alert--warning">{plural(pending, 'Falta', 'Faltam')} {pending} {plural(pending, 'item', 'itens')} do checklist. Marque todos antes de concluir.</div>
       )}
       <div className="tp-stack">
         <h3>Defeito constatado <span className="tp-label__hint">da lista</span></h3>
@@ -1500,17 +1535,15 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       )}
       <div className="tp-stack">
         <h3>Resultado</h3>
-        <label className="tp-radio-card">
-          <input type="radio" name="insp" checked={result === InspectionResult.APPROVED} onChange={() => setResult(InspectionResult.APPROVED)} />
-          <span>Aprovar</span>
-        </label>
-        <label className="tp-radio-card">
-          <input type="radio" name="insp" checked={result === InspectionResult.REJECTED} onChange={() => setResult(InspectionResult.REJECTED)} />
-          <span>
+        <div className="tp-segmented tp-segmented--wide" role="radiogroup" aria-label="Resultado da inspeção">
+          <button type="button" role="radio" aria-checked={result === InspectionResult.APPROVED} className={`tp-segmented__item${result === InspectionResult.APPROVED ? ' is-active' : ''}`} onClick={() => setResult(InspectionResult.APPROVED)}>
+            Aprovar
+          </button>
+          <button type="button" role="radio" aria-checked={result === InspectionResult.REJECTED} className={`tp-segmented__item${result === InspectionResult.REJECTED ? ' is-active' : ''}`} onClick={() => setResult(InspectionResult.REJECTED)}>
             Reprovar
-            <span className="tp-help" style={{ display: 'block' }}>reabre a sub-OS sozinha e conta no retrabalho</span>
-          </span>
-        </label>
+          </button>
+        </div>
+        <span className="tp-help">Reprovar reabre a sub-OS sozinha e conta no retrabalho.</span>
       </div>
       {result === InspectionResult.REJECTED && (
         <div className="tp-field" {...req.mark('in-reason')}>

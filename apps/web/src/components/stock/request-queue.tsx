@@ -24,6 +24,8 @@ import { sinceText } from '@/lib/since';
 import type { FilterCol } from '@/lib/table-filters';
 import { queueFilterText, useQueueFilters } from '@/lib/queue-filters';
 import { QueueFilterBar, QueueFilterEmpty, QueueFilterRow } from '@/components/ui/queue-filters';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { MATERIAL_QUEUE_KEY } from './material-queue-key';
 
 
@@ -135,16 +137,16 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
       kind: 'text',
       label: 'carro',
       get: ({ r }) => (r.vehicleCode ? `${carLabel(r.vehicleCode)} ${r.vehicleCode} ${carInfo(r.vehicleCode)}` : '') + ` ${r.taskNumber ?? ''} ${r.workOrderCode ?? ''} ${r.eventCode ?? ''}`,
-      placeholder: 'Prefixo ou OS',
+      placeholder: 'Prefixo',
     },
     { key: 'part', kind: 'text', label: 'peça', get: ({ r }) => `${r.materialDescription} ${r.materialCode}`, placeholder: 'Peça ou código' },
-    { key: 'qty', kind: 'number', label: 'quantidade', get: ({ r }) => r.quantity, placeholder: 'Qtd' },
+    { key: 'qty', kind: 'number', label: 'quantidade', get: ({ r }) => r.quantity, placeholder: 'Nº' },
     {
       key: 'who',
       kind: 'text',
       label: 'pedido',
       get: ({ r }) => `${r.technicianName ?? ''} ${r.requestedByName ?? ''} ${shortDay(r.requestedAt)}${r.partWaiting ? ` ${shortDay(r.partWaiting.expectedAt)}` : ''}`,
-      placeholder: 'Nome ou dd/mm',
+      placeholder: 'Nome ou data',
     },
     { key: 'sit', kind: 'select', label: 'situação', get: ({ s }) => s.label, options: SITUATION_LABELS },
     { key: 'act', kind: 'none' },
@@ -154,6 +156,13 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   const pager = usePager('estoque-fila', shown.length, `${active}|${q.filters.resetKey}`);
   const page = tv ? shown : pager.slice([...shown]);
   const tvFilter = tv ? queueFilterText(q.filters) : '';
+  // Sem resposta do servidor não há contagem: travessão, nunca zero.
+  const noData = !query.data;
+  // A carga falhou e ainda não há dado: o erro fica na tela também durante a nova tentativa, sem voltar ao carregador.
+  const failed = !query.data && (query.isError || query.errorUpdateCount > 0);
+  const loading = query.isPending && !failed;
+  // Fila vazia fora da TV: só o aviso, sem cabeçalho nem linha de filtros.
+  const bare = !tv && byStatus.length === 0;
 
   const toggle = (id: string, mode: 'deliver' | 'wait') => {
     setError(null);
@@ -207,6 +216,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           </>
         );
       case 'noStock':
+        // Sem saldo e sem prazo, o próximo passo é informar o prazo: ele é o botão laranja, à direita.
         return (
           <>
             {openHere !== 'wait' && arrivedBtn(false)}
@@ -261,7 +271,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                 {s.label}
               </span>
               <span className="gs-stat__row">
-                <b className="gs-stat__n">{counts[s.group]}</b>
+                <b className="gs-stat__n">{noData ? '—' : counts[s.group]}</b>
                 {on ? (
                   <span className="gs-stat__clear">
                     <X size={12} strokeWidth={2.6} aria-hidden />
@@ -280,17 +290,33 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
             Entregues hoje
           </span>
           <span className="gs-stat__row">
-            <b className="gs-stat__n">{query.data?.deliveredToday ?? 0}</b>
+            <b className="gs-stat__n">{query.data?.deliveredToday ?? '—'}</b>
           </span>
         </div>
       </div>
 
-      {!tv && <QueueFilterBar q={q} />}
+      {!tv && <QueueFilterBar q={q} toggle={!loading && !failed && !bare} />}
 
-      {query.isPending ? (
+      {loading ? (
         <BrandLoader size={44} label="Carregando a fila" />
-      ) : query.isError && !query.data ? (
+      ) : failed && tv ? (
+        // Modo TV: desenho aprovado, a frase de sempre (a TV já mostra a faixa "Sem conexão").
         <div className="tp-table__empty">Não foi possível carregar a fila. Nova tentativa automática em instantes.</div>
+      ) : failed ? (
+        <div className="sq-state">
+          <QueryError message="Não foi possível carregar a fila." onRetry={() => void query.refetch()} busy={query.isFetching} />
+        </div>
+      ) : bare ? (
+        <div className="sq-state">
+          {active ? (
+            <EmptyState
+              title="Nenhum pedido nesta situação"
+              action={<button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setFilter('')}>Ver todos</button>}
+            />
+          ) : (
+            <EmptyState title="Nenhum pedido em aberto" hint="Quando a oficina pedir uma peça, ela aparece aqui." />
+          )}
+        </div>
       ) : (
         <div className="sq-scroll">
           <table className="sq-table sq-table--fixed">
@@ -340,7 +366,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                       </td>
                       <td className="sq-qty">{formatNumber(r.quantity)}</td>
                       <td className="sq-who">
-                        {who ? firstName(who) : '—'}
+                        <span className="sq-who__name">{who ? firstName(who) : '—'}</span>
                         {r.partWaiting && s.kind === 'waiting' ? (
                           <span className={`sq-sub${r.partWaiting.isOverdue ? ' sq-late' : ''}`}>
                             prazo {shortDay(r.partWaiting.expectedAt)}
@@ -386,7 +412,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           </table>
         </div>
       )}
-      {!query.isPending && (tv ? (
+      {!loading && (tv ? (
         <div className="gs-foot--tv">
           <span>
             <b>{shown.length}</b> {shown.length === 1 ? 'pedido' : 'pedidos'}
@@ -395,7 +421,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           </span>
         </div>
       ) : (
-        <Pager pager={pager} label="pedidos" />
+        !noData && !bare && <Pager pager={pager} label="pedidos" />
       ))}
     </section>
   );
@@ -426,18 +452,18 @@ function DeliverPanel({
     <div className="sq-panel__in">
       <div className="sq-panel__field">
         <strong>Quem recebeu?</strong>
-        <div className="sq-pick" role="radiogroup" aria-label="Quem recebeu">
-          {names.map((n) => (
-            <button key={n} type="button" role="radio" aria-checked={picked === n} className={picked === n ? 'is-on' : undefined} onClick={() => setPicked(n)}>
-              {n}
-            </button>
-          ))}
-          {names.length > 0 && (
-            <button type="button" role="radio" aria-checked={picked === null} className={picked === null ? 'is-on' : undefined} onClick={() => setPicked(null)}>
+        {names.length > 0 && (
+          <div className="tp-segmented sq-seg" role="radiogroup" aria-label="Quem recebeu">
+            {names.map((n) => (
+              <button key={n} type="button" role="radio" aria-checked={picked === n} className={`tp-segmented__item${picked === n ? ' is-active' : ''}`} onClick={() => setPicked(n)}>
+                {n}
+              </button>
+            ))}
+            <button type="button" role="radio" aria-checked={picked === null} className={`tp-segmented__item${picked === null ? ' is-active' : ''}`} onClick={() => setPicked(null)}>
               Outra pessoa
             </button>
-          )}
-        </div>
+          </div>
+        )}
         {picked === null && (
           <span className="tp-field sq-panel__input" {...req.mark(`sq-name-${request.id}`)}>
             <input
@@ -477,7 +503,7 @@ function DeliverPanel({
           disabled={!req.complete || pending}
           onClick={() => onConfirm({ receivedByName, serialNumber: serial.trim() || undefined })}
         >
-          {pending ? 'Entregando…' : 'Confirmar entrega'}
+          {pending ? 'Entregando' : 'Confirmar entrega'}
         </button>
       </div>
     </div>
@@ -514,11 +540,11 @@ function WaitPanel({ pending, onConfirm }: { pending: boolean; onConfirm: (body:
       <div className="sq-panel__field">
         <strong>Por que falta?</strong>
         {reasons.isPending ? (
-          <span className="tp-muted">Carregando os motivos…</span>
+          <span className="tp-muted">Carregando os motivos</span>
         ) : (
-          <div className="sq-pick" role="radiogroup" aria-label="Motivo" id="sq-reason" tabIndex={-1}>
+          <div className="tp-segmented sq-seg" role="radiogroup" aria-label="Motivo" id="sq-reason" tabIndex={-1} {...req.mark('sq-reason')}>
             {(reasons.data ?? []).filter((r) => r.isActive !== false).map((r) => (
-              <button key={r.id} type="button" role="radio" aria-checked={reasonCodeId === r.id} className={reasonCodeId === r.id ? 'is-on' : undefined} onClick={() => setReasonCodeId(r.id)}>
+              <button key={r.id} type="button" role="radio" aria-checked={reasonCodeId === r.id} className={`tp-segmented__item${reasonCodeId === r.id ? ' is-active' : ''}`} onClick={() => setReasonCodeId(r.id)}>
                 {r.description}
               </button>
             ))}
@@ -527,11 +553,11 @@ function WaitPanel({ pending, onConfirm }: { pending: boolean; onConfirm: (body:
       </div>
       <div className="sq-panel__field">
         <strong>Chega quando?</strong>
-        <div className="sq-pick" role="group" aria-label="Prazo previsto">
+        <div className="tp-segmented sq-seg" role="group" aria-label="Prazo previsto">
           {DEADLINES.map((d) => {
             const day = isoDay(today + d.days * DAY);
             return (
-              <button key={d.days} type="button" aria-pressed={expectedAt === day} className={expectedAt === day ? 'is-on' : undefined} onClick={() => setExpectedAt(day)}>
+              <button key={d.days} type="button" aria-pressed={expectedAt === day} className={`tp-segmented__item${expectedAt === day ? ' is-active' : ''}`} onClick={() => setExpectedAt(day)}>
                 {d.label}
               </button>
             );
@@ -549,7 +575,7 @@ function WaitPanel({ pending, onConfirm }: { pending: boolean; onConfirm: (body:
           disabled={!req.complete || pending}
           onClick={() => onConfirm({ reasonCodeId, expectedAt: new Date(`${expectedAt}T12:00:00`).toISOString() })}
         >
-          {pending ? 'Registrando…' : 'Confirmar falta'}
+          {pending ? 'Registrando' : 'Confirmar falta'}
         </button>
       </div>
     </div>

@@ -1,5 +1,14 @@
-import type { FleetPanelRow, VehicleOverview } from '@app/shared';
+import { VehicleStatus, vehicleStatusLabel, type FleetPanelRow, type VehicleOverview } from '@app/shared';
 import { api } from '@/lib/api-client';
+
+/**
+ * O texto do selo do carro (124 px, até 15 letras): o estado inteiro fica na dica do selo.
+ * "Aguardando triagem" não cabe no selo; nele, a fila em que o carro está: "Triagem".
+ */
+export function chipLabel(v: { status: VehicleStatus; readyToRelease?: boolean | null }): string {
+  if (!v.readyToRelease && v.status === VehicleStatus.AWAITING_TRIAGE) return 'Triagem';
+  return vehicleStatusLabel(v);
+}
 
 /** A ficha do carro: mesma consulta da página do carro, então o cache é compartilhado. */
 export const overviewQuery = (id: string) => ({

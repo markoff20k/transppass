@@ -109,12 +109,13 @@ export function WidgetFleetPicker({
     if (open && tab === 'car') input.current?.focus();
   }, [open, tab]);
 
-  // Mesma regra do seletor de período: painel fixo na tela, dentro da largura, embaixo do botão
-  // quando cabe e em cima quando só cabe em cima; no celular, folha no rodapé. Sem altura dos dois
-  // lados, abre ao lado do botão; sem largura também, fica no lado mais alto com rolagem interna.
-  // O painel nunca cobre o botão que o abriu.
+  // Painel fixo na tela, ancorado embaixo do botão pela borda esquerda dele; quando não cabe inteiro,
+  // a altura vai até a borda da janela, com rolagem interna. Só abre em cima com o botão colado ao pé
+  // da janela. Nunca abre ao lado: ali ele cobria o menu lateral. O painel
+  // não cobre o botão que o abriu nem passa da área de conteúdo para cima do menu.
   useLayoutEffect(() => {
     if (!open) return;
+    const MIN_BELOW = 280;
     const place = () => {
       const r = trigger.current?.getBoundingClientRect();
       if (!r) return;
@@ -125,7 +126,11 @@ export function WidgetFleetPicker({
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const width = Math.min(560, vw - 32);
-      const left = Math.max(16, Math.min(r.left, vw - width - 16));
+      // Dentro da página, a borda esquerda da área de conteúdo é o limite; num diálogo, a da janela.
+      const inDialog = !!trigger.current?.closest('[role="dialog"]');
+      const main = inDialog ? null : document.querySelector('main')?.getBoundingClientRect();
+      const minLeft = Math.max(16, main ? main.left + 16 : 16);
+      const left = Math.max(minLeft, Math.min(r.left, vw - width - 16));
       // Altura natural do painel (sem o limite de altura que esta função possa ter posto antes).
       const panel = pop.current?.firstElementChild as HTMLElement | null;
       const height = panel ? panel.scrollHeight + (panel.offsetHeight - panel.clientHeight) : 420;
@@ -134,17 +139,21 @@ export function WidgetFleetPicker({
         setPos({ top: clampTop(r.bottom + 6, height), left });
         return;
       }
-      if (r.top - 8 >= height) {
-        setPos({ top: clampTop(r.top - 6 - height, height), left });
-        return;
-      }
-      const side = r.right + 8 + width <= vw - 16 ? r.right + 8 : r.left - 8 - width >= 16 ? r.left - 8 - width : null;
-      if (side !== null) {
-        setPos({ top: clampTop(r.top, Math.min(height, vh - 32)), left: side });
-        return;
-      }
+      // Não coube inteiro embaixo: continua embaixo do botão, com a altura até a borda da janela e
+      // rolagem interna (o rodapé com Aplicar fica preso). Só sobe quando embaixo sobra menos que o
+      // mínimo para escolher; em cima, para antes do cabeçalho do sistema e da faixa da seção.
       const below = vh - r.bottom - 22;
-      const above = r.top - 22;
+      if (below >= MIN_BELOW) {
+        setPos({ top: r.bottom + 6, left, maxHeight: below });
+        return;
+      }
+      const stuck = inDialog ? null : document.querySelector('.dash-section__head.is-stuck')?.getBoundingClientRect();
+      const ceiling = Math.max(16, (main?.top ?? 0) + 8, (stuck?.bottom ?? 0) + 8);
+      const above = r.top - 6 - ceiling;
+      if (above >= height) {
+        setPos({ top: r.top - 6 - height, left });
+        return;
+      }
       const maxHeight = Math.max(below, above);
       setPos({ top: below >= above ? r.bottom + 6 : r.top - 6 - maxHeight, left, maxHeight });
     };

@@ -10,7 +10,7 @@ import { rangeLabel } from '@/lib/period';
 import { useI18n } from '@/i18n/i18n.context';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
-import { ChartLoading } from './chart-cards';
+import { CardError, ChartLoading, NoSeries, useQueryFailed } from './chart-cards';
 
 const pct = (v: number) => `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 /** Frase com {c} ou {n}: a primeira forma para 1, a segunda para o resto ("em {c} carro|em {c} carros"). */
@@ -57,7 +57,8 @@ export function TopFailuresBody({
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const d = query.data;
+  const failed = useQueryFailed(query);
+  const d = failed ? undefined : query.data;
   const max = d?.items[0]?.count ?? 0;
 
   // Quais linhas estão à vista na lista que rola (conta a que aparece pelo menos pela metade).
@@ -136,9 +137,9 @@ export function TopFailuresBody({
       {d ? (
         <RefreshVeil active={query.isPlaceholderData} delay={0}>
           {d.total === 0 ? (
-            <p className="tp-muted topf__empty">{t.dash.widgets.noChart}</p>
+            <NoSeries />
           ) : d.items.length === 0 ? (
-            <p className="tp-muted topf__empty">{t.dash.top.empty}</p>
+            <NoSeries text={t.dash.top.empty} />
           ) : (
             <ol ref={list} className={`topf__list${seen?.above ? ' has-above' : ''}${seen?.below ? ' has-below' : ''}`}>
               {d.items.map((item, i) => (
@@ -183,6 +184,8 @@ export function TopFailuresBody({
               ` · ${t.dash.top.unclassified.replace('{u}', formatNumber(d.unclassified))}`}
           </p>}
         </RefreshVeil>
+      ) : failed ? (
+        <CardError onRetry={() => void query.refetch()} busy={query.isFetching} />
       ) : (
         <ChartLoading />
       )}

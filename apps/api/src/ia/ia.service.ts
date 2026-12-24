@@ -551,9 +551,13 @@ function toParams(content: Anthropic.ContentBlock[]): Anthropic.ContentBlockPara
   return content as unknown as Anthropic.ContentBlockParam[];
 }
 
+/** O título da conversa é a primeira pergunta, inteira até 140 letras; passou disso, termina no fim de uma palavra, sem reticências. */
 const clipTitle = (s: string) => {
   const one = s.replace(/\s+/g, ' ').trim();
-  return one.length > 60 ? `${one.slice(0, 59)}…` : one;
+  if (one.length <= 140) return one;
+  const head = one.slice(0, 141);
+  const at = head.lastIndexOf(' ');
+  return (at >= 70 ? head.slice(0, at) : one.slice(0, 140)).replace(/[\s,;:.–-]+$/, '');
 };
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

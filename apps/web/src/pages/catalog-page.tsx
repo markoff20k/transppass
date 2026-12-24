@@ -32,14 +32,24 @@ import { FailureCodeRules } from '@/components/failure-code/failure-code-rules';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
 import { formatNumber } from '@/lib/format';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
-import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 
 type CatalogSort = 'code' | 'description' | 'composite' | 'repair' | 'fieldRate';
 type CodesSort = 'code' | 'description' | 'group';
+
+/** Texto do selo de fast-track, com a inicial maiúscula como todo selo. */
+const FAST_TRACK_LABEL = FAST_TRACK_ENABLED ? 'Fast-track' : 'Fast-track pausado';
+/** Os selos da falha, como a coluna Regras mostra: é onde o filtro da coluna procura. */
+const itemFlags = (i: FailureCatalogItem) =>
+  [i.isSafety && 'Segurança', i.isFastTrack && FAST_TRACK_LABEL, i.isDeferrable && 'Deferível'].filter(Boolean).join(' ');
 
 type Panel =
   | { kind: 'closed' }
@@ -56,7 +66,6 @@ type Panel =
  */
 export function CatalogPage() {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useUiState<string>('cad-catalogo.search', '');
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
 
   usePageHeader({
@@ -75,12 +84,32 @@ export function CatalogPage() {
   });
 
   const items = useQuery({
-    queryKey: ['catalog', 'items', search],
-    queryFn: () =>
-      api.get<Paginated<FailureCatalogItem>>(
-        `/catalog/items?perPage=100&onlyActive=false${search ? `&search=${encodeURIComponent(search)}` : ''}`,
-      ),
+    queryKey: ['catalog', 'items', 'all'],
+    // O filtro por coluna roda no navegador: traz todas as páginas (o servidor entrega até 100 por vez),
+    // para a busca enxergar o catálogo inteiro e a contagem mostrar o total.
+    queryFn: async () => {
+      const first = await api.get<Paginated<FailureCatalogItem>>('/catalog/items?perPage=100&page=1&onlyActive=false');
+      const rest = await Promise.all(
+        Array.from({ length: Math.max(0, first.meta.totalPages - 1) }, (_, i) =>
+          api.get<Paginated<FailureCatalogItem>>(`/catalog/items?perPage=100&page=${i + 2}&onlyActive=false`),
+        ),
+      );
+      const data = [first, ...rest].flatMap((p) => p.data);
+      return { data, total: Math.max(first.meta.total, data.length) };
+    },
   });
+  const allItems = items.data?.data ?? [];
+  const totalItems = items.data?.total ?? 0;
+  // Filtros por coluna, salvos na conta; a versão em rascunho conta o catálogo inteiro.
+  const filters = useTableFilters('cad-catalogo', allItems, [
+    { key: 'code', kind: 'text', label: 'código', get: (i) => i.code },
+    { key: 'description', kind: 'text', label: 'descrição', get: (i) => i.description },
+    { key: 'composite', kind: 'text', label: 'código composto', get: (i) => (i.failureModeCode && i.subsystemCode ? `${i.failureModeCode}-${i.subsystemCode}` : i.system) },
+    { key: 'flags', kind: 'text', label: 'regras', get: itemFlags },
+    { key: 'repair', kind: 'number', label: 'reparo em minutos', get: (i) => i.estimatedRepairMinutes },
+    { key: 'fieldRate', kind: 'number', label: 'taxa de campo em %', get: (i) => (i.fieldResolutionRate === null ? null : Math.round(i.fieldResolutionRate * 100)) },
+    { key: 'kit', kind: 'none' },
+  ]);
 
   const reasonCodes = useQuery({
     queryKey: ['catalog', 'reason-codes'],
@@ -106,7 +135,7 @@ export function CatalogPage() {
     { key: 'code', dir: 'desc' },
     { repair: 'desc', fieldRate: 'desc' },
   );
-  const sortedItems = useSortedRows(items.data?.data ?? [], sort, {
+  const sortedItems = useSortedRows(filters.rows, sort, {
     code: (i) => i.code,
     description: (i) => i.description,
     composite: (i) =>
@@ -114,42 +143,45 @@ export function CatalogPage() {
     repair: (i) => i.estimatedRepairMinutes ?? null,
     fieldRate: (i) => i.fieldResolutionRate,
   });
-  const pager = usePager('catalogo', (items.data?.data ?? []).length, `${search}|${sort.key}:${sort.dir}`);
+  const pager = usePager('catalogo', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <CatalogVersions items={items.data?.data ?? []} onPublished={invalidate} />
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Falhas do catálogo</h3>
-            <span className="chart__hint">
-              atalhos de falhas frequentes — cada um pré-preenche o código composto
-            </span>
-          </div>
-          <input
-            type="search"
-            className="tp-input"
-            style={{ maxWidth: 260 }}
-            placeholder="Código ou descrição"
-            aria-label="Buscar falha"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {search.trim() && (
-            <ActiveFilters
-              on
-              shown={(items.data?.data ?? []).length}
-              unit={(items.data?.data ?? []).length === 1 ? 'falha' : 'falhas'}
-              onClear={() => setSearch('')}
-            />
-          )}
-        </div>
-
-        {items.isPending ? (
+      <CatalogVersions items={allItems} onPublished={invalidate} />
+      <CollapsibleCard
+        id="cad-catalogo.falhas"
+        className="tp-card"
+        label="Falhas do catálogo"
+        head={
+          <>
+            <div>
+              <h3>Falhas do catálogo</h3>
+              <span className="chart__hint">
+                atalhos de falhas frequentes — cada um pré-preenche o código composto
+              </span>
+            </div>
+            <FilterTools filters={filters}>
+              {items.data ? `${totalItems.toLocaleString('pt-BR')} ${totalItems === 1 ? 'falha' : 'falhas'}` : null}
+            </FilterTools>
+          </>
+        }
+      >
+        {items.isError ? (
+          <QueryError onRetry={() => void items.refetch()} busy={items.isFetching} />
+        ) : items.isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : allItems.length === 0 ? (
+          <EmptyState
+            title="Nenhuma falha no catálogo"
+            hint="Cadastre as falhas frequentes: cada uma pré-preenche o código composto na triagem."
+            action={
+              <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: 'item' })}>
+                <Plus size={14} aria-hidden /> Nova falha
+              </button>
+            }
+          />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table tp-table--filters catalog-table">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Código</SortTh>
@@ -160,8 +192,10 @@ export function CatalogPage() {
                   <SortTh col="fieldRate" sort={sort} onSort={toggleSort} className="is-num">Taxa de campo</SortTh>
                   <th>Kit corretivo</th>
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={7}>Nenhuma falha com esses filtros.</FilterEmpty>
                 {pager.slice(sortedItems).map((item) => (
                   <tr key={item.id} className={item.isActive ? undefined : 'is-inactive'}>
                     <td className="is-strong">{item.code}</td>
@@ -176,7 +210,7 @@ export function CatalogPage() {
                       )}
                     </td>
                     <td>
-                      <span className="tp-row">
+                      <span className="tp-row catalog-table__flags">
                         {item.isSafety && (
                           <span className="tp-badge tp-badge--danger">Segurança</span>
                         )}
@@ -185,7 +219,7 @@ export function CatalogPage() {
                             className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`}
                             title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}
                           >
-                            {FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}
+                            {FAST_TRACK_LABEL}
                           </span>
                         )}
                         {item.isDeferrable && <span className="tp-badge">Deferível</span>}
@@ -207,7 +241,7 @@ export function CatalogPage() {
                             onClick={() => setPanel({ kind: 'kit', item })}
                           >
                             <Package size={13} />{' '}
-                            {kit ? `${kit.items.length} item(ns) · v${kit.version}` : 'Montar kit'}
+                            {kit ? `${kit.items.length} ${kit.items.length === 1 ? 'item' : 'itens'} · v${kit.version}` : 'Montar kit'}
                           </button>
                         );
                       })()}
@@ -216,53 +250,80 @@ export function CatalogPage() {
                 ))}
               </tbody>
             </table>
-            <Pager pager={pager} label="itens" />
+            <Pager pager={pager} label="falhas" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <FailureCodeRules />
 
       <TransppassCodes />
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Códigos de motivo</h3>
-          <span className="tp-muted">
-            desativa, nunca exclui — registros antigos seguem legíveis
-          </span>
-        </div>
-        <div className="tp-alert tp-alert--warning">
-          O conteúdo definitivo das cinco listas precisa ser fechado por PCM, Estoque, Manutenção e
-          Operação. O que está aqui é a carga inicial.
-        </div>
-        <div className="reason-grid">
-          {Object.values(ReasonCodeList).map((list) => (
-            <div key={list} className="reason-col">
-              <div className="tp-row" style={{ justifyContent: 'space-between' }}>
-                <h3 style={{ margin: 0 }}>{REASON_CODE_LIST_LABELS[list]}</h3>
-                <button
-                  type="button"
-                  className="tp-btn tp-btn--ghost tp-btn--sm"
-                  onClick={() => setPanel({ kind: 'reason', list })}
-                  aria-label={`Novo código em ${REASON_CODE_LIST_LABELS[list]}`}
-                >
-                  <Plus size={14} />
-                </button>
-              </div>
-              <ul>
-                {byList(list).map((rc) => (
-                  <li key={rc.id} className={rc.isActive ? undefined : 'tp-muted'}>
-                    <b>{rc.code}</b> — {rc.description}
-                    {!rc.isActive && ' (inativo)'}
-                  </li>
-                ))}
-                {byList(list).length === 0 && <li className="tp-muted">Lista vazia</li>}
-              </ul>
+      <CollapsibleCard
+        id="cad-catalogo.motivos"
+        className="tp-card"
+        label="Códigos de motivo"
+        head={
+          <div>
+            <h3>Códigos de motivo</h3>
+            <span className="chart__hint">desativa, nunca exclui — registros antigos seguem legíveis</span>
+          </div>
+        }
+      >
+        <div className="tp-stack">
+          <div className="tp-alert tp-alert--warning">
+            O conteúdo definitivo das cinco listas precisa ser fechado por PCM, Estoque, Manutenção e
+            Operação. O que está aqui é a carga inicial.
+          </div>
+          {reasonCodes.isError ? (
+            <QueryError onRetry={() => void reasonCodes.refetch()} busy={reasonCodes.isFetching} />
+          ) : reasonCodes.isPending ? (
+            <BrandLoader size={40} label="Carregando" />
+          ) : (reasonCodes.data ?? []).length === 0 ? (
+            <EmptyState
+              title="Nenhum código de motivo cadastrado"
+              hint="Escolha a lista do primeiro código."
+              action={
+                <>
+                  {Object.values(ReasonCodeList).map((list) => (
+                    <button key={list} type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: 'reason', list })}>
+                      <Plus size={14} aria-hidden /> {REASON_CODE_LIST_LABELS[list]}
+                    </button>
+                  ))}
+                </>
+              }
+            />
+          ) : (
+            <div className="catalog-reasons">
+              {Object.values(ReasonCodeList).map((list) => (
+                <div key={list} className="catalog-reasons__col">
+                  <h4>{REASON_CODE_LIST_LABELS[list]}</h4>
+                  <ul className="catalog-reasons__list">
+                    {byList(list).map((rc) => (
+                      <li key={rc.id} className={rc.isActive ? undefined : 'is-inactive'}>
+                        <b>{rc.code}</b>
+                        <span>
+                          {rc.description}
+                          {!rc.isActive && ' (inativo)'}
+                        </span>
+                      </li>
+                    ))}
+                    {byList(list).length === 0 && <li className="is-empty">Lista vazia</li>}
+                  </ul>
+                  <button
+                    type="button"
+                    className="tp-btn tp-btn--ghost tp-btn--sm"
+                    onClick={() => setPanel({ kind: 'reason', list })}
+                    aria-label={`Novo código em ${REASON_CODE_LIST_LABELS[list]}`}
+                  >
+                    <Plus size={14} aria-hidden /> Novo código
+                  </button>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
-      </section>
+      </CollapsibleCard>
 
       <NewItemDrawer
         open={panel.kind === 'item'}
@@ -351,7 +412,7 @@ function NewItemDrawer({
             className="tp-btn tp-btn--primary"
             disabled={!req.complete || mutation.isPending}
           >
-            {mutation.isPending ? 'Salvando…' : 'Criar falha'}
+            {mutation.isPending ? 'Salvando' : 'Criar falha'}
           </button>
         </>
       }
@@ -624,7 +685,7 @@ function NewReasonDrawer({
             className="tp-btn tp-btn--primary"
             disabled={!req.complete || mutation.isPending}
           >
-            {mutation.isPending ? 'Salvando…' : 'Criar código'}
+            {mutation.isPending ? 'Salvando' : 'Criar código'}
           </button>
         </>
       }
@@ -701,9 +762,10 @@ function CatalogVersions({
         <Kpi
           name="Versão em uso"
           value={published.data ? `v${published.data.version}` : null}
-          tone={published.data ? 'good' : 'neutral'}
           reading={
-            published.data?.publishedAt
+            published.isError
+              ? 'a que vale na triagem e nas OS'
+              : published.data?.publishedAt
               ? `publicada em ${formatDateTime(published.data.publishedAt)}`
               : 'nenhuma publicada'
           }
@@ -712,7 +774,7 @@ function CatalogVersions({
           name="Rascunho"
           value={draft.data ? `v${draft.data.version}` : null}
           tone={draftItems > 0 ? 'warn' : 'neutral'}
-          reading={`${draftItems} ${draftItems === 1 ? 'item' : 'itens'} a publicar`}
+          reading={draft.isError ? 'itens novos a publicar' : `${draftItems} ${draftItems === 1 ? 'item' : 'itens'} a publicar`}
         />
       </KpiRow>
       <div className="catalog-versions__action">
@@ -727,7 +789,7 @@ function CatalogVersions({
           onClick={() => publish.mutate()}
         >
           <BookCheck size={14} />{' '}
-          {publish.isPending ? 'Publicando…' : `Publicar v${draft.data?.version ?? ''}`}
+          {publish.isPending ? 'Publicando' : draft.data ? `Publicar v${draft.data.version}` : 'Publicar'}
         </button>
         {error && <span className="tp-error">{error}</span>}
       </div>
@@ -746,27 +808,29 @@ function TransppassCodes() {
     'cad-catalogo.codesKind',
     'CONSTATADO',
   );
-  const [q, setQ] = useUiState<string>('cad-catalogo.codesSearch', '');
-  const rows = (codes.data ?? []).filter(
-    (c) =>
-      c.kind === kind &&
-      (!q ||
-        c.code.includes(q) ||
-        c.description.toLowerCase().includes(q.toLowerCase()) ||
-        (c.group ?? '').toLowerCase().includes(q.toLowerCase())),
-  );
+  const ofKind = (codes.data ?? []).filter((c) => c.kind === kind);
+  const codeFilters = useTableFilters('cad-catalogo.codigos', ofKind, [
+    { key: 'code', kind: 'text', label: 'código', get: (c) => c.code, placeholder: 'Cód.' },
+    { key: 'description', kind: 'text', label: 'descrição', get: (c) => c.description },
+    { key: 'group', kind: 'text', label: 'grupo', get: (c) => c.group },
+  ]);
+  const rows = codeFilters.rows;
   const [codesSort, toggleCodesSort] = useSortState<CodesSort>('cad-catalogo.codesSort', { key: 'code', dir: 'desc' });
   const sortedRows = useSortedRows(rows, codesSort, {
     code: (c) => c.code,
     description: (c) => c.description,
     group: (c) => c.group ?? null,
   });
-  const codesPager = usePager('codigos-transppass', rows.length, `${kind}|${q}|${codesSort.key}:${codesSort.dir}`);
+  const codesPager = usePager('codigos-transppass', rows.length, `${kind}|${codeFilters.resetKey}|${codesSort.key}:${codesSort.dir}`);
   if (!codes.data || codes.data.length === 0) return null;
   const fichas = codes.data.filter((c) => c.kind === 'FICHA');
   return (
-    <section className="tp-card">
-      <div className="tp-card__head">
+    <CollapsibleCard
+      id="cad-catalogo.classificacao"
+      className="tp-card"
+      label={`Classificação da ${brand.name}`}
+      head={
+        <>
         <div>
           <h3>{`Classificação da ${brand.name}`}</h3>
           <span className="chart__hint">
@@ -774,6 +838,7 @@ function TransppassCodes() {
             oficina constata. O de-para com o padrão Modo × Subsistema é o próximo passo.
           </span>
         </div>
+        <FilterTools filters={codeFilters} />
         <div className="tp-segmented" role="radiogroup" aria-label="Tabela">
           <button
             type="button"
@@ -794,35 +859,22 @@ function TransppassCodes() {
             Defeito constatado · {codes.data.filter((c) => c.kind === 'CONSTATADO').length}
           </button>
         </div>
-      </div>
-      <div className="tp-toolbar">
-        <input
-          type="search"
-          className="tp-input"
-          style={{ maxWidth: 320 }}
-          placeholder="Código, descrição ou grupo"
-          aria-label="Buscar código"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <ActiveFilters
-          on={Boolean(q.trim())}
-          shown={rows.length}
-          total={(codes.data ?? []).filter((c) => c.kind === kind).length}
-          unit={rows.length === 1 ? 'código' : 'códigos'}
-          onClear={() => setQ('')}
-        />
-      </div>
+        </>
+      }
+    >
+      <div className="tp-stack">
       <div className="tp-table-wrap">
-        <table className="tp-table tp-table--compact">
+        <table className="tp-table tp-table--compact tp-table--filters catalog-codes">
           <thead>
             <tr>
               <SortTh col="code" sort={codesSort} onSort={toggleCodesSort}>Código</SortTh>
               <SortTh col="description" sort={codesSort} onSort={toggleCodesSort}>Descrição</SortTh>
               <SortTh col="group" sort={codesSort} onSort={toggleCodesSort}>Grupo</SortTh>
             </tr>
+            <FilterRow filters={codeFilters} />
           </thead>
           <tbody>
+            <FilterEmpty filters={codeFilters} colSpan={3}>Nenhum código com esses filtros.</FilterEmpty>
             {codesPager.slice(sortedRows).map((c) => (
               <tr key={`${c.kind}-${c.code}`}>
                 <td className="tp-mono is-strong">{c.code}</td>
@@ -839,6 +891,7 @@ function TransppassCodes() {
           Tipos de ficha: {fichas.map((f) => `${f.code} ${f.description}`).join(' · ')}
         </p>
       )}
-    </section>
+      </div>
+    </CollapsibleCard>
   );
 }

@@ -352,7 +352,7 @@ function CountValue({ value, delayMs, animate }: { value: string; delayMs: numbe
 
 function Numeros({ part, delayMs, animate }: { part: Extract<IaPart, { kind: 'numeros' }>; delayMs: number; animate: boolean }) {
   return (
-    <div className="ia-b-nums" style={{ '--ia-n': part.rows.length === 4 ? 2 : part.rows.length } as CSSProperties}>
+    <div className={`ia-b-nums${part.rows.some((r) => r.delta) ? ' ia-b-nums--delta' : ''}`} style={{ '--ia-n': part.rows.length === 4 ? 2 : part.rows.length } as CSSProperties}>
       {part.rows.map((r, i) => (
         <div key={i} className="ia-b-num">
           <span className="ia-b-num__label" title={r.label}>
@@ -436,7 +436,8 @@ function Serie({ part }: { part: Extract<IaPart, { kind: 'serie' }> }) {
   const first = pts[0] as IaSeriesPoint;
   const last = pts[pts.length - 1] as IaSeriesPoint;
   const [lx, ly] = coords[coords.length - 1] as readonly [number, number];
-  const area = pts.length > 1 ? `${line} L${lx.toFixed(1)} 96 L0 96 Z` : '';
+  // A área fecha na linha de base do gráfico: os rótulos do eixo ficam fora dela.
+  const area = pts.length > 1 ? `${line} L${lx.toFixed(1)} ${PLOT_BOTTOM} L0 ${PLOT_BOTTOM} Z` : '';
   const dotTone = part.meta === undefined ? '' : last.n < part.meta ? ' ia-b-serie__dot--ruim' : ' ia-b-serie__dot--bom';
   const metaText = part.meta !== undefined ? formatBr(part.meta, Number.isInteger(part.meta) ? 0 : 1) : '';
   const labelY = ly < PLOT_TOP + 12 ? ly + 18 : ly - 10;

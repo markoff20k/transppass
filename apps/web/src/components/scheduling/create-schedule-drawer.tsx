@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { BacklogItemRow, CreateScheduleInput, KmTimelineRow, PlanPackageRow, ScheduleDetail } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
@@ -6,7 +6,7 @@ import { formatDate, formatNumber } from '@/lib/format';
 import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
-import { useCarLabel } from '@/components/ui/car-code';
+import { VehiclePicker, type PickerVehicle } from '@/components/ui/vehicle-picker';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 
 /**
@@ -42,6 +42,64 @@ const seedOfRow = (row: KmTimelineRow): ScheduleSeed => ({
   targetKm: row.nextWindowKm,
   plannedDate: suggestedDate(row),
 });
+
+/** Quantos dígitos existem em `text` antes da posição `pos`. */
+const digitsBefore = (text: string, pos: number) => text.slice(0, pos).replace(/\D/g, '').length;
+/** A posição em `text` logo depois do dígito de número `count`. */
+const posAfterDigits = (text: string, count: number) => {
+  if (count <= 0) return 0;
+  let seen = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (/\d/.test(text[i]!) && (seen += 1) === count) return i + 1;
+  }
+  return text.length;
+};
+
+/**
+ * Km com separador de milhar. O valor guardado são só os dígitos; o campo mostra
+ * "1.007.196". O cursor fica no dígito em que estava: sem isso, toda edição no
+ * meio do número que muda a pontuação joga o cursor para o fim. Apagar o ponto
+ * apaga o dígito ao lado dele.
+ */
+function KmInput({ id, value, onChange }: { id: string; value: string; onChange: (digits: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [caret, setCaret] = useState<{ digits: number } | null>(null);
+  const shown = value ? formatNumber(Number(value)) : '';
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!caret || !el || document.activeElement !== el) return;
+    if (el.value !== shown) el.value = shown;
+    const pos = posAfterDigits(shown, caret.digits);
+    el.setSelectionRange(pos, pos);
+  }, [caret, shown]);
+  return (
+    <input
+      ref={ref}
+      id={id}
+      className="tp-input tp-input--num"
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      value={shown}
+      onChange={(e) => {
+        const el = e.target;
+        let digits = el.value.replace(/\D/g, '');
+        let before = digitsBefore(el.value, el.selectionStart ?? el.value.length);
+        const kind = (e.nativeEvent as InputEvent).inputType;
+        if (digits === value && kind === 'deleteContentBackward' && before > 0) {
+          digits = digits.slice(0, before - 1) + digits.slice(before);
+          before -= 1;
+        } else if (digits === value && kind === 'deleteContentForward') {
+          digits = digits.slice(0, before) + digits.slice(before + 1);
+        }
+        const zeros = digits.length - digits.replace(/^0+(?=\d)/, '').length;
+        digits = digits.slice(zeros, zeros + 9);
+        onChange(digits);
+        setCaret({ digits: Math.min(Math.max(before - zeros, 0), digits.length) });
+      }}
+    />
+  );
+}
 
 /**
  * Programar parada preventiva (POST /scheduling): escopo = pacote vigente +
@@ -87,11 +145,18 @@ export function CreateScheduleDrawer({
   const backlog = useQuery({ queryKey: ['scheduling', 'backlog', vehicleId], queryFn: () => api.get<BacklogItemRow[]>(`/scheduling/backlog/${vehicleId}`), enabled: open && Boolean(vehicleId) });
 
   const vehicle = (timeline.data ?? []).find((r) => r.vehicleId === vehicleId);
+  // A grade oferece os carros sem parada em aberto (e o carro já escolhido, para ele aparecer no campo).
+  const pickable = useMemo<PickerVehicle[]>(
+    () =>
+      (timeline.data ?? [])
+        .filter((r) => !r.scheduleId || r.vehicleId === vehicleId)
+        .map((r) => ({ id: r.vehicleId, code: r.vehicleCode, plate: r.vehiclePlate, model: r.vehicleModel })),
+    [timeline.data, vehicleId],
+  );
   // Só os pacotes do plano que vale para o carro (modelo e tecnologia, inclusive os por tempo); sem plano para o modelo, os da tecnologia, com o aviso.
   const noPlan = Boolean(vehicle && !vehicle.planId);
   const pkgs = (packages.data ?? []).filter((p) => !vehicle || (noPlan ? p.technology === vehicle.technology : p.planId === vehicle.planId));
   const pkg = pkgs.find((p) => p.id === packageId);
-  const carLabel = useCarLabel();
   const req = useRequired([
     { id: 'sc-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
     { id: 'sc-pkg', label: 'Pacote do plano vigente', ok: Boolean(packageId) },
@@ -114,7 +179,7 @@ export function CreateScheduleDrawer({
       onClose={onClose}
       eyebrow="Nova parada preventiva"
       title="Programar parada"
-      description="Escopo = pacote vigente + backlog do carro.O carro só sai da escala com kit e equipe confirmados."
+      description="O escopo soma o pacote vigente e o backlog do carro. O carro só sai da escala com kit e equipe confirmados."
       footer={
         <>
           <MissingHint req={req} />
@@ -134,19 +199,28 @@ export function CreateScheduleDrawer({
               });
             }}
           >
-            {mutation.isPending ? 'Programando…' : 'Programar'}
+            {mutation.isPending ? 'Programando' : 'Programar'}
           </button>
         </>
       }
     >
       <div className="tp-field" {...req.mark('sc-vehicle')}>
         <label className="tp-label" htmlFor="sc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
-        <select id="sc-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setBacklogIds([]); const r = (timeline.data ?? []).find((x) => x.vehicleId === e.target.value); if (r) { setPackageId(r.nextPackageId ?? ''); setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : ''); setPlannedDate(suggestedDate(r)?.slice(0, 10) ?? ''); } }}>
-          <option value="">Selecione…</option>
-          {(timeline.data ?? []).filter((r) => !r.scheduleId).map((r) => (
-            <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} · {formatNumber(r.currentKm)} km</option>
-          ))}
-        </select>
+        <VehiclePicker
+          id="sc-vehicle"
+          vehicles={pickable}
+          value={vehicleId}
+          onChange={(id) => {
+            setVehicleId(id);
+            setBacklogIds([]);
+            const r = (timeline.data ?? []).find((x) => x.vehicleId === id);
+            if (r) {
+              setPackageId(r.nextPackageId ?? '');
+              setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : '');
+              setPlannedDate(suggestedDate(r)?.slice(0, 10) ?? '');
+            }
+          }}
+        />
       </div>
 
       {vehicle && (
@@ -162,7 +236,7 @@ export function CreateScheduleDrawer({
         <div className="tp-field is-full" {...req.mark('sc-pkg')}>
           <label className="tp-label" htmlFor="sc-pkg">Pacote do plano vigente <span className="tp-label__required">obrigatório</span></label>
           <select id="sc-pkg" className="tp-select" value={packageId} onChange={(e) => setPackageId(e.target.value)}>
-            <option value="">Selecione…</option>
+            <option value="">Selecione</option>
             {pkgs.map((p) => (
               <option key={p.id} value={p.id}>{p.name} · {p.planName} v{p.planVersion}{p.controlledDocument ? ` · ${p.controlledDocument}` : ''}</option>
             ))}
@@ -176,7 +250,7 @@ export function CreateScheduleDrawer({
         </div>
         <div className="tp-field" {...req.mark('sc-km')}>
           <label className="tp-label" htmlFor="sc-km">Km da janela <span className="tp-label__required">obrigatório</span></label>
-          <input id="sc-km" className="tp-input tp-input--num" type="number" value={targetKm} onChange={(e) => setTargetKm(e.target.value)} />
+          <KmInput id="sc-km" value={targetKm} onChange={setTargetKm} />
         </div>
         <div className="tp-field">
           <label className="tp-label" htmlFor="sc-date">Data da parada</label>
@@ -186,7 +260,7 @@ export function CreateScheduleDrawer({
 
       {vehicleId && (
         <div className="tp-stack tp-stack--tight">
-          <h3>Backlog do carro — entra no escopo?</h3>
+          <h3>Backlog do carro: entra no escopo?</h3>
           {(backlog.data ?? []).length === 0 ? (
             <p className="tp-muted">Sem pendências no backlog.</p>
           ) : (

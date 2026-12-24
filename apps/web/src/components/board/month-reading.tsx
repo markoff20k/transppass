@@ -1,5 +1,5 @@
 import { brand } from '@/brand/brand';
-import { Bot, Loader2, Sparkles } from 'lucide-react';
+import { Loader2, Sparkles } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { UserRole, type BoardInsight, type IaReading, type ReadingSource } from '@app/shared';
 import { api } from '@/lib/api-client';
@@ -9,7 +9,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useIa } from '@/features/ia/ia.context';
 import { useI18n } from '@/i18n/i18n.context';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
-import { IaName } from '@/features/ia/ia-mark';
+import { IaBot, IaName } from '@/features/ia/ia-mark';
 
 /**
  * Leitura do mês: o que um analista diria olhando o quadro. Por padrão vem
@@ -58,7 +58,7 @@ export function MonthReading({
       head={
         <>
           <div>
-            <h3><Bot size={16} aria-hidden /> Leitura do mês · <IaName /></h3>
+            <h3><IaBot size={18} /> Leitura do mês · <IaName /></h3>
             <span className="chart__hint">{`a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`}</span>
           </div>
           <span className="reading__head-tools">
@@ -68,7 +68,7 @@ export function MonthReading({
               {source === 'ia' && generatedAt ? ` · ${t.ia.readingAt.replace('{d}', formatDateTime(generatedAt))}` : ''}
             </span>
             {canGenerate && (
-              <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => generate.mutate()} disabled={generate.isPending} title={t.ia.readingNow}>
+              <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => generate.mutate()} disabled={generate.isPending} title={t.ia.readingNow}>
                 {generate.isPending ? <Loader2 size={14} className="spin" aria-hidden /> : <Sparkles size={14} aria-hidden />} {t.ia.readingNow}
               </button>
             )}

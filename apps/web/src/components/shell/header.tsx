@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, PanelLeft, Plus, Sun } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, PanelLeft, Plus, Sun } from 'lucide-react';
 import { MAX_SHORTCUTS, type DemoPulseResult, type DemoStatus, type PublicUser } from '@app/shared';
 import { Theme } from '@app/design-kit';
 import { useAuth } from '@/features/auth/use-auth';
@@ -18,6 +18,7 @@ import { usePageHeaderSpec } from './page-header.context';
 import { navItemsFor, type NavItem } from './nav';
 import { Modal } from '@/components/ui/modal';
 import { Avatar } from '@/components/ui/avatar';
+import { EmptyState } from '@/components/ui/empty-state';
 import { AlertsCenter } from '@/features/alerts/alerts-center';
 
 interface Props {
@@ -215,10 +216,10 @@ function ShortcutsDialog({ user, allowed, onClose, onSaved }: { user: PublicUser
             <h3>{t.header.yourShortcuts}</h3>
             <p>{t.header.yourShortcutsHint}</p>
           </div>
-          <span className={`tp-badge${full ? ' tp-badge--brand' : ''}`}>{keys.length}/{MAX_SHORTCUTS}</span>
+          <span className="shortcuts__count">{t.header.shortcutsCount.replace('{n}', String(keys.length)).replace('{max}', String(MAX_SHORTCUTS))}</span>
         </div>
         {selected.length === 0 ? (
-          <p className="shortcuts__empty">{t.header.noShortcuts}</p>
+          <EmptyState title={t.header.noShortcuts} hint={t.header.noShortcutsHint.replace('{n}', String(MAX_SHORTCUTS))} />
         ) : (
           <ul className="shortcuts__grid" aria-label={t.header.yourShortcuts}>
             {selected.map((item, i) => {
@@ -236,11 +237,11 @@ function ShortcutsDialog({ user, allowed, onClose, onSaved }: { user: PublicUser
                   <span className="shortcut-tile__icon"><Icon size={22} strokeWidth={1.9} /></span>
                   <span className="shortcut-tile__label">{t.nav[item.key]}</span>
                   <button type="button" className="shortcut-tile__action shortcut-tile__action--remove" onClick={() => setKeys((p) => p.filter((k) => k !== item.key))} aria-label={`${t.header.remove} ${t.nav[item.key]}`} title={t.header.remove}>
-                    <Minus size={12} strokeWidth={3} />
+                    <Minus size={14} strokeWidth={3} />
                   </button>
                   <span className="shortcut-tile__order">
-                    <button type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={t.header.moveLeft}>‹</button>
-                    <button type="button" disabled={i === selected.length - 1} onClick={() => move(i, i + 1)} aria-label={t.header.moveRight}>›</button>
+                    <button type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={t.header.moveLeft} title={t.header.moveLeft}><ChevronLeft aria-hidden /></button>
+                    <button type="button" disabled={i === selected.length - 1} onClick={() => move(i, i + 1)} aria-label={t.header.moveRight} title={t.header.moveRight}><ChevronRight aria-hidden /></button>
                   </span>
                 </li>
               );
@@ -501,7 +502,7 @@ function IaButton() {
       title={t.ia.open}
       aria-label={t.ia.open}
     >
-      <IaBot size={28} />
+      <IaBot size={24} />
     </button>
   );
 }

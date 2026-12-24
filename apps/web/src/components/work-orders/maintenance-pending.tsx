@@ -10,6 +10,9 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { CarCode } from '@/components/ui/car-code';
 import { DamageDecisionActions } from './damage-decision';
+import { BrandLoader } from '@/components/brand/brand-loader';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 
 const KIND_LABEL: Record<MaintenancePendingKind, string> = {
   damage: 'Decidir avaria',
@@ -88,9 +91,11 @@ export function MaintenancePendingCard() {
       }
     >
       {query.isPending ? (
-        <div className="mpend__empty">Carregando…</div>
+        <BrandLoader size={44} label="Carregando" />
+      ) : query.isError && !query.data ? (
+        <QueryError onRetry={() => void query.refetch()} busy={query.isFetching} />
       ) : items.length === 0 ? (
-        <div className="mpend__empty">Nada pendente: nenhuma avaria, atraso, material ou carro esperando a Manutenção.</div>
+        <EmptyState title="Nada pendente" hint="Nenhuma avaria, atraso, material ou carro esperando a Manutenção." />
       ) : (
         <>
           <div className="tp-segmented mpend__filter" role="radiogroup" aria-label="Tipo de pendência">

@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AVAILABILITY_CAR_STATES, type AvailabilityCarState, type AvailabilityCars } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { Drawer } from '@/components/ui/drawer';
@@ -220,15 +220,17 @@ export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { da
               </div>
             </div>
 
-            <div className="dtc__filters" role="group" aria-label="Filtrar por situação">
-              <button type="button" className={`dtc__chip${filter === 'ALL' ? ' is-active' : ''}`} onClick={() => setFilter('ALL')}>
-                Todos <span>{d.cars.length}</span>
-              </button>
-              {AVAILABILITY_CAR_STATES.map((s) => (
-                <button key={s} type="button" className={`dtc__chip${filter === s ? ' is-active' : ''}`} onClick={() => setFilter(s)}>
-                  {STATE_LABELS[s]} <span>{counts[s]}</span>
+            <div className="dtc__filters">
+              <span className="tp-segmented tp-segmented--sm dtc__seg" role="radiogroup" aria-label="Filtrar por situação">
+                <button type="button" role="radio" aria-checked={filter === 'ALL'} className={`tp-segmented__item${filter === 'ALL' ? ' is-active' : ''}`} onClick={() => setFilter('ALL')}>
+                  Todos <b className="dtc__n">{d.cars.length}</b>
                 </button>
-              ))}
+                {AVAILABILITY_CAR_STATES.map((s) => (
+                  <button key={s} type="button" role="radio" aria-checked={filter === s} className={`tp-segmented__item${filter === s ? ' is-active' : ''}`} onClick={() => setFilter(s)}>
+                    {STATE_LABELS[s]} <b className="dtc__n">{counts[s]}</b>
+                  </button>
+                ))}
+              </span>
               <FilterTools filters={filters} />
             </div>
 
@@ -237,15 +239,15 @@ export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { da
                 <thead>
                   <tr>
                     <th>
-                      <button type="button" className={`dtc__sort${sortBy === 'car' ? ' is-active' : ''}`} onClick={() => setSortBy('car')}>
-                        Carro
+                      <button type="button" className={`dtc__sort${sortBy === 'car' ? ' is-active' : ''}`} onClick={() => setSortBy('car')} aria-pressed={sortBy === 'car'}>
+                        Carro {sortBy === 'car' && <ArrowUp size={12} aria-hidden />}
                       </button>
                     </th>
                     <th>Situação</th>
                     <th>Detalhe</th>
                     <th className="is-num">
-                      <button type="button" className={`dtc__sort${sortBy === 'hours' ? ' is-active' : ''}`} onClick={() => setSortBy('hours')}>
-                        Indisponível no dia
+                      <button type="button" className={`dtc__sort${sortBy === 'hours' ? ' is-active' : ''}`} onClick={() => setSortBy('hours')} aria-pressed={sortBy === 'hours'}>
+                        Indisponível no dia {sortBy === 'hours' && <ArrowDown size={12} aria-hidden />}
                       </button>
                     </th>
                   </tr>

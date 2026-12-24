@@ -22,7 +22,7 @@ export type FilterCol<T> =
   /** Busca por trecho, sem diferenciar maiúscula nem acento. `get` devolve tudo o que a célula mostra. */
   | { key: string; kind: 'text'; label: string; get: (row: T) => string | number | null | undefined; placeholder?: string }
   /** Lista com os valores que existem na coluna (ou `options`, na ordem dada). `get` devolve o rótulo da célula. */
-  | { key: string; kind: 'select'; label: string; get: (row: T) => string | null | undefined; options?: readonly string[]; all?: string; /** Vários valores marcados (caixas de marcar), guardados como "A|B". */ multi?: boolean }
+  | { key: string; kind: 'select'; label: string; get: (row: T) => string | null | undefined; options?: readonly string[]; all?: string; /** Vários valores marcados (caixas de marcar), guardados como "A|B". */ multi?: boolean; /** Rótulo que a célula já teve → o de hoje: o filtro salvo com o texto antigo segue valendo. */ renamed?: Readonly<Record<string, string>> }
   /** Número: trecho ("1034"), comparação (">1000", "<=500", "=3") ou faixa ("1000-2000"). */
   | { key: string; kind: 'number'; label: string; get: (row: T) => number | null | undefined; placeholder?: string }
   /** Período: de/até, pelo dia de Brasília. `get` devolve a data ISO. */
@@ -152,16 +152,35 @@ function rowTest<T>(col: FilterCol<T>, values: Record<string, string>): ((row: T
 }
 
 /**
+ * O filtro de lista guarda o rótulo da célula. Quando o rótulo muda ("pendente" virou "Pendente"), o valor
+ * salvo com o texto antigo é lido como o de hoje: a lista abre com o mesmo filtro, e não vazia.
+ */
+function currentLabels<T>(saved: Record<string, string>, cols: readonly FilterCol<T>[]): Record<string, string> {
+  let next: Record<string, string> | null = null;
+  for (const col of cols) {
+    if (col.kind !== 'select' || !col.renamed) continue;
+    const raw = saved[col.key];
+    if (!raw) continue;
+    const renamed = col.renamed;
+    const now = col.multi ? raw.split('|').map((v) => renamed[v] ?? v).join('|') : (renamed[raw] ?? raw);
+    if (now !== raw) (next ??= { ...saved })[col.key] = now;
+  }
+  return next ?? saved;
+}
+
+/**
  * Filtros por coluna de uma tabela em memória, salvos na conta em
  * `<prefKey>.filters`. Devolve as linhas filtradas e o que a linha de filtros
  * precisa para se desenhar.
  */
 export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: readonly FilterCol<T>[], opts: TableFiltersOptions<T> = {}): TableFilters<T> {
-  const [values, setValues] = useUiState<Record<string, string>>(`${prefKey}.filters`, NONE);
+  const [saved, setValues] = useUiState<Record<string, string>>(`${prefKey}.filters`, NONE);
+  const values = currentLabels(saved, cols);
 
   const set = (key: string, value: string) =>
-    setValues((prev) => {
-      if ((prev[key] ?? '') === value) return prev;
+    setValues((stored) => {
+      const prev = currentLabels(stored, cols);
+      if ((prev[key] ?? '') === value) return stored;
       const next = { ...prev };
       if (value) next[key] = value;
       else delete next[key];
@@ -178,8 +197,8 @@ export function useTableFilters<T>(prefKey: string, rows: readonly T[], cols: re
   const groupTest = useFleetGroupTest(car ? group : null);
   if (car && groupTest) tests.push((row) => groupTest(car(row)));
   const setGroup = (g: FleetGroup | null) =>
-    setValues((prev) => {
-      const next = { ...prev };
+    setValues((stored) => {
+      const next = { ...currentLabels(stored, cols) };
       delete next[LOT_KEY];
       const n = normalizeGroup(g);
       if (n) next[GROUP_KEY] = JSON.stringify(n);

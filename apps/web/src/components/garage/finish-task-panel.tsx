@@ -62,7 +62,7 @@ export function FinishTaskPanel({ row, taskId, onClose }: { row: GarageSheetRow;
             {task.technicianName && <> · {task.technicianName}</>}
           </p>
         ))}
-      {systemCode && found.isLoading && <Loading text="Abrindo os defeitos do sistema…" />}
+      {systemCode && found.isLoading && <Loading text="Abrindo os defeitos do sistema" />}
       {needsFound && (
         <div className="gp-block" {...c.mark('gp-found')}>
           <p className="gp-label">Defeito constatado</p>

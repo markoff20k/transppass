@@ -16,6 +16,8 @@ import { CleaningLines } from '@/components/cleaning/cleaning-queue';
 import { CLEANING_PLATE, useCleaningFilters } from '@/components/cleaning/use-cleaning-filters';
 import { QueueFilterBar } from '@/components/ui/queue-filters';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { DamageDrawer } from '@/components/cleaning/damage-drawer';
 import { CLEANING_QUERY_KEY, useCleaningActions } from '@/components/cleaning/use-cleaning-actions';
 
@@ -78,10 +80,14 @@ export function CleaningPage() {
   // A mesma busca e os mesmos filtros da fila em linhas (salvos na conta em `limpeza.fila`).
   const q = useCleaningFilters(items);
   const shown = q.filters.rows;
-  if (query.isPending) return <BrandLoader size={44} label="Carregando a limpeza" />;
+  // Depois de uma falha a página fica montada: o erro aparece no cartão e a nova tentativa não volta ao carregador de página inteira.
+  const failed = !query.data && (query.isError || query.errorUpdateCount > 0);
+  if (query.isPending && !failed) return <BrandLoader size={44} label="Carregando a limpeza" />;
   const waiting = items.filter((i) => i.status === 'PENDING').length;
   const cleaning = items.filter((i) => i.status === 'IN_PROGRESS').length;
   const done = items.filter((i) => i.status === 'DONE').length;
+  // Sem resposta do servidor não há contagem: travessão, nunca zero.
+  const noData = !query.data;
   // Os números do topo levam à lista: a peça liga o filtro de situação da fila (salvo na conta); de novo, limpa.
   const sit = q.filters.values.sit ?? '';
   const bySit = (status: CleaningStatus, n: number) => {
@@ -105,17 +111,19 @@ export function CleaningPage() {
       <div className="clean-narrow">
       {/* As cores de estado do sistema: espera cinza, em limpeza azul, limpo verde. */}
       <KpiRow label="Indicadores da limpeza">
-        <Kpi name="Esperando limpeza" value={waiting} reading="da oficina e pedidos" {...bySit('PENDING', waiting)} />
-        <Kpi name="Em limpeza" value={cleaning} tone="info" reading="checklist começado" {...bySit('IN_PROGRESS', cleaning)} />
-        <Kpi name="Limpos, para liberar" value={done} tone="good" reading="a Manutenção libera" readingExtra=" e devolve à operação" {...bySit('DONE', done)} />
-        <Kpi name="Limpezas hoje" value={query.data?.doneToday ?? 0} reading="concluídas desde 0h" />
+        <Kpi name="Esperando limpeza" value={noData ? '—' : waiting} reading="da oficina e pedidos" {...bySit('PENDING', waiting)} />
+        <Kpi name="Em limpeza" value={noData ? '—' : cleaning} tone="info" reading="checklist começado" {...bySit('IN_PROGRESS', cleaning)} />
+        <Kpi name="Limpos, para liberar" value={noData ? '—' : done} tone="good" reading="a Manutenção libera" readingExtra=" e devolve à operação" {...bySit('DONE', done)} />
+        <Kpi name="Limpezas hoje" value={query.data?.doneToday ?? '—'} reading="concluídas desde 0h" />
       </KpiRow>
 
-      {items.length === 0 ? (
+      {failed ? (
         <section className="tp-card clean-empty">
-          <Droplets size={28} aria-hidden />
-          <b>Nenhum carro esperando limpeza.</b>
-          <span className="tp-muted">Quando a oficina encerrar uma OS ou alguém solicitar limpeza, o carro aparece aqui.</span>
+          <QueryError message="Não foi possível carregar a limpeza." onRetry={() => void query.refetch()} busy={query.isFetching} />
+        </section>
+      ) : items.length === 0 ? (
+        <section className="tp-card clean-empty">
+          <EmptyState icon={<Droplets aria-hidden />} title="Nenhum carro esperando limpeza" hint="Quando a oficina encerrar uma OS ou alguém solicitar limpeza, o carro aparece aqui." />
         </section>
       ) : (
         <>
@@ -125,10 +133,14 @@ export function CleaningPage() {
         </section>
         {shown.length === 0 && (
           <section className="tp-card clean-empty">
-            <b>Nenhum carro com esses filtros.</b>
-            <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={q.filters.clear}>
-              Limpar filtros
-            </button>
+            <EmptyState
+              title="Nenhum carro com esses filtros"
+              action={
+                <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={q.filters.clear}>
+                  Limpar filtros
+                </button>
+              }
+            />
           </section>
         )}
         <div className="clean-grid">
@@ -245,7 +257,7 @@ function CleaningCard({
                 onChange={(e) => toggle.mutate({ id: item.id, isChecked: e.target.checked })}
               />
               <span className="clean-item__box" aria-hidden>
-                <Check size={18} strokeWidth={3} />
+                <Check size={20} strokeWidth={3} />
               </span>
               <span className="clean-item__text">{item.description}</span>
             </label>
@@ -269,7 +281,7 @@ function CleaningCard({
                 disabled={!allChecked || finish.isPending}
                 onClick={() => finish.mutate(releaseHere)}
               >
-                {finish.isPending ? 'Concluindo…' : releaseHere ? (manual ? 'Concluir limpeza e OS' : 'Concluir e liberar o carro') : 'Concluir limpeza'}
+                {finish.isPending ? 'Concluindo' : releaseHere ? (manual ? 'Concluir limpeza e OS' : 'Concluir e liberar o carro') : 'Concluir limpeza'}
               </button>
               {!allChecked && (
                 <span className="clean-card__hint">
@@ -279,7 +291,7 @@ function CleaningCard({
             </>
           ) : releaseHere ? (
             <button type="button" className="tp-btn tp-btn--primary tp-btn--touch" disabled={finish.isPending} onClick={() => finish.mutate(true)}>
-              {finish.isPending ? (manual ? 'Concluindo…' : 'Liberando…') : manual ? 'Concluir OS' : 'Liberar carro'}
+              {finish.isPending ? (manual ? 'Concluindo' : 'Liberando') : manual ? 'Concluir OS' : 'Liberar carro'}
             </button>
           ) : (
             <span className="clean-card__waiting">

@@ -17,6 +17,9 @@ import { ActiveFilters } from '@/components/ui/active-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { CarCode } from '@/components/ui/car-code';
 import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 
 /** 'AAAA-MM-DD' do <input type="date"> em "DD/MM/AAAA", sem passar por Date (que leria como UTC e poderia voltar um dia). */
@@ -48,7 +51,7 @@ const SEARCH_MAX = 60;
  */
 function errorMessageOf(error: unknown): string {
   if (error instanceof ApiError && error.body.statusCode < 500) return error.message;
-  return 'Não foi possível carregar o histórico. Tente novamente em instantes.';
+  return 'Não foi possível carregar o histórico.';
 }
 
 /**
@@ -158,8 +161,13 @@ export function MaintenanceHistorySection() {
   const toggle = (id: string) => setOpenId((current) => (current === id ? null : id));
 
   return (
-    <section className="tp-card">
-      <div className="tp-card__head">
+    <CollapsibleCard
+      id="os.historico"
+      className="tp-card wo-ccard woh"
+      headClassName="wo-head"
+      label="Histórico de manutenção"
+      head={
+        <>
         <div>
           <h3>Histórico de manutenção</h3>
           <span className="chart__hint">
@@ -167,12 +175,13 @@ export function MaintenanceHistorySection() {
           </span>
         </div>
         {summary && !periodInvalid && summary.total > 0 && summary.firstAt && summary.lastAt && (
-          <span className="tp-muted">
-            {formatNumber(summary.total)} fichas · {formatDate(summary.firstAt)} a{' '}
-            {formatDate(summary.lastAt)}
+          <span className="tp-muted woh__range">
+            {formatDate(summary.firstAt)} a {formatDate(summary.lastAt)}
           </span>
         )}
-      </div>
+        </>
+      }
+    >
 
       {summaryFailed && !periodInvalid && (
         <div className="tp-alert tp-alert--danger" role="alert">
@@ -204,14 +213,14 @@ export function MaintenanceHistorySection() {
         </dl>
       )}
 
-      <div className="tp-toolbar">
+      <div className="tp-toolbar wo-toolbar">
         <FleetGroupFilter value={group} onChange={setGroup} />
         <label className="tp-search">
           <Search size={15} aria-hidden />
           <input
             type="search"
             className="tp-input"
-            placeholder="OS, ficha, prefixo, placa ou defeito"
+            placeholder="OS, ficha, carro ou defeito"
             aria-label="Buscar no histórico"
             maxLength={SEARCH_MAX}
             value={search}
@@ -298,15 +307,13 @@ export function MaintenanceHistorySection() {
       ) : listQuery.isPending ? (
         <BrandLoader size={44} label="Carregando o histórico" />
       ) : listQuery.isError ? (
-        <div className="tp-table__empty" role="alert">
-          {errorMessageOf(listQuery.error)}
-        </div>
+        <QueryError message={errorMessageOf(listQuery.error)} onRetry={() => void listQuery.refetch()} busy={listQuery.isFetching} />
       ) : rows.length === 0 ? (
-        <div className="tp-table__empty">
-          {!hasFilters && (summary?.total ?? 0) === 0
-            ? 'Nenhum histórico importado ainda.'
-            : 'Nenhuma ficha com esses filtros.'}
-        </div>
+        !hasFilters && (summary?.total ?? 0) === 0 ? (
+          <EmptyState title="Nenhum histórico importado ainda" />
+        ) : (
+          <EmptyState title="Nenhuma ficha com esses filtros" hint="Mude o período ou limpe os filtros para ver outras fichas." />
+        )
       ) : (
         <div className="tp-table-wrap">
           <table className="tp-table tp-table--compact tbl-history">
@@ -342,7 +349,7 @@ export function MaintenanceHistorySection() {
           <Pager pager={pager} label="fichas" />
         </div>
       )}
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -432,13 +439,13 @@ function HistoryRow({
           {r.materials.length ? (
             <>
               {formatNumber(Math.round(r.partsCost))} <small className="tp-muted">R$</small>
-              <span className="mat-sub">{r.materials.length} item(ns)</span>
+              <span className="mat-sub">{r.materials.length} {r.materials.length === 1 ? 'item' : 'itens'}</span>
             </>
           ) : (
             '—'
           )}
         </td>
-        <td className="tp-muted tp-mono">{r.mechanicReg ?? '—'}</td>
+        <td className="tp-muted woh-reg">{r.mechanicReg ?? '—'}</td>
       </tr>
       {isOpen && (
         <tr className="woh-detail-row" id={detailId}>
@@ -450,7 +457,7 @@ function HistoryRow({
                   <FilterTools filters={itemFilters} />
                 </div>
                 {r.items.length === 0 ? (
-                  <span className="tp-muted">Nenhum item de serviço registrado nesta OS.</span>
+                  <span className="tp-muted">Nenhum item de serviço registrado nesta OS</span>
                 ) : (
                   <table className="tp-table tp-table--compact tp-table--filters">
                     <thead>
@@ -493,7 +500,7 @@ function HistoryRow({
                   <FilterTools filters={materialFilters} />
                 </div>
                 {r.materials.length === 0 ? (
-                  <span className="tp-muted">Nenhuma peça aplicada nesta OS.</span>
+                  <span className="tp-muted">Nenhuma peça aplicada nesta OS</span>
                 ) : (
                   <table className="tp-table tp-table--compact tp-table--filters">
                     <thead>
@@ -510,7 +517,7 @@ function HistoryRow({
                       <FilterEmpty filters={materialFilters} colSpan={5}>Nenhuma peça com esses filtros.</FilterEmpty>
                       {materialFilters.rows.map((m, idx) => (
                         <tr key={`${m.materialCode ?? m.description}-${idx}`}>
-                          <td className="tp-mono">{m.materialCode ?? '—'}</td>
+                          <td className="tp-mono woh-code">{m.materialCode ?? '—'}</td>
                           <td style={{ whiteSpace: 'normal' }}>{m.description}</td>
                           <td className="is-num">{formatNumber(m.quantity)}</td>
                           <td className="is-num">{brl(m.unitCost)}</td>

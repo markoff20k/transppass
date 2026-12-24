@@ -22,7 +22,7 @@ import { useIa } from '@/features/ia/ia.context';
 import { CardIaButton, CardReadingPanel } from './indicators-reading';
 import { burndownGroupParams } from './preventive-burndown-group';
 import { WidgetFleetPicker } from './fleet-picker';
-import { ChartLoading, NoSeries } from './chart-cards';
+import { CardError, ChartLoading, NoSeries, useQueryFailed } from './chart-cards';
 import { WidgetPeriodPicker, resolveWidgetPeriod } from './widgets';
 
 /** Colunas da tabela de famílias: ao mexer nelas, acertar os nth-child de .fdf__table em styles.css. */
@@ -114,7 +114,8 @@ export function FoundDefectsCard({
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const d = query.data;
+  const failed = useQueryFailed(query);
+  const d = failed ? undefined : query.data;
   const stale = query.isPlaceholderData;
   // A leitura da ia.Transppass vai com os mesmos parâmetros da consulta acima; trocou um deles, ela troca junto.
   const iaOn = useIa().status?.enabled ?? false;
@@ -179,19 +180,14 @@ export function FoundDefectsCard({
         {/* O período pedido troca na hora (o véu cobre a tabela até a resposta nova chegar); com a
             resposta, o período que a conta usou de fato, que pode ter sido encurtado até o último dia com dado. */}
         <span className="ind-card__range tp-muted" title={rangeLabel(shownFrom, shownTo)}>{rangeLabel(shownFrom, shownTo)}</span>
+        {/* A leitura da ia.Transppass fica no cabeçalho, ao lado do fechar: a barra de filtros cabe numa linha. */}
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
       </div>
       <div className="widget__filters">
         <WidgetPeriodPicker value={pref.period} onChange={onPeriod} />
-        <span className="tp-segmented fdf__scope" role="radiogroup" aria-label={b.scopeLabel}>
-          {FOUND_DEFECTS_SCOPES.map((s) => (
-            <button key={s} type="button" role="radio" aria-checked={scope === s} title={b.scopeHints[s]} className={`tp-segmented__item${scope === s ? ' is-active' : ''}`} onClick={() => setScope(s)}>
-              {b.scopes[s]}
-            </button>
-          ))}
-        </span>
         <WidgetFleetPicker
           vehicleId={null}
           group={group}
@@ -202,14 +198,20 @@ export function FoundDefectsCard({
             onApplyGroupAll(g);
           }}
         />
-        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
+        <span className="tp-segmented fdf__scope" role="radiogroup" aria-label={b.scopeLabel}>
+          {FOUND_DEFECTS_SCOPES.map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={scope === s} title={b.scopeHints[s]} className={`tp-segmented__item${scope === s ? ' is-active' : ''}`} onClick={() => setScope(s)}>
+              {b.scopes[s]}
+            </button>
+          ))}
+        </span>
       </div>
 
       <div className="ind-card__headline pbd__kpis fdf__kpis">
         {/* O ponto do total segue a variação: defeito que sobe é ruim. */}
         <div className={`pbd__kpi${totalTone}`}>
           <span className="tp-kpi__label">{b.total}</span>
-          {d ? <strong>{formatNumber(d.total)}</strong> : <span className="skeleton pbd__sk" />}
+          {d ? <strong>{formatNumber(d.total)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
           {/* Sem ficha no período: o aviso fica só na área da tabela, para não aparecer duas vezes. */}
           {d && totalDelta && !emptyFallback && !(d.total === 0 && d.previousTotal === 0) && (
             <small title={b.deltaHint.replace('{p}', formatNumber(d.previousTotal))}>
@@ -219,17 +221,17 @@ export function FoundDefectsCard({
         </div>
         <div className="pbd__kpi is-brand">
           <span className="tp-kpi__label">{b.families}</span>
-          {d ? <strong>{formatNumber(families.length)}</strong> : <span className="skeleton pbd__sk" />}
+          {d ? <strong>{formatNumber(families.length)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
           {families[0] && <small title={families[0].label}>{b.biggest.replace('{f}', families[0].label)}</small>}
         </div>
         <div className="pbd__kpi">
           <span className="tp-kpi__label">{b.vehicles}</span>
-          {d ? <strong>{formatNumber(d.vehicles)}</strong> : <span className="skeleton pbd__sk" />}
+          {d ? <strong>{formatNumber(d.vehicles)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
           {d && d.vehicles > 0 && <small>{b.perCar.replace('{v}', (d.total / d.vehicles).toLocaleString('pt-BR', { maximumFractionDigits: 1 }))}</small>}
         </div>
         <div className="pbd__kpi">
           <span className="tp-kpi__label" title={b.notDefectTitle}>{b.notDefect}</span>
-          {d ? <strong>{formatNumber(d.notDefect.count)}</strong> : <span className="skeleton pbd__sk" />}
+          {d ? <strong>{formatNumber(d.notDefect.count)}</strong> : failed ? <strong>—</strong> : <span className="skeleton pbd__sk" />}
           {d && <small title={b.notDefectTitle}>{examined > 0 ? b.notDefectShare.replace('{p}', notDefectPct).replace('{t}', formatNumber(examined)) : b.outOfTotal}</small>}
         </div>
       </div>
@@ -253,7 +255,7 @@ export function FoundDefectsCard({
         )}
         {!d || (stale && query.isError) ? (
           // Falhou o período pedido: nada do anterior fica à mostra sob o período novo.
-          query.isError ? <NoSeries /> : <ChartLoading />
+          failed ? <CardError onRetry={() => void query.refetch()} busy={query.isFetching} /> : <ChartLoading />
         ) : families.length === 0 ? (
           <RefreshVeil active={stale} delay={0}>
             {/* Período sem nenhuma ficha com defeito: o mesmo "Sem dados para este período" dos outros cartões. */}
@@ -397,7 +399,7 @@ function FamilyDetail({ family }: { family: FoundDefectFamily }) {
                 <b>{formatNumber(it.count)}</b>
                 <em>{b.itemShare.replace('{v}', pct(it.share))}</em>
               </span>
-              <span className="fdf__item-meta tp-muted">
+              <span className="fdf__item-meta">
                 {plural(it.vehicles, b.cars)}
                 {it.replaced > 0 && ` · ${plural(it.replaced, b.trocas)}`}
               </span>

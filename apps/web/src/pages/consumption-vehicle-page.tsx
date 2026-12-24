@@ -19,6 +19,9 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { useCarLabel } from '@/components/ui/car-code';
 import { Pager } from '@/components/ui/pager';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -89,7 +92,7 @@ export function ConsumptionVehiclePage() {
   const [period] = usePeriod();
   const { from, to } = period;
 
-  const { data, isPending, isError, error, isPlaceholderData } = useQuery({
+  const { data, isPending, isError, error, isFetching, refetch, isPlaceholderData } = useQuery({
     ...vehicleQuery(id, from, to),
     enabled: Boolean(id),
     placeholderData: keepPreviousData,
@@ -128,16 +131,14 @@ export function ConsumptionVehiclePage() {
     crumbs: [{ label: 'Consumo', to: backTo }],
     actions: (
       <div className="cons-actions">
-        <nav className="cons-links" aria-label="Ir para">
-          <Link to={backTo} className="cons-links__item">
-            <ArrowLeft size={15} aria-hidden /> Consumo da frota
+        <Link to={backTo} className="tp-btn tp-btn--secondary tp-btn--sm">
+          <ArrowLeft size={14} aria-hidden /> Consumo da frota
+        </Link>
+        {v && (
+          <Link to={`/frota/${v.id}`} className="tp-btn tp-btn--secondary tp-btn--sm">
+            <Bus size={14} aria-hidden /> Painel do carro
           </Link>
-          {v && (
-            <Link to={`/frota/${v.id}`} className="cons-links__item">
-              <Bus size={15} aria-hidden /> Painel do carro
-            </Link>
-          )}
-        </nav>
+        )}
         <PeriodControl />
       </div>
     ),
@@ -170,7 +171,7 @@ export function ConsumptionVehiclePage() {
     dayFilters.rows.length,
     `${dayFilters.resetKey}|${id}|${from}|${to}|${daySort.key}:${daySort.dir}`,
   );
-  const daysRef = useRef<HTMLElement>(null);
+  const daysRef = useRef<HTMLDivElement>(null);
   const weekly = period.days > WEEKLY_FROM_DAYS;
   const trend = useMemo(
     () => (data ? (weekly ? bucketWeekly(data.energy, data.daily) : data.daily) : []),
@@ -180,11 +181,13 @@ export function ConsumptionVehiclePage() {
   if (isPending && !data) return <BrandLoader size={44} label="Carregando o consumo do carro" />;
   if (!data || !v) {
     return (
-      <div className="tp-table__empty">
-        {isError && error instanceof ApiError && error.body.statusCode === 404
-          ? 'Carro não encontrado.'
-          : 'Não foi possível carregar o consumo deste carro.'}
-      </div>
+      <section className="tp-card">
+        {isError && error instanceof ApiError && error.body.statusCode === 404 ? (
+          <EmptyState title="Carro não encontrado" hint="O endereço não corresponde a um carro do cadastro." />
+        ) : (
+          <QueryError message="Não foi possível carregar o consumo deste carro." onRetry={() => void refetch()} busy={isFetching} />
+        )}
+      </section>
     );
   }
 
@@ -336,8 +339,11 @@ export function ConsumptionVehiclePage() {
           </div>
         )}
         <div className="cons-row">
-          <section className="tp-card cons-trend">
-            <div className="tp-card__head">
+          <CollapsibleCard
+            id="consumo.carro.trend"
+            className="tp-card cons-trend"
+            label={`Rendimento por ${weekly ? 'semana' : 'dia'}`}
+            head={
               <div>
                 <h3>Rendimento por {weekly ? 'semana' : 'dia'}</h3>
                 <span className="chart__hint">
@@ -346,9 +352,10 @@ export function ConsumptionVehiclePage() {
                     : `${u.ratio} do carro a cada dia com registro; a linha é a média de 7 dias e a tracejada, a mediana do grupo`}
                 </span>
               </div>
-            </div>
+            }
+          >
             {empty ? (
-              <div className="tp-table__empty">Sem dados de consumo {phrase}.</div>
+              <EmptyState title="Sem dados para este período" hint={`Nenhum registro de consumo ${phrase}.`} />
             ) : (
               <ConsumptionTrendChart
                 data={trend}
@@ -359,16 +366,20 @@ export function ConsumptionVehiclePage() {
                 granularity={weekly ? 'week' : 'day'}
               />
             )}
-          </section>
-          <section className="tp-card">
-            <div className="tp-card__head">
+          </CollapsibleCard>
+          <CollapsibleCard
+            id="consumo.carro.meses"
+            className="tp-card"
+            label={horizonTitle(12, data.monthly, null)}
+            head={
               <div>
                 <h3>{horizonTitle(12, data.monthly, null)}</h3>
                 <span className="chart__hint">
                   {u.ratio} do carro mês a mês · clique num mês para abri-lo
                 </span>
               </div>
-            </div>
+            }
+          >
             <ConsumptionMonthlyChart
               data={data.monthly}
               energy={energy}
@@ -380,11 +391,14 @@ export function ConsumptionVehiclePage() {
               }}
             />
             <MonthlyReading data={data.monthly} energy={energy} className="cons-reading--card" />
-          </section>
+          </CollapsibleCard>
         </div>
 
-        <section className="tp-card">
-          <div className="tp-card__head">
+        <CollapsibleCard
+          id="consumo.carro.amount"
+          className="tp-card"
+          label={`${u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)} por ${weekly ? 'semana' : 'dia'}`}
+          head={
             <div>
               <h3>
                 {u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)} por{' '}
@@ -396,9 +410,10 @@ export function ConsumptionVehiclePage() {
                   : 'o que foi registrado em cada dia do período; dias vazios não tiveram registro'}
               </span>
             </div>
-          </div>
+          }
+        >
           {empty ? (
-            <div className="tp-table__empty">Sem dados de consumo {phrase}.</div>
+            <EmptyState title="Sem dados para este período" hint={`Nenhum registro de consumo ${phrase}.`} />
           ) : (
             <ConsumptionAmountChart
               data={trend}
@@ -406,19 +421,26 @@ export function ConsumptionVehiclePage() {
               granularity={weekly ? 'week' : 'day'}
             />
           )}
-        </section>
+        </CollapsibleCard>
 
         {!empty && (
-          <section className="tp-card kc-anchor" ref={daysRef}>
-            <div className="tp-card__head">
-              <div>
-                <h3>Dia a dia</h3>
-                <span className="chart__hint">
-                  km do odômetro e consumo da planilha, do mais recente para o mais antigo
-                </span>
-              </div>
-              <FilterTools filters={dayFilters} />
-            </div>
+          <div className="kc-anchor cons-anchor" ref={daysRef}>
+          <CollapsibleCard
+            id="consumo.carro.dias"
+            className="tp-card"
+            label="Dia a dia"
+            head={
+              <>
+                <div>
+                  <h3>Dia a dia</h3>
+                  <span className="chart__hint">
+                    km do odômetro e consumo da planilha, do mais recente para o mais antigo
+                  </span>
+                </div>
+                <FilterTools filters={dayFilters} />
+              </>
+            }
+          >
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--compact tp-table--filters">
                 <thead>
@@ -461,7 +483,8 @@ export function ConsumptionVehiclePage() {
               </table>
               <Pager pager={daysPager} label="dias" />
             </div>
-          </section>
+          </CollapsibleCard>
+          </div>
         )}
         {data.flag === ConsumptionFlag.FEW_DAYS && !empty && (
           <p className="cons-source tp-muted">

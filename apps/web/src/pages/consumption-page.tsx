@@ -39,6 +39,8 @@ import { SortTh, useSortState } from '@/components/ui/sort-th';
 import { PeriodControl } from '@/components/ui/period-control';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { FuelRecordsCard } from '@/components/consumption/fuel-records-card';
 import { BackRows, FlipKpi, KpiAi, pctChange } from '@/components/ui/flip-kpi';
 import { KpiRing } from '@/components/ui/kpi-console';
@@ -184,7 +186,7 @@ function useEnergy(): [VehicleTechnology, (e: VehicleTechnology) => void] {
 function EnergySwitch() {
   const [energy, setEnergy] = useEnergy();
   return (
-    <div className="tp-segmented cons-switch" role="radiogroup" aria-label="Tecnologia">
+    <div className="tp-segmented tp-segmented--sm cons-switch" role="radiogroup" aria-label="Tecnologia">
       {([VehicleTechnology.DIESEL, VehicleTechnology.EBUS] as const).map((e) => (
         <button
           key={e}
@@ -317,22 +319,14 @@ export function ConsumptionPage() {
   if (isPending && !data) return <BrandLoader size={44} label="Calculando o consumo" />;
   if (!data) {
     return (
-      <div className="tp-alert tp-alert--danger dash-error" role="alert">
-        <span>
-          Não foi possível carregar o consumo.{' '}
-          {error instanceof ApiError && error.body.statusCode < 500
-            ? error.message
-            : 'Tente novamente em instantes.'}
-        </span>
-        <button
-          type="button"
-          className="tp-btn tp-btn--secondary tp-btn--sm"
-          onClick={() => void refetch()}
-          disabled={isFetching}
-        >
-          <RefreshCw size={14} className={isFetching ? 'is-spinning' : undefined} /> Tentar de novo
-        </button>
-      </div>
+      <section className="tp-card">
+        <QueryError
+          message="Não foi possível carregar o consumo."
+          hint={error instanceof ApiError && error.body.statusCode < 500 ? error.message : undefined}
+          onRetry={() => void refetch()}
+          busy={isFetching}
+        />
+      </section>
     );
   }
 
@@ -406,7 +400,7 @@ export function ConsumptionPage() {
           label={`Rendimento da ${ENERGY_FLEET_LABEL[energy]}`}
           head={
             <div>
-              <span className="cons-hero__label">
+              <h3 className="cons-hero__label">
                 Rendimento da {ENERGY_FLEET_LABEL[energy]} · {label}
                 {period.isCurrent
                   ? ' (até hoje)'
@@ -423,7 +417,7 @@ export function ConsumptionPage() {
                     comparação é com {cmp.name} ({cmp.range}).
                   </span>
                 </InfoTip>
-              </span>
+              </h3>
             </div>
           }
         >
@@ -473,14 +467,14 @@ export function ConsumptionPage() {
               <span>{horizonLabel}</span>
               <span className="cons-hero__side-tools">
                 {hasHistory && (
-                  <span className="cons-horizon" role="radiogroup" aria-label="Horizonte da série">
+                  <span className="tp-segmented tp-segmented--sm cons-horizon" role="radiogroup" aria-label="Horizonte da série">
                     {HORIZONS.map((h) => (
                       <button
                         key={h}
                         type="button"
                         role="radio"
                         aria-checked={months === h}
-                        className={`cons-horizon__item${months === h ? ' is-active' : ''}`}
+                        className={`tp-segmented__item${months === h ? ' is-active' : ''}`}
                         onClick={() => setMonths(h)}
                       >
                         {h === 60 ? 'Tudo' : `${h} m`}
@@ -509,14 +503,11 @@ export function ConsumptionPage() {
 
         {empty ? (
           <section className="tp-card">
-            <div className="tp-table__empty cons-empty">
-              <CalendarOff size={28} aria-hidden />
-              <b>Sem dados de consumo {phrase}</b>
-              <span>
-                Não há abastecimento nem recarga neste período. Escolha outro período acima para ver
-                o rendimento, a tendência e a comparação carro a carro.
-              </span>
-            </div>
+            <EmptyState
+              icon={<CalendarOff aria-hidden />}
+              title="Sem dados para este período"
+              hint="Não há abastecimento nem recarga neste período. Escolha outro período para ver o rendimento e a comparação carro a carro."
+            />
           </section>
         ) : (
           <>
@@ -819,7 +810,7 @@ export function ConsumptionPage() {
 
             <CollapsibleCard
               id="consumo.table"
-              className="tp-card"
+              className="tp-card cons-list"
               label="Todos os carros"
               head={
                 <div>
@@ -879,7 +870,7 @@ export function ConsumptionPage() {
                 />
               </div>
               {rows.length === 0 ? (
-                <div className="tp-table__empty">Nenhum carro com esse filtro.</div>
+                <EmptyState title="Nenhum carro com esse filtro" hint="Mude a busca, o recorte da frota ou a situação." />
               ) : (
                 <div className="tp-table-wrap">
                   <table className="tp-table tp-table--compact cons-table">

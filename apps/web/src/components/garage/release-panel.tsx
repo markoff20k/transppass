@@ -24,7 +24,7 @@ export function ReleasePanel({ row, onClose }: { row: GarageSheetRow; onClose: (
   if (check.isLoading || check.isError || !check.data) {
     return (
       <PanelShell row={row} letter="L" title="Liberar o carro" onClose={onClose} footer={<CloseFooter onClose={onClose} />}>
-        {check.isLoading ? <Loading text="Abrindo a ficha…" /> : <p className="gp-hint">Não foi possível abrir a ficha. Feche o painel e tente novamente.</p>}
+        {check.isLoading ? <Loading text="Abrindo a ficha" /> : <p className="gp-hint">Não foi possível abrir a ficha. Feche o painel e tente novamente.</p>}
       </PanelShell>
     );
   }
@@ -62,6 +62,9 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
   const inspects = !check.ready && check.tasks.length > 0;
   // Corretiva ainda aberta (iniciada ou não): só libera com o Líder marcando como concluída.
   const toConclude = check.ready ? [] : check.tasks.filter((t) => t.corrective && !TASK_STATUSES_SETTLED.includes(t.status));
+  // Ficha com um serviço só (contam todos os da ficha, não só os que faltam): o defeito já está na
+  // faixa do carro e não se repete. Com mais de um, cada bloco diz de qual serviço fala.
+  const soleService = row.typeLetter === 'C' && row.tasks.length === 1 && check.tasks.length <= 1;
 
   // Nada vem pré-marcado.
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -117,17 +120,26 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
         <div className="gp-block">
           <p className="gp-label">Corretiva</p>
           <div className="gp-svcs">
-            {toConclude.map((t) => (
+            {toConclude.map((t) => {
+              const inStrip = soleService;
+              const note = t.rework ? 'retrabalho' : t.status === 'PENDING' ? 'não marcada como iniciada' : null;
+              return (
               <div key={t.id} className="gp-svc" {...c.mark(`gp-done-${t.id}`)}>
-                <p className="gp-svc__name">
-                  <span className="gp-svc__n">{t.code}</span>
-                  <span>
-                    {toConclude.length === 1 && row.typeLetter === 'C'
-                      ? `${row.failure.title}${row.failure.detail ? ` · ${row.failure.detail}` : ''}`
-                      : t.description}
-                    {t.rework ? <small> · retrabalho</small> : t.status === 'PENDING' && <small> · não marcada como iniciada</small>}
-                  </span>
-                </p>
+                {inStrip ? (
+                  note && (
+                    <p className="gp-hint">
+                      {t.code} · {note}
+                    </p>
+                  )
+                ) : (
+                  <p className="gp-svc__name">
+                    <span className="gp-svc__n">{t.code}</span>
+                    <span>
+                      {t.description}
+                      {note && <small> · {note}</small>}
+                    </span>
+                  </p>
+                )}
                 <Seg
                   id={`gp-done-${t.id}`}
                   label={`Corretiva ${t.code} concluída`}
@@ -147,7 +159,8 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
                   ]}
                 />
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -161,7 +174,7 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
                 key={t.id}
                 n={i + 1}
                 task={t}
-                failure={withCause.length === 1 && row.typeLetter === 'C' ? row.failure : null}
+                failure={soleService ? row.failure : null}
                 value={causes[t.id] ?? null}
                 expanded={!!expanded[t.id]}
                 mark={c.mark(`gp-cause-${t.id}`)}
@@ -275,13 +288,16 @@ function Cause({ n, task, failure, value, expanded, mark, onExpand, onChange }: 
 
   return (
     <div className="gp-svc" {...mark}>
-      <p className="gp-svc__name">
-        <span className="gp-svc__n">{n}</span>
-        <span>
-          {name}
-          {detail && <small> · {detail}</small>}
-        </span>
-      </p>
+      {/* Um serviço só: o defeito alegado já está na faixa do carro. */}
+      {!failure && (
+        <p className="gp-svc__name">
+          <span className="gp-svc__n">{n}</span>
+          <span>
+            {name}
+            {detail && <small> · {detail}</small>}
+          </span>
+        </p>
+      )}
       <Seg id={`gp-cause-${task.id}`} label={`Defeito constatado ${n}`} layout="grid" options={options} value={value} onChange={(code) => (code === OTHER ? onExpand() : onChange(code))} />
     </div>
   );

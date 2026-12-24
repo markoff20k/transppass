@@ -19,6 +19,9 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { useFailureRules } from './failure-code.utils';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -29,10 +32,13 @@ type RuleSort = 'appliesTo' | 'code';
 
 const POSITION_TYPE_LABELS = { NONE: 'nenhuma', AXLE: 'só eixo', SIDE: 'só lado', AXLE_SIDE: 'eixo × lado' } as const;
 
+/** Texto do selo de fast-track, com a inicial maiúscula como todo selo. */
+const FAST_TRACK_LABEL = FAST_TRACK_ENABLED ? 'Fast-track' : 'Fast-track pausado';
+
 const ruleCode = (r: FailureCodeRule) => [r.failureModeCode ?? '**', r.subsystemCode ?? '***-***'].join('-');
 /** Os selos da regra, como a coluna Flags mostra. */
 const ruleFlags = (r: FailureCodeRule) =>
-  [r.isSafety && 'segurança', r.isFastTrack && (FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'), r.isDeferrable ? 'deferível' : 'não deferível'].filter(Boolean).join(' ');
+  [r.isSafety && 'segurança', r.isFastTrack && FAST_TRACK_LABEL, r.isDeferrable ? 'deferível' : 'não deferível'].filter(Boolean).join(' ');
 
 /**
  * O que o PCM administra no padrão de codificação: as regras de criticidade
@@ -89,18 +95,28 @@ export function FailureCodeRules() {
     code: ruleCode,
   });
   const pager = usePager('regras-criticidade', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
+  // As tabelas de consulta também paginam de 20 em 20.
+  const modePager = usePager('regras-criticidade.modos', modeFilters.rows.length, modeFilters.resetKey);
+  const vmrsPager = usePager('regras-criticidade.vmrs', vmrsFilters.rows.length, vmrsFilters.resetKey);
+  const positionPager = usePager('regras-criticidade.posicoes', positionFilters.rows.length, positionFilters.resetKey);
+  const vmrsPage = vmrsPager.slice([...vmrsFilters.rows]);
   return (
-    <section className="tp-card fcode-rules">
-      <div className="tp-card__head">
-        <div>
-          <h3>Padrão de codificação de falhas</h3>
-          <span className="chart__hint">Modo × Sistema/Subsistema (VMRS) × Posição — 32 modos, 13 sistemas, 52 subsistemas. As regras de criticidade são do PCM.</span>
-        </div>
-        <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setOpen(true)}>
-          <Plus size={14} /> Nova regra
-        </button>
-      </div>
-
+    <CollapsibleCard
+      id="cad-catalogo.padrao"
+      className="tp-card fcode-rules"
+      label="Padrão de codificação de falhas"
+      head={
+        <>
+          <div>
+            <h3>Padrão de codificação de falhas</h3>
+            <span className="chart__hint">Modo × Sistema/Subsistema (VMRS) × Posição — 32 modos, 13 sistemas, 52 subsistemas. As regras de criticidade são do PCM.</span>
+          </div>
+          <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setOpen(true)}>
+            <Plus size={14} /> Nova regra
+          </button>
+        </>
+      }
+    >
       <div className="fcode-rules__grid">
         <div className="tp-stack">
           <div className="tp-card__head">
@@ -111,6 +127,15 @@ export function FailureCodeRules() {
             <FilterTools filters={filters} />
           </div>
           <div className="tp-alert tp-alert--warning">Carga inicial proposta: o padrão define a codificação, não a criticidade. A criticidade de cada código deve ser validada pela Manutenção e pelo PCM.</div>
+          {rules.isError ? (
+            <QueryError onRetry={() => void rules.refetch()} busy={rules.isFetching} />
+          ) : !rules.isPending && (rules.data ?? []).length === 0 ? (
+            <EmptyState
+              title="Nenhuma regra cadastrada"
+              hint="Sem regra, tudo resolve pelo item do catálogo ou pelo padrão (deferível)."
+              action={<button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setOpen(true)}><Plus size={14} aria-hidden /> Nova regra</button>}
+            />
+          ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead>
@@ -130,9 +155,9 @@ export function FailureCodeRules() {
                     <td>{describe(r)}</td>
                     <td><code className="tp-code">{ruleCode(r)}</code></td>
                     <td>
-                      <span className="tp-row">
+                      <span className="tp-row fcode-rules__flags">
                         {r.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
-                        {r.isFastTrack && <span className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`} title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}>{FAST_TRACK_ENABLED ? 'fast-track' : 'fast-track pausado'}</span>}
+                        {r.isFastTrack && <span className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`} title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}>{FAST_TRACK_LABEL}</span>}
                         {r.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
                       </span>
                     </td>
@@ -142,16 +167,16 @@ export function FailureCodeRules() {
                     </td>
                   </tr>
                 ))}
-                {(rules.data ?? []).length === 0 && <tr><td colSpan={5} className="tp-table__empty">Nenhuma regra — tudo resolve pelo item do catálogo ou pelo padrão (deferível).</td></tr>}
               </tbody>
             </table>
             <Pager pager={pager} label="regras" />
           </div>
+          )}
           {error && <p className="tp-error">{error}</p>}
         </div>
 
         <div className="fcode-ref">
-          <details>
+          <details className="tp-disclosure">
             <summary>Modos de falha ({FAILURE_MODES.length}) {modeFilters.active && <FilterTools filters={modeFilters} />}</summary>
             <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact tp-table--filters">
               <thead>
@@ -160,13 +185,13 @@ export function FailureCodeRules() {
               </thead>
               <tbody>
                 <FilterEmpty filters={modeFilters} colSpan={2}>Nenhum modo com esses filtros.</FilterEmpty>
-                {modeFilters.rows.map((m) => (
+                {modePager.slice([...modeFilters.rows]).map((m) => (
                   <tr key={m.code}><td className="is-strong">{m.code}</td><td>{m.name}<span className="tp-help" style={{ display: 'block' }}>{m.description}</span></td></tr>
                 ))}
               </tbody>
-            </table></div>
+            </table><Pager pager={modePager} label="modos" /></div>
           </details>
-          <details>
+          <details className="tp-disclosure">
             <summary>Sistemas e subsistemas VMRS ({VMRS_SYSTEMS.length} / {VMRS_SUBSYSTEMS.length}) {vmrsFilters.active && <FilterTools filters={vmrsFilters} />}</summary>
             <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact tp-table--filters">
               <thead>
@@ -176,18 +201,18 @@ export function FailureCodeRules() {
               <tbody>
                 <FilterEmpty filters={vmrsFilters} colSpan={3}>Nenhum subsistema com esses filtros.</FilterEmpty>
                 {/* Com filtro ligado, o sistema sem subsistema na lista sai junto. */}
-                {VMRS_SYSTEMS.filter((sys) => !vmrsFilters.active || vmrsFilters.rows.some((s) => s.systemCode === sys.code)).map((sys) => (
+                {VMRS_SYSTEMS.filter((sys) => vmrsPage.some((s) => s.systemCode === sys.code)).map((sys) => (
                   <Fragment key={sys.code}>
                     <tr><td className="is-strong" colSpan={3}>{sys.code} — {sys.name}</td></tr>
-                    {vmrsFilters.rows.filter((s) => s.systemCode === sys.code).map((s) => (
+                    {vmrsPage.filter((s) => s.systemCode === sys.code).map((s) => (
                       <tr key={s.code}><td className="tp-muted">{s.code}</td><td>{s.name}{s.isGeneric ? ' (genérico)' : ''}</td><td className="tp-muted">{POSITION_TYPE_LABELS[s.positionType]}</td></tr>
                     ))}
                   </Fragment>
                 ))}
               </tbody>
-            </table></div>
+            </table><Pager pager={vmrsPager} label="subsistemas" /></div>
           </details>
-          <details>
+          <details className="tp-disclosure">
             <summary>Posições {positionFilters.active && <FilterTools filters={positionFilters} />}</summary>
             <div className="tp-table-wrap tp-table-wrap--flat"><table className="tp-table tp-table--compact tp-table--filters">
               <thead>
@@ -196,15 +221,15 @@ export function FailureCodeRules() {
               </thead>
               <tbody>
                 <FilterEmpty filters={positionFilters} colSpan={2}>Nenhuma posição com esses filtros.</FilterEmpty>
-                {positionFilters.rows.map((p) => <tr key={p.code}><td className="is-strong">{p.code}</td><td>{p.name}</td></tr>)}
+                {positionPager.slice([...positionFilters.rows]).map((p) => <tr key={p.code}><td className="is-strong">{p.code}</td><td>{p.name}</td></tr>)}
               </tbody>
-            </table></div>
+            </table><Pager pager={positionPager} label="posições" /></div>
           </details>
         </div>
       </div>
 
       <RuleDrawer open={open} onClose={() => setOpen(false)} onDone={() => { setOpen(false); void queryClient.invalidateQueries({ queryKey: ['catalog', 'failure-rules'] }); }} />
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -230,7 +255,8 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
     mutation.mutate(parsed.data);
   };
   const subsystems = VMRS_SUBSYSTEMS.filter((s) => s.systemCode === form.systemCode);
-  // Basta um dos dois: modo de falha ou subsistema (os dois campos ficam marcados até um ser escolhido).
+  // Basta um dos dois: modo de falha ou subsistema. Só esses dois campos ficam marcados, com a mesma borda, até um ser
+  // escolhido. O Sistema é só o recorte da lista de subsistemas: sem ele a lista vem inteira, agrupada por sistema.
   const req = useRequired([
     { id: 'fr-mode', label: 'Modo de falha ou subsistema', ok: Boolean(form.failureModeCode || form.subsystemCode) },
   ]);
@@ -238,23 +264,37 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
     <Drawer open={open} onClose={onClose} eyebrow="Padrão de codificação" title="Nova regra de criticidade" description="Vale para um modo, um subsistema ou a combinação. A mais específica vence."
       footer={<><MissingHint req={req} /><button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button><button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={submit}>Criar regra</button></>}>
       <div className="tp-stack">
-        <label className="tp-field" {...req.mark('fr-mode')}><span className="tp-label">Modo de falha <span className="tp-label__hint">opcional</span></span>
+        <label className="tp-field" {...req.mark('fr-mode')}><span className="tp-label">Modo de falha <span className="tp-label__hint">um dos dois</span></span>
           <select id="fr-mode" className="tp-select" value={form.failureModeCode} onChange={(e) => setForm((f) => ({ ...f, failureModeCode: e.target.value }))}>
             <option value="">Qualquer modo</option>
             {FAILURE_MODES.map((m) => <option key={m.code} value={m.code}>{m.code} — {m.name}</option>)}
           </select>
         </label>
         <div className="tp-grid-2">
-          <label className="tp-field"><span className="tp-label">Sistema <span className="tp-label__hint">opcional</span></span>
+          <label className="tp-field"><span className="tp-label">Sistema</span>
             <select className="tp-select" value={form.systemCode} onChange={(e) => setForm((f) => ({ ...f, systemCode: e.target.value, subsystemCode: '' }))}>
               <option value="">Qualquer sistema</option>
               {VMRS_SYSTEMS.map((s) => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
             </select>
           </label>
-          <label className="tp-field" {...req.mark('fr-mode')}><span className="tp-label">Subsistema</span>
-            <select className="tp-select" value={form.subsystemCode} disabled={!form.systemCode} onChange={(e) => setForm((f) => ({ ...f, subsystemCode: e.target.value }))}>
-              <option value="">Selecione…</option>
-              {subsystems.map((s) => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
+          <label className="tp-field" {...req.mark('fr-mode')}><span className="tp-label">Subsistema <span className="tp-label__hint">um dos dois</span></span>
+            <select
+              className="tp-select"
+              value={form.subsystemCode}
+              onChange={(e) => {
+                const code = e.target.value;
+                const system = VMRS_SUBSYSTEMS.find((s) => s.code === code)?.systemCode;
+                setForm((f) => ({ ...f, subsystemCode: code, systemCode: system ?? f.systemCode }));
+              }}
+            >
+              <option value="">Qualquer subsistema</option>
+              {form.systemCode
+                ? subsystems.map((s) => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)
+                : VMRS_SYSTEMS.map((sys) => (
+                    <optgroup key={sys.code} label={`${sys.code} — ${sys.name}`}>
+                      {VMRS_SUBSYSTEMS.filter((s) => s.systemCode === sys.code).map((s) => <option key={s.code} value={s.code}>{s.code} — {s.name}</option>)}
+                    </optgroup>
+                  ))}
             </select>
           </label>
         </div>

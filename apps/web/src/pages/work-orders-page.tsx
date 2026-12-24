@@ -34,6 +34,9 @@ import { MaintenanceHistorySection } from './work-orders-history';
 import { PageReading } from '@/features/ia/page-reading';
 import { StageLine } from '@/components/work-orders/stage-line';
 import { shortFailure } from '@/components/queue/garage-board';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 
 /**
  * Filtro de estado com os nomes da oficina, os mesmos da Garagem (21/12/2026). Os da OS aberta
@@ -437,8 +440,11 @@ export function WorkOrdersPage() {
 
       <PageReading page="work-orders" subject="as ordens de serviço" />
 
-      <section className="tp-card">
-        <div className="tp-card__head">
+      <CollapsibleCard
+        id="os.lista"
+        className="tp-card wo-ccard"
+        label={view === 'board' ? 'Quadro da garagem' : 'Ordens de serviço'}
+        head={
           <div>
             <h3>{view === 'board' ? 'Quadro da garagem' : 'Ordens de serviço'}</h3>
             <span className="chart__hint">
@@ -447,8 +453,9 @@ export function WorkOrdersPage() {
                 : 'as OS do sistema e as importadas do sistema legado no período; clique na OS do sistema para abrir as sub-OS, os portões e o relógio'}
             </span>
           </div>
-        </div>
-        <div className="tp-toolbar">
+        }
+      >
+        <div className="tp-toolbar wo-toolbar">
           <label className="tp-search">
             <Search size={15} aria-hidden />
             <input
@@ -489,7 +496,6 @@ export function WorkOrdersPage() {
           </span>
           <select
             className="tp-select"
-            style={{ maxWidth: 260 }}
             value={status}
             onChange={(e) => setStatus(e.target.value)}
             aria-label="Estado"
@@ -593,6 +599,11 @@ export function WorkOrdersPage() {
 
         {isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : (view === 'board' || openFilter ? openQuery.isError && !openQuery.data : listQuery.isError && !listQuery.data) ? (
+          <QueryError
+            onRetry={() => void (view === 'board' || openFilter ? openQuery : listQuery).refetch()}
+            busy={(view === 'board' || openFilter ? openQuery : listQuery).isFetching}
+          />
         ) : view === 'board' ? (
           <div className="wob" data-focus={focus ?? undefined}>
             {COLUMNS.map((col) => {
@@ -633,16 +644,21 @@ export function WorkOrdersPage() {
             })}
           </div>
         ) : rows.length === 0 ? (
-          <div className="tp-table__empty">Nenhuma OS com esses filtros.</div>
+          filtersOn ? (
+            // O botão de limpar já está na linha da contagem, logo acima: aqui vai só o texto, para não repetir a ação.
+            <EmptyState title="Nenhuma OS com esses filtros" hint="Use Limpar filtros, acima da tabela, para ver todas as OS." />
+          ) : (
+            <EmptyState title="Nenhuma OS no período" hint="Escolha outro período no botão de datas, acima da tabela." />
+          )
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table">
+            <table className="tp-table wo-table">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>OS</SortTh>
                   <SortTh col="vehicleCode" sort={sort} onSort={toggleSort}>Carro</SortTh>
                   <th>Motivo</th>
-                  <SortTh col="type" sort={sort} onSort={toggleSort}>Tipo</SortTh>
+                  <SortTh col="type" sort={sort} onSort={toggleSort} className="wo-table__type">Tipo</SortTh>
                   <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
                   <SortTh col="openedAt" sort={sort} onSort={toggleSort} className="is-num">Relógio</SortTh>
                   <SortTh col="estimatedCompletionAt" sort={sort} onSort={toggleSort}>Previsão</SortTh>
@@ -678,7 +694,15 @@ export function WorkOrdersPage() {
                       <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 260 }}>
                         {shortFailure(row.reason)}
                       </td>
-                      <td className="tp-muted">{typeLabel(row)}</td>
+                      <td className="tp-muted wo-table__type">
+                        {row.withPreventive ? (
+                          <>
+                            Corretiva <span className="wo-table__plus">+ preventiva</span>
+                          </>
+                        ) : (
+                          typeLabel(row)
+                        )}
+                      </td>
                       <td>
                         <OfficeStatusBadge of={officeOf(row)} />
                         {row.execution === WorkOrderExecution.THIRD_PARTY && (
@@ -686,7 +710,7 @@ export function WorkOrdersPage() {
                             className="tp-badge tp-badge--status tp-badge--warning td-badge-below"
                             title={row.supplierName ?? undefined}
                           >
-                            terceiro
+                            Terceiro
                           </span>
                         )}
                         {/* O selo diz a situação; embaixo, a etapa e o que falta (a mesma das outras telas). */}
@@ -720,7 +744,7 @@ export function WorkOrdersPage() {
                         ) : (
                           <span
                             className="tp-progress"
-                            title={`${row.tasksDone} de ${row.taskCount} sub-OS concluída(s)`}
+                            title={`${row.tasksDone} de ${row.taskCount} sub-OS ${row.taskCount === 1 ? 'concluída' : 'concluídas'}`}
                           >
                             <i className="tp-progress__bar" aria-hidden>
                               <b style={{ width: `${pct}%` }} />
@@ -739,7 +763,7 @@ export function WorkOrdersPage() {
             <Pager pager={pager} label="OS" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <MaintenanceHistorySection />
       <NewWorkOrderDrawer open={creating} onClose={() => setCreating(false)} />
@@ -782,7 +806,7 @@ function BoardCard({ row, office, awaiting = false }: { row: WorkOrderSummary; o
           <b><CarCode code={row.vehicleCode} /></b>
           <span className="wob-card__type">
             {typeLabel(row)}
-            {row.execution === WorkOrderExecution.THIRD_PARTY ? ' · terceiro' : ''}
+            {row.execution === WorkOrderExecution.THIRD_PARTY && <span className="wob-card__third"> · terceiro</span>}
           </span>
         </div>
       </div>

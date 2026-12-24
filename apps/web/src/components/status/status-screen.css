@@ -43,6 +43,17 @@
 
 .st-tech > summary { cursor: pointer; text-align: right; }
 
+/* Na Garagem vazia o canto direito é a cena: o link fica na coluna de texto, na linha do rodapé, alinhado
+   à direita dela. As contas repetem a régua da composição (variants/empty-bay.css, .st-vaga__comp). */
+.st-screen[data-variant='vaga'] .st-tech {
+  --st-vaga-em: clamp(13.5px, min(1.08vw, 2vh), 17px);
+  right: auto;
+  left: max(3 * var(--st-vaga-em), (100vw - 1680px) / 2);
+  bottom: max(1.7 * var(--st-vaga-em), (100vh - 920px) / 2);
+  width: min(36 * var(--st-vaga-em), 100vw - 6 * var(--st-vaga-em));
+  max-width: none;
+}
+
 .st-tech > pre {
   max-height: 180px;
   margin: var(--tp-space-2) 0 0;

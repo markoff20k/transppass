@@ -35,6 +35,9 @@ export function PeriodPanel({
   validate,
   compare,
   className,
+  title,
+  allOption,
+  openEnded,
 }: {
   id: string;
   /** Período vigente (AAAA-MM-DD, inclusivo). */
@@ -47,22 +50,47 @@ export function PeriodPanel({
   validate: (from: string, to: string) => string | null;
   compare: (from: string, to: string) => PeriodPanelComparison | null;
   className?: string;
+  /** Título do painel quando ele não escolhe o período de análise da tela ("Data do registro"). */
+  title?: string;
+  /**
+   * Filtro de data que pode ficar vazio: a opção "sem período" no alto dos atalhos. Enquanto ela
+   * vale (`active`), nenhum atalho, mês ou intervalo aparece marcado e o rodapé diz só o nome dela.
+   */
+  allOption?: { label: string; hint?: string; active: boolean; onChoose: () => void };
+  /**
+   * Filtro de data que aceita um lado só ("desde 1 dez", "até 24 dez"). `from` e `to` são o que está
+   * aplicado, com o lado aberto vazio. No intervalo, uma data só já vale e sai por `onChoose`, também com
+   * o outro lado vazio; `label` dá o nome do intervalo aberto para o rodapé. Enquanto o aplicado é
+   * aberto, nenhum atalho ou mês aparece marcado.
+   */
+  openEnded?: { from: string; to: string; label: (from: string, to: string) => string; onChoose: (from: string, to: string) => void };
 }) {
   const { t } = useI18n();
   const today = todayIso();
   const thisYear = Number(today.slice(0, 4));
   const [year, setYear] = useState(Number(from.slice(0, 4)));
-  const [draftFrom, setDraftFrom] = useState(from);
-  const [draftTo, setDraftTo] = useState(to);
+  // Sem período aplicado: `from` e `to` só situam o calendário; nada vem marcado nem preenchido.
+  const unset = allOption?.active ?? false;
+  const openApplied = openEnded != null && !unset && Boolean(openEnded.from) !== Boolean(openEnded.to);
+  const [draftFrom, setDraftFrom] = useState(unset ? '' : openApplied ? openEnded.from : from);
+  const [draftTo, setDraftTo] = useState(unset ? '' : openApplied ? openEnded.to : to);
   const first = useRef<HTMLButtonElement>(null);
   // Foco no primeiro atalho sem rolar a página: o painel ainda pode estar sendo posicionado.
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
 
   const current = makePeriod(from, to);
-  const error = validate(draftFrom, draftTo);
-  const draft = error ? null : makePeriod(draftFrom, draftTo);
-  const previewing = draft !== null && (draft.from !== current.from || draft.to !== current.to);
-  const shown = previewing ? draft : current;
+  // Os dois campos vazios não pedem nada onde o filtro pode ficar sem data ou com um lado só: sem aviso, botão apagado.
+  const blank = (unset || openEnded != null) && !draftFrom && !draftTo;
+  // Um lado só, onde o filtro aceita: a data preenchida passa pelas mesmas regras de um dia.
+  const oneSided = openEnded != null && Boolean(draftFrom) !== Boolean(draftTo);
+  const error = blank ? null : oneSided ? validate(draftFrom || draftTo, draftFrom || draftTo) : validate(draftFrom, draftTo);
+  const draft = error || blank || oneSided ? null : makePeriod(draftFrom, draftTo);
+  const openDraft = oneSided && !error && !(openApplied && draftFrom === openEnded.from && draftTo === openEnded.to);
+  const previewing = openDraft || (draft !== null && (unset || openApplied || draft.from !== current.from || draft.to !== current.to));
+  const shown = draft !== null && previewing ? draft : current;
+  // O rodapé diz o intervalo aberto pelo nome dele, sem contar dias: ele não tem fim (ou começo).
+  const openName = openEnded == null ? null : openDraft ? openEnded.label(draftFrom, draftTo) : openApplied && !previewing ? openEnded.label(openEnded.from, openEnded.to) : null;
+  const unmarked = unset || openApplied;
   const cmp = compare(shown.from, shown.to);
   // Rodapé: o nome do atalho quando o período é um deles ("Anteontem"); sem atalho, o nome que o
   // período tiver, e as datas só quando dizem algo além do nome (nunca "12 dez 2026 · 12 dez 2026").
@@ -83,16 +111,16 @@ export function PeriodPanel({
   };
   const monthStart = (m0: number) => isoOf(year, m0, 1);
   const quarterStart = (q: number) => isoOf(year, (q - 1) * 3, 1);
-  const isMonth = (m0: number) => current.kind === 'month' && current.from === monthStart(m0);
-  const isQuarter = (q: number) => current.kind === 'quarter' && current.from === quarterStart(q);
-  const isYear = current.kind === 'year' && current.from === isoOf(year, 0, 1);
+  const isMonth = (m0: number) => !unmarked && current.kind === 'month' && current.from === monthStart(m0);
+  const isQuarter = (q: number) => !unmarked && current.kind === 'quarter' && current.from === quarterStart(q);
+  const isYear = !unmarked && current.kind === 'year' && current.from === isoOf(year, 0, 1);
   const currentM0 = Number(today.slice(5, 7)) - 1;
   const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
 
   return (
     <div id={id} role="dialog" aria-modal="false" aria-label={t.period.choose} className={`period__panel${className ? ` ${className}` : ''}`}>
       <div className="period__panel-head">
-        <span>{t.period.title}</span>
+        <span>{title ?? t.period.title}</span>
         <button type="button" className="period__close" aria-label={t.period.close} onClick={onClose}>
           <X size={16} aria-hidden />
         </button>
@@ -100,10 +128,17 @@ export function PeriodPanel({
 
       <div className="period__body">
         <div className="period__presets" role="group" aria-label={t.period.shortcuts}>
+          {allOption && (
+            <button ref={first} type="button" className={`period__preset${unset ? ' is-active' : ''}`} aria-pressed={unset} onClick={allOption.onChoose}>
+              <span>{allOption.label}</span>
+              {allOption.hint && <span className="period__preset-range">{allOption.hint}</span>}
+              {unset && <Check size={14} aria-hidden className="period__check" />}
+            </button>
+          )}
           {presets.map((pr, i) => {
-            const active = pr.from === current.from && pr.to === current.to;
+            const active = !unmarked && pr.from === current.from && pr.to === current.to;
             return (
-              <button key={pr.id} ref={i === 0 ? first : undefined} type="button" className={`period__preset${active ? ' is-active' : ''}`} aria-pressed={active} onClick={() => onChoose(pr.from, pr.to)}>
+              <button key={pr.id} ref={i === 0 && !allOption ? first : undefined} type="button" className={`period__preset${active ? ' is-active' : ''}`} aria-pressed={active} onClick={() => onChoose(pr.from, pr.to)}>
                 <span>{pr.label}</span>
                 <span className="period__preset-range">{rangeLabel(pr.from, pr.to)}</span>
                 {active && <Check size={14} aria-hidden className="period__check" />}
@@ -164,7 +199,8 @@ export function PeriodPanel({
             className="period__custom"
             onSubmit={(e) => {
               e.preventDefault();
-              if (draft) onChoose(draft.from, draft.to);
+              if (openDraft) openEnded?.onChoose(draftFrom, draftTo);
+              else if (draft) onChoose(draft.from, draft.to);
             }}
           >
             <span className="period__custom-title">{t.period.customTitle}</span>
@@ -185,11 +221,21 @@ export function PeriodPanel({
       </div>
 
       <div className={`period__foot${previewing ? ' is-preview' : ''}`}>
-        <span>
-          <b>{shownName}</b>
-          {shownName !== shownRange && <> · {shownRange}</>} · {shown.days} {shown.days === 1 ? t.period.day : t.period.days}
-        </span>
-        {cmp && <span className="tp-muted">{fill(t.period.comparesWith, { name: cmp.name, range: cmp.range })}</span>}
+        {unset && !previewing ? (
+          <span>
+            <b>{allOption?.label}</b>
+          </span>
+        ) : openName ? (
+          <span>
+            <b>{openName}</b>
+          </span>
+        ) : (
+          <span>
+            <b>{shownName}</b>
+            {shownName !== shownRange && <> · {shownRange}</>} · {shown.days} {shown.days === 1 ? t.period.day : t.period.days}
+          </span>
+        )}
+        {cmp && !(unset && !previewing) && !openName && <span className="tp-muted">{fill(t.period.comparesWith, { name: cmp.name, range: cmp.range })}</span>}
       </div>
     </div>
   );

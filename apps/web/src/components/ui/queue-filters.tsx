@@ -11,8 +11,10 @@ const nf = (n: number) => n.toLocaleString('pt-BR');
  * Com "Filtros" aberto vem junto o painel de campos empilhados (`QueueFilterPanel`): no celular ele
  * fica no lugar da linha de filtros da tabela, que rola de lado e esconde as colunas do fim;
  * `panel="always"` é para a fila sem tabela (os cartões da Limpeza), em qualquer largura.
+ * `toggle={false}` tira o botão "Filtros" (e o painel) enquanto não há tabela para filtrar: fila vazia,
+ * carregando ou com erro. O recorte da frota fica.
  */
-export function QueueFilterBar<T>({ q, panel = 'narrow' }: { q: QueueFilters<T>; panel?: 'narrow' | 'always' }) {
+export function QueueFilterBar<T>({ q, panel = 'narrow', toggle = true }: { q: QueueFilters<T>; panel?: 'narrow' | 'always'; toggle?: boolean }) {
   const { filters, open, setOpen, columnOn } = q;
   return (
     <>
@@ -32,19 +34,21 @@ export function QueueFilterBar<T>({ q, panel = 'narrow' }: { q: QueueFilters<T>;
             </button>
           </>
         )}
-        <button
-          type="button"
-          className={`tp-btn tp-btn--ghost tp-btn--sm gs-filterbtn${open ? ' is-open' : ''}`}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          title={open ? 'Esconder os filtros' : 'Buscar e filtrar'}
-        >
-          <FilterIcon size={15} aria-hidden />
-          <span>Filtros</span>
-        </button>
+        {toggle && (
+          <button
+            type="button"
+            className={`tp-btn tp-btn--ghost tp-btn--sm gs-filterbtn${open ? ' is-open' : ''}`}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            title={open ? 'Esconder os filtros' : 'Buscar e filtrar'}
+          >
+            <FilterIcon size={15} aria-hidden />
+            <span>Filtros</span>
+          </button>
+        )}
       </div>
     </div>
-    {open && <QueueFilterPanel filters={filters} always={panel === 'always'} />}
+    {toggle && open && <QueueFilterPanel filters={filters} always={panel === 'always'} />}
     </>
   );
 }

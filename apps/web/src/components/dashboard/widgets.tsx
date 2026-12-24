@@ -103,6 +103,9 @@ export function WidgetPeriodPicker({
   tooLong,
   noCompare = false,
   previousRange,
+  panelTitle,
+  allOption,
+  openEnded,
 }: {
   value: WidgetPeriod;
   onChange: (p: WidgetPeriod) => void;
@@ -122,6 +125,12 @@ export function WidgetPeriodPicker({
    * prévia de outro período o painel calcula os dias anteriores.
    */
   previousRange?: { from: string; to: string } | null;
+  /** Título do painel quando o botão não é o período de análise (filtro de data de uma tabela). */
+  panelTitle?: string;
+  /** Filtro que pode ficar sem data: a opção "todas" no alto dos atalhos; `active` quando é ela que vale. */
+  allOption?: { label: string; hint?: string; active: boolean; onChoose: () => void };
+  /** Filtro que aceita um lado só ("desde", "até"): o aplicado, o nome do intervalo aberto e por onde ele sai. */
+  openEnded?: { from: string; to: string; label: (from: string, to: string) => string; onChoose: (from: string, to: string) => void };
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -227,7 +236,7 @@ export function WidgetPeriodPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        title={title ?? `${shownLabel} · ${rangeLabel(from, to)}`}
+        title={title ?? (shownLabel === rangeLabel(from, to) ? shownLabel : `${shownLabel} · ${rangeLabel(from, to)}`)}
         onClick={() => setOpen((o) => !o)}
       >
         <CalendarDays size={13} aria-hidden className="wperiod__icon" />
@@ -249,6 +258,25 @@ export function WidgetPeriodPicker({
                 validate={validate}
                 compare={compare}
                 className="wperiod__panel"
+                title={panelTitle}
+                allOption={
+                  allOption && {
+                    ...allOption,
+                    onChoose: () => {
+                      allOption.onChoose();
+                      close();
+                    },
+                  }
+                }
+                openEnded={
+                  openEnded && {
+                    ...openEnded,
+                    onChoose: (f, tt) => {
+                      openEnded.onChoose(f, tt);
+                      close();
+                    },
+                  }
+                }
               />
             </div>
           </>,

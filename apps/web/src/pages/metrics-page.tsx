@@ -13,7 +13,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownRight, ArrowUpRight, Fuel, Minus, Zap } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Fuel, Minus, Zap } from 'lucide-react';
 import {
   DOWNTIME_CAUSE_LABELS,
   METRIC_KEY_LABELS,
@@ -43,6 +43,9 @@ import { fmtRatio } from '@/lib/consumption';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { useTableFilters } from '@/lib/table-filters';
 import { ResponseTimesCard } from '@/components/metrics/response-times-card';
+import { QueryError } from '@/components/ui/query-error';
+import { IaName } from '@/features/ia/ia-mark';
+import type { ReactNode } from 'react';
 
 /** Esqueleto de uma faixa de KPIs: os cartões no lugar, cinza, até o número chegar. */
 function KpiSkeleton({ count, two = false }: { count: number; two?: boolean }) {
@@ -58,12 +61,15 @@ function KpiSkeleton({ count, two = false }: { count: number; two?: boolean }) {
 /** Um tema ainda calculando: cabeçalho real e esqueleto no lugar dos cartões (com o loader da marca quando a espera é longa). */
 function SectionSkeleton({
   title,
+  heading,
   hint,
   kpis = 4,
   two = false,
   loader,
 }: {
   title: string;
+  /** O título como aparece no cartão carregado, quando leva o nome da ia.Transppass em laranja. */
+  heading?: ReactNode;
   hint: string;
   kpis?: number;
   two?: boolean;
@@ -73,7 +79,7 @@ function SectionSkeleton({
     <section className="tp-card metrics-skel" aria-busy="true" aria-label={`${title}: carregando`}>
       <div className="tp-card__head">
         <div>
-          <h3>{title}</h3>
+          <h3>{heading ?? title}</h3>
           <span className="chart__hint">{hint}</span>
         </div>
       </div>
@@ -88,21 +94,37 @@ function SectionSkeleton({
   );
 }
 
+/** As dicas dos cartões: as mesmas no esqueleto e no cartão carregado, para nada mudar de texto quando o dado chega. */
+const HINTS = {
+  reading: `a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`,
+  reliability: 'MKBF é a métrica norte: km da frota dividido pelas quebras (fichas A, S e T)',
+  operation:
+    'frota que saiu e viagens cumpridas, da planilha carro-linha-dia e da planilha de viagens (SPTrans); a programação de frota é estimada pelos dias comparáveis até a escala chegar',
+  consumption: 'rendimento da frota no mês, da planilha de abastecimento e recarga; o detalhe carro a carro está em Consumo',
+  board: 'o quadro da garagem, dia a dia, lido das planilhas; clique num dia para ver o que aconteceu',
+};
+const READING_HEADING = (
+  <>
+    Leitura do mês · <IaName />
+  </>
+);
+
 /** A página inteira antes do primeiro dado: a estrutura já aparece, o conteúdo chega por tema. */
 function PageSkeleton({ monthLabel }: { monthLabel: string }) {
   return (
     <div className="metrics-skel__page" aria-busy="true">
       <SectionSkeleton
         title={`Leitura do mês · ${brand.ia}`}
-        hint="a leitura do mês: o que fugiu do padrão e por quê"
+        heading={READING_HEADING}
+        hint={HINTS.reading}
         loader={`Calculando ${monthLabel}`}
       />
-      <SectionSkeleton title="Confiabilidade" hint="MKBF, km rodados, quebras e OS liberadas" />
-      <SectionSkeleton title="Operação" hint="cumprimento de frota e de viagens" />
-      <SectionSkeleton title="Consumo" hint="rendimento da frota no mês" kpis={2} two />
+      <SectionSkeleton title="Confiabilidade" hint={`${monthLabel} · ${HINTS.reliability}`} />
+      <SectionSkeleton title="Operação" hint={HINTS.operation} />
+      <SectionSkeleton title="Consumo" hint={HINTS.consumption} kpis={2} two />
       <SectionSkeleton
         title="Acompanhamento diário"
-        hint="o quadro da garagem, dia a dia"
+        hint={HINTS.board}
         loader="Montando o quadro"
       />
     </div>
@@ -139,11 +161,11 @@ function Delta({
   return (
     <span className={`tp-kpi__note metrics-delta ${flat ? '' : good ? 'is-good' : 'is-bad'}`}>
       {flat ? (
-        <Minus size={13} aria-hidden />
+        <Minus size={14} aria-hidden />
       ) : good ? (
-        <ArrowUpRight size={13} aria-hidden />
+        <ArrowUpRight size={14} aria-hidden />
       ) : (
-        <ArrowDownRight size={13} aria-hidden />
+        <ArrowDownRight size={14} aria-hidden />
       )}
       {flat ? (perDay ? 'por dia, igual a' : 'igual a') : `${good ? 'melhorou' : 'piorou'} ${pct}${perDay ? ' por dia' : ''} vs`} {label}
     </span>
@@ -434,8 +456,8 @@ function ConsumptionKpi({
           />
           <span className="tp-kpi__note">
             {data.vehicles} carros · {data.high} acima do grupo · {data.watch} em atenção ·{' '}
-            <Link to={href} className="tp-kpi__link">
-              carro a carro
+            <Link to={href} className="tp-kpi__link metrics-link">
+              carro a carro <ArrowRight size={12} aria-hidden />
             </Link>
           </span>
         </>
@@ -477,7 +499,7 @@ export function MetricsPage() {
 
   const [month, setMonth] = useReferenceMonth();
   const monthLabel = formatMonth(month);
-  const { data, isPending, isError, isPlaceholderData } = useQuery({
+  const { data, isPending, isError, isPlaceholderData, isFetching, refetch } = useQuery({
     ...metricsQuery(month),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
@@ -528,7 +550,12 @@ export function MetricsPage() {
   ]);
 
   if (isPending) return <PageSkeleton monthLabel={monthLabel} />;
-  if (isError || !data) return <p className="tp-error">Falha ao carregar os indicadores.</p>;
+  if (isError || !data)
+    return (
+      <section className="tp-card">
+        <QueryError message="Não foi possível carregar os indicadores." onRetry={() => void refetch()} busy={isFetching} />
+      </section>
+    );
   // O quadro é mais pesado que o resto (12 meses de frota, viagens e quebras): enquanto não chega, os temas
   // que dependem dele ficam no esqueleto, com o loader da marca onde a espera é maior.
   const boardLoading = !board && boardQ.isPending;
@@ -580,23 +607,18 @@ export function MetricsPage() {
       {boardLoading && (
         <SectionSkeleton
           title={`Leitura do mês · ${brand.ia}`}
-          hint="o que fugiu do padrão e por quê; clique numa data para abrir o dia"
+          heading={READING_HEADING}
+          hint={HINTS.reading}
           loader={`Lendo ${monthLabel}`}
         />
       )}
       {boardFailed && (
         <section className="tp-card">
-          <div className="tp-alert tp-alert--warning dash-error" role="status">
-            <span>Não foi possível montar o quadro diário e a leitura do mês.</span>
-            <button
-              type="button"
-              className="tp-btn tp-btn--secondary tp-btn--sm"
-              onClick={() => void boardQ.refetch()}
-              disabled={boardQ.isFetching}
-            >
-              Tentar de novo
-            </button>
-          </div>
+          <QueryError
+            message="Não foi possível montar o quadro diário e a leitura do mês."
+            onRetry={() => void boardQ.refetch()}
+            busy={boardQ.isFetching}
+          />
         </section>
       )}
 
@@ -609,8 +631,7 @@ export function MetricsPage() {
             <h3>Confiabilidade</h3>
             <span className="chart__hint">
               {monthLabel}
-              {month.isCurrent ? ' (até agora)' : ''} · MKBF é a métrica norte: km da frota dividido
-              pelas quebras (fichas A, S e T)
+              {month.isCurrent ? ' (até agora)' : ''} · {HINTS.reliability}
             </span>
           </div>
         }
@@ -685,13 +706,13 @@ export function MetricsPage() {
       {boardLoading && (
         <SectionSkeleton
           title="Operação"
-          hint="frota que saiu e viagens cumpridas, da planilha carro-linha-dia e da planilha de viagens (SPTrans)"
+          hint={HINTS.operation}
         />
       )}
       {boardLoading && (
         <SectionSkeleton
           title="Consumo"
-          hint="rendimento da frota no mês, da planilha de abastecimento e recarga"
+          hint={HINTS.consumption}
           kpis={2}
           two
         />
@@ -699,7 +720,7 @@ export function MetricsPage() {
       {boardLoading && (
         <SectionSkeleton
           title="Acompanhamento diário"
-          hint="o quadro da garagem, dia a dia, lido das planilhas"
+          hint={`${HINTS.board}${canEditTargets ? ' · meta e responsável se editam na própria célula' : ''}`}
           loader="Montando o quadro"
         />
       )}
@@ -712,9 +733,7 @@ export function MetricsPage() {
             <div>
               <h3>Operação</h3>
               <span className="chart__hint">
-                frota que saiu e viagens cumpridas, da planilha carro-linha-dia e da planilha de
-                viagens (SPTrans); a programação de frota é estimada pelos dias comparáveis até a
-                escala chegar
+                {HINTS.operation}
               </span>
             </div>
           }
@@ -778,8 +797,7 @@ export function MetricsPage() {
             <div>
               <h3>Consumo</h3>
               <span className="chart__hint">
-                rendimento da frota no mês, da planilha de abastecimento e recarga; o detalhe carro
-                a carro está em Consumo
+                {HINTS.consumption}
               </span>
             </div>
           }
@@ -800,8 +818,8 @@ export function MetricsPage() {
             <div>
               <h3>Acompanhamento diário</h3>
               <span className="chart__hint">
-                o quadro da garagem, dia a dia, lido das planilhas; clique num dia para ver o que
-                aconteceu{canEditTargets ? ' · meta e responsável se editam na própria célula' : ''}
+                {HINTS.board}
+                {canEditTargets ? ' · meta e responsável se editam na própria célula' : ''}
               </span>
             </div>
           }
@@ -854,7 +872,7 @@ export function MetricsPage() {
                     />
                   ))}
                 </div>
-                <div className="tp-table-wrap">
+                <div className="tp-table-wrap metrics-office__causes">
                   <table className="tp-table tp-table--filters">
                     <thead>
                       <tr>
@@ -873,7 +891,7 @@ export function MetricsPage() {
                             {DOWNTIME_CAUSE_LABELS[b.cause]}
                           </td>
                           <td className="is-num">{formatMinutes(b.minutes)}</td>
-                          <td className="is-num">{(b.share * 100).toFixed(1)}%</td>
+                          <td className="is-num">{(b.share * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</td>
                         </tr>
                       ))}
                       <tr>
@@ -1032,7 +1050,7 @@ export function MetricsPage() {
                 data={boardHistory((h) => h.failures, false)}
                 metric={MetricKey.MKBF}
                 title="Quebras (fichas A/S/T)"
-                color="var(--chart-5)"
+                color="var(--color-text-secondary)"
               />
             )}
             <MetricHistoryChart
@@ -1053,7 +1071,7 @@ export function MetricsPage() {
               data={history.data ?? []}
               metric={MetricKey.INTERNAL_REWORK}
               title={METRIC_KEY_LABELS.INTERNAL_REWORK}
-              color="var(--chart-5)"
+              color="var(--color-text-secondary)"
               percent
             />
             <MetricHistoryChart

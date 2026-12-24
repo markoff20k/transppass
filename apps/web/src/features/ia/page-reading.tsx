@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { ChevronDown, RefreshCw, TriangleAlert } from 'lucide-react';
 import type { IaPageReading, IaPageReadingName } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { useI18n } from '@/i18n/i18n.context';
@@ -46,14 +46,14 @@ export function PageReading({ page, subject, vehicleId }: { page: IaPageReadingN
   return (
     <section className={`ind-ia${busy ? ' is-busy' : ''}${collapsed ? ' is-collapsed' : ''}`} aria-labelledby={`ia-page-${page}`} aria-busy={busy}>
       <header className="ind-ia__head">
-        <IaBot size={30} live={busy} />
+        <IaBot size={28} live={busy} />
         <div className="ind-ia__title">
           <h3 id={`ia-page-${page}`}><IaName /> {t.ia.pageReading.reads.replace('{s}', subject)}</h3>
           <span className="tp-muted">{collapsed ? t.ia.pageReading.hidden : busy ? t.ia.pageReading.reading : when}</span>
         </div>
         {!collapsed && (
-          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={busy} onClick={() => redo.mutate()}>
-            <RefreshCw size={14} aria-hidden /> {t.ia.pageReading.redo}
+          <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-ia__redo" disabled={busy} onClick={() => redo.mutate()} title={t.ia.pageReading.redo} aria-label={t.ia.pageReading.redo}>
+            <RefreshCw size={16} aria-hidden />
           </button>
         )}
         <button
@@ -74,7 +74,10 @@ export function PageReading({ page, subject, vehicleId }: { page: IaPageReadingN
           <span className="skel skel--line is-short" />
         </div>
       ) : error && !r ? (
-        <p className="ind-ia__error">{error instanceof ApiError ? error.message : t.ia.pageReading.failed}</p>
+        <p className="ind-ia__error" role="alert">
+          <TriangleAlert size={16} aria-hidden />
+          <span>{error instanceof ApiError ? error.message : t.ia.pageReading.failed}</span>
+        </p>
       ) : r ? (
         <div className={`ind-ia__body${redo.isPending ? ' is-stale' : ''}`}>
           <p className="ind-ia__summary">{r.summary}</p>

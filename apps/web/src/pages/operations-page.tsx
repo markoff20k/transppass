@@ -33,6 +33,9 @@ import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { useOfficeStatus } from '@/components/garage/use-office-status';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 
 type DemandSort = 'line' | 'vehicle' | 'window' | 'status' | 'reserve' | 'titularReturn';
 type ReturnSort = 'vehicle' | 'workOrder' | 'status' | 'estimate' | 'minutes';
@@ -100,7 +103,7 @@ export function OperationsPage() {
     { key: 'status', kind: 'select', label: 'estado', get: (r) => office(r.workOrderId, r.status).label },
     { key: 'estimate', kind: 'text', label: 'previsão', get: (r) => formatDateTime(r.estimatedCompletionAt), placeholder: 'dd/mm' },
     { key: 'minutes', kind: 'number', label: 'minutos até o retorno', get: (r) => r.minutesToReturn, placeholder: '<60 min' },
-    { key: 'cover', kind: 'select', label: 'cobertura', get: (r) => (r.coveredByDemandId ? COVERED : UNCOVERED), options: [COVERED, UNCOVERED], all: 'Todas' },
+    { key: 'cover', kind: 'select', label: 'cobertura', get: (r) => (r.coveredByDemandId ? COVERED : UNCOVERED), options: [COVERED, UNCOVERED], all: 'Todas', renamed: COVER_RENAMED },
   ], { car: (r) => r.vehicleCode });
 
   const [sort, toggleSort] = useSortState<DemandSort>('operacao-demandas.sort', { key: 'window', dir: 'desc' }, { window: 'desc', titularReturn: 'desc' });
@@ -156,15 +159,23 @@ export function OperationsPage() {
         <Kpi name="Retornos previstos" value={(returns.data ?? []).length} reading="carros com OS aberta" />
       </KpiRow>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Demandas de reposição</h3>
-          <FilterTools filters={filters}>clique para designar reserva ou recolher</FilterTools>
-        </div>
+      <CollapsibleCard
+        id="plantao.demandas"
+        className="tp-card wo-ccard"
+        label="Demandas de reposição"
+        head={
+          <>
+            <h3>Demandas de reposição</h3>
+            <FilterTools filters={filters}>clique para designar reserva ou recolher</FilterTools>
+          </>
+        }
+      >
         {demands.isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : demands.isError && !demands.data ? (
+          <QueryError onRetry={() => void demands.refetch()} busy={demands.isFetching} />
         ) : rows.length === 0 ? (
-          <div className="tp-table__empty">Nenhuma demanda ativa. A rua está coberta.</div>
+          <EmptyState title="Nenhuma demanda ativa" hint="A rua está coberta. Uma linha descoberta entra aqui pelo botão Demanda de reposição." />
         ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
@@ -199,7 +210,7 @@ export function OperationsPage() {
                         {d.assignment ? (
                           <>
                             <CarCode code={d.assignment.vehicleCode} /> <span className="tp-muted">· {d.assignment.operatorName}</span>
-                            {d.assignment.returnedAt && <span className="tp-badge" style={{ marginLeft: 6 }}>recolhida</span>}
+                            {d.assignment.returnedAt && <span className="tp-badge" style={{ marginLeft: 6 }}>Recolhida</span>}
                           </>
                         ) : (
                           <span className="tp-muted">—</span>
@@ -223,15 +234,25 @@ export function OperationsPage() {
             <Pager pager={pager} label="demandas" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <h3>Retornos previstos ao vivo</h3>
-          <FilterTools filters={returnFilters}>previsão da OS, atualizada a cada mudança de fila ou de estimativa</FilterTools>
-        </div>
-        {(returns.data ?? []).length === 0 ? (
-          <div className="tp-table__empty">Nenhum carro com OS aberta.</div>
+      <CollapsibleCard
+        id="plantao.retornos"
+        className="tp-card wo-ccard"
+        label="Retornos previstos ao vivo"
+        head={
+          <>
+            <h3>Retornos previstos ao vivo</h3>
+            <FilterTools filters={returnFilters}>previsão da OS, atualizada a cada mudança de fila ou de estimativa</FilterTools>
+          </>
+        }
+      >
+        {returns.isPending ? (
+          <BrandLoader size={44} label="Carregando" />
+        ) : returns.isError && !returns.data ? (
+          <QueryError onRetry={() => void returns.refetch()} busy={returns.isFetching} />
+        ) : (returns.data ?? []).length === 0 ? (
+          <EmptyState title="Nenhum carro com OS aberta" hint="Quando uma OS prender um carro, a previsão de retorno aparece aqui." />
         ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
@@ -261,7 +282,7 @@ export function OperationsPage() {
                         <span className="tp-badge tp-badge--status tp-badge--success">{COVERED}</span>
                       ) : (
                         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'create', originVehicleId: r.vehicleId })}>
-                          Pedir reposição
+                          <Plus size={14} aria-hidden /> Pedir reposição
                         </button>
                       )}
                     </td>
@@ -272,7 +293,7 @@ export function OperationsPage() {
             <Pager pager={returnsPager} label="retornos" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <CreateDemandDrawer
         open={panel.kind === 'create'}
@@ -288,8 +309,10 @@ export function OperationsPage() {
   );
 }
 
-const COVERED = 'reserva na rua';
-const UNCOVERED = 'sem reserva';
+const COVERED = 'Reserva na rua';
+const UNCOVERED = 'Sem reserva';
+/** Como a cobertura era escrita antes: o filtro que ficou salvo na conta com esse texto segue valendo. */
+const COVER_RENAMED = { 'reserva na rua': COVERED, 'sem reserva': UNCOVERED };
 
 /** Faixas da janela, com os mesmos cortes das cores da linha: o Plantão filtra pelo aperto, não pelo relógio. */
 const WINDOW_LABELS = ['Vencida', 'Menos de 10 min', 'Mais de 10 min', 'Contagem encerrada'] as const;
@@ -503,16 +526,19 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               <h3>Designar reserva</h3>
               <div className="tp-field" {...req.mark('as-vehicle')}>
                 <label className="tp-label" htmlFor="as-vehicle">Carro reserva disponível <span className="tp-label__required">obrigatório</span></label>
-                <select id="as-vehicle" className="tp-select" value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setOperatorId(''); }}>
-                  <option value="">Selecione…</option>
-                  {(reserves.data ?? []).map((r) => <option key={r.vehicleId} value={r.vehicleId}>{carLabel(r.vehicleCode)} · {VEHICLE_TECHNOLOGY_LABELS[r.technology]}</option>)}
-                </select>
+                <VehiclePicker
+                  id="as-vehicle"
+                  placeholder="Prefixo ou placa"
+                  value={vehicleId}
+                  onChange={(next) => { setVehicleId(next); setOperatorId(''); }}
+                  vehicles={(reserves.data ?? []).map((r) => ({ id: r.vehicleId, code: r.vehicleCode, plate: r.vehiclePlate, model: VEHICLE_TECHNOLOGY_LABELS[r.technology] }))}
+                />
               </div>
               <div className="tp-field" {...req.mark('as-op')}>
                 <label className="tp-label" htmlFor="as-op">Operador habilitado{reserve ? ` em ${VEHICLE_TECHNOLOGY_LABELS[reserve.technology]}` : ''} <span className="tp-label__required">obrigatório</span></label>
                 <SearchSelect id="as-op" value={operatorId} onChange={setOperatorId} disabled={!vehicleId} placeholder={vehicleId ? 'Nome ou matrícula' : 'Escolha o carro primeiro'}
                   options={(operators.data ?? []).map((o) => ({ id: o.operatorId, label: o.name, hint: `${o.registration}${o.cnhCategory ? ` · CNH ${o.cnhCategory}` : ''}` }))} />
-                <span className="tp-help">{operators.data ? `${operators.data.length} motorista(s) habilitado(s)` : 'Só motoristas'} na tecnologia e na classe do carro escolhido (categoria da CNH). A matriz é consumida do RH, não administrada aqui.</span>
+                <span className="tp-help">{operators.data ? `${operators.data.length} ${operators.data.length === 1 ? 'motorista habilitado' : 'motoristas habilitados'}` : 'Só motoristas'} na tecnologia e na classe do carro escolhido (categoria da CNH). A matriz é consumida do RH, não administrada aqui.</span>
               </div>
             </div>
           )}

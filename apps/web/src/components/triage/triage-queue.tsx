@@ -16,6 +16,8 @@ import { sinceText } from '@/lib/since';
 import type { FilterCol } from '@/lib/table-filters';
 import { queueFilterText, useQueueFilters } from '@/lib/queue-filters';
 import { QueueFilterBar, QueueFilterEmpty, QueueFilterRow } from '@/components/ui/queue-filters';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { TRIAGE_QUEUE_KEY } from './triage-queue-key';
 
 /** SLA de decisão: passou disso, a espera fica roxa (prazo vencido). */
@@ -97,7 +99,7 @@ export function TriageQueue({
   const byStatus = active ? all.filter((r) => r.group === active) : all;
   // Busca e filtros por coluna, como na Planilha da Garagem; a TV segue o recorte salvo na conta.
   const cols: FilterCol<Row>[] = [
-    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.e.vehicleCode)} ${r.e.vehicleCode} ${carInfo(r.e.vehicleCode)} ${r.e.vehicleModel ?? ''}`, placeholder: 'Prefixo ou modelo' },
+    { key: 'car', kind: 'text', label: 'carro', get: (r) => `${carLabel(r.e.vehicleCode)} ${r.e.vehicleCode} ${carInfo(r.e.vehicleCode)} ${r.e.vehicleModel ?? ''}`, placeholder: 'Prefixo' },
     { key: 'ev', kind: 'text', label: 'evento', get: (r) => `${r.e.code} ${EVENT_ORIGIN_LABELS[r.e.origin]}`, placeholder: 'Código ou origem' },
     { key: 'fail', kind: 'text', label: 'falha', get: (r) => `${failureOf(r.e)}${r.e.flags.isSafety ? ' segurança' : ''}`, placeholder: 'Buscar falha' },
     { key: 'wait', kind: 'number', label: 'minutos de espera', get: (r) => Math.floor(r.wait / 60), placeholder: '>30 min' },
@@ -120,6 +122,13 @@ export function TriageQueue({
   const tvAt = tvPager.page;
   const page = tv ? tvPager.rows : pager.slice([...shown]);
   const tvFilter = tv ? queueFilterText(q.filters) : '';
+  // Sem resposta do servidor não há contagem: travessão, nunca zero.
+  const noData = !query.data;
+  // A carga falhou e ainda não há dado: o erro fica na tela também durante a nova tentativa, sem voltar ao carregador.
+  const failed = !query.data && (query.isError || query.errorUpdateCount > 0);
+  const loading = query.isPending && !failed;
+  // Fila vazia fora da TV: só o aviso, sem cabeçalho nem linha de filtros.
+  const bare = !tv && byStatus.length === 0;
 
   return (
     <section
@@ -133,7 +142,7 @@ export function TriageQueue({
             Aguardando decisão
           </span>
           <span className="gs-stat__row">
-            <b className="gs-stat__n">{all.length}</b>
+            <b className="gs-stat__n">{noData ? '—' : all.length}</b>
             {longest && <span className="sq-stat__note">mais antigo {sinceText(longest.e.reportedAt, now)}</span>}
           </span>
         </div>
@@ -155,7 +164,7 @@ export function TriageQueue({
                 {s.label}
               </span>
               <span className="gs-stat__row">
-                <b className="gs-stat__n">{n}</b>
+                <b className="gs-stat__n">{noData ? '—' : n}</b>
                 {on ? (
                   <span className="gs-stat__clear">
                     <X size={12} strokeWidth={2.6} aria-hidden />
@@ -186,12 +195,28 @@ export function TriageQueue({
         </div>
       </div>
 
-      {!tv && <QueueFilterBar q={q} />}
+      {!tv && <QueueFilterBar q={q} toggle={!loading && !failed && !bare} />}
 
-      {query.isPending ? (
+      {loading ? (
         <BrandLoader size={44} label="Carregando a fila" />
-      ) : query.isError && !query.data ? (
+      ) : failed && tv ? (
+        // Modo TV: desenho aprovado, a frase de sempre (a TV já mostra a faixa "Sem conexão").
         <div className="tp-table__empty">Não foi possível carregar a fila. Nova tentativa automática em instantes.</div>
+      ) : failed ? (
+        <div className="sq-state">
+          <QueryError message="Não foi possível carregar a fila." onRetry={() => void query.refetch()} busy={query.isFetching} />
+        </div>
+      ) : bare ? (
+        <div className="sq-state">
+          {active ? (
+            <EmptyState
+              title="Nenhum evento nesta situação"
+              action={<button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setFilter('')}>Ver todos</button>}
+            />
+          ) : (
+            <EmptyState title="Nenhum evento aguardando triagem" hint="Quando o CCO registrar uma falha, ela aparece aqui para decidir o destino." />
+          )}
+        </div>
       ) : (
         <div className="sq-scroll" ref={tvPager.ref}>
           <table className="sq-table sq-table--fixed">
@@ -283,7 +308,7 @@ export function TriageQueue({
           </table>
         </div>
       )}
-      {!query.isPending && (tv ? (
+      {!loading && (tv ? (
         <div className="gs-foot--tv">
           <span>
             <b>{shown.length}</b> {shown.length === 1 ? 'evento' : 'eventos'}
@@ -297,7 +322,7 @@ export function TriageQueue({
           )}
         </div>
       ) : (
-        <Pager pager={pager} label="eventos" />
+        !noData && !bare && <Pager pager={pager} label="eventos" />
       ))}
     </section>
   );

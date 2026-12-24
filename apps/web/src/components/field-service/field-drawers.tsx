@@ -107,7 +107,7 @@ export function FieldDrawer({
           )}
           {next ? (
             <button type="button" className="tp-btn tp-btn--primary" disabled={step.isPending} onClick={() => step.mutate(next.step)}>
-              {step.isPending ? 'Registrando…' : next.label}
+              {step.isPending ? 'Registrando' : next.label}
             </button>
           ) : (
             <button type="button" className="tp-btn tp-btn--primary" onClick={() => onOpen('outcome')}>
@@ -129,7 +129,7 @@ export function FieldDrawer({
       </div>
 
       <div className={`tp-stack${stage === 'finished' ? ' field-card--finished' : ''}`}>
-        <h3>Linha do tempo</h3>
+        <h3 className="field-sec">Linha do tempo</h3>
         <ol className="field-steps" aria-label="Linha do tempo do socorro">
           {steps.map((s, i) => {
             const state = i < stageIndex ? 'done' : i === stageIndex ? 'current' : 'todo';
@@ -154,12 +154,12 @@ export function FieldDrawer({
         </div>
         <div>
           <dt>Na rua</dt>
-          <dd className={late ? 'tp-pending-text' : undefined}>{stage === 'finished' ? 'Reparo concluído' : formatMinutes(elapsed)}</dd>
+          <dd className={`field-strong${late ? ' tp-pending-text' : ''}`}>{stage === 'finished' ? 'Reparo concluído' : formatMinutes(elapsed)}</dd>
         </div>
         <div>
           <dt>Viatura de apoio</dt>
           <dd className="tp-row">
-            <span>{field?.supportVehicleCode ?? 'sem viatura'}</span>
+            <span className="field-strong">{field?.supportVehicleCode ?? 'sem viatura'}</span>
             <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onOpen('dispatch')}>
               {field?.supportVehicleCode ? 'Alterar' : 'Informar'}
             </button>
@@ -275,7 +275,7 @@ export function OutcomeDrawer({
               mutation.mutate(outcome);
             }}
           >
-            {mutation.isPending ? 'Registrando…' : 'Confirmar desfecho'}
+            {mutation.isPending ? 'Registrando' : 'Confirmar desfecho'}
           </button>
         </>
       }
@@ -283,7 +283,7 @@ export function OutcomeDrawer({
       <div className="tp-stack">
         <div className="tp-field" {...req.mark('fo-outcome')}>
           <span className="tp-label">O que aconteceu na rua? <span className="tp-label__required">obrigatório</span></span>
-          <div className="field-outcomes">
+          <div className="tp-radio-list">
             {Object.values(FieldOutcome).map((o) => {
               const returnsToLine = FIELD_OUTCOMES_RETURNING_TO_LINE.includes(o);
               const blocked = isSafety && returnsToLine;
@@ -298,7 +298,7 @@ export function OutcomeDrawer({
                     disabled={blocked}
                     onChange={() => setOutcome(o)}
                   />
-                  <span className="field-outcomes__text">
+                  <span>
                     <b>{FIELD_OUTCOME_LABELS[o]}</b>
                     <small>{blocked ? 'Falha de segurança não volta à linha.' : OUTCOME_HINTS[o]}</small>
                   </span>
@@ -441,7 +441,7 @@ export function EstimateDrawer({ event, field, onClose, onDone }: { event: Failu
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : 'Registrar estimativa'}
+            {mutation.isPending ? 'Registrando' : 'Registrar estimativa'}
           </button>
         </>
       }
@@ -502,7 +502,7 @@ export function DispatchDrawer({ event, onClose, onDone }: { event: FailureEvent
         <>
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : 'Registrar despacho'}
+            {mutation.isPending ? 'Registrando' : 'Registrar despacho'}
           </button>
         </>
       }
@@ -536,7 +536,7 @@ export function FieldKindBadge({ field, now }: { field: FailureEventSummary['fie
   }
   return (
     <span
-      className="tp-badge tp-badge--warning"
+      className="tp-badge"
       title={field.reclassifiedAt ? `PAM passou de ${PAM_LIMIT_MINUTES} min e virou Socorro às ${formatDateTime(field.reclassifiedAt).slice(-5)}` : FIELD_SERVICE_KIND_HINTS.SOCORRO}
     >
       Socorro{field.reclassifiedAt ? ' · ex-PAM' : ''}

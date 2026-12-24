@@ -36,11 +36,11 @@ export function DashboardSkeleton() {
             <h3>{t.dash.flowTitle}</h3>
             <span className="chart__hint">{t.dash.flowHint}</span>
           </div>
-          <span className="dash-skel__chips" style={{ gridArea: 'l', justifySelf: 'end' }}>
-            <i className="skel skel--chip" style={{ width: 76 }} />
-            <i className="skel skel--chip" style={{ width: 84 }} />
-            <i className="skel skel--chip" style={{ width: 104 }} />
-            <i className="skel skel--chip" style={{ width: 72 }} />
+          {/* A legenda no lugar da real (ao lado do título; no cartão estreito, abaixo da dica), com seis itens. */}
+          <span className="gfx-legend" aria-hidden>
+            {[74, 76, 150, 56, 110, 84].map((w, i) => (
+              <i key={i} className="skel skel--bar" style={{ width: w }} />
+            ))}
           </span>
           <Toggle />
         </div>
@@ -110,14 +110,23 @@ export function DashboardSkeleton() {
             <h3>{t.dash.fleetNow}</h3>
             <span className="chart__hint">{t.dash.fleetNowHintBig}</span>
           </div>
-          <span className="dash-skel__chips">
-            {[64, 92, 96, 100, 82].map((w, i) => (
-              <i key={i} className="skel skel--chip" style={{ width: w }} />
-            ))}
+          {/* As duas fileiras da barra real: etapas em cima; atrasados, busca e "Ver todos" embaixo. */}
+          <span className="fx-tools" aria-hidden>
+            {/* O mesmo trilho da legenda real, com uma peça por etapa: quebra em duas fileiras onde a real quebra (1280 com o menu aberto). */}
+            <span className="tp-segmented fx-legend">
+              {[69, 87, 87, 127, 82, 93, 92, 89, 97, 135].map((w, i) => (
+                <i key={i} className="skel dash-skel__seg" style={{ width: w }} />
+              ))}
+            </span>
+            <span className="fx-toolrow">
+              <i className="skel skel--chip dash-skel__row" style={{ width: 114 }} />
+              <i className="skel skel--chip" style={{ width: 200, height: 28, marginLeft: 'auto' }} />
+              <i className="skel skel--chip" style={{ width: 76, height: 28 }} />
+            </span>
           </span>
           <Toggle />
         </div>
-        <div className="bus-grid dash-skel__grid">
+        <div className="fx-grid-cards">
           {Array.from({ length: 8 }, (_, i) => (
             <div key={i} className="bus-card dash-skel__bus">
               <i className="skel dash-skel__bus-pic" />

@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { api } from '@/lib/api-client';
 import { CarCode, useCcoPrefixes } from '@/components/ui/car-code';
+import { EmptyState } from '@/components/ui/empty-state';
 import { waitLabel, useNow } from './alert-time';
 import { withCarPrefix } from './car-text';
 
@@ -184,13 +185,13 @@ export function AlertsCenter() {
                 </div>
               )}
               {waiting.isPending ? (
-                <div className="notif__empty">Carregando…</div>
+                <div className="notif__empty">Carregando</div>
               ) : shown.length === 0 ? (
-                <div className="alerts__clear">
-                  <CheckCheck size={20} />
-                  <b>Nenhuma pendência{!manyTeams && user ? ` para ${USER_ROLE_LABELS[user.role]}` : ''} agora.</b>
-                  <span>Quando algo chegar para o time, aparece aqui e no aviso na tela.</span>
-                </div>
+                <EmptyState
+                  icon={<CheckCheck />}
+                  title={`Nenhuma pendência${!manyTeams && user ? ` para ${USER_ROLE_LABELS[user.role]}` : ''} agora`}
+                  hint="Quando algo chegar para o time, aparece aqui e no aviso na tela."
+                />
               ) : (
                 <>
                   <div className="alerts__summary">
@@ -236,9 +237,12 @@ export function AlertsCenter() {
               )}
             </>
           ) : !enabled ? (
-            <div className="notif__empty">
-              Os avisos estão desligados. <Link to="/perfil" className="menu__link">Ligar no perfil</Link>
-            </div>
+            <EmptyState
+              icon={<BellOff />}
+              title="Os avisos estão desligados"
+              hint="O que espera o seu time segue em Aguardando."
+              action={<Link to="/perfil#avisos" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setOpen(false)}>Ligar no perfil</Link>}
+            />
           ) : (
             <>
               {unread > 0 && (
@@ -249,10 +253,7 @@ export function AlertsCenter() {
                 </div>
               )}
               {news.length === 0 ? (
-                <div className="alerts__clear">
-                  <CheckCheck size={20} />
-                  <b>Nenhum aviso nos últimos 7 dias.</b>
-                </div>
+                <EmptyState icon={<CheckCheck />} title="Nenhum aviso nos últimos 7 dias" hint="O que acontecer com o seu time aparece aqui." />
               ) : (
                 <ul className="alerts__list">
                   {news.map((n) => (

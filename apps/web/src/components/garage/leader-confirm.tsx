@@ -67,7 +67,30 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
     user && (user.role === UserRole.MANUTENCAO || user.role === UserRole.ADMIN) ? { id: user.id, name: user.name, hasPin: user.hasPin } : null;
   const leader = leaders.find((l) => l.id === leaderId) ?? (leaderId === null ? self ?? leaders[0] ?? null : null);
 
-  const focusPassword = () => requestAnimationFrame(() => document.getElementById(PASS_ID)?.focus());
+  // Depois de uma ação de quem usa (último campo preenchido, troca de Líder, erro), o foco leva o PIN para a vista.
+  // Ao abrir, o corpo do painel não rola (o painel B abria já rolado até o rodapé): o PIN só pega o foco se já estiver à vista.
+  // Dois quadros: o aviso de erro e o rodapé já entraram na tela quando a rolagem é calculada.
+  const focusPassword = (scroll = true) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (scroll) return focusField(PASS_ID);
+        const el = document.getElementById(PASS_ID);
+        if (el && inView(el)) el.focus({ preventScroll: true });
+      }),
+    );
+  // Quem usa já mexeu no painel (toque ou tecla): daí em diante o foco no PIN vem de uma ação, não da abertura.
+  // A carga dos dados do painel (que também completa campos) não conta.
+  const interacted = useRef(false);
+  useEffect(() => {
+    const mark = () => {
+      interacted.current = true;
+    };
+    const kinds = ['pointerdown', 'click', 'keydown'] as const;
+    for (const k of kinds) document.addEventListener(k, mark, true);
+    return () => {
+      for (const k of kinds) document.removeEventListener(k, mark, true);
+    };
+  }, []);
 
   const mutation = useMutation({
     meta: { success: (data: unknown) => success(data as R), silentError: true },
@@ -118,7 +141,7 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
   // Foco na senha quando só ela falta: ao abrir e quando o último campo é preenchido.
   const othersOk = others.length === 0 && !!leader;
   useEffect(() => {
-    if (othersOk) focusPassword();
+    if (othersOk) focusPassword(interacted.current);
   }, [othersOk]);
 
   // Com o erro do PIN no campo, o rodapé não repete "Falta preencher: PIN do Líder".
@@ -164,6 +187,15 @@ export function useLeaderConfirm<R>({ fields = [], run, success, onDone }: Optio
   };
 }
 
+/** O campo inteiro dentro da parte visível do corpo do painel (que rola) e da janela. */
+function inView(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  const body = el.closest('.tp-modal__body')?.getBoundingClientRect();
+  const top = Math.max(0, body?.top ?? 0);
+  const bottom = Math.min(window.innerHeight, body?.bottom ?? window.innerHeight);
+  return r.top >= top && r.bottom <= bottom;
+}
+
 function focusField(id: string) {
   const el = document.getElementById(id);
   if (!el) return;
@@ -187,9 +219,10 @@ export function LeaderConfirmBlock({ c }: { c: LeaderConfirm }) {
       )}
 
       <div className="gp-leader" id="gp-leader" tabIndex={-1} {...c.mark('gp-leader')}>
-        <p className="gp-leader__line">
-          <span className="gp-leader__k">Líder:</span> <b>{c.leader?.name ?? 'escolha quem confirma'}</b>
-        </p>
+        <div className="gp-row__txt">
+          <p className="gp-row__k">Líder</p>
+          <p className="gp-row__v">{c.leader?.name ?? 'Escolha quem confirma'}</p>
+        </div>
         {canChange && !choosing && (
           <button type="button" className="tp-btn tp-btn--ghost gp-alt" onClick={() => setChoosing(true)}>
             Alterar
@@ -303,7 +336,7 @@ export function ConfirmFooter({ c, label, onCancel }: { c: LeaderConfirm; label:
         aria-disabled={!c.complete || c.pending}
         onClick={c.submit}
       >
-        {c.pending ? 'Confirmando…' : label}
+        {c.pending ? 'Confirmando' : label}
       </button>
     </>
   );

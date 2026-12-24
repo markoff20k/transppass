@@ -6,6 +6,8 @@ import { api } from '@/lib/api-client';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Drawer } from '@/components/ui/drawer';
 import { CarCode } from '@/components/ui/car-code';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 
 const fmt1 = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -17,7 +19,7 @@ const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  */
 export function BreakdownRiskCard({ grip }: { grip?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const { data, isError } = useQuery({ queryKey: ['garage', 'advice', 'risk'], queryFn: () => api.get<BreakdownRisk>('/garage/advice/risk'), staleTime: 10 * 60_000 });
+  const { data, isError, refetch, isFetching } = useQuery({ queryKey: ['garage', 'advice', 'risk'], queryFn: () => api.get<BreakdownRisk>('/garage/advice/risk'), staleTime: 10 * 60_000 });
   const cars = data?.cars ?? [];
   const inGarage = cars.filter((c) => c.inGarage).length;
   const t = data?.backtest;
@@ -43,15 +45,15 @@ export function BreakdownRiskCard({ grip }: { grip?: ReactNode }) {
           </>
         }
       >
-        {isError ? (
-          <p className="tp-muted">Não foi possível carregar agora.</p>
+        {isError && !data ? (
+          <QueryError onRetry={() => void refetch()} busy={isFetching} />
         ) : !data ? (
           <div className="wa-riskcard__body" aria-busy="true">
             <i className="skel skel--bar" style={{ width: '70%', height: 14 }} />
             <i className="skel skel--bar" style={{ width: '45%', height: 12 }} />
           </div>
         ) : cars.length === 0 ? (
-          <p className="tp-muted">Sem dados para este período.</p>
+          <EmptyState title="Sem dados para este período" />
         ) : (
           <div className="wa-riskcard__body">
             <div className="wa-say">
@@ -66,13 +68,18 @@ export function BreakdownRiskCard({ grip }: { grip?: ReactNode }) {
                 </small>
               )}
             </div>
-            <div className="wa-models" aria-label="Carros em risco por modelo">
-              {data.byModel.map((m) => (
-                <span key={m.model} className="wa-model-chip">
-                  <b>{m.count}</b>
-                  <span>{m.model}</span>
-                </span>
-              ))}
+            <div className="wa-models" role="group" aria-label="Carros em risco por modelo">
+              <span className="wa-models__label" aria-hidden>
+                por modelo
+              </span>
+              <div className="wa-models__grid">
+                {data.byModel.map((m) => (
+                  <span key={m.model} className="wa-model-chip">
+                    <b>{m.count}</b>
+                    <span>{m.model}</span>
+                  </span>
+                ))}
+              </div>
             </div>
             {data.dataThrough && <small className="wa-foot">Dados atualizados até {dm(data.dataThrough)}.</small>}
           </div>

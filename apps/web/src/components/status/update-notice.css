@@ -22,3 +22,35 @@
 .tp-update .tp-update__action {
   white-space: nowrap;
 }
+
+/* Telas sem shell (login, primeiro acesso, senha): o aviso fica no eixo da coluna do formulário e a coluna
+   guarda espaço embaixo, para ele não cair sobre o rodapé da marca. No login de duas colunas (1,15fr + 1fr)
+   o meio do formulário fica a 76,74% da largura. */
+@media (max-width: 900px) {
+  body:has(.tp-update) .login__form-col {
+    padding-bottom: 96px;
+  }
+}
+
+/* 84 px embaixo = 16 da borda + 62 do aviso + 6 de folga. O calço de cima devolve a diferença (84 - 32 = 52)
+   sempre que há altura sobrando: o cartão continua no meio e não salta quando o aviso aparece. Na janela
+   baixa o calço fica com o que sobrar (até zero) e a página não ganha rolagem. Base zero e margem negativa
+   (o gap da coluna): o calço não soma altura à coluna. */
+@media (min-width: 901px) {
+  body:has(.tp-update) .login__form-col {
+    padding-bottom: 84px;
+  }
+
+  body:has(.tp-update) .login__form-col::before {
+    content: '';
+    flex: 1 0 0;
+    max-height: 52px;
+    margin-bottom: calc(-1 * var(--tp-space-6));
+  }
+
+
+  body:has(.login:not(.login--single)) .tp-update {
+    left: 76.744%;
+    width: min(520px, 46.5vw - 32px);
+  }
+}

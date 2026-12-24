@@ -15,6 +15,7 @@ import { useI18n } from '@/i18n/i18n.context';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { NoticeBoard, TickerSwitch } from '@/components/dashboard/notice-board';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { SortableCards } from '@/components/ui/sortable-cards';
 import { IndicatorsSection } from '@/components/dashboard/indicators';
 import { DayReading } from '@/components/dashboard/day-reading';
@@ -111,7 +112,8 @@ export function DashboardPage() {
       </div>
   ) : null;
 
-  const staleNotice = isError ? (
+  // Só com dado antigo na tela: sem dado nenhum, o erro vermelho abaixo já diz tudo (um aviso só).
+  const staleNotice = isError && data ? (
     <div className="tp-alert tp-alert--warning dash-error" role="status">
       <span>
         {t.dash.staleError} {describeError(error, t)}
@@ -165,7 +167,7 @@ export function DashboardPage() {
           items={[
             {
               key: 'flow',
-              render: (grip) => <GarageFlowCard grip={grip} target={AVAILABILITY_TARGET} delta={data.fleet.availabilityDelta} />,
+              render: (grip) => <GarageFlowCard grip={grip} target={AVAILABILITY_TARGET} delta={data.fleet.availabilityDelta} pageStale={isError} />,
             },
             {
               key: 'kpis',
@@ -338,7 +340,7 @@ function RecentNow({ grip }: { grip?: ReactNode }) {
       {d ? (
         <RefreshVeil active={query.isPlaceholderData} delay={0}>
           {rows.length === 0 ? (
-            <p className="tp-muted dash-recent__empty">{t.dash.noEvents}</p>
+            <EmptyState title={t.dash.noEvents.replace(/\.$/, '')} />
           ) : (
             <ul className="recent-now">
               {rows.map((e) => {

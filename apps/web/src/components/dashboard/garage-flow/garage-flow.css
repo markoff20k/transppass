@@ -129,7 +129,7 @@
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   grid-template-areas: 'g t l' 'g s s';
-  gap: 3px 14px;
+  gap: 2px 12px;
   align-items: center;
   margin-inline: 20px;
 }
@@ -146,7 +146,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -158,7 +158,9 @@
 /* a entrelinha do desenho aprovado (o sistema usa 1,5: as peças ficariam mais altas) */
 .gfx { min-width: 0; line-height: 1.35; }
 .gfx-state { margin: 0 20px; }
-.gfx-stale { margin: 0 20px 12px; }
+.gfx-stale { margin: 0 20px 12px; flex-wrap: nowrap; }
+/* texto e botão na mesma linha: o texto quebra por dentro, o botão não desce */
+.gfx-stale > span { flex: 1 1 0; min-width: 0; }
 
 /* Frase de leitura */
 .gfx-lead {
@@ -169,7 +171,7 @@
   padding: 10px 14px;
   border-radius: 8px;
   background: var(--color-pending-soft);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.35;
   color: var(--color-text-secondary);
 }
@@ -212,7 +214,7 @@
 @keyframes gfx-run { to { stroke-dashoffset: -166; } }
 .gfx-tag {
   position: absolute;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1.15;
@@ -288,9 +290,9 @@
 
 .gfx-txt { min-width: 0; }
 /* o nome quebra em vez de passar por baixo do "i" (Fila da garagem em cartão largo) */
-.gfx-nm { display: block; font-size: 13.5px; font-weight: 700; letter-spacing: 0.06em; line-height: 1.2; text-transform: uppercase; text-wrap: balance; }
+.gfx-nm { display: block; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; line-height: 1.2; text-transform: uppercase; text-wrap: balance; }
 .gfx-node .gfx-nm { padding-right: 18px; }
-.gfx-sb { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.25; color: var(--color-text-secondary); white-space: nowrap; }
+.gfx-sb { display: block; margin-top: 2px; font-size: 12px; line-height: 1.25; color: var(--color-text-secondary); white-space: nowrap; }
 .gfx-sb.is-late { color: var(--color-pending-text); font-weight: 700; }
 .gfx-node:not([data-on]) .gfx-nm { color: var(--color-text-secondary); }
 .gfx-node:not([data-on]) .gfx-sb { color: var(--gfx-muted); }
@@ -317,10 +319,13 @@ button.gfx-info {
   font-weight: 700;
   font-style: normal;
   line-height: 1;
-  color: var(--gfx-muted);
+  color: var(--color-text-secondary);
   cursor: help;
   appearance: none;
+  position: relative;
 }
+/* área de clique de 28 x 28; o desenho continua com 18 px */
+button.gfx-info::after { content: ''; position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); }
 button.gfx-info:hover { border-color: var(--color-text); background: none; color: var(--color-text); }
 .gfx-node > .gfx-info { position: absolute; top: 8px; right: 8px; margin: 0; }
 
@@ -343,7 +348,7 @@ button.gfx-info:hover { border-color: var(--color-text); background: none; color
   border-radius: 6px;
   background: var(--color-pending-solid);
   color: var(--color-on-pending);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -387,10 +392,11 @@ button.gfx-info:hover { border-color: var(--color-text); background: none; color
 .gfx-rc { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; }
 .gfx-rc b { font-size: clamp(34px, 3.2cqi, 58px); line-height: 0.9; }
 .gfx-rc b small { margin-left: 2px; font-size: 0.42em; color: var(--color-text-secondary); }
+/* rótulo e META do anel no tamanho do desenho aprovado (uma linha em qualquer largura); mudar pede o aval do cliente */
 .gfx-rc > span { font-size: clamp(8.5px, 0.66cqi, 10.5px); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); white-space: nowrap; }
 .gfx-meta { position: absolute; left: 1%; top: 5%; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; line-height: 1.1; text-align: center; text-transform: uppercase; color: var(--color-text-secondary); }
 .gfx-rl { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 0; font-size: 14px; text-align: center; white-space: nowrap; }
-.gfx-rd { margin: 0; font-size: 12.5px; color: var(--gfx-tag-off); text-align: center; white-space: nowrap; }
+.gfx-rd { margin: 0; font-size: 12px; color: var(--gfx-tag-off); text-align: center; white-space: nowrap; }
 .gfx-rd span { font-weight: 700; }
 .gfx-rd.is-down span { color: var(--color-danger); }
 .gfx-rd.is-up span { color: var(--color-success-text); }
@@ -415,7 +421,7 @@ button.gfx-lk:hover { background: none; color: color-mix(in srgb, var(--color-br
 .gfx-dbar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--color-surface-sunken); }
 .gfx-dbar i { min-width: 10px; }
 .gfx-dbar i + i { border-left: 2px solid var(--color-surface); }
-.gfx-dist ul { display: flex; flex-wrap: wrap; gap: 6px 36px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14.5px; }
+.gfx-dist ul { display: flex; flex-wrap: wrap; gap: 6px 36px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; }
 .gfx-dist li { display: flex; align-items: center; gap: 8px; }
 .gfx-dist li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .gfx-dist li b { margin-left: -1px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -444,16 +450,16 @@ button.gfx-lk:hover { background: none; color: color-mix(in srgb, var(--color-br
 .gfx-pop.is-down { transform: translate(-50%, 12px); }
 .gfx-pop.is-down::before { bottom: auto; top: calc(var(--bridge) * -1); }
 .gfx-pop.is-down::after { bottom: auto; top: -7px; border: 0; border-left: 1px solid var(--gfx-border); border-top: 1px solid var(--gfx-border); }
-.gfx-pop h4 { margin: 0 26px 4px 0; font-size: 16px; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--color-text); text-wrap: balance; }
-.gfx-pop p { margin: 0; font-size: 13.5px; line-height: 1.35; color: var(--color-text-secondary); }
+.gfx-pop h4 { margin: 0 26px 4px 0; font-size: 14px; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--color-text); text-wrap: balance; }
+.gfx-pop p { margin: 0; font-size: 13px; line-height: 1.35; color: var(--color-text-secondary); }
 /* todos os carros da etapa: passou da altura, rola por dentro */
 .gfx-pop ul { display: grid; gap: 5px; max-height: 200px; margin: 12px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; list-style: none; }
 .gfx-pop ul.is-long { padding-right: 4px; }
-.gfx-pop li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 8px; background: var(--color-surface-sunken); font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.gfx-pop li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 8px; background: var(--color-surface-sunken); font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .gfx-pop li > span:last-child { color: var(--color-text-secondary); white-space: nowrap; }
 .gfx-pop li.is-late { background: var(--color-pending-soft); }
 .gfx-pop li.is-late > span:last-child { color: var(--color-pending-text); font-weight: 700; }
-.gfx-pop a.gfx-go { display: flex; width: 100%; min-height: 40px; margin-top: 14px; font-weight: 800; }
+.gfx-pop a.gfx-go { display: flex; width: 100%; min-height: 40px; margin-top: 14px; font-weight: 700; }
 button.gfx-x { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--color-text-secondary); cursor: pointer; }
 button.gfx-x:hover { background: var(--color-surface-sunken); color: var(--color-text); }
 button.gfx-x svg { flex: none; width: 16px; height: 16px; max-width: none; }
@@ -475,14 +481,15 @@ button.gfx-x svg { flex: none; width: 16px; height: 16px; max-width: none; }
   box-shadow: var(--gfx-over);
   transform: translate(-50%, 10px);
   pointer-events: none;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.45;
   text-align: left;
 }
 .gfx-tip::before { content: ''; position: absolute; top: -6px; left: calc(50% - 5px + var(--ax)); width: 10px; height: 10px; border-top: 1px solid var(--gfx-border); border-left: 1px solid var(--gfx-border); background: var(--color-surface); transform: rotate(45deg); }
-.gfx-tip__t { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+/* a mesma tipografia da dica do sistema (.tp-tip): título 13 sem caixa alta, corpo 12 */
+.gfx-tip__t { display: flex; align-items: center; gap: 8px; font-family: var(--tp-font-display); font-size: 13px; font-weight: 700; letter-spacing: normal; text-transform: none; }
 .gfx-tip__t i { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
-.gfx-tip__t span { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--gfx-muted); }
+.gfx-tip__t span { margin-left: auto; font-family: var(--tp-font-sans); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--gfx-muted); }
 .gfx-tip.is-up { transform: translate(-50%, calc(-100% - 10px)); }
 .gfx-tip.is-up::before { top: auto; bottom: -6px; transform: rotate(225deg); }
 .gfx-tip.is-small { width: max-content; max-width: 280px; }
@@ -515,27 +522,30 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
   .gfx-n { grid-area: n; width: 38px; height: 38px; font-size: 22px; }
   .gfx-n[data-digits='3'] { font-size: 18px; }
   .gfx-txt { grid-area: t; }
-  .gfx-node > .gfx-info { position: static; grid-area: i; justify-self: end; align-self: start; }
+  .gfx-node > .gfx-info { position: relative; top: auto; right: auto; grid-area: i; justify-self: end; align-self: start; }
   /* nome de duas palavras ("Fila da garagem") quebra em duas linhas em vez de cortar */
-  .gfx-nm { font-size: 11.5px; letter-spacing: 0.035em; white-space: normal; line-height: 1.12; }
+  /* 12 px é o piso; o espaçamento fecha um pouco para "Volta a rodar" seguir numa linha na peça de 104 px */
+  .gfx-nm { font-size: 12px; letter-spacing: 0.01em; white-space: normal; line-height: 1.12; }
   .gfx-node .gfx-nm { padding-right: 0; }
-  .gfx-sb { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .gfx-sb { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .gfx-lt { display: none; }
   .gfx-st { display: inline; }
-  .gfx-neck { top: -18px; left: 10px; height: 18px; line-height: 18px; padding: 0 7px; border-radius: 6px 6px 0 0; font-size: 10px; box-shadow: none; }
+  .gfx-neck { top: -18px; left: 10px; height: 18px; line-height: 18px; padding: 0 7px; border-radius: 6px 6px 0 0; font-size: 11px; box-shadow: none; }
   .gfx-rl { gap: 4px; font-size: 12px; }
-  .gfx-rd { font-size: 11.5px; }
+  .gfx-rd { font-size: 12px; }
   .gfx-canvas { margin: 12px 20px 14px; padding-top: 42px; padding-bottom: 12px; }
+  /* a frase sobe 4 px, como no desenho aprovado */
   .gfx-lead { margin-top: -4px; }
   .gfx-dist { margin-bottom: -4px; }
 }
 @container gfx (max-width: 1180px) {
   .gfx-legend { gap: 6px 14px; }
   /* à direita fica a folga do botão flutuante da ia.Transppass, que nesta largura alcança a última coluna */
-  .gfx-canvas { margin-inline: 14px; padding-inline: 12px 34px; }
+  .gfx-canvas { margin-inline: 20px; padding-inline: 12px 34px; }
   .gfx-meta { left: -3%; top: 1%; }
   /* "N em operação · N fora" cabe na largura do anel; com números grandes, quebra em duas linhas em vez de vazar */
-  .gfx-rl { max-width: 100%; font-size: 11.5px; white-space: normal; }
+  /* com 12 px a linha passa 5 px do anel de 150 px: pode sair 6 px de cada lado, centrada, antes de quebrar */
+  .gfx-rl { width: max-content; max-width: calc(100% + 12px); font-size: 12px; white-space: normal; }
   .gfx-rl > span { min-width: 0; text-wrap: balance; }
 }
 /* Com seis itens a legenda não cabe mais ao lado do título abaixo de ~1016 px de cartão (invadia o selo "Ao vivo"):
@@ -561,10 +571,10 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
   .gfx-node.is-b { margin: 18px 0 16px; }
   .gfx-n { width: 56px; height: 56px; font-size: 32px; }
   .gfx-n[data-digits='3'] { font-size: 26px; }
-  .gfx-nm { font-size: 15.5px; }
-  .gfx-sb { margin-top: 3px; font-size: 14.5px; }
-  .gfx-tag { font-size: 13.5px; }
-  button.gfx-info { width: 21px; height: 21px; font-size: 12.5px; }
+  .gfx-nm { font-size: 14px; }
+  .gfx-sb { margin-top: 3px; font-size: 13px; }
+  .gfx-tag { font-size: 13px; }
+  button.gfx-info { width: 21px; height: 21px; font-size: 12px; }
   .gfx-node > .gfx-info { top: 10px; right: 10px; }
   .gfx-neck { top: -15px; left: 14px; height: 22px; line-height: 22px; padding: 0 9px; font-size: 12px; }
   .gfx-ringwrap { width: clamp(236px, 11.5cqi, 300px); gap: 6px; }
@@ -572,7 +582,7 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
   .gfx-rc > span { font-size: 12.5px; }
   .gfx-meta { font-size: 11.5px; }
   .gfx-rl { font-size: 16px; }
-  .gfx-rd { font-size: 14.5px; }
+  .gfx-rd { font-size: 14px; }
   .gfx-fluid { stroke-width: 5; }
   .gfx-halo { stroke-width: 17; }
   .gfx-glint { stroke-width: 3; }
@@ -588,10 +598,17 @@ button.gfx-lk:focus-visible { border-radius: 3px; }
 
 /* ---- Esqueleto do cartão (Dashboard ainda carregando) ---------------------- */
 .gfx-skel { display: grid; gap: 12px; }
-.gfx-skel__lead { height: 40px; margin: 0 20px; border-radius: 8px; }
-.gfx-skel__panel { display: grid; place-items: center; height: 432px; margin: 0 20px; border-radius: 14px; background: linear-gradient(180deg, var(--gfx-panel), var(--gfx-panel-2)); box-shadow: inset 0 0 0 1px var(--gfx-hair); }
+.gfx-skel__lead { height: 39px; margin: 0 20px; border-radius: 8px; }
+/* as alturas do painel pronto em cada faixa de largura do cartão: nada pula quando o dado entra */
+.gfx-skel__panel { display: grid; place-items: center; height: 463px; margin: 0 20px; border-radius: 14px; background: linear-gradient(180deg, var(--gfx-panel), var(--gfx-panel-2)); box-shadow: inset 0 0 0 1px var(--gfx-hair); }
 .gfx-skel__foot { display: grid; gap: 12px; margin: 0 20px; }
 .gfx-skel__foot > span { display: flex; gap: 36px; }
 @container gfx (max-width: 1500px) {
-  .gfx-skel__panel { height: 491px; }
+  .gfx-skel__panel { height: 484px; }
+}
+@container gfx (max-width: 1180px) {
+  .gfx-skel__panel { height: 516px; }
+}
+@container gfx (min-width: 2000px) {
+  .gfx-skel__panel { height: 575px; }
 }

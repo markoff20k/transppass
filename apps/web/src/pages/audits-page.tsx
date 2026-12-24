@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, Plus } from 'lucide-react';
 import {
@@ -22,6 +22,9 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { InfoTip } from '@/components/ui/info-tip';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { usePager } from '@/lib/pager';
@@ -62,6 +65,11 @@ export function AuditsPage() {
   const history = useQuery({ queryKey: ['audits', 'list'], queryFn: () => api.get<AuditRow[]>('/audits') });
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['audits'] });
   const s = summary.data;
+  const areaState: ReactNode = summary.isError ? (
+    <QueryError onRetry={() => void summary.refetch()} busy={summary.isFetching} />
+  ) : summary.isPending ? (
+    <BrandLoader size={40} label="Carregando" />
+  ) : null;
   const fiveS = s?.averageFiveS ?? null;
   const compliance = s?.averageCompliance ?? null;
 
@@ -113,25 +121,38 @@ export function AuditsPage() {
         <Kpi
           name="Auditorias devendo"
           value={s?.overdue}
-          tone={s && s.overdue ? 'pending' : 'good'}
+          tone={!s ? 'neutral' : s.overdue ? 'pending' : 'good'}
           reading="área sem auditoria ou com a data vencida"
         />
       </KpiRow>
 
-      {summary.isPending ? <BrandLoader size={44} label="Carregando" /> : s && (
-        <div className="tp-split">
-          <AreaBoard title={AUDIT_KIND_LABELS.FIVE_S} hint="nota 0–100 por área; clique para auditar" rows={s.fiveS} onAudit={(area) => setPanel({ kind: AuditKind.FIVE_S, area })} />
-          <AreaBoard title={AUDIT_KIND_LABELS.COMPLIANCE} hint="POPs conformes por área; clique para auditar" rows={s.compliance} onAudit={(area) => setPanel({ kind: AuditKind.COMPLIANCE, area })} />
-        </div>
-      )}
+      <div className="tp-split audit-boards">
+        <AreaBoard id="auditorias.5s" title={AUDIT_KIND_LABELS.FIVE_S} hint="nota 0–100 por área; clique para auditar" rows={s?.fiveS} state={areaState} onAudit={(area) => setPanel({ kind: AuditKind.FIVE_S, area })} />
+        <AreaBoard id="auditorias.conformidade" title={AUDIT_KIND_LABELS.COMPLIANCE} hint="POPs conformes por área; clique para auditar" rows={s?.compliance} state={areaState} onAudit={(area) => setPanel({ kind: AuditKind.COMPLIANCE, area })} />
+      </div>
 
-      <section className="tp-card">
-        <div className="tp-card__head"><div><h3>Histórico</h3><span className="chart__hint">as mais recentes primeiro, com o plano de ação</span></div><FilterTools filters={filters}>{formatNumber(history.data?.length ?? 0)}</FilterTools></div>
-        {history.isPending ? <BrandLoader size={40} label="Carregando" /> : (history.data ?? []).length === 0 ? (
-          <div className="tp-table__empty">Nenhuma auditoria registrada. A primeira 5S começa pelo Almoxarifado.</div>
+      <CollapsibleCard
+        id="auditorias.historico"
+        className="tp-card"
+        label="Histórico"
+        head={
+          <>
+            <div><h3>Histórico</h3><span className="chart__hint">as mais recentes primeiro, com o plano de ação</span></div>
+            <FilterTools filters={filters}>{history.data ? `${formatNumber(history.data.length)} ${history.data.length === 1 ? 'auditoria' : 'auditorias'}` : null}</FilterTools>
+          </>
+        }
+      >
+        {history.isError ? (
+          <QueryError onRetry={() => void history.refetch()} busy={history.isFetching} />
+        ) : history.isPending ? <BrandLoader size={40} label="Carregando" /> : (history.data ?? []).length === 0 ? (
+          <EmptyState
+            title="Nenhuma auditoria registrada"
+            hint="A primeira 5S começa pelo Almoxarifado."
+            action={<button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: AuditKind.FIVE_S })}><Plus size={14} aria-hidden /> Auditoria 5S</button>}
+          />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--compact tp-table--filters">
+            <table className="tp-table tp-table--compact tp-table--filters audit-table">
               <thead>
                 <tr>
                   <SortTh col="auditedAt" sort={sort} onSort={toggleSort}>Quando</SortTh>
@@ -154,8 +175,8 @@ export function AuditsPage() {
                       <td>{kindLabel(a)}</td>
                       <td className="is-strong">{a.area}</td>
                       <td className={`is-num audit-score ${tone(a.score)}`}>{a.score}%</td>
-                      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 320 }}>{weak}</td>
-                      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 320 }}>{a.actions ?? '—'}</td>
+                      <td className="tp-muted">{weak}</td>
+                      <td className="tp-muted">{a.actions ?? '—'}</td>
                       <td className="tp-muted">{a.auditorName ?? '—'}</td>
                     </tr>
                   );
@@ -165,19 +186,20 @@ export function AuditsPage() {
             <Pager pager={pager} label="auditorias" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <AuditDrawer target={panel} onClose={() => setPanel(null)} onDone={() => { setPanel(null); invalidate(); }} />
     </>
   );
 }
 
-function AreaBoard({ title, hint, rows, onAudit }: { title: string; hint: string; rows: AuditAreaStatus[]; onAudit: (area: AuditArea) => void }) {
+/** Notas por área de um tipo de auditoria. `state` é o carregador ou o erro da consulta, dentro do cartão. */
+function AreaBoard({ id, title, hint, rows, state, onAudit }: { id: string; title: string; hint: string; rows: AuditAreaStatus[] | undefined; state: ReactNode; onAudit: (area: AuditArea) => void }) {
   return (
-    <section className="tp-card">
-      <div className="tp-card__head"><div><h3>{title}</h3><span className="chart__hint">{hint}</span></div></div>
+    <CollapsibleCard id={id} className="tp-card" label={title} head={<div><h3>{title}</h3><span className="chart__hint">{hint}</span></div>}>
+      {state ?? (
       <ul className="audit-areas">
-        {rows.map((r) => (
+        {(rows ?? []).map((r) => (
           <li key={r.area} className={`audit-area${r.isOverdue ? ' is-overdue' : ''}`}>
             <button type="button" className="audit-area__btn" onClick={() => onAudit(r.area)}>
               <span className="audit-area__name">{r.area}</span>
@@ -187,12 +209,13 @@ function AreaBoard({ title, hint, rows, onAudit }: { title: string; hint: string
                 {r.lastAt ? <span>última {formatDate(r.lastAt)}</span> : <span>nunca auditada</span>}
                 {r.nextDueAt && <span className={r.isOverdue ? 'tp-pending-text' : ''}>{r.isOverdue ? 'venceu' : 'próxima'} {formatDate(r.nextDueAt)}</span>}
               </span>
-              <span className="audit-area__bar" aria-hidden><i style={{ width: `${r.lastScore ?? 0}%` }} /></span>
+              <span className={`audit-area__bar ${tone(r.lastScore)}`} aria-hidden><i style={{ width: `${r.lastScore ?? 0}%` }} /></span>
             </button>
           </li>
         ))}
       </ul>
-    </section>
+      )}
+    </CollapsibleCard>
   );
 }
 
@@ -244,9 +267,9 @@ function AuditDrawer({ target, onClose, onDone }: { target: { kind: AuditKind; a
             return (
               <div key={c.key} className={`dc-item${cur.score < max ? ' is-nok' : ''}`}>
                 <div className="dc-item__text"><b>{c.label}</b><span>{c.hint}</span></div>
-                <div className="dc-item__toggle" role="group" aria-label={c.label}>
+                <div className="tp-segmented dc-item__seg" role="radiogroup" aria-label={c.label}>
                   {Array.from({ length: max + 1 }, (_, n) => n).map((n) => (
-                    <button key={n} type="button" className={cur.score === n ? (n === max ? 'is-on-ok' : 'is-on-nok') : ''} aria-pressed={cur.score === n} onClick={() => setScores((s) => ({ ...s, [c.key]: { ...cur, score: n } }))}>{max === 1 ? (n ? 'Conforme' : 'Não conforme') : n}</button>
+                    <button key={n} type="button" role="radio" className={`tp-segmented__item${cur.score === n ? ' is-active' : ''}`} aria-checked={cur.score === n} onClick={() => setScores((s) => ({ ...s, [c.key]: { ...cur, score: n } }))}>{max === 1 ? (n ? 'Conforme' : 'Não conforme') : n}</button>
                   ))}
                 </div>
                 {cur.score < max && <input className="tp-input dc-item__note" placeholder="Evidência (opcional)" value={cur.note} onChange={(e) => setScores((s) => ({ ...s, [c.key]: { ...cur, note: e.target.value } }))} />}

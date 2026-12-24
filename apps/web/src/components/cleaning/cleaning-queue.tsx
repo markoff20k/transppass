@@ -12,6 +12,10 @@ import { CarCode, useCarInfo } from '@/components/ui/car-code';
 import { sinceText } from '@/lib/since';
 import { queueFilterText } from '@/lib/queue-filters';
 import { QueueFilterBar, QueueFilterEmpty, QueueFilterRow } from '@/components/ui/queue-filters';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
+import { Pager } from '@/components/ui/pager';
+import { usePager } from '@/lib/pager';
 import { DamageDrawer } from './damage-drawer';
 import { CLEANING_QUERY_KEY, useCleaningActions } from './use-cleaning-actions';
 import { useCleaningFilters } from './use-cleaning-filters';
@@ -71,8 +75,18 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
   // Busca e filtros por coluna, como na Planilha da Garagem; a TV segue o recorte salvo na conta.
   const q = useCleaningFilters(byStatus);
   const shown = q.filters.rows;
+  // Fora da TV a fila tem páginas, como as outras filas (20 por página, tamanho à escolha).
+  const pager = usePager('limpeza-fila', shown.length, `${active}|${q.filters.resetKey}`);
+  const page = tv ? shown : pager.slice([...shown]);
   const tvFilter = tv ? queueFilterText(q.filters) : '';
   const span = columns.length + 4;
+  // Sem resposta do servidor não há contagem: travessão, nunca zero.
+  const noData = !query.data;
+  // A carga falhou e ainda não há dado: o erro fica na tela também durante a nova tentativa, sem voltar ao carregador.
+  const failed = !query.data && (query.isError || query.errorUpdateCount > 0);
+  const loading = query.isPending && !failed;
+  // Fila vazia fora da TV: só o aviso, sem cabeçalho nem linha de filtros.
+  const bare = !tv && byStatus.length === 0;
 
   return (
     <>
@@ -95,7 +109,7 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
                   {s.label}
                 </span>
                 <span className="gs-stat__row">
-                  <b className="gs-stat__n">{count(s.status)}</b>
+                  <b className="gs-stat__n">{noData ? '—' : count(s.status)}</b>
                   {on ? (
                     <span className="gs-stat__clear">
                       <X size={12} strokeWidth={2.6} aria-hidden />
@@ -114,17 +128,33 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
               Limpezas hoje
             </span>
             <span className="gs-stat__row">
-              <b className="gs-stat__n">{query.data?.doneToday ?? 0}</b>
+              <b className="gs-stat__n">{query.data?.doneToday ?? '—'}</b>
             </span>
           </div>
         </div>
 
-        {!tv && <QueueFilterBar q={q} />}
+        {!tv && <QueueFilterBar q={q} toggle={!loading && !failed && !bare} />}
 
-        {query.isPending ? (
+        {loading ? (
           <BrandLoader size={44} label="Carregando a limpeza" />
-        ) : query.isError && !query.data ? (
+        ) : failed && tv ? (
+          // Modo TV: desenho aprovado, a frase de sempre (a TV já mostra a faixa "Sem conexão").
           <div className="tp-table__empty">Não foi possível carregar a fila. Nova tentativa automática em instantes.</div>
+        ) : failed ? (
+          <div className="sq-state">
+            <QueryError message="Não foi possível carregar a fila." onRetry={() => void query.refetch()} busy={query.isFetching} />
+          </div>
+        ) : bare ? (
+          <div className="sq-state">
+            {active ? (
+              <EmptyState
+                title="Nenhum carro nesta situação"
+                action={<button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setFilter('')}>Ver todos</button>}
+              />
+            ) : (
+              <EmptyState title="Nenhum carro esperando limpeza" hint="Quando a oficina encerrar uma OS ou alguém solicitar limpeza, o carro aparece aqui." />
+            )}
+          </div>
         ) : (
           <div className="sq-scroll">
             <table className="sq-table">
@@ -156,22 +186,24 @@ export function CleaningLines({ tv = false }: { tv?: boolean }) {
                     </td>
                   </tr>
                 )}
-                {shown.map((row) => (
+                {page.map((row) => (
                   <CleaningLine key={row.workOrderId} row={row} columns={columns} now={now} canRelease={canRelease} showOs={showOs} onChanged={refresh} onDamage={() => setDamageFor(row)} />
                 ))}
               </tbody>
             </table>
           </div>
         )}
-        {!query.isPending && (
-          <div className={tv ? 'gs-foot--tv' : 'sq-foot'}>
+        {!loading && (tv ? (
+          <div className="gs-foot--tv">
             <span>
               <b>{shown.length}</b> {shown.length === 1 ? 'carro' : 'carros'}
               {active ? ` · só ${STATS.find((s) => s.status === active)?.label.toLowerCase()}` : ''} · quem espera há mais tempo primeiro
               {tvFilter && <span className="gs-foot__filters"> · filtrado na tela: {tvFilter}</span>}
             </span>
           </div>
-        )}
+        ) : (
+          !noData && !bare && <Pager pager={pager} label="carros" />
+        ))}
       </section>
 
       <DamageDrawer
@@ -280,12 +312,12 @@ function CleaningLine({
               title={allChecked ? undefined : left === 1 ? 'Falta marcar 1 item' : `Falta marcar ${left} itens`}
               onClick={() => finish.mutate(releaseHere)}
             >
-              {finish.isPending ? 'Concluindo…' : releaseHere ? (manual ? 'Concluir limpeza e OS' : 'Concluir e liberar') : 'Concluir'}
+              {finish.isPending ? 'Concluindo' : releaseHere ? (manual ? 'Concluir limpeza e OS' : 'Concluir e liberar') : 'Concluir'}
             </button>
           </>
         ) : releaseHere ? (
           <button type="button" className="tp-btn tp-btn--primary sq-btn" disabled={finish.isPending} onClick={() => finish.mutate(true)}>
-            {finish.isPending ? (manual ? 'Concluindo…' : 'Liberando…') : manual ? 'Concluir OS' : 'Liberar carro'}
+            {finish.isPending ? (manual ? 'Concluindo' : 'Liberando') : manual ? 'Concluir OS' : 'Liberar carro'}
           </button>
         ) : (
           <span className="sq-wait">

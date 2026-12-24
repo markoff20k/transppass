@@ -13,6 +13,8 @@ import { Pager } from '@/components/ui/pager';
 import { FilterEmpty, FilterRow } from '@/components/ui/table-filters';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { CollapseButton, ProgressBar, RowToggle } from '@/components/queue/garage-sheet';
 
 type StatusFilter = 'all' | GarageMechanicStatus;
@@ -82,12 +84,7 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
   if (!query.data)
     return (
       <section className="tp-card">
-        <div className="tp-table__empty">
-          <p>Não foi possível carregar a alocação dos mecânicos.</p>
-          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => void query.refetch()}>
-            Tentar novamente
-          </button>
-        </div>
+        <QueryError message="Não foi possível carregar a alocação dos mecânicos." onRetry={() => void query.refetch()} busy={query.isFetching} />
       </section>
     );
 
@@ -248,7 +245,14 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
             {byStatus.length === 0 && (
               <tr>
                 <td colSpan={7} className="gs-empty">
-                  {all.length === 0 ? 'Nenhum mecânico ativo no cadastro de técnicos.' : 'Nenhum mecânico nesta situação agora.'}
+                  {/* Modo TV: desenho aprovado, a frase simples de sempre (sem dica de ação numa tela só de leitura). */}
+                  {tv ? (
+                    all.length === 0 ? 'Nenhum mecânico ativo no cadastro de técnicos.' : 'Nenhum mecânico nesta situação agora.'
+                  ) : all.length === 0 ? (
+                    <EmptyState title="Nenhum mecânico ativo" hint="Os mecânicos entram aqui pelo cadastro de técnicos." />
+                  ) : (
+                    <EmptyState title="Nenhum mecânico nesta situação agora" hint="Limpe o filtro no contador para ver todos." />
+                  )}
                 </td>
               </tr>
             )}

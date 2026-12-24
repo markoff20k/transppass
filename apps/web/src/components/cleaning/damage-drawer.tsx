@@ -36,7 +36,7 @@ export function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow |
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : 'Registrar avaria'}
+            {mutation.isPending ? 'Registrando' : 'Registrar avaria'}
           </button>
         </>
       }

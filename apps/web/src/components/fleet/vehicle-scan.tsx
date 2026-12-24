@@ -10,12 +10,13 @@ import { estimatedKmText, preventiveGap, skippedWindowText } from '@/lib/prevent
 import { rangeLabel } from '@/lib/period';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { useIa } from '@/features/ia/ia.context';
-import { IaBot } from '@/features/ia/ia-mark';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { Kpi, KpiRow, type KpiTone } from '@/components/ui/kpi-console';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { Pager } from '@/components/ui/pager';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { usePager } from '@/lib/pager';
 import { WidgetPeriodPicker, fmtDay, resolveWidgetPeriod } from '@/components/dashboard/widgets';
 
@@ -91,7 +92,13 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
   const stale = query.isPlaceholderData;
 
   if (!s) {
-    return query.isError ? <div className="tp-table__empty">Não foi possível carregar o raio-x. Tente de novo em instantes.</div> : <BrandLoader size={40} label="Montando o raio-x do carro" />;
+    return query.isError ? (
+      <section className="tp-card">
+        <QueryError message="Não foi possível carregar o raio-x do carro." onRetry={() => void query.refetch()} busy={query.isFetching} />
+      </section>
+    ) : (
+      <BrandLoader size={40} label="Montando o raio-x do carro" />
+    );
   }
   const car = s.vehicle.ccoPrefix ?? s.vehicle.code;
   const used = s.used;
@@ -112,7 +119,7 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
           <WidgetPeriodPicker value={period} onChange={setPeriod} noCompare />
           {iaOn && (
             <button type="button" className="tp-btn tp-btn--primary tp-btn--sm vscan__ask" onClick={() => ask(question)} title={question}>
-              <IaBot size={18} />{` Perguntar à ${brand.ia}`}
+              {`Perguntar à ${brand.ia}`}
             </button>
           )}
         </div>
@@ -120,7 +127,11 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
 
       <RefreshVeil active={stale} delay={0}>
         <div className="vscan__body">
-          {s.noData && <p className="tp-table__empty vscan__nodata">Sem dados para este período: o carro não rodou nem teve quebra ou peça no período.</p>}
+          {s.noData && (
+            <section className="tp-card vscan__nodata">
+              <EmptyState title="Sem dados para este período" hint="O carro não rodou nem teve quebra ou peça no período escolhido." />
+            </section>
+          )}
           <Kpis s={s} />
           <div className="vscan__grid">
             <Alerts s={s} />
@@ -273,7 +284,7 @@ function Now({ s }: { s: VehicleScan }) {
                   <li key={`${r.materialCode}-${i}`}>
                     <span>{r.material}</span>
                     <span className="vscan__sub">
-                      {[r.status, r.workOrderCode ? `OS ${r.workOrderCode}` : '', `saldo ${formatNumber(r.stock)}`, r.expectedAt ? `previsão ${fmtDay(r.expectedAt)}` : '', r.blocksTask ? 'segura o serviço' : ''].filter(Boolean).join(' · ')}
+                      {[r.status, r.workOrderCode ? (/^OS/i.test(r.workOrderCode) ? r.workOrderCode : `OS ${r.workOrderCode}`) : '', `saldo ${formatNumber(r.stock)}`, r.expectedAt ? `previsão ${fmtDay(r.expectedAt)}` : '', r.blocksTask ? 'segura o serviço' : ''].filter(Boolean).join(' · ')}
                     </span>
                   </li>
                 ))}

@@ -157,7 +157,7 @@ export function LoginPage() {
           {/* No grid do cartão o order: -1 do aviso o levaria ao topo: o invólucro o segura acima do botão. */}
           {!req.complete && <div><MissingHint req={req} /></div>}
           <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || isSubmitting}>
-            {isSubmitting ? 'Entrando…' : 'Entrar'}
+            {isSubmitting ? 'Entrando' : 'Entrar'}
             {!isSubmitting && <ArrowRight size={18} aria-hidden />}
           </button>
 

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import {
   createVehicleSchema,
   FLEET_ROLE_LABELS,
@@ -31,13 +31,14 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { CarCode } from '@/components/ui/car-code';
-import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
-import { useFleetGroupState, useFleetGroupTest } from '@/lib/fleet-group';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
-import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
-import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
 
 type SortKey = 'code' | 'plate' | 'class' | 'lot' | 'model' | 'technology' | 'kmSource' | 'offset' | 'currentKm' | 'status';
@@ -48,10 +49,6 @@ type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; vehicle: V
 export function VehiclesPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>({ kind: 'closed' });
-  const [search, setSearch] = useUiState<string>('cad-frota.search', '');
-  // O recorte da frota (lote, tecnologia, classe, fabricante · modelo) no lugar dos botões e da lista de lote.
-  const [group, setGroup] = useFleetGroupState('cad-frota');
-  const inGroup = useFleetGroupTest(group);
   const [sort, toggleSort] = useSortState<SortKey>('cad-frota.sort', { key: 'code', dir: 'desc' }, { offset: 'desc', currentKm: 'desc' });
 
   usePageHeader({
@@ -69,7 +66,7 @@ export function VehiclesPage() {
     ),
   });
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ['vehicles', 'all'],
     queryFn: () => api.get<Paginated<Vehicle>>('/vehicles?perPage=500&onlyActive=false'),
   });
@@ -78,15 +75,32 @@ export function VehiclesPage() {
   // Carro na oficina: o selo da Garagem (Pendente, Serviço, Aguardando, Bacalhau) no lugar do estado do carro.
   const vehicleOffice = useVehicleOfficeStatus();
   const lots = [...new Set(all.map((v) => v.lot).filter((l): l is string => Boolean(l)))].sort();
-  const q = search.trim().toLowerCase();
-  const rows = all
-    .filter((v) => (q ? `${v.code} ${v.ccoPrefix ?? ''} ${v.plate} ${v.model ?? ''}`.toLowerCase().includes(q) : true))
-    // O recorte é o mesmo dos indicadores: só carros da frota (desativados inclusive), pelo número.
-    .filter((v) => (inGroup ? inGroup(v.code) : true));
+  const statusText = (v: Vehicle) => vehicleOffice(v.id, v.status)?.label ?? vehicleStatusLabel(v);
+  // Filtros por coluna, salvos na conta, com o recorte da frota (lote, tecnologia, classe, modelo) no topo do cartão.
+  const filters = useTableFilters(
+    'cad-frota',
+    all,
+    [
+      // A placa não tem coluna, mas continua na busca do carro.
+      { key: 'code', kind: 'text', label: 'prefixo ou placa', get: (v) => `${v.ccoPrefix ?? ''} ${v.code} ${v.plate}`, placeholder: 'Prefixo' },
+      { key: 'class', kind: 'select', label: 'classe', get: (v) => (v.vehicleClass ? VEHICLE_CLASS_LABELS[v.vehicleClass] : null), all: 'Todas' },
+      { key: 'lot', kind: 'select', label: 'lote', get: (v) => v.lot },
+      { key: 'model', kind: 'text', label: 'modelo', get: (v) => `${v.model ?? ''} ${v.modelYear ?? ''}` },
+      { key: 'technology', kind: 'select', label: 'tecnologia', get: (v) => VEHICLE_TECHNOLOGY_LABELS[v.technology], all: 'Todas' },
+      { key: 'kmSource', kind: 'select', label: 'fonte de km', get: (v) => KM_SOURCE_LABELS[v.kmSource], all: 'Todas' },
+      { key: 'offset', kind: 'number', label: 'offset', get: (v) => v.odometerOffset },
+      { key: 'currentKm', kind: 'number', label: 'km atual', get: (v) => v.currentKm },
+      { key: 'status', kind: 'select', label: 'estado', get: statusText },
+      { key: 'actions', kind: 'none' },
+    ],
+    { car: (v) => v.code },
+  );
+  const rows = filters.rows;
   const active = all.filter((v) => v.isActive);
   const diesel = active.filter((v) => v.technology === VehicleTechnology.DIESEL).length;
   const ebus = active.filter((v) => v.technology === VehicleTechnology.EBUS).length;
   const telemetry = active.filter((v) => v.kmSource === KmSource.TELEMETRY).length;
+  const reserves = active.filter((v) => v.fleetRole === 'RESERVA').length;
 
   const sorted = useSortedRows(rows, sort, {
     code: (v) => v.ccoPrefix ?? v.code,
@@ -99,74 +113,72 @@ export function VehiclesPage() {
     kmSource: (v) => KM_SOURCE_LABELS[v.kmSource],
     offset: (v) => v.odometerOffset,
     currentKm: (v) => v.currentKm,
-    status: (v) => vehicleOffice(v.id, v.status)?.label ?? vehicleStatusLabel(v),
+    status: statusText,
   });
 
-  const pager = usePager('veiculos', rows.length, `${search}|${JSON.stringify(group)}|${sort.key}:${sort.dir}`);
+  const pager = usePager('veiculos', rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
   return (
     <>
       <KpiRow label="Indicadores do cadastro da frota" loading={isPending}>
         <Kpi
           name="Carros ativos"
-          value={active.length}
+          value={isError ? null : active.length}
           reading={
-            all.length - active.length > 0
+            isError
+              ? 'frota no painel'
+              : all.length - active.length > 0
               ? `${all.length - active.length} ${all.length - active.length === 1 ? 'desativado' : 'desativados'} fora do painel`
-              : `${active.filter((v) => v.fleetRole === 'RESERVA').length} reservas · ${lots.length} ${lots.length === 1 ? 'lote' : 'lotes'}`
+              : `${reserves} ${reserves === 1 ? 'reserva' : 'reservas'} · ${lots.length} ${lots.length === 1 ? 'lote' : 'lotes'}`
           }
         />
-        <Kpi name="Diesel" value={diesel} reading="km lançado à mão" readingExtra=", todo dia" />
-        <Kpi name="eBUS" value={ebus} reading="km por telemetria" />
+        <Kpi name="Diesel" value={isError ? null : diesel} reading="km lançado à mão" readingExtra=", todo dia" />
+        <Kpi name="eBUS" value={isError ? null : ebus} reading="km por telemetria" />
         <Kpi
           name="Com telemetria"
-          value={telemetry}
-          unit={`de ${active.length.toLocaleString('pt-BR')}`}
+          value={isError ? null : telemetry}
+          unit={isError ? undefined : `de ${active.length.toLocaleString('pt-BR')}`}
           tone={telemetry === active.length && active.length > 0 ? 'good' : 'neutral'}
-          gauge={{ value: telemetry, total: active.length }}
-          reading={active.length - telemetry > 0 ? `${(active.length - telemetry).toLocaleString('pt-BR')} por lançamento manual` : 'toda a frota ativa'}
-          readingExtra={active.length - telemetry > 0 ? ' diário' : undefined}
+          gauge={isError ? undefined : { value: telemetry, total: active.length }}
+          reading={isError ? 'km lido sem lançamento manual' : active.length - telemetry > 0 ? `${(active.length - telemetry).toLocaleString('pt-BR')} por lançamento manual` : 'toda a frota ativa'}
+          readingExtra={!isError && active.length - telemetry > 0 ? ' diário' : undefined}
         />
       </KpiRow>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Frota cadastrada</h3>
-            <span className="chart__hint">
-              prefixo, classe, lote e a fonte de km — clique na linha para editar o cadastro
-            </span>
-          </div>
-          <ActiveFilters
-            on={Boolean(q || group)}
-            shown={rows.length}
-            total={all.length}
-            unit={rows.length === 1 ? 'carro' : 'carros'}
-            onClear={() => {
-              setSearch('');
-              setGroup(null);
-            }}
-          />
-        </div>
-        <div className="tp-toolbar">
-          <label className="tp-search">
-            <Search size={15} aria-hidden />
-            <input
-              type="search"
-              className="tp-input"
-              placeholder="Prefixo, placa ou modelo"
-              aria-label="Buscar carro"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          {/* Classe, lote, tecnologia e modelo ficam só no recorte (sem lista própria repetindo o filtro). */}
-          <FleetGroupFilter value={group} onChange={setGroup} />
-        </div>
-        {isPending ? (
+      <CollapsibleCard
+        id="cad-frota.lista"
+        className="tp-card"
+        label="Frota cadastrada"
+        head={
+          <>
+            <div>
+              <h3>Frota cadastrada</h3>
+              <span className="chart__hint">
+                prefixo, classe, lote e a fonte de km — clique na linha para editar o cadastro
+              </span>
+            </div>
+            <FilterTools filters={filters}>
+              {data ? `${formatNumber(all.length)} ${all.length === 1 ? 'carro' : 'carros'}` : null}
+            </FilterTools>
+          </>
+        }
+      >
+        {isError ? (
+          <QueryError onRetry={() => void refetch()} busy={isFetching} />
+        ) : isPending ? (
           <BrandLoader size={44} label="Carregando" />
+        ) : all.length === 0 ? (
+          <EmptyState
+            title="Nenhum carro cadastrado"
+            hint="Cadastre o primeiro carro para ele entrar no painel da frota e na preventiva."
+            action={
+              <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}>
+                <Plus size={14} aria-hidden /> Novo carro
+              </button>
+            }
+          />
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tbl-fleet">
+            <table className="tp-table tp-table--filters tbl-fleet">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Prefixo</SortTh>
@@ -180,8 +192,10 @@ export function VehiclesPage() {
                   <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={10}>Nenhum carro com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((v) => {
                   const family = VEHICLE_STATE_FAMILY[v.status] ?? 'waiting';
                   const inOffice = vehicleOffice(v.id, v.status);
@@ -233,7 +247,7 @@ export function VehiclesPage() {
             <Pager pager={pager} label="carros" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <VehicleDrawer
         mode={mode}
@@ -350,15 +364,19 @@ function VehicleDrawer({
       open
       onClose={onClose}
       eyebrow={editing ? 'Editar carro' : 'Novo carro'}
-      title={editing ? `${editing.ccoPrefix ?? editing.code} · ${editing.plate}` : 'Cadastrar carro'}
-      description="Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são definidos aqui."
+      title={editing ? `Carro ${editing.ccoPrefix ?? editing.code}` : 'Cadastrar carro'}
+      description={
+        editing
+          ? `Placa ${editing.plate} · classe e lote vêm da Escala de Carros`
+          : 'Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são definidos aqui.'
+      }
       footer={
         <>
           <MissingHint req={req} />
           {editing && (
             <button
               type="button"
-              className="tp-btn tp-btn--ghost"
+              className={`tp-btn ${editing.isActive ? 'tp-btn--ghost is-danger' : 'tp-btn--secondary'}`}
               style={{ marginRight: 'auto' }}
               disabled={deactivate.isPending}
               onClick={() => deactivate.mutate()}
@@ -375,7 +393,7 @@ function VehicleDrawer({
             className="tp-btn tp-btn--primary"
             disabled={!req.complete || isSubmitting || save.isPending}
           >
-            {save.isPending ? 'Salvando…' : editing ? 'Salvar alterações' : 'Cadastrar'}
+            {save.isPending ? 'Salvando' : editing ? 'Salvar alterações' : 'Cadastrar'}
           </button>
         </>
       }
@@ -387,18 +405,6 @@ function VehicleDrawer({
         noValidate
       >
         <div className="tp-facts" style={{ display: 'grid' }}>
-          <div className="tp-field is-full">
-            <label className="tp-label" htmlFor="vf-chassis">
-              Modelo do chassi <span className="tp-label__hint">{`tabela da ${brand.name}`}</span>
-            </label>
-            <SearchSelect
-              id="vf-chassis"
-              value={chassisCode}
-              onChange={pickChassis}
-              placeholder="Código do chassi (ex.: MBO500U-AC) — preenche fabricante, modelo, classe e tecnologia"
-              options={chassisOptions}
-            />
-          </div>
           <div className="tp-field" {...req.mark('vf-code')}>
             <label className="tp-label" htmlFor="vf-code">
               Prefixo <span className="tp-label__required">obrigatório</span>
@@ -423,6 +429,19 @@ function VehicleDrawer({
               {...register('plate')}
             />
             {errors.plate && <span className="tp-error">{errors.plate.message}</span>}
+          </div>
+          <div className="tp-field is-full">
+            <label className="tp-label" htmlFor="vf-chassis">
+              Modelo do chassi
+            </label>
+            <SearchSelect
+              id="vf-chassis"
+              value={chassisCode}
+              onChange={pickChassis}
+              placeholder="Código do chassi (ex.: MBO500U-AC)"
+              options={chassisOptions}
+            />
+            <span className="tp-help">{`Tabela da ${brand.name}: preenche fabricante, modelo, classe e tecnologia.`}</span>
           </div>
           <div className="tp-field">
             <label className="tp-label" htmlFor="vf-class">
@@ -486,7 +505,7 @@ function VehicleDrawer({
               ))}
             </select>
           </div>
-          <div className="tp-field is-full">
+          <div className="tp-field">
             <label className="tp-label" htmlFor="vf-offset">
               Offset de hodômetro (km)
             </label>
@@ -496,11 +515,11 @@ function VehicleDrawer({
               type="number"
               {...register('odometerOffset')}
             />
-            <span className="tp-help">
-              Diferença entre o hodômetro físico e a quilometragem real acumulada. Use ao trocar o
-              hodômetro, para não quebrar a série histórica. Toda mudança fica na auditoria.
-            </span>
           </div>
+          <span className="tp-help is-full" style={{ gridColumn: '1 / -1' }}>
+            Offset: diferença entre o hodômetro físico e a quilometragem real acumulada. Use ao trocar o
+            hodômetro, para não quebrar a série histórica. Toda mudança fica na auditoria.
+          </span>
           <div className="tp-field">
             <label className="tp-label" htmlFor="vf-mfr">
               Fabricante

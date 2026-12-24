@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cog, Plus, Search } from 'lucide-react';
+import { Cog, Plus } from 'lucide-react';
 import {
   COMPONENT_CHANGE_REASONS,
   COMPONENT_KINDS,
@@ -22,11 +22,15 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { VehiclePicker } from '@/components/ui/vehicle-picker';
 import { InfoTip } from '@/components/ui/info-tip';
-import { CarCode, LotSegmented, matchesLot, useCarLabel, useCcoPrefixes, type CcoLot } from '@/components/ui/car-code';
+import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Pager } from '@/components/ui/pager';
-import { ActiveFilters } from '@/components/ui/active-filters';
 import { usePager } from '@/lib/pager';
+import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -42,9 +46,6 @@ const STATUS_LABEL = { OVER: 'acima da vida', NEAR: 'perto do fim', OK: 'dentro 
  */
 export function ComponentsPage() {
   const queryClient = useQueryClient();
-  const [kind, setKind] = useUiState<ComponentKind | ''>('componentes.kind', '');
-  const [search, setSearch] = useUiState<string>('componentes.search', '');
-  const [lot, setLot] = useUiState<CcoLot | ''>('componentes.lot', '');
   const [onlyAttention, setOnlyAttention] = useUiState<boolean>('componentes.onlyAttention', true);
   const [panel, setPanel] = useState<{ vehicleId?: string; kind?: ComponentKind } | null>(null);
   const [sort, toggleSort] = useSortState<SortKey>('componentes.sort', { key: 'installed', dir: 'desc' }, {
@@ -78,20 +79,23 @@ export function ComponentsPage() {
   });
   const s = summary.data;
   const carLabel = useCarLabel();
-  const prefixes = useCcoPrefixes();
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (list.data ?? []).filter(
-      (c) =>
-        (!kind || c.kind === kind) &&
-        matchesLot(prefixes, c.vehicleCode, lot) &&
-        (!onlyAttention || c.status !== 'OK') &&
-        (!q ||
-          c.vehicleCode.toLowerCase().includes(q) ||
-          carLabel(c.vehicleCode).includes(q) ||
-          (c.serialNumber ?? '').toLowerCase().includes(q)),
-    );
-  }, [list.data, kind, onlyAttention, search, carLabel, lot, prefixes]);
+  // "Só perto do fim ou acima" é o recorte de entrada da tela; os filtros por coluna valem sobre ele.
+  const listed = (list.data ?? []).filter((c) => !onlyAttention || c.status !== 'OK');
+  const filters = useTableFilters(
+    'componentes',
+    listed,
+    [
+      { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => `${carLabel(c.vehicleCode)} ${c.vehicleCode}`, placeholder: 'Prefixo' },
+      { key: 'component', kind: 'text', label: 'tipo ou nº de série', get: (c) => `${c.kindLabel} ${c.serialNumber ?? ''} ${c.technology === 'EBUS' ? 'eBUS' : 'diesel'}`, placeholder: 'Tipo ou série' },
+      { key: 'life', kind: 'select', label: 'vida usada', get: (c) => STATUS_LABEL[c.status], options: Object.values(STATUS_LABEL), all: 'Todas' },
+      { key: 'remaining', kind: 'number', label: 'km restante', get: (c) => c.remainingKm, placeholder: '<10000' },
+      { key: 'installed', kind: 'text', label: 'data da instalação', get: (c) => formatDate(c.installedAt), placeholder: 'dd/mm' },
+      { key: 'previous', kind: 'number', label: 'km que o anterior durou', get: (c) => c.previousLifeKm },
+      { key: 'actions', kind: 'none' },
+    ],
+    { car: (c) => c.vehicleCode },
+  );
+  const rows = filters.rows;
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['components'] });
     void queryClient.invalidateQueries({ queryKey: ['metrics'] });
@@ -106,7 +110,7 @@ export function ComponentsPage() {
     previous: (c) => c.previousLifeKm,
   });
 
-  const pager = usePager('componentes', rows.length, `${kind}|${onlyAttention}|${search}|${lot}|${sort.key}:${sort.dir}`);
+  const pager = usePager('componentes', rows.length, `${filters.resetKey}|${onlyAttention}|${sort.key}:${sort.dir}`);
   return (
     <>
       <KpiRow label="Indicadores da vida de componentes" loading={summary.isPending}>
@@ -124,25 +128,29 @@ export function ComponentsPage() {
             </InfoTip>
           }
           value={s?.tracked}
-          reading={s ? `${s.byKind.length} tipos na frota ativa` : undefined}
+          reading={s ? `${s.byKind.length} ${s.byKind.length === 1 ? 'tipo' : 'tipos'} na frota ativa` : 'tipos na frota ativa'}
         />
         <Kpi
           name="Acima da vida esperada"
           value={s?.over}
-          tone={s && s.over ? 'pending' : 'good'}
+          tone={!s ? 'neutral' : s.over ? 'pending' : 'good'}
           reading="candidatos a troca preventiva"
           readingExtra=" antes da falha"
         />
         <Kpi
           name={`Perto do fim (${COMPONENT_NEAR_LIFE_PCT}%+)`}
           value={s?.near}
-          tone={s && s.near ? 'warn' : 'good'}
-          reading="programar na próxima parada do carro"
+          tone={!s ? 'neutral' : s.near ? 'warn' : 'good'}
+          reading="programar na próxima parada"
+          readingExtra=" do carro"
         />
       </KpiRow>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
+      <CollapsibleCard
+        id="componentes.tipos"
+        className="tp-card"
+        label="Por componente"
+        head={
           <div>
             <h3>Por componente</h3>
             <span className="chart__hint">
@@ -150,9 +158,14 @@ export function ComponentsPage() {
               tarde
             </span>
           </div>
-        </div>
-        {summary.isPending ? (
+        }
+      >
+        {summary.isError ? (
+          <QueryError onRetry={() => void summary.refetch()} busy={summary.isFetching} />
+        ) : summary.isPending ? (
           <BrandLoader size={40} label="Carregando" />
+        ) : (s?.byKind ?? []).length === 0 ? (
+          <EmptyState title="Nenhum tipo de componente em uso" hint="Os tipos aparecem aqui depois da primeira troca registrada na lista abaixo." />
         ) : (
           <ul className="cmp-kinds">
             {(s?.byKind ?? []).map((k) => {
@@ -162,7 +175,7 @@ export function ComponentsPage() {
                 <li key={k.kind} className="cmp-kind">
                   <div className="cmp-kind__head">
                     <b>{k.label}</b>
-                    <span className="tp-muted">{k.active} ativos</span>
+                    <span className="tp-muted">{k.active} {k.active === 1 ? 'ativo' : 'ativos'}</span>
                   </div>
                   <div className="cmp-kind__row">
                     <span>
@@ -183,87 +196,71 @@ export function ComponentsPage() {
                       )}
                     </span>
                     <span>
-                      {k.removals} troca(s){k.removals ? `, ${k.failures} por falha` : ''}
+                      {k.removals} {k.removals === 1 ? 'troca' : 'trocas'}{k.removals ? `, ${k.failures} por falha` : ''}
                     </span>
                   </div>
                 </li>
               );
             })}
-            {(s?.byKind ?? []).length === 0 && (
-              <li className="tp-muted">Nenhum componente cadastrado.</li>
-            )}
           </ul>
         )}
-      </section>
+      </CollapsibleCard>
 
-      <section className="tp-card">
-        <div className="tp-card__head">
-          <div>
-            <h3>Componentes</h3>
-            <span className="chart__hint">
-              os instalados mais recentemente primeiro; clique no título da coluna para reordenar; clique em "Trocar" quando o componente sair
-            </span>
-          </div>
-          <ActiveFilters
-            on={Boolean(search.trim() || lot || kind)}
-            shown={rows.length}
-            unit={rows.length === 1 ? 'componente' : 'componentes'}
-            onClear={() => {
-              setSearch('');
-              setLot('');
-              setKind('');
-              setOnlyAttention(true);
-            }}
-          />
-        </div>
-        <div className="tp-toolbar">
-          <label className="tp-search">
-            <Search size={16} aria-hidden />
-            <input
-              type="search"
-              className="tp-input"
-              placeholder="Prefixo ou nº de série"
-              aria-label="Buscar componente"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <LotSegmented value={lot} onChange={setLot} />
-          <select
-            className="tp-select"
-            value={kind}
-            onChange={(e) => setKind(e.target.value as ComponentKind | '')}
-            aria-label="Tipo de componente"
-          >
-            <option value="">Todos os tipos</option>
-            {COMPONENT_KIND_KEYS.map((k) => (
-              <option key={k} value={k}>
-                {COMPONENT_KINDS[k].label}
-              </option>
-            ))}
-          </select>
-          <label className="tp-check">
-            <input
-              type="checkbox"
-              checked={onlyAttention}
-              onChange={(e) => setOnlyAttention(e.target.checked)}
-            />{' '}
-            só perto do fim ou acima
-          </label>
-        </div>
-        {list.isPending ? (
+      <CollapsibleCard
+        id="componentes.lista"
+        className="tp-card"
+        label="Componentes"
+        head={
+          <>
+            <div>
+              <h3>Componentes</h3>
+              <span className="chart__hint">
+                os instalados mais recentemente primeiro; clique no título da coluna para reordenar; clique em "Trocar" quando o componente sair
+              </span>
+            </div>
+            <FilterTools filters={filters}>
+              {list.data ? `${formatNumber(listed.length)} ${listed.length === 1 ? 'componente' : 'componentes'}` : null}
+            </FilterTools>
+            <label className="tp-check tp-check--inline" style={{ minHeight: 32 }}>
+              <input
+                type="checkbox"
+                checked={onlyAttention}
+                onChange={(e) => setOnlyAttention(e.target.checked)}
+              />{' '}
+              só perto do fim ou acima
+            </label>
+          </>
+        }
+      >
+        {list.isError ? (
+          <QueryError onRetry={() => void list.refetch()} busy={list.isFetching} />
+        ) : list.isPending ? (
           <BrandLoader size={44} label="Carregando" />
-        ) : rows.length === 0 ? (
-          <div className="tp-table__empty">
-            {search.trim() || lot || kind
-              ? 'Nenhum componente com esses filtros.'
-              : onlyAttention
-                ? 'Nenhum componente perto do fim da vida. Desmarque o filtro para ver todos.'
-                : 'Nenhum componente rastreado.'}
-          </div>
+        ) : listed.length === 0 && !filters.active ? (
+          onlyAttention && (list.data ?? []).length > 0 ? (
+            <EmptyState
+              title="Nenhum componente perto do fim da vida"
+              hint="Todos os componentes rastreados estão dentro da vida esperada."
+              action={
+                <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setOnlyAttention(false)}>
+                  Ver todos os componentes
+                </button>
+              }
+            />
+          ) : (
+            <EmptyState
+              title="Nenhum componente rastreado"
+              hint="Registre a primeira troca para a vida do componente começar a contar."
+              action={
+                <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({})}>
+                  <Plus size={14} aria-hidden /> Registrar troca
+                </button>
+              }
+            />
+          )
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tp-table--compact cmp-table">
+            <table className="tp-table tp-table--compact tp-table--filters cmp-table">
               <thead>
                 <tr>
                   <SortTh col="vehicle" sort={sort} onSort={toggleSort}>Carro</SortTh>
@@ -271,30 +268,30 @@ export function ComponentsPage() {
                   <SortTh col="life" sort={sort} onSort={toggleSort}>Vida usada</SortTh>
                   <SortTh col="remaining" sort={sort} onSort={toggleSort} className="is-num">Restante</SortTh>
                   <SortTh col="installed" sort={sort} onSort={toggleSort}>Instalado</SortTh>
-                  <SortTh col="previous" sort={sort} onSort={toggleSort}>Anterior durou</SortTh>
+                  <SortTh col="previous" sort={sort} onSort={toggleSort} className="is-num">Anterior durou</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
+                <FilterRow filters={filters} />
               </thead>
               <tbody>
+                <FilterEmpty filters={filters} colSpan={7}>Nenhum componente com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((c) => (
                   <tr key={c.id} className={c.status === 'OVER' ? 'is-pending' : undefined}>
                     <td className="is-strong tp-mono"><CarCode code={c.vehicleCode} /></td>
                     <td>
                       <span className="mat-desc">{c.kindLabel}</span>
-                      <span className="mat-sub">
-                        {c.serialNumber ? `nº ${c.serialNumber}` : 'sem nº de série'} ·{' '}
-                        {c.technology === 'EBUS' ? 'eBUS' : 'diesel'}
-                      </span>
+                      <span className="mat-sub">{c.serialNumber ? `nº ${c.serialNumber}` : 'sem nº de série'}</span>
+                      <span className="mat-sub">{c.technology === 'EBUS' ? 'eBUS' : 'diesel'}</span>
                     </td>
                     <td style={{ minWidth: 190 }}>
                       <span className={`cmp-life cmp-life--${c.status.toLowerCase()}`}>
                         <i style={{ width: `${Math.min(100, c.lifePct)}%` }} />
                       </span>
                       <span className="mat-sub">
-                        <b className={c.status === 'OVER' ? 'tp-pending-text' : undefined}>{c.lifePct}%</b>{' '}
-                        · {formatNumber(c.usedKm)} de {formatNumber(c.expectedLifeKm)} km ·{' '}
-                        {STATUS_LABEL[c.status]}
+                        <b className={c.status === 'OVER' ? 'tp-pending-text' : undefined}>{c.lifePct}%</b>
+                        <span>{STATUS_LABEL[c.status]}</span>
                       </span>
+                      <span className="mat-sub">{formatNumber(c.usedKm)} de {formatNumber(c.expectedLifeKm)} km</span>
                     </td>
                     <td className={`is-num${c.remainingKm < 0 ? ' tp-pending-text' : ''}`}>
                       {formatNumber(c.remainingKm)} km
@@ -304,12 +301,10 @@ export function ComponentsPage() {
                     </td>
                     <td className="tp-muted">
                       {formatDate(c.installedAt)}
-                      <span className="mat-sub">
-                        {formatNumber(c.installedAtKm)} km ·{' '}
-                        {COMPONENT_CHANGE_REASONS[c.installReason].toLowerCase()}
-                      </span>
+                      <span className="mat-sub">{formatNumber(c.installedAtKm)} km</span>
+                      <span className="mat-sub">{COMPONENT_CHANGE_REASONS[c.installReason].toLowerCase()}</span>
                     </td>
-                    <td className="tp-muted">
+                    <td className="is-num tp-muted">
                       {c.previousLifeKm === null ? (
                         '—'
                       ) : (
@@ -339,7 +334,7 @@ export function ComponentsPage() {
             <Pager pager={pager} label="componentes" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
       <InstallDrawer
         target={panel}

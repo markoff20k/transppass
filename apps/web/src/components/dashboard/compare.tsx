@@ -11,7 +11,7 @@ import { useI18n } from '@/i18n/i18n.context';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CompareSeriesChart } from '@/components/charts/charts';
 import { groupLabel, groupQuery, normalizeGroup, optionLabel, type FleetGroup } from '@/lib/fleet-group';
-import { ChartLoading, MKBF_TARGET, NoSeries } from './chart-cards';
+import { CardError, ChartLoading, MKBF_TARGET, NoSeries, useQueryFailed } from './chart-cards';
 import { availabilityHoursPerCar, availabilityTargetPct, formatTargetPct } from './availability-goal';
 import { AvailabilityCarsDrawer, type CompareDaySide } from './availability-cars';
 import { CompareBreakdownsDrawer } from './compare-day';
@@ -97,6 +97,8 @@ export function useCompareData(kind: WidgetKind, from: string, to: string, group
   };
   const qa = useQuery(query(cut.groups[0]));
   const qb = useQuery(query(cut.groups[1]));
+  const failedA = useQueryFailed(qa);
+  const failedB = useQueryFailed(qb);
   return {
     kind,
     pair,
@@ -107,10 +109,16 @@ export function useCompareData(kind: WidgetKind, from: string, to: string, group
     gqs: [groupQuery(cut.groups[0]), groupQuery(cut.groups[1])] as const,
     fixed: cut.fixed,
     rest: cut.rest,
-    data: [qa.data, qb.data] as const,
-    pending: run && (!qa.data || !qb.data),
-    failed: (qa.isError && !qa.data) || (qb.isError && !qb.data),
-    stale: qa.isPlaceholderData || qb.isPlaceholderData,
+    // Em falha, o dado do período anterior sai da tela: números em travessão e o aviso com "Tentar de novo" no lugar do gráfico.
+    data: (failedA || failedB ? [undefined, undefined] : [qa.data, qb.data]) as readonly [WidgetData | undefined, WidgetData | undefined],
+    pending: run && !failedA && !failedB && (!qa.data || !qb.data),
+    failed: failedA || failedB,
+    retry: () => {
+      if (failedA) void qa.refetch();
+      if (failedB) void qb.refetch();
+    },
+    retrying: qa.isFetching || qb.isFetching,
+    stale: !failedA && !failedB && (qa.isPlaceholderData || qb.isPlaceholderData),
     unit: qa.data?.unit ?? qb.data?.unit ?? UNIT_OF[kind] ?? 'count',
   };
 }
@@ -247,7 +255,7 @@ export function CompareBlocks({ c }: { c: CompareData }) {
                 {cars !== undefined && !breakdowns && <span className="cmp__cars">{formatNumber(cars)} {cars === 1 ? 'carro' : 'carros'}</span>}
               </div>
               <div className="cmp__side-main">
-                {loading || !w ? <span className="skeleton widget__sk" /> : <strong className="ind-card__value">{value ?? '—'}</strong>}
+                {c.failed ? <strong className="ind-card__value">—</strong> : loading || !w ? <span className="skeleton widget__sk" /> : <strong className="ind-card__value">{value ?? '—'}</strong>}
                 {w && now !== null && (
                   <span
                     className={`dash-kpi__delta dash-kpi__delta--${tone}`}
@@ -293,13 +301,15 @@ export function CompareBlocks({ c }: { c: CompareData }) {
           );
         })}
       </div>
-      <div className={`cmp__reading${c.stale ? ' is-stale' : ''}`}>
-        <ArrowLeftRight size={16} aria-hidden />
-        <span>
-          {loading ? 'Calculando a comparação' : readingText(c)}
-          {c.rest && <em className="cmp__rest"> Recorte {groupLabel(c.rest)} nos dois lados.</em>}
-        </span>
-      </div>
+      {!c.failed && (
+        <div className={`cmp__reading${c.stale ? ' is-stale' : ''}`}>
+          <ArrowLeftRight size={16} aria-hidden />
+          <span>
+            {loading ? 'Calculando a comparação' : readingText(c)}
+            {c.rest && <em className="cmp__rest"> Recorte {groupLabel(c.rest)} nos dois lados.</em>}
+          </span>
+        </div>
+      )}
     </>
   );
 }
@@ -343,7 +353,8 @@ export function CompareChart({ c, label }: { c: CompareData; label: string }) {
   const [picked, setPicked] = useState<{ from: string; to: string } | null>(null);
   if (c.fixed) return <NoSeries text="Sem comparação para este recorte" />;
   const [wa, wb] = c.data;
-  if (!wa || !wb) return c.failed ? <NoSeries text={t.dash.widgets.loadError} /> : <ChartLoading />;
+  if (c.failed) return <CardError onRetry={c.retry} busy={c.retrying} />;
+  if (!wa || !wb) return <ChartLoading />;
   const empty = (w: WidgetData) => !w.series || w.series.points.every((p) => p.value === null);
   const [sa, sb] = c.sides;
   const breakdowns = c.kind === 'breakdowns';

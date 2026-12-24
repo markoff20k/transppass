@@ -32,6 +32,9 @@ import { SearchSelect } from '@/components/ui/search-select';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { type FilterCol, useTableFilters } from '@/lib/table-filters';
 
@@ -86,49 +89,73 @@ export function PlansPage() {
   };
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !(o[id] ?? true) }));
 
-  if (plans.isPending) return <BrandLoader size={44} label="Carregando planos" />;
   const rows = plans.data ?? [];
 
   return (
     <>
-      {rows.length === 0 && (
+      {/* Carregando, erro e vazio dentro do cartão que receberia os planos. */}
+      {(plans.isPending || plans.isError || rows.length === 0) && (
         <section className="tp-card">
-          <p className="tp-muted">
-            Nenhum plano cadastrado. Crie o primeiro para a Preventiva ter o que programar.
-          </p>
+          {plans.isError ? (
+            <QueryError onRetry={() => void plans.refetch()} busy={plans.isFetching} />
+          ) : plans.isPending ? (
+            <BrandLoader size={44} label="Carregando planos" />
+          ) : (
+            <EmptyState
+              title="Nenhum plano cadastrado"
+              hint="Crie o primeiro para a Preventiva ter o que programar."
+              action={
+                <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: 'plan' })}>
+                  <Plus size={14} aria-hidden /> Novo plano
+                </button>
+              }
+            />
+          )}
         </section>
       )}
 
       {rows.map((plan) => (
-        <section key={plan.id} className={`tp-card plan${plan.isActive ? '' : ' plan--inactive'}`}>
-          <div className="tp-card__head">
-            <div className="plan__title">
-              <h3>{plan.name}</h3>
-              <span className="tp-muted">
-                {plan.code} v{plan.version} · {VEHICLE_TECHNOLOGY_LABELS[plan.technology]}
-                {plan.vehicleModel &&
-                  ` · ${plan.manufacturer ? `${plan.manufacturer} ` : ''}${plan.vehicleModel}`}
-                {plan.controlledDocument && ` · ${plan.controlledDocument}`} · vigente desde{' '}
-                {formatDate(plan.effectiveFrom)}
-              </span>
-            </div>
-            <div className="tp-row">
-              {!plan.isActive && <span className="tp-badge tp-badge--status">Desativado</span>}
-              <button
-                type="button"
-                className="tp-btn tp-btn--ghost tp-btn--sm"
-                onClick={() => setPanel({ kind: 'package', plan })}
-              >
-                <Plus size={14} /> Pacote
-              </button>
-              <PlanToggle plan={plan} onDone={invalidate} />
-            </div>
-          </div>
-
+        <CollapsibleCard
+          key={plan.id}
+          id={`cad-planos.plano.${plan.id}`}
+          className={`tp-card plan${plan.isActive ? '' : ' plan--inactive'}`}
+          label={plan.name}
+          head={
+            <>
+              <div className="plan__title">
+                <h3>{plan.name}</h3>
+                <span className="chart__hint">
+                  {plan.code} v{plan.version} · {VEHICLE_TECHNOLOGY_LABELS[plan.technology]}
+                  {plan.vehicleModel &&
+                    ` · ${plan.manufacturer ? `${plan.manufacturer} ` : ''}${plan.vehicleModel}`}
+                  {plan.controlledDocument && ` · ${plan.controlledDocument}`} · vigente desde{' '}
+                  {formatDate(plan.effectiveFrom)}
+                </span>
+              </div>
+              <div className="tp-row">
+                {!plan.isActive && <span className="tp-badge tp-badge--status">Desativado</span>}
+                <button
+                  type="button"
+                  className="tp-btn tp-btn--ghost tp-btn--sm"
+                  onClick={() => setPanel({ kind: 'package', plan })}
+                >
+                  <Plus size={14} /> Pacote
+                </button>
+                <PlanToggle plan={plan} onDone={invalidate} />
+              </div>
+            </>
+          }
+        >
           {plan.packages.length === 0 && (
-            <p className="tp-muted">
-              Sem pacotes. Um pacote é uma janela de km com suas tarefas e seu kit.
-            </p>
+            <EmptyState
+              title="Sem pacotes"
+              hint="Um pacote é uma janela de km com suas tarefas e seu kit."
+              action={
+                <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setPanel({ kind: 'package', plan })}>
+                  <Plus size={14} aria-hidden /> Pacote
+                </button>
+              }
+            />
           )}
 
           {plan.packages.map((pkg) => (
@@ -140,7 +167,7 @@ export function PlansPage() {
               setPanel={setPanel}
             />
           ))}
-        </section>
+        </CollapsibleCard>
       ))}
 
       <PlanDrawer open={panel.kind === 'plan'} onClose={close} onDone={done} />
@@ -245,8 +272,8 @@ function PlanPackage({
         <span>{pkg.name}</span>
         <span className="plan-pkg__km">{packageWindow(pkg)}</span>
         <span className="plan-pkg__meta">
-          {pkg.tasks.length} tarefa(s) · {formatMinutes(pkg.estimatedMinutes)} ·{' '}
-          {pkg.kit ? `${pkg.kit.items.length} item(ns) no kit` : 'sem kit'}
+          {pkg.tasks.length} {pkg.tasks.length === 1 ? 'tarefa' : 'tarefas'} · {formatMinutes(pkg.estimatedMinutes)} ·{' '}
+          {pkg.kit ? `${pkg.kit.items.length} ${pkg.kit.items.length === 1 ? 'item' : 'itens'} no kit` : 'sem kit'}
         </span>
       </button>
 
@@ -328,12 +355,17 @@ function PlanPackage({
           </div>
 
           <div className="plan-pkg__col">
-            <div className="plan-pkg__col-head">
+            <div className="plan-pkg__col-head plan-kit__head">
               <h4>
                 <Package size={14} /> Kit{' '}
                 {pkg.kit ? `· ${pkg.kit.name} v${pkg.kit.version}` : ''}
               </h4>
-              <FilterTools filters={kitFilters} />
+              {/* Contagem e "Limpar filtros" em linha própria, sempre no lugar: ligar um filtro não quebra o título nem desce a tabela. */}
+              {pkg.kit && pkg.kit.items.length > 0 && (
+                <FilterTools filters={kitFilters}>
+                  {`${pkg.kit.items.length.toLocaleString('pt-BR')} ${pkg.kit.items.length === 1 ? 'item' : 'itens'}`}
+                </FilterTools>
+              )}
               {pkg.kitAuto ? (
                 <span className="plan-kit__auto" title="O kit é recalculado a cada material vinculado ou removido nas tarefas">
                   soma das tarefas
@@ -441,7 +473,7 @@ function PlanToggle({ plan, onDone }: { plan: PlanTree; onDone: () => void }) {
   return (
     <button
       type="button"
-      className="tp-btn tp-btn--ghost tp-btn--sm"
+      className={`tp-btn tp-btn--ghost tp-btn--sm${plan.isActive ? ' is-danger' : ''}`}
       disabled={mutation.isPending}
       onClick={() => mutation.mutate()}
     >
@@ -757,7 +789,7 @@ function PackageDrawer({
             min={1}
             value={form.periodDays}
             onChange={(e) => set('periodDays', e.target.value)}
-            placeholder="7, 30, 90…"
+            placeholder="7, 30, 90"
           />
         </label>
         {error && <p className="tp-error">{error}</p>}
@@ -830,6 +862,7 @@ function TaskDrawer({
       onClose={onClose}
       eyebrow={target ? `${target.pkg.code} · ${target.pkg.name}` : undefined}
       title={task ? `Tarefa ${task.code}` : 'Nova tarefa'}
+      description="O que se faz, quem executa e o material e o ferramental que a tarefa pede."
       footer={
         <>
           {task && (
@@ -902,7 +935,7 @@ function TaskDrawer({
               className="tp-input"
               value={form.section}
               onChange={(e) => set('section', e.target.value)}
-              placeholder="Motor, Freios e Ar, Elétrica…"
+              placeholder="Motor, Freios e Ar, Elétrica"
             />
           </label>
           <label className="tp-field">
@@ -911,7 +944,7 @@ function TaskDrawer({
               className="tp-input"
               value={form.equipmentCondition}
               onChange={(e) => set('equipmentCondition', e.target.value)}
-              placeholder="elevador, câmbio Voith…"
+              placeholder="elevador, câmbio Voith"
             />
           </label>
         </div>
@@ -977,9 +1010,9 @@ function TaskTools({ taskId, initial }: { taskId: string; initial: TaskToolRow[]
   return (
     <div className="tp-field">
       <span className="tp-label">
-        Ferramental necessário <span className="tp-label__hint">FR.168</span>
+        Ferramental necessário
       </span>
-      {rows.length === 0 && <span className="tp-help">Nenhuma ferramenta vinculada.</span>}
+      <span className="tp-help">{rows.length === 0 ? 'FR.168. Nenhuma ferramenta vinculada.' : 'FR.168.'}</span>
       <ul className="task-tools">
         {rows.map((r) => (
           <li key={r.toolId}>
@@ -1007,7 +1040,7 @@ function TaskTools({ taskId, initial }: { taskId: string; initial: TaskToolRow[]
         />
         <button
           type="button"
-          className="tp-btn tp-btn--sm"
+          className="tp-btn tp-btn--secondary"
           disabled={!toolId || add.isPending}
           onClick={() => add.mutate()}
         >
@@ -1064,9 +1097,13 @@ function TaskMaterials({ taskId, initial }: { taskId: string; initial: TaskMater
   return (
     <div className="tp-field">
       <span className="tp-label">
-        Material necessário <span className="tp-label__hint">opcional · soma no kit do pacote</span>
+        Material necessário
       </span>
-      {rows.length === 0 && <span className="tp-help">Nenhum material: tarefa de verificação não consome peça.</span>}
+      <span className="tp-help">
+        {rows.length === 0
+          ? 'Opcional: soma no kit do pacote. Tarefa de verificação não consome peça.'
+          : 'Opcional: soma no kit do pacote.'}
+      </span>
       <ul className="task-tools">
         {rows.map((r) => (
           <li key={r.materialId}>
@@ -1110,7 +1147,7 @@ function TaskMaterials({ taskId, initial }: { taskId: string; initial: TaskMater
         />
         <button
           type="button"
-          className="tp-btn tp-btn--sm"
+          className="tp-btn tp-btn--secondary"
           disabled={!materialId || !(qty > 0) || add.isPending}
           onClick={() => add.mutate()}
         >

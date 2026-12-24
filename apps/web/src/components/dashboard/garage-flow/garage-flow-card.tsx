@@ -106,6 +106,8 @@ const LIST_MIN = 72;
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''));
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), Math.max(min, max));
+/** O número não se separa da palavra que ele conta ("7 carros", "14 dias"): a linha quebra em outro ponto. */
+const keepCount = (text: string) => text.replace(/(\d) (?=\p{L})/gu, '$1\u00a0');
 
 /** Texto do dicionário com o tempo ({t}) em destaque. */
 function withTime(template: string, values: Record<string, string | number>, time: string): ReactNode {
@@ -159,9 +161,11 @@ interface CardProps {
   target: number;
   /** Variação do "em operação agora" contra 7 dias atrás, em pontos percentuais (da consulta principal do Dashboard). */
   delta?: number | null;
+  /** A página já avisa que a atualização falhou: o cartão não repete o aviso. */
+  pageStale?: boolean;
 }
 
-export function GarageFlowCard({ grip, target, delta }: CardProps) {
+export function GarageFlowCard({ grip, target, delta, pageStale }: CardProps) {
   const { t } = useI18n();
   return (
     <CollapsibleCard
@@ -189,12 +193,12 @@ export function GarageFlowCard({ grip, target, delta }: CardProps) {
         </>
       }
     >
-      <GarageFlowPanel target={target} delta={delta} />
+      <GarageFlowPanel target={target} delta={delta} pageStale={pageStale} />
     </CollapsibleCard>
   );
 }
 
-function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>) {
+function GarageFlowPanel({ target, delta, pageStale }: Pick<CardProps, 'target' | 'delta' | 'pageStale'>) {
   const { t } = useI18n();
   const f = t.dash.flowChart;
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -435,6 +439,9 @@ function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>)
     const downSeen = downBottom <= window.innerHeight - 4;
     if (!down && !upSeen && downSeen) down = true;
     else if (down && !downSeen && upSeen) down = false;
+    // Inteiro não cabe em nenhum dos dois: abre para o lado com mais espaço livre (a lista encurta menos e
+    // o quadro não entra por baixo do cabeçalho preso).
+    else if (!upSeen && !downSeen) down = window.innerHeight - 8 - (r.bottom + 12) > r.top - extra - 12 - (header + 8);
     // Nem assim cabe na janela: a lista encurta (rola por dentro) para o botão ficar à vista.
     const room = down ? window.innerHeight - 8 - (r.bottom + 12) : r.top - extra - 12 - (header + 8);
     const short = list && height > room ? Math.max(LIST_MIN, Math.round(listFull - (height - room))) : null;
@@ -533,7 +540,10 @@ function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>)
   const popTitle = (key: GarageFlowStageKey) => {
     const count = flow.stages[key].count;
     const forms = f.popTitle[key];
-    return `${t.dash.stages[key]} · ${count === 0 ? forms.zero : count === 1 ? forms.one : fill(forms.other, { n: formatNumber(count) })}`;
+    // Quebra só depois do " · ": o nome da etapa e a contagem ficam inteiros, cada um na sua linha.
+    const stage = t.dash.stages[key].replace(/ /g, '\u00a0');
+    const total = (count === 0 ? forms.zero : count === 1 ? forms.one : fill(forms.other, { n: formatNumber(count) })).replace(/ /g, '\u00a0');
+    return `${stage}\u00a0· ${total}`;
   };
   const popText = (key: GarageFlowStageKey) => {
     const stage = flow.stages[key];
@@ -676,7 +686,7 @@ function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>)
               <X size={16} aria-hidden />
             </button>
             <h4>{popTitle(key)}</h4>
-            <p>{popText(key)}</p>
+            <p>{keepCount(popText(key))}</p>
             {stage.cars.length > 0 && (
               <ul
                 className={stage.cars.length > 5 ? 'is-long' : undefined}
@@ -718,7 +728,7 @@ function GarageFlowPanel({ target, delta }: Pick<CardProps, 'target' | 'delta'>)
   return (
     <RefreshVeil active={loading || (isError && isFetching)} label={f.loading} delay={0}>
       <div className={`gfx${loading ? ' is-loading' : ''}`}>
-        {isError && !isFetching && (
+        {isError && !isFetching && !pageStale && (
           <div className="gfx-stale tp-alert tp-alert--warning dash-error" role="status">
             <span>
               {f.stale} {describeError(error, t)}

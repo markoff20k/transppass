@@ -18,6 +18,7 @@ import { Pager } from '@/components/ui/pager';
 import { BusRender } from '@/components/bus/bus-render';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { LiveBadge } from '@/components/ui/live-badge';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { overviewQuery } from '@/components/fleet/fleet-card.utils';
@@ -354,44 +355,45 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
             </h3>
             <span className="chart__hint">{hint}</span>
           </div>
+          {/* Duas fileiras fixas em qualquer largura: as etapas em cima; atrasados, busca e "Ver todos" embaixo. */}
           <span className="fx-tools">
-            <span className="fx-filters">
-              <span className="tp-segmented fx-legend" role="group" aria-label="Filtrar pela situação">
-                {seg('all', 'Todos')}
-                {chips.map((k) => seg(k, flowLabel(k), flowHelp(k)))}
-              </span>
+            <span className="tp-segmented fx-legend" role="group" aria-label="Filtrar pela situação">
+              {seg('all', 'Todos')}
+              {chips.map((k) => seg(k, flowLabel(k), flowHelp(k)))}
+            </span>
+            <span className="fx-toolrow">
               <span className="tp-segmented fx-legend fx-legend--late" role="group" aria-label="Filtrar pelos atrasados">
                 {seg('late', 'Atrasados', 'Previsão de volta vencida')}
               </span>
+              {/* Busca e situação ficam salvas na conta: ligadas, o cartão diz quantos mostra e limpa num clique. */}
+              {(q || filter !== 'all') && (
+                <ActiveFilters
+                  on
+                  shown={visible.length}
+                  total={rows.length}
+                  unit={rows.length === 1 ? 'carro' : 'carros'}
+                  onClear={() => {
+                    setSearch('');
+                    setFilter('all');
+                  }}
+                  className="tp-muted tp-filter-tools"
+                />
+              )}
+              <label className="tp-search fx-search">
+                <Search size={13} aria-hidden />
+                <input
+                  type="search"
+                  className="tp-input"
+                  placeholder="Nº do carro ou OS"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="Buscar pelo número do carro ou da OS"
+                />
+              </label>
+              <Link to="/frota" className="tp-btn tp-btn--ghost fx-all">
+                Ver todos
+              </Link>
             </span>
-            <label className="tp-search fx-search">
-              <Search size={13} aria-hidden />
-              <input
-                type="search"
-                className="tp-input"
-                placeholder="Nº do carro ou OS"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label="Buscar pelo número do carro ou da OS"
-              />
-            </label>
-            {/* Busca e situação ficam salvas na conta: ligadas, o cartão diz quantos mostra e limpa num clique. */}
-            {(q || filter !== 'all') && (
-              <ActiveFilters
-                on
-                shown={visible.length}
-                total={rows.length}
-                unit={rows.length === 1 ? 'carro' : 'carros'}
-                onClear={() => {
-                  setSearch('');
-                  setFilter('all');
-                }}
-                className="tp-muted tp-filter-tools"
-              />
-            )}
-            <Link to="/frota" className="tp-btn tp-btn--ghost fx-all">
-              Ver todos
-            </Link>
           </span>
         </>
       }
@@ -403,7 +405,11 @@ export function FleetNow({ vehicles, grip }: { vehicles: DashboardVehicle[]; gri
             <CarCard key={r.v.id} row={r} now={now} />
           ))}
           {visible.length === 0 && (
-            <p className="fx-none">{q ? `Nenhum carro fora da operação com "${search.trim()}".` : rows.length ? 'Nenhum carro nesta situação agora.' : 'Toda a frota está em operação.'}</p>
+            <EmptyState
+              className="fx-none"
+              title={q ? `Nenhum carro fora da operação com "${search.trim()}"` : rows.length ? 'Nenhum carro nesta situação agora' : 'Toda a frota está em operação'}
+              hint={q ? 'Confira o número ou limpe a busca.' : rows.length ? 'Escolha outra etapa ou volte para Todos.' : undefined}
+            />
           )}
         </div>
         <div className="fx-pager">

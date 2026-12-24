@@ -4,9 +4,12 @@ import type { PreventiveRangeItem, SeizeScheduleResult } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { BAND_RANK, joinTimeText } from '@/lib/preventive-range';
-import { useCarLabel } from '@/components/ui/car-code';
+import { CarCode } from '@/components/ui/car-code';
 import { Modal } from '@/components/ui/modal';
 import { ActionTip } from '@/components/ui/info-tip';
+
+/** "Revisão P1 · 10.000 km" vira "Revisão P1 (10.000 km)": o intervalo do pacote não se confunde com o km da janela, que vem depois. */
+const packageText = (name: string) => name.replace(/^(.*?)\s*[·-]\s*(\d[\d.]* km)$/, '$1 ($2)');
 
 /** Listas que mudam quando a preventiva entra numa OS: a da tolerância, a fila, a preventiva, as OS e o painel da frota. */
 const TOUCHED = [['dashboard'], ['queue'], ['scheduling'], ['work-orders'], ['fleet-panel']];
@@ -18,7 +21,6 @@ const TOUCHED = [['dashboard'], ['queue'], ['scheduling'], ['work-orders'], ['fl
  */
 export function useJoinPreventive() {
   const qc = useQueryClient();
-  const carLabel = useCarLabel();
   const [joining, setJoining] = useState<PreventiveRangeItem | null>(null);
   const join = useMutation({
     meta: { success: (d: unknown) => `Preventiva aberta: ${(d as SeizeScheduleResult).workOrderCode}, ligada à ${(d as SeizeScheduleResult).originWorkOrderCode}` },
@@ -37,14 +39,18 @@ export function useJoinPreventive() {
         open
         onClose={() => !join.isPending && setJoining(null)}
         title="Encaixar preventiva"
-        description={`Carro ${joining.ccoPrefix ?? carLabel(joining.vehicleCode)} · ${joining.packageName} aos ${formatNumber(joining.triggerKm)} km`}
+        description={
+          <>
+            Carro <CarCode code={joining.vehicleCode} prefix={joining.ccoPrefix} /> · {packageText(joining.packageName)}, aos {formatNumber(joining.triggerKm)} km
+          </>
+        }
         footer={
           <>
             <button type="button" className="tp-btn tp-btn--ghost" disabled={join.isPending} onClick={() => setJoining(null)}>
               Cancelar
             </button>
             <button type="button" className="tp-btn tp-btn--primary" disabled={join.isPending} onClick={() => join.mutate(joining)}>
-              {join.isPending ? 'Encaixando…' : 'Encaixar preventiva'}
+              {join.isPending ? 'Encaixando' : 'Encaixar preventiva'}
             </button>
           </>
         }

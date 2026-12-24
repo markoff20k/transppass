@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, ArrowUpRight, Clock3, Fuel, RefreshCw, Wrench, X, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, Clock3, Fuel, Wrench, X, Zap } from 'lucide-react';
 import {
   KmSource,
   VEHICLE_CLASS_LABELS,
@@ -18,9 +18,10 @@ import { BusRender } from '@/components/bus/bus-render';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { familyOf, type Family } from '@/components/fleet/fleet-legend.utils';
 import { estimatedKmText, preventiveGap, skippedWindowText } from '@/lib/preventive-situation';
-import { overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
+import { chipLabel, overviewQuery, readingOf } from '@/components/fleet/fleet-card.utils';
 import { useFlip } from '@/components/fleet/use-flip';
 import { StageLine } from '@/components/work-orders/stage-line';
+import { QueryError } from '@/components/ui/query-error';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { garageLabel } from '@/brand/brand';
 import { AVAILABILITY_TARGET_FALLBACK } from '@/components/dashboard/availability-goal';
@@ -93,7 +94,7 @@ export function FleetCard({ row }: { row: FleetPanelRow }) {
             {inOffice ? (
               <OfficeStatusBadge of={inOffice} className="fleet-card__office" title={inOffice.workOrderCode} />
             ) : (
-              <span className={`fleet-chip fleet-chip--${fam}`} title={vehicleStatusHint(row)}>{vehicleStatusLabel(row)}</span>
+              <span className={`fleet-chip fleet-chip--${fam}`} title={`${vehicleStatusLabel(row)}: ${vehicleStatusHint(row)}`}>{chipLabel(row)}</span>
             )}
             <FlipButton code={row.code} flip={f} />
           </header>
@@ -218,12 +219,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
 
   if (query.isError) {
     return (
-      <div className="fleet-back__empty">
-        Não foi possível carregar a manutenção deste carro.
-        <button type="button" className="tp-btn tp-btn--sm tp-btn--secondary" onClick={() => void query.refetch()}>
-          <RefreshCw size={13} aria-hidden /> Tentar de novo
-        </button>
-      </div>
+      <QueryError className="fleet-back__error" message="Não foi possível carregar a manutenção deste carro." onRetry={() => void query.refetch()} busy={query.isFetching} />
     );
   }
   if (!query.data) {
@@ -309,7 +305,7 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
         </div>
         <div>
           <dt>Retornos</dt>
-          <dd className={o.last30.returns > 0 ? 'tp-error' : undefined}>{o.last30.returns}</dd>
+          <dd>{o.last30.returns}</dd>
         </div>
         <div>
           <dt>OS</dt>

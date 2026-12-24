@@ -239,7 +239,9 @@ function seriesAverage(energy: VehicleTechnology, rows: ConsumptionMonthPoint[])
  * Série mensal que termina no mês do período escolhido. `highlight` (de/até
  * do período) marca os meses que ele toca, para o período se situar na
  * tendência que o antecede. A linha tracejada é a média do que
- * está na tela; o hover compara cada mês com o anterior e com o mesmo mês do
+ * está na tela, nomeada na legenda acima do gráfico (como no rendimento por
+ * dia): rótulo sobre a linha cruzava a série ou encostava no número do
+ * último mês. O hover compara cada mês com o anterior e com o mesmo mês do
  * ano anterior, quando há. Com `onSelectMonth`, clicar num mês abre-o como
  * período: é o "zoom" que leva da tendência à causa.
  */
@@ -252,10 +254,11 @@ export function ConsumptionMonthlyChart({ data, energy, height = 150, compact = 
   const avg = seriesAverage(energy, data);
   const { lo, hi, ticks } = tightDomain(vals, avg !== null ? [avg] : []);
   const lastIdx = rows.map((r) => r.ratio !== null).lastIndexOf(true);
-  // Eixo: de três em três meses no compacto, de dois em dois no cheio — e sempre o último mês. Acima de 12 meses, a cada seis.
-  const step = rows.length > 24 ? 12 : rows.length > 12 ? 6 : compact ? 3 : 2;
+  // Eixo: de três em três meses, e sempre o último mês. Acima de 12 meses, a cada seis; acima de 24, a cada doze.
+  // No cheio os meses contam de trás para a frente (mar, jun, set, dez): o último nunca encosta no vizinho.
+  const step = rows.length > 24 ? 12 : rows.length > 12 ? 6 : 3;
   const tickIdx: number[] = [];
-  for (let i = compact || step > 2 ? 0 : 1; i < rows.length - 1; i += step) tickIdx.push(i);
+  for (let i = compact || step > 3 ? 0 : (rows.length - 1) % step; i < rows.length - 1; i += step) tickIdx.push(i);
   tickIdx.push(rows.length - 1);
   const xTicks = tickIdx.map((i) => rows[i]!.label);
   const marked = highlight ? rows.filter((r) => r.month >= highlight.from.slice(0, 7) && r.month <= highlight.to.slice(0, 7)) : [];
@@ -265,8 +268,10 @@ export function ConsumptionMonthlyChart({ data, energy, height = 150, compact = 
     if (row && onSelectMonth) onSelectMonth(row.month);
   };
   return (
+    <div className="cons-monthly">
+    {avg !== null && <Legend items={[{ kind: 'dash', color: 'var(--color-text-muted)', label: `média ${fmtRatio(avg)}` }]} />}
     <ResponsiveContainer width="100%" height={height} className={onSelectMonth ? 'chart--clickable' : undefined}>
-      <AreaChart data={rows} margin={{ top: 16, right: compact ? 20 : 10, bottom: 0, left: compact ? 20 : 0 }} onClick={onSelectMonth ? select : undefined}>
+      <AreaChart data={rows} margin={{ top: 16, right: 20, bottom: 0, left: compact ? 20 : 0 }} onClick={onSelectMonth ? select : undefined}>
         <defs>
           <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity={0.28} />
@@ -276,7 +281,7 @@ export function ConsumptionMonthlyChart({ data, energy, height = 150, compact = 
         {!compact && <CartesianGrid vertical={false} stroke="var(--chart-grid)" />}
         {marked.length >= 2 && <ReferenceArea x1={marked[0]!.label} x2={marked[marked.length - 1]!.label} fill={color} fillOpacity={0.1} stroke={color} strokeOpacity={0.35} strokeDasharray="3 3" />}
         {marked.length === 1 && <ReferenceLine x={marked[0]!.label} stroke={color} strokeOpacity={0.5} strokeDasharray="3 3" />}
-        {avg !== null && <ReferenceLine y={avg} stroke="var(--chart-axis)" strokeDasharray="4 4" strokeOpacity={0.8} label={{ value: `média ${fmtRatio(avg)}`, position: 'insideBottomLeft', fontSize: 10, fill: 'var(--chart-axis)' }} />}
+        {avg !== null && <ReferenceLine y={avg} stroke="var(--chart-axis)" strokeDasharray="4 4" strokeOpacity={0.8} />}
         <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: 'var(--chart-axis)' }} ticks={xTicks} interval={0} />
         <YAxis width={compact ? 0 : 42} hide={compact} tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: 'var(--chart-axis)' }} domain={[lo, hi]} ticks={ticks} tickFormatter={axisTick} />
         <Tooltip
@@ -309,6 +314,7 @@ export function ConsumptionMonthlyChart({ data, energy, height = 150, compact = 
         </Area>
       </AreaChart>
     </ResponsiveContainer>
+    </div>
   );
 }
 

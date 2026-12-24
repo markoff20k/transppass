@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, RefreshCw, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { COMPARE_WIDGET_KINDS, type DashboardWidgetPref, type IaIndicatorsBody, type IaIndicatorsReading, type IaTone, type IaWidgetReading, type IaWidgetReadingBody, type IaWidgetRef, type IndicatorKind, type WidgetKind } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { rangeLabel } from '@/lib/period';
@@ -91,7 +91,7 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Sect
   return (
     <section className={`ind-ia${busy ? ' is-busy' : ''}${collapsed ? ' is-collapsed' : ''}`} aria-labelledby="ind-ia-title" aria-busy={busy}>
       <header className="ind-ia__head">
-        <IaBot size={30} live={busy} />
+        <IaBot size={28} live={busy} />
         <div className="ind-ia__title">
           <h3 id="ind-ia-title"><IaName /> {t.dash.widgets.ia.reads}</h3>
           <span className="tp-muted">
@@ -121,7 +121,10 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Sect
           <span className="skel skel--line is-short" />
         </div>
       ) : error && !r ? (
-        <p className="ind-ia__error">{error instanceof ApiError ? error.message : t.dash.widgets.ia.failed}</p>
+        <p className="ind-ia__error" role="alert">
+          <TriangleAlert size={16} aria-hidden />
+          <span>{error instanceof ApiError ? error.message : t.dash.widgets.ia.failed}</span>
+        </p>
       ) : r ? (
         <div className={`ind-ia__body${query.isPlaceholderData ? ' is-stale' : ''}`}>
           <p className="ind-ia__summary">{iaText(r.summary)}</p>
@@ -135,6 +138,7 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Sect
                 </div>
                 <button type="button" className="ind-ia__goto" onClick={() => onPick(it.kind)} title={t.dash.widgets.ia.goto}>
                   {labelOf(it.kind)}
+                  <ArrowRight size={12} aria-hidden />
                 </button>
               </li>
             ))}
@@ -221,7 +225,17 @@ export function CardReadingPanel({ label, path, queryKey, body, question, onClos
     <div className={`ind-card-ia${r ? ` is-${r.tone}` : ''}`} role="dialog" aria-label={`${t.dash.widgets.ia.cardTitle}: ${label}`} aria-busy={busy}>
       <div className="ind-card-ia__head">
         <IaBot size={24} live={busy} />
-        <span className="ind-card-ia__label"><IaName /> {busy ? t.dash.widgets.ia.reading : r ? `· ${TONE_LABEL[r.tone]}` : ''}</span>
+        <span className="ind-card-ia__label">
+          <IaName />
+          {busy ? (
+            <span className="ind-card-ia__tone">{t.dash.widgets.ia.reading}</span>
+          ) : r ? (
+            <span className="ind-card-ia__tone">
+              <i className="ind-card-ia__dot" aria-hidden />
+              {TONE_LABEL[r.tone]}
+            </span>
+          ) : null}
+        </span>
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm ind-card-ia__close" disabled={busy} onClick={() => redo.mutate({ queryKey, body })} aria-label={t.dash.widgets.ia.redo} title={t.dash.widgets.ia.redo}>
           <RefreshCw size={14} aria-hidden />
         </button>
@@ -236,7 +250,10 @@ export function CardReadingPanel({ label, path, queryKey, body, question, onClos
           <span className="skel skel--line is-short" />
         </div>
       ) : query.isError && !r ? (
-        <p className="ind-ia__error">{query.error instanceof ApiError ? query.error.message : t.dash.widgets.ia.failed}</p>
+        <p className="ind-ia__error" role="alert">
+          <TriangleAlert size={16} aria-hidden />
+          <span>{query.error instanceof ApiError ? query.error.message : t.dash.widgets.ia.failed}</span>
+        </p>
       ) : r ? (
         <p className="ind-card-ia__text">{iaText(r.text)}</p>
       ) : null}

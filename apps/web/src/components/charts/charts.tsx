@@ -585,6 +585,30 @@ function kmTickFormat(ticks: number[], full: boolean): (v: number) => string {
 
 /** Máximo de rótulos no eixo X: cartões pequenos e cartões grandes (MKBF, Disponibilidade). */
 const X_TICKS = 8;
+/** Largura reservada a cada rótulo do eixo X ("08/12" em 12 px com respiro). */
+const X_TICK_WIDTH = 48;
+/**
+ * Quantos rótulos cabem no eixo X: um a cada 48 px da área do gráfico (largura do cartão menos o eixo Y
+ * e a margem direita). Em 1280 px dá os mesmos 8 de antes; em tela larga o eixo ganha rótulos em vez de
+ * deixar vãos de 100 px entre eles. Antes de medir vale o 8.
+ */
+function useXTickMax(axisWidth: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [max, setMax] = useState(X_TICKS);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const plot = el.clientWidth - axisWidth - CHART_RIGHT;
+      if (plot > 0) setMax(Math.max(4, Math.floor(plot / X_TICK_WIDTH)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [axisWidth]);
+  return [ref, max] as const;
+}
 const X_TICKS_LARGE = 10;
 
 /**
@@ -625,8 +649,9 @@ export function MkbfHourChart({
 }) {
   const rows = points.map((p) => ({ ...p, label: `${p.key}h` }));
   const axis = niceAxis(0, Math.max(1, ...rows.map((r) => r.unscheduledReturns)), { fromZero: true });
+  const [tickRef, tickMax] = useXTickMax(36);
   return (
-    <div className="chart chart--fill">
+    <div className="chart chart--fill" ref={tickRef}>
       <Legend
         oneLine
         items={[{ kind: 'bar', color: 'var(--chart-1)', label: 'Quebras na hora' }]}
@@ -644,7 +669,7 @@ export function MkbfHourChart({
       <ResponsiveContainer>
         <ComposedChart data={rows} margin={{ top: 12, right: CHART_RIGHT, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), tickMax)} interval={0} />
           <YAxis axisLine={false} tickLine={false} width={36} allowDecimals={false} domain={[axis.lo, axis.hi]} ticks={axis.ticks} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
@@ -1260,6 +1285,7 @@ export function EventsPerDayChart({
   data: DayCount[];
   bucket?: 'hour' | 'day' | 'week';
 }) {
+  const [tickRef, tickMax] = useXTickMax(30);
   // Barras = quebras do dia (da semana, da hora); linha = média móvel de 7 dias (4 semanas, 3 horas), que tira o ruído.
   const win = bucket === 'week' ? 4 : bucket === 'hour' ? 3 : 7;
   const rows = data.map((d, i) => {
@@ -1278,7 +1304,7 @@ export function EventsPerDayChart({
   const lastLabel = bucket === 'hour' ? 'total do dia' : bucket === 'week' ? 'semana atual' : 'último dia';
 
   return (
-    <div className="chart chart--fill">
+    <div className="chart chart--fill" ref={tickRef}>
       <Legend
         oneLine
         items={[
@@ -1315,7 +1341,7 @@ export function EventsPerDayChart({
           barCategoryGap="35%"
         >
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), tickMax)} interval={0} />
           <YAxis axisLine={false} tickLine={false} width={30} allowDecimals={false} domain={[axis.lo, axis.hi]} ticks={axis.ticks} tickFormatter={(v: number) => formatNumber(v)} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
@@ -1797,13 +1823,27 @@ export function DowntimeDonut({
   /** Clique numa causa da legenda (abre o detalhamento por carro). */
   onPick?: (cause: DowntimeByCause['cause']) => void;
 }) {
+  // Cartão estreito (três por linha em 1280 px): rosca de 120 px e uma linha por causa, para o cartão
+  // não ficar com o dobro da altura dos vizinhos de gráfico.
+  const root = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => setCompact(el.clientWidth > 0 && el.clientWidth < 308);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [data.length === 0]);
   if (data.length === 0) {
     return <p className="tp-muted">Nenhum tempo de indisponibilidade registrado no período.</p>;
   }
-  const size = 184;
+  const size = compact ? 120 : 184;
+  const band = compact ? 14 : 26;
 
   return (
-    <div className="donut">
+    <div ref={root} className={`donut${compact ? ' donut--compact' : ''}`}>
       <div className="donut__ring" style={{ width: size, height: size }}>
         <ResponsiveContainer>
           <PieChart>
@@ -1811,7 +1851,7 @@ export function DowntimeDonut({
               data={data}
               dataKey="minutes"
               nameKey="cause"
-              innerRadius={size / 2 - 30}
+              innerRadius={size / 2 - 4 - band}
               outerRadius={size / 2 - 4}
               paddingAngle={2}
               cornerRadius={3}
@@ -2086,6 +2126,17 @@ export function MetricHistoryChart({
   });
   const fmt = (v: number) => (percent ? `${v.toLocaleString('pt-BR')}%` : formatNumber(v));
   const id = `hist-${metric.toLowerCase()}`;
+  // Um ponto só (ou nenhum) não desenha linha: o cartão diz que não há dado, em vez do quadro em branco.
+  if (rows.filter((r) => r.value !== null).length < 2) {
+    return (
+      <div className="metrics-history__item">
+        <div className="chart__title">
+          <h3>{title}</h3>
+        </div>
+        <p className="ind-empty tp-muted metrics-history__empty">Sem dados para este período</p>
+      </div>
+    );
+  }
   return (
     <div className="metrics-history__item">
       <div className="chart__title">
@@ -2209,6 +2260,7 @@ export function CompareSeriesChart({
             ? v.toLocaleString('pt-BR', { maximumFractionDigits: axis.decimals })
             : formatNumber(v);
   const yWidth = Math.max(34, ...ticks.map((t) => Math.ceil(compact(t).length * 5.8) + 14));
+  const [tickRef, tickMax] = useXTickMax(yWidth);
   // O clique no ponto: no toque o gráfico lê o dedo na hora, senão o clique chega antes do ponto.
   const touch = typeof window !== 'undefined' && !canHover() ? { throttledEvents: [] as ReadonlyArray<keyof GlobalEventHandlersEventMap> } : {};
   const pick = onPick
@@ -2231,6 +2283,7 @@ export function CompareSeriesChart({
   const tipTitle = (key: string, fallback: string) => (bucket === 'day' ? weekdayLabel(key) : fallback);
   return (
     <div
+      ref={tickRef}
       className="chart chart--fill chart--widget chart--compare"
       role="img"
       aria-label={`${label}${note ? ` (${note})` : ''}: ${a.label} e ${b.label} no período`}
@@ -2240,7 +2293,7 @@ export function CompareSeriesChart({
       <ResponsiveContainer>
         <ComposedChart data={rows} margin={{ top: 16, right: CHART_RIGHT, left: 0, bottom: 0 }} onClick={pick} {...touch}>
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), tickMax)} interval={0} />
           <YAxis axisLine={false} tickLine={false} width={yWidth} tickFormatter={(v: number) => compact(v)} domain={[ticks[0]!, ticks[ticks.length - 1]!]} ticks={ticks} />
           <Tooltip
             cursor={{ stroke: 'var(--color-border-strong)', strokeDasharray: '3 3' }}
@@ -2402,6 +2455,7 @@ export function WidgetSeriesChart({
               ? `${formatNumber(Math.round(v / 60))} h`
               : `${Math.round(v)} min`;
   const yWidth = Math.max(34, ...ticks.map((t) => Math.ceil(compact(t).length * 5.8) + 14));
+  const [tickRef, tickMax] = useXTickMax(yWidth);
   const legend: { kind: 'bar' | 'line' | 'dash'; color: string; label: string }[] = [{ kind: isBar ? 'bar' : 'line', color, label }];
   if (avgWin) legend.push({ kind: 'line', color: 'var(--chart-1)', label: avgLabel });
   if (target !== null) legend.push({ kind: 'dash', color: 'var(--color-text-muted)', label: `Meta ${format(target)}` });
@@ -2412,7 +2466,7 @@ export function WidgetSeriesChart({
   const noteTitle = [noteLong ?? note, last ? `${lastLabel} ${format(last.value as number)}${periodTotal}` : null].filter(Boolean).join(' · ');
   const tipTitle = (p: (typeof rows)[number]) => (partial && through && p.key === lastPoint?.key ? `${p.label} · até ${dayMonth(through)}` : p.label);
   return (
-    <div className="chart chart--fill chart--widget">
+    <div className="chart chart--fill chart--widget" ref={tickRef}>
       <Legend
         oneLine
         items={legend}
@@ -2448,7 +2502,7 @@ export function WidgetSeriesChart({
       <ResponsiveContainer>
         <ComposedChart data={rows} margin={{ top: 16, right: CHART_RIGHT, left: 0, bottom: 0 }} barCategoryGap="35%">
           <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), X_TICKS)} interval={0} />
+          <XAxis dataKey="label" axisLine={false} tickLine={false} ticks={xTicks(rows.map((r) => r.label), tickMax)} interval={0} />
           <YAxis axisLine={false} tickLine={false} width={yWidth} tickFormatter={(v: number) => compact(v)} domain={[ticks[0]!, ticks[ticks.length - 1]!]} ticks={ticks} />
           <Tooltip
             cursor={isBar ? { fill: 'var(--color-surface-hover)' } : { stroke: 'var(--color-border-strong)' }}

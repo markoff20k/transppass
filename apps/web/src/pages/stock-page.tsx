@@ -34,6 +34,9 @@ import { RequestQueue } from '@/components/stock/request-queue';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 
 type StockTab = 'fila' | 'estoque';
 const TABS: { key: StockTab; label: string }[] = [
@@ -219,19 +222,33 @@ export function StockPage() {
       {notice && <div className="tp-alert tp-alert--info">{notice}</div>}
 
       {/* O que falta e segura carro vem primeiro; a chegada solta a OS. */}
-      <MissingMaterials rows={rows} onOpen={setSelected} loading={requests.isPending} />
+      <MissingMaterials rows={rows} onOpen={setSelected} loading={requests.isPending} error={requests.isError && !requests.data} onRetry={() => void requests.refetch()} />
 
       <PageReading page="stock" subject="o estoque" />
 
-      <section className="tp-card stock-kanban">
-        <div className="tp-card__head">
-          <div><h3>Kanban — repor</h3><span className="chart__hint">materiais no ponto de pedido ou abaixo; o ponto e o lote ficam no cadastro do material</span></div>
-          <FilterTools filters={kanbanFilters}><span className={(kanban.data?.length ?? 0) > 0 ? 'tp-warning-text' : undefined}>{kanban.data?.length ?? 0} item(ns)</span></FilterTools>
-        </div>
+      <CollapsibleCard
+        id="estoque.kanban"
+        className="tp-card stock-kanban"
+        headClassName="tp-card__head"
+        label="Kanban — repor"
+        head={
+          <>
+            <div>
+              <h3>Kanban — repor</h3>
+              <span className="chart__hint">
+                {kanbanRows.length > 0 ? `${kanbanRows.length === 1 ? '1 item' : `${formatNumber(kanbanRows.length)} itens`} no ponto de pedido ou abaixo` : 'materiais no ponto de pedido ou abaixo'}; o ponto e o lote ficam no cadastro do material
+              </span>
+            </div>
+            {kanbanRows.length > 0 && <FilterTools filters={kanbanFilters} />}
+          </>
+        }
+      >
         {kanban.isPending ? (
           <BrandLoader size={40} label="Carregando" />
-        ) : (kanban.data ?? []).length === 0 ? (
-          <div className="tp-table__empty">Nenhum material abaixo do ponto de pedido.</div>
+        ) : kanban.isError && !kanban.data ? (
+          <QueryError onRetry={() => void kanban.refetch()} busy={kanban.isFetching} />
+        ) : kanbanRows.length === 0 ? (
+          <EmptyState title="Nenhum material abaixo do ponto de pedido" hint="Quando o saldo de um material chegar ao ponto de pedido, ele aparece aqui para repor." />
         ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
@@ -270,21 +287,31 @@ export function StockPage() {
             <Pager pager={kanbanPager} label="itens" />
           </div>
         )}
-      </section>
+      </CollapsibleCard>
 
-      <div className="tp-split tp-split--tables">
-        <section className="tp-card stock-pool">
-          <div className="tp-card__head">
-            <h3>Pool rotativo</h3>
-            <FilterTools filters={poolFilters}>clique para movimentar</FilterTools>
-          </div>
-          <p className="tp-muted">
-            Componentes controlados por número de série — alternadores, válvulas APU e cuícas, os
-            campeões do ranking IIO.
-          </p>
+      <div className="stock-split">
+        <CollapsibleCard
+          id="estoque.pool"
+          className="tp-card stock-pool"
+          headClassName="tp-card__head"
+          label="Pool rotativo"
+          head={
+            <>
+              <div>
+                <h3>Pool rotativo</h3>
+                <span className="chart__hint">componentes controlados por número de série: alternadores, válvulas APU e cuícas</span>
+              </div>
+              {poolRows.length > 0 && <FilterTools filters={poolFilters} />}
+            </>
+          }
+        >
           {/* Cada cartão carrega por conta própria: o resto da tela aparece enquanto este busca. */}
           {pool.isPending ? (
             <BrandLoader size={40} label="Carregando" />
+          ) : pool.isError && !pool.data ? (
+            <QueryError onRetry={() => void pool.refetch()} busy={pool.isFetching} />
+          ) : poolRows.length === 0 ? (
+            <EmptyState title="Nenhum componente no pool" hint="Os componentes com número de série aparecem aqui quando entram no pool." />
           ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
@@ -315,25 +342,31 @@ export function StockPage() {
                     </td>
                   </tr>
                 ))}
-                {(pool.data ?? []).length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="tp-table__empty">Nenhum componente no pool.</td>
-                  </tr>
-                )}
               </tbody>
             </table>
             <Pager pager={poolPager} label="componentes" />
           </div>
           )}
-        </section>
+        </CollapsibleCard>
 
-        <section className="tp-card stock-tools">
-          <div className="tp-card__head">
-            <div><h3>Ferramentas</h3><span className="chart__hint">FR.168 — disponível × necessária; calibração vencida bloqueia o empréstimo</span></div>
-            <FilterTools filters={toolFilters} />
-          </div>
+        <CollapsibleCard
+          id="estoque.ferramentas"
+          className="tp-card stock-tools"
+          headClassName="tp-card__head"
+          label="Ferramentas"
+          head={
+            <>
+              <div><h3>Ferramentas</h3><span className="chart__hint">FR.168 — disponível × necessária; calibração vencida bloqueia o empréstimo</span></div>
+              {toolRows.length > 0 && <FilterTools filters={toolFilters} />}
+            </>
+          }
+        >
           {tools.isPending ? (
             <BrandLoader size={40} label="Carregando" />
+          ) : tools.isError && !tools.data ? (
+            <QueryError onRetry={() => void tools.refetch()} busy={tools.isFetching} />
+          ) : toolRows.length === 0 ? (
+            <EmptyState title="Nenhuma ferramenta cadastrada" />
           ) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--filters">
@@ -355,11 +388,9 @@ export function StockPage() {
                     <td className="is-strong">{t.code}</td>
                     <td>{t.description}</td>
                     <td className={`is-num${t.availableQty < t.requiredQty ? ' tp-warning-text' : ''}`}>{t.availableQty} / {t.requiredQty}</td>
-                    <td className="tp-muted">
+                    <td className={t.isCalibrationExpired ? 'stock-late' : 'tp-muted'}>
                       {t.calibrationDueAt ? formatDate(t.calibrationDueAt) : '—'}
-                      {t.isCalibrationExpired && (
-                        <span className="tp-badge tp-badge--pending td-badge-below">vencida</span>
-                      )}
+                      {t.isCalibrationExpired && <span className="stock-late__sub">vencida</span>}
                     </td>
                     <td className="tp-muted">{t.loanedToName ?? 'disponível'}</td>
                     <td className="is-num">
@@ -375,17 +406,12 @@ export function StockPage() {
                     </td>
                   </tr>
                 ))}
-                {(tools.data ?? []).length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="tp-table__empty">Nenhuma ferramenta cadastrada.</td>
-                  </tr>
-                )}
               </tbody>
             </table>
             <Pager pager={toolsPager} label="ferramentas" />
           </div>
           )}
-        </section>
+        </CollapsibleCard>
       </div>
 
       <RequestDrawer
@@ -434,7 +460,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
         <>
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={mutation.isPending || (!returning && tool.isCalibrationExpired)} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : returning ? 'Confirmar devolução' : 'Confirmar empréstimo'}
+            {mutation.isPending ? 'Registrando' : returning ? 'Confirmar devolução' : 'Confirmar empréstimo'}
           </button>
         </>
       }
@@ -442,7 +468,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
       <dl className="tp-facts">
         <div>
           <dt>Calibração</dt>
-          <dd>{tool.calibrationDueAt ? formatDate(tool.calibrationDueAt) : '—'}{tool.isCalibrationExpired && <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencida</span>}</dd>
+          <dd>{tool.calibrationDueAt ? formatDate(tool.calibrationDueAt) : '—'}{tool.isCalibrationExpired && <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>Vencida</span>}</dd>
         </div>
         <div>
           <dt>{returning ? 'Com quem' : 'Sai com'}</dt>
@@ -490,7 +516,7 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? 'Registrando…' : 'Registrar movimento'}
+            {mutation.isPending ? 'Registrando' : 'Registrar movimento'}
           </button>
         </>
       }
@@ -498,11 +524,11 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
       <div className="tp-stack">
         <div className="tp-field" {...req.mark('pool-move')}>
           <span className="tp-label">Para onde vai <span className="tp-label__required">obrigatório</span></span>
-          <div className="tp-stack tp-stack--tight">
+          <div className="tp-radio-list">
             {POOL_MOVES.filter((m) => m.to !== component.status).map((m, i) => (
               <label key={m.to} className="tp-radio-card">
                 <input type="radio" id={i === 0 ? 'pool-move' : undefined} name="pool-move" value={m.to} checked={toStatus === m.to} onChange={() => setToStatus(m.to)} />
-                <span className="field-outcomes__text"><b>{m.label}</b><small>{m.hint}</small></span>
+                <span><b>{m.label}</b><small>{m.hint}</small></span>
               </label>
             ))}
           </div>
@@ -715,7 +741,7 @@ function RequestDrawer({
             <dd>
               {request.partWaiting.reasonDescription} · prazo {formatDate(request.partWaiting.expectedAt)}
               {request.partWaiting.isOverdue && (
-                <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>vencido</span>
+                <span className="tp-badge tp-badge--pending" style={{ marginLeft: 6 }}>Vencido</span>
               )}
             </dd>
           </div>
@@ -779,7 +805,7 @@ function RequestDrawer({
               Motivo <span className="tp-label__required">obrigatório</span>
             </label>
             <select id="wt-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
-              <option value="">Selecione…</option>
+              <option value="">Selecione</option>
               {(reasons.data ?? []).map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.code} — {r.description}

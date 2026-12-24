@@ -40,7 +40,7 @@ export function StepsTip({
       {steps.isError ? (
         <span>Não foi possível carregar as tarefas.</span>
       ) : !steps.data ? (
-        <span>Carregando as tarefas…</span>
+        <span>Carregando as tarefas</span>
       ) : (
         <>
           <ol className="steps-tip__list">

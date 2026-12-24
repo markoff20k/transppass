@@ -2,7 +2,7 @@ import { brand, garageLabel } from '@/brand/brand';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Droplets, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Droplets, Plus } from 'lucide-react';
 import {
   EVENT_STATUS_LABELS,
   KM_SOURCE_LABELS,
@@ -15,7 +15,7 @@ import {
   type MaintenanceRecordRow,
   type WidgetPeriod,
 } from '@app/shared';
-import { api } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { OfficeStatusBadge } from '@/components/garage/office-status';
 import { useOfficeStatus, useVehicleOfficeStatus } from '@/components/garage/use-office-status';
@@ -42,6 +42,10 @@ import { preventiveGap, estimatedKmText, skippedWindowText } from '@/lib/prevent
 import { availabilityHoursPerCar, availabilityTargetPct, availabilityTargetRate, formatHoursPerDay, formatTargetPct } from '@/components/dashboard/availability-goal';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { InfoTip } from '@/components/ui/info-tip';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
+import { chipLabel } from '@/components/fleet/fleet-card.utils';
 
 type RecordSortKey = 'openedAt' | 'externalOs' | 'kind' | 'partsCost' | 'mechanicReg';
 type LineSortKey = 'line' | 'days' | 'kmInLine' | 'kmIdle' | 'trips';
@@ -206,7 +210,18 @@ export function VehiclePage() {
   const eventsPager = usePager('carro-eventos', eventFilters.rows.length, `${eventFilters.resetKey}|${eventSort.key}:${eventSort.dir}`);
   const woPager = usePager('carro-os', woFilters.rows.length, `${woFilters.resetKey}|${woSort.key}:${woSort.dir}`);
   if (q.isPending) return <BrandLoader size={48} label="Carregando ficha do carro" />;
-  if (!o || !v) return <div className="tp-table__empty">Carro não encontrado.</div>;
+  if (!o || !v) {
+    const notFound = !q.isError || (q.error instanceof ApiError && q.error.body.statusCode === 404);
+    return (
+      <section className="tp-card">
+        {notFound ? (
+          <EmptyState title="Carro não encontrado" hint="O endereço não corresponde a um carro do cadastro. Volte ao Painel da frota para escolher o carro." />
+        ) : (
+          <QueryError message="Não foi possível carregar a ficha do carro." onRetry={() => void q.refetch()} busy={q.isFetching} />
+        )}
+      </section>
+    );
+  }
   const fam = familyOf(v.status);
   const inOffice = vehicleOffice(v.id, v.status);
   const s = o.last30;
@@ -227,13 +242,13 @@ export function VehiclePage() {
         </div>
         <dl className="wo-band__facts">
           <div className="wo-band__due"><dt>Km atual</dt><dd>{formatNumber(v.currentKm)} km</dd></div>
-          <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-pending-text' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} dia(s)`}</dd></div>
+          <div><dt>Odômetro</dt><dd className={o.isKmDegraded ? 'tp-pending-text' : undefined}>{o.daysSinceLastReading === null ? 'sem leitura' : o.daysSinceLastReading === 0 ? 'lido hoje' : `lido há ${o.daysSinceLastReading} ${o.daysSinceLastReading === 1 ? 'dia' : 'dias'}`}</dd></div>
           <div><dt>Motorista de hoje</dt><dd>{o.driverToday ? `${o.driverToday.name} · ${o.driverToday.registration}` : '—'}</dd></div>
           <div><dt>Checklist diário</dt><dd>{o.lastDailyCheck ? <>{formatDate(o.lastDailyCheck.at)} · <span className={o.lastDailyCheck.result === 'NOK' ? 'tp-error' : undefined}>{o.lastDailyCheck.result === 'OK' ? 'aprovado' : 'reprovado'}</span></> : 'não registrado'}</dd></div>
           <div><dt>Garagem</dt><dd>{o.garageName ? garageLabel(o.garageName) : '—'}{v.lot ? ` · lote ${v.lot}` : ''}{v.fleetRole === 'RESERVA' ? ' · reserva' : ''}{v.application === 'GUINCHO' ? ' · guincho (apoio)' : v.application === 'TREINAMENTO' ? ' · treinamento (apoio)' : ''}</dd></div>
         </dl>
         <div className="wo-band__foot">
-          {inOffice ? <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} /> : <span className={`fleet-chip fleet-chip--${fam}`} title={vehicleStatusHint(v)}>{vehicleStatusLabel(v)}</span>}
+          {inOffice ? <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} /> : <span className={`fleet-chip fleet-chip--${fam}`} title={`${vehicleStatusLabel(v)}: ${vehicleStatusHint(v)}`}>{chipLabel(v)}</span>}
           <p className="wo-band__reason">
             <span>OS aberta</span>
             {o.openWorkOrder ? (
@@ -311,20 +326,25 @@ export function VehiclePage() {
       {v && <PageReading page="vehicle" vehicleId={v.id} subject={`o carro ${v.ccoPrefix ?? v.code}`} />}
 
       <div className="vpage__main">
-        <section className="tp-card vpage__kmcard">
-          <div className="tp-card__head">
-            <div><h3>{kmQ.data?.bucket === 'month' ? 'Km por mês' : 'Km por dia'}</h3><span className="chart__hint">leituras de odômetro ou telemetria; {kmQ.data?.bucket === 'month' ? 'períodos longos somam por mês' : 'dias sem leitura ficam vazios'}</span></div>
-            {/* Período e total juntos no canto direito, como nas Fichas e nas Ocorrências. */}
-            <div className="tp-filter-tools">
-              <WidgetPeriodPicker value={kmPeriod} onChange={setKmPeriod} />
-              <span className="tp-muted">{kmQ.isFetching ? 'carregando…' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
-            </div>
-          </div>
-          {kmQ.data && kmQ.data.total > 0 ? <KmBars data={kmQ.data.points} bucket={kmQ.data.bucket} /> : !kmQ.isFetching && <div className="tp-table__empty">Sem dados de km neste período.</div>}
-        </section>
+        <CollapsibleCard
+          id="carro.km"
+          className="tp-card vpage__kmcard"
+          label={kmQ.data?.bucket === 'month' ? 'Km por mês' : 'Km por dia'}
+          head={
+            <>
+              <div><h3>{kmQ.data?.bucket === 'month' ? 'Km por mês' : 'Km por dia'}</h3><span className="chart__hint">odômetro ou telemetria; {kmQ.data?.bucket === 'month' ? 'períodos longos somam por mês' : 'dias sem leitura ficam vazios'}</span></div>
+              {/* Período e total juntos no canto direito, como nas Fichas e nas Ocorrências. */}
+              <div className="tp-filter-tools">
+                <WidgetPeriodPicker value={kmPeriod} onChange={setKmPeriod} />
+                <span className="tp-muted">{kmQ.isFetching ? 'carregando' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
+              </div>
+            </>
+          }
+        >
+          {kmQ.data && kmQ.data.total > 0 ? <KmBars data={kmQ.data.points} bucket={kmQ.data.bucket} /> : !kmQ.isFetching && <EmptyState title="Sem dados para este período" hint="Escolha outro período para ver o km rodado." />}
+        </CollapsibleCard>
 
-        <section className="tp-card vpage__maint">
-          <div className="tp-card__head"><div><h3>Manutenção</h3><span className="chart__hint">o que vence primeiro neste carro</span></div></div>
+        <CollapsibleCard id="carro.manutencao" className="tp-card vpage__maint" label="Manutenção" head={<div><h3>Manutenção</h3><span className="chart__hint">o que vence primeiro neste carro</span></div>}>
           <div className="vpage__gauge">
             <div className="vpage__gauge-head">
               <span title={pkg ? `Preventiva ${pkg.name}` : undefined}>Preventiva {pkg ? pkg.name : ''}</span>
@@ -353,11 +373,10 @@ export function VehiclePage() {
             </div>
           ))}
           {o.components.length === 0 && <p className="tp-muted">Nenhum componente rastreado neste carro.</p>}
-        </section>
+        </CollapsibleCard>
       </div>
 
-      <section className="tp-card vpage__specs">
-        <div className="tp-card__head"><div><h3>Ficha</h3></div></div>
+      <CollapsibleCard id="carro.ficha" className="tp-card vpage__specs" label="Ficha" head={<div><h3>Ficha</h3></div>}>
           <dl className="vpage__specs-list">
             <div><dt>Fabricante e modelo</dt><dd>{[v.manufacturer, v.model].filter(Boolean).join(' ') || '—'}</dd></div>
             <div><dt>Ano</dt><dd>{v.modelYear ?? '—'}</dd></div>
@@ -366,7 +385,7 @@ export function VehiclePage() {
             <div><dt>Placa</dt><dd className="tp-mono">{v.plate}{v.ccoPrefix ? <span className="mat-sub">prefixo no CCO {v.ccoPrefix}</span> : null}</dd></div>
             {v.chassisCode && <div><dt>Chassi</dt><dd>{v.chassisCode}{v.vin ? <span className="mat-sub tp-mono">{v.vin}</span> : null}</dd></div>}
             {v.bodyMaker && <div><dt>Carroceria</dt><dd>{v.bodyMaker}{v.bodyYear ? ` · ${v.bodyYear}` : ''}</dd></div>}
-            {(v.seats || v.hasAc) && <div><dt>Lotação</dt><dd>{v.seats ? `${v.seats} passageiros` : '—'}{v.hasAc ? ' · ar-condicionado' : ''}</dd></div>}
+            {(v.seats || v.hasAc) && <div><dt>Lotação</dt><dd>{v.seats ? `${v.seats} passageiros` : '—'}{v.hasAc ? <> · <span className="vpage__nobr">ar-condicionado</span></> : ''}</dd></div>}
             {v.acquiredAt && <div><dt>Aquisição</dt><dd>{formatDate(v.acquiredAt)}</dd></div>}
             <div><dt>Fonte de km</dt><dd>{KM_SOURCE_LABELS[v.kmSource]}{v.odometerOffset ? ` · offset ${formatNumber(v.odometerOffset)} km` : ''}</dd></div>
             <div><dt>Km projetado hoje</dt><dd>{o.projectedKm === null ? '—' : `${formatNumber(o.projectedKm)} km`}</dd></div>
@@ -375,16 +394,35 @@ export function VehiclePage() {
             <Link to={`/consumo/carro/${v.id}`} className="vpage__more">{v.technology === 'EBUS' ? 'Consumo de energia' : 'Consumo de diesel'}</Link>
             <Link to={`/cadastros/frota?search=${v.code}`} className="vpage__more">Editar cadastro</Link>
           </div>
-        </section>
+        </CollapsibleCard>
 
       {o.records.length > 0 && (
-        <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Fichas de manutenção</h3><span className="chart__hint">{`as OS do sistema da ${brand.name}: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF`}</span></div><FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando…' : `${periodRecords.length} no período`}</span></FilterTools></div>
+        <CollapsibleCard
+          id="carro.fichas"
+          className="tp-card"
+          label="Fichas de manutenção"
+          head={
+            <>
+              <div>
+                <h3 className="vpage__h3tip">
+                  Fichas de manutenção
+                  <InfoTip label="Quais fichas contam no MKBF" align="start" className="fleet-tip">
+                    <b>Quebras que contam no MKBF</b>
+                    <span>As fichas dos tipos A, S e T são as quebras que entram na conta do MKBF.</span>
+                  </InfoTip>
+                </h3>
+                <span className="chart__hint">{`as OS do sistema da ${brand.name}: o alegado, o constatado e a providência`}</span>
+              </div>
+              <FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando' : `${periodRecords.length} no período`}</span></FilterTools>
+            </>
+          }
+        >
+          {/* Período sem ficha: o mesmo vazio do Km por dia e das Ocorrências, sem a tabela vazia. */}
+          {periodRecords.length === 0 ? (recQ.isFetching ? <BrandLoader size={32} label="Carregando as fichas" /> : <EmptyState title="Sem dados para este período" hint="Nenhuma ficha de manutenção do carro no período escolhido." />) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead><tr><SortTh col="openedAt" sort={recordSort} onSort={toggleRecordSort}>Quando</SortTh><SortTh col="externalOs" sort={recordSort} onSort={toggleRecordSort}>OS</SortTh><SortTh col="kind" sort={recordSort} onSort={toggleRecordSort}>Tipo</SortTh><th>Alegado</th><th>Constatado</th><th>Providência</th><SortTh col="partsCost" sort={recordSort} onSort={toggleRecordSort}>Peças</SortTh><SortTh col="mechanicReg" sort={recordSort} onSort={toggleRecordSort}>Mecânico</SortTh></tr><FilterRow filters={recordFilters} /></thead>
               <tbody>
-                {!recQ.isFetching && periodRecords.length === 0 && <tr><td colSpan={8} className="tp-muted">Sem fichas neste período.</td></tr>}
                 <FilterEmpty filters={recordFilters} colSpan={8}>Nenhuma ficha com esses filtros.</FilterEmpty>
                 {recordsPager.slice(records).map((r) => (
                   <tr key={r.id}>
@@ -394,7 +432,7 @@ export function VehiclePage() {
                     <td className="is-wrap"><span className="mat-desc">{r.allegedText ?? '—'}</span>{r.allegedDetail && <span className="mat-sub">{r.allegedDetail}</span>}</td>
                     <td className="is-wrap"><span className="mat-desc">{r.foundText ?? '—'}</span>{r.foundCode && <span className="mat-sub tp-mono">{r.foundCode}</span>}</td>
                     <td className="is-wrap tp-muted">{r.actions ?? r.fieldActions ?? '—'}{r.items.length > 0 && <span className="mat-sub">{r.items.map((i) => i.componentLabel).join(' · ')}</span>}</td>
-                    <td className="is-num">{r.materials.length ? <>{formatNumber(Math.round(r.partsCost))} <small className="tp-muted">R$</small><span className="mat-sub">{r.materials.length} item(ns)</span></> : '—'}</td>
+                    <td className="is-num">{r.materials.length ? <>{formatNumber(Math.round(r.partsCost))} <small className="tp-muted">R$</small><span className="mat-sub">{r.materials.length} {r.materials.length === 1 ? 'item' : 'itens'}</span></> : '—'}</td>
                     <td className="tp-muted tp-mono">{r.mechanicReg ?? '—'}</td>
                   </tr>
                 ))}
@@ -402,12 +440,17 @@ export function VehiclePage() {
             </table>
             <Pager pager={recordsPager} label="fichas" />
           </div>
-        </section>
+          )}
+        </CollapsibleCard>
       )}
 
       {o.lines30.length > 0 && (
-        <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Linhas em que rodou · 30 dias</h3><span className="chart__hint">km em linha, km ocioso e viagens por linha (dado da Operação)</span></div><FilterTools filters={lineFilters} /></div>
+        <CollapsibleCard
+          id="carro.linhas"
+          className="tp-card"
+          label="Linhas em que rodou"
+          head={<><div><h3>Linhas em que rodou · 30 dias</h3><span className="chart__hint">km em linha, km ocioso e viagens por linha (dado da Operação)</span></div><FilterTools filters={lineFilters} /></>}
+        >
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead><tr><SortTh col="line" sort={lineSort} onSort={toggleLineSort}>Linha</SortTh><SortTh col="days" sort={lineSort} onSort={toggleLineSort} className="is-num">Dias</SortTh><SortTh col="kmInLine" sort={lineSort} onSort={toggleLineSort} className="is-num">Km em linha</SortTh><SortTh col="kmIdle" sort={lineSort} onSort={toggleLineSort} className="is-num">Km ocioso</SortTh><SortTh col="trips" sort={lineSort} onSort={toggleLineSort} className="is-num">Viagens</SortTh></tr><FilterRow filters={lineFilters} /></thead>
@@ -418,15 +461,19 @@ export function VehiclePage() {
                 ))}
               </tbody>
             </table>
-            <Pager pager={linesPager} label="dias" />
+            <Pager pager={linesPager} label="linhas" />
           </div>
-        </section>
+        </CollapsibleCard>
       )}
 
       <div className="vpage__row vpage__row--even">
-        <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Ocorrências</h3><span className="chart__hint">o que tirou o carro de linha ou foi reportado</span></div><FilterTools filters={eventFilters}><WidgetPeriodPicker value={evPeriod} onChange={setEvPeriod} /><span className="tp-muted">{evQ.isFetching ? 'carregando…' : `${periodEvents.length} no período`}</span></FilterTools></div>
-          {periodEvents.length === 0 ? <div className="tp-table__empty">{evQ.isFetching ? 'carregando…' : 'Sem ocorrências neste período.'}</div> : (
+        <CollapsibleCard
+          id="carro.ocorrencias"
+          className="tp-card"
+          label="Ocorrências"
+          head={<><div><h3>Ocorrências</h3><span className="chart__hint">o que tirou o carro de linha ou foi reportado</span></div><FilterTools filters={eventFilters}><WidgetPeriodPicker value={evPeriod} onChange={setEvPeriod} /><span className="tp-muted">{evQ.isFetching ? 'carregando' : `${periodEvents.length} no período`}</span></FilterTools></>}
+        >
+          {periodEvents.length === 0 ? (evQ.isFetching ? <BrandLoader size={32} label="Carregando as ocorrências" /> : <EmptyState title="Sem dados para este período" hint="Nenhuma ocorrência do carro no período escolhido." />) : (
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--compact tp-table--filters">
                 <thead><tr><SortTh col="reportedAt" sort={eventSort} onSort={toggleEventSort}>Quando</SortTh><th>Ocorrência</th><SortTh col="status" sort={eventSort} onSort={toggleEventSort}>Situação</SortTh></tr><FilterRow filters={eventFilters} /></thead>
@@ -441,13 +488,17 @@ export function VehiclePage() {
                   ))}
                 </tbody>
               </table>
-              <Pager pager={eventsPager} label="eventos" />
+              <Pager pager={eventsPager} label="ocorrências" />
             </div>
           )}
-        </section>
-        <section className="tp-card">
-          <div className="tp-card__head"><div><h3>Ordens de serviço</h3><span className="chart__hint">as mais recentes deste carro</span></div><FilterTools filters={woFilters} /><Link to="/os" className="tp-muted">todas</Link></div>
-          {o.recentWorkOrders.length === 0 ? <div className="tp-table__empty">Nenhuma OS registrada.</div> : (
+        </CollapsibleCard>
+        <CollapsibleCard
+          id="carro.os"
+          className="tp-card"
+          label="Ordens de serviço"
+          head={<><div><h3>Ordens de serviço</h3><span className="chart__hint">as mais recentes deste carro</span></div><FilterTools filters={woFilters} /><Link to="/os" className="vpage__more vpage__more--head">Ver todas as OS <ArrowRight size={14} aria-hidden /></Link></>}
+        >
+          {o.recentWorkOrders.length === 0 ? <EmptyState title="Nenhuma OS registrada" hint="As OS deste carro aparecem aqui assim que forem abertas." /> : (
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--compact tp-table--filters">
                 <thead><tr><SortTh col="code" sort={woSort} onSort={toggleWoSort}>OS</SortTh><SortTh col="type" sort={woSort} onSort={toggleWoSort}>Tipo</SortTh><SortTh col="openedAt" sort={woSort} onSort={toggleWoSort}>Abertura</SortTh><SortTh col="releasedAt" sort={woSort} onSort={toggleWoSort}>Liberação</SortTh><SortTh col="status" sort={woSort} onSort={toggleWoSort}>Situação</SortTh></tr><FilterRow filters={woFilters} /></thead>
@@ -467,7 +518,7 @@ export function VehiclePage() {
               <Pager pager={woPager} label="OS" />
             </div>
           )}
-        </section>
+        </CollapsibleCard>
       </div>
       </>
       )}

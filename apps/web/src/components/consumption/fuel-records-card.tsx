@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CalendarOff, Camera, CameraOff, PencilLine, TriangleAlert } from 'lucide-react';
+import { CalendarOff, Camera, CameraOff, PencilLine } from 'lucide-react';
 import type { FuelPhotoKind, FuelRecordList, FuelRecordRow } from '@app/shared';
 import { api, apiBlob } from '@/lib/api-client';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { Drawer } from '@/components/ui/drawer';
 import { Pager } from '@/components/ui/pager';
 import { CarCode, useCarInfo, useCarLabel } from '@/components/ui/car-code';
@@ -57,7 +59,7 @@ export function FuelRecordsCard({ from, to }: { from: string; to: string }) {
   const carLabel = useCarLabel();
   const carInfo = useCarInfo();
   const [openId, setOpenId] = useState<string | null>(null);
-  const { data, isPending, isError, isPlaceholderData } = useQuery({
+  const { data, isPending, isError, isFetching, refetch, isPlaceholderData } = useQuery({
     queryKey: ['fuel', 'records', from, to],
     queryFn: () => api.get<FuelRecordList>(`/fuel/records?from=${from}&to=${to}`),
     placeholderData: keepPreviousData,
@@ -112,19 +114,15 @@ export function FuelRecordsCard({ from, to }: { from: string; to: string }) {
       {isPending ? (
         <div className="fuel-records__loading"><BrandLoader label="Carregando os abastecimentos" /></div>
       ) : isError && !data ? (
-        <div className="tp-table__empty cons-empty">
-          <TriangleAlert size={28} aria-hidden />
-          <b>Não foi possível carregar os abastecimentos</b>
-          <span>Tente de novo em instantes.</span>
-        </div>
+        <QueryError message="Não foi possível carregar os abastecimentos." onRetry={() => void refetch()} busy={isFetching} />
       ) : (
         <RefreshVeil active={isPlaceholderData} label="Carregando os abastecimentos">
           {all.length === 0 ? (
-            <div className="tp-table__empty cons-empty">
-              <CalendarOff size={28} aria-hidden />
-              <b>Sem dados para este período</b>
-              <span>Os abastecimentos chegam pelo aplicativo, assim que o celular tem sinal.</span>
-            </div>
+            <EmptyState
+              icon={<CalendarOff aria-hidden />}
+              title="Sem dados para este período"
+              hint="Os abastecimentos chegam pelo aplicativo, assim que o celular tem sinal."
+            />
           ) : (
             <>
               <KpiRow label="Totais dos abastecimentos do aplicativo" className="fuel-records__kpis">

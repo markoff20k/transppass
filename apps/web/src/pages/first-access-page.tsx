@@ -133,7 +133,7 @@ export function FirstAccessPage() {
             <div className="fa__done" role="status">
               <span className="fa__done-icon"><CheckCircle2 size={34} aria-hidden /></span>
               <h1 className="login__title">Senha definida</h1>
-              <p className="tp-muted">Entrando no painel…</p>
+              <p className="tp-muted">Entrando no painel</p>
             </div>
           ) : (
             <>
@@ -237,7 +237,7 @@ export function FirstAccessPage() {
               {/* No grid do cartão o order: -1 do aviso o levaria ao topo: o invólucro o segura acima do botão. */}
               {!req.complete && phase === 'edit' && <div><MissingHint req={req} /></div>}
               <button type="submit" className="tp-btn tp-btn--primary tp-btn--touch login__submit" disabled={!req.complete || !ready} aria-disabled={!req.complete || !ready}>
-                {phase === 'saving' ? 'Salvando…' : 'Salvar e entrar'}
+                {phase === 'saving' ? 'Salvando' : 'Salvar e entrar'}
                 {phase === 'edit' && <ArrowRight size={18} aria-hidden />}
               </button>
               {!ready && phase === 'edit' && (

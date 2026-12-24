@@ -2,7 +2,7 @@ import { brand } from '@/brand/brand';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, TriangleAlert } from 'lucide-react';
 import {
   percentShares,
   type AvailabilityImpact,
@@ -167,11 +167,12 @@ function ImpactReading({ ia }: { ia: Reading }) {
   return (
     <section className={`ind-ia impact__ia${ia.busy ? ' is-busy' : ''}`} aria-labelledby="impact-ia-title" aria-busy={ia.busy}>
       <header className="ind-ia__head">
+        <IaBot size={28} live={ia.busy} />
         <div className="ind-ia__title">
           <h3 id="impact-ia-title">
             <IaName /> lê o impacto
           </h3>
-          <span className="tp-muted">{ia.busy ? 'lendo os números…' : r ? `redigida às ${fmtTime(r.generatedAt)}, a partir dos números abaixo` : ''}</span>
+          <span className="tp-muted">{ia.busy ? 'lendo os números' : r ? `redigida às ${fmtTime(r.generatedAt)}, a partir dos números abaixo` : ''}</span>
         </div>
         <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={ia.busy} onClick={ia.redo}>
           <RefreshCw size={14} aria-hidden /> Redigir novamente
@@ -184,7 +185,10 @@ function ImpactReading({ ia }: { ia: Reading }) {
           <span className="skel skel--line is-short" />
         </div>
       ) : ia.error && !r ? (
-        <p className="ind-ia__error">{ia.error instanceof ApiError ? ia.error.message : 'Não foi possível redigir a leitura agora.'}</p>
+        <p className="ind-ia__error" role="alert">
+          <TriangleAlert size={16} aria-hidden />
+          <span>{ia.error instanceof ApiError ? ia.error.message : 'Não foi possível redigir a leitura agora.'}</span>
+        </p>
       ) : r ? (
         <div className={`ind-ia__body${ia.stale ? ' is-stale' : ''}`}>
           <p className="ind-ia__summary">{iaText(r.summary)}</p>
@@ -212,7 +216,14 @@ function ImpactReading({ ia }: { ia: Reading }) {
 function Tile({ label, value, note, sim = false }: { label: string; value: string; note: string; sim?: boolean }) {
   return (
     <div className={`impact__tile${sim ? ' is-sim' : ''}`}>
-      <span className="tp-kpi__label">{label}</span>
+      {sim ? (
+        <span className="impact__tile-head">
+          <span className="tp-kpi__label">{label}</span>
+          <span className="impact__tile-tag">Simulação</span>
+        </span>
+      ) : (
+        <span className="tp-kpi__label">{label}</span>
+      )}
       <strong>{value}</strong>
       <span className="impact__tile-note">{note}</span>
     </div>
@@ -423,7 +434,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
             sim
             label={topN === 1 ? 'Sem a perda do maior' : `Sem a perda dos ${topN} maiores`}
             value={formatValue(d.top.simulated * 100, 'pct') ?? '—'}
-            note={`Simulação: ${topN === 1 ? 'ele soma' : `os ${topN} somam`} ${formatHours(d.top.minutes)}, ${Math.round((d.top.minutes / d.downMinutes) * 100)}% da perda`}
+            note={`${topN === 1 ? 'Ele soma' : `Os ${topN} somam`} ${formatHours(d.top.minutes)}, ${Math.round((d.top.minutes / d.downMinutes) * 100)}% da perda`}
           />
         )}
       </div>
@@ -463,7 +474,7 @@ function AvailabilityView({ d, reading, iaOn }: { d: AvailabilityImpact; reading
                         <tr key={r.vehicleId}>
                           <td className="impact__td-rank">{r.rank}</td>
                           <td><CarCell c={r} /></td>
-                          <td>{r.model ?? '—'}</td>
+                          <td className="impact__td-model">{r.model ?? '—'}</td>
                           <td>
                             <span className={`impact__sit is-g-${r.group}`}>
                               <i aria-hidden />
@@ -584,7 +595,7 @@ function MkbfView({ d, reading, iaOn }: { d: MkbfImpact; reading: ReactNode; iaO
             sim
             label={topN === 1 ? 'Sem o maior na conta' : `Sem os ${topN} maiores na conta`}
             value={km(d.top.simulated)}
-            note={`Simulação: ${gain >= 0 ? '+' : '−'}${formatNumber(Math.abs(gain))} km · ${topN === 1 ? 'ele soma' : `os ${topN} somam`} ${count(d.top.breakdowns, 'quebra', 'quebras')}, ${Math.round((d.top.breakdowns / d.breakdowns) * 100)}%`}
+            note={`${gain >= 0 ? '+' : '−'}${formatNumber(Math.abs(gain))} km · ${topN === 1 ? 'ele soma' : `os ${topN} somam`} ${count(d.top.breakdowns, 'quebra', 'quebras')}, ${Math.round((d.top.breakdowns / d.breakdowns) * 100)}%`}
           />
         )}
       </div>
@@ -620,7 +631,7 @@ function MkbfView({ d, reading, iaOn }: { d: MkbfImpact; reading: ReactNode; iaO
                     <tr key={r.vehicleId}>
                       <td className="impact__td-rank">{r.rank}</td>
                       <td><CarCell c={r} /></td>
-                      <td>{r.model ?? '—'}</td>
+                      <td className="impact__td-model">{r.model ?? '—'}</td>
                       <td className="is-num">{r.breakdowns}</td>
                       <td className="is-num">{r.km > 0 ? formatNumber(Math.round(r.km)) : '—'}</td>
                       <td className="is-num">{r.mkbf !== null ? formatNumber(r.mkbf) : '—'}</td>

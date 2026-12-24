@@ -61,6 +61,8 @@ import { FilterEmpty } from '@/components/ui/table-filters';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { GaragePanels } from '@/components/garage/garage-panels';
 import { RepeatChip } from '@/components/garage/workshop-advice';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { useRepeatsByVehicle } from '@/components/garage/use-repeats';
 
 /**
@@ -746,12 +748,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
   if (!sheet.data)
     return (
       <section className="tp-card">
-        <div className="tp-table__empty">
-          <p>Não foi possível carregar a garagem.</p>
-          <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => void sheet.refetch()}>
-            Tentar de novo
-          </button>
-        </div>
+        <QueryError message="Não foi possível carregar a garagem." onRetry={() => void sheet.refetch()} busy={sheet.isFetching} />
       </section>
     );
 
@@ -859,7 +856,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
                 {periodName}
               </span>
               {!summary ? (
-                <span className="tp-muted">Carregando…</span>
+                <span className="tp-muted">Carregando</span>
               ) : (
               <>
               {/* Período só com histórico: os zeros do sistema seriam ruído. */}
@@ -1097,13 +1094,27 @@ function Planilha({ tv = false }: { tv?: boolean }) {
               {byStatus.length === 0 && (
                 <tr>
                   <td colSpan={compact ? 12 : 16} className="gs-empty">
-                    {all.length === 0
-                      ? live
-                        ? 'Nenhuma ficha aberta na garagem.'
-                        : 'Sem dados para este período.'
-                      : live
-                        ? 'Nenhuma ficha nesta situação agora.'
-                        : 'Nenhuma ficha nesta situação no período.'}
+                    {/* Modo TV: desenho aprovado, a frase simples de sempre (sem dica de barra nem contador, que a TV não tem). */}
+                    {tv ? (
+                      all.length === 0
+                        ? live
+                          ? 'Nenhuma ficha aberta na garagem.'
+                          : 'Sem dados para este período.'
+                        : live
+                          ? 'Nenhuma ficha nesta situação agora.'
+                          : 'Nenhuma ficha nesta situação no período.'
+                    ) : all.length === 0 ? (
+                      live ? (
+                        <EmptyState title="Nenhuma ficha aberta na garagem" hint="A ficha aparece aqui quando a OS do carro é aberta." />
+                      ) : (
+                        <EmptyState title="Sem dados para este período" hint="Escolha outra data ou período na barra acima." />
+                      )
+                    ) : (
+                      <EmptyState
+                        title={live ? 'Nenhuma ficha nesta situação agora' : 'Nenhuma ficha nesta situação no período'}
+                        hint="Limpe o filtro no contador para ver todas as fichas."
+                      />
+                    )}
                   </td>
                 </tr>
               )}
@@ -1133,6 +1144,10 @@ function SheetLine({
   if (r.historical) return <HistoryLine row={r} open={open} onToggle={onToggle} />;
   const closed = r.status === 'ENCERRADA';
   const detail = r.failure.detail;
+  // Avisos da linha (segurança, reincidência, peça a retirar): numa linha própria acima do defeito.
+  const chains = !closed && !readOnly ? repeats.get(r.vehicleId) : undefined;
+  const toWithdraw = !readOnly && !closed ? (r.toWithdraw ?? 0) : 0;
+  const hasFlags = !readOnly && (r.isSafety || !!chains?.length || toWithdraw > 0);
   const failTitle = `${r.isSafety ? 'Falha de segurança: ' : ''}${r.failure.title}${detail ? ` · ${detail}` : ''}`;
   // A API diz quando a ficha se inicia daqui: pendente, retrabalho e peça pedida sem ninguém no serviço.
   const start = !readOnly && r.nextStep === 'START';
@@ -1202,24 +1217,29 @@ function SheetLine({
         </span>
       </td>
       <td className="gs-fail">
-        {/* Peça com saldo esperando o recebimento: o Líder confirma daqui, sem ir à OS. */}
-        {!readOnly && !closed && (r.toWithdraw ?? 0) > 0 && (
-          <button
-            type="button"
-            className="gs-withdraw"
-            onClick={() => onAction('receive-part')}
-            title={`${r.toWithdraw === 1 ? '1 peça a retirar' : `${r.toWithdraw} peças a retirar`}: o mecânico retirou no Almoxarifado? Confirme o recebimento`}
-            aria-label={`${r.toWithdraw === 1 ? '1 peça a retirar' : `${r.toWithdraw} peças a retirar`}: confirmar o recebimento`}
-          >
-            <PackageCheck size={14} aria-hidden />
-            {r.toWithdraw}
-          </button>
+        {hasFlags && (
+          <span className="gs-fail__flags">
+            {r.isSafety && <ShieldAlert className="gs-fail__safe" size={14} aria-label="Falha de segurança" />}
+            {/* A mesma falha voltando no carro. Na TV a coluna da falha é estreita: lá o selo não entra. */}
+            <RepeatChip chains={chains} />
+            {/* Peça com saldo esperando o recebimento: o Líder confirma daqui, sem ir à OS. */}
+            {toWithdraw > 0 && (
+              <button
+                type="button"
+                className="gs-withdraw"
+                onClick={() => onAction('receive-part')}
+                title={`${toWithdraw === 1 ? '1 peça a retirar' : `${toWithdraw} peças a retirar`}: o mecânico retirou no Almoxarifado? Confirme o recebimento`}
+                aria-label={`${toWithdraw === 1 ? '1 peça a retirar' : `${toWithdraw} peças a retirar`}: confirmar o recebimento`}
+              >
+                <PackageCheck size={14} aria-hidden />
+                {toWithdraw}
+              </button>
+            )}
+          </span>
         )}
         <span title={failTitle}>
-          {r.isSafety && <ShieldAlert className="gs-fail__safe" size={14} aria-label="Falha de segurança" />}
-          {/* A mesma falha voltando no carro: antes do nome da falha, para nunca sumir no corte do texto. */}
-          {/* Na TV a coluna da falha é estreita: o selo tomaria o nome da falha. */}
-          {!closed && !readOnly && <RepeatChip chains={repeats.get(r.vehicleId)} />}
+          {/* TV (só leitura): o escudo segue na frase, como sempre foi. */}
+          {readOnly && r.isSafety && <ShieldAlert className="gs-fail__safe" size={14} aria-label="Falha de segurança" />}
           <b>{r.failure.title}</b>
           {detail ? ` · ${detail}` : ''}
         </span>

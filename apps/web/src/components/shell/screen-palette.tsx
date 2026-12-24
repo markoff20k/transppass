@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Search, UserRound, type LucideIcon } from 'lucide-r
 import { useAuth } from '@/features/auth/use-auth';
 import { useI18n } from '@/i18n/i18n.context';
 import { navGroupsFor, type NavKey } from './nav';
+import { EmptyState } from '@/components/ui/empty-state';
 
 interface Props {
   onClose: () => void;
@@ -168,10 +169,7 @@ export function ScreenPalette({ onClose, counts }: Props) {
 
         <div ref={listRef} id="screen-palette-list" className="screen-palette__list" role="listbox" aria-label={t.nav.screens}>
           {results.length === 0 ? (
-            <div className="screen-palette__empty" role="status">
-              <b>{t.nav.searchEmpty}</b>
-              <span>{t.nav.searchEmptyHint}</span>
-            </div>
+            <EmptyState title={t.nav.searchEmpty} hint={t.nav.searchEmptyHint} />
           ) : (
             results.map((row, i) => {
               const Icon = row.icon;

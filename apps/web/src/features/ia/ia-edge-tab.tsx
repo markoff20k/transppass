@@ -2,6 +2,7 @@ import { brand } from '@/brand/brand';
 import { useEffect, useRef, useState } from 'react';
 import { useIa } from './ia.context';
 import { IaOrb } from './ia-orb';
+import { IaName } from './ia-mark';
 import { useReducedMotion } from './use-reduced-motion';
 
 /**
@@ -53,7 +54,9 @@ export function IaEdgeTab() {
         <IaOrb size={64} />
       </span>
       <span className="ia-edge__tip" aria-hidden>
-        <span className="ia-edge__title">{`Perguntar à ${brand.ia}`}</span>
+        <span className="ia-edge__title">
+          Perguntar à <IaName />
+        </span>
         <span className="ia-edge__sub">Respostas com os dados do sistema</span>
       </span>
     </button>

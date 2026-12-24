@@ -20,6 +20,8 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Drawer } from '@/components/ui/drawer';
 import { Pager } from '@/components/ui/pager';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { BrandLoader } from '@/components/brand/brand-loader';
@@ -44,6 +46,11 @@ const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const fmt1 = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+/** A frase do plano em duas partes: a primeira oração (até a primeira vírgula, dois-pontos ou ponto) e o resto. */
+function leadParts(text: string): [string, string] {
+  const at = text.search(/[,;:.](\s|$)/);
+  return at > 0 ? [text.slice(0, at), text.slice(at)] : [text, ''];
+}
 
 const PLAN_KEY = ['garage', 'advice', 'plan'];
 const REPEATS_KEY = ['garage', 'advice', 'repeats'];
@@ -139,7 +146,7 @@ export function DayPlanCard() {
           <BrandLoader size={44} label="Montando o plano" />
         </div>
       ) : query.isError || !p ? (
-        <p className="tp-table__empty">Não foi possível montar o plano agora. Tente Refazer o plano.</p>
+        <QueryError message="Não foi possível montar o plano." onRetry={() => void query.refetch()} busy={query.isFetching} />
       ) : (
         <div className="wa-body">
           <div className="wa-say">
@@ -149,7 +156,7 @@ export function DayPlanCard() {
                   <IaName />{' '}
                 </>
               )}
-              {p.headline.replace(/^Leitura de teste: /, '')}
+              <LeadText text={p.headline.replace(/^Leitura de teste: /, '')} />
             </p>
             <small>{p.subline}</small>
           </div>
@@ -158,6 +165,17 @@ export function DayPlanCard() {
         </div>
       )}
     </CollapsibleCard>
+  );
+}
+
+/** A primeira oração em negrito, como na frase de leitura do fluxo da garagem. */
+function LeadText({ text }: { text: string }) {
+  const [first, rest] = leadParts(text);
+  return (
+    <>
+      <b>{first}</b>
+      {rest}
+    </>
   );
 }
 
@@ -460,7 +478,7 @@ export function RepeatAlert({ vehicleId, compact = false }: { vehicleId: string;
 
 /** 2B: a lista para o PCM, com filtros, paginação e o detalhe no painel lateral. */
 export function RepeatFailuresCard() {
-  const { data, isPending, isError } = useQuery({ queryKey: REPEATS_KEY, queryFn: () => api.get<RepeatFailures>('/garage/advice/repeats'), staleTime: 5 * 60_000 });
+  const { data, isPending, isError, isFetching, refetch } = useQuery({ queryKey: REPEATS_KEY, queryFn: () => api.get<RepeatFailures>('/garage/advice/repeats'), staleTime: 5 * 60_000 });
   const [opened, setOpened] = useState<RepeatChain | null>(null);
   const chains = useMemo(() => data?.chains ?? [], [data]);
   const families = useMemo(() => [...new Set(chains.map((c) => c.family))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [chains]);
@@ -489,9 +507,6 @@ export function RepeatFailuresCard() {
       defaultCollapsed
       head={
         <div className="wa-title">
-          <span className="wa-icon" aria-hidden>
-            <RotateCcw size={18} />
-          </span>
           <div>
             <h3>
               Falhas reincidentes
@@ -507,7 +522,7 @@ export function RepeatFailuresCard() {
           <BrandLoader size={44} label="Carregando" />
         </div>
       ) : isError ? (
-        <p className="tp-table__empty">Não foi possível carregar a lista agora.</p>
+        <QueryError message="Não foi possível carregar as falhas reincidentes." onRetry={() => void refetch()} busy={isFetching} />
       ) : (
         <div className="wa-body">
           {s && s.breakdowns > 0 && (
@@ -518,10 +533,7 @@ export function RepeatFailuresCard() {
           )}
           {data?.dataThrough && <small className="wa-foot">Dados atualizados até {dm(data.dataThrough)}.</small>}
           {chains.length === 0 ? (
-            <div className="tp-table__empty">
-              <b>Nenhuma falha voltando agora</b>
-              <span>Nenhum carro teve a mesma falha de volta nos últimos {REPEAT_WINDOW_DAYS} dias.</span>
-            </div>
+            <EmptyState title="Nenhuma falha voltando agora" hint={`Nenhum carro teve a mesma falha de volta nos últimos ${REPEAT_WINDOW_DAYS} dias.`} />
           ) : (
             <>
               <div className="dtc__filters" role="group" aria-label="Filtros">
@@ -588,7 +600,7 @@ export function RepeatFailuresCard() {
 
 function RepeatDrawer({ chain, onClose }: { chain: RepeatChain | null; onClose: () => void }) {
   const carLabel = useCarLabel();
-  const { data, isError } = useQuery({
+  const { data, isError, isFetching, refetch } = useQuery({
     queryKey: [...REPEATS_KEY, chain?.vehicleId],
     queryFn: () => api.get<VehicleRepeats>(`/garage/advice/repeats/${chain!.vehicleId}`),
     enabled: Boolean(chain),
@@ -603,11 +615,25 @@ function RepeatDrawer({ chain, onClose }: { chain: RepeatChain | null; onClose: 
       eyebrow="Falha reincidente"
       title={chain ? chainTitle(chain) : ''}
       description={chain ? `Carro ${carLabel(chain.vehicleCode)}${chain.model ? ` · ${chain.model}` : ''}` : undefined}
+      footer={
+        detail ? (
+          <>
+            <Link to={`/frota/${detail.vehicleId}`} className="tp-btn tp-btn--ghost">
+              Ver o histórico do carro
+            </Link>
+            {detail.openWorkOrder && (
+              <Link to={`/os/${detail.openWorkOrder.id}`} className="tp-btn tp-btn--primary">
+                Abrir a {detail.openWorkOrder.code}
+              </Link>
+            )}
+          </>
+        ) : undefined
+      }
     >
       {isError ? (
-        <p className="tp-muted">Não foi possível abrir o detalhe agora.</p>
+        <QueryError message="Não foi possível abrir o detalhe." onRetry={() => void refetch()} busy={isFetching} />
       ) : detail ? (
-        <ChainDetail c={detail} />
+        <ChainDetail c={detail} showLinks={false} />
       ) : (
         <div className="wa-loading">
           <BrandLoader size={44} label="Carregando" />

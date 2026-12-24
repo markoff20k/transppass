@@ -199,7 +199,7 @@
 }
 
 .sidebar__logo .tp-logo__tag {
-  font-size: 0.65625rem;
+  font-size: var(--tp-text-2xs);
   color: var(--shell-muted);
 }
 
@@ -405,7 +405,8 @@
   border: 0;
   border-radius: var(--tp-radius-md);
   background: transparent;
-  color: var(--shell-muted);
+  /* Grafite 300 sobre o chassi: passa de 4,5:1 (o --shell-muted ficava em 3,8:1 no texto de 12 px). */
+  color: var(--tp-graphite-300);
   font: inherit;
   text-align: left;
   white-space: nowrap;
@@ -728,7 +729,7 @@
 .sidebar__user-role {
   font-size: var(--tp-text-xs);
   font-weight: var(--tp-weight-normal);
-  color: var(--shell-muted);
+  color: var(--tp-graphite-300);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -822,8 +823,8 @@
   /* Preso pela direita: com dois dígitos ou "99+" cresce para dentro da placa do item. */
   right: 2px;
   left: auto;
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: 5px;
   background: var(--shell-count-solid);
@@ -1022,7 +1023,7 @@
 
 .tp-logo__tag {
   font-family: var(--tp-font-sans);
-  font-size: 0.48em;
+  font-size: max(11px, 0.48em);
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--color-sidebar-muted);
@@ -1048,8 +1049,8 @@
   align-items: center;
   gap: 6px;
   height: var(--shell-header-h);
-  /* O botão de recolher fica colado ao menu; as migalhas vêm depois do fio. */
-  padding: 0 var(--shell-gutter) 0 6px;
+  /* O ícone de recolher fica no eixo do conteúdo (15 + 9 = 24 px, a margem da página); as migalhas vêm depois do fio. */
+  padding: 0 var(--shell-gutter) 0 15px;
   /* O mesmo degradê do chassi, preso à janela: opaco (o conteúdo rola por baixo) e sem emenda com o menu. */
   background-color: var(--shell-chassis-hi);
   background-image: var(--shell-chassis);
@@ -1803,10 +1804,10 @@
 
 .sim-menu__row > span { display: grid; gap: 2px; }
 .sim-menu__row b { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); }
-.sim-menu__row small { font-size: 11px; color: var(--color-text-muted); }
+.sim-menu__row small { font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .sim-menu__meta { font-size: var(--tp-text-xs); color: var(--color-text-muted); line-height: 1.45; }
 .sim-menu__advance { width: 100%; justify-content: center; gap: 6px; }
-.sim-menu__hint { margin: 0; font-size: 11px; color: var(--color-text-muted); }
+.sim-menu__hint { margin: 0; font-size: var(--tp-text-xs); color: var(--color-text-muted); }
 .menu__link { color: var(--color-brand-text); font-weight: var(--tp-weight-semibold); text-decoration: none; }
 .menu__link:hover { text-decoration: underline; }
 
@@ -1988,21 +1989,6 @@
 }
 
 .screen-palette__option[aria-selected='true'] svg {
-  color: var(--color-text);
-}
-
-.screen-palette__empty {
-  display: grid;
-  gap: 4px;
-  padding: 28px 16px;
-  text-align: center;
-  color: var(--color-text-secondary);
-  font-size: var(--tp-text-sm);
-}
-
-.screen-palette__empty b {
-  font-size: var(--tp-text-base);
-  font-weight: var(--tp-weight-semibold);
   color: var(--color-text);
 }
 

@@ -29,19 +29,11 @@ import { useVehicleOfficeStatus } from '@/components/garage/use-office-status';
 import { CardIaButton, CardReadingPanel } from './indicators-reading';
 import { burndownGroupParams } from './preventive-burndown-group';
 import { WidgetFleetPicker } from './fleet-picker';
-import { ChartLoading, NoSeries } from './chart-cards';
+import { CardError, ChartLoading, NoSeries, useQueryFailed } from './chart-cards';
 import { WidgetPeriodPicker, fmtDay, resolveWidgetPeriod } from './widgets';
 import { CRITICAL_GROUP_PREF, CRITICAL_VIEW_PREF } from './critical-cars-prefs';
 
 type View = 'summary' | 'ranking';
-
-/** O selo do motivo principal, nas cores de estado do sistema (com cautela no vermelho). */
-const TAG_TONE: Record<CriticalCriterion, string> = {
-  reincidencias: 'tp-badge--pending',
-  custoCorretivo: 'tp-badge--warning',
-  horasParadas: '',
-  quebras: 'tp-badge--danger',
-};
 
 /** Estados em que o carro está rodando ou pronto: os outros entram no motivo ("agora: fila da oficina"). */
 const RUNNING = new Set(['AVAILABLE', 'IN_LINE']);
@@ -131,7 +123,8 @@ export function CriticalCarsCard({
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  const d = query.data;
+  const failed = useQueryFailed(query);
+  const d = failed ? undefined : query.data;
   const stale = query.isPlaceholderData;
   const settled = !!d && !stale;
   const iaOn = useIa().status?.enabled ?? false;
@@ -186,6 +179,8 @@ export function CriticalCarsCard({
           </InfoTip>
         </span>
         <span className="ind-card__range tp-muted" title={rangeLabel(shownFrom, shownTo)}>{rangeLabel(shownFrom, shownTo)}</span>
+        {/* A leitura da ia.Transppass fica no cabeçalho, ao lado do fechar: a barra de filtros cabe numa linha. */}
+        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm widget__remove" onClick={onRemove} aria-label={t.dash.widgets.remove} title={t.dash.widgets.remove}>
           <X size={14} aria-hidden />
         </button>
@@ -210,11 +205,10 @@ export function CriticalCarsCard({
             </button>
           ))}
         </span>
-        {iaOn && <CardIaButton open={iaOpen} onToggle={() => setIaOpen((v) => !v)} />}
       </div>
 
       <div className="ind-card__headline crit__lead">
-        {d ? <strong className="crit__count">{empty ? '—' : d.top.count}</strong> : <span className="skeleton pbd__sk" />}
+        {d ? <strong className="crit__count">{empty ? '—' : d.top.count}</strong> : failed ? <strong className="crit__count">—</strong> : <span className="skeleton pbd__sk" />}
         {d && !empty && (
           <span className="crit__lead-text">
             {fill(lead, { c: <b>{pctText(d.shares.correctiveCost)}</b>, q: <b>{pctText(d.shares.breakdowns)}</b>, n: formatNumber(d.running) })}
@@ -234,7 +228,7 @@ export function CriticalCarsCard({
           />
         )}
         {!d || (stale && query.isError) ? (
-          query.isError ? <NoSeries text={t.dash.widgets.loadError} /> : <ChartLoading />
+          failed ? <CardError onRetry={() => void query.refetch()} busy={query.isFetching} /> : <ChartLoading />
         ) : empty ? (
           <RefreshVeil active={stale} delay={0}>
             <NoSeries />
@@ -264,7 +258,8 @@ export function CriticalCarsCard({
                           <button type="button" className="crit__five-row" onClick={() => open(r)} title={text(b.open, { c: r.ccoPrefix ?? r.code })}>
                             <span className="crit__car"><CarCode code={r.code} prefix={r.ccoPrefix} /></span>
                             <span className="crit__why" title={why}>{why}</span>
-                            <span className={`tp-badge tp-badge--status crit__tag ${TAG_TONE[r.main]}`}>{b.tags[r.main]}</span>
+                            {/* O motivo é categoria, não estado: selo cinza neutro. */}
+                            <span className="tp-badge tp-badge--status crit__tag">{b.tags[r.main]}</span>
                           </button>
                         </li>
                       );
