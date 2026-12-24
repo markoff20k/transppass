@@ -882,7 +882,10 @@ function Body({ pref, w, failed, from, to, askedFrom, askedTo, vehicleId, gq }: 
   const context = single ? t.dash.widgets.seriesContext.replace('{d}', fmtDay(to)) : undefined;
   const contextLong = single ? t.dash.widgets.seriesContextLong.replace('{d}', fmtDay(to)) : undefined;
   const target = grouped && pref.kind === 'mkbf' ? MKBF_TARGET : grouped && pref.kind === 'availability' ? availabilityTargetPct(w) : null;
-  const chart = <WidgetSeriesChart series={series} unit={w.unit} label={cumulative ? t.dash.widgets.mkbfCumulative : downtimeCumulative ? t.dash.widgets.downtimeCumulative : meta.label} format={(v) => formatValue(v, w.unit) ?? ''} note={context} noteLong={contextLong} through={to} target={target} />;
+  // OS abertas com o histórico cortado: o número soma as OS do sistema até o fim do período e o
+  // gráfico vai até o corte. Quando as barras não fecham com o número, a legenda não dá outro total.
+  const noTotal = !!w.systemThrough && !!w.series && w.series.points.reduce((s, p) => s + (p.value ?? 0), 0) !== w.value;
+  const chart = <WidgetSeriesChart series={series} unit={w.unit} label={cumulative ? t.dash.widgets.mkbfCumulative : downtimeCumulative ? t.dash.widgets.downtimeCumulative : meta.label} format={(v) => formatValue(v, w.unit) ?? ''} note={context} noteLong={contextLong} through={to} target={target} noTotal={noTotal} />;
   // Frota apta na saída: os carros do dia (o último do período) ficam a um clique, para a oficina conferir.
   if (pref.kind === 'fleetReady' && !vehicleId && !grouped) {
     return (

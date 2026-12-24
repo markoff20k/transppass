@@ -175,7 +175,9 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
               ? {
                   motivo: systemMeasured
                     ? internalNote(`o último registro deste indicador no sistema é de ${br(w.used.to)}; ele é medido pelo próprio sistema, então depois desse dia não houve registro.`)
-                    : w.fellBackBy === 'fichas'
+                    : w.systemThrough
+                      ? internalNote(`as fichas do histórico contam até ${br(w.used.to)}, o último dia completo recebido; depois desse dia não há ficha: não trate como zero. As OS abertas no próprio sistema NÃO recuam com esse corte e contam até ${br(w.systemThrough)}; o campo "conta" diz até que dia vai cada parte. Ao usuário, sobre o histórico, só a frase de "fraseParaOUsuario".`)
+                      : w.fellBackBy === 'fichas'
                       ? internalNote(`o cartão conta até ${br(w.used.to)}, o último dia com km e com fichas de quebra completas; depois desse dia não há número: não trate como zero. Não explique o corte: diga só a frase de "fraseParaOUsuario".`)
                       : internalNote(`o cartão conta até ${br(w.used.to)}, o último dia com dado deste indicador; depois desse dia não há número: não trate como zero. Não explique o corte: diga só a frase de "fraseParaOUsuario".`),
                   ...(systemMeasured ? {} : { dadosAte: br(w.used.to), fraseParaOUsuario: updatedThrough(w.used.to) }),

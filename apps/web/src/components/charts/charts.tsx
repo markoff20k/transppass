@@ -2326,6 +2326,7 @@ export function WidgetSeriesChart({
   noteLong,
   through,
   kmFull = false,
+  noTotal = false,
 }: {
   series: WidgetSeries;
   unit: WidgetUnit;
@@ -2341,6 +2342,8 @@ export function WidgetSeriesChart({
   color?: string;
   /** Eixo de km com o número inteiro ("2.000"), como no gráfico de MKBF da frota. */
   kmFull?: boolean;
+  /** O gráfico não cobre tudo o que o número do cartão conta: a legenda não mostra o total do período. */
+  noTotal?: boolean;
 }) {
   // Tempo (minutos) vai em barras: um dia sem dado fica vazio, em vez de ponto solto numa linha com buracos.
   const isBar = unit === 'count' || unit === 'minutes';
@@ -2405,7 +2408,7 @@ export function WidgetSeriesChart({
   // Com o aviso de contexto (um dia só, desenhado com os 7 dias até ele), o total do período sai:
   // somaria os 7 dias ao lado do número do dia, que é o do cartão.
   const lastLabel = series.bucket === 'hour' ? 'última hora' : series.bucket === 'month' ? (partial && through ? `mês em curso (até ${dayMonth(through)})` : 'último mês') : 'último dia';
-  const periodTotal = unit === 'count' && rows.length > 1 && !note ? ` · período ${formatNumber(total)}` : '';
+  const periodTotal = unit === 'count' && rows.length > 1 && !note && !noTotal ? ` · período ${formatNumber(total)}` : '';
   const noteTitle = [noteLong ?? note, last ? `${lastLabel} ${format(last.value as number)}${periodTotal}` : null].filter(Boolean).join(' · ');
   const tipTitle = (p: (typeof rows)[number]) => (partial && through && p.key === lastPoint?.key ? `${p.label} · até ${dayMonth(through)}` : p.label);
   return (

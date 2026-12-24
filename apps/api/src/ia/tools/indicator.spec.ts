@@ -121,4 +121,21 @@ describe('indicador: período deslocado e indicador medido pelo sistema', () => 
     expect(out.indicador).toMatch(/OS abertas NO PERÍODO/);
     expect(out.atencao).toMatch(/quantas OS estão abertas agora.*os_lista/);
   });
+
+  it('OS abertas com o histórico cortado: o corte é só das fichas, e as OS do sistema contam até o fim do período', async () => {
+    const w = widget({ kind: 'woOpened', unit: 'count', value: 2338, previous: 2500, used: { from: '2026-12-01', to: '2026-12-09' }, systemThrough: '2026-12-22', detail: '21 do sistema até 22/12 · 2.317 do histórico importado até 09/12' });
+    const out: any = await indicatorOut(deps(w), { tipo: 'os_abertas', ...DEZ });
+    expect(out.valor).toBe('2.338');
+    expect(out.conta).toBe('21 do sistema até 22/12 · 2.317 do histórico importado até 09/12');
+    expect(out.periodo.motivo).toMatch(/^Nota interna \(não repita ao usuário\): as fichas do histórico contam até 09\/12\/2026.*As OS abertas no próprio sistema NÃO recuam com esse corte e contam até 22\/12\/2026/);
+    expect(out.periodo.fraseParaOUsuario).toBe('Dados atualizados até 09/12.');
+  });
+
+  it('OS abertas num período todo depois do corte do histórico: a nota não dá o dia da última OS como corte das fichas', async () => {
+    // 11 a 22/12 com o histórico até 09/12: o cartão termina em 20/12, o dia da OS mais recente.
+    const w = widget({ kind: 'woOpened', unit: 'count', value: 4, previous: 181, from: '2026-12-11', used: { from: '2026-12-11', to: '2026-12-20' }, detail: '4 do sistema · 0 do histórico importado' });
+    const out: any = await indicatorOut(deps(w), { tipo: 'os_abertas', de: '2026-12-11', ate: '2026-12-22' });
+    expect(out.periodo.motivo).toBe('Nota interna (não repita ao usuário): o cartão conta até 20/12/2026, o último dia com dado deste indicador; depois desse dia não há número: não trate como zero. Não explique o corte: diga só a frase de "fraseParaOUsuario".');
+    expect(out.periodo.motivo).not.toMatch(/fichas do histórico/);
+  });
 });

@@ -521,6 +521,12 @@ export interface DashboardWidget {
    * pararam antes do km: o cartão diz "fichas até dd/mm" no lugar de "dados de dd/mm".
    */
   fellBackBy?: 'fichas';
+  /**
+   * Só nas OS abertas no período, quando o histórico importado parou antes do fim pedido: `used.to`
+   * é o último dia completo do histórico, e as OS abertas no próprio sistema contam até este dia
+   * (AAAA-MM-DD), o fim do período pedido. O gráfico vai até `used.to`.
+   */
+  systemThrough?: string;
   /** O indicador nunca teve dado (ex.: depende de OS liberada pelo sistema e nenhuma foi liberada ainda). */
   neverHadData?: boolean;
   /**

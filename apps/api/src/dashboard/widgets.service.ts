@@ -193,7 +193,10 @@ export class WidgetsService {
   /** Contagem por dia das OS abertas (sistema e histórico) nas últimas semanas, guardada por 10 min. */
   private openedCache: { at: number; before: string; counts: Map<string, number> } | null = null;
 
-  private async openedFullDay(before: string): Promise<string | null> {
+  private async openedFullDay(asked: string): Promise<string | null> {
+    // Fim pedido no futuro: o dia que ainda não chegou não é dia completo. A regra olha até hoje.
+    const tomorrow = addDaysIso(isoDay(new Date()), 1);
+    const before = asked > tomorrow ? tomorrow : asked;
     if (!this.openedCache || this.openedCache.before !== before || Date.now() - this.openedCache.at > 600_000) {
       const counts = await openedCountsByDay(this.prisma, before);
       this.openedCache = { at: Date.now(), before, counts };
@@ -315,9 +318,13 @@ export class WidgetsService {
     let previousRange = { from: q.from, to: q.to };
     const window = async (fromIso: string, toIso: string): Promise<[Computed, Computed]> => {
       previousRange = previousRangeOf({ from: q.from, to: q.to }, { from: fromIso, to: toIso });
+      // OS abertas com o histórico cortado (`systemThrough`): as OS do sistema contam até o fim do
+      // período pedido. No período anterior, a parte do sistema conta o mesmo número de dias,
+      // terminando no fim dele: a variação não compara 22 dias de OS do sistema com 9.
+      const systemDays = systemThrough ? spanDays(fromIso, systemThrough) : 0;
       const [cur, prev] = await Promise.all([
-        this.compute(q.kind, startOfDay(fromIso), endOfDay(toIso), fromIso, toIso, v),
-        this.compute(q.kind, startOfDay(previousRange.from), endOfDay(previousRange.to), previousRange.from, previousRange.to, v),
+        this.compute(q.kind, startOfDay(fromIso), endOfDay(toIso), fromIso, toIso, v, systemThrough ? { from: fromIso, to: systemThrough } : undefined),
+        this.compute(q.kind, startOfDay(previousRange.from), endOfDay(previousRange.to), previousRange.from, previousRange.to, v, systemThrough ? { from: addDaysIso(previousRange.to, -(systemDays - 1)), to: previousRange.to } : undefined),
       ]);
       // Tempo parado medido nas OS e tempo parado estimado não se comparam, e um período anterior com
       // menos de 5 OS liberadas (ou 5 quebras, no estimado) não sustenta uma média: sem variação.
@@ -358,6 +365,13 @@ export class WidgetsService {
       used = { from: q.from, to: last };
       fellBack = true;
     }
+    // OS abertas: o corte "dados até" é da remessa do histórico e vale só para as fichas importadas.
+    // Quando o período termina no último dia completo do histórico (e não no dia da OS mais
+    // recente), as OS abertas no próprio sistema contam até o fim do período pedido (ou até hoje).
+    const today = isoDay(new Date());
+    const requestedEnd = q.to < today ? q.to : today;
+    const historyCut = q.kind === 'woOpened' && last !== null && q.from <= last && last < requestedEnd ? await this.openedFullDay(addDaysIso(q.to, 1)) : null;
+    const systemThrough = historyCut !== null && historyCut === last ? requestedEnd : undefined;
     const none: Computed = { value: null, detail: null };
     const [current, measuredPrevious] = beforeSystem ? [none, none] : await window(used.from, used.to);
     if (beforeSystem) previousRange = previousRangeOf({ from: q.from, to: q.to }, used);
@@ -394,6 +408,7 @@ export class WidgetsService {
       used,
       fellBack,
       ...(fellBack && cutByFichas && (q.kind !== 'downtime' || (current.method === 'estimated' && used.to === cut?.day)) ? { fellBackBy: 'fichas' as const } : {}),
+      ...(systemThrough && current.value !== null ? { systemThrough } : {}),
       // Recorte (ou carro) sem nenhum carro da tecnologia do cartão: não é indicador sem registro.
       neverHadData: current.value === null && !everHad && !isOtherTechnologyDetail(current.detail),
       ...(systemSince !== undefined ? { systemSince } : {}),
@@ -554,6 +569,8 @@ export class WidgetsService {
     fromIso: string,
     toIso: string,
     v?: VehicleScope,
+    /** Só nas OS abertas com o histórico cortado antes do fim pedido: os dias em que contam as OS do sistema. */
+    system?: { from: string; to: string },
   ): Promise<Computed> {
     const own = byVehicle(v);
     switch (kind) {
@@ -679,10 +696,12 @@ export class WidgetsService {
         // A OS aberta à mão conta a partir da entrada na garagem: aguardando entrada ainda não entra na conta.
         // Período antes da primeira OS (do sistema ou do histórico): sem dado, nunca 0.
         if (await this.beforeData('woOpened', toIso)) return { value: null, detail: null };
+        // O corte "dados até" é da remessa do histórico: as OS do sistema não recuam com ele e contam
+        // até o fim do período pedido (`system`).
         const [n, imported] = await Promise.all([
           this.prisma.workOrder.count({
             where: {
-              openedAt: { gte: from, lte: to },
+              openedAt: system ? { gte: startOfDay(system.from), lte: endOfDay(system.to) } : { gte: from, lte: to },
               status: { notIn: [WorkOrderStatus.CANCELLED, WorkOrderStatus.AWAITING_ENTRY] },
               ...NOT_CLEANING,
               ...ROOT_WORK_ORDER,
@@ -693,7 +712,12 @@ export class WidgetsService {
           this.prisma.maintenanceRecord.count({ where: { openedAt: { gte: from, lte: to }, ...OF_FLEET, ...own } }),
         ]);
         // O detalhe abre a soma pelas duas fontes (o título do cartão já diz o que o número é).
-        return { value: n + imported, detail: n + imported > 0 ? `${fmtInt(n)} do sistema · ${fmtInt(imported)} do histórico importado` : null };
+        // Com as duas partes terminando em dias diferentes, cada uma diz até que dia vai.
+        const until = (iso: string) => (system ? ` até ${fmtDayMonth(iso)}` : '');
+        return {
+          value: n + imported,
+          detail: n + imported > 0 ? `${fmtInt(n)} do sistema${until(system?.to ?? toIso)} · ${fmtInt(imported)} do histórico importado${until(toIso)}` : null,
+        };
       }
       case 'rescues': {
         // Atendimentos despachados pelo sistema + socorros do histórico importado (ficha de

@@ -177,6 +177,99 @@ describe('as taxas medidas pelo sistema (retrabalho, triagem, resolvidos na rua)
   });
 });
 
+describe('cartão OS abertas no período: o corte do histórico não recua as OS do sistema', () => {
+  type Range = { gte?: Date; lte?: Date; lt?: Date };
+  const within = (d: Date, r: Range = {}) => (!r.gte || d >= r.gte) && (!r.lte || d <= r.lte) && (!r.lt || d < r.lt);
+  /** Fonte que responde count, findMany e findFirst filtrando pela data de abertura pedida. */
+  const source = (dates: Date[]) => {
+    const pick = (a: { where?: { openedAt?: Range } }) => dates.filter((d) => within(d, a.where?.openedAt));
+    return {
+      count: jest.fn((a) => Promise.resolve(pick(a).length)) as jest.Mock,
+      findMany: jest.fn((a) => Promise.resolve(pick(a).map((openedAt) => ({ openedAt })))) as jest.Mock,
+      findFirst: jest.fn((a: { where?: { openedAt?: Range }; orderBy: { openedAt: string } }) => {
+        const s = pick(a).sort((x, y) => x.getTime() - y.getTime());
+        const openedAt = a.orderBy.openedAt === 'asc' ? s[0] : s[s.length - 1];
+        return Promise.resolve(openedAt ? { openedAt } : null);
+      }),
+    };
+  };
+  /** Histórico importado completo até 09/12 (20 fichas por dia desde 01/11); OS do sistema em 05, 11, 12, 14 e 20/12. */
+  const service = (system = ['2026-12-05', '2026-12-11', '2026-12-12', '2026-12-14', '2026-12-20']) => {
+    const imported: Date[] = [];
+    for (let d = new Date(2026, 10, 1, 9); d <= at('2026-12-09'); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 9)) {
+      for (let i = 0; i < 20; i += 1) imported.push(d);
+    }
+    const workOrder = source(system.map((d) => at(d)));
+    const prisma = { workOrder, maintenanceRecord: source(imported), vehicle: { findUnique: jest.fn() } };
+    const widgets = new WidgetsService(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    return { widgets, workOrder, maintenanceRecord: prisma.maintenanceRecord };
+  };
+
+  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 11, 22, 12)));
+  afterEach(() => jest.useRealTimers());
+
+  it('01 a 22/12 com o histórico até 09/12: as fichas param em 09/12 e as OS do sistema contam até 22/12', async () => {
+    const { widgets, workOrder, maintenanceRecord } = service();
+    const w = await widgets.build({ kind: 'woOpened', from: '2026-12-01', to: '2026-12-22' } as never);
+    // 9 dias × 20 fichas + as 5 OS do sistema do período pedido (antes, só a de 05/12 entrava: 181).
+    expect(w).toMatchObject({ value: 185, used: { from: '2026-12-01', to: '2026-12-09' }, fellBack: true, systemThrough: '2026-12-22' });
+    expect(w.detail).toBe('5 do sistema até 22/12 · 180 do histórico importado até 09/12');
+    expect(workOrder.count.mock.calls[0][0].where.openedAt).toEqual({ gte: new Date(2026, 11, 1, 0, 0, 0, 0), lte: new Date(2026, 11, 22, 23, 59, 59, 999) });
+    expect(maintenanceRecord.count.mock.calls[0][0].where.openedAt.lte).toEqual(new Date(2026, 11, 9, 23, 59, 59, 999));
+    // Período anterior (22 a 30/11): as fichas nesses 9 dias; as OS do sistema nos mesmos 22 dias
+    // da parte do sistema do período atual, terminando em 30/11 (09 a 30/11).
+    expect(w).toMatchObject({ previous: 180, previousRange: { from: '2026-11-22', to: '2026-11-30' } });
+    expect(workOrder.count.mock.calls[1][0].where.openedAt).toEqual({ gte: new Date(2026, 10, 9, 0, 0, 0, 0), lte: new Date(2026, 10, 30, 23, 59, 59, 999) });
+    expect(maintenanceRecord.count.mock.calls[1][0].where.openedAt).toEqual({ gte: new Date(2026, 10, 22, 0, 0, 0, 0), lte: new Date(2026, 10, 30, 23, 59, 59, 999) });
+    // O gráfico vai até o corte do histórico: soma 181, as 4 OS do sistema depois de 09/12 ficam fora dele.
+    expect(w.series?.points.reduce((s, p) => s + (p.value ?? 0), 0)).toBe(181);
+  });
+
+  it('a variação compara a parte do sistema no mesmo número de dias: 08 a 22/12 conta 15 dias de OS do sistema nos dois períodos', async () => {
+    const { widgets, workOrder } = service(['2026-11-20', '2026-11-25', '2026-12-05', '2026-12-11', '2026-12-12', '2026-12-14', '2026-12-20']);
+    const w = await widgets.build({ kind: 'woOpened', from: '2026-12-08', to: '2026-12-22' } as never);
+    // Atual: fichas de 08 e 09/12 (40) + OS do sistema de 08 a 22/12 (4). Anterior: fichas de 01 e
+    // 02/12 (40) + OS do sistema de 18/11 a 02/12 (2). Sem a regra, o anterior teria 0 do sistema.
+    expect(w).toMatchObject({ value: 44, previous: 42, used: { from: '2026-12-08', to: '2026-12-09' }, previousRange: { from: '2026-12-01', to: '2026-12-02' } });
+    expect(w.detail).toBe('4 do sistema até 22/12 · 40 do histórico importado até 09/12');
+    expect(workOrder.count.mock.calls[1][0].where.openedAt).toEqual({ gte: new Date(2026, 10, 18, 0, 0, 0, 0), lte: new Date(2026, 11, 2, 23, 59, 59, 999) });
+  });
+
+  it('fim pedido depois de hoje: o histórico corta no mesmo dia e as OS do sistema contam até hoje', async () => {
+    const { widgets, workOrder, maintenanceRecord } = service();
+    const w = await widgets.build({ kind: 'woOpened', from: '2026-12-01', to: '2026-12-31' } as never);
+    // Antes, os dias futuros valiam como completos: o período ia até 20/12 e os dias sem ficha contavam zero.
+    expect(w).toMatchObject({ value: 185, used: { from: '2026-12-01', to: '2026-12-09' }, fellBack: true, systemThrough: '2026-12-22' });
+    expect(w.detail).toBe('5 do sistema até 22/12 · 180 do histórico importado até 09/12');
+    expect(workOrder.count.mock.calls[0][0].where.openedAt.lte).toEqual(new Date(2026, 11, 22, 23, 59, 59, 999));
+    expect(maintenanceRecord.count.mock.calls[0][0].where.openedAt.lte).toEqual(new Date(2026, 11, 9, 23, 59, 59, 999));
+  });
+
+  it('período sem corte: as duas partes terminam no mesmo dia e o detalhe não cita data', async () => {
+    const { widgets, workOrder } = service();
+    const w = await widgets.build({ kind: 'woOpened', from: '2026-12-01', to: '2026-12-08' } as never);
+    expect(w).toMatchObject({ value: 161, used: { from: '2026-12-01', to: '2026-12-08' }, fellBack: false, detail: '1 do sistema · 160 do histórico importado' });
+    expect(workOrder.count.mock.calls[0][0].where.openedAt.lte).toEqual(new Date(2026, 11, 8, 23, 59, 59, 999));
+  });
+
+  it('período inteiro depois do corte do histórico: mostra só o que há, as OS do sistema', async () => {
+    const { widgets } = service();
+    const w = await widgets.build({ kind: 'woOpened', from: '2026-12-11', to: '2026-12-22' } as never);
+    expect(w).toMatchObject({ value: 4, used: { from: '2026-12-11', to: '2026-12-20' } });
+    // O período termina na OS mais recente (20/12), que não é o corte do histórico (09/12): o
+    // detalhe não põe data nenhuma no histórico, e o cartão não leva `systemThrough`.
+    expect(w.detail).toBe('4 do sistema · 0 do histórico importado');
+    expect(w.systemThrough).toBeUndefined();
+  });
+
+  it('últimos 7 dias (16 a 22/12), depois do corte: o mesmo, sem data falsa para o histórico', async () => {
+    const { widgets } = service();
+    const w = await widgets.build({ kind: 'woOpened', from: '2026-12-16', to: '2026-12-22' } as never);
+    expect(w).toMatchObject({ value: 1, detail: '1 do sistema · 0 do histórico importado' });
+    expect(w.systemThrough).toBeUndefined();
+  });
+});
+
 describe('cartão Socorros: recua para o dia da remessa, não para o último despacho', () => {
   it('pedido 17 a 23/12, depois da remessa de 10/12, com despacho em 18/12: mostra o despacho, sem recuar para 04 a 10/12', async () => {
     const count = jest.fn().mockResolvedValue(1);
