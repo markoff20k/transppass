@@ -897,7 +897,7 @@ const periodLabel = (i: Record<string, unknown>) => {
   const ate = String(i.ate ?? '');
   return ISO_DAY.test(de) && ISO_DAY.test(ate) ? (de === ate ? fmtShort(de) : `${fmtShort(de)} a ${fmtShort(ate)}`) : '';
 };
-const scopeLabel = (i: Record<string, unknown>) => (i.carro ? ` do carro ${String(i.carro)}` : [i.lote ? ` lote ${String(i.lote)}` : '', i.tecnologia ? ` ${String(i.tecnologia)}` : ''].join(''));
+const scopeLabel = (i: Record<string, unknown>) => (i.carro ? ` do carro ${String(i.carro)}` : [i.lote ? ` · lote ${String(i.lote)}` : '', i.tecnologia ? (i.tecnologia === 'eletrico' ? ' · elétricos' : ' · diesel') : ''].join(''));
 
 export const coverageSchema = z.object({});
 export const seriesSchema = z.object({ de: day, ate: day, metricas: z.array(z.enum(SERIES_METRICS)).max(SERIES_METRICS.length).optional(), ...scopeShape });

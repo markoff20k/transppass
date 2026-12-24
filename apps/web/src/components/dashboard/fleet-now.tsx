@@ -60,7 +60,7 @@ const OUT: ReadonlySet<VehicleStatus> = new Set<VehicleStatus>([
 const STATUS_SIT: Partial<Record<VehicleStatus, [string, SituationFamily, string, string, string]>> = {
   AWAITING_TRIAGE: ['Triagem', 'wait', 'Aguardando triagem', 'Manutenção', 'triar a falha'],
   FIELD_SERVICE: ['Socorro', 'stuck', 'Socorro em campo', 'Socorro', 'trazer o carro à garagem'],
-  AWAITING_MAINTENANCE: ['Fila da oficina', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'],
+  AWAITING_MAINTENANCE: ['Fila da garagem', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'],
   IN_MAINTENANCE: ['Em execução', 'run', 'Em manutenção', 'Mecânico', 'concluir o serviço'],
   AWAITING_PART: ['Bacalhau', 'stuck', 'Esperando peça', 'Almoxarifado', 'entregar a peça'],
   IN_INSPECTION: ['A inspecionar', 'run', 'Aguardando inspeção', 'Inspetor', 'inspecionar o serviço'],
@@ -180,7 +180,7 @@ function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: numbe
       [sit, fam, stage, owner, action] = STATUS_SIT.AWAITING_PART!;
       if (q?.stage) ({ text: detail, n: bacalhau } = splitBacalhau(q.stage.detail));
     } else if (q && q.status === 'WAITING' && !blocked) {
-      [sit, fam, stage, owner, action] = ['Fila da oficina', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'];
+      [sit, fam, stage, owner, action] = ['Fila da garagem', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'];
       detail = `${rank.get(v.code) ?? q.position}º da fila`;
     } else if (q?.stage) {
       const s = situationOf(q.stage);

@@ -250,7 +250,7 @@ function Now({ s }: { s: VehicleScan }) {
           </dd>
         </div>
         <div>
-          <dt>Aguardando atuação</dt>
+          <dt>Aguarda atuação</dt>
           <dd>
             {n.awaitingEntry.length ? (
               <>

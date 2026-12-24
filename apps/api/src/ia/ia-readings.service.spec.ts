@@ -36,7 +36,7 @@ describe('IaReadingsService.generate', () => {
     const upsert = jest.fn();
     const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async () => ({ text: 'desculpe, não consigo', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } })) };
     const svc = new IaReadingsService({ aiReading: { upsert } } as never, board as never, config as never, provider, {} as never, {} as never);
-    await expect(svc.generate('month', '2026-11')).rejects.toThrow('formato');
+    await expect(svc.generate('month', '2026-11')).rejects.toThrow('não conseguiu redigir a leitura agora');
     expect(upsert).not.toHaveBeenCalled();
   });
 
@@ -189,7 +189,7 @@ describe('frase do dia: resposta cortada, vazia ou longa', () => {
 
     it('cortada e depois vazia: desiste sem gravar', async () => {
       const { svc, calls } = withAnswers([{ text: '{"summary": "Cinco carros', truncated: true }, { text: '', truncated: true }]);
-      await expect(svc.generate('day', '2026-12-19')).rejects.toThrow('formato esperado');
+      await expect(svc.generate('day', '2026-12-19')).rejects.toThrow('não conseguiu redigir a leitura do dia');
       expect(calls).toHaveLength(2);
       expect(upsert).not.toHaveBeenCalled();
     });

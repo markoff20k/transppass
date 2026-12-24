@@ -134,7 +134,7 @@ export const WorkOrderExecution = {
 export type WorkOrderExecution = (typeof WorkOrderExecution)[keyof typeof WorkOrderExecution];
 
 export const WORK_ORDER_EXECUTION_LABELS: Record<WorkOrderExecution, string> = {
-  INTERNAL: 'Oficina própria',
+  INTERNAL: 'Oficina',
   THIRD_PARTY: 'Terceiro',
 };
 

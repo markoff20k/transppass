@@ -53,7 +53,7 @@ export interface GarageConfirmPayload {
   by: string;
 }
 
-const confirmToken = z.string({ required_error: 'Confirme com a senha do Líder' }).min(1, 'Confirme com a senha do Líder');
+const confirmToken = z.string({ required_error: 'Confirme com o PIN do Líder' }).min(1, 'Confirme com o PIN do Líder');
 
 // --- Ações -----------------------------------------------------------------------
 

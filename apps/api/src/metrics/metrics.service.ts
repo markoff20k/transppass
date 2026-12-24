@@ -338,7 +338,7 @@ export class MetricsService {
               yesterday: ccoLate ? null : (lostY._sum.lostTrips ?? 0),
               last7: ccoLate && ccoThrough < isoDay(d7) ? null : (lost7._sum.lostTrips ?? 0),
               last30: ccoThrough < isoDay(d30) ? null : (lost30._sum.lostTrips ?? 0),
-              note: 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)',
+              note: 'viagens perdidas apuradas pelo CCO',
               ...(ccoLate ? { through: ccoThrough } : {}),
             }
           : {

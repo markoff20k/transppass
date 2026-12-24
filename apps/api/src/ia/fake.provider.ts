@@ -50,7 +50,7 @@ export class FakeProvider implements IaProvider {
           usage: { input: 1200, output: 40, cacheRead: 900, cacheWrite: 0 },
         };
       }
-      const text = `Resposta de teste. Entendi a pergunta "${clip(question, 80)}", mas nenhuma das ferramentas do agente se aplica a ela. Pergunte sobre MKBF, quebras, fila, OS, consumo, frota, preventivas ou o quadro do mês.`;
+      const text = `Resposta de teste. Entendi a pergunta "${clip(question, 80)}", mas não sei responder a essa pergunta no modo de teste. Pergunte sobre MKBF, quebras, fila, OS, consumo, frota, preventivas ou o quadro do mês.`;
       await stream(text, req.onText, req.signal);
       return {
         content: [{ type: 'text', text, citations: null }],
@@ -128,7 +128,7 @@ export class FakeProvider implements IaProvider {
         items.push({
           kind: never[0]!.kind,
           tone: 'info',
-          title: `${never.length} indicador(es) ainda sem registro`,
+          title: 'Indicadores ainda sem dados',
           text: 'Começam a contar quando o sistema for usado no dia a dia (OS liberada, triagem, inspeção).',
         });
       return {
@@ -229,7 +229,7 @@ export class FakeProvider implements IaProvider {
       const text = c.mudancaNaFormaDeLancar?.length
         ? `${SIM} ${who}${c.mudancaNaFormaDeLancar[0]}`
         : c.neverHadData
-          ? `${SIM} ${c.indicator} ainda não tem registro no sistema; começa a contar com o uso do fluxo.`
+          ? `${SIM} Sem dados para este período; o indicador passa a contar quando a oficina usar o sistema.`
           : c.semQuebraNoPeriodo
             ? `${SIM} ${who}${noBreakLine(c)}`
           : c.value === null

@@ -592,7 +592,7 @@ export function carSituation(input: {
   } else if (core.unknownReason === 'no-reading' || !last) {
     situacao = 'SEM_DADO';
     emDia = null;
-    resumo = 'Sem leitura de km válida do carro no histórico carregado: o sistema não tem como situar o carro nas janelas do plano.';
+    resumo = 'Sem leitura de km válida do carro: o sistema não tem como situar o carro nas janelas do plano.';
   } else if (core.state === 'overdue' && cur) {
     situacao = 'VENCIDA';
     emDia = false;
@@ -616,7 +616,7 @@ export function carSituation(input: {
     const w = core.reachedFirst;
     situacao = 'SEM_DADO';
     emDia = null;
-    resumo = `O gatilho ${fmtKm(w.triggerKm)} km (${w.packageName}) já vinha alcançado na primeira leitura de km carregada: o sistema não consegue afirmar se o serviço foi feito antes dela. A tela também não lista este carro.`;
+    resumo = `O gatilho ${fmtKm(w.triggerKm)} km (${w.packageName}) já vinha alcançado na primeira leitura de km do carro: o sistema não consegue afirmar se o serviço foi feito antes dela. A tela também não lista este carro.`;
   } else {
     // O km ainda não chegou à tolerância de baixo da próxima janela.
     const next = core.nextAhead;

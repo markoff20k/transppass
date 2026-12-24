@@ -1870,7 +1870,7 @@ export function DowntimeDonut({
                 {/* Total e média por carro numa linha só: o separador vai junto da média, nunca sozinho no começo da linha. */}
                 <span className="donut__total">{formatMinutes(d.minutes)}</span>
                 {car && car.vehicles > 0 && (
-                  <span className="donut__percar" title={`${car.vehicles} carro(s) pararam nesta etapa`}>
+                  <span className="donut__percar" title={car.vehicles === 1 ? '1 carro parou nesta etapa' : `${car.vehicles} carros pararam nesta etapa`}>
                     {' · '}
                     {formatMinutes(car.avgMinutes)}/carro
                   </span>

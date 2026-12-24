@@ -93,7 +93,7 @@ function PageSkeleton({ monthLabel }: { monthLabel: string }) {
   return (
     <div className="metrics-skel__page" aria-busy="true">
       <SectionSkeleton
-        title={`IA da ${brand.name} - Insights`}
+        title={`Leitura do mês · ${brand.ia}`}
         hint="a leitura do mês: o que fugiu do padrão e por quê"
         loader={`Calculando ${monthLabel}`}
       />
@@ -579,8 +579,8 @@ export function MetricsPage() {
       )}
       {boardLoading && (
         <SectionSkeleton
-          title={`IA da ${brand.name} - Insights`}
-          hint={`a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`}
+          title={`Leitura do mês · ${brand.ia}`}
+          hint="o que fugiu do padrão e por quê; clique numa data para abrir o dia"
           loader={`Lendo ${monthLabel}`}
         />
       )}
@@ -994,7 +994,7 @@ export function MetricsPage() {
           <div>
             <h3>Histórico mensal</h3>
             <span className="chart__hint">
-              snapshots gravados toda madrugada (E8); o mês corrente é recalculado ao abrir
+              fechamento gravado toda madrugada; o mês atual é recalculado ao abrir
             </span>
           </div>
         }

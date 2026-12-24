@@ -117,7 +117,7 @@ export function classifyOdometerDelta(deltaKm: number | null): {
   if (deltaKm < KM_DELTA_LIMITS.suspectBelow) {
     return {
       status: OdometerStatus.REJECTED,
-      message: 'Leitura menor que a anterior — verifique troca de hodômetro e o offset do carro',
+      message: 'Leitura menor que a anterior. Confira se o hodômetro foi trocado e o ajuste de km do carro.',
     };
   }
   if (deltaKm > KM_DELTA_LIMITS.rejectAbove) {

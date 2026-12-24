@@ -1741,7 +1741,7 @@ async function openPendings(deps: PeopleQualityDeps, i: PendingInput) {
     retratoDe: fmtDateTime(everything.generatedAt),
     recorte,
     rotulosDoSininho:
-      'Os tipos são os rótulos do sininho e não fecham com os indicadores. "Preventiva vencida" e "Preventiva no limite do km" são avisos do sininho (parada programada que passou da data; carro a ±500 km ou 7 dias do limite): o número de preventivas Vencidas é só o da lista Preventivas na tolerância (preventivas_na_tolerancia). "Carro na fila da oficina" inclui o carro da fila travado por peça, que no fluxo conta no Bacalhau: a fila e o Bacalhau do fluxo são os de frota_agora.',
+      'Os tipos são os rótulos do sininho e não fecham com os indicadores. "Preventiva vencida" e "Preventiva no limite do km" são avisos do sininho (parada programada que passou da data; carro a ±500 km ou 7 dias do limite): o número de preventivas Vencidas é só o da lista Preventivas na tolerância (preventivas_na_tolerancia). "Carro na fila da garagem" inclui o carro da fila travado por peça, que no fluxo conta no Bacalhau: a fila e o Bacalhau do fluxo são os de frota_agora.',
     ...(items.length
       ? {}
       : {
@@ -1974,7 +1974,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
           monitoradas: d.trips.monitored30,
           perdidas: d.trips.lost30,
         }
-      : { semDados: `${NO_DATA}: nenhuma viagem carregada nos últimos 30 dias.` },
+      : { semDados: `${NO_DATA}: nenhuma viagem nos últimos 30 dias.` },
     aviso:
       internalNote('as janelas da Daily andam com o relógio: se o km, as fichas ou as viagens estiverem atualizados só até dias atrás, o quadro mostra menos do que aconteceu. Confira com cobertura_dos_dados antes de comparar com o Dashboard; ao usuário, só a data.'),
   };

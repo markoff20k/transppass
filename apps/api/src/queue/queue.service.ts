@@ -149,7 +149,7 @@ export class QueueService implements OnApplicationBootstrap {
           toPosition: position,
           reasonCodeId: reason.id,
           isSystemGenerated: true,
-          note: 'Fast-track automático por flag do catálogo',
+          note: 'Prioridade automática: falha marcada como Fast-track no catálogo',
         },
       });
     }

@@ -42,14 +42,14 @@ const criticalCarsShape = {
 
 export const criticalCarsQuerySchema = z
   .object(criticalCarsShape)
-  .refine(periodOk, { message: 'from deve ser antes de to', path: ['to'] })
+  .refine(periodOk, { message: 'A data inicial precisa vir antes da final', path: ['to'] })
   .refine(spanOk, { message: `Período de no máximo ${CRITICAL_MAX_DAYS} dias`, path: ['from'] });
 export type CriticalCarsQuery = z.infer<typeof criticalCarsQuerySchema>;
 
 /** Leitura da ia.Transppass do cartão Carros críticos: os mesmos parâmetros da consulta do cartão. */
 export const iaCriticalCarsReadingInputSchema = z
   .object({ ...criticalCarsShape, force: z.boolean().default(false) })
-  .refine(periodOk, { message: 'from deve ser antes de to', path: ['to'] })
+  .refine(periodOk, { message: 'A data inicial precisa vir antes da final', path: ['to'] })
   .refine(spanOk, { message: `Período de no máximo ${CRITICAL_MAX_DAYS} dias`, path: ['from'] });
 export type IaCriticalCarsReadingInput = z.infer<typeof iaCriticalCarsReadingInputSchema>;
 export type IaCriticalCarsReadingBody = z.input<typeof iaCriticalCarsReadingInputSchema>;
@@ -57,7 +57,7 @@ export type IaCriticalCarsReadingBody = z.input<typeof iaCriticalCarsReadingInpu
 /** Raio-x do carro: sem período, os últimos 90 dias até o último dia com km da frota. */
 export const vehicleScanQuerySchema = z
   .object({ from: day.optional(), to: day.optional() })
-  .refine(periodOk, { message: 'from deve ser antes de to', path: ['to'] })
+  .refine(periodOk, { message: 'A data inicial precisa vir antes da final', path: ['to'] })
   .refine(spanOk, { message: `Período de no máximo ${CRITICAL_MAX_DAYS} dias`, path: ['from'] });
 export type VehicleScanQuery = z.infer<typeof vehicleScanQuerySchema>;
 

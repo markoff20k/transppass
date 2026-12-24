@@ -242,7 +242,7 @@ export function VehiclePage() {
           </p>
           {awaitingEntry.length > 0 && (
             <p className="wo-band__reason">
-              <span>Aguardando atuação</span>
+              <span>Aguarda atuação</span>
               {awaitingEntry.map((a, i) => (
                 <span key={a.id}>{i > 0 ? ' · ' : ''}<Link to={`/os/${a.id}`} className="tp-ref" title={a.reason ?? undefined}>{a.code}</Link> sinalizada {formatDateTime(a.openedAt)}</span>
               ))}

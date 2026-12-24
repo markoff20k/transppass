@@ -375,16 +375,16 @@ export function FleetPanelPage() {
           />
         </div>
 
-        <ul className="fleet-guide" aria-label="Como ler os cards">
+        <ul className="fleet-guide" aria-label="Como ler os cartões">
           <li>
-            <span className="fleet-guide__swatch" aria-hidden /> chip = estado do carro agora ·
-            clique no card para abrir o carro
+            <span className="fleet-guide__swatch" aria-hidden /> etiqueta = estado do carro agora ·
+            clique no cartão para abrir o carro
           </li>
           <li>
             <span className="fleet-guide__flip" aria-hidden>
               <Wrench size={10} />
             </span>{' '}
-            vira o card e mostra a manutenção sem sair da tela
+            vira o cartão e mostra a manutenção sem sair da tela
           </li>
           <li>
             <Clock3 size={12} aria-hidden /> odômetro = quando o km foi lido pela última vez

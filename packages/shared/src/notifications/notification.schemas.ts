@@ -48,7 +48,7 @@ export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   release: 'Carro pronto para liberar',
   close: 'OS a encerrar',
   overdue: 'OS com a previsão vencida',
-  queue: 'Carro na fila da oficina',
+  queue: 'Carro na fila da garagem',
   unassigned: 'Serviço sem técnico',
   task: 'Serviço atribuído a você',
   inspection: 'Serviço esperando inspeção',

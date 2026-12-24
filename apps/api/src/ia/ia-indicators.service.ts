@@ -145,7 +145,7 @@ export class IaIndicatorsService {
     return this.cached(`impact:${input.kind}:${input.from}:${input.to}`, input.force, async (provider) => {
       const q = { from: input.from, to: input.to };
       const facts = input.kind === 'mkbf' ? mkbfFacts(await this.impacts.mkbf(q)) : availabilityFacts(await this.impacts.availability(q));
-      if (!facts) throw new ServiceUnavailableException(`Não há dado neste período para a ${iaName()} ler.`);
+      if (!facts) throw new ServiceUnavailableException('Sem dados para este período.');
       const prompt = `Leia a análise de impacto abaixo (JSON): ela abre o indicador do período por carro, e todos os números já estão calculados e escritos como devem aparecer. Escreva a leitura para o gestor de manutenção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
 {"summary": "1 ou 2 frases, até 260 caracteres: o resultado do período e onde a perda se concentra", "items": [{"tone": "good|bad|warn|info", "title": "até 70 caracteres, com o número principal", "text": "1 ou 2 frases, até 220 caracteres"}]}
 
@@ -161,7 +161,7 @@ Regras:
 
 <impacto>${JSON.stringify(facts)}</impacto>`;
       const parsed = await this.completeJson(provider, prompt, 2000, impactSchema, `leitura de impacto ${input.kind}`);
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString() } satisfies IaImpactReading;
     }) as Promise<IaImpactReading>;
   }
@@ -209,7 +209,7 @@ Regras:
 
 <pagina>${JSON.stringify(data)}</pagina>`;
       const parsed = await this.completeJson(provider, prompt, 4000, pageSchema, `leitura da página ${name}`);
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString(), dataThrough: (data as { dataThrough: string | null }).dataThrough } satisfies IaPageReading;
     }) as Promise<IaPageReading>;
   }
@@ -572,7 +572,7 @@ Regras:
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
       const parsed = await this.completeJson(provider, prompt, 4000, sectionSchema, 'leitura dos indicadores');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       // Só vale item de cartão que está na tela (o burndown, quando foi lido).
       const kinds = new Set<string>([...refs.map((r) => r.kind), ...(pb ? [pb.kind] : [])]);
       return {
@@ -619,7 +619,7 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
 
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       // Garantia em código: número abaixo da meta nunca sai com tom verde, redija o modelo o que redigir.
       return { text: parsed.text, tone: (data as { fichasAtrasadas?: unknown }).fichasAtrasadas && parsed.tone === 'good' ? 'warn' : toneWithTarget(parsed.tone, (data as { situacaoDaMeta?: unknown }).situacaoDaMeta), generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
@@ -647,7 +647,7 @@ Regras:
 
 <comparacao>${JSON.stringify(facts)}</comparacao>`;
     const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind} (Comparar)`);
-    if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+    if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
     return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() };
   }
 
@@ -712,7 +712,7 @@ Regras:
 
 <preventivas>${JSON.stringify(facts)}</preventivas>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão das preventivas');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -741,7 +741,7 @@ Regras:
 
 <defeitos>${JSON.stringify(facts)}</defeitos>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão dos defeitos');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -770,7 +770,7 @@ Regras:
 
 <custo>${JSON.stringify(facts)}</custo>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão do custo de manutenção');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -801,7 +801,7 @@ Regras:
 
 <criticos>${JSON.stringify(facts)}</criticos>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão Carros críticos');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }

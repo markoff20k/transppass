@@ -96,7 +96,7 @@ type Choice = 'PAM' | 'SOCORRO' | 'RECALL' | 'DEFER';
 const CHOICES: { key: Choice; label: string; hint: string }[] = [
   { key: 'PAM', label: 'PAM', hint: FIELD_SERVICE_KIND_HINTS.PAM },
   { key: 'SOCORRO', label: 'Socorro', hint: FIELD_SERVICE_KIND_HINTS.SOCORRO },
-  { key: 'RECALL', label: TRIAGE_DESTINATION_LABELS.RECALL, hint: 'O carro vem para a garagem e entra na fila da oficina' },
+  { key: 'RECALL', label: TRIAGE_DESTINATION_LABELS.RECALL, hint: 'O carro recolhe e entra na fila da garagem' },
   { key: 'DEFER', label: TRIAGE_DESTINATION_LABELS.DEFER, hint: 'O carro segue rodando; a falha vira escopo da manutenção noturna' },
 ];
 

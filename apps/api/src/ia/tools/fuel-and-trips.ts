@@ -837,10 +837,10 @@ export const CCO_NOT_LOADED: string[] = Object.entries(CCO_DEFECT_VMRS)
   .filter(([, v]) => v === null)
   .map(([k]) => k);
 export const NOT_LOADED_NOTE = `Ficam sem registro as ocorrências do CCO que não são manutenção: ${CCO_NOT_LOADED.join(', ')}. Sobre elas, diga que esse tipo de ocorrência (cite qual) não fica registrado aqui; nunca que não ocorreram nem que tiveram zero viagem perdida. As viagens que elas derrubaram estão dentro do total da planilha de viagens, sem a causa.`;
-export const NOME_PLANILHA = 'Viagens perdidas da planilha de viagens (por linha, toda causa)';
+export const NOME_PLANILHA = 'Viagens perdidas por linha (toda causa)';
 export const NOME_CCO = 'Viagens perdidas apuradas pelo CCO (ocorrências de manutenção)';
 export const DUAS_CONTAS =
-  'O sistema tem DUAS contas de viagens perdidas, e elas não são a mesma medida. (1) Planilha de viagens por linha: viagens programadas que não foram realizadas, por qualquer causa (manutenção, falta de frota, colisão, trânsito, operação); é o número dos cartões Viagens perdidas e Viagens cumpridas do Dashboard e do quadro dos Indicadores. (2) Apuradas pelo CCO: as viagens perdidas anotadas em cada ocorrência de manutenção; é o número do cartão Viagens perdidas da Daily e do cartão do Dashboard quando filtrado por um carro. Diga sempre de qual das duas é o número.';
+  'O sistema tem DUAS contas de viagens perdidas, e elas não são a mesma medida. (1) Viagens perdidas por linha: viagens programadas que não foram realizadas, por qualquer causa (manutenção, falta de frota, colisão, trânsito, operação); é o número dos cartões Viagens perdidas e Viagens cumpridas do Dashboard e do quadro dos Indicadores. (2) Apuradas pelo CCO: as viagens perdidas anotadas em cada ocorrência de manutenção; é o número do cartão Viagens perdidas da Daily e do cartão do Dashboard quando filtrado por um carro. Diga sempre de qual das duas é o número.';
 
 type TripsInput = { de: string; ate: string; linha?: string; limite?: number };
 type LostInput = { de: string; ate: string; carro?: string; linha?: string };
@@ -1086,8 +1086,8 @@ async function lostTrips(deps: FuelAndTripsDeps, i: LostInput): Promise<Out> {
     const rest = sheetSum.lost - ccoTotal;
     out.semOcorrenciaDeManutencaoLigada =
       rest >= 0
-        ? { viagens: rest, parteDaPlanilha: pct(rest, sheetSum.lost), nota: 'Total da planilha menos o apurado pelo CCO. São viagens perdidas sem ocorrência de manutenção ligada: a causa não está no sistema (pode ser falta de frota, colisão, trânsito, operação). É uma diferença entre duas medidas, não uma apuração.' }
-        : { aviso: 'O apurado pelo CCO é maior que o total da planilha de viagens neste período: as duas medidas não se subtraem aqui.' };
+        ? { viagens: rest, parteDaPlanilha: pct(rest, sheetSum.lost), nota: 'Total por linha menos o apurado pelo CCO. São viagens perdidas sem ocorrência de manutenção ligada: a causa não está no sistema (pode ser falta de frota, colisão, trânsito, operação). É uma diferença entre duas medidas, não uma apuração.' }
+        : { aviso: 'O apurado pelo CCO é maior que o total por linha neste período: as duas medidas não se subtraem aqui.' };
   } else if (!vehicle) {
     out.semOcorrenciaDeManutencaoLigada = { aviso: 'Não calculado: as duas contas não cobrem os mesmos dias neste período (veja "dadosAte" de cada uma).' };
   }
@@ -1231,7 +1231,7 @@ export function buildFuelAndTripsTools(deps: FuelAndTripsDeps): IaToolDef[] {
     {
       name: 'viagens_perdidas',
       description:
-        'As DUAS contas de viagens perdidas do sistema, lado a lado e cada uma com o nome certo: (1) "Viagens perdidas da planilha de viagens": programadas não realizadas por linha, por QUALQUER causa (cartões Viagens perdidas e Viagens cumpridas do Dashboard, quadro dos Indicadores); (2) "Viagens perdidas apuradas pelo CCO": as anotadas em cada ocorrência de manutenção (cartão da Daily e cartão do Dashboard filtrado por um carro). Abre a conta do CCO por defeito, por grupo do CCO (SOS, RAM, TRO, PAM, FRO, SUB), por linha, por carro e por dia, separa o que veio de quebra, e dá a diferença entre as duas como "sem ocorrência de manutenção ligada" quando as duas cobrem os mesmos dias. Traz o cartão da Daily (ontem, 7 e 30 dias) e até que dia cada conta está atualizada. AVISA o que fica sem registro: colisão, vandalismo, falta de frota, atraso por falta de frota e carro lacrado ou suspenso; sobre eles a resposta é "colisão, vandalismo e falta de frota não ficam registrados aqui", nunca "não ocorreu". Filtros: carro (só a conta do CCO existe por carro) e linha. QUANDO USAR: "por que perdemos tantas viagens ontem", "das viagens perdidas de dezembro, quantas foram por quebra e por qual defeito", "teve colisão ou falta de frota pesando", "quantas viagens o 81759 derrubou".',
+        'As DUAS contas de viagens perdidas do sistema, lado a lado e cada uma com o nome certo: (1) "Viagens perdidas por linha": programadas não realizadas por linha, por QUALQUER causa (cartões Viagens perdidas e Viagens cumpridas do Dashboard, quadro dos Indicadores); (2) "Viagens perdidas apuradas pelo CCO": as anotadas em cada ocorrência de manutenção (cartão da Daily e cartão do Dashboard filtrado por um carro). Abre a conta do CCO por defeito, por grupo do CCO (SOS, RAM, TRO, PAM, FRO, SUB), por linha, por carro e por dia, separa o que veio de quebra, e dá a diferença entre as duas como "sem ocorrência de manutenção ligada" quando as duas cobrem os mesmos dias. Traz o cartão da Daily (ontem, 7 e 30 dias) e até que dia cada conta está atualizada. AVISA o que fica sem registro: colisão, vandalismo, falta de frota, atraso por falta de frota e carro lacrado ou suspenso; sobre eles a resposta é "colisão, vandalismo e falta de frota não ficam registrados aqui", nunca "não ocorreu". Filtros: carro (só a conta do CCO existe por carro) e linha. QUANDO USAR: "por que perdemos tantas viagens ontem", "das viagens perdidas de dezembro, quantas foram por quebra e por qual defeito", "teve colisão ou falta de frota pesando", "quantas viagens o 81759 derrubou".',
       schema: z.object({ de: day, ate: day, carro: carRefInput.optional(), linha: z.string().trim().min(2).max(16).optional() }),
       inputSchema: {
         type: 'object',

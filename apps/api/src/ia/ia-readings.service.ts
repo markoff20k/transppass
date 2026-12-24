@@ -160,7 +160,7 @@ Regras:
     const parsed = parseReading(out.text);
     if (!parsed) {
       this.log.warn(`leitura de ${key}: resposta do modelo fora do formato; mantida a leitura de regras`);
-      throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura no formato esperado; a tela segue com a leitura de regras.`);
+      throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes. A leitura anterior continua na tela.`);
     }
     const row = await this.prisma.aiReading.upsert({
       where: { kind_key: { kind, key } },
@@ -268,7 +268,7 @@ Regras:
       parsed = parseDayReading(out.text);
       if (!parsed) {
         this.log.warn(`frase do dia ${key}: 2ª resposta fora do formato (${dayReadingProblem(out.text, out.truncated)}) · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
-        throw new ServiceUnavailableException(`A ${iaName()} não devolveu a leitura do dia no formato esperado.`);
+        throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura do dia agora. Tente de novo em instantes.`);
       }
     }
     const row = await this.prisma.aiReading.upsert({

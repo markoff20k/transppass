@@ -58,12 +58,19 @@ export function StockPage() {
   const [selected, setSelected] = useState<MaterialRequestRow | null>(null);
 
   const escalate = useMutation({
-    meta: { success: (d: unknown) => `${(d as { escalated?: number } | undefined)?.escalated ?? 0} pendência(s) escalada(s)` },
+    meta: {
+      success: (d: unknown) => {
+        const n = (d as { escalated?: number } | undefined)?.escalated ?? 0;
+        return n === 0 ? 'Nenhuma pendência com prazo vencido' : n === 1 ? '1 pendência escalonada' : `${n} pendências escalonadas`;
+      },
+    },
     mutationFn: () => api.post<{ escalated: number }>('/materials/escalate-overdue'),
     onSuccess: (r) => {
       setNotice(
         r.escalated > 0
-          ? `${r.escalated} pendência(s) com prazo vencido escalonada(s).`
+          ? r.escalated === 1
+            ? '1 pendência com prazo vencido escalonada.'
+            : `${r.escalated} pendências com prazo vencido escalonadas.`
           : 'Nenhuma pendência com prazo vencido.',
       );
       invalidate();

@@ -63,7 +63,7 @@ export class AuthService {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
       });
     } catch {
-      throw new UnauthorizedException('Refresh token invalido ou expirado');
+      throw new UnauthorizedException('Sua sessão expirou. Entre de novo.');
     }
 
     const stored = await this.prisma.refreshToken.findUnique({
@@ -73,7 +73,7 @@ export class AuthService {
 
     const now = new Date();
     if (!stored || stored.expiresAt < now || !stored.user.isActive) {
-      throw new UnauthorizedException('Refresh token invalido ou expirado');
+      throw new UnauthorizedException('Sua sessão expirou. Entre de novo.');
     }
     if (stored.revokedAt) {
       // Duas abas do mesmo navegador renovam ao mesmo tempo com o mesmo token:
@@ -84,7 +84,7 @@ export class AuthService {
         return this.issueTokens(stored.user, meta);
       }
       await this.revokeAllForUser(stored.userId);
-      throw new UnauthorizedException('Refresh token invalido ou expirado');
+      throw new UnauthorizedException('Sua sessão expirou. Entre de novo.');
     }
 
     await this.prisma.refreshToken.update({

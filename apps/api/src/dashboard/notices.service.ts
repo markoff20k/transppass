@@ -365,7 +365,7 @@ export class NoticesService {
           kind: 'queue',
           area: 'Fila',
           title: `Carro ${carLabel(q.vehicle)} aguarda valeta ${since(q.enteredAt, now)}, ${q.rank}º da fila`,
-          text: `Entrou na fila da oficina e ainda não começou o serviço.`,
+          text: `Entrou na fila da garagem e ainda não começou o serviço.`,
           to: '/fila',
           at: q.enteredAt.toISOString(),
           vehicleCode: q.vehicle.code,

@@ -148,7 +148,7 @@ export function OdometerEntryPage() {
         <div className="tp-card__head">
           <div>
             <h3>Leitura do dia</h3>
-            <span className="chart__hint">a validação acontece enquanto você digita, com o mesmo critério da API</span>
+            <span className="chart__hint">a leitura é conferida enquanto você digita, com a mesma regra usada ao enviar</span>
           </div>
           <FilterTools filters={filters} />
           <label className="km-date">

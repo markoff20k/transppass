@@ -655,7 +655,7 @@ describe('quadro_daily', () => {
     mkbf: { last30: 3702.4, previous30: 4863.1, kmLast30: 2_221_099, returnsLast30: 600 },
     availability: { now: 0.936, last7: 0.959, target: 0.93 },
     rework: { rateLast30: 0.25, inspectionsLast30: 12, rejectionsLast30: 3 },
-    lostTrips: { yesterday: 4, last7: 30, last30: 1378, note: 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)' },
+    lostTrips: { yesterday: 4, last7: 30, last30: 1378, note: 'viagens perdidas apuradas pelo CCO' },
     workOrders: { open: 20, overdue: 5, openedYesterday: 3, releasedYesterday: 2, waitingPart: 3, inQueue: 8 },
     events: { yesterday: 12, last7: 140, avgPerDay7: 20 },
     dailyChecks: { fleet: 456, checked: 200, nok: 3 },
@@ -698,7 +698,7 @@ describe('quadro_daily', () => {
 
   it('remessa antiga: o zero de ontem e dos 7 dias vira "Sem dados para este período", com a última quebra', async () => {
     // A Daily devolve nulo na janela inteira depois da última ocorrência do CCO, com o último dia.
-    const d = board({ events: { yesterday: 0, last7: 0, avgPerDay7: 0 }, lostTrips: { yesterday: null, last7: null, last30: 1378, through: '2026-12-09', note: 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)' } });
+    const d = board({ events: { yesterday: 0, last7: 0, avgPerDay7: 0 }, lostTrips: { yesterday: null, last7: null, last30: 1378, through: '2026-12-09', note: 'viagens perdidas apuradas pelo CCO' } });
     const out = await daily(d, at(-8)).run('quadro_daily');
     expect(out.quebras.ultimaQuebraRegistrada).toContain('14/12/2026');
     expect(out.quebras.ontem).toContain(NO_DATA);
@@ -711,7 +711,7 @@ describe('quadro_daily', () => {
   });
 
   it('viagens perdidas: semana coberta em parte diz o último dia; a estimativa vem marcada; 30 dias sem ocorrência é sem dado', async () => {
-    const note = 'viagens perdidas apuradas pelo CCO (ocorrências com V_Perdida)';
+    const note = 'viagens perdidas apuradas pelo CCO';
     const partial = await daily(board({ lostTrips: { yesterday: null, last7: 7, last30: 37, through: '2026-12-18', note } })).run('quadro_daily');
     expect(partial.viagensPerdidas.ultimos7Dias).toBe(7);
     expect(partial.viagensPerdidas.ocorrenciasDoCcoAte).toMatch(/^18\/12\/2026\./);

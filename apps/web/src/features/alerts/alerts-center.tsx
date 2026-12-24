@@ -189,7 +189,7 @@ export function AlertsCenter() {
                 <div className="alerts__clear">
                   <CheckCheck size={20} />
                   <b>Nenhuma pendência{!manyTeams && user ? ` para ${USER_ROLE_LABELS[user.role]}` : ''} agora.</b>
-                  <span>Quando algo chegar para o time, aparece aqui e no toast.</span>
+                  <span>Quando algo chegar para o time, aparece aqui e no aviso na tela.</span>
                 </div>
               ) : (
                 <>

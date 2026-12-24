@@ -108,7 +108,7 @@ function nextStepFor(
         ? { tone: 'brand', title: `Inicie a atuação junto com a ${holding.code}`, text: blocker, link }
         : { tone: 'brand', title: 'A atuação ainda não pode começar', text: blocker, link };
     }
-    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e não conta como parado em nenhum momento. A previsão começa no início da atuação, quando a OS entra na fila da oficina.' };
+    return { tone: 'brand', title: 'Inicie a atuação quando a oficina for executar', text: 'Esta OS só sinaliza o serviço: o carro segue disponível e não conta como parado em nenhum momento. A previsão começa no início da atuação, quando a OS entra na fila da garagem.' };
   }
 
   const tasks = d.tasks.filter((t) => t.status !== TaskStatus.CANCELLED);
@@ -124,8 +124,8 @@ function nextStepFor(
       return { tone: 'brand', title: 'Serviços da preventiva parados', text: `Nenhum serviço desta OS pode começar agora. Ela segue junto com a ${origin.code}, que segura o carro.`, link: toOrigin };
     }
     return first
-      ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. ${manual ? 'Iniciar tira a OS da fila da oficina.' : 'Iniciar tira o carro da fila e o relógio passa a contar como execução.'}`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
-      : { tone: 'brand', title: 'Inicie o atendimento', text: manual ? 'Tira a OS da fila da oficina e o serviço começa.' : 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
+      ? { tone: 'brand', title: `Inicie o serviço ${first.number}`, text: `${first.isEventItem ? 'O serviço da falha do evento já está na OS. ' : ''}Defina o técnico e peça o material no cartão do serviço. ${manual ? 'Iniciar tira a OS da fila da garagem.' : 'Iniciar tira o carro da fila e o relógio passa a contar como execução.'}`, action: { label: `Iniciar ${first.number}`, run: () => ctx.post(`tasks/${first.id}/start`) } }
+      : { tone: 'brand', title: 'Inicie o atendimento', text: manual ? 'Tira a OS da fila da garagem e o serviço começa.' : 'Tira o carro da fila: o relógio passa de espera para execução e o carro fica "em serviço".', action: { label: 'Iniciar atendimento', run: () => ctx.post(`${d.id}/start`) } };
   }
   if (tasks.length === 0 && !cleaningOnly) {
     return d.eventCode
@@ -1459,7 +1459,7 @@ function InspectionDrawer({ task, onClose, onDone }: { task: TaskRow | null; onC
       setError(null);
       onDone();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha na inspeção'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar a inspeção. Tente de novo.'),
   });
   // O motivo só conta quando a inspeção reprova.
   const req = useRequired([
@@ -1608,7 +1608,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
     onRefused();
   };
   const enter = useMutation({
-    meta: { success: `${workOrder.code}: atuação iniciada, OS na fila da oficina` },
+    meta: { success: `${workOrder.code}: atuação iniciada, OS na fila da garagem` },
     mutationFn: () => api.post<WorkOrderDetail>(`/work-orders/${workOrder.id}/enter`, { estimatedCompletionAt: new Date(when).toISOString() }),
     onSuccess: () => { setError(null); onEntered(); },
     onError: (err) => refuse(err, 'Falha ao iniciar a atuação'),
@@ -1627,7 +1627,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
       onClose={onClose}
       eyebrow={`${workOrder.code} · carro ${carLabel(workOrder.vehicleCode)}`}
       title="Iniciar atuação"
-      description="Junte esta OS ao atendimento que já está com o carro, ou ponha a OS na fila da oficina."
+      description="Junte esta OS ao atendimento que já está com o carro, ou ponha a OS na fila da garagem."
       footer={
         <>
           <MissingHint req={req} />
@@ -1658,7 +1658,7 @@ function StartDrawer({ open, workOrder, target, onClose, onEntered, onMerged, on
         <span className="tp-help">
           {holding
             ? `O carro já tem a ${holding.code}${target?.eventCode ? ` (evento ${target.eventCode})` : ''} em atuação: esta OS se junta a ela.`
-            : 'O carro não tem atendimento em andamento: a OS entra na fila da oficina.'}
+            : 'O carro não tem atendimento em andamento: a OS entra na fila da garagem.'}
         </span>
       </div>
 

@@ -84,7 +84,7 @@ function workOrder(id: string): WorkOrderDetail {
     techClosedAt: null,
     releasedAt: null,
     releasedByName: null,
-    jbWorkOrderNumber: isFirst ? 'JB-88213' : null,
+    jbWorkOrderNumber: isFirst ? 'OS-EXT-88213' : null,
     execution: 'INTERNAL',
     supplierName: null,
     correctiveKit: null,

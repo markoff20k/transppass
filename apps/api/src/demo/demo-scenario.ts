@@ -607,7 +607,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
         code: woCode(), vehicleId: vid(h.vehicle.code), type: WorkOrderType.CORRECTIVE, status: WorkOrderStatus.RELEASED,
         eventId: ev.id, openedAt: opened, estimatedCompletionAt: new Date(opened.getTime() + (queueMin + execMin + 90) * 60_000),
         techClosedAt: taskEnd, releasedAt: released, releasedById: manut.id, downtimeMinutes: total, createdById: pcm.id,
-        jbWorkOrderNumber: rnd('jb', t0) < 0.6 ? `JB-${80_000 + Math.floor(rnd('jbn', t0) * 9_000)}` : null,
+        jbWorkOrderNumber: rnd('jb', t0) < 0.6 ? `OS-EXT-${80_000 + Math.floor(rnd('jbn', t0) * 9_000)}` : null,
         downtimeSegments: { create: segments },
         cleaning: { create: { status: CleaningStatus.DONE, startedAt: segments[segments.length - 2]!.startedAt, finishedAt: segments[segments.length - 2]!.endedAt, performedById: admin.id } },
         queueEntry: { create: { vehicleId: vid(h.vehicle.code), eventId: ev.id, position: 1, criticality: item.isSafety ? 100 : 40, isFastTrack: item.isFastTrack, status: QueueStatus.DONE, enteredAt: opened, startedAt: taskStart, finishedAt: released, estimatedCompletionAt: released } },
@@ -698,7 +698,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   });
   const qCuica = await prisma.queueEntry.create({ data: { vehicleId: vid(S.cuica.code), eventId: E('cuica').id, workOrderId: woCuica.id, position: 1, criticality: 100, isFastTrack: true, status: QueueStatus.IN_SERVICE, enteredAt: ago(31.5), startedAt: ago(31.2), estimatedCompletionAt: inHours(4) } });
   await prisma.queueChangeLog.createMany({ data: [
-    { queueEntryId: qCuica.id, fromPosition: null, toPosition: 1, reasonCodeId: reason(ReasonCodeList.QUEUE_PRIORITY, 'SEG').id, isSystemGenerated: true, note: 'Fast-track automático por flag do catálogo', createdAt: ago(31.5) },
+    { queueEntryId: qCuica.id, fromPosition: null, toPosition: 1, reasonCodeId: reason(ReasonCodeList.QUEUE_PRIORITY, 'SEG').id, isSystemGenerated: true, note: 'Prioridade automática: falha marcada como Fast-track no catálogo', createdAt: ago(31.5) },
     { queueEntryId: qCuica.id, fromPosition: 2, toPosition: 1, reasonCodeId: reason(ReasonCodeList.QUEUE_PRIORITY, 'SEG').id, actorId: pcm.id, note: 'Falha de freio — não pode esperar', createdAt: ago(20) },
   ] });
 
@@ -706,7 +706,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   await prisma.workOrder.create({
     data: {
       code: woCode(), vehicleId: vid(S.insp.code), type: WorkOrderType.CORRECTIVE, status: WorkOrderStatus.IN_INSPECTION, eventId: E('insp').id,
-      openedAt: ago(9.1), estimatedCompletionAt: inHours(1), createdById: pcm.id, techClosedAt: ago(0.9), jbWorkOrderNumber: 'JB-88201',
+      openedAt: ago(9.1), estimatedCompletionAt: inHours(1), createdById: pcm.id, techClosedAt: ago(0.9), jbWorkOrderNumber: 'OS-EXT-88201',
       downtimeSegments: { create: [
         { cause: DowntimeCause.QUEUE, startedAt: ago(9.1), endedAt: ago(8.3), minutes: 48 },
         { cause: DowntimeCause.EXECUTION, startedAt: ago(8.3), endedAt: ago(0.9), minutes: 444 },
@@ -756,7 +756,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   const woApu = await prisma.workOrder.create({
     data: {
       code: woCode(), vehicleId: vid(S.apu.code), type: WorkOrderType.CORRECTIVE, status: WorkOrderStatus.IN_PROGRESS, eventId: E('apu').id,
-      openedAt: ago(4.2), estimatedCompletionAt: inHours(1.5), createdById: pcm.id, jbWorkOrderNumber: 'JB-88213',
+      openedAt: ago(4.2), estimatedCompletionAt: inHours(1.5), createdById: pcm.id, jbWorkOrderNumber: 'OS-EXT-88213',
       downtimeSegments: { create: [
         { cause: DowntimeCause.QUEUE, startedAt: ago(4.2), endedAt: ago(3.8), minutes: 24 },
         { cause: DowntimeCause.EXECUTION, startedAt: ago(3.8) },
@@ -835,7 +835,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
       data: {
         code: woCode(), vehicleId: vid(g.v.code), type: WorkOrderType.CORRECTIVE, status, eventId: evRow.id,
         openedAt: ago(t), estimatedCompletionAt: inHours(Math.max(0.5, execMin / 60 + 2 - t)), createdById: pcm.id,
-        techClosedAt: finished, jbWorkOrderNumber: rnd('gjb', g.v.code) < 0.5 ? `JB-${88_300 + Math.floor(rnd('gjbn', g.v.code) * 500)}` : null,
+        techClosedAt: finished, jbWorkOrderNumber: rnd('gjb', g.v.code) < 0.5 ? `OS-EXT-${88_300 + Math.floor(rnd('gjbn', g.v.code) * 500)}` : null,
         downtimeSegments: { create: segments },
         tasks: { create: [{
           code: 'S01', specialtyId: specialty.id, description: `Corrigir: ${item.description.toLowerCase()}`, status: taskStatus, assignedToId: started ? manut.id : null, startedAt: started, finishedAt: finished,
@@ -1051,7 +1051,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   }
   // ---- Kaizen 6: uma OS executada por terceiro, para a governança ter exemplo ------
   const thirdParty = await prisma.workOrder.findFirst({ where: { status: WorkOrderStatus.IN_PROGRESS, event: { catalogItem: { code: 'MEC-MOT-01' } } }, orderBy: { openedAt: 'asc' } });
-  if (thirdParty) await prisma.workOrder.update({ where: { id: thirdParty.id }, data: { execution: 'THIRD_PARTY', supplierName: 'Retífica externa (mock)' } });
+  if (thirdParty) await prisma.workOrder.update({ where: { id: thirdParty.id }, data: { execution: 'THIRD_PARTY', supplierName: 'Retífica externa' } });
 
   // Saneamento final: todo carro em etapa da garagem tem OS, quebra ou fila por trás; o resto volta ao pátio.
   const fixed = await reconcileVehicleStatuses(prisma);

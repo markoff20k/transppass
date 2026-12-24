@@ -217,7 +217,7 @@ describe('frota_agora: Bacalhau e fila pela regra da Garagem', () => {
     expect(stage(out, 'Bacalhau').lista[1].atraso).toBeUndefined();
   });
 
-  it('fila = cartão "Fila da oficina": status aguardando manutenção menos o Bacalhau, com o mais antigo', async () => {
+  it('fila = cartão "Fila da garagem": status aguardando manutenção menos o Bacalhau, com o mais antigo', async () => {
     const w = world();
     const { deps: d } = deps(w);
     const out: any = await fleetNowOut(d, {});
@@ -350,7 +350,7 @@ describe('frota_agora: limite à vista e carro pelo prefixo', () => {
     expect(running.fichasNaGaragem).toContain('Nenhuma ficha');
     const open: any = await fleetNowOut(d, { carro: '81703' });
     expect(open).toMatchObject({ emOperacao: true, rodandoComFichaAberta: { os: 'OS-o1', fichaAbertaHa: '3 h', atraso: '1 h' } });
-    // Status do carro ainda "Fila da oficina", mas travado por peça: a ferramenta diz Bacalhau.
+    // Status do carro ainda "Fila da garagem", mas travado por peça: a ferramenta diz Bacalhau.
     const stuck: any = await fleetNowOut(d, { carro: '81731' });
     expect(stuck).toMatchObject({ emOperacao: false, etapa: 'Bacalhau', statusNaGaragem: 'Bacalhau' });
     const adm: any = await fleetNowOut(d, { carro: '81738' });

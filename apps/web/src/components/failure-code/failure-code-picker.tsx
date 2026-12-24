@@ -156,7 +156,7 @@ export function FlagBadges({ flags }: { flags: ResolvedFlags }) {
     'rule:mode+subsystem': 'regra do PCM para esta combinação',
     'rule:subsystem': 'regra do PCM para o subsistema',
     'rule:mode': 'regra do PCM para o modo de falha',
-    'catalog-item': 'flags do item do catálogo',
+    'catalog-item': 'marcações do item do catálogo',
     default: 'sem regra: padrão (deferível)',
   };
   return (

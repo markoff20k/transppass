@@ -416,7 +416,7 @@ export class MaterialsService {
           ? `Peça em falta para a falha ${request.event?.code ?? '—'} do carro ${car}`
           : awaitingEntry
             ? `Peça em falta para a OS ${request.workOrder.code} do carro ${car}`
-            : `Carro ${car} em bacalhau: aguardando peça`,
+            : `Carro ${car} em Bacalhau: aguardando peça`,
         body: `${reason.description}. Prazo previsto: ${input.expectedAt.toLocaleDateString('pt-BR')}.`,
         entity: 'MaterialRequest',
         entityId: id,

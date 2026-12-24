@@ -46,7 +46,7 @@ export function MonthReading({
       toast.success(t.ia.readingDone);
       void queryClient.invalidateQueries({ queryKey: ['metrics', 'board'] });
     },
-    onError: (err) => toast.error(`${t.ia.readingFailed}: ${err instanceof Error ? err.message : String(err)}`),
+    onError: (err) => toast.error(err instanceof Error ? err.message : t.ia.readingFailed),
   });
   if (insights.length === 0 && !canGenerate) return null;
   return (
@@ -54,11 +54,11 @@ export function MonthReading({
       id="indicadores.reading"
       defaultCollapsed
       className="tp-card reading"
-      label={`${brand.ia} · Insights`}
+      label={`Leitura do mês · ${brand.ia}`}
       head={
         <>
           <div>
-            <h3><Bot size={16} aria-hidden /> <IaName /> · Insights</h3>
+            <h3><Bot size={16} aria-hidden /> Leitura do mês · <IaName /></h3>
             <span className="chart__hint">{`a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`}</span>
           </div>
           <span className="reading__head-tools">

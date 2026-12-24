@@ -296,7 +296,7 @@ export class IaToolsService {
       this.tool({
         name: 'fila',
         description:
-          'A ORDEM da Fila da garagem agora: quem espera valeta, na ordem de atendimento, com posição, criticidade (Segurança, Fast-track, Preventiva, Socorro/PAM, Normal, OS manual), falha, OS, há quanto tempo espera e a previsão; e quem está em atendimento. A contagem é a do cartão Fila da oficina do Dashboard e da etapa Fila da garagem do fluxo (a mesma de frota_agora): carro da fila travado por peça conta no Bacalhau e vem listado à parte. QUANDO USAR: "quem é o próximo da fila", "qual a posição do carro X", "por que esse carro está na frente", "quem está na valeta". O QUE NÃO COBRE: quantos carros há em cada etapa e o tempo de cada um (frota_agora); mudanças de posição já feitas na fila (tela Garagem / Fila, sem consulta aqui).',
+          'A ORDEM da Fila da garagem agora: quem espera valeta, na ordem de atendimento, com posição, criticidade (Segurança, Fast-track, Preventiva, Socorro/PAM, Normal, OS manual), falha, OS, há quanto tempo espera e a previsão; e quem está em atendimento. A contagem é a do cartão Fila da garagem do Dashboard e da etapa Fila da garagem do fluxo (a mesma de frota_agora): carro da fila travado por peça conta no Bacalhau e vem listado à parte. QUANDO USAR: "quem é o próximo da fila", "qual a posição do carro X", "por que esse carro está na frente", "quem está na valeta". O QUE NÃO COBRE: quantos carros há em cada etapa e o tempo de cada um (frota_agora); mudanças de posição já feitas na fila (tela Garagem / Fila, sem consulta aqui).',
         schema: z.object({}),
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         label: () => 'Ordem da Fila da garagem',
@@ -886,7 +886,7 @@ export class IaToolsService {
 
   /**
    * fila: a ordem de atendimento (QueueService) com a contagem do fluxo do Dashboard. O carro da
-   * fila travado por peça conta no Bacalhau, como no cartão Fila da oficina e em frota_agora.
+   * fila travado por peça conta no Bacalhau, como no cartão Fila da garagem e em frota_agora.
    */
   private async queueNow() {
     const [rows, flow] = await Promise.all([this.queue.list(queueQuerySchema.parse({})), this.flow().build()]);
@@ -925,7 +925,7 @@ export class IaToolsService {
       esperandoValeta: flow.stages.queue.count,
       comPrevisaoVencida: flow.stages.queue.late,
       emManutencaoNaOficina: flow.stages.shop.count,
-      contagem: 'Os mesmos números do cartão Fila da oficina, da etapa Fila da garagem do fluxo do Dashboard e de frota_agora: só a frota, e carro travado por peça conta no Bacalhau.',
+      contagem: 'Os mesmos números do cartão Fila da garagem, da etapa Fila da garagem do fluxo do Dashboard e de frota_agora: só a frota, e carro travado por peça conta no Bacalhau.',
       ordemDaFila: { mostrando: showing(Math.min(QUEUE_LISTED, official.length), official.length), itens: official.slice(0, QUEUE_LISTED).map(pick) },
       ...(blocked.length ? { naFilaMasContamNoBacalhau: { total: blocked.length, mostrando: showing(Math.min(QUEUE_LISTED, blocked.length), blocked.length), itens: blocked.slice(0, QUEUE_LISTED).map(pick) } } : {}),
       ...(others.length

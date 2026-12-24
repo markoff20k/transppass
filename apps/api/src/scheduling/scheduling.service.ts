@@ -205,7 +205,11 @@ export class SchedulingService implements OnApplicationBootstrap {
     });
     if (!pkg) throw new NotFoundException('Pacote não encontrado');
     if (pkg.plan.technology !== vehicle.technology) {
-      throw new BadRequestException(`O pacote ${pkg.name} é do plano ${pkg.plan.technology}, e o carro é ${vehicle.technology}`);
+      // A tecnologia por extenso, nunca o código (EBUS / DIESEL).
+      const electric = (technology: string) => technology === 'EBUS';
+      throw new BadRequestException(
+        `O pacote ${pkg.name} é do plano de carro ${electric(pkg.plan.technology) ? 'elétrico' : 'a diesel'}, e este carro é ${electric(vehicle.technology) ? 'elétrico' : 'a diesel'}`,
+      );
     }
 
     const open = await tx.scheduledMaintenance.findFirst({

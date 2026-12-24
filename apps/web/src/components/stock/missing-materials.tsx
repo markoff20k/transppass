@@ -182,7 +182,7 @@ export function MissingMaterials({ rows, onOpen, loading = false }: { rows: Mate
           <ul className="pvr__join">
             <li>O saldo sobe {formatNumber(arriving.quantity)} e o pedido fica separado para a entrega na valeta.</li>
             <li>Se nada mais falta para a {arriving.workOrderCode ?? 'OS'}, ela sai de "aguardando peça" e o carro volta para a execução (ou para a fila, se ainda não entrou na valeta).</li>
-            <li>Manutenção e PCM são avisados. A sub-OS é liberada quando a peça for entregue na valeta.</li>
+            <li>Manutenção e PCM são avisados. O serviço volta a andar quando a peça for entregue na valeta.</li>
           </ul>
         </Modal>
       )}

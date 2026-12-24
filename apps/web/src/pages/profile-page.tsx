@@ -112,7 +112,7 @@ async function resizeAvatar(file: File): Promise<string> {
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas indisponível');
+    if (!ctx) throw new Error('Não foi possível preparar a foto neste navegador. Tente outra imagem ou outro navegador.');
     const side = Math.min(img.width, img.height);
     const sx = (img.width - side) / 2;
     const sy = (img.height - side) / 2;
@@ -365,7 +365,7 @@ const PUSH_HINT: Record<PushState, string> = {
   unavailable: 'O aviso no celular ainda não foi ligado no servidor.',
   denied: 'O navegador bloqueou os avisos deste site. Libere nas configurações do navegador e volte aqui.',
   off: 'Chega como notificação do aparelho mesmo com o sistema fechado. Vale só para este aparelho.',
-  on: 'Ligado neste aparelho. Com o sistema aberto na tela, o aviso aparece só no toast.',
+  on: 'Ligado neste aparelho. Com o sistema aberto na tela, o aviso aparece só na tela.',
 };
 
 /**
@@ -428,7 +428,7 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
       className="tp-card"
       headClassName="tp-card__head"
       label="Avisos"
-      head={<CardHead title="Avisos" hint="o que chega no sininho, no toast e no celular; o sininho sempre mostra o que espera o seu time" />}
+      head={<CardHead title="Avisos" hint="o que chega no sininho, no aviso na tela e no celular; o sininho sempre mostra o que espera o seu time" />}
     >
       <div>
         <div className="pref">
@@ -474,8 +474,8 @@ function AlertsCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUs
 
       <div className="alerts-kinds">
         <div className="alerts-kinds__head">
-          <b>O que avisa no toast e no celular</b>
-          <span>Desligado, o tipo continua no sininho, sem toast nem notificação. Quando passa do prazo, avisa sempre.</span>
+          <b>O que avisa na tela e no celular</b>
+          <span>Desligado, o tipo continua no sininho, sem aviso na tela nem notificação. Quando passa do prazo, avisa sempre.</span>
         </div>
         <ul className="alerts-kinds__list">
           {kindsFor(user.role).map((k) => {

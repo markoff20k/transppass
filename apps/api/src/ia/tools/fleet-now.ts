@@ -326,7 +326,7 @@ function summary(d: Loaded, i: { etapa?: Etapa; statusGaragem?: StatusGaragem; l
       maisAntigo: queue.cars[0] ? { carro: carOf(d.vehicleOf.get(queue.cars[0].vehicleId), queue.cars[0].vehicleCode), esperaHa: flowDuration(queue.cars[0].minutes) } : null,
       comPrevisaoVencida: queue.late,
       emManutencaoNaOficina: flow.stages.shop.count,
-      nota: 'O mesmo número do cartão "Fila da oficina" do Dashboard: carro da fila travado por peça sai daqui e conta no Bacalhau.',
+      nota: 'O mesmo número do cartão "Fila da garagem" do Dashboard: carro da fila travado por peça sai daqui e conta no Bacalhau.',
     },
     bacalhau: {
       carrosParadosPorPeca: part.count,

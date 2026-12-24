@@ -45,7 +45,7 @@ export function RequestCleaningDrawer({ open, vehicle, onClose }: { open: boolea
   const mutation = useMutation({
     // O erro aparece dentro do painel, junto do formulário: o toast repetiria a mesma frase.
     meta: {
-      success: (d) => `Limpeza pedida: carro ${carLabel((d as WorkOrderDetail).vehicleCode)} (${(d as WorkOrderDetail).code})`,
+      success: (d) => `Limpeza solicitada: carro ${carLabel((d as WorkOrderDetail).vehicleCode)} (${(d as WorkOrderDetail).code})`,
       silentError: true,
     },
     mutationFn: () => api.post<WorkOrderDetail>('/work-orders/cleaning-request', { vehicleId, reason: reason.trim() || undefined }),
@@ -56,7 +56,7 @@ export function RequestCleaningDrawer({ open, vehicle, onClose }: { open: boolea
       }
       onClose();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível pedir a limpeza. Tente de novo.'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível solicitar a limpeza. Tente de novo.'),
   });
 
   return (

@@ -675,7 +675,7 @@ export function EventFormDrawer({
     : !occurredChanged
       ? null
       : occurred.getTime() > Date.now() + 5 * 60_000
-        ? 'A data e hora não pode estar no futuro'
+        ? 'A data e a hora não podem estar no futuro'
         : occurred.getTime() < floor
           ? `Pode voltar no máximo ${EVENT_BACKDATE_MAX_DAYS} dias`
           : lateBy

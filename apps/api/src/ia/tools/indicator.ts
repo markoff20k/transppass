@@ -55,7 +55,7 @@ export const INDICATOR_LABEL: Record<IndicatorName, string> = {
   km_rodados: 'Km rodados pela frota',
   disponibilidade: 'Disponibilidade operacional: horas disponíveis ÷ horas exigidas',
   frota_apta_na_saida: 'Frota apta na saída: carros aptos às 4h ÷ frota em operação (estimada pela operação e pelas fichas)',
-  viagens_perdidas: 'Viagens perdidas da planilha de viagens (por linha, toda causa)',
+  viagens_perdidas: 'Viagens perdidas por linha (toda causa)',
   viagens_cumpridas: 'Viagens cumpridas: realizadas ÷ programadas',
   tempo_parado: 'Tempo parado por OS: média da quebra à liberação (medida nas OS do sistema ou estimada pela operação e pelas fichas; o campo "conta" diz qual)',
   os_liberadas: 'OS liberadas pelo sistema (sem as OS de limpeza)',

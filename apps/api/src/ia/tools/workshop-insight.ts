@@ -444,7 +444,7 @@ export async function riskOut(deps: WorkshopInsightDeps, i: RiskInput) {
       : 'Sem histórico suficiente para medir o acerto.',
   };
   if (r.cars.length === 0) {
-    return { ...base, total: 0, resultado: `${NO_DATA}: nenhum carro com pontos de risco${r.dataThrough ? ` até ${fmtDay(r.dataThrough)}` : ' (não há ficha de quebra carregada)'}.` };
+    return { ...base, total: 0, resultado: `${NO_DATA}: nenhum carro com pontos de risco${r.dataThrough ? ` até ${fmtDay(r.dataThrough)}` : ' (sem ficha de quebra)'}.` };
   }
   if (i.carro) {
     const v = await findCar(deps, i.carro);
@@ -641,7 +641,7 @@ export async function recordsOut(deps: WorkshopInsightDeps, i: RecordsInput) {
     primeiraFicha: fmtDayOrNull(firstDay),
     ultimaFichaCarregada: fmtDayOrNull(lastDay),
   };
-  if (!lastDay) return { titulo: 'Fichas de manutenção', cobertura, total: null, resultado: `${NO_DATA}: não há ficha de manutenção carregada.` };
+  if (!lastDay) return { titulo: 'Fichas de manutenção', cobertura, total: null, resultado: `${NO_DATA}: não há ficha de manutenção.` };
 
   // Período: o pedido; sem pedido, o histórico inteiro do carro, ou os últimos 30 dias até a última ficha.
   let from = i.de;
@@ -650,7 +650,7 @@ export async function recordsOut(deps: WorkshopInsightDeps, i: RecordsInput) {
   if (from || to) {
     periodNote = from && to ? fmtRange(from, to) : from ? `de ${fmtDay(from)} em diante` : `até ${fmtDay(to!)}`;
   } else if (vehicle) {
-    periodNote = `histórico inteiro do carro (fichas carregadas de ${fmtDay(firstDay!)} a ${fmtDay(lastDay)})`;
+    periodNote = `histórico inteiro do carro (fichas de ${fmtDay(firstDay!)} a ${fmtDay(lastDay)})`;
   } else {
     to = lastDay;
     from = addDaysIso(lastDay, -(RECORDS_DEFAULT_DAYS - 1));

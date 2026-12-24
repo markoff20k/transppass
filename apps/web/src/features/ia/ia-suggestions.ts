@@ -28,7 +28,7 @@ const SCREENS: { test: (path: string) => boolean; screen: IaScreen }[] = [
     test: (p) => p.startsWith('/indicadores'),
     screen: { label: 'Indicadores', suggestions: ['Resuma o mês em três pontos.', 'Qual foi o pior dia da frota e por quê?', 'Quais linhas mais perderam viagens?'] },
   },
-  { test: (p) => p.startsWith('/fila'), screen: { label: 'Fila de manutenção', suggestions: ['Quem está há mais tempo na fila?', 'Quantos carros entraram e saíram da fila hoje?', 'Há falha de segurança esperando?'] } },
+  { test: (p) => p.startsWith('/fila'), screen: { label: 'Garagem / Fila', suggestions: ['Quem está há mais tempo na fila?', 'Quantos carros entraram e saíram da fila hoje?', 'Há falha de segurança esperando?'] } },
   { test: (p) => p.startsWith('/os'), screen: { label: 'Ordens de serviço', suggestions: ['Quais OS estão atrasadas?', 'Quantas OS estão aguardando peça?', 'Quais OS aguardam atuação?'] } },
   { test: (p) => p.startsWith('/eventos'), screen: { label: 'Eventos', suggestions: ['Quais falhas mais se repetiram nos últimos 7 dias?', 'Quais carros mais quebraram este mês?', 'Quantas quebras houve ontem?'] } },
   { test: (p) => p.startsWith('/socorro'), screen: { label: 'Socorro', suggestions: ['Há carro quebrado na rua agora?', 'Quantos socorros foram resolvidos em campo este mês?', 'Qual o tempo médio até o socorro chegar?'] } },
