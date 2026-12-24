@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useI18n } from '@/i18n/i18n.context';
+import { focusDialog } from './dialog-focus';
 
 interface Props {
   open: boolean;
@@ -37,11 +38,8 @@ export function Drawer({ open, onClose, title, eyebrow, description, footer, wid
     restoreRef.current = document.activeElement as HTMLElement | null;
     document.body.style.overflow = 'hidden';
 
-    // Primeiro campo ou o botão de fechar recebe o foco.
-    const first = panelRef.current?.querySelector<HTMLElement>(
-      'input, select, textarea, button:not(.tp-drawer__close)',
-    );
-    (first ?? panelRef.current?.querySelector<HTMLElement>('.tp-drawer__close'))?.focus();
+    // O foco entra no painel sem acender anel; em formulário, no primeiro campo de texto.
+    focusDialog(panelRef.current, '.tp-drawer__body');
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current();
@@ -66,6 +64,7 @@ export function Drawer({ open, onClose, title, eyebrow, description, footer, wid
         role="dialog"
         aria-modal="true"
         aria-labelledby="tp-drawer-title"
+        tabIndex={-1}
       >
         <header className="tp-drawer__head">
           <div style={{ minWidth: 0 }}>

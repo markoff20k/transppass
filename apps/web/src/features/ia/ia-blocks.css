@@ -74,7 +74,7 @@
 }
 .ia-b-num__value {
   font-family: 'Barlow Condensed', var(--tp-font-display, sans-serif);
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
   line-height: 1.15;
   color: var(--ia-b-ink);
@@ -140,7 +140,7 @@
 }
 .ia-b-serie figcaption .ia-b__title { font-size: 12px; }
 .ia-b-serie svg { display: block; width: 100%; height: 96px; overflow: visible; }
-.ia-b-serie text { font-family: Barlow, var(--tp-font-body, sans-serif); }
+.ia-b-serie text { font-family: var(--tp-font-sans); }
 .ia-b-serie__meta { stroke: var(--color-border-strong); stroke-dasharray: 4 4; }
 .ia-b-serie__area { fill: var(--ia-b-ink); opacity: 0.06; animation: ia-b-fade 0.6s ease calc(var(--ia-d, 0s) + 0.9s) both; }
 .ia-b-serie__line {
@@ -157,7 +157,7 @@
 .ia-b-serie__dot--ruim { fill: var(--ia-b-bad); }
 .ia-b-serie__dot--bom { fill: var(--color-success); }
 .ia-b-serie__last { font-size: 12px; font-weight: 600; fill: var(--ia-b-ink); animation: ia-b-fade 0.3s ease calc(var(--ia-d, 0s) + 1.25s) both; }
-.ia-b-serie__tick { font-size: 10px; fill: var(--ia-b-soft); }
+.ia-b-serie__tick { font-size: 11px; fill: var(--ia-b-soft); }
 
 /* ---- passo -------------------------------------------------------------- */
 .ia-b-step {

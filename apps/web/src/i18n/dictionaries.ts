@@ -30,6 +30,10 @@ const ptBR = {
     shortcuts: 'Ou vá direto para',
     loading: 'Carregando',
   },
+  states: {
+    loadError: 'Não foi possível carregar.',
+    retry: 'Tentar de novo',
+  },
   errorScreen: {
     title: 'Algo deu errado nesta tela',
     text: 'O problema é do sistema, não seu. Tente recarregar; se continuar, avise o suporte informando o código abaixo.',
@@ -1225,6 +1229,10 @@ const en: Dictionary = {
     back: 'Back to the previous page',
     shortcuts: 'Or go straight to',
     loading: 'Loading',
+  },
+  states: {
+    loadError: 'Could not load.',
+    retry: 'Try again',
   },
   errorScreen: {
     title: 'Something went wrong on this screen',

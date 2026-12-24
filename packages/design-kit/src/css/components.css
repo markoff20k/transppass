@@ -58,6 +58,18 @@
   background: var(--color-brand-hover);
 }
 
+/* Primário apagado: continua reconhecível como o botão principal (laranja a 30% sobre a superfície)
+   e o texto segue legível; nada de opacidade no botão inteiro. Vale também para o apagado que ainda
+   recebe o clique (aria-disabled), no repouso e com o mouse em cima. */
+.tp-btn--primary:disabled,
+.tp-btn--primary[aria-disabled='true'],
+.tp-btn--primary[aria-disabled='true']:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--color-brand) 30%, var(--color-surface));
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
 .tp-btn--secondary {
   background: transparent;
   color: var(--color-btn-text);
@@ -79,6 +91,13 @@
 .tp-btn--ghost:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 9%);
   color: var(--color-btn-text);
+}
+
+/* Ação que desfaz ou desativa (não exclui): fantasma com o texto em vermelho; o vermelho sólido fica só para "Excluir". */
+.tp-btn--ghost.is-danger,
+.tp-btn--ghost.is-danger:hover:not(:disabled),
+a.tp-btn--ghost.is-danger:hover {
+  color: var(--color-danger-text);
 }
 
 /* Na linha de tabela com o mouse em cima o fundo da linha é o mesmo cinza: o botão escurece para continuar à vista. */
@@ -175,7 +194,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   color: var(--color-danger-text);
   font-size: var(--tp-text-2xs);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   margin-left: var(--tp-space-1);
 }
 
@@ -201,8 +220,14 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-input:disabled,
 .tp-select:disabled {
   background: var(--color-surface-sunken);
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   cursor: not-allowed;
+}
+
+/* Campo só de leitura: o mesmo fundo do desligado, em qualquer tela; o texto continua legível e dá para copiar. */
+.tp-input[readonly] {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
 }
 
 .tp-input[aria-invalid='true'],
@@ -214,6 +239,10 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-input--num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* Em formulário de diálogo o número começa na esquerda, como os outros campos; à direita só em coluna de tabela. */
+:where(.tp-drawer, .tp-modal) .tp-input--num:where(:not(td *)) {
+  text-align: left;
 }
 
 .tp-input--touch {
@@ -236,21 +265,23 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 /* Texto de peça (sem saldo, abaixo do pedido): âmbar, o mesmo de "Aguardando peça". */
 .tp-warning-text { color: var(--color-warning-text); }
 
-/* Caixa e rádio com alvo grande o bastante para dedo com luva. */
+/* Caixa de marcar: uma caixa só de 18 px em toda tela, numa linha de 36 px (a altura do campo de formulário). */
 .tp-check {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: var(--tp-space-2);
-  min-height: var(--tp-touch-min);
+  min-height: 36px;
   font-size: var(--tp-text-base);
   color: var(--color-text);
   cursor: pointer;
 }
 
 .tp-check input {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
   accent-color: var(--color-brand);
   flex-shrink: 0;
 }
@@ -267,12 +298,32 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   align-items: center;
   gap: var(--tp-space-3);
   padding: var(--tp-space-3) var(--tp-space-4);
-  min-height: var(--tp-touch-min);
+  /* Título de uma linha e título com descrição dão a mesma altura: as opções irmãs não desalinham. */
+  min-height: 62px;
   border: var(--tp-border-thin) solid var(--color-border-strong);
   border-radius: var(--tp-radius-lg);
   cursor: pointer;
   color: var(--color-text);
   background: var(--color-surface);
+  font-size: var(--tp-text-base);
+  font-weight: var(--tp-weight-semibold);
+  line-height: 1.35;
+}
+
+/* Título 14/600; a descrição embaixo, 12 px em cinza. */
+.tp-radio-card b { font-weight: var(--tp-weight-semibold); }
+.tp-radio-card small,
+.tp-radio-card .tp-help {
+  display: block;
+  font-size: var(--tp-text-xs);
+  font-weight: var(--tp-weight-normal);
+  color: var(--color-text-muted);
+}
+
+/* Lista de opções em cartão, uma embaixo da outra. */
+.tp-radio-list {
+  display: grid;
+  gap: var(--tp-space-2);
 }
 
 .tp-radio-card:hover {
@@ -294,8 +345,10 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   box-shadow: none;
 }
 
+/* Contorno grafite: o laranja fica só para a opção marcada. */
 .tp-radio-card:has(input:focus-visible) {
-  box-shadow: var(--color-focus-ring);
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
 }
 
 .tp-radio-card:has(input:checked) {
@@ -330,6 +383,25 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   justify-content: space-between;
   gap: var(--tp-space-3);
   flex-wrap: wrap;
+}
+
+/* Título de cartão um degrau acima da dica (que segue em muted). O :where mantém
+   o peso da regra de base do h3: a cor própria de uma tela continua valendo. */
+:where(.tp-card__head, .ccard__head) h3,
+:where(.tp-card) > h3 {
+  color: var(--color-text-secondary);
+}
+
+/* Cabeçalho até o conteúdo: 12 do cartão + 4 = 16, igual ao cartão que recolhe. */
+.tp-card > .tp-card__head:not(.ccard__head) {
+  margin-bottom: var(--tp-space-1);
+}
+
+/* Título e dica empilhados, 2 px entre eles. */
+.tp-card__head > div:has(> h3) {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 /* Sem faixa colorida no cartão (13/12/2026): o estado vai só no selo. As classes
@@ -457,7 +529,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 /* Selo em duas linhas: o tipo em cima (pequeno, maiúsculas) e a situação embaixo, na cor da situação.
    Ex.: OS na fila: "CORRETIVA / Segurança", "CORRETIVA / Normal". Mesma largura e cantos do selo. */
 .tp-badge--stacked { flex-direction: column; gap: 0; min-height: 40px; padding: 3px var(--tp-space-2); line-height: 1.15; }
-.tp-badge--stacked > small { font-size: 10px; font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
+.tp-badge--stacked > small { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
 .tp-badge--stacked > span { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); }
 
 .tp-badge--success { background: var(--color-success-solid); color: var(--color-on-solid); }
@@ -645,7 +717,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   padding-top: var(--tp-space-3);
   padding-bottom: var(--tp-space-3);
   background: var(--color-table-head);
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   font-size: var(--tp-text-2xs);
   font-weight: var(--tp-weight-semibold);
   text-transform: uppercase;
@@ -695,7 +767,114 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-table__empty {
   padding: var(--tp-space-8);
   text-align: center;
+  font-size: var(--tp-text-base);
   color: var(--color-text-muted);
+}
+
+/* =========================================================================
+   Vazio e erro (components/ui/empty-state e query-error)
+   Um desenho só para toda tela: ícone opcional de 20 px, título 14/600, uma
+   linha de 13 px com o próximo passo, tudo centralizado com 32 px de respiro.
+   Fica dentro do cartão que receberia o dado.
+   ========================================================================= */
+
+.tp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tp-space-1);
+  padding: var(--tp-space-8) var(--tp-space-4);
+  text-align: center;
+}
+.tp-empty__icon {
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: var(--tp-space-1);
+  color: var(--color-text-muted);
+}
+.tp-empty__icon svg {
+  width: 20px;
+  height: 20px;
+}
+.tp-empty__title {
+  margin: 0;
+  font-size: var(--tp-text-base);
+  font-weight: var(--tp-weight-semibold);
+  line-height: 1.35;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.tp-empty__hint {
+  margin: 0;
+  max-width: 60ch;
+  font-size: var(--tp-text-sm);
+  line-height: 1.35;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.tp-empty__action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--tp-space-2);
+  margin-top: var(--tp-space-3);
+}
+/* Dentro de uma célula de tabela o respiro é o da própria célula. */
+td > .tp-empty {
+  padding: var(--tp-space-5) 0;
+}
+
+/* =========================================================================
+   Abre e fecha (<details class="tp-disclosure">)
+   O resumo é a linha de clique: sem o marcador nativo, com o chevron de 16 px
+   que gira ao abrir e 28 px de alvo. O conteúdo fica 8 px abaixo.
+   ========================================================================= */
+
+.tp-disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  list-style: none;
+  border-radius: var(--tp-radius-sm);
+  font-size: var(--tp-text-sm);
+  font-weight: var(--tp-weight-semibold);
+  line-height: 1.35;
+  color: var(--color-text);
+  cursor: pointer;
+  user-select: none;
+}
+.tp-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.tp-disclosure > summary::before {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--color-text-secondary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  transition: transform var(--tp-duration-fast) var(--tp-ease);
+}
+.tp-disclosure[open] > summary::before {
+  transform: rotate(90deg);
+}
+.tp-disclosure > summary:hover::before {
+  background: var(--color-text);
+}
+.tp-disclosure > summary:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+.tp-disclosure[open] > summary {
+  margin-bottom: var(--tp-space-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-disclosure > summary::before {
+    transition: none;
+  }
 }
 
 /* =========================================================================
@@ -979,6 +1158,11 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   gap: var(--tp-space-3);
 }
 
+/* Pilha de cartões: a mesma distância entre cartões do resto do sistema. */
+.tp-stack:not(.tp-stack--tight):has(> .tp-card, > .ccard) {
+  gap: var(--card-gap);
+}
+
 .tp-row {
   display: flex;
   align-items: center;
@@ -1081,7 +1265,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   font-weight: var(--tp-weight-semibold);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--color-brand-text);
+  /* Cinza: o laranja em texto é só do nome ia.Transppass, que traz a própria cor. */
+  color: var(--color-text-muted);
   margin-bottom: 2px;
 }
 
@@ -1089,7 +1274,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   font-family: var(--tp-font-display);
   font-size: var(--tp-text-xl);
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.2;
   margin: 0;
 }
 
@@ -1230,7 +1415,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-facts dt {
   font-size: var(--tp-text-2xs);
   font-weight: var(--tp-weight-semibold);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-text-muted);
 }
@@ -1446,10 +1631,12 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   border-top: 1px solid var(--color-border-subtle);
   font-size: var(--tp-text-xs);
   color: var(--color-text-secondary);
+  /* A barra se mede pela própria largura (cartão estreito de indicador, coluna da ficha do carro). */
+  container: tp-pager / inline-size;
 }
 .tp-pager b { color: var(--color-text); font-weight: var(--tp-weight-semibold); font-variant-numeric: tabular-nums; }
 .tp-pager__size { display: inline-flex; align-items: center; gap: var(--tp-space-2); white-space: nowrap; }
-.tp-pager__size .tp-select { height: 30px; min-height: 0; width: auto; min-width: 0; padding-top: 0; padding-bottom: 0; font-size: var(--tp-text-xs); }
+.tp-pager__size .tp-select { height: 30px; min-height: 0; width: auto; min-width: 0; padding-top: 0; padding-bottom: 0; font-size: var(--tp-text-xs); border-radius: var(--tp-radius-sm); }
 .tp-pager__nav { display: inline-flex; align-items: center; gap: 2px; }
 .tp-pager__page { padding: 0 var(--tp-space-2); white-space: nowrap; }
 .tp-pager__btn {
@@ -1468,6 +1655,19 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-pager__btn:hover:not(:disabled) { background: var(--color-surface-sunken); color: var(--color-text); }
 .tp-pager__btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .tp-pager__btn:disabled { opacity: 0.35; cursor: default; }
+/* O <button> global pede 36 px de altura mínima: aqui vale o 30 x 30. */
+button.tp-pager__btn { min-height: 0; }
+/* Barra solta no pé de um cartão sem padding (filas): alinhada às células da tabela. */
+.gs-card > .tp-pager { padding: 10px var(--tp-space-5); }
+/* Barra estreita: uma linha só, sem o rótulo "por página" (o seletor tem nome acessível), setas à direita. */
+@container tp-pager (max-width: 520px) {
+  .tp-pager__size-label { display: none; }
+  .tp-pager__nav { margin-left: auto; }
+  .tp-pager__page { padding: 0 var(--tp-space-1); }
+}
+@container tp-pager (max-width: 400px) {
+  .tp-pager__page-word { display: none; }
+}
 /* Dentro do cartão rolável da tabela a barra acompanha a janela, não a largura da tabela. */
 /* Lugar único: dentro da moldura da tabela, logo abaixo da última linha, alinhado às células. */
 .tp-table-wrap > .tp-pager { position: sticky; left: 0; padding: var(--tp-space-2) var(--tp-space-4); }
@@ -1506,8 +1706,11 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 .tp-segmented__item:hover { color: var(--color-text); background: var(--color-surface-hover); }
 .tp-segmented__item.is-active { background: var(--color-brand); color: var(--color-brand-contrast); font-weight: var(--tp-weight-semibold); }
 .tp-segmented__item:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+/* Dois tamanhos com nome, sempre 12 px: padrão (trilho 36, item 28) e pequeno (trilho 32, item 26). */
+.tp-segmented--sm { padding: 2px; }
+.tp-segmented--sm .tp-segmented__item { min-height: 26px; padding: 0 10px; }
 .tp-segmented--wide { display: flex; flex-wrap: wrap; }
-.tp-segmented--wide .tp-segmented__item { flex: 1; min-height: 32px; }
+.tp-segmented--wide .tp-segmented__item { flex: 1; }
 
 /* ---- Interruptor: liga/desliga com o polegar -------------------------------- */
 
@@ -1538,7 +1741,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
 }
 
 /* Ligado é laranja Transppass, a cor de ação do sistema; nunca o verde de estado. */
-.tp-switch.is-on { background: var(--color-brand-solid, var(--color-primary)); }
+.tp-switch.is-on { background: var(--color-brand-solid); }
 .tp-switch.is-on .tp-switch__knob { transform: translateX(18px); }
 .tp-switch:disabled { opacity: 0.6; cursor: wait; }
 .tp-switch:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
@@ -1584,13 +1787,28 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--tp-space-3);
-  padding: var(--tp-space-5) var(--tp-space-6) 0;
+  /* O mesmo cabeçalho do Drawer: 20/24/16 e a divisória. */
+  padding: var(--tp-space-5) var(--tp-space-6) var(--tp-space-4);
+  border-bottom: var(--tp-border-thin) solid var(--color-border);
+  flex: none;
 }
 
 .tp-modal__lead { flex: none; display: inline-flex; }
 .tp-modal__titles { flex: 1; min-width: 0; }
 .tp-modal__actions { flex: none; display: inline-flex; align-items: center; gap: var(--tp-space-2); }
-.tp-modal__title { margin: 0; font-size: var(--tp-text-lg); font-weight: var(--tp-weight-semibold); }
+.tp-modal__title { margin: 0; font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 600; line-height: 1.2; }
+
+/* O foco entra no diálogo ao abrir (no contêiner, tabindex -1): ele não desenha anel nem perde a
+   sombra e os cantos. O anel aparece no primeiro controle que o teclado alcançar. */
+.tp-modal:focus,
+.tp-modal:focus-visible,
+.tp-drawer:focus,
+.tp-drawer:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-overlay);
+}
+.tp-modal:focus-visible,
+.tp-drawer--center:focus-visible { border-radius: var(--tp-radius-xl); }
 .tp-modal__desc { margin: 4px 0 0; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
 
 .tp-modal__close {
@@ -1598,6 +1816,8 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   width: 32px;
   height: 32px;
   min-height: 0;
+  /* O mesmo lugar do fechar do Drawer (.tp-drawer__tools): 2 px acima e 4 px para dentro da margem. */
+  margin: -2px -4px 0 0;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -1619,6 +1839,7 @@ a.tp-btn--danger:hover { color: var(--color-on-danger); }
   display: flex;
   justify-content: flex-end;
   gap: var(--tp-space-2);
-  padding: var(--tp-space-4) var(--tp-space-6) var(--tp-space-5);
-  border-top: var(--tp-border-thin) solid var(--color-border-subtle);
+  padding: var(--tp-space-4) var(--tp-space-6);
+  border-top: var(--tp-border-thin) solid var(--color-border);
+  flex: none;
 }

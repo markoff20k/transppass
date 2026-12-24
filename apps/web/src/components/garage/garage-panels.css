@@ -8,7 +8,7 @@
 .gp-modal .tp-modal__head { align-items: center; }
 .gp-modal .tp-modal__title { font-size: var(--tp-text-xl); font-weight: var(--tp-weight-bold); line-height: 1.2; color: var(--color-text); }
 .gp-modal .tp-modal__desc { margin-top: 2px; font-size: var(--tp-text-base); font-variant-numeric: tabular-nums; }
-.gp-modal .tp-modal__close { width: 44px; height: 44px; margin-right: -8px; }
+.gp-modal .tp-modal__close { width: 44px; height: 44px; margin-top: 0; margin-right: -8px; }
 .gp-modal .tp-modal__close svg { width: 22px; height: 22px; }
 .gp-modal button svg { flex: none; max-width: none; }
 .gp-modal .tp-modal__body { gap: var(--tp-space-4); padding-top: var(--tp-space-4); }
@@ -19,7 +19,7 @@
 .gp-modal--still, .tp-modal-layer:has(> .gp-modal--still) { animation: none; }
 
 /* Letra da caixinha que abriu o painel, na cor do estado. */
-.gp-tile { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border-radius: var(--tp-radius-md); background: var(--color-action); color: var(--color-action-text); font-family: var(--tp-font-display); font-size: 26px; font-weight: 700; line-height: 1; }
+.gp-tile { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border-radius: var(--tp-radius-md); background: var(--color-action); color: var(--color-action-text); font-family: var(--tp-font-display); font-size: var(--tp-text-2xl); font-weight: 700; line-height: 1; }
 .gp-tile[data-box='O'] { background: var(--color-state-operation); color: var(--color-on-state-operation); }
 .gp-tile[data-box='A'] { background: var(--color-state-awaiting); color: var(--color-on-state-awaiting); }
 .gp-tile[data-box='B'] { background: var(--color-warning-solid); color: var(--color-on-solid); }
@@ -27,7 +27,7 @@
 
 /* Faixa do carro: fica à vista enquanto o corpo rola. */
 .gp-car { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--tp-space-4); padding: var(--tp-space-3) var(--tp-space-4); border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); box-shadow: 0 0 0 8px var(--color-surface); }
-.gp-car .car-code { flex: none; font-family: var(--tp-font-display); font-size: 34px; line-height: 1; letter-spacing: 0.01em; color: var(--color-text); }
+.gp-car .car-code { flex: none; font-family: var(--tp-font-display); font-size: var(--tp-text-3xl); line-height: 1; letter-spacing: 0.01em; color: var(--color-text); }
 .gp-car .car-code > .car-code__num { font-weight: 500; }
 .gp-car__txt { min-width: 0; display: grid; gap: 2px; padding-left: var(--tp-space-4); border-left: var(--tp-border-thin) solid var(--color-border-strong); }
 .gp-car__k { font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
@@ -80,7 +80,7 @@
 .gp-modal .tp-segmented__item.is-active[data-tone] .gp-seg__label svg { color: inherit; }
 .gp-seg__hint { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-normal); color: var(--color-text-secondary); }
 .gp-modal .tp-segmented--neutral .tp-segmented__item.is-active,
-.gp-modal .tp-segmented--neutral .tp-segmented__item.is-active:hover { background: var(--color-action); color: var(--color-action-text); font-weight: 800; }
+.gp-modal .tp-segmented--neutral .tp-segmented__item.is-active:hover { background: var(--color-action); color: var(--color-action-text); font-weight: 700; }
 .gp-modal .tp-segmented--neutral .tp-segmented__item.is-active .gp-seg__hint { color: inherit; opacity: 0.8; }
 .gp-modal .tp-segmented--neutral .tp-segmented__item:focus-visible { outline: 2px solid var(--color-text); outline-offset: 1px; }
 .gp-modal .tp-segmented--neutral .tp-segmented__item.is-active[data-tone='success'],
@@ -163,9 +163,9 @@
 .gp-modal .tp-modal__foot { align-items: center; flex-wrap: wrap; }
 .gp-modal .tp-modal__foot .tp-btn { width: auto; min-height: 52px; border-radius: var(--tp-radius-md); font-size: var(--tp-text-md); }
 .gp-modal .tp-modal__foot .gp-foot__cancel { min-width: 120px; }
-.gp-modal .tp-modal__foot .gp-foot__main { min-width: 176px; font-weight: 800; color: var(--color-brand-contrast); }
+.gp-modal .tp-modal__foot .gp-foot__main { min-width: 176px; font-weight: 700; color: var(--color-brand-contrast); }
 .gp-modal .tp-modal__foot .gp-foot__main[aria-disabled='true'],
-.gp-modal .tp-modal__foot .gp-foot__main[aria-disabled='true']:hover { opacity: 0.45; background: var(--color-brand); cursor: not-allowed; }
+.gp-modal .tp-modal__foot .gp-foot__main[aria-disabled='true']:hover { background: color-mix(in srgb, var(--color-brand) 30%, var(--color-surface)); color: var(--color-text-secondary); cursor: not-allowed; }
 .gp-modal .tp-missing { flex-basis: 100%; order: -1; margin: 0; font-size: var(--tp-text-sm); text-align: left; }
 
 @media (max-width: 640px) {

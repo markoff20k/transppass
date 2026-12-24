@@ -31,7 +31,7 @@
   --gfx-on-wait: #ffffff;
   --gfx-flow-wait: var(--tp-graphite-700);
   --gfx-ton-sh: 0 1px 1px rgb(0 0 0 / 0.3);
-  --gfx-over: var(--tp-shadow-overlay);
+  --gfx-over: var(--shadow-overlay);
   --gfx-hover-sh: 0 18px 30px -14px rgb(20 30 40 / 0.3);
   /* material */
   --gfx-panel: #f1f3f5;

@@ -60,7 +60,7 @@ export function FilterRow<T>({ filters }: { filters: TableFilters<T> }) {
               inputMode={number ? 'numeric' : undefined}
               value={values[col.key] ?? ''}
               onChange={(e) => set(col.key, e.target.value)}
-              placeholder={col.placeholder ?? (number ? '>, < ou nº' : 'Buscar')}
+              placeholder={col.placeholder ?? (number ? 'ex.: >30' : 'Buscar')}
               title={number ? 'Um número, >1000, <500 ou 1000-2000' : undefined}
               aria-label={`Filtrar por ${col.label}`}
             />

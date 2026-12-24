@@ -41,7 +41,7 @@
      abaixo disso só decoração, nunca informação. */
   --color-text: var(--tp-graphite-900);
   --color-text-secondary: var(--tp-graphite-700);
-  --color-text-muted: var(--tp-graphite-500);
+  --color-text-muted: #666966;
   --color-text-inverse: #ffffff;
   /* Grafite, nao branco: branco sobre o laranja da marca da 2,79:1 e reprova.
      Grafite-950 sobre o mesmo laranja da 6,45:1. */
@@ -229,6 +229,13 @@
   --shadow-sidebar: 6px 0 28px -8px rgb(0 0 0 / 0.28);
   --shadow-raised: var(--tp-shadow-md);
   --shadow-overlay: var(--tp-shadow-lg);
+  /* Cartão sob o mouse (carro da frota, OS do quadro) e cabeçalho grudado no topo: a mesma tinta do cartão. */
+  --shadow-card-hover: 0 2px 4px rgb(16 24 40 / 0.05), 0 8px 16px -4px rgb(16 24 40 / 0.08), 0 22px 40px -16px rgb(16 24 40 / 0.24);
+  --shadow-stuck: 0 8px 20px -14px rgb(16 24 40 / 0.35);
+
+  /* ---- Ritmo ------------------------------------------------------------- */
+  /* Distância entre cartões, na vertical e na horizontal, em toda tela. */
+  --card-gap: var(--tp-space-4);
 }
 
 /* =========================================================================
@@ -397,6 +404,8 @@
     --shadow-sidebar: 6px 0 28px -8px rgb(0 0 0 / 0.6);
     --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.4);
     --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.6);
+    --shadow-card-hover: 0 18px 36px -14px rgb(0 0 0 / 0.8);
+    --shadow-stuck: 0 8px 20px -14px rgb(0 0 0 / 0.7);
   }
 }
 
@@ -543,6 +552,8 @@
   --shadow-sidebar: 6px 0 28px -8px rgb(0 0 0 / 0.6);
   --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.4);
   --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.6);
+  --shadow-card-hover: 0 18px 36px -14px rgb(0 0 0 / 0.8);
+  --shadow-stuck: 0 8px 20px -14px rgb(0 0 0 / 0.7);
 }
 
 /**

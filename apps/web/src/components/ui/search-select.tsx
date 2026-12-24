@@ -56,6 +56,9 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  // O foco veio de um clique no campo? Só o clique, a seta e a digitação abrem a lista; foco que
+  // chega por código (diálogo abrindo, volta do foco) ou pelo Tab deixa a lista fechada.
+  const byPointer = useRef(false);
   // A lista abre por cima de tudo, presa ao campo: num painel baixo ela não fica cortada.
   const floating = useFloating(field, open, 320);
 
@@ -145,10 +148,21 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
           placeholder={selected ? display(selected) : placeholder}
           // No texto livre o campo mostra só o nome da opção: o que se digita depois continua o nome.
           value={open ? query : selected ? (free ? selected.label : display(selected)) : custom}
-          onFocus={openList}
+          onMouseDown={() => {
+            byPointer.current = true;
+            openList();
+          }}
+          // Foco sem clique: a lista fica fechada e o texto em uso vem selecionado, para a digitação
+          // trocar o texto (e abrir a lista) em vez de emendar nele.
+          onFocus={(e) => {
+            if (!byPointer.current) e.currentTarget.select();
+          }}
           // Sair do campo (Tab) também fecha o texto livre; com o mouse na lista, quem decide é o clique.
           onBlur={() => {
+            byPointer.current = false;
             if (free && !listRef.current?.matches(':hover')) settle();
+            // Fora do texto livre, sair pelo Tab fecha a lista que a digitação ou a seta abriu.
+            else if (!free && !listRef.current?.matches(':hover')) { setOpen(false); setQuery(''); }
           }}
           onChange={(e) => {
             if (free) {
@@ -169,16 +183,19 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
             if (e.key === 'ArrowDown') { e.preventDefault(); openList(); if (active >= results.length - 2) setLimit((l) => l + max); setActive((a) => Math.min(a + 1, pool.length - 1 + (offerCustom ? 1 : 0))); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, free ? -1 : 0)); }
             else if (e.key === 'Enter') { if (open && active >= 0 && results[active]) { e.preventDefault(); choose(results[active]!); } else if (open && free) { e.preventDefault(); settle(); } }
-            else if (e.key === 'Escape') { setOpen(false); setQuery(''); }
+            // Esc com a lista aberta fecha só a lista: não chega ao diálogo que está por baixo.
+            else if (e.key === 'Escape') { if (open) { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); } setOpen(false); setQuery(''); }
+            // Lista fechada com uma opção no campo: a letra digitada começa uma busca nova, não emenda no nome.
+            else if (!open && !free && selected && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.currentTarget.select();
           }}
         />
-        {(selected || (free && custom)) && !disabled ? (
+        {(selected || (free && custom)) && !disabled && (
           <button type="button" className="tp-combo__clear" aria-label="Limpar" onClick={() => { onChange(''); onCustom?.(''); setQuery(''); }}>
             <X size={13} />
           </button>
-        ) : (
-          <ChevronDown size={14} aria-hidden className="tp-combo__chevron" />
         )}
+        {/* A seta fica sempre à vista: o campo continua parecendo uma lista depois de escolhido. */}
+        <ChevronDown size={14} aria-hidden className="tp-combo__chevron" />
       </div>
       {open && createPortal(
         <ul

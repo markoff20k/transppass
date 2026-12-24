@@ -50,7 +50,7 @@ h3 {
   font-weight: var(--tp-weight-semibold);
   color: var(--color-text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
 }
 
 p {
@@ -102,7 +102,7 @@ code,
 kbd,
 samp {
   font-family: var(--tp-font-mono);
-  font-size: 0.9em;
+  font-size: var(--tp-text-sm);
 }
 
 /* Números em tabela e KPI alinham na vertical. Ler km e minutos em coluna

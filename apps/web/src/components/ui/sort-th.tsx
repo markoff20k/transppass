@@ -25,7 +25,8 @@ export function useSortState<K extends string>(prefKey: string, initial: SortSta
 
 /**
  * Cabeçalho de coluna ordenável: o rótulo vira botão, a seta mostra a direção
- * e `aria-sort` conta ao leitor de tela. Em tabelas paginadas a ordem é do
+ * (sempre depois do rótulo, também na coluna alinhada à direita) e
+ * `aria-sort` conta ao leitor de tela. Em tabelas paginadas a ordem é do
  * servidor; aqui só se escolhe.
  */
 export function SortTh<K extends string>({

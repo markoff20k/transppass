@@ -51,8 +51,39 @@ export function CollapsibleCard({
     },
     [],
   );
+  // Altura do cartão sempre em pixel inteiro, aberto, recolhido ou no meio da
+  // animação: a fração que sobra (título com linha de 15,6 px, linha de tabela)
+  // entra como margem do corpo. Sem isso o vão até o cartão de baixo aparece
+  // ora com 15, ora com 16 px.
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let extra = 0;
+    let frame = 0;
+    const observer = new ResizeObserver((entries) => {
+      const height = entries[0]?.borderBoxSize?.[0]?.blockSize;
+      if (height == null) return;
+      const natural = height - extra;
+      const rest = Math.ceil(natural - 0.02) - natural;
+      const next = rest > 0.02 ? rest : 0;
+      if (Math.abs(next - extra) < 0.01) return;
+      // Fora da entrega do observador, para a mudança não voltar no mesmo quadro.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        extra = next;
+        el.style.setProperty('--ccard-round', `${next.toFixed(3)}px`);
+      });
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
   return (
     <section
+      ref={root}
       className={`ccard${className ? ` ${className}` : ''}${collapsed ? ' is-collapsed' : ''}${animating ? ' is-animating' : ''}`}
       aria-label={label}
     >

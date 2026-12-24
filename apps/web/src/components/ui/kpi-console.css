@@ -100,9 +100,6 @@
 .kc-p[data-lead] {
   flex-grow: var(--lg, 1.4);
 }
-.kc[data-lay='side'] .kc-p[data-lead] {
-  max-width: calc(500px * var(--k));
-}
 .kc[data-ds] .kc-p[data-lead] {
   flex: 0 0 calc(484px * var(--k));
   max-width: none;
@@ -197,10 +194,6 @@
   height: 100%;
   padding: 0 calc(12px * var(--k));
 }
-.kc[data-lay='side'] .kc-p[data-lead] .kc-in {
-  column-gap: calc(17px * var(--k));
-  padding: 0 calc(14px * var(--k)) 0 calc(15px * var(--k));
-}
 .kc-v {
   grid-area: v;
   align-self: center;
@@ -233,12 +226,12 @@
   flex: none;
 }
 .kc[data-lay='side'] .kc-p[data-lead] .kc-nm {
-  font-size: calc(15.5px * var(--k));
+  font-size: calc(16px * var(--k));
   font-weight: 700;
 }
 /* nome que não cabe por pouco (a peça mede e marca data-tight): um ponto a menos antes de cortar */
 .kc .kc-p[data-tight] .kc-nm {
-  font-size: calc(12.5px * var(--k));
+  font-size: calc(12px * var(--k));
   letter-spacing: -0.015em;
 }
 .kc[data-lay='side'] .kc-p[data-lead][data-tight] .kc-nm {
@@ -248,7 +241,7 @@
   grid-area: me;
   align-self: center;
   min-width: 0;
-  font-size: calc(12.5px * var(--k));
+  font-size: calc(12px * var(--k));
   line-height: calc(17px * var(--k));
   color: var(--kc-sec);
   white-space: nowrap;
@@ -308,13 +301,10 @@
   border-radius: 50%;
   font-family: var(--tp-font-display);
   font-weight: 700;
-  font-size: calc(25px * var(--k));
+  /* um tamanho de número por fileira: com 1, 2 ou 3 algarismos a lente mostra a mesma letra */
+  font-size: calc(22px * var(--k));
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-.kc-orb[data-len='3'],
-.kc-so[data-len='3'] {
-  font-size: calc(20px * var(--k));
 }
 /* 1. encaixe vazio (baixo-relevo) com o número em tinta: estados que não pedem atenção */
 .kc-so {
@@ -369,7 +359,7 @@
 }
 .kc-p[data-kind='count'] .kc-num b,
 .kc-p[data-kind='gauge'] .kc-num b {
-  font-size: calc(30px * var(--k) * var(--vs, 1));
+  font-size: calc(28px * var(--k) * var(--vs, 1));
 }
 .kc-p[data-zero] .kc-num b {
   color: var(--kc-muted);
@@ -486,7 +476,7 @@
   margin-top: calc(1px * var(--k, 1));
   transform: translateX(-50%);
   font-family: var(--tp-font-sans);
-  font-size: calc(11.5px * var(--k, 1));
+  font-size: calc(12px * var(--k, 1));
   line-height: calc(14px * var(--k, 1));
   font-weight: 600;
   color: var(--kc-sec);
@@ -533,7 +523,7 @@
   min-width: 0;
   max-width: 100%;
   font-family: var(--tp-font-sans);
-  font-size: calc(12.5px * var(--k));
+  font-size: calc(12px * var(--k));
   line-height: calc(17px * var(--k));
   font-weight: 700;
   color: var(--color-text);
@@ -600,7 +590,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: calc(12.5px * var(--k));
+  font-size: calc(12px * var(--k));
   line-height: calc(17px * var(--k));
   font-weight: 500;
   color: var(--kc-sec);
@@ -670,7 +660,7 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  font-size: calc(12.5px * var(--k));
+  font-size: calc(12px * var(--k));
   line-height: calc(17px * var(--k));
   color: var(--kc-sec);
   white-space: nowrap;
@@ -683,7 +673,7 @@
   gap: calc(5px * var(--k));
   font-family: var(--tp-font-display);
   font-weight: 700;
-  font-size: calc(30px * var(--k) * var(--vs, 1));
+  font-size: calc(28px * var(--k) * var(--vs, 1));
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--tx);
@@ -702,13 +692,13 @@
   gap: calc(3px * var(--k));
 }
 .kc-parts b {
-  font-size: calc(26px * var(--k) * var(--vs, 1));
+  font-size: calc(28px * var(--k) * var(--vs, 1));
   line-height: 1;
   font-weight: 700;
 }
 .kc-parts small {
   font-family: var(--tp-font-sans);
-  font-size: calc(11.5px * var(--k));
+  font-size: calc(12px * var(--k));
   line-height: 1;
   font-weight: 600;
   color: var(--kc-sec);
@@ -717,7 +707,7 @@
   color: var(--kc-muted);
 }
 .kc[data-lay='stack'] .kc-parts b {
-  font-size: calc(21px * var(--k));
+  font-size: calc(22px * var(--k));
 }
 .kc[data-lay='grid'] .kc-parts {
   gap: 8px;
@@ -810,6 +800,14 @@
   display: block;
 }
 
+/* fileira em que nenhuma peça tem a linha de função: nome e leitura descem para o eixo da lente
+   (o bloco de duas linhas fica centrado nela, em vez de colado no alto). */
+.kc[data-lay='side']:not([data-ds]) .kc-panel:not(:has(> .kc-p:not([data-nofn]))) .kc-nm,
+.kc[data-lay='side']:not([data-ds]) .kc-panel:not(:has(> .kc-p:not([data-nofn]))) .kc-me {
+  position: relative;
+  top: calc(10px * var(--k));
+}
+
 /* complemento da leitura: aparece quando cabe inteiro na linha (a peça mede e marca data-x) */
 .kc-p[data-x] .kc-me .kc-x {
   display: inline;
@@ -836,8 +834,15 @@
     column-gap: 10px;
     padding: 0 10px;
   }
+  /* peça estreita: o nome desce um degrau na fileira inteira (13; o destaque, 14), em vez de só o nome que não coube */
   .kc[data-lay='side'] .kc-nm {
-    font-size: 13.5px;
+    font-size: 13px;
+  }
+  .kc[data-lay='side'] .kc-p[data-lead] .kc-nm {
+    font-size: 14px;
+  }
+  .kc[data-lay='side'] .kc-p[data-lead][data-tight] .kc-nm {
+    font-size: 13px;
   }
 }
 
@@ -856,7 +861,7 @@
   padding: calc(9px * var(--k)) calc(12px * var(--k)) 0;
 }
 .kc[data-lay='stack'] .kc-nm {
-  font-size: calc(13.5px * var(--k));
+  font-size: calc(14px * var(--k));
   line-height: calc(17px * var(--k));
 }
 .kc[data-lay='stack'] .kc-me {
@@ -869,11 +874,11 @@
 .kc[data-lay='stack'] .kc-g {
   width: calc(32px * var(--k));
   height: calc(32px * var(--k));
-  font-size: calc(19px * var(--k));
+  font-size: calc(18px * var(--k));
 }
 .kc[data-lay='stack'] .kc-orb[data-len='3'],
 .kc[data-lay='stack'] .kc-so[data-len='3'] {
-  font-size: calc(15.5px * var(--k));
+  font-size: calc(16px * var(--k));
 }
 .kc[data-lay='stack'] .kc-fn {
   align-self: center;
@@ -887,10 +892,10 @@
 }
 .kc[data-lay='stack'] .kc-num b,
 .kc[data-lay='stack'] .kc-vslot {
-  font-size: calc(26px * var(--k) * var(--vs, 1));
+  font-size: calc(28px * var(--k) * var(--vs, 1));
 }
 .kc[data-lay='stack'] .kc-num small {
-  font-size: calc(12.5px * var(--k));
+  font-size: calc(12px * var(--k));
 }
 /* o anel pequeno não comporta o número: ele sai em tinta ao lado, com a unidade */
 .kc[data-lay='stack'] .kc-g__n,
@@ -956,7 +961,7 @@
 }
 .kc[data-lay='grid'] .kc-num b,
 .kc[data-lay='grid'] .kc-vslot {
-  font-size: 21px;
+  font-size: 22px;
 }
 .kc[data-lay='grid'] .kc-num small {
   font-size: 12px;
@@ -977,7 +982,7 @@
   background: none;
   box-shadow: none;
   color: var(--tx);
-  font-size: 21px;
+  font-size: 22px;
 }
 .kc[data-lay='grid'] .kc-so[data-len='3'][data-zero] {
   color: var(--kc-muted);
@@ -1019,15 +1024,30 @@
   display: inline;
 }
 
-/* ---- carregando: só as formas das peças, com a placa do loader no centro da bandeja ---- */
+/* ---- carregando: só as formas das peças, com a placa do loader centrada dentro da primeira peça
+   (no centro da bandeja ela caía no vão entre duas peças quando a fileira tem número par) ---- */
 .kc-veil {
   position: absolute;
   inset: 0;
   z-index: 3;
   display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  gap: var(--gap);
+  padding: var(--gap);
   place-items: center;
   border-radius: 14px;
   background: color-mix(in srgb, var(--kc-panel) 30%, transparent);
+}
+/* grade de duas linhas: a placa fica na primeira peça da primeira linha */
+.kc[data-lay='grid'] .kc-veil {
+  grid-template-rows: 50px;
+  align-content: start;
+  gap: 6px;
+  padding: 7px;
+}
+/* com a distribuição a primeira peça não tem a largura das outras: a placa volta ao centro da bandeja */
+.kc[data-ds] .kc-veil {
+  grid-template-columns: minmax(0, 1fr);
 }
 .kc-veil > span {
   display: inline-flex;
@@ -1038,7 +1058,7 @@
   border-radius: 8px;
   background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
   box-shadow: var(--kc-lift-h);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--color-text);
 }
@@ -1085,7 +1105,7 @@
    FlipKpi no mesmo material (components/ui/flip-kpi.tsx)
    O comportamento de virar não muda (regras em styles.css): aqui o material
    das duas faces e a mesma grade da peça do Console: nome 14/600, número em
-   tinta de 30 px, leituras de uma linha em 12,5 px. A altura é fixa (não
+   tinta de 28 px, leituras de uma linha em 12 px. A altura é fixa (não
    depende de quantas leituras a frente tem) e é maior que a da peça do
    Console porque o verso precisa caber: a frase da IA e as linhas de apoio.
    Em fileira de 2000 px ou mais o cartão cresce 1,2×, como o Console.
@@ -1132,6 +1152,7 @@
   padding: 11px 14px 12px;
 }
 .tp-kpi--mat .tp-kpi__face--back {
+  /* o verso leva a frase da IA e as linhas de apoio em 12 px: a folga menor segura a altura do cartão */
   padding: 8px 12px 9px 14px;
   background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
 }
@@ -1164,7 +1185,7 @@
   align-items: baseline;
   gap: 5px;
   height: 36px;
-  font-size: 30px;
+  font-size: 28px;
   line-height: 36px;
   letter-spacing: -0.005em;
   color: var(--color-text);
@@ -1187,7 +1208,7 @@
 .tp-kpi--mat .tp-kpi__note {
   display: block;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 17px;
   color: var(--kc-sec);
   overflow-wrap: anywhere;

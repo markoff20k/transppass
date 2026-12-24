@@ -226,7 +226,7 @@
   font-size: var(--tp-text-2xs);
   color: var(--color-text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
 }
 
 .donut__legend {

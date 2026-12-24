@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { focusDialog } from './dialog-focus';
 
 interface Props {
   open: boolean;
@@ -36,8 +37,8 @@ export function Modal({ open, onClose, title, description, lead, actions, footer
     if (!open) return;
     restoreRef.current = document.activeElement as HTMLElement | null;
     document.body.style.overflow = 'hidden';
-    const first = boxRef.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.tp-modal__close)');
-    (first ?? boxRef.current?.querySelector<HTMLElement>('.tp-modal__close'))?.focus();
+    // O foco entra no diálogo sem acender anel; em formulário, no primeiro campo de texto.
+    focusDialog(boxRef.current, '.tp-modal__body');
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       // Um painel aberto por cima do diálogo (o seletor de período) fecha primeiro.
@@ -56,7 +57,7 @@ export function Modal({ open, onClose, title, description, lead, actions, footer
 
   return createPortal(
     <div className="tp-modal-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={boxRef} className={`tp-modal${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-labelledby="tp-modal-title" style={{ maxWidth: width }}>
+      <div ref={boxRef} className={`tp-modal${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-labelledby="tp-modal-title" tabIndex={-1} style={{ maxWidth: width }}>
         <header className="tp-modal__head">
           {lead && <span className="tp-modal__lead">{lead}</span>}
           <div className="tp-modal__titles">

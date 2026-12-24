@@ -16,6 +16,9 @@ interface Props {
   children: ReactNode;
 }
 
+/** Aviso entre as dicas da página: a que abre fecha as outras. */
+const TIP_OPEN = 'tp-tip:open';
+
 /**
  * Gatilho "i" com painel explicativo. Abre no hover e no foco de teclado;
  * no toque (sem hover) o clique fixa e solta. Esc fecha. O painel é um
@@ -37,9 +40,34 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
   }, []);
   const ref = useRef<HTMLSpanElement>(null);
+  // Sem espaço embaixo (fim da tela), o painel abre para cima, se lá couber.
+  const [up, setUp] = useState(false);
+  // Uma dica aberta por vez: quem abre avisa, e as outras fecham (inclusive a que ficou com o foco).
+  useEffect(() => {
+    const onOther = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === id) return;
+      setPinned(false);
+      setLingering(false);
+      if (ref.current?.contains(document.activeElement)) setDismissed(true);
+    };
+    document.addEventListener(TIP_OPEN, onOther);
+    return () => document.removeEventListener(TIP_OPEN, onOther);
+  }, [id]);
+  // Fixada pelo clique, fecha ao clicar fora (no toque o botão nem sempre perde o foco).
+  useEffect(() => {
+    if (!pinned) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      setPinned(false);
+      setLingering(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [pinned]);
   // Onde o painel cairia pelo alinhamento, a partir do "i"; o que passar da tela (com 8 px de folga) vira deslocamento.
   const place = () => {
     onOpen?.();
+    document.dispatchEvent(new CustomEvent(TIP_OPEN, { detail: id }));
     const anchor = ref.current?.querySelector('.tp-tip__trigger')?.getBoundingClientRect();
     const panel = ref.current?.querySelector<HTMLElement>('.tp-tip__panel');
     if (!anchor || !panel) return;
@@ -54,6 +82,12 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
       : align === 'start' ? center - 20 : align === 'end' ? center + 20 - width : center - width / 2;
     const room = document.documentElement.clientWidth - 8;
     setShift(left < 8 ? 8 - left : left + width > room ? room - (left + width) : 0);
+    // 10 px é a distância do painel até o gatilho (a mesma do CSS). Sem altura medida (fechado), fica embaixo.
+    if (rect.height) {
+      const fitsBelow = anchor.bottom + 10 + rect.height <= window.innerHeight - 8;
+      const fitsAbove = anchor.top - 10 - rect.height >= 8;
+      setUp(!fitsBelow && fitsAbove);
+    }
   };
   return (
     <span
@@ -71,7 +105,7 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
         leaveTimer.current = setTimeout(() => setLingering(false), 350);
       }}
       onFocus={place}
-      className={`tp-tip tp-tip--${align}${(pinned || lingering) && !dismissed ? ' is-open' : ''}${dismissed ? ' is-dismissed' : ''}${className ? ` ${className}` : ''}`}
+      className={`tp-tip tp-tip--${align}${up ? ' tp-tip--up' : ''}${(pinned || lingering) && !dismissed ? ' is-open' : ''}${dismissed ? ' is-dismissed' : ''}${className ? ` ${className}` : ''}`}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         setPinned(false);

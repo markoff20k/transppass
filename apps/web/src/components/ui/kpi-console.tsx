@@ -118,7 +118,9 @@ type Kind = 'count' | 'measure' | 'gauge';
 
 /** O que a peça é, a partir das props: decide o material do número. */
 function shape(p: KpiProps) {
-  const empty = p.noData || p.value === null || p.value === undefined;
+  // Parte de um total que é zero: não há o que medir, então sai o travessão neutro (nunca "0" nem anel vazio).
+  const noTotal = !!p.gauge && 'total' in p.gauge && p.gauge.total === 0;
+  const empty = p.noData || p.value === null || p.value === undefined || noTotal;
   const value = empty ? '' : (p.value as number | string);
   const text = empty ? '' : textOf(value);
   const kind: Kind = p.gauge ? 'gauge' : typeof value === 'number' && !p.unit ? 'count' : 'measure';
@@ -155,7 +157,8 @@ interface Layout {
 /** Largura mínima da peça em cada arranjo, na escala 1. Vale para toda tela: o arranjo não depende do conteúdo. */
 const SIDE_MIN = 200;
 const STACK_MIN = 160;
-/** Largura que as outras peças mantêm quando a do destaque cresce. */
+/** Piso da peça em destaque em fileira apertada, e a largura que as outras mantêm quando cedem a sobra. */
+const LEAD_MIN = 268;
 const LEAD_REST = 216;
 /** Largura da peça em destaque quando leva a distribuição (igual à do CSS). */
 const DS_WIDTH = 484;
@@ -171,8 +174,11 @@ function pickLayout(W: number, n: number, lead: boolean, dist: boolean): Layout 
   const avail = W - 2 * gap - (n - 1) * gap;
   const flat = avail / n;
   if (flat >= SIDE_MIN * k) {
-    // O destaque cresce até 1,4 (1,3 com seis ou mais), mas só com a sobra: as outras não ficam abaixo de LEAD_REST.
-    const lg = lead ? Math.max(1, Math.min(n >= 6 ? 1.3 : 1.4, avail / (LEAD_REST * k) - (n - 1))) : 1;
+    // Colunas iguais em toda fileira (a peça com a distribuição é a exceção, porque precisa da largura).
+    // Só em fileira apertada o destaque fica com o piso de LEAD_MIN, tirado da sobra das outras (que não
+    // descem de LEAD_REST): é onde a leitura e a ação dele deixariam de caber inteiras numa linha.
+    const want = lead && n > 1 ? Math.min(LEAD_MIN * k, avail - (n - 1) * LEAD_REST * k) : 0;
+    const lg = want > flat + 0.5 ? ((n - 1) * want) / (avail - want) : 1;
     const ds = lead && dist && n > 1 && W >= 1150 && (avail - DS_WIDTH * k) / (n - 1) >= SIDE_MIN * k;
     return { lay: 'side', cols: n, lg, ds };
   }
@@ -285,6 +291,8 @@ const TEXT_MIN = 96;
 const TEXT_MAX = 144;
 /** O número em tinta encolhe até este fator para caber; abaixo disso, o texto ao lado cede. */
 const INK_MIN = 0.55;
+/** Degraus da escala tipográfica (px na escala 1) em que o número em tinta pode parar ao encolher. */
+const INK_STEPS = [28, 22, 18, 16];
 
 export function Kpi(p: KpiProps) {
   const { loading, ink } = useContext(RowContext);
@@ -320,8 +328,14 @@ export function Kpi(p: KpiProps) {
       const max = lay === 'side' ? room - (parseFloat(cs.columnGap) || 0) - text : room - (fn ? 52 * k : 0);
       const need = val.scrollWidth;
       const own = num.offsetWidth;
-      // Só o número encolhe; anel e unidade ficam do tamanho que têm.
-      if (need > max + 0.5 && own > 0) el.style.setProperty('--vs', String(Math.max(INK_MIN, Math.min(1, (max - (need - own)) / own))));
+      // Só o número encolhe; anel e unidade ficam do tamanho que têm. O tamanho que cabe desce para o degrau
+      // da escala logo abaixo (28, 22, 18, 16), para a fileira não ficar com números de meio ponto.
+      if (need > max + 0.5 && own > 0) {
+        const fit = Math.max(INK_MIN, Math.min(1, (max - (need - own)) / own));
+        const base = parseFloat(getComputedStyle(num).fontSize) || 0;
+        const step = INK_STEPS.map((px) => px * k).find((px) => px <= base * fit + 0.01 && px < base);
+        el.style.setProperty('--vs', String(step && base ? step / base : fit));
+      }
     }
     // Nome que não cabe por pouco: um ponto a menos na letra antes de cortar.
     if (cut('.kc-nm__t')) el.toggleAttribute('data-tight', true);
