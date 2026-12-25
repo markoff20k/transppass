@@ -945,7 +945,10 @@ button.piece:active { transform: translateY(1px); filter: brightness(0.92); }
 .pin__eye { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); color: var(--ink-2); }
 .pin__msg { min-height: 22px; font-size: var(--fs-1); line-height: 1.35; color: var(--ink-3); }
 .pin__msg.is-error { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; color: var(--crit); }
-.pin__msg.is-error svg { margin-top: 2px; }
+.pin__msg.is-error svg { flex: none; margin-top: 2px; }
+/* A frase do erro fica igual; as tentativas que restam vêm na linha de baixo. */
+.pin__msg-text { display: flex; flex-direction: column; gap: 2px; }
+.pin__msg-note { font-weight: 500; color: var(--ink-2); }
 
 /* ========================================================================
    9. Abertura

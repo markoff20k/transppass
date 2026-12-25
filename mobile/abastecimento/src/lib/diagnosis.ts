@@ -666,7 +666,7 @@ const issuerText = (leaf: CertInfo): string => {
 // ---------------------------------------------------------------------------
 // Veredito
 
-const SUPPORT = 'Envie este relatório ao suporte.';
+const SUPPORT = 'Envie este relatório ao PCM da garagem.';
 const OTHER_NETWORK = 'Teste em outra rede (dados móveis ou outro Wi-Fi).';
 const UNBLOCK = [
   'Abra Configurações › Apps › Gerenciar apps › Abastecimento › Restringir uso de dados e marque Wi-Fi e Dados móveis.',
@@ -759,7 +759,7 @@ export function verdict(f: Facts): Verdict {
         tone: 'attention',
         title: 'O servidor recusa envios grandes',
         what: `A conexão funciona: o aparelho alcança o servidor${up.okMax ? `, e um envio de ${fmtSize(up.okMax)} passa` : ''}. Mas um envio de ${fmtSize(bad.bytes)} é recusado (${refusedHow(bad)}). Um abastecimento com fotos pode passar desse tamanho: por isso fica na fila.`,
-        todo: ['Não mexa no Wi-Fi nem no aparelho: o ajuste é no servidor.', SUPPORT, 'Os abastecimentos ficam guardados no aparelho e sobem sozinhos depois do ajuste.'],
+        todo: ['Não mexa no Wi-Fi nem no aparelho: o ajuste é no servidor.', SUPPORT, 'Os abastecimentos ficam guardados no aparelho e são enviados sozinhos depois do ajuste.'],
       };
     }
     // A conexão foi cortada num envio de teste, mas sem prova de que foi o tamanho: não acusa o servidor.
@@ -770,7 +770,7 @@ export function verdict(f: Facts): Verdict {
         tone: 'attention',
         title: 'Conexão instável no envio grande',
         what: `A conexão funciona para as chamadas pequenas${up.okMax && up.okMax !== bad.bytes ? `, e um envio de ${fmtSize(up.okMax)} passa` : ''}. Mas o envio de teste de ${fmtSize(bad.bytes)} teve a conexão cortada no meio${up.recovered ? ' e só passou na segunda tentativa' : ', nas duas tentativas, sem nenhum envio menor ter passado'}. Pode ser a rede oscilando ou o servidor recusando o tamanho: este teste não separa os dois.`,
-        todo: ['Chegue mais perto do roteador, ou troque de rede, e rode o diagnóstico de novo.', 'Se repetir em outra rede, envie este relatório ao suporte: pode ser ajuste no servidor.', 'Os abastecimentos ficam guardados no aparelho e sobem sozinhos.'],
+        todo: ['Chegue mais perto do roteador, ou troque de rede, e rode o diagnóstico de novo.', 'Se repetir em outra rede, envie este relatório ao PCM da garagem: pode ser ajuste no servidor.', 'Os abastecimentos ficam guardados no aparelho e são enviados sozinhos.'],
       };
     }
     const late = f.clock && Math.abs(f.clock.skewMs) > CLOCK_FAIL_MS;
@@ -794,7 +794,7 @@ export function verdict(f: Facts): Verdict {
       retried ? ' A primeira tentativa do aplicativo falhou e a segunda passou: a conexão está instável.' : '',
       slowest > 0.8 * APP_PATIENCE_MS ? ` A resposta demorou ${fmtMs(slowest)}: o aplicativo espera ${fmtMs(APP_PATIENCE_MS)} e, numa rede assim, pode mostrar "Sem resposta do servidor".` : '',
       split.mixed ? ` Um dos endereços do servidor não abre (${split.bad}); o outro (${split.good}) funciona.` : '',
-      up.other?.outcome === 'slow' ? ` O envio de teste de ${fmtSize(up.other.bytes)} não terminou a tempo: nesta rede, registro com fotos demora a subir.` : '',
+      up.other?.outcome === 'slow' ? ` O envio de teste de ${fmtSize(up.other.bytes)} não terminou a tempo: nesta rede, registro com fotos demora a ser enviado.` : '',
       f.upload?.held ? ` Falta o teste de envio grande: em ${meteredText(f)} ele espera a sua confirmação.` : '',
       lastFail,
     ].join('');
@@ -809,10 +809,10 @@ export function verdict(f: Facts): Verdict {
             ? 'O aplicativo alcança o servidor. Só a chamada de teste feita pelo Android falhou, e o aplicativo não depende dela.'
             : 'O aplicativo alcança o servidor. As verificações do Android não rodaram neste aparelho.') + (extras || (nativeOk ? ' Não há nada a consertar na conexão.' : '')),
       todo: [
-        ...(f.upload?.held ? [`Toque em Testar envio grande: é o teste que mostra se um abastecimento com fotos sobe. Usa ${UPLOAD_DATA_TEXT} de dados.`] : []),
+        ...(f.upload?.held ? [`Toque em Testar envio grande: é o teste que mostra se um abastecimento com fotos é enviado. Usa ${UPLOAD_DATA_TEXT} de dados.`] : []),
         ...clockTodo,
         'Se o aplicativo ainda mostrar falta de sinal, feche e abra de novo.',
-        'Se continuar, envie este relatório ao suporte.',
+        'Se continuar, envie este relatório ao PCM da garagem.',
       ],
     };
   }
@@ -850,7 +850,7 @@ export function verdict(f: Facts): Verdict {
       tone: 'attention',
       title: 'Servidor com erro',
       what: `O aparelho chegou ao servidor, e ele respondeu com erro (HTTP ${f.nativeHttp.status}). Está fora do ar ou reiniciando.`,
-      todo: ['Tente de novo em alguns minutos.', 'Se continuar, envie este relatório ao suporte.'],
+      todo: ['Tente novamente em alguns minutos.', 'Se continuar, envie este relatório ao PCM da garagem.'],
     };
   }
 
@@ -957,7 +957,7 @@ export function verdict(f: Facts): Verdict {
         tone: 'attention',
         title: 'Servidor fora do ar',
         what: `A internet funciona e o aparelho chega até a máquina do servidor, mas ela recusa a conexão na porta ${f.port}.`,
-        todo: ['Tente de novo em alguns minutos.', 'Se continuar, envie este relatório ao suporte.'],
+        todo: ['Tente novamente em alguns minutos.', 'Se continuar, envie este relatório ao PCM da garagem.'],
       };
     }
     return {
@@ -1000,7 +1000,7 @@ export function verdict(f: Facts): Verdict {
       tone: 'attention',
       title: 'Servidor sem resposta',
       what: 'O aparelho abre a conexão com o servidor, mas a chamada não volta.',
-      todo: ['Tente de novo em alguns minutos.', OTHER_NETWORK, SUPPORT],
+      todo: ['Tente novamente em alguns minutos.', OTHER_NETWORK, SUPPORT],
     };
   }
 

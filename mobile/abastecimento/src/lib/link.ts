@@ -135,7 +135,7 @@ export function explain(f: Failure, server: string): Explained {
     case 'handshake':
       return { reason: 'conexão segura recusada', advice: [browser, 'Confira a data e a hora do aparelho.', XIAOMI] };
     case 'server':
-      return { reason: `servidor com erro${f.status ? ` (HTTP ${f.status})` : ''}`, advice: ['O servidor está fora do ar ou reiniciando. Tente de novo em alguns minutos.'] };
+      return { reason: `servidor com erro${f.status ? ` (HTTP ${f.status})` : ''}`, advice: ['O servidor está fora do ar ou reiniciando. Tente novamente em alguns minutos.'] };
     default:
       return { reason: 'falha de conexão', advice: [browser, XIAOMI] };
   }
@@ -160,7 +160,7 @@ export function failureLine(f: Failure, server: string): string {
 export const UPLOAD_REFUSED = {
   title: 'O servidor recusou o envio',
   reason: 'registro grande demais para o servidor',
-  advice: 'O registro fica guardado e sobe sozinho quando o servidor for ajustado. Avise o suporte.',
+  advice: 'O registro fica guardado e é enviado sozinho quando o servidor for ajustado. Avise o PCM da garagem.',
 } as const;
 
 /** A partir deste tamanho o corpo conta como "envio grande" (um registro sem foto tem menos de 1 KB). */

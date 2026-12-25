@@ -29,10 +29,25 @@
 .st-reject .t-head, .st-reject .t-lead { overflow-wrap: anywhere; }
 .st-reject .btn { margin-top: var(--s-1); }
 
+/*
+ * Confirmação de uma ação sem volta (tirar um registro da lista, tirar uma pessoa do celular):
+ * o aviso diz o que se perde, e as duas teclas ficam uma sobre a outra, com o texto inteiro.
+ * A segura em relevo; a que perde dado em vermelho, sem relevo.
+ */
+.st-confirm { display: flex; flex-direction: column; gap: var(--s-2); width: 100%; margin-top: var(--s-1); scroll-margin-bottom: var(--s-3); }
+.st-confirm__keys { display: flex; flex-direction: column; gap: var(--s-2); }
+.st-confirm__keys .btn { width: 100%; }
+.st-reject .st-confirm .btn { margin-top: 0; }
+
 /* Abastecedores */
+.st-person-wrap { display: flex; flex-direction: column; padding-bottom: var(--s-1); }
+.st-person-wrap:last-child { padding-bottom: 0; }
+.st-nowrap { white-space: nowrap; }
 .st-people { gap: var(--s-1); padding-bottom: 6px; }
-/* Toda linha com a mesma altura: esfera, nome (até duas linhas, inteiro) e a tecla de tirar. */
-.st-person { display: flex; align-items: center; gap: var(--s-3); height: 72px; }
+/* Esfera à esquerda; à direita o nome (até duas linhas, inteiro, na largura toda) e, embaixo, a tecla de tirar. */
+.st-person { display: flex; align-items: center; gap: var(--s-3); min-height: 72px; padding: var(--s-2) 0; }
+.st-person__text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.st-person__text .btn { margin-bottom: 3px; }
 .st-person__name { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-1); font-weight: 700; line-height: 1.25; color: var(--ink-1); }
 
 /* Assinatura no pé da tela */

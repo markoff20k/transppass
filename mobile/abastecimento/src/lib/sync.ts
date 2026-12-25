@@ -125,7 +125,7 @@ export async function dismiss(id: string): Promise<void> {
 
 /** Textos da fila antiga (aplicativo 1.1.0). O aplicativo não fala mais de abrir e fechar a bomba. */
 const LEGACY_ORPHAN = 'Registro da versão anterior do aplicativo, sem o envio de que ele dependia.';
-const LEGACY_WAITING = 'Um envio da versão anterior do aplicativo ainda não subiu.';
+const LEGACY_WAITING = 'Um registro da versão anterior do aplicativo ainda não foi enviado.';
 const LEGACY_REFUSED = 'Envio da versão anterior do aplicativo recusado pelo servidor.';
 
 /** Motivo que a pessoa lê. O do servidor vale, menos quando fala do que o aplicativo não tem mais. */
@@ -257,7 +257,7 @@ async function run(force: boolean): Promise<void> {
           await idb.put({ ...item, status: 'rejected', error: LEGACY_ORPHAN });
           continue;
         }
-        const message = err instanceof ApiError ? reason(item, err.message) : 'Envio recusado.';
+        const message = err instanceof ApiError ? reason(item, err.message) : 'O servidor recusou o registro sem informar o motivo. Avise o PCM da garagem.';
         await idb.put({ ...item, status: 'rejected', error: message });
         if (item.kind === 'open' && item.shift) blocked.add(item.shift);
       }

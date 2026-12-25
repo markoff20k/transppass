@@ -40,8 +40,8 @@ function QueueLine({ queue, onQueue }: { queue: QueueState; onQueue?: () => void
             <strong>{LINK_TEXT[queue.link]}</strong>
             <span>
               {n > 0
-                ? `Pode continuar. ${plural(n, 'registro guardado', 'registros guardados')} no aparelho: ${n === 1 ? 'sobe' : 'sobem'} ${back}.`
-                : `Pode continuar. O que você registrar fica guardado no aparelho e sobe ${back}.`}
+                ? `Pode continuar. ${plural(n, 'registro guardado', 'registros guardados')} no aparelho: ${n === 1 ? 'é enviado' : 'são enviados'} ${back}.`
+                : `Pode continuar. O que você registrar fica guardado no aparelho e é enviado ${back}.`}
             </span>
           </span>
           {onQueue && <ChevronRight size={22} aria-hidden />}
@@ -55,7 +55,7 @@ function QueueLine({ queue, onQueue }: { queue: QueueState; onQueue?: () => void
           <span className="hm-queue__text" role="status">
             <strong>{UPLOAD_REFUSED.title}</strong>
             <span>
-              Pode continuar. {plural(n, 'registro guardado', 'registros guardados')} no aparelho: {n === 1 ? 'sobe sozinho' : 'sobem sozinhos'} quando o servidor for ajustado. Avise o suporte.
+              Pode continuar. {plural(n, 'registro guardado', 'registros guardados')} no aparelho: {n === 1 ? 'é enviado sozinho' : 'são enviados sozinhos'} quando o servidor for ajustado. Avise o PCM da garagem.
             </span>
           </span>
           {onQueue && <ChevronRight size={22} aria-hidden />}
@@ -141,7 +141,7 @@ export function HomeScreen({
             Trocar pessoa
           </Button>
           <MainAction
-            label={resume ? `Continuar o carro ${resume.car}` : 'Abastecer um carro'}
+            label={resume ? `Continuar o ônibus ${resume.car}` : 'Abastecer um ônibus'}
             icon={<Fuel size={26} strokeWidth={2.2} aria-hidden />}
             onClick={resume ? resume.onContinue : onFuel}
           />
@@ -157,7 +157,7 @@ export function HomeScreen({
                 <Fuel size={24} />
               </Sphere>
               <span className="hm-queue__text">
-                <strong>Carro {resume.car} em andamento</strong>
+                <strong>Ônibus {resume.car} em andamento</strong>
                 <span>
                   {resume.next === 'review'
                     ? 'Leituras prontas. Falta registrar.'
@@ -171,11 +171,11 @@ export function HomeScreen({
             </div>
             {dropping ? (
               <>
-                <Notice inset tone="warn" title={`Descartar o carro ${resume.car}?`}>
+                <Notice inset tone="warn" title={`Descartar o ônibus ${resume.car}?`}>
                   A leitura do início da bomba se perde, e aquele visor não dá para fotografar de novo.
                 </Notice>
                 <div className="hm-resume__keys">
-                  <Button onClick={() => setDropping(false)}>Manter o carro</Button>
+                  <Button onClick={() => setDropping(false)}>Manter o ônibus</Button>
                   <Button
                     crit
                     icon={<Trash2 size={20} aria-hidden />}
@@ -190,7 +190,7 @@ export function HomeScreen({
               </>
             ) : (
               <Button full onClick={() => (resume.pumpStart != null ? setDropping(true) : onFuel())}>
-                Abastecer outro carro
+                Abastecer outro ônibus
               </Button>
             )}
           </Piece>
@@ -203,13 +203,13 @@ export function HomeScreen({
             <Sphere tone={count ? 'run' : 'off'} size={count > 99 ? 56 : 52}>
               {count}
             </Sphere>
-            <span className="t-label">{count === 1 ? 'carro' : 'carros'}</span>
+            <span className="t-label">ônibus</span>
           </Piece>
         </div>
         <QueueLine queue={queue} onQueue={onQueue} />
         {list.length > 0 ? (
           <Piece className="hm-cars">
-            <span className="t-label">Carros de hoje</span>
+            <span className="t-label">Ônibus de hoje</span>
             <div className="rows">
               {list.map((r) => {
                 const tone = totals.refused.has(r.clientId) ? 'crit' : queuedIds.has(r.clientId) ? 'wait' : 'ok';
@@ -236,8 +236,8 @@ export function HomeScreen({
             <Sphere tone="off" size={52}>
               <Fuel size={24} />
             </Sphere>
-            <strong className="t-head">Nenhum carro abastecido hoje</strong>
-            <span className="t-muted">Os carros de hoje aparecem aqui, com o envio de cada um.</span>
+            <strong className="t-head">Nenhum ônibus abastecido hoje</strong>
+            <span className="t-muted">Os ônibus de hoje aparecem aqui, com o envio de cada um.</span>
           </Piece>
         )}
       </Panel>

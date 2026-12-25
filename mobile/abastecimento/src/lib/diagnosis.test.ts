@@ -106,7 +106,7 @@ describe('passos', () => {
   it('nativo certo e aplicativo com falha: os passos 1 a 7 certos, o 8 falha', async () => {
     const d = await run('aplicativo');
     expect(statusOf(d.steps)).toMatchObject({ tls: 'ok', server: 'ok', app: 'fail' });
-    expect(d.verdict.todo[0]).toContain('suporte');
+    expect(d.verdict.todo[0]).toContain('PCM da garagem');
     // Antes de culpar o aplicativo, cada chamada que falhou é repetida uma vez.
     expect(d.facts.app?.first?.plugin?.ok).toBe(false);
     expect(d.verdict.what).toContain('nas duas tentativas');
@@ -618,8 +618,9 @@ describe('envio grande', () => {
     expect(d.verdict).toMatchObject({ code: 'upload-refused', tone: 'attention', title: 'O servidor recusa envios grandes' });
     expect(d.verdict.what).toContain('um envio de 300 KB passa');
     expect(d.verdict.what).toContain('um envio de 1,5 MB é recusado (HTTP 413)');
-    // O que fazer: avisar o suporte, e não mexer no aparelho nem na rede.
-    expect(d.verdict.todo.join(' ')).toMatch(/suporte/);
+    // O que fazer: avisar o PCM da garagem, e não mexer no aparelho nem na rede.
+    expect(d.verdict.todo.join(' ')).toMatch(/PCM da garagem/);
+    expect(d.verdict.todo.join(' ')).not.toMatch(/suporte|sobem|tente de novo/i);
     expect(d.verdict.todo.join(' ')).toMatch(/o ajuste é no servidor/);
     expect(d.verdict.todo.join(' ')).not.toMatch(/roteador|outra rede|Restringir|DNS/);
     // O maior não é enviado: o anterior já não passou.
@@ -735,7 +736,7 @@ describe('envio grande', () => {
     // O resultado não esconde o teste que falta: está no título, no texto e é o primeiro item do que fazer.
     expect(d.verdict.title).toBe('Conexão funcionando, falta um teste');
     expect(d.verdict.what).toContain('Falta o teste de envio grande: em dados móveis ele espera a sua confirmação.');
-    expect(d.verdict.todo[0]).toBe('Toque em Testar envio grande: é o teste que mostra se um abastecimento com fotos sobe. Usa cerca de 6 MB de dados.');
+    expect(d.verdict.todo[0]).toBe('Toque em Testar envio grande: é o teste que mostra se um abastecimento com fotos é enviado. Usa cerca de 6 MB de dados.');
     expect(d.report).not.toMatch(/dados medidos/);
     expect(d.report).toMatch(/9\. Envio grande · NÃO RODOU/);
 

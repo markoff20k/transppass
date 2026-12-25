@@ -769,8 +769,12 @@ export function PinPad({ value, onChange, disabled }: { value: string; onChange:
   );
 }
 
+/** A frase decidida para o PIN errado, igual à do sistema web e do servidor. */
+export const PIN_WRONG = 'PIN incorreto. Confira e tente novamente.';
+
 /**
- * Folha de confirmação com o PIN. `error` vem de quem confere: "PIN incorreto. Restam 3 tentativas."
+ * Folha de confirmação com o PIN. `error` vem de quem confere ("PIN incorreto. Confira e tente novamente."),
+ * e `errorNote` traz, em linha própria, o que completa a frase sem trocá-la ("Restam 3 tentativas.").
  * A cada tentativa que falha (`attempt` sobe) o mostrador esvazia para a pessoa digitar de novo,
  * mesmo quando o erro é igual ao anterior; a mensagem fica à vista até a próxima confirmação.
  * Ao abrir, o foco vai para a folha; ao fechar, volta para o botão que a abriu. A tela de trás
@@ -780,6 +784,7 @@ export function PinSheet({
   title,
   detail,
   error,
+  errorNote,
   attempt = 0,
   busy,
   onSubmit,
@@ -788,6 +793,8 @@ export function PinSheet({
   title: string;
   detail?: ReactNode;
   error?: string | null;
+  /** Linha abaixo do erro, sem trocar a frase dele (as tentativas que restam). */
+  errorNote?: string | null;
   /** Número de tentativas que falharam nesta folha. */
   attempt?: number;
   busy?: boolean;
@@ -818,7 +825,11 @@ export function PinSheet({
         <PinDisplay value={pin} error={!!error && !pin} />
         {error ? (
           <p className="pin__msg is-error" role="alert">
-            <AlertTriangle size={17} aria-hidden /> {error}
+            <AlertTriangle size={17} aria-hidden />
+            <span className="pin__msg-text">
+              <span>{error}</span>
+              {errorNote && <span className="pin__msg-note">{errorNote}</span>}
+            </span>
           </p>
         ) : (
           <p className="pin__msg">

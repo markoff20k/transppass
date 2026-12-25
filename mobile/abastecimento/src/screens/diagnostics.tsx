@@ -246,7 +246,7 @@ export function Diagnostics({ onClose, probes, options }: { onClose: () => void;
       footer={
         <div className="dg-foot">
           <MainAction
-            label={running ? 'Verificando…' : 'Compartilhar relatório'}
+            label={running ? 'Verificando' : 'Compartilhar relatório'}
             busy={running}
             icon={<Share2 size={22} aria-hidden />}
             onClick={async () => {
@@ -254,7 +254,7 @@ export function Diagnostics({ onClose, probes, options }: { onClose: () => void;
               if (await shareReport(result.report)) return setNote(null);
               // Sem como compartilhar (ou a pessoa fechou a folha), o relatório fica copiado.
               if (await copyReport(result.report)) say('Relatório copiado. Cole no WhatsApp ou no e-mail.', true);
-              else say('Não foi possível compartilhar.', false);
+              else say('Não foi possível compartilhar. Toque em Copiar relatório e cole na mensagem.', false);
             }}
             note={
               note && (
@@ -278,7 +278,7 @@ export function Diagnostics({ onClose, probes, options }: { onClose: () => void;
                   setCopied(true);
                   timers.current.copied = setTimeout(() => setCopied(false), 2500);
                 } else {
-                  say('Não foi possível copiar.', false);
+                  say('Não foi possível copiar. Tire uma foto da tela e envie ao PCM da garagem.', false);
                 }
               }}
             >

@@ -37,7 +37,7 @@ const stamp = (at: number) => {
 const ms = (n: number | undefined) => (n == null ? '' : `${n.toLocaleString('pt-BR')} ms`);
 
 const networkText = (n: DeviceNetwork | null) =>
-  !n ? '…' : !n.connected ? 'Sem rede' : n.type === 'wifi' ? 'Wi-Fi ligado' : n.type === 'cellular' ? 'Dados móveis ligados' : 'Ligada';
+  !n ? 'Verificando' : !n.connected ? 'Sem rede' : n.type === 'wifi' ? 'Wi-Fi ligado' : n.type === 'cellular' ? 'Dados móveis ligados' : 'Ligada';
 
 /**
  * O que fazer com a falha e o texto técnico dela, em letra menor. `lean` é para dentro de um
@@ -105,7 +105,7 @@ export function UploadRefused({ stuck }: { stuck: QueueStuck }) {
   );
 }
 
-/** O toque no botão tem resposta visível: "Testando…" fica pelo menos isto, mesmo com a falha na hora. */
+/** O toque no botão tem resposta visível: "Testando" fica pelo menos isto, mesmo com a falha na hora. */
 const MIN_TEST_MS = 450;
 
 /**
@@ -143,7 +143,7 @@ export function ConnectionTest({ detail, pair, onResult, onDiagnose }: { detail?
         }
       }}
     >
-      {busy ? 'Testando…' : 'Testar conexão'}
+      {busy ? 'Testando' : 'Testar conexão'}
     </Button>
   );
   return (
@@ -189,7 +189,7 @@ export function ConnectionBlock({ link, checking, stuck, onDiagnose }: { link: L
       <h2 className="t-head">Conexão</h2>
       <p className="st-line" role="status">
         {checking ? (
-          <State tone="wait">Verificando…</State>
+          <State tone="wait">Verificando</State>
         ) : refused ? (
           // O servidor responde: a ligação está boa. O que não passa é o envio.
           <State tone="wait">{UPLOAD_REFUSED.title}.</State>

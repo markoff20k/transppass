@@ -203,7 +203,7 @@ export async function call<T>(path: string, o: CallOptions = {}): Promise<T> {
     // 502/503/504 do proxy: o servidor está fora do ar, como falta de sinal para a fila.
     const down = status >= 502 && !message;
     throw new ApiError(
-      message ?? (down ? 'Servidor fora do ar.' : `Erro ${status} no servidor.`),
+      message ?? (down ? 'Servidor fora do ar.' : `O servidor não aceitou o pedido. Tente novamente; se continuar, avise o PCM da garagem (código ${status}).`),
       status,
       typeof p.code === 'string' ? p.code : null,
       down,

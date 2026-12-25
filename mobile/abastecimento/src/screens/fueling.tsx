@@ -119,7 +119,7 @@ function Guide({ kind }: { kind: GuideKind }) {
 /** Visor vazio: mostra o que enquadrar. Tocar nele abre a câmera, igual ao botão do rodapé. */
 function Finder({ kind, prompt, failed, onShoot }: { kind: GuideKind; prompt: ReactNode; failed?: boolean; onShoot: () => void }) {
   return (
-    <button type="button" className={cx('fl-finder', failed && 'fl-finder--failed')} onClick={onShoot} aria-label={failed ? 'Tentar abrir a câmera de novo' : 'Tirar a foto'}>
+    <button type="button" className={cx('fl-finder', failed && 'fl-finder--failed')} onClick={onShoot} aria-label={failed ? 'Tentar abrir a câmera novamente' : 'Tirar a foto'}>
       <i aria-hidden />
       <i aria-hidden />
       <i aria-hidden />
@@ -235,7 +235,7 @@ function StepAction({
   if (shooting)
     return (
       <MainAction
-        label={cam.error ? 'Tentar de novo' : 'Tirar a foto'}
+        label={cam.error ? 'Tentar novamente' : 'Tirar a foto'}
         icon={<Camera size={26} strokeWidth={2.4} aria-hidden />}
         onClick={cam.shoot}
         note={shootNote}
@@ -310,7 +310,7 @@ export function CarStep({
         <StepAction
           shooting={shooting}
           cam={cam}
-          missing={vehicle ? [] : ['carro']}
+          missing={vehicle ? [] : ['ônibus']}
           note="Em seguida: foto do hodômetro."
           shootNote={cam.error ? 'Sem a câmera, dá para seguir pela lista.' : 'O celular lê o número. Você só confere.'}
           onTry={() => setPressed(true)}
@@ -325,10 +325,10 @@ export function CarStep({
             <Shot photo={cam.pending ?? photo!} reading onShoot={cam.shoot} />
             {/* A peça do número já no tamanho final, com o mostrador vazio pulsando. */}
             <Piece>
-              <span className="t-label">Número do carro</span>
+              <span className="t-label">Número do ônibus</span>
               <div className="fl-read">
                 <Lens align="center" value="" waiting />
-                <EditKey label="Trocar o carro" disabled />
+                <EditKey label="Trocar o ônibus" disabled />
               </div>
               {HOLD}
             </Piece>
@@ -337,11 +337,11 @@ export function CarStep({
           <>
             {photo &&
               (vehicle ? (
-                <Missed photo={photo} tone="info" title="Trocar o carro">
-                  Escolha o carro certo na lista ou tire outra foto.
+                <Missed photo={photo} tone="info" title="Trocar o ônibus">
+                  Escolha o ônibus certo na lista ou tire outra foto.
                 </Missed>
               ) : (
-                <Missed photo={photo} title="Não achei o número do carro na foto">
+                <Missed photo={photo} title="Não achei o número do ônibus na foto">
                   {read ? `Li ${read}. ` : ''}Escolha na lista ou tire outra foto.
                 </Missed>
               ))}
@@ -371,7 +371,7 @@ export function CarStep({
                   onShoot={cam.shoot}
                   prompt={
                     <>
-                      Enquadre o <b>número do carro</b>, na frente ou na lateral.
+                      Enquadre o <b>número do ônibus</b>, na frente ou na lateral.
                     </>
                   }
                 />
@@ -380,10 +380,10 @@ export function CarStep({
             <CameraNotice error={cam.error} />
             {vehicle && (
               <Piece>
-                <span className="t-label">{read && photo ? 'Li o número do carro (confira)' : 'Carro'}</span>
+                <span className="t-label">{read && photo ? 'Li o número do ônibus (confira)' : 'Ônibus'}</span>
                 <div className="fl-read">
                   <Lens align="center" value={<CarName v={vehicle} />} />
-                  <EditKey label={`Trocar o carro ${carLabel(vehicle)}`} onClick={() => setPicking(true)} />
+                  <EditKey label={`Trocar o ônibus ${carLabel(vehicle)}`} onClick={() => setPicking(true)} />
                 </div>
                 {vehicle.model && <Line tone="ok">{vehicle.model}</Line>}
               </Piece>
@@ -406,7 +406,7 @@ export function CarStep({
             setPicking(true);
           }}
         >
-          Escolher o carro na lista
+          Escolher o ônibus na lista
         </Button>
       )}
     </Screen>
@@ -438,7 +438,7 @@ function VehiclePicker({
       <div className="fl-picker__bar">
         <label className="fl-search">
           <Search size={22} aria-hidden />
-          <input inputMode="numeric" placeholder="Número do carro" aria-label="Buscar pelo número do carro" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+          <input inputMode="numeric" placeholder="Número do ônibus" aria-label="Buscar pelo número do ônibus" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         </label>
         <IconButton raised label="Tirar a foto do ônibus" onClick={onShoot}>
           <Camera size={24} aria-hidden />
@@ -447,7 +447,7 @@ function VehiclePicker({
       {missing && (
         <span className="fl-line fl-line--crit">
           <AlertTriangle size={18} aria-hidden />
-          <span>Escolha o carro para continuar.</span>
+          <span>Escolha o ônibus para continuar.</span>
         </span>
       )}
       {list.length > 0 ? (
@@ -465,10 +465,10 @@ function VehiclePicker({
           </Sphere>
           {vehicles.length === 0 ? (
             <p>
-              <b>A lista de carros ainda não chegou neste celular.</b> Com sinal, atualize a lista em Ajustes.
+              <b>A lista de ônibus ainda não chegou neste celular.</b> Com sinal, atualize a lista em Ajustes.
             </p>
           ) : (
-            <p>Nenhum carro diesel com esse número.</p>
+            <p>Nenhum ônibus diesel com esse número.</p>
           )}
         </div>
       )}
@@ -507,7 +507,7 @@ export function OdometerStep({ draft, onBack, onNext }: { draft: Draft; onBack: 
   const ran = kmInt != null && v.lastKm != null ? kmInt - v.lastKm : null;
   const check =
     kmInt == null || v.lastKm == null ? null : ran! < 0 ? (
-      <Line tone="warn">Menor que o último km do carro ({fmtKm(v.lastKm)}). Confira.</Line>
+      <Line tone="warn">Menor que o último km do ônibus ({fmtKm(v.lastKm)}). Confira.</Line>
     ) : ran! > 5_000 ? (
       <Line tone="warn">{fmtKm(ran)} km desde o último registro. Confira.</Line>
     ) : (
@@ -738,7 +738,7 @@ export function PumpStartStep({
           cam={cam}
           missing={start == null ? ['leitura do início'] : []}
           fix={bad ? 'leitura do início' : null}
-          note="Agora abasteça o carro. Depois, a foto do fim."
+          note="Agora abasteça o ônibus. Depois, a foto do fim."
           shootNote={cam.error ? 'Sem a câmera, dá para digitar a leitura.' : 'O celular lê o visor. Você só confere.'}
           onTry={() => setPressed(true)}
           onNext={() => onNext({ pumpStart: start, pumpStartPhoto: photo, ocrPumpStart: read })}
@@ -759,7 +759,7 @@ export function PumpStartStep({
         ) : shooting ? (
           // Com o aviso da câmera na tela, a orientação da foto sai: o aviso já diz o que fazer.
           !cam.error && <p className="fl-prompt">
-            Fotografe o <b>visor da bomba</b> antes de abastecer este carro.
+            Fotografe o <b>visor da bomba</b> antes de abastecer este ônibus.
           </p>
         ) : (
           <Piece>
@@ -833,7 +833,7 @@ export function PumpEndStep({ draft, onBack, onNext }: { draft: Draft; onBack: (
       : badReading(end)
         ? 'Leitura fora do que o visor mostra. Confira o número.'
         : diff < 0
-          ? 'A leitura do fim é menor que a do início.'
+          ? 'A leitura do fim é menor que a do início. Confira as duas leituras.'
           : diff === 0
             ? 'A leitura do fim é igual à do início: nenhum litro abastecido.'
             : diff > MAX_LITERS
@@ -871,7 +871,7 @@ export function PumpEndStep({ draft, onBack, onNext }: { draft: Draft; onBack: (
         ) : shooting ? (
           // Com o aviso da câmera na tela, a orientação da foto sai: o aviso já diz o que fazer.
           !cam.error && <p className="fl-prompt">
-            Fotografe o <b>visor da bomba</b> depois de abastecer este carro.
+            Fotografe o <b>visor da bomba</b> depois de abastecer este ônibus.
           </p>
         ) : (
           <Piece>
@@ -941,9 +941,9 @@ export function PumpMath({ start, end, liters }: { start: number; end: number; l
 
 export function litersHint(liters: number | null, typical: number | null): ReactNode {
   if (liters == null || !typical) return null;
-  if (liters > typical * 1.3) return <Line tone="warn">Acima do normal deste carro (~{fmtL(typical, 0)}{NBSP}L). Confira.</Line>;
-  if (liters < typical * 0.3) return <Line tone="warn">Bem abaixo do normal deste carro (~{fmtL(typical, 0)}{NBSP}L). Confira.</Line>;
-  return <Line tone="ok">normal deste carro: ~{fmtL(typical, 0)}{NBSP}L</Line>;
+  if (liters > typical * 1.3) return <Line tone="warn">Acima do normal deste ônibus (~{fmtL(typical, 0)}{NBSP}L). Confira.</Line>;
+  if (liters < typical * 0.3) return <Line tone="warn">Bem abaixo do normal deste ônibus (~{fmtL(typical, 0)}{NBSP}L). Confira.</Line>;
+  return <Line tone="ok">normal deste ônibus: ~{fmtL(typical, 0)}{NBSP}L</Line>;
 }
 
 // ---------------------------------------------------------------------------
@@ -972,14 +972,14 @@ export function ReviewStep({
   return (
     <Screen
       top={<TopBar eyebrow="Pronto para registrar" title="Confira as leituras" onBack={onBack} />}
-      footer={<MainAction label="Registrar abastecimento" onClick={onConfirm} note={link === 'online' ? 'Confirma com o seu PIN.' : `${LINK_TEXT[link]}: fica guardado e sobe sozinho.`} />}
+      footer={<MainAction label="Registrar abastecimento" onClick={onConfirm} note={link === 'online' ? 'Confirma com o seu PIN.' : `${LINK_TEXT[link]}: fica guardado e é enviado sozinho.`} />}
     >
       <Panel className="fl fl--review">
         <StepRail current={3} />
-        <Piece row className="fl-sum" onClick={() => onEdit('car')} ariaLabel={`Carro ${carLabel(v)}. Trocar`}>
+        <Piece row className="fl-sum" onClick={() => onEdit('car')} ariaLabel={`Ônibus ${carLabel(v)}. Trocar`}>
           <Thumb photo={draft.busPhoto} icon={<Bus size={26} />} />
           <span className="fl-sum__main">
-            <span className="fl-sum__label">Carro</span>
+            <span className="fl-sum__label">Ônibus</span>
             <CarName v={v} size="lg" />
             {v.model && <Model text={v.model} className="fl-sum__sub" />}
           </span>
@@ -1049,7 +1049,7 @@ function MiniLabel({ children }: { children: ReactNode }) {
 function CarStepLine({ car, step }: { car: string; step: number }) {
   return (
     <>
-      Carro <b>{car}</b> · passo {step} de 3
+      Ônibus <b>{car}</b> · passo {step} de 3
     </>
   );
 }

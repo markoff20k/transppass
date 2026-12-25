@@ -51,7 +51,7 @@ function FailureNotice({ failure, test, onDiagnose }: { failure: Failure; test?:
   if (back) {
     return (
       <Notice tone="ok" title="Servidor alcançado.">
-        {back.ms != null && `Respondeu em ${back.ms.toLocaleString('pt-BR')} ms. `}Já pode tentar de novo.
+        {back.ms != null && `Respondeu em ${back.ms.toLocaleString('pt-BR')} ms. `}Já pode tentar novamente.
       </Notice>
     );
   }
@@ -220,7 +220,7 @@ export function LoginFlow({
                 setPassword(newPassword);
                 const s = await login(newPassword);
                 afterLogin({ user: { ...s.user, mustChangePassword: false } });
-              }, 'Não foi possível salvar a senha.')
+              }, 'Não foi possível salvar a senha. Tente novamente.')
             }
           />
         }
@@ -274,7 +274,7 @@ export function LoginFlow({
           }
           await finish(session!, pin);
         },
-        'Não foi possível conferir o PIN.',
+        'Não foi possível conferir o PIN. Tente novamente.',
         // Só o PIN recusado esvazia o mostrador. Sem sinal ou com o servidor parado, o PIN
         // digitado fica: a pessoa tenta de novo sem redigitar.
         (err) => {
@@ -341,7 +341,7 @@ export function LoginFlow({
           missing={[!email.trim() && 'e-mail', !password && 'senha'].filter(Boolean) as string[]}
           onTry={() => setTried(true)}
           note="Só na primeira vez. Depois, basta o PIN."
-          onClick={() => run(async () => afterLogin(await login(password)), 'Não foi possível entrar.')}
+          onClick={() => run(async () => afterLogin(await login(password)), 'Não foi possível entrar. Tente novamente.')}
         />
       }
     >

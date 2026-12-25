@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { CloudUpload, Lock, RefreshCw, Trash2, X } from 'lucide-react';
+import { CloudUpload, Lock, RefreshCw, Trash2, UserMinus } from 'lucide-react';
 import { ApiError, currentServer, DEFAULT_SERVER } from '../lib/api';
 import { UPLOAD_REFUSED, failureLine } from '../lib/link';
 import { TransppassMark } from '../brand/transppass-logo';
@@ -38,6 +38,14 @@ export function Settings({
   const [server, setServer] = useState(currentServer());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  /** Registro recusado com a confirmação de tirar da lista aberta (o envio some do celular de vez). */
+  const [dropping, setDropping] = useState<string | null>(null);
+  /** Pessoa com a confirmação de tirar do celular aberta (ela volta a entrar só com a senha e a internet). */
+  const [removing, setRemoving] = useState<string | null>(null);
+  // Aberta a confirmação, a tela rola até ela inteira ficar à vista: o aviso e as duas teclas.
+  useEffect(() => {
+    if (dropping || removing) document.querySelector('.st-confirm')?.scrollIntoView?.({ block: 'nearest' });
+  }, [dropping, removing]);
   const theme = useSyncExternalStore(onThemeChoice, themeChoice);
   const n = queue.pending;
   const rejected = queue.rejected.length;
@@ -72,9 +80,31 @@ export function Settings({
                 <div key={r.id} className="st-reject">
                   <strong className="t-head">{r.label}</strong>
                   <span className="t-lead">Motivo: {r.error}</span>
-                  <Button icon={<Trash2 size={20} aria-hidden />} onClick={() => void dismiss(r.id)} ariaLabel={`Tirar da lista: ${r.label}`}>
-                    Tirar da lista
-                  </Button>
+                  {dropping === r.id ? (
+                    <div className="st-confirm">
+                      <Notice inset tone="warn" title="Tirar este registro da lista?">
+                        O abastecimento sai do celular de vez, com as fotos e as leituras, e não será enviado. Para entrar no consumo, ele precisa ser registrado outra vez.
+                      </Notice>
+                      <div className="st-confirm__keys">
+                        <Button onClick={() => setDropping(null)}>Manter na lista</Button>
+                        <Button
+                          crit
+                          icon={<Trash2 size={20} aria-hidden />}
+                          ariaLabel={`Tirar da lista: ${r.label}`}
+                          onClick={() => {
+                            setDropping(null);
+                            void dismiss(r.id);
+                          }}
+                        >
+                          Tirar da lista
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <Button icon={<Trash2 size={20} aria-hidden />} onClick={() => setDropping(r.id)} ariaLabel={`Tirar da lista: ${r.label}`}>
+                      Tirar da lista
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
@@ -90,9 +120,9 @@ export function Settings({
                 <p className="st-line">
                   <State tone={queue.syncing ? 'run' : 'wait'}>
                     {queue.syncing && stuck
-                      ? 'Tentando de novo…'
+                      ? 'Tentando novamente'
                       : queue.syncing
-                        ? `Enviando ${n} ${n > 1 ? 'registros' : 'registro'}…`
+                        ? `Enviando ${n} ${n > 1 ? 'registros' : 'registro'}`
                         : stuck
                           ? `${n} ${n > 1 ? 'registros' : 'registro'} na fila: ${UPLOAD_REFUSED.title.charAt(0).toLowerCase()}${UPLOAD_REFUSED.title.slice(1)}.`
                           : `${n} ${n > 1 ? 'registros' : 'registro'} ${queue.link === 'online' ? 'na fila' : queue.link === 'no-network' ? 'esperando a internet' : 'esperando o servidor'}.`}
@@ -102,9 +132,9 @@ export function Settings({
                 {stuck ? (
                   <p className="t-lead">
                     {n > 1
-                      ? `Motivo: o primeiro registro é grande demais para o servidor. Os ${n} ficam guardados e sobem sozinhos quando o servidor for ajustado. Avise o suporte.`
+                      ? `Motivo: o primeiro registro é grande demais para o servidor. Os ${n} ficam guardados e são enviados sozinhos quando o servidor for ajustado. Avise o PCM da garagem.`
                       : `Motivo: ${UPLOAD_REFUSED.reason}. ${UPLOAD_REFUSED.advice}`}
-                    {stuck.tries > 1 && ` Tentado de novo às ${fmtTime(new Date(stuck.at).toISOString())}: o servidor ainda recusa.`}
+                    {stuck.tries > 1 && ` Nova tentativa às ${fmtTime(new Date(stuck.at).toISOString())}: o servidor ainda recusa.`}
                   </p>
                 ) : (
                   queue.lastError && queue.online && !queue.syncing && <p className="t-lead">Motivo: {queue.lastError}</p>
@@ -130,12 +160,12 @@ export function Settings({
         <Piece>
           <div className="st-row">
             <div className="st-row__text">
-              <h2 className="t-head">Lista de carros</h2>
-              <p className="t-lead">{setup ? `${setup.data.vehicles.length} ${setup.data.vehicles.length === 1 ? 'carro' : 'carros'} diesel, atualizada em ${fmtDay(setup.at)} às ${fmtTime(setup.at)}.` : 'Ainda não baixada.'}</p>
+              <h2 className="t-head">Lista de ônibus</h2>
+              <p className="t-lead">{setup ? `${setup.data.vehicles.length} ônibus diesel, atualizada em ${fmtDay(setup.at)} às ${fmtTime(setup.at)}.` : 'Ainda não baixada.'}</p>
             </div>
             <IconButton
               raised
-              label="Atualizar a lista de carros"
+              label="Atualizar a lista de ônibus"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
@@ -156,7 +186,7 @@ export function Settings({
           </div>
           {(busy || msg) && (
             <p className="st-line" role="status">
-              {busy ? <State tone="run">Baixando a lista…</State> : <State tone={msg!.ok ? 'ok' : 'wait'}>{msg!.text}</State>}
+              {busy ? <State tone="run">Baixando a lista</State> : <State tone={msg!.ok ? 'ok' : 'wait'}>{msg!.text}</State>}
             </p>
           )}
         </Piece>
@@ -164,7 +194,7 @@ export function Settings({
         {canEditServer ? (
           <Piece>
             <h2 className="t-head">Servidor</h2>
-            <Field label="Endereço da API" inputMode="text" big={false} value={server} onChange={setServer} hint={`Padrão: ${DEFAULT_SERVER}`} />
+            <Field label="Endereço do servidor" inputMode="text" big={false} value={server} onChange={setServer} hint={`Padrão: ${DEFAULT_SERVER}`} />
             <Button full onClick={() => onSaveServer(server.trim() || DEFAULT_SERVER)}>
               Salvar o endereço
             </Button>
@@ -188,16 +218,46 @@ export function Settings({
           <Piece className="st-people">
             <h2 className="t-head">Abastecedores neste celular</h2>
             <div className="rows">
-              {users.map((u) => (
-                <div key={u.userId} className="st-person">
-                  <Sphere>{initials(u.name)}</Sphere>
-                  {/* Só o nome, como em "Quem vai abastecer?": é ele que identifica a pessoa neste celular. */}
-                  <strong className="st-person__name">{u.name}</strong>
-                  <IconButton raised label={`Tirar ${u.name} do celular`} onClick={() => onRemoveUser(u)}>
-                    <X size={22} aria-hidden />
-                  </IconButton>
-                </div>
-              ))}
+              {users.map((u) => {
+                const first = u.name.split(/\s+/)[0];
+                return (
+                  <div key={u.userId} className="st-person-wrap">
+                    <div className="st-person">
+                      <Sphere>{initials(u.name)}</Sphere>
+                      {/* Só o nome, como em "Quem vai abastecer?": é ele que identifica a pessoa neste celular. A tecla fica embaixo, e o nome usa a largura toda. */}
+                      <div className="st-person__text">
+                        <strong className="st-person__name">{u.name}</strong>
+                        {removing !== u.userId && (
+                          <Button icon={<UserMinus size={20} aria-hidden />} onClick={() => setRemoving(u.userId)} ariaLabel={`Tirar ${u.name} do celular`}>
+                            Tirar do celular
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    {removing === u.userId && (
+                      <div className="st-confirm">
+                        <Notice inset tone="warn" title={`Tirar ${first} deste celular?`}>
+                          Para voltar a abastecer aqui, {first} entra com <span className="st-nowrap">e-mail</span>, senha e internet. O que já foi registrado continua na fila e é enviado.
+                        </Notice>
+                        <div className="st-confirm__keys">
+                          <Button onClick={() => setRemoving(null)}>Manter</Button>
+                          <Button
+                            crit
+                            icon={<UserMinus size={20} aria-hidden />}
+                            ariaLabel={`Tirar ${u.name} do celular`}
+                            onClick={() => {
+                              setRemoving(null);
+                              onRemoveUser(u);
+                            }}
+                          >
+                            Tirar do celular
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </Piece>
         )}

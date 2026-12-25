@@ -27,7 +27,7 @@ import { HomeScreen } from './screens/home';
 import { Settings } from './screens/settings';
 import { Boot, bootSeen } from './boot';
 import { showAppBars } from './lib/theme';
-import { Flash, FlashContext, PinSheet, StatusPill, TopBar, carLabel, fmtL, type FlashMessage, type FlashTone } from './ui';
+import { Flash, FlashContext, PIN_WRONG, PinSheet, StatusPill, TopBar, carLabel, fmtL, type FlashMessage, type FlashTone } from './ui';
 
 type View = 'boot' | 'login' | 'who' | 'home' | 'car' | 'odo' | 'pumpStart' | 'pumpEnd' | 'review' | 'settings';
 
@@ -58,6 +58,8 @@ export function App() {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [pin, setPin] = useState<PinRequest | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
+  /** Linha abaixo do erro do PIN: quantas tentativas restam (a frase do erro não muda). */
+  const [pinNote, setPinNote] = useState<string | null>(null);
   /** Tentativas que falharam na folha aberta: a cada uma o mostrador do PIN esvazia. */
   const [pinAttempt, setPinAttempt] = useState(0);
   const [pinBusy, setPinBusy] = useState(false);
@@ -105,7 +107,7 @@ export function App() {
       // escolhida, a retomada espera a escolha em "Quem vai abastecer?".
       if (me && resumed && resumed.pumpStart != null) {
         setView(draftView(resumed));
-        notify(`Continuando o carro ${carLabel(resumed.vehicle!)}`, undefined, 'info');
+        notify(`Continuando o ônibus ${carLabel(resumed.vehicle!)}`, undefined, 'info');
       } else home(me, list);
       await startSync();
       if (me) void refreshSetup(me).then((s) => s && setSetup(s)).catch(() => undefined);
@@ -211,6 +213,7 @@ export function App() {
 
   const askPin = (req: PinRequest) => {
     setPinError(null);
+    setPinNote(null);
     setPinAttempt(0);
     setPin(req);
   };
@@ -220,6 +223,7 @@ export function App() {
     setPinBusy(true);
     // A mensagem da tentativa anterior sai: se o erro se repetir igual, ele aparece de novo.
     setPinError(null);
+    setPinNote(null);
     try {
       const res = await signWithPin(current, value, pin.text());
       if (res.ok) {
@@ -232,16 +236,17 @@ export function App() {
         setUsers(list);
         setCurrent(null);
         setPin(null);
-        notify('PIN incorreto 5 vezes', 'Entre de novo com a sua senha.', 'error');
+        notify('PIN incorreto 5 vezes', `${current.name.split(/\s+/)[0]} saiu deste celular. Para continuar, entre com o e-mail e a senha.`, 'error');
         setView('login');
         return;
       }
       const user = (await loadUsers()).find((u) => u.userId === current.userId) ?? current;
       setCurrent(user);
-      setPinError(`PIN incorreto. ${res.left === 1 ? 'Resta 1 tentativa' : `Restam ${res.left} tentativas`}.`);
+      setPinError(PIN_WRONG);
+      setPinNote(res.left === 1 ? 'Resta 1 tentativa.' : `Restam ${res.left} tentativas.`);
       setPinAttempt((n) => n + 1);
     } catch {
-      setPinError('Não foi possível guardar o registro. Tente de novo.');
+      setPinError('Não foi possível guardar o registro. Tente novamente.');
       setPinAttempt((n) => n + 1);
     } finally {
       setPinBusy(false);
@@ -299,7 +304,7 @@ export function App() {
     let base: RecordBase = { clientId, vehicleId: v.id, recordedAt: new Date().toISOString(), odometerKm: d.km, liters: d.liters!, pumpStart, pumpEnd };
     askPin({
       title: 'Registrar abastecimento',
-      detail: `${fmtL(d.liters)} L no carro ${carLabel(v)}`,
+      detail: `${fmtL(d.liters)} L no ônibus ${carLabel(v)}`,
       text: () => {
         base = { ...base, recordedAt: new Date().toISOString() };
         return recordText(base);
@@ -310,7 +315,7 @@ export function App() {
           id: clientId,
           kind: 'record',
           path: '/fuel/sync/records',
-          label: `Carro ${carLabel(v)} · ${fmtL(d.liters)} L`,
+          label: `Ônibus ${carLabel(v)} · ${fmtL(d.liters)} L`,
           body: {
             ...recordBody(
               base,
@@ -337,7 +342,7 @@ export function App() {
         }
         dropDraft();
         setView('home');
-        notify('Registrado', `Carro ${carLabel(v)} · ${fmtL(d.liters)} L`);
+        notify('Registrado', `Ônibus ${carLabel(v)} · ${fmtL(d.liters)} L`);
       },
     });
   };
@@ -379,7 +384,7 @@ export function App() {
           // Havia um carro na bomba quando o aplicativo fechou: a pessoa escolhida continua dele.
           if (!current && draft.vehicle && draft.pumpStart != null) {
             setView(draftView(draft));
-            notify(`Continuando o carro ${carLabel(draft.vehicle)}`, undefined, 'info');
+            notify(`Continuando o ônibus ${carLabel(draft.vehicle)}`, undefined, 'info');
           } else setView('home');
         }}
         onNew={() => setView('login')}
@@ -513,6 +518,7 @@ export function App() {
           title={pin.title}
           detail={`${pin.detail} · ${current?.name ?? ''}`}
           error={pinError}
+          errorNote={pinNote}
           attempt={pinAttempt}
           busy={pinBusy}
           onSubmit={(v) => void submitPin(v)}
