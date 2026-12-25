@@ -43,6 +43,7 @@ import { TrafficService } from '../dashboard/traffic.service';
 import { RainService } from '../dashboard/rain.service';
 import { fleetFacets } from '../dashboard/fleet-group';
 import { GarageService } from '../garage/garage.service';
+import { iaName } from '../common/brand';
 import { WorkshopAdviceService } from '../garage/advice/workshop-advice.service';
 import { TechniciansService } from '../technicians/technicians.module';
 import { DailyChecksService } from '../daily-checks/daily-checks.module';
@@ -65,6 +66,8 @@ import { buildDataCoverageTools } from './tools/data-coverage';
 import { buildFuelAndTripsTools } from './tools/fuel-and-trips';
 import { buildPeopleQualityTools } from './tools/people-quality';
 import { buildIndicatorTools, indicatorOut } from './tools/indicator';
+import { buildWhatIfTools } from './tools/what-if';
+import { WhatIfService } from '../simulations/what-if.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, lookupVehicleRef } from './tools/car-ref';
 import { AFTER_LAST_DAY_NOTE, fichaCoverage, fmtDateTimeSP, IaToolReply, internalNote, isoInstantToSP, issueText, looksLikeUtcInstant, lotInput, lateFichasPhrase, lotJsonSchema, noDataAfter, updatedThrough } from './tools/common';
 import { STAGE_LABEL } from './tools/fleet-now';
@@ -125,7 +128,7 @@ const when = (d: Date | string | null | undefined) => (d ? fmtDateTimeSP(d) : nu
 export const NOT_COVERED: Record<string, string> = {
   frota_agora: 'a ordem e a criticidade da fila (fila); períodos passados (serie_diaria, indicador); a Disponibilidade operacional por horas (indicador); o detalhe de uma OS (os_lista).',
   raio_x_carro: 'o histórico completo de fichas (fichas_manutencao); a lista Falhas reincidentes da Garagem (falhas_reincidentes); o detalhe das janelas de preventiva (preventiva_carro); se o carro está entre os Carros em risco (carros_em_risco).',
-  carros_criticos: 'a chance de quebrar nos próximos dias (carros_em_risco); as falhas voltando pela definição da Garagem (falhas_reincidentes); custo de um grupo ou da frota (custo_pecas).',
+  carros_criticos: 'a chance de quebrar nos próximos dias (carros_em_risco); as falhas reincidentes pela definição da Garagem (falhas_reincidentes); custo de um grupo ou da frota (custo_pecas).',
   eventos: 'o MKBF e o número oficial de quebras do cartão, que termina no último dia com km e fichas de quebra (mkbf_cartao, indicador); socorros com desfecho e tempos (socorros); fichas de manutenção com serviços e peças (fichas_manutencao); chuva e trânsito do dia (contexto_da_rua).',
   pendencias_do_carro: 'as pendências do sininho por time (pendencias_abertas); as OS abertas do carro (os_lista); a situação da preventiva do carro (preventiva_carro).',
   socorros: 'quebras que não viraram socorro (eventos); viagens perdidas (viagens_perdidas); a lista de materiais aplicados em cada atendimento (só a contagem vem aqui).',
@@ -134,13 +137,13 @@ export const NOT_COVERED: Record<string, string> = {
   carros_em_risco: 'o que já aconteceu num período (carros_criticos); o porquê em detalhe de um carro (raio_x_carro, falhas_reincidentes com carro).',
   fichas_manutencao: 'as OS abertas no próprio sistema (os_lista); totais em reais pela base do cartão (custo_pecas); o que conta como quebra no MKBF de um período (mkbf_cartao); recorte por lote, classe ou modelo (só por carro).',
   tempo_parado: 'o tempo parado por grupo de carros e a série dia a dia; as horas indisponíveis da Disponibilidade por carro (impacto_disponibilidade); quanto tempo cada carro está parado AGORA (frota_agora).',
-  diagnostico_falha: 'quantas vezes a falha ocorreu num período, por linha ou por dia (eventos); as cadeias de falha voltando (falhas_reincidentes); reprovação da peça no laboratório (laboratorio_pecas).',
+  diagnostico_falha: 'quantas vezes a falha ocorreu num período, por linha ou por dia (eventos); as cadeias de falha reincidente (falhas_reincidentes); reprovação da peça no laboratório (laboratorio_pecas).',
   defeitos_constatados: 'o ranking do cartão Maiores falhas e as quebras por linha ou por dia (eventos); o que foi feito em cada ficha (fichas_manutencao).',
   impacto_disponibilidade: 'o número do cartão e a meta (indicador com tipo disponibilidade); o dia a dia (serie_diaria); os carros de um dia por situação (dia_da_operacao); o impacto por carro no MKBF (não há consulta: é o diálogo do cartão MKBF).',
   cobertura_dos_dados: 'até que dia há chuva e trânsito (contexto_da_rua, campo "cobertura").',
   serie_diaria: 'o que aconteceu dentro de um dia (dia_da_operacao); viagens por linha (viagens); litros e carros do consumo (consumo_por_dia); chuva e trânsito (contexto_da_rua).',
   dia_da_operacao: 'vários dias de uma vez (serie_diaria); a linha ao longo de um período (viagens); chuva e trânsito do dia (contexto_da_rua).',
-  mkbf_cartao: 'quais falhas, linhas e carros fizeram as quebras (eventos); o impacto de cada carro no MKBF (não há consulta: é o diálogo do cartão); as janelas da Daily, que são de 30 dias corridos (quadro_daily).',
+  mkbf_cartao: 'quais falhas, linhas e carros fizeram as quebras (eventos); o impacto de cada carro no MKBF (não há consulta: é o diálogo do cartão); as janelas móveis de 30 dias corridos (quadro_daily).',
   preventivas_na_tolerancia: 'meses passados e a aderência (preventivas_aderencia); o histórico de um carro (preventiva_carro); a agenda das paradas com kit e equipe (tela Preventiva, sem consulta aqui).',
   preventivas_aderencia: 'a faixa de hoje de cada carro e o que está Vencido agora (preventivas_na_tolerancia); um carro só (preventiva_carro); a aderência das paradas programadas, que é outra conta (indicadores_oficina).',
   preventiva_carro: 'a frota inteira (preventivas_na_tolerancia, preventivas_aderencia); as tarefas, os materiais e os kits de cada pacote (Cadastros › Planos, sem consulta aqui).',
@@ -157,7 +160,7 @@ export const NOT_COVERED: Record<string, string> = {
   laboratorio_pecas: 'saldo e consumo das peças (almoxarifado, consumo_pecas); custo (custo_pecas); pedido de compra e prazo padrão de entrega do fornecedor (não são guardados no sistema; o prazo de chegada de cada peça aguardada está em almoxarifado).',
   pendencias_abertas: 'a estatística de tempo de resposta num período (tempo_de_resposta); as pendências de serviço do carro para a próxima parada (pendencias_do_carro); pendências já resolvidas.',
   quadro_daily: 'o mês ou um período escolhido (mkbf_cartao, indicador, serie_diaria, quadro_mes); o detalhe de cada número (a ferramenta do assunto).',
-  retrabalho: 'as falhas que voltam depois de o carro rodar (falhas_reincidentes); a produção total de cada mecânico (equipe_tecnica com foco producao); as fichas do histórico importado.',
+  retrabalho: 'as falhas que voltam depois de o carro rodar (falhas_reincidentes); a produção total de cada mecânico (equipe_tecnica com foco producao); as fichas do sistema anterior.',
   contexto_da_rua: 'greve, paralisação, obra, bloqueio de via e manifestação, que não são guardados no sistema; colisão e vandalismo, que não vêm na carga; a previsão do tempo (só o que já foi medido).',
 };
 
@@ -296,7 +299,7 @@ export class IaToolsService {
       this.tool({
         name: 'fila',
         description:
-          'A ORDEM da Fila da garagem agora: quem espera valeta, na ordem de atendimento, com posição, criticidade (Segurança, Fast-track, Preventiva, Socorro/PAM, Normal, OS manual), falha, OS, há quanto tempo espera e a previsão; e quem está em atendimento. A contagem é a do cartão Fila da garagem do Dashboard e da etapa Fila da garagem do fluxo (a mesma de frota_agora): carro da fila travado por peça conta no Bacalhau e vem listado à parte. QUANDO USAR: "quem é o próximo da fila", "qual a posição do carro X", "por que esse carro está na frente", "quem está na valeta". O QUE NÃO COBRE: quantos carros há em cada etapa e o tempo de cada um (frota_agora); mudanças de posição já feitas na fila (tela Garagem / Fila, sem consulta aqui).',
+          'A ORDEM da Fila da garagem agora: quem espera a oficina, na ordem de atendimento, com posição, criticidade (Segurança, Fast-track, Preventiva, Socorro/PAM, Normal, OS avulsa), falha, OS, há quanto tempo espera e a previsão; e quem está em atendimento. A contagem é a do cartão Fila da garagem do Dashboard e da etapa Fila da garagem do fluxo (a mesma de frota_agora): carro da fila travado por peça conta no Bacalhau e vem listado à parte. QUANDO USAR: "quem é o próximo da fila", "qual a posição do carro X", "por que esse carro está na frente", "quem está na valeta". O QUE NÃO COBRE: quantos carros há em cada etapa e o tempo de cada um (frota_agora); mudanças de posição já feitas na fila (tela Fila da garagem, sem consulta aqui).',
         schema: z.object({}),
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         label: () => 'Ordem da Fila da garagem',
@@ -305,7 +308,7 @@ export class IaToolsService {
       this.tool({
         name: 'os_lista',
         description:
-          'Ordens de serviço abertas NO SISTEMA (a tela OS): é a fonte de "quantas OS estão abertas agora" (sem parâmetros). Com filtro de status, tipo, período, carro, lote e só atrasadas. Devolve o total do recorte e a lista ("mostrando N de M") com carro pelo prefixo do CCO, tipo, status e etapa, abertura, previsão de saída, atraso, serviços feitos e se é OS ligada (limpeza do encerramento, preventiva encaixada). Por padrão traz as abertas que seguram carro na garagem. A OS de evento ou de preventiva prende o carro; a aberta à mão nunca conta o carro como parado, em etapa nenhuma. As sinalizadas ficam no status aguarda_atuacao: carro disponível, sem relógio, sem fila e sem atraso. Com "de" e "ate" vale a OS que esteve aberta em algum momento do período. QUANDO USAR: "quantas OS abertas temos", "quais OS estão atrasadas", "OS do carro X", "quantas preventivas liberamos em novembro", "quais OS aguardam atuação", "OS de limpeza abertas". O QUE NÃO COBRE: o histórico importado da oficina (fichas_manutencao); os serviços e mecânicos de cada OS (equipe_tecnica com foco producao, retrabalho); os cartões do Dashboard, que são outra conta: o cartão OS abertas soma as ABERTURAS de cada dia do período, com as fichas do histórico, e não diz quantas estão abertas agora; o cartão OS liberadas não conta as OS de limpeza (indicador). Sem tipo, a lista de liberadas inclui as de limpeza e diz quantas são.',
+          'Ordens de serviço abertas NO SISTEMA (a tela OS): é a fonte de "quantas OS estão abertas agora" (sem parâmetros). Com filtro de status, tipo, período, carro, lote e só atrasadas. Devolve o total do recorte e a lista ("mostrando N de M") com carro pelo prefixo do CCO, tipo, status e etapa, abertura, previsão de saída, atraso, serviços feitos e se é OS ligada (limpeza do encerramento, preventiva encaixada). Por padrão traz as abertas que seguram carro na garagem. A OS de evento ou de preventiva prende o carro; a OS avulsa nunca conta o carro como parado, em etapa nenhuma. As sinalizadas ficam no status aguarda_atuacao: carro disponível, sem relógio, sem fila e sem atraso. Com "de" e "ate" vale a OS que esteve aberta em algum momento do período. QUANDO USAR: "quantas OS abertas temos", "quais OS estão atrasadas", "OS do carro X", "quantas preventivas liberamos em novembro", "quais OS aguardam atuação", "OS de limpeza abertas". O QUE NÃO COBRE: o histórico da oficina do sistema anterior (fichas_manutencao); os serviços e mecânicos de cada OS (equipe_tecnica com foco producao, retrabalho); os cartões do Dashboard, que são outra conta: o cartão OS abertas soma as ABERTURAS de cada dia do período, com as fichas do histórico, e não diz quantas estão abertas agora; o cartão OS liberadas não conta as OS de limpeza (indicador). Sem tipo, a lista de liberadas inclui as de limpeza e diz quantas são.',
         schema: z
           .object({
             soAbertas: z.boolean().optional(),
@@ -344,7 +347,7 @@ export class IaToolsService {
       this.tool({
         name: 'carro',
         description:
-          'A ficha de UM carro (a página do carro): cadastro, estado agora, km projetado e de quando é a última leitura, motorista do dia, último checklist, OS que segura o carro, OS aguardando atuação, os últimos 30 dias (km, quebras, OS, disponibilidade e o MKBF pela conta do cartão), a situação da preventiva pela conta do cartão, os eventos e as OS mais recentes, as fichas de manutenção mais recentes e as linhas em que rodou. QUANDO USAR: "me fala do carro X", "qual o km do carro X", "em que linhas o carro X roda", "o carro X está parado?". O QUE NÃO COBRE: análise contra o grupo e a frota, custo e reincidência (raio_x_carro); o detalhe da preventiva (preventiva_carro); o histórico completo de fichas (fichas_manutencao com carro); onde o carro está no fluxo agora com tempo de etapa (frota_agora com carro).',
+          'A ficha de UM carro (a página do carro): cadastro, estado agora, km projetado e de quando é a última leitura, motorista do dia, último checklist, OS que segura o carro, OS que aguarda atuação, os últimos 30 dias (km, quebras, OS, disponibilidade e o MKBF pela conta do cartão), a situação da preventiva pela conta do cartão, os eventos e as OS mais recentes, as fichas de manutenção mais recentes e as linhas em que rodou. QUANDO USAR: "me fala do carro X", "qual o km do carro X", "em que linhas o carro X roda", "o carro X está parado?". O QUE NÃO COBRE: análise contra o grupo e a frota, custo e reincidência (raio_x_carro); o detalhe da preventiva (preventiva_carro); o histórico completo de fichas (fichas_manutencao com carro); onde o carro está no fluxo agora com tempo de etapa (frota_agora com carro).',
         schema: z.object({ carro: carRefInput }),
         inputSchema: { type: 'object', properties: { carro: carRefJsonSchema }, required: ['carro'], additionalProperties: false },
         label: (i) => `Carro ${String(i.carro ?? '')}`,
@@ -385,7 +388,7 @@ export class IaToolsService {
       this.tool({
         name: 'quadro_mes',
         description:
-          'O quadro do mês da tela Indicadores: cumprimento de frota (tabelas cobertas ÷ programadas) e de viagens, viagens perdidas, as metas da tela com o responsável, o mês anterior, o dia a dia do mês (frota, quebras, km, viagens, feriado), as linhas que mais perderam viagens, o consumo do mês, os últimos meses e a leitura do mês. O MKBF, o km e as quebras do mês vêm da conta do cartão (mkbf_cartao), terminando no último dia com km: é o número do Dashboard. QUANDO USAR: "como foi o mês X", "cumprimento de frota do mês", "bateu as metas do mês", "resumo de novembro". O QUE NÃO COBRE: intervalo que não é um mês (serie_diaria, mkbf_cartao, viagens); o que aconteceu num dia (dia_da_operacao); os números da Daily (quadro_daily); chuva e trânsito (contexto_da_rua).',
+          'O quadro do mês da tela Indicadores: cumprimento de frota (tabelas cobertas ÷ programadas) e de viagens, viagens perdidas, as metas da tela com o responsável, o mês anterior, o dia a dia do mês (frota, quebras, km, viagens, feriado), as linhas que mais perderam viagens, o consumo do mês, os últimos meses e a leitura do mês. O MKBF, o km e as quebras do mês vêm da conta do cartão (mkbf_cartao), terminando no último dia com km: é o número do Dashboard. QUANDO USAR: "como foi o mês X", "cumprimento de frota do mês", "bateu as metas do mês", "resumo de novembro". O QUE NÃO COBRE: intervalo que não é um mês (serie_diaria, mkbf_cartao, viagens); o que aconteceu num dia (dia_da_operacao); os números das janelas móveis de 30 dias, 7 dias e ontem (quadro_daily); chuva e trânsito (contexto_da_rua).',
         schema: z.object({ mes: month }),
         inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'Mês no formato AAAA-MM' } }, required: ['mes'], additionalProperties: false },
         label: (i) => `Quadro de ${String(i.mes ?? '')}`,
@@ -414,7 +417,7 @@ export class IaToolsService {
       this.tool({
         name: 'indicadores_oficina',
         description:
-          'Três medidas do processo da oficina num intervalo, que só existem aqui: o SLA de triagem com mediana e p90 (do registro da falha à decisão), a aderência das PARADAS preventivas programadas (paradas que começaram dentro da tolerância ÷ paradas que venciam no período) e a adoção do processo (OS liberadas com inspeção e limpeza feitas; código do registro igual ao da constatação). São medidas pelo próprio sistema: antes de a oficina usar o fluxo vêm sem dado. QUANDO USAR: "qual o p90 da triagem", "as paradas programadas começaram no prazo?", "a oficina está seguindo o processo?". O QUE NÃO COBRE: tempo parado (tempo_parado); socorros e resolvidos na rua (socorros); retrabalho (retrabalho); OS liberadas (indicador ou os_lista); a aderência do plano por km, que é outra conta (preventivas_aderencia).',
+          'Três medidas do processo da oficina num intervalo, que só existem aqui: o prazo da triagem com mediana e p90 (do registro da falha à decisão), a aderência das PARADAS preventivas programadas (paradas que começaram dentro da tolerância ÷ paradas que venciam no período) e a adoção do processo (OS liberadas com inspeção e limpeza feitas; código do registro igual ao da constatação). São medidas pelo próprio sistema: antes de a oficina usar o fluxo vêm sem dado. QUANDO USAR: "qual o p90 da triagem", "as paradas programadas começaram no prazo?", "a oficina está seguindo o processo?". O QUE NÃO COBRE: tempo parado (tempo_parado); socorros e resolvidos na rua (socorros); retrabalho (retrabalho); OS liberadas (indicador ou os_lista); a aderência do plano por km, que é outra conta (preventivas_aderencia).',
         schema: z.object({ de: day, ate: day }).refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] }),
         inputSchema: { type: 'object', properties: { de: { type: 'string', description: 'AAAA-MM-DD' }, ate: { type: 'string', description: 'AAAA-MM-DD' } }, required: ['de', 'ate'], additionalProperties: false },
         label: (i) => `Processo da oficina de ${range(String(i.de), String(i.ate))}`,
@@ -423,7 +426,7 @@ export class IaToolsService {
       this.tool({
         name: 'tempo_de_resposta',
         description:
-          'Estatística do tempo de resposta das equipes às pendências do sininho num intervalo: por time e por tipo de espera (carro esperando liberação, ficha sem triagem, material a separar…), quantas abriram e fecharam, mediana e média do tempo de espera em minutos, parcela resolvida dentro do prazo, escaladas, e quantas estão abertas e atrasadas agora. QUANDO USAR: "qual time demora mais para responder", "quanto tempo a triagem leva", "quantas pendências escalaram em novembro". O QUE NÃO COBRE: a lista das pendências abertas agora, com carro e prazo (pendencias_abertas).',
+          'Estatística do tempo de resposta das equipes às pendências do sininho num intervalo: por time e por tipo de espera (carro esperando liberação, ficha sem triagem, material a separar e outras), quantas abriram e fecharam, mediana e média do tempo de espera em minutos, parcela resolvida dentro do prazo, escaladas, e quantas estão abertas e atrasadas agora. QUANDO USAR: "qual time demora mais para responder", "quanto tempo a triagem leva", "quantas pendências escalaram em novembro". O QUE NÃO COBRE: a lista das pendências abertas agora, com carro e prazo (pendencias_abertas).',
         schema: z.object({ de: day, ate: day }).refine((x) => x.de <= x.ate, { message: 'de deve ser antes de ate', path: ['ate'] }),
         inputSchema: { type: 'object', properties: { de: { type: 'string', description: 'AAAA-MM-DD' }, ate: { type: 'string', description: 'AAAA-MM-DD' } }, required: ['de', 'ate'], additionalProperties: false },
         label: (i) => `Tempo de resposta das equipes de ${range(String(i.de), String(i.ate))}`,
@@ -440,6 +443,8 @@ export class IaToolsService {
         label: () => 'Ações recomendadas',
         run: () => this.recommendedActions(),
       }),
+      // Simulador "e se": o motor mora no mesmo módulo e é buscado na hora da consulta.
+      ...buildWhatIfTools({ whatIf: { simulate: (r) => this.whatIfService().simulate(r) }, findVehicle }),
       ...buildFuelAndTripsTools({ prisma: this.prisma, fuel, consumption: this.consumption, maintenanceCost: this.maintenanceCost as MaintenanceCostService, board: this.board }),
       ...buildStockTools({ prisma: this.prisma, materials: this.materials as MaterialsService, findVehicle, garageFlow: { build: (now?: Date) => this.flow().build(now) } }),
       // --- Pessoas e qualidade -------------------------------------------------------------
@@ -480,6 +485,13 @@ export class IaToolsService {
   private fuelService(): FuelService {
     const svc = this.moduleRef?.get(FuelService, { strict: false });
     if (!svc) throw new Error('Abastecimentos do aplicativo indisponíveis nesta instalação');
+    return svc;
+  }
+
+  /** O simulador "e se", buscado na primeira consulta (como o abastecimento). */
+  private whatIfService(): WhatIfService {
+    const svc = this.moduleRef?.get(WhatIfService, { strict: false });
+    if (!svc) throw new Error('Simulação indisponível nesta instalação');
     return svc;
   }
 
@@ -837,7 +849,7 @@ export class IaToolsService {
         nota: 'O MKBF de cada mês vem de mkbf_cartao com abrir = mes.',
       },
       leituraDoMes: {
-        fonte: b.readingSource === 'ia' ? 'redigida pela ia.Transppass a partir das regras' : 'regras do sistema',
+        fonte: b.readingSource === 'ia' ? `redigida pela ${iaName()} a partir das regras` : 'regras do sistema',
         // As leituras de quebras e de MKBF dividem pelas quebras de dias diferentes dos do km: ficam de fora, valem os campos do cartão.
         itens: plainBoardInsights((b.insights ?? []).filter((i) => i.kind !== 'failures' && i.kind !== 'mkbf'), b).map((i) => ({ tipo: READING_KIND[i.kind] ?? i.kind, tom: READING_TONE[i.tone] ?? i.tone, dia: i.date ? brDay(i.date) : null, titulo: i.title, texto: i.text })),
         nota: 'A leitura é texto de apoio, não fonte de número: cite os números dos campos acima. As leituras de quebras e de MKBF do quadro não vêm aqui; para elas vale mkbfKmEQuebrasPelaContaDoCartao.',
@@ -932,7 +944,7 @@ export class IaToolsService {
         ? {
             outrasEntradasNaFila: {
               total: others.length,
-              nota: 'Entradas que a fila guarda e o cartão não conta como carro esperando: OS aberta à mão (o carro não está parado) e veículo de apoio.',
+              nota: 'Entradas que a fila guarda e o cartão não conta como carro esperando: OS avulsa (o carro não está parado) e veículo de apoio.',
               mostrando: showing(Math.min(QUEUE_LISTED, others.length), others.length),
               itens: others.slice(0, QUEUE_LISTED).map(pick),
             },
@@ -940,7 +952,7 @@ export class IaToolsService {
         : {}),
       emAtendimento: {
         total: inService.length,
-        nota: `Entradas da fila já chamadas para atendimento. Não é o mesmo número de "emManutencaoNaOficina" (${flow.stages.shop.count}, só a etapa Oficina do fluxo): aqui entram também os carros que já estão no Bacalhau, na Inspeção, na Limpeza e na Liberação, a OS aberta à mão e o veículo de apoio. Cada item traz a etapa do fluxo. Para "quantos carros na oficina" e "em cada etapa", o número é o do fluxo (frota_agora).`,
+        nota: `Entradas da fila já chamadas para atendimento. Não é o mesmo número de "emManutencaoNaOficina" (${flow.stages.shop.count}, só a etapa Oficina do fluxo): aqui entram também os carros que já estão no Bacalhau, na Inspeção, na Limpeza e na Liberação, a OS avulsa e o veículo de apoio. Cada item traz a etapa do fluxo. Para "quantos carros na oficina" e "em cada etapa", o número é o do fluxo (frota_agora).`,
         mostrando: showing(Math.min(QUEUE_LISTED, inService.length), inService.length),
         itens: inService.slice(0, QUEUE_LISTED).map(pickServing),
       },
@@ -992,17 +1004,17 @@ export class IaToolsService {
         ...(i.codigo ? { codigo: String(i.codigo) } : {}),
       },
       fonte: withLinked
-        ? 'As OS abertas no próprio sistema (tela OS), incluindo as OS ligadas (limpeza do encerramento, preventiva encaixada), marcadas com "ligadaA". O histórico importado da oficina está em fichas_manutencao.'
-        : 'As OS abertas no próprio sistema (tela OS), uma por carro: a OS ligada sai junto com a de origem (para vê-la, busque pelo código ou por tipo limpeza). O histórico importado da oficina está em fichas_manutencao.',
+        ? 'As OS abertas no próprio sistema (tela OS), incluindo as OS ligadas (limpeza do encerramento, preventiva encaixada), marcadas com "ligadaA". O histórico da oficina do sistema anterior está em fichas_manutencao.'
+        : 'As OS abertas no próprio sistema (tela OS), uma por carro: a OS ligada sai junto com a de origem (para vê-la, busque pelo código ou por tipo limpeza). O histórico da oficina do sistema anterior está em fichas_manutencao.',
       total: page.meta.total,
       ...(cleaningReleased !== null
         ? { liberadasPorTipo: { deLimpeza: cleaningReleased, semLimpeza: page.meta.total - cleaningReleased, nota: 'O cartão OS liberadas do Dashboard (indicador com tipo os_liberadas) não conta as OS de limpeza: o número dele é o "semLimpeza".' } }
         : {}),
       ...(onlyOpen && !status && !hasPeriod && !carro && !i.tipo && !i.lote && !i.soAtrasadas
-        ? { oQueEEsteTotal: 'OS do sistema abertas AGORA que seguram carro na garagem (uma por carro, sem as que aguardam atuação). É a resposta de "quantas OS abertas temos". A Garagem (frota_agora) conta fichas, incluindo as já liberadas no dia; a Daily (quadro_daily) conta as OS por status. O cartão OS abertas do Dashboard soma aberturas por período e não responde a isso.' }
+        ? { oQueEEsteTotal: 'OS do sistema abertas AGORA que seguram carro na garagem (uma por carro, sem as que aguardam atuação). É a resposta de "quantas OS abertas temos". A Garagem (frota_agora) conta fichas, incluindo as já liberadas no dia; o quadro de 30 dias (quadro_daily) conta as OS por status. O cartão OS abertas do Dashboard soma aberturas por período e não responde a isso.' }
         : {}),
       mostrando: showing(page.data.length, page.meta.total),
-      ...(page.meta.total === 0 ? { semRegistro: i.codigo ? 'Nenhuma OS do sistema com este código, nem entre as ligadas. Confira o código; a ficha do histórico importado se busca em fichas_manutencao.' : hasPeriod ? 'Nenhuma OS do sistema neste recorte e período. As OS do sistema só existem desde que a oficina passou a usar o fluxo; antes disso o histórico está em fichas_manutencao.' : 'Nenhuma OS do sistema neste recorte agora.' } : {}),
+      ...(page.meta.total === 0 ? { semRegistro: i.codigo ? 'Nenhuma OS do sistema com este código, nem entre as ligadas. Confira o código; a ficha do sistema anterior se busca em fichas_manutencao.' : hasPeriod ? 'Nenhuma OS do sistema neste recorte e período. As OS do sistema só existem desde que a oficina passou a usar o fluxo; antes disso o histórico está em fichas_manutencao.' : 'Nenhuma OS do sistema neste recorte agora.' } : {}),
       ordens: page.data.map((w) => ({
         codigo: w.code,
         carro: labels.get(w.vehicleCode) ?? w.vehicleCode,
@@ -1104,7 +1116,7 @@ export class IaToolsService {
       ...(fichas ? { fichasDeQuebraAte: brDay(fichas) } : {}),
       ...(lateFichas
         ? {
-            fichasAtrasadas: internalNote(`as fichas de quebra vão até ${brDay(fichas as string)} e o período usado vai até ${brDay((first as DashboardWidgetLike).used.to)}. Nos dias depois da última ficha há km e nenhuma ficha importada: as quebras de todos os grupos podem estar a menor e o MKBF a maior. A ordem entre os grupos vale; não afirme melhora pelos valores. Ao usuário, só a frase de "fraseParaOUsuario".`),
+            fichasAtrasadas: internalNote(`as fichas de quebra vão até ${brDay(fichas as string)} e o período usado vai até ${brDay((first as DashboardWidgetLike).used.to)}. Nos dias depois da última ficha há km e nenhuma ficha: as quebras de todos os grupos podem estar a menor e o MKBF a maior. A ordem entre os grupos vale; não afirme melhora pelos valores. Ao usuário, só a frase de "fraseParaOUsuario".`),
             fraseParaOUsuario: lateFichasPhrase((first as DashboardWidgetLike).used.to, fichas as string, indicador === 'mkbf' ? 'mkbf' : 'quebras'),
           }
         : shortened

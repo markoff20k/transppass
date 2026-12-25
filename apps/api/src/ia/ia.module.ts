@@ -28,6 +28,8 @@ import { AnthropicProvider } from './anthropic.provider';
 import { FakeProvider } from './fake.provider';
 import { RecommendedActionsService } from './actions/recommended-actions.service';
 import { RecommendedActionsController } from './actions/recommended-actions.controller';
+import { WhatIfService } from '../simulations/what-if.service';
+import { WhatIfController } from '../simulations/what-if.controller';
 
 /**
  * ia.Transppass — o agente de PCM. O provedor vem do ambiente: com
@@ -57,7 +59,7 @@ import { RecommendedActionsController } from './actions/recommended-actions.cont
     ComponentsModule,
     QualityModule,
   ],
-  controllers: [IaController, RecommendedActionsController, WorkshopAdviceController],
+  controllers: [IaController, RecommendedActionsController, WorkshopAdviceController, WhatIfController],
   providers: [
     IaToolsService,
     IaService,
@@ -67,6 +69,9 @@ import { RecommendedActionsController } from './actions/recommended-actions.cont
     // Apoio à oficina (Plano do dia, Falha reincidente, Carros em risco): mora na Garagem,
     // mas fica aqui porque a frase do plano é da ia.Transppass (o provedor é deste módulo).
     WorkshopAdviceService,
+    // Simulador "e se" (só leitura): usa o risco de quebra acima; um módulo próprio importando
+    // este fecharia um ciclo com a ferramenta simular_e_se da ia.Transppass.
+    WhatIfService,
     {
       provide: IA_PROVIDER,
       inject: [ConfigService],

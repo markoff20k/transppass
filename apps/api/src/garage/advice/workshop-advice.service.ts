@@ -27,7 +27,7 @@ import { GarageService } from '../garage.service';
 import { IA_PROVIDER, type IaProvider } from '../../ia/ia-provider';
 import { numbersIn } from '../../ia/actions/recommended-actions.service';
 import { STREET_RULE_SHORT } from '../../ia/street-guard';
-import { addDays, backtest, breakdownsThrough, indexBreaks, rankAt, riskReason, type Backtest, type RiskBreak, type RiskIndex } from './breakdown-risk';
+import { addDays, backtest, breakdownsThrough, indexBreaks, kmBefore, MIN_KM_14D, rankAt, riskReason, scoreAt, type Backtest, type RiskBreak, type RiskIndex } from './breakdown-risk';
 import { bestFix, brtDay, causeLadder, closedChains, openChains, partBaseKey, repeatSummary, returnRates, serviceKey, type CausePool, type Chain, type RepeatRecord } from './repeat-failures';
 import { buildPlanItems, isParked, planHeadline } from './day-plan';
 
@@ -205,6 +205,35 @@ export class WorkshopAdviceService implements OnModuleInit, OnModuleDestroy {
       byModel: [...models.entries()].map(([model, count]) => ({ model, count })).sort((a, b) => b.count - a.count || a.model.localeCompare(b.model, 'pt-BR')),
       backtest: h.test,
     };
+  }
+
+  /**
+   * O risco de alguns carros para o simulador "e se", do histórico em memória: quebras em 90 dias,
+   * km em 14 e 90 dias (contados como a lista de Carros em risco conta), a taxa de quebra da frota
+   * rodando, o teste no histórico e quem está entre os 20 da lista. Só leitura.
+   */
+  async riskOf(vehicleIds: readonly string[]): Promise<{
+    cars: Map<string, { b90: number; km14: number; km90: number; inTop: boolean }>;
+    fleetRate: number | null;
+    backtest: Backtest | null;
+    dataThrough: string | null;
+  }> {
+    const h = await this.load();
+    const day = addDays(h.dataThrough ?? h.today, 1);
+    const kmDay = h.kmThrough && addDays(h.kmThrough, 1) < day ? addDays(h.kmThrough, 1) : day;
+    const top = new Set(this.ranked(h).slice(0, RISK_LIST_SIZE).map((r) => r.vehicleId));
+    let fleetB = 0;
+    let fleetKm = 0;
+    for (const id of h.vehicles.keys()) {
+      if (kmBefore(h.km, id, kmDay, 14) < MIN_KM_14D) continue;
+      fleetB += scoreAt(h.idx, id, day).b90;
+      fleetKm += kmBefore(h.km, id, kmDay, 90);
+    }
+    const cars = new Map<string, { b90: number; km14: number; km90: number; inTop: boolean }>();
+    for (const id of vehicleIds) {
+      cars.set(id, { b90: scoreAt(h.idx, id, day).b90, km14: kmBefore(h.km, id, kmDay, 14), km90: kmBefore(h.km, id, kmDay, 90), inTop: top.has(id) });
+    }
+    return { cars, fleetRate: fleetKm > 0 ? fleetB / fleetKm : null, backtest: h.test, dataThrough: h.dataThrough };
   }
 
   // --- Falha reincidente ------------------------------------------------------------

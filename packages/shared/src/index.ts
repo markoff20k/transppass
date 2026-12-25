@@ -24,6 +24,7 @@ export * from './dashboard/critical-cars.schemas.js';
 export * from './dashboard/garage-flow.schemas.js';
 export * from './dashboard/garage-flow.view.js';
 export * from './actions/recommended-actions.schemas.js';
+export * from './simulations/what-if.schemas.js';
 export * from './demo/demo.schemas.js';
 export * from './scheduling/scheduling.schemas.js';
 export * from './operations/operations.schemas.js';

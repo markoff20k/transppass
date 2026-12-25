@@ -40,9 +40,9 @@ const SYSTEM_DAY_MIN_SHARE = 0.01;
 /** Até onde se procura, para trás, o último dia com dado do sistema. */
 const LOOKBACK_DAYS = 400;
 /** A saída da frota: o carro parado neste minuto do dia não estava apto na saída (frota apta às 4h). */
-const PULL_OUT_MIN = 240;
+export const PULL_OUT_MIN = 240;
 
-type Interval = [number, number];
+export type Interval = [number, number];
 
 export interface AvailabilityDay {
   date: string;
@@ -464,6 +464,40 @@ export class AvailabilityService implements OnApplicationBootstrap, OnModuleDest
     return { first: model ? isoOfDay(model.firstDay) : last, last };
   }
 
+  /**
+   * O que o simulador "e se" precisa para projetar um mês: os dias do mês até hoje pela mesma conta
+   * do cartão (o realizado), os 28 dias antes de hoje (a taxa de perda quando o mês ainda não tem
+   * dia com dado), a frota em operação hoje com a tecnologia de cada carro e o último dia com dado
+   * de operação. Só leitura.
+   */
+  async projectionInputs(monthIso: string): Promise<{
+    realized: DayCalc[];
+    recent: DayCalc[];
+    fleet: { vehicleId: string; tech: VehicleTechnology | null }[];
+    operationThrough: string | null;
+    today: number;
+  }> {
+    const { model, activeFleet, tech } = await this.load();
+    const today = localDay(new Date());
+    const first = dayNumber(`${monthIso}-01`);
+    const last = first + daysInMonthOf(`${monthIso}-01`) - 1;
+    const [realized, recent] = await Promise.all([
+      today >= first ? this.range(first, Math.min(last, today)) : Promise.resolve([] as DayCalc[]),
+      this.range(today - 28, today - 1),
+    ]);
+    // A frota de hoje pela mesma régua do calcDay: já rodou e não está imobilizada.
+    const refDay = model ? Math.min(today, model.lastDay) : today;
+    const ref = model ? (model.days[refDay - model.firstDay] as DayEstimate | undefined) : undefined;
+    const ids = model ? [...model.firstRun.keys()].filter((v) => (model.firstRun.get(v) ?? Infinity) <= refDay && !ref?.immobilized.has(v)) : [...activeFleet];
+    return {
+      realized,
+      recent,
+      fleet: ids.map((vehicleId) => ({ vehicleId, tech: tech.get(vehicleId) ?? null })),
+      operationThrough: model ? isoOfDay(model.lastDay) : null,
+      today,
+    };
+  }
+
   private async range(from: number, to: number, scope?: VehicleScope): Promise<DayCalc[]> {
     const { model, activeFleet, tech } = await this.load();
     const now = Date.now();
@@ -653,22 +687,22 @@ export function summarizeAvailability(days: AvailabilityDay[]): AvailabilitySumm
 }
 
 /** Dia local do servidor, em dias desde 1970 (a mesma régua do modelo). */
-function localDay(d: Date): number {
+export function localDay(d: Date): number {
   return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
 }
 
 /** O instante da 0h local do dia. */
-function localMidnight(day: number): number {
+export function localMidnight(day: number): number {
   const d = new Date(day * DAY_MS);
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime();
 }
 
-function totalOf(intervals: Interval[]): number {
+export function totalOf(intervals: Interval[]): number {
   return intervals.reduce((sum, [a, b]) => sum + (b - a), 0);
 }
 
 /** Une intervalos que se tocam: a mesma hora não conta duas vezes para o mesmo carro. */
-function merge(intervals: Interval[]): Interval[] {
+export function merge(intervals: Interval[]): Interval[] {
   const sorted = [...intervals].sort((x, y) => x[0] - y[0]);
   const out: Interval[] = [];
   for (const [a, b] of sorted) {
@@ -727,7 +761,7 @@ export interface ScopeMembers {
 }
 
 /** `intervals` menos `cut`; os dois já unidos e em ordem. */
-function subtract(intervals: Interval[], cut: Interval[]): Interval[] {
+export function subtract(intervals: Interval[], cut: Interval[]): Interval[] {
   const out: Interval[] = [];
   for (const [a0, b] of intervals) {
     let a = a0;
