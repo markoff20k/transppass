@@ -175,7 +175,7 @@ async function run() {
   await page.click('a[aria-label="Perfil"]');
   await sleep(500);
   record('SHELL-06', 'Avatar do header abre Meu perfil, com foto e senha', page.url().endsWith('/perfil') && (await exists(page, '.profile__avatar')) && (await exists(page, '.profile__password')));
-  record('SHELL-07', 'Sidebar tem o botão Sair no rodapé', await exists(page, '.sidebar__logout'));
+  record('SHELL-07', 'Rodapé da sidebar abre o menu da conta (Minha conta e Sair)', await exists(page, '.sidebar__user[aria-haspopup="menu"]'));
   await shot(page, 'perfil');
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
   await sleep(400);
@@ -349,9 +349,9 @@ async function run() {
   await page.waitForSelector('.tp-gates', { timeout: 20000 }).catch(() => {});
   record('OS-01', 'Detalhe da OS com próximo passo, caminho de 5 etapas e relógio', await exists(page, '.wo-gates') && (await page.$$('.wo-gate')).length === 5 && await exists(page, '.wo-next') && await exists(page, '.wo-task') && await exists(page, '.wo-hero .busr'));
   await shot(page, 'os-detalhe');
-  const addTask = await clickText(page, '.tp-card__head button', 'Sub-OS');
+  const addTask = await clickText(page, '.tp-card__head button', 'Adicionar serviço');
   if (addTask) {
-    record('OS-02', 'Painel de nova sub-OS abre', await drawerOpen(page));
+    record('OS-02', 'Painel de novo serviço abre', await drawerOpen(page));
     await closeDrawer(page);
   }
 
@@ -473,9 +473,9 @@ async function run() {
   // Planos, materiais, histórico de indicadores e recuperação de senha
   await page.goto(`${BASE}/cadastros/planos`, { waitUntil: 'networkidle0' });
   await sleep(400);
-  await page.$$eval('.plan-pkg__col-head button', (bs) => bs.find((b) => /Tarefa/.test(b.textContent || ''))?.click());
+  await page.$$eval('.plan-pkg__col-head button', (bs) => bs.find((b) => /Serviço/.test(b.textContent || ''))?.click());
   await sleep(300);
-  record('PLN-01', 'Planos: painel de nova tarefa com especialidade (RF-34)', (await drawerOpen(page)) && (await exists(page, '.tp-drawer select')));
+  record('PLN-01', 'Planos: painel de novo serviço com especialidade (RF-34)', (await drawerOpen(page)) && (await exists(page, '.tp-drawer select')));
   await page.keyboard.press('Escape');
   await sleep(300);
   await page.$$eval('.plan-pkg__col-head button', (bs) => bs.find((b) => /kit/i.test(b.textContent || ''))?.click());
