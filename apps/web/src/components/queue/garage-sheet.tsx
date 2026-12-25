@@ -1,5 +1,5 @@
 import { brandHref } from '@/brand/brand';
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -62,6 +62,7 @@ import { BrandLoader } from '@/components/brand/brand-loader';
 import { GaragePanels } from '@/components/garage/garage-panels';
 import { RepeatChip } from '@/components/garage/workshop-advice';
 import { EmptyState } from '@/components/ui/empty-state';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { QueryError } from '@/components/ui/query-error';
 import { useRepeatsByVehicle } from '@/components/garage/use-repeats';
 
@@ -110,7 +111,7 @@ const OFFICE: Record<OfficeStatus, { label: string; counter: string; tip: string
     counter: 'Serviços',
     tip: 'Serviço andando: mecânico, inspeção, limpeza até liberar',
   },
-  AGUARDANDO: { label: 'Aguardando', counter: 'Aguardando', tip: 'Peça pedida; a ficha não está travada' },
+  AGUARDANDO: { label: 'Aguardando', counter: 'Aguardando', tip: 'Peça solicitada; a ficha não está travada' },
   OPERACAO: { label: 'Operação', counter: 'Operação', tip: 'Carro na rua com a ficha aberta' },
   BACALHAU: { label: 'Bacalhau', counter: 'Bacalhau', tip: 'Carro parado por falta de peça' },
   ENCERRADA: { label: 'Encerrada', counter: 'Encerradas', tip: 'Carros liberados hoje' },
@@ -399,7 +400,7 @@ function EtapasView() {
       <Tile
         k={null}
         tone="total"
-        label="Total carros"
+        label="Total de carros"
         value={totals?.totalVehicles ?? fleet.data?.meta.total ?? '—'}
         tip="Frota ativa"
       />
@@ -519,7 +520,7 @@ const STATS: {
   { status: 'PENDENTE', label: 'Pendentes', count: 'pendente', late: 'pendente', box: null, tip: 'Ficha aberta, ninguém começou o serviço' },
   { status: 'SERVICO', label: 'Serviços', count: 'servico', late: 'servico', box: null, tip: 'Serviço andando: mecânico, inspeção e limpeza até liberar' },
   { status: 'OPERACAO', label: 'Operação', count: 'operacao', late: 'operacao', box: 'O', tip: 'Carro na rua com a ficha aberta' },
-  { status: 'AGUARDANDO', label: 'Aguardando', count: 'aguardando', late: 'aguardando', box: 'A', tip: 'Peça pedida; a ficha não está travada' },
+  { status: 'AGUARDANDO', label: 'Aguardando', count: 'aguardando', late: 'aguardando', box: 'A', tip: 'Peça solicitada; a ficha não está travada' },
   { status: 'BACALHAU', label: 'Bacalhau', count: 'bacalhau', late: 'bacalhau', box: 'B', tip: 'Carro parado por falta de peça' },
   { status: 'ENCERRADA', label: 'Encerradas', count: 'encerrada', late: null, box: 'L', tip: 'Carros liberados hoje' },
 ];
@@ -540,7 +541,7 @@ const TYPE_NAME: Record<GarageSheetRow['typeLetter'], string> = {
 const STATUS_ORDER: OfficeStatus[] = ['PENDENTE', 'SERVICO', 'OPERACAO', 'AGUARDANDO', 'BACALHAU', 'ENCERRADA'];
 const LATE_LABEL = 'Atrasadas';
 /** Selo das fichas do histórico importado (nunca citar o sistema de origem). */
-const HISTORY_LABEL = 'Sistema legado';
+const HISTORY_LABEL = 'Sistema anterior';
 /** Atalhos de data da Planilha: um dia ou uma janela curta, até um trimestre. */
 const GARAGE_PRESETS: WidgetPeriodPreset[] = ['today', 'yesterday', 'd2', 'last7', 'last30', 'thisMonth', 'lastMonth'];
 const PRESET_NAME: Partial<Record<WidgetPeriodPreset, string>> = {
@@ -701,6 +702,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
       get: (r) => (r.historical ? HISTORY_LABEL : OFFICE_STATUS_LABELS[r.status]),
       options: [...STATUS_ORDER.map((s) => OFFICE_STATUS_LABELS[s]), ...(live ? [] : [HISTORY_LABEL])],
       multi: true,
+      renamed: { 'Sistema legado': HISTORY_LABEL },
     },
     { key: 'o', kind: 'none' },
     { key: 'a', kind: 'none' },
@@ -761,7 +763,8 @@ function Planilha({ tv = false }: { tv?: boolean }) {
           if (c.kind === 'date') {
             const f = filters.values[`${c.key}.from`];
             const t = filters.values[`${c.key}.to`];
-            return f || t ? [`${c.label} ${f ? stampLabel(f) : '…'} – ${t ? stampLabel(t) : '…'}`] : [];
+            if (f && t) return [`${c.label} ${stampLabel(f)} – ${stampLabel(t)}`];
+            return f ? [`${c.label} desde ${stampLabel(f)}`] : t ? [`${c.label} até ${stampLabel(t)}`] : [];
           }
           const v = filters.values[c.key];
           return v ? [`${c.label} ${v.split('|').join(', ')}`] : [];
@@ -792,13 +795,10 @@ function Planilha({ tv = false }: { tv?: boolean }) {
 
   return (
     <>
-      <section
-        className={`tp-card gs-card${tv ? ' gs-card--tv' : ''}`}
-        style={tv ? tvPages.style : undefined}
-      >
+      <SheetCard tv={tv} style={tv ? tvPages.style : undefined}>
         <div className="gs-stats" role="group" aria-label="Filtrar pelo status">
           <div className="gs-stat" title="Frota ativa">
-            <span className="gs-stat__cap">Total carros</span>
+            <span className="gs-stat__cap">Total de carros</span>
             <span className="gs-stat__row">
               <b className="gs-stat__n">{counters.totalVehicles}</b>
             </span>
@@ -886,11 +886,11 @@ function Planilha({ tv = false }: { tv?: boolean }) {
                   className="gs-sum"
                   title={
                     summary.historicalListed
-                      ? 'Fichas do sistema legado abertas no período: só consulta, no fim da tabela'
+                      ? 'Fichas do sistema anterior abertas no período: só consulta, no fim da tabela'
                       : `São muitas para listar: escolha até ${GARAGE_HISTORY_LIST_MAX_DAYS} dias para ver ficha a ficha`
                   }
                 >
-                  <b>{summary.historical.toLocaleString('pt-BR')}</b> {summary.historical === 1 ? 'ficha' : 'fichas'} do sistema legado
+                  <b>{summary.historical.toLocaleString('pt-BR')}</b> {summary.historical === 1 ? 'ficha' : 'fichas'} do sistema anterior
                   {!summary.historicalListed && (
                     <span className="gs-muted"> (lista até {GARAGE_HISTORY_LIST_MAX_DAYS} dias)</span>
                   )}
@@ -999,7 +999,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
         ) : (
           <SheetFoot pager={pager} />
         )}
-      </section>
+      </SheetCard>
 
       {!tv && <GaragePanels action={action} onClose={() => setAction(null)} onSwitch={(kind) => setAction((a) => (a ? { ...a, kind, taskId: undefined, scope: undefined } : a))} />}
     </>
@@ -1056,8 +1056,8 @@ function Planilha({ tv = false }: { tv?: boolean }) {
                 {!compact && <th title="Início do serviço">Início</th>}
                 <th>Prev. saída</th>
                 <th>Mecânico</th>
-                {!compact && <th title="Tarefas da ficha: concluídas (verde), em execução (azul) e a fazer (cinza)">Tarefas</th>}
-                <th title={compact ? 'Status e, embaixo, as tarefas da ficha' : undefined}>{compact ? 'Status / tarefas' : 'Status'}</th>
+                {!compact && <th title="Serviços da ficha: concluídos (verde), em execução (azul) e a fazer (cinza)">Serviços</th>}
+                <th title={compact ? 'Status e, embaixo, os serviços da ficha' : undefined}>{compact ? 'Status / serviços' : 'Status'}</th>
                 {BOXES.map((b) => (
                   <th key={b.col} className="gs-cb" data-col={b.col} title={b.title}>
                     {b.box}
@@ -1406,7 +1406,7 @@ function SheetLine({
                     <span className="gs-task__state">
                       <span className={`tp-badge ${taskStatusTone(t.status)}`}>{t.isRework ? 'Retrabalho' : TASK_STATUS_LABELS[t.status]}</span>
                       {t.approvedBy && (
-                        <span className="gs-task__by" title={`Aprovada na inspeção por ${t.approvedBy}`}>
+                        <span className="gs-task__by" title={`Aprovado na inspeção por ${t.approvedBy}`}>
                           por <b>{t.approvedBy}</b>
                         </span>
                       )}
@@ -1419,7 +1419,7 @@ function SheetLine({
                         </button>
                       )}
                       {!closed && !readOnly && t.status === 'IN_PROGRESS' && (
-                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onAction('finish-task', t.id)} title={`Concluir a tarefa ${t.code} (o mecânico avisou que terminou)`}>
+                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onAction('finish-task', t.id)} title={`Concluir o serviço ${t.code} (o mecânico avisou que terminou)`}>
                           <Check size={14} strokeWidth={2.6} aria-hidden />
                           Concluir
                         </button>
@@ -1541,9 +1541,9 @@ export function ProgressBar({ done, running, total }: { done: number; running: n
   if (!total) return <span className="gs-muted">—</span>;
   const todo = Math.max(0, total - done - running);
   const pct = (n: number) => `${(n / total) * 100}%`;
-  const tip = `${done} ${done === 1 ? 'concluída' : 'concluídas'} · ${running} em execução · ${todo} a fazer`;
+  const tip = `${done} ${done === 1 ? 'concluído' : 'concluídos'} · ${running} em execução · ${todo} a fazer`;
   return (
-    <span className="gs-prog__in" title={tip} aria-label={`Tarefas: ${tip}`}>
+    <span className="gs-prog__in" title={tip} aria-label={`Serviços: ${tip}`}>
       <span className="gs-prog__bar" aria-hidden>
         <i className="is-done" style={{ width: pct(done) }} />
         <i className="is-run" style={{ width: pct(running) }} />
@@ -1634,7 +1634,7 @@ function HistoryLine({ row: r, open, onToggle }: { row: GarageSheetRow; open: bo
         <td className="gs-mech"><span className="gs-mech__t">{r.mechanics.join(', ')}</span></td>
         {!compact && <td className="gs-prog" />}
         <td className="gs-st">
-          <span className="gs-status" data-s="HISTORICO" title="Ficha do sistema legado: só consulta">
+          <span className="gs-status" data-s="HISTORICO" title="Esta ficha veio do histórico e não pode ser alterada aqui.">
             {HISTORY_LABEL}
           </span>
         </td>
@@ -1667,7 +1667,7 @@ function HistoryLine({ row: r, open, onToggle }: { row: GarageSheetRow; open: bo
                 </dd>
               </dl>
               <span className="gs-muted">
-                Ficha do sistema legado: não há registro da entrada na valeta, do início do serviço nem da liberação.
+                Ficha do sistema anterior: não há registro da entrada na valeta, do início do serviço nem da liberação.
               </span>
             </div>
           </td>
@@ -1823,7 +1823,7 @@ function DateTimeRangeFilter({
   // Compara pelo minuto: "até" sem hora vale até o fim do dia.
   const order = nf && nt && (nf.length > 10 ? nf : `${nf}T00:00`) > (nt.length > 10 ? nt : `${nt}T23:59`);
   const error = order ? 'O início precisa vir antes do fim.' : null;
-  const summary = from || to ? `${from ? stampLabel(from) : '…'} – ${to ? stampLabel(to) : '…'}` : '';
+  const summary = from && to ? `${stampLabel(from)} – ${stampLabel(to)}` : from ? `desde ${stampLabel(from)}` : to ? `até ${stampLabel(to)}` : '';
 
   return (
     <>
@@ -1907,6 +1907,36 @@ function DateTimeRangeFilter({
   );
 }
 
+/**
+ * O cartão da Planilha: título, dica e o botão de recolher no canto, como os outros cartões da
+ * Garagem (Plano de hoje, Preventivas para encaixar). Recolhido, some inteiro; o estado fica na conta.
+ * No Modo TV não há título nem recolher: a tela inteira é a planilha.
+ */
+function SheetCard({ tv, style, children }: { tv: boolean; style?: CSSProperties; children: ReactNode }) {
+  if (tv)
+    return (
+      <section className="tp-card gs-card gs-card--tv" style={style}>
+        {children}
+      </section>
+    );
+  return (
+    <CollapsibleCard
+      id="garagem.planilha"
+      className="tp-card gs-card gs-card--head"
+      headClassName="tp-card__head gs-head"
+      label="Fichas na garagem"
+      head={
+        <div>
+          <h3>Fichas na garagem</h3>
+          <span className="chart__hint">uma linha por ficha aberta; as caixinhas O, A, B e L registram cada passo</span>
+        </div>
+      }
+    >
+      {children}
+    </CollapsibleCard>
+  );
+}
+
 /** Rodapé: a paginação de toda tabela, com a legenda do T ao lado da contagem. */
 function SheetFoot({ pager }: { pager: PagerModel }) {
   const { page, pages, total, from, to, pageSize, setPage, setPageSize } = pager;
@@ -1974,7 +2004,7 @@ function SheetFoot({ pager }: { pager: PagerModel }) {
 
 const NEXT: Record<string, { label: string; kind: 'start' | 'close' | 'os'; primary: boolean }> = {
   TO_START: { label: 'Iniciar', kind: 'start', primary: true },
-  IN_PROGRESS: { label: 'Pedir peça', kind: 'os', primary: false },
+  IN_PROGRESS: { label: 'Solicitar peça', kind: 'os', primary: false },
   BACALHAU: { label: 'Peça chegou', kind: 'os', primary: true },
   NO_TASKS: { label: 'Lançar serviço', kind: 'os', primary: true },
   AWAITING_TECH_CLOSE: { label: 'Encerrar serviço', kind: 'close', primary: true },
@@ -2155,7 +2185,7 @@ function Block({
                   )}
                 </td>
                 <td className="gx-num">
-                  <span className="gx-k">psaída</span>
+                  <span className="gx-k">prev. saída</span>
                   <Eta row={r} now={now} />
                 </td>
                 <td>

@@ -56,7 +56,7 @@ export function RequestCleaningDrawer({ open, vehicle, onClose }: { open: boolea
       }
       onClose();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível solicitar a limpeza. Tente de novo.'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível solicitar a limpeza. Tente novamente.'),
   });
 
   return (

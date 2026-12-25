@@ -79,10 +79,10 @@ export const addUsage = (a: IaUsage, b: IaUsage): IaUsage => ({
  */
 export function describeProviderError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return `o acesso da ${iaName()} está mal configurado; avise o administrador do sistema`;
-  if (err instanceof Anthropic.RateLimitError) return `a ${iaName()} está com muitas perguntas agora; tente de novo em instantes`;
+  if (err instanceof Anthropic.RateLimitError) return `a ${iaName()} está com muitas perguntas agora; tente novamente em instantes`;
   if (err instanceof Anthropic.BadRequestError) return `a ${iaName()} não conseguiu processar esta pergunta`;
-  if (err instanceof Anthropic.APIConnectionError) return `a ${iaName()} está fora do ar no momento; tente de novo em alguns minutos`;
+  if (err instanceof Anthropic.APIConnectionError) return `a ${iaName()} está fora do ar no momento; tente novamente em alguns minutos`;
   // O código do erro fica só no registro interno (quem chama grava a mensagem original no log).
-  if (err instanceof Anthropic.APIError) return `a ${iaName()} não conseguiu responder agora; tente de novo em alguns minutos`;
-  return `a ${iaName()} teve um erro inesperado; tente de novo`;
+  if (err instanceof Anthropic.APIError) return `a ${iaName()} não conseguiu responder agora; tente novamente em alguns minutos`;
+  return `a ${iaName()} não conseguiu concluir; tente novamente`;
 }

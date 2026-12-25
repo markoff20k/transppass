@@ -113,7 +113,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
       setOpen(null);
       setError(null);
     },
-    onError: (err, v) => setError({ id: v.id, text: err instanceof ApiError ? err.message : 'Não foi possível concluir. Tente de novo.' }),
+    onError: (err, v) => setError({ id: v.id, text: err instanceof ApiError ? err.message : 'Não foi possível concluir. Tente novamente.' }),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['materials'] });
       void queryClient.invalidateQueries({ queryKey: ['work-order'] });
@@ -314,7 +314,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
               action={<button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setFilter('')}>Ver todos</button>}
             />
           ) : (
-            <EmptyState title="Nenhum pedido em aberto" hint="Quando a oficina pedir uma peça, ela aparece aqui." />
+            <EmptyState title="Nenhum pedido em aberto" hint="Quando a oficina solicitar uma peça, ela aparece aqui." />
           )}
         </div>
       ) : (
@@ -342,7 +342,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setFilter('')}>Ver todos</button>
                       </>
                     ) : (
-                      'Nenhum pedido em aberto. Quando a oficina pedir uma peça, ela aparece aqui.'
+                      'Nenhum pedido em aberto. Quando a oficina solicitar uma peça, ela aparece aqui.'
                     )}
                   </td>
                 </tr>

@@ -22,13 +22,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_ERROR';
-    let message = 'Erro interno do servidor';
+    let message = 'Não foi possível concluir. Tente novamente.';
     let fields: Record<string, string[]> | undefined;
 
     if (exception instanceof ZodError) {
       status = HttpStatus.UNPROCESSABLE_ENTITY;
       code = 'VALIDATION_ERROR';
-      message = 'Dados inválidos';
+      message = 'Confira os campos e tente novamente.';
       fields = exception.flatten().fieldErrors as Record<string, string[]>;
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();

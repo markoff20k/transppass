@@ -168,10 +168,10 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     title: TITLE,
     description: 'Carros que já entraram na tolerância da preventiva por km, e o que está aberto para cada um.',
     author: user?.name,
-    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e próximas do limite até ${dayMonth(end)}`] : []), ...(filters.fleet?.label ? [`recorte: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
+    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e próximas do limite até ${dayMonth(end)}`] : []), ...(filters.fleet?.label ? [`frota: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
     kpis: [
       { label: STOPPED, value: formatNumber(counts?.seize ?? 0), note: 'na tolerância e já parados ou com OS/evento aberto' },
-      { label: 'Próximo ao prazo', value: formatNumber(counts?.opportunity ?? 0), note: 'entraram na tolerância, antes do ponto' },
+      { label: 'Próximo ao prazo', value: formatNumber(counts?.opportunity ?? 0), note: 'entraram na tolerância, antes do km da preventiva' },
       { label: 'Dentro do prazo e próximo do limite', value: formatNumber((counts?.due ?? 0) + (counts?.limit ?? 0)), note: `${formatNumber(counts?.due ?? 0)} dentro do prazo · ${formatNumber(counts?.limit ?? 0)} próximo do limite` },
       { label: 'Vencidas', value: formatNumber(counts?.overdue ?? 0), note: 'passaram do limite da tolerância' },
     ],
@@ -432,7 +432,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
             action={seizeN > 0 || seizeOn ? { label: seizeN === 1 ? 'Ver o carro' : `Ver os ${formatNumber(seizeN)} carros`, short: 'Ver', onClick: toggleSeize } : undefined}
             selected={seizeN > 0 || seizeOn ? seizeOn : undefined}
           />
-          <Kpi name="Próximo ao prazo" value={counts?.opportunity ?? 0} reading="antes do ponto" readingExtra=", já na tolerância" {...byBand('opportunity', counts?.opportunity ?? 0)} />
+          <Kpi name="Próximo ao prazo" value={counts?.opportunity ?? 0} reading="antes do km da preventiva" readingExtra=", já na tolerância" {...byBand('opportunity', counts?.opportunity ?? 0)} />
           <Kpi
             name="Prazo e limite"
             value={(counts?.due ?? 0) + (counts?.limit ?? 0)}

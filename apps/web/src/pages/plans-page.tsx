@@ -33,6 +33,7 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
@@ -45,8 +46,18 @@ type Panel =
   | { kind: 'task'; pkg: PlanPackageTree; task?: PlanTaskRow }
   | { kind: 'kit'; pkg: PlanPackageTree; kit: PlanKitRow | null };
 
-/** Pacotes recolhidos/abertos por id; vazio = todos abertos. */
-const NO_PACKAGES_TOGGLED: Record<string, boolean> = {};
+/** O pacote aberto na lista (um por vez). "*" = ainda não escolhido: abre o primeiro; "" = nenhum. */
+const FIRST_PACKAGE = '*';
+
+/** O kit do pacote tem o que o Estoque separar? Sem kit ou kit vazio: nada a separar em D-1. */
+const hasKit = (pkg: PlanPackageTree) => Boolean(pkg.kit && pkg.kit.items.length > 0);
+
+/** "Plano preventivo — frota diesel" → "frota diesel": o nome curto para a faixa de indicadores. */
+const planShort = (plan: PlanTree) => plan.name.split(/\s+[—–-]\s+/).slice(1).join(' — ') || plan.code;
+
+/** "a, b e c". */
+const joinList = (items: string[]) =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`;
 
 /**
  * RF-34 — o plano preventivo como documento: planos por tecnologia, pacotes
@@ -57,10 +68,7 @@ const NO_PACKAGES_TOGGLED: Record<string, boolean> = {};
 export function PlansPage() {
   const queryClient = useQueryClient();
   const [panel, setPanel] = useState<Panel>({ kind: 'closed' });
-  const [open, setOpen] = useUiState<Record<string, boolean>>(
-    'cad-planos.open',
-    NO_PACKAGES_TOGGLED,
-  );
+  const [openPref, setOpen] = useUiState<string>('cad-planos.pacote', FIRST_PACKAGE);
 
   usePageHeader({
     eyebrow: 'Cadastros',
@@ -87,9 +95,19 @@ export function PlansPage() {
     close();
     invalidate();
   };
-  const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !(o[id] ?? true) }));
-
   const rows = plans.data ?? [];
+  const openId = openPref === FIRST_PACKAGE ? (rows.flatMap((p) => p.packages)[0]?.id ?? '') : openPref;
+  // Um pacote aberto por vez: abrir outro fecha o anterior; clicar no aberto fecha.
+  const toggle = (id: string) => setOpen(openId === id ? '' : id);
+
+  // Faixa do topo: quantos planos, pacotes e tarefas a Preventiva usa e qual pacote não tem o que separar em D-1.
+  const active = rows.filter((p) => p.isActive);
+  const activePkgs = active.flatMap((p) => p.packages);
+  const kmIntervals = activePkgs.filter((p) => !p.periodDays).map((p) => p.intervalKm);
+  const taskCount = activePkgs.reduce((n, p) => n + p.tasks.length, 0);
+  const taskMinutes = activePkgs.reduce((n, p) => n + p.estimatedMinutes, 0);
+  const noKit = active.flatMap((plan) => plan.packages.filter((p) => !hasKit(p)).map((p) => ({ plan, pkg: p })));
+  const noKitPlans = [...new Set(noKit.map((x) => x.plan))];
 
   return (
     <>
@@ -112,6 +130,38 @@ export function PlansPage() {
             />
           )}
         </section>
+      )}
+
+      {rows.length > 0 && (
+        <KpiRow label="Indicadores dos planos preventivos">
+          <Kpi name="Planos ativos" value={active.length} reading={joinList(active.map(planShort)) || 'nenhum plano ativo'} lead={false} />
+          <Kpi
+            name="Pacotes"
+            value={activePkgs.length}
+            reading={
+              kmIntervals.length === 0
+                ? 'nenhum por km'
+                : Math.min(...kmIntervals) === Math.max(...kmIntervals)
+                  ? `a cada ${formatNumber(Math.min(...kmIntervals))} km`
+                  : `de ${formatNumber(Math.min(...kmIntervals))} a ${formatNumber(Math.max(...kmIntervals))} km`
+            }
+            lead={false}
+          />
+          <Kpi name="Tarefas" value={taskCount} reading={`${formatMinutes(taskMinutes)} de trabalho somado`} lead={false} />
+          <Kpi
+            name={noKit.length === 1 ? 'Pacote sem kit' : 'Pacotes sem kit'}
+            value={noKit.length}
+            tone="warn"
+            reading={
+              noKit.length === 0
+                ? 'o Almoxarifado tem o que separar na véspera'
+                : noKitPlans
+                    .map((plan) => `${joinList(noKit.filter((x) => x.plan === plan).map((x) => x.pkg.code))} no plano ${planShort(plan)}`)
+                    .join('; ')
+            }
+            status={noKit.length === 0 ? { label: 'Todos com kit', good: true } : undefined}
+          />
+        </KpiRow>
       )}
 
       {rows.map((plan) => (
@@ -158,15 +208,42 @@ export function PlansPage() {
             />
           )}
 
-          {plan.packages.map((pkg) => (
-            <PlanPackage
-              key={pkg.id}
-              pkg={pkg}
-              isOpen={open[pkg.id] ?? true}
-              onToggle={() => toggle(pkg.id)}
-              setPanel={setPanel}
-            />
-          ))}
+          {/* Os pacotes do plano numa lista: intervalo, tarefas, tempo e kit à vista; um aberto por vez. */}
+          {plan.packages.length > 0 && (
+            <div className="tp-table-wrap plan-list__wrap">
+              <table className="tp-table plan-list">
+                <colgroup>
+                  <col className="plan-list__c-chev" />
+                  <col />
+                  <col className="plan-list__c-km" />
+                  <col className="plan-list__c-num" />
+                  <col className="plan-list__c-num" />
+                  <col className="plan-list__c-kit" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th aria-label="Abrir" />
+                    <th>Pacote</th>
+                    <th>Intervalo</th>
+                    <th className="is-num">Tarefas</th>
+                    <th className="is-num">Tempo</th>
+                    <th>Kit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.packages.map((pkg) => (
+                    <PlanPackage
+                      key={pkg.id}
+                      pkg={pkg}
+                      isOpen={openId === pkg.id}
+                      onToggle={() => toggle(pkg.id)}
+                      setPanel={setPanel}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CollapsibleCard>
       ))}
 
@@ -217,6 +294,49 @@ function PlanPackage({
   onToggle: () => void;
   setPanel: (panel: Panel) => void;
 }) {
+  const items = pkg.kit?.items.length ?? 0;
+  return (
+    <>
+      <tr
+        className={`plan-list__row${isOpen ? ' is-open' : ''}`}
+        tabIndex={0}
+        aria-expanded={isOpen}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        <td className="plan-list__chev">{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</td>
+        <td>
+          <b className="plan-list__code">{pkg.code}</b> {pkg.name}
+        </td>
+        <td className="plan-pkg__km">{packageWindow(pkg, false)}</td>
+        <td className="is-num">{pkg.tasks.length}</td>
+        <td className="is-num">{formatMinutes(pkg.estimatedMinutes)}</td>
+        <td>
+          {hasKit(pkg) ? (
+            <span className="tp-muted">{`${items} ${items === 1 ? 'item' : 'itens'}`}</span>
+          ) : (
+            <span className="tp-badge tp-badge--status tp-badge--warning">Sem kit</span>
+          )}
+        </td>
+      </tr>
+      {isOpen && (
+        <tr className="plan-list__detail">
+          <td colSpan={6}>
+            <PackageDetail pkg={pkg} setPanel={setPanel} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/** O pacote aberto: as tarefas e o kit, lado a lado. */
+function PackageDetail({ pkg, setPanel }: { pkg: PlanPackageTree; setPanel: (panel: Panel) => void }) {
   const taskFilters = useTableFilters(`cad-planos.tarefas.${pkg.id}`, pkg.tasks, [
     { key: 'code', kind: 'none' },
     { key: 'section', kind: 'text', label: 'seção', get: (t) => t.section, placeholder: 'Seção' },
@@ -260,24 +380,6 @@ function PlanPackage({
     { key: 'quantity', kind: 'none' },
   ]);
   return (
-    <div className="plan-pkg">
-      <button
-        type="button"
-        className="plan-pkg__head"
-        onClick={onToggle}
-        aria-expanded={isOpen}
-      >
-        {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-        <b>{pkg.code}</b>
-        <span>{pkg.name}</span>
-        <span className="plan-pkg__km">{packageWindow(pkg)}</span>
-        <span className="plan-pkg__meta">
-          {pkg.tasks.length} {pkg.tasks.length === 1 ? 'tarefa' : 'tarefas'} · {formatMinutes(pkg.estimatedMinutes)} ·{' '}
-          {pkg.kit ? `${pkg.kit.items.length} ${pkg.kit.items.length === 1 ? 'item' : 'itens'} no kit` : 'sem kit'}
-        </span>
-      </button>
-
-      {isOpen && (
         <div className="plan-pkg__body">
           <div className="plan-pkg__col">
             <div className="plan-pkg__col-head">
@@ -344,7 +446,7 @@ function PlanPackage({
                             </span>
                           )}
                         </td>
-                        <td className="tp-muted">{t.specialtyName ?? '—'}</td>
+                        <td className="tp-muted plan-task__spec">{t.specialtyName ?? '—'}</td>
                         <td className="is-num">{t.estimatedMinutes ?? '—'}</td>
                       </tr>
                     ))}
@@ -393,7 +495,7 @@ function PlanPackage({
             )}
             {!pkg.kit || pkg.kit.items.length === 0 ? (
               <p className="tp-muted">
-                Sem kit — o Estoque não tem o que separar em D-1.
+                Sem kit: o Almoxarifado não tem o que separar na véspera.
               </p>
             ) : (
               <div className="tp-table-wrap tp-table-wrap--flat">
@@ -432,22 +534,24 @@ function PlanPackage({
             )}
           </div>
         </div>
-      )}
-    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
 
 /** Como o pacote dispara: "15.000 km, depois a cada 30.000" com a tolerância de cada lado. */
-function packageWindow(pkg: {
-  intervalKm: number;
-  offsetKm: number;
-  toleranceKm: number;
-  toleranceBelowKm: number | null;
-  periodDays: number | null;
-}) {
-  if (pkg.periodDays) return `a cada ${pkg.periodDays} dias`;
+function packageWindow(
+  pkg: {
+    intervalKm: number;
+    offsetKm: number;
+    toleranceKm: number;
+    toleranceBelowKm: number | null;
+    periodDays: number | null;
+  },
+  /** Com "a cada" na frente; na coluna Intervalo da lista ele sai. */
+  every = true,
+) {
+  if (pkg.periodDays) return every ? `a cada ${pkg.periodDays} dias` : `${pkg.periodDays} dias`;
   const below = pkg.toleranceBelowKm ?? pkg.toleranceKm;
   const tol =
     below === pkg.toleranceKm
@@ -459,7 +563,9 @@ function packageWindow(pkg: {
       : '';
   return (
     <>
-      {first}a cada {formatNumber(pkg.intervalKm)} km <small>{tol}</small>
+      {first}
+      {first || every ? 'a cada ' : ''}
+      {formatNumber(pkg.intervalKm)} km <small>{tol}</small>
     </>
   );
 }
@@ -516,7 +622,7 @@ function PlanDrawer({
     mutationFn: (input: CreatePlanInput) => api.post('/plans', input),
     onSuccess: onDone,
     onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Não foi possível criar o plano'),
+      setError(err instanceof ApiError ? err.message : 'Não foi possível criar o plano. Tente novamente.'),
   });
   const req = useRequired([
     { id: 'pl-code', label: 'Código', ok: Boolean(form.code.trim()) },
@@ -529,7 +635,7 @@ function PlanDrawer({
       manufacturer: form.manufacturer || undefined,
       vehicleModel: form.vehicleModel || undefined,
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     mutation.mutate(parsed.data);
   };
@@ -666,7 +772,7 @@ function PackageDrawer({
     mutationFn: (input: CreatePackageInput) => api.post(`/plans/${plan?.id}/packages`, input),
     onSuccess: onDone,
     onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Não foi possível criar o pacote'),
+      setError(err instanceof ApiError ? err.message : 'Não foi possível criar o pacote. Tente novamente.'),
   });
   const req = useRequired([
     { id: 'pk-code', label: 'Código', ok: Boolean(form.code.trim()) },
@@ -675,7 +781,7 @@ function PackageDrawer({
   ]);
   const submit = () => {
     const parsed = createPackageSchema.safeParse(form);
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     mutation.mutate(parsed.data);
   };
@@ -832,13 +938,13 @@ function TaskDrawer({
         : api.post(`/plans/packages/${target?.pkg.id}/tasks`, input),
     onSuccess: onDone,
     onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar a tarefa'),
+      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar a tarefa. Tente novamente.'),
   });
   const remove = useMutation({
     meta: { success: 'Tarefa removida' },
     mutationFn: () => api.delete(`/plans/tasks/${task?.id}`),
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível excluir'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível excluir. Tente novamente.'),
   });
   const req = useRequired([
     { id: 'tk-code', label: 'Código', ok: Boolean(form.code.trim()) },
@@ -852,7 +958,7 @@ function TaskDrawer({
       section: form.section || undefined,
       equipmentCondition: form.equipmentCondition || undefined,
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     save.mutate(parsed.data);
   };
@@ -963,7 +1069,7 @@ function TaskDrawer({
             ))}
           </select>
           <span className="tp-help">
-            Define quem executa a sub-OS quando a parada vira OS.
+            Define quem executa a tarefa quando a parada vira OS.
           </span>
         </label>
         {task && <TaskMaterials taskId={task.id} initial={task.materials} />}
@@ -1000,12 +1106,12 @@ function TaskTools({ taskId, initial }: { taskId: string; initial: TaskToolRow[]
     mutationFn: () =>
       api.post<TaskToolRow[]>(`/plans/tasks/${taskId}/tools`, { toolId, quantity: 1 }),
     onSuccess: refresh,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao vincular'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível vincular. Tente novamente.'),
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete<TaskToolRow[]>(`/plans/tasks/${taskId}/tools/${id}`),
     onSuccess: refresh,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao remover'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível remover. Tente novamente.'),
   });
   return (
     <div className="tp-field">
@@ -1086,13 +1192,13 @@ function TaskMaterials({ taskId, initial }: { taskId: string; initial: TaskMater
     meta: { success: 'Material vinculado — kit do pacote recalculado' },
     mutationFn: () => api.post<TaskMaterialsResult>(`/plans/tasks/${taskId}/materials`, { materialId, quantity: qty }),
     onSuccess: refresh,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao vincular'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível vincular. Tente novamente.'),
   });
   const remove = useMutation({
     meta: { success: 'Material removido — kit do pacote recalculado' },
     mutationFn: (id: string) => api.delete<TaskMaterialsResult>(`/plans/tasks/${taskId}/materials/${id}`),
     onSuccess: refresh,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao remover'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível remover. Tente novamente.'),
   });
   return (
     <div className="tp-field">
@@ -1198,7 +1304,7 @@ function KitDrawer({
         : api.post(`/plans/packages/${target?.pkg.id}/kits`, input),
     onSuccess: onDone,
     onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o kit'),
+      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o kit. Tente novamente.'),
   });
   const req = useRequired([
     { id: 'kt-code', label: 'Código', ok: Boolean(form.code.trim()) },
@@ -1210,7 +1316,7 @@ function KitDrawer({
       name: form.name,
       items: form.items.filter((i) => i.materialId),
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     save.mutate(parsed.data);
   };
@@ -1228,7 +1334,7 @@ function KitDrawer({
       description={
         kit
           ? 'Mudar os itens cria uma versão nova; paradas já programadas seguem com a anterior.'
-          : 'O que o Estoque separa em D-1 para esta janela.'
+          : 'O que o Almoxarifado separa na véspera para esta janela.'
       }
       footer={
         <>

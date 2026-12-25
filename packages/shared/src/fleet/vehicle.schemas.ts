@@ -79,13 +79,13 @@ export const FLEET_ROLE_LABELS: Record<FleetRole, string> = {
 
 export const VEHICLE_TECHNOLOGY_LABELS: Record<VehicleTechnology, string> = {
   DIESEL: 'Diesel',
-  EBUS: 'eBUS',
+  EBUS: 'Elétrico',
 };
 
 export const KM_SOURCE_LABELS: Record<KmSource, string> = {
-  MANUAL: 'Lançamento manual',
+  MANUAL: 'Manual',
   TELEMETRY: 'Telemetria',
-  JB_API: 'API de integração',
+  JB_API: 'Integração',
 };
 
 /** Aplicação do carro no cadastro (STATUS 0/7/17): só a frota entra no km do MKBF. */
@@ -105,7 +105,7 @@ export const VEHICLE_STATUS_HINTS: Record<VehicleStatus, string> = {
   FIELD_SERVICE: 'PAM ou socorro atendendo o carro na rua.',
   AWAITING_MAINTENANCE: 'Na garagem com OS aberta, esperando a vez na valeta.',
   IN_MAINTENANCE: 'Na oficina, com serviço em execução.',
-  AWAITING_PART: 'Bacalhau: na oficina, com o serviço parado à espera de peça do almoxarifado.',
+  AWAITING_PART: 'Bacalhau: na oficina, com o serviço parado à espera de peça do Almoxarifado.',
   IN_INSPECTION: 'Serviço concluído, esperando a inspeção aprovar.',
   IN_CLEANING: 'Aprovado na inspeção, passando pela limpeza antes da liberação.',
   OUT_OF_SERVICE: 'Fora da operação: carro inativo, não entra na frota que roda.',
@@ -114,8 +114,8 @@ export const VEHICLE_STATUS_HINTS: Record<VehicleStatus, string> = {
 export const VEHICLE_STATUS_LABELS: Record<VehicleStatus, string> = {
   AVAILABLE: 'Disponível',
   IN_LINE: 'Em linha',
-  AWAITING_TRIAGE: 'Aguardando triagem',
-  FIELD_SERVICE: 'Socorro em campo',
+  AWAITING_TRIAGE: 'Aguarda triagem',
+  FIELD_SERVICE: 'Socorro na rua',
   AWAITING_MAINTENANCE: 'Fila da garagem',
   IN_MAINTENANCE: 'Em manutenção',
   AWAITING_PART: 'Bacalhau',
@@ -130,10 +130,10 @@ export const VEHICLE_STATUS_LABELS: Record<VehicleStatus, string> = {
  * liberação, e as contas do Dashboard, da disponibilidade e do MKBF não mudam): é a etapa
  * READY_TO_RELEASE da OS que segura o carro, lida na hora de mostrar o selo.
  */
-export const VEHICLE_READY_TO_RELEASE_LABEL = 'Pronto para liberar';
+export const VEHICLE_READY_TO_RELEASE_LABEL = 'A liberar';
 export const VEHICLE_READY_TO_RELEASE_HINT = 'Serviços aprovados e carro limpo: falta a Manutenção liberar.';
 
-/** O estado que o selo do carro mostra: "Pronto para liberar" quando a OS que o segura já está pronta. */
+/** O estado que o selo do carro mostra: "A liberar" quando a OS que o segura já está pronta. */
 export function vehicleStatusLabel(v: { status: VehicleStatus; readyToRelease?: boolean | null }): string {
   return v.readyToRelease ? VEHICLE_READY_TO_RELEASE_LABEL : VEHICLE_STATUS_LABELS[v.status];
 }
@@ -245,7 +245,7 @@ export const vehicleSchema = z.object({
   seats: z.number().int().nullable().optional(),
   acquiredAt: z.string().datetime().nullable().optional(),
   isImported: z.boolean().optional(),
-  /** A OS que segura o carro está pronta para liberar (etapa READY_TO_RELEASE): o selo diz "Pronto para liberar". */
+  /** A OS que segura o carro está pronta para liberar (etapa READY_TO_RELEASE): o selo diz "A liberar". */
   readyToRelease: z.boolean().optional(),
 });
 

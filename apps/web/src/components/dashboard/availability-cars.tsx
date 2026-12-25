@@ -142,7 +142,7 @@ export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { da
       onClose={onClose}
       eyebrow={day ? `Disponibilidade · ${fmtFullDay(day)}` : 'Disponibilidade'}
       title={sides ? `Carros do dia · ${sides[0].label} × ${sides[1].label}` : 'Carros do dia'}
-      description="Os carros por trás do número do dia, para a oficina conferir. A preventiva e a reserva não derrubam a disponibilidade; o imobilizado fica fora da frota em operação."
+      description="Os carros por trás do número do dia, para a oficina conferir. A preventiva e a reserva não baixam a disponibilidade; o imobilizado fica fora da frota em operação."
     >
       {!d ? (
         <div className="chart-loading avc__loading">
@@ -314,11 +314,11 @@ export function AvailabilityCarsDrawer({ day: initialDay, sides, onClose }: { da
               </div>
               <div>
                 <dt>Preventiva</dt>
-                <dd>Parado em preventiva: a hora real da OS preventiva ou, sem OS, até 7 h no dia parado com ficha PV. Esse tempo sai das horas exigidas do carro e não derruba a disponibilidade; o resto do dia parado conta como perda. A média de 7 h por mês só entra no dia sem apuração.</dd>
+                <dd>Parado em preventiva: a hora real da OS preventiva ou, sem OS, até 7 h no dia parado com ficha de preventiva. Esse tempo sai das horas exigidas do carro e não baixa a disponibilidade; o resto do dia parado conta como perda. A média de 7 h por mês só entra no dia sem apuração.</dd>
               </div>
               <div>
                 <dt>Reserva</dt>
-                <dd>Não rodou e não tem ficha nem OS. Fica na frota e não derruba a disponibilidade.</dd>
+                <dd>Não rodou e não tem ficha nem OS. Fica na frota e não baixa a disponibilidade.</dd>
               </div>
               <div>
                 <dt>Imobilizado</dt>

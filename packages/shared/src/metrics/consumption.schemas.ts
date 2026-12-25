@@ -133,7 +133,7 @@ export const CONSUMPTION_FLAG_LABELS: Record<ConsumptionFlag, string> = {
   WATCH: 'Atenção',
   HIGH: 'Acima do grupo',
   FEW_DAYS: 'Poucos dias',
-  NO_DATA: 'Sem registro',
+  NO_DATA: 'Sem dados',
 };
 
 /** Unidades por tecnologia, para rótulos. */

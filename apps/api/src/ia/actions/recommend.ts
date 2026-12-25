@@ -275,10 +275,10 @@ function dueText(kmToTrigger: number): string {
   return `venceu há ${int(-kmToTrigger)} km`;
 }
 
-/** "~45min", "~4h", "~1h30". */
+/** "~45 min", "~4h", "~1h30". */
 function timeText(minutes: number): string {
   if (minutes <= 0) return 'sem previsão';
-  if (minutes < 60) return `~${Math.max(5, Math.round(minutes / 5) * 5)}min`;
+  if (minutes < 60) return `~${Math.max(5, Math.round(minutes / 5) * 5)} min`;
   const half = Math.round(minutes / 30) / 2;
   const h = Math.floor(half);
   return half % 1 ? `~${h}h30` : `~${h}h`;
@@ -496,7 +496,7 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
     out.push({
       key: `PARTS:${keyHash(input.parts.parts.map((x) => x.materialId))}`,
       kind: 'PARTS',
-      title: `Pedir ${k} ${plural(k, 'peça', 'peças')} para as preventivas da semana`,
+      title: `Solicitar ${k} ${plural(k, 'peça', 'peças')} para as preventivas da semana`,
       reason: `${p.length} ${plural(p.length, 'preventiva vence', 'preventivas vencem')} em até 7 dias e ${k} ${plural(k, 'item do kit está', 'itens do kit estão')} sem saldo no Almoxarifado.`,
       button: 'Avisar o Almoxarifado',
       vehicles: ids.slice(0, PARTS_MAX_CARS).flatMap((id) => {

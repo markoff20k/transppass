@@ -27,7 +27,7 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
   // A leitura do cumprimento de frota: o essencial e o complemento, que entra quando a peça tem largura.
   const fleetText = (f: BoardDayDetail['fleet']): [string, string] =>
     f.note === 'incomplete-sheet'
-      ? ['planilha incompleta', `: ${f.vehicles} de ${f.scheduled} carros escalados com km em linha`]
+      ? ['dados incompletos', `: ${f.vehicles} de ${f.scheduled} carros escalados com km em linha`]
       : f.note === 'no-reference'
         ? ['tabela especial, sem dia comparável', ` · ${f.covered} tabelas, ${f.vehicles} carros`]
         : [`${f.covered} de ${f.programmed ?? '—'} tabelas`, ` · ${f.vehicles} carros em operação`];
@@ -116,7 +116,7 @@ export function BoardDayDrawer({ date, onClose }: { date: string | null; onClose
               <FilterTools filters={tripFilters} />
             </div>
             {lostLines.length === 0 ? (
-              <p className="tp-muted">Nenhuma viagem perdida registrada na planilha.</p>
+              <p className="tp-muted">Nenhuma viagem perdida registrada.</p>
             ) : (
               <div className="tp-table-wrap">
                 <table className="tp-table tp-table--compact tp-table--filters">

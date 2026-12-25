@@ -716,7 +716,7 @@ export class WidgetsService {
         const until = (iso: string) => (system ? ` até ${fmtDayMonth(iso)}` : '');
         return {
           value: n + imported,
-          detail: n + imported > 0 ? `${fmtInt(n)} do sistema${until(system?.to ?? toIso)} · ${fmtInt(imported)} do histórico importado${until(toIso)}` : null,
+          detail: n + imported > 0 ? `${fmtInt(n)} do sistema${until(system?.to ?? toIso)} · ${fmtInt(imported)} do sistema anterior${until(toIso)}` : null,
         };
       }
       case 'rescues': {

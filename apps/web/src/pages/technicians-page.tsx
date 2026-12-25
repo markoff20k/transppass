@@ -48,7 +48,7 @@ export function TechniciansPage() {
 
   usePageHeader({
     eyebrow: 'Cadastros',
-    title: 'Técnicos',
+    title: 'Mecânicos',
     description:
       'Quem executa e quem inspeciona: especialidade, tecnologia e nível de experiência.',
     actions: (
@@ -57,7 +57,7 @@ export function TechniciansPage() {
         className="tp-btn tp-btn--primary tp-btn--sm"
         onClick={() => setMode({ kind: 'create' })}
       >
-        <Plus size={14} /> Novo técnico
+        <Plus size={14} /> Novo mecânico
       </button>
     ),
   });
@@ -76,7 +76,7 @@ export function TechniciansPage() {
     { key: 'level', kind: 'text', label: 'nível', get: (t) => `N${t.level}`, placeholder: 'N1' },
     { key: 'inspector', kind: 'select', label: 'inspetor', get: (t) => (t.isInspector ? 'Inspetor' : 'Não inspetor'), options: ['Inspetor', 'Não inspetor'] },
     { key: 'trainings', kind: 'number', label: 'treinamentos', get: (t) => t.trainings },
-    { key: 'openTasks', kind: 'number', label: 'sub-OS abertas', get: (t) => t.openTasks, placeholder: '>0' },
+    { key: 'openTasks', kind: 'number', label: 'serviços abertos', get: (t) => t.openTasks, placeholder: '>0' },
     { key: 'actions', kind: 'none' },
   ]);
   const rows = filters.rows;
@@ -106,9 +106,9 @@ export function TechniciansPage() {
   const pager = usePager('tecnicos', rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
   return (
     <>
-      <KpiRow label="Indicadores dos técnicos" loading={isPending}>
+      <KpiRow label="Indicadores dos mecânicos" loading={isPending}>
         <Kpi
-          name="Técnicos ativos"
+          name="Mecânicos ativos"
           value={isError ? null : active.length}
           reading={isError ? 'por especialidade' : `${specialties} ${specialties === 1 ? 'especialidade' : 'especialidades'}`}
         />
@@ -119,10 +119,10 @@ export function TechniciansPage() {
           valueSlot={isError ? undefined : <KpiParts items={([1, 2, 3] as TechnicianLevel[]).map((n) => ({ label: `N${n}`, value: byLevel(n) }))} />}
           reading="critério da Manutenção"
         />
-        <Kpi name="Inspetores" value={isError ? null : inspectors} tone={isError ? 'neutral' : inspectors > 0 ? 'good' : 'warn'} reading="quem aprova a sub-OS" />
+        <Kpi name="Inspetores" value={isError ? null : inspectors} tone={isError ? 'neutral' : inspectors > 0 ? 'good' : 'warn'} reading="quem aprova o serviço" />
         {/* O número é de habilitados: quem está sem alta tensão vai escrito, não pinta o número de crítico. */}
         <Kpi
-          name="Habilitados em eBUS"
+          name="Habilitados em elétricos"
           value={isError ? null : ebus}
           tone={isError ? 'neutral' : ebus > 0 ? 'good' : 'warn'}
           reading={isError ? 'com treinamento de alta tensão' : expiringText}
@@ -137,17 +137,17 @@ export function TechniciansPage() {
       <CollapsibleCard
         id="cad-tecnicos.lista"
         className="tp-card"
-        label="Técnicos cadastrados"
+        label="Mecânicos cadastrados"
         head={
           <>
             <div>
-              <h3>Técnicos cadastrados</h3>
+              <h3>Mecânicos cadastrados</h3>
               <span className="chart__hint">
-                clique na linha para editar — técnico é desativado, nunca apagado
+                clique na linha para editar; o mecânico é desativado, nunca apagado
               </span>
             </div>
             <FilterTools filters={filters}>
-              {data ? `${all.length.toLocaleString('pt-BR')} ${all.length === 1 ? 'técnico' : 'técnicos'}` : null}
+              {data ? `${all.length.toLocaleString('pt-BR')} ${all.length === 1 ? 'mecânico' : 'mecânicos'}` : null}
             </FilterTools>
             <label className="tp-check tp-check--inline" style={{ minHeight: 32 }}>
               <input
@@ -166,11 +166,11 @@ export function TechniciansPage() {
           <BrandLoader size={44} label="Carregando" />
         ) : all.length === 0 ? (
           <EmptyState
-            title="Nenhum técnico cadastrado"
+            title="Nenhum mecânico cadastrado"
             hint="A base vem da Manutenção: cadastre quem executa e quem inspeciona."
             action={
               <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}>
-                <Plus size={14} aria-hidden /> Novo técnico
+                <Plus size={14} aria-hidden /> Novo mecânico
               </button>
             }
           />
@@ -187,13 +187,13 @@ export function TechniciansPage() {
                   <SortTh col="level" sort={sort} onSort={toggleSort}>Nível</SortTh>
                   <SortTh col="inspector" sort={sort} onSort={toggleSort}>Inspetor</SortTh>
                   <SortTh col="trainings" sort={sort} onSort={toggleSort} className="is-num">Treinamentos</SortTh>
-                  <SortTh col="openTasks" sort={sort} onSort={toggleSort} className="is-num">Sub-OS abertas</SortTh>
+                  <SortTh col="openTasks" sort={sort} onSort={toggleSort} className="is-num">Serviços abertos</SortTh>
                   <th className="is-action" aria-label="Ações" />
                 </tr>
                 <FilterRow filters={filters} />
               </thead>
               <tbody>
-                <FilterEmpty filters={filters} colSpan={8}>Nenhum técnico com esses filtros.</FilterEmpty>
+                <FilterEmpty filters={filters} colSpan={8}>Nenhum mecânico com esses filtros.</FilterEmpty>
                 {pager.slice(sorted).map((t) => (
                   <tr
                     key={t.id}
@@ -259,7 +259,7 @@ export function TechniciansPage() {
                 ))}
               </tbody>
             </table>
-            <Pager pager={pager} label="técnicos" />
+            <Pager pager={pager} label="mecânicos" />
           </div>
         )}
       </CollapsibleCard>
@@ -320,17 +320,17 @@ function TechnicianDrawer({
   }, [editing, mode.kind]);
 
   const save = useMutation({
-    meta: { success: 'Técnico salvo' },
+    meta: { success: 'Mecânico salvo' },
     mutationFn: (input: CreateTechnicianInput) =>
       editing ? api.patch(`/technicians/${editing.id}`, input) : api.post('/technicians', input),
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar. Tente novamente.'),
   });
   const toggle = useMutation({
-    meta: { success: 'Técnico atualizado' },
+    meta: { success: 'Mecânico atualizado' },
     mutationFn: () => api.patch(`/technicians/${editing?.id}`, { isActive: !editing?.isActive }),
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar. Tente novamente.'),
   });
 
   const req = useRequired([
@@ -341,7 +341,7 @@ function TechnicianDrawer({
   ]);
   const submit = () => {
     const parsed = createTechnicianSchema.safeParse(form);
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     save.mutate(parsed.data);
   };
@@ -357,8 +357,8 @@ function TechnicianDrawer({
     <Drawer
       open={mode.kind !== 'closed'}
       onClose={onClose}
-      eyebrow={editing ? `Técnico · ${editing.registration}` : 'Novo técnico'}
-      title={editing ? editing.name : 'Cadastrar técnico'}
+      eyebrow={editing ? `Mecânico · ${editing.registration}` : 'Novo mecânico'}
+      title={editing ? editing.name : 'Cadastrar mecânico'}
       description="Especialidade, tecnologias em que atua e nível de experiência."
       footer={
         <>
@@ -463,7 +463,7 @@ function TechnicianDrawer({
               </label>
             ))}
           </div>
-          <span className="tp-help">eBUS exige habilitação em alta tensão.</span>
+          <span className="tp-help">Elétricos exigem habilitação em alta tensão.</span>
         </div>
         <label className="tp-check">
           <input
@@ -471,12 +471,12 @@ function TechnicianDrawer({
             checked={form.isInspector}
             onChange={(e) => setForm((f) => ({ ...f, isInspector: e.target.checked }))}
           />
-          Também é inspetor (aprova ou reprova sub-OS)
+          Também é inspetor (aprova ou reprova serviços)
         </label>
         {editing && <Trainings technicianId={editing.id} />}
         {!editing && (
           <span className="tp-help">
-            Cadastre o técnico para registrar a matriz de treinamentos.
+            Cadastre o mecânico para registrar a matriz de treinamentos.
           </span>
         )}
         {error && <p className="tp-error">{error}</p>}
@@ -524,7 +524,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
       refresh();
       setForm({ kind: 'PLANO_MANUTENCAO', title: '', completedAt: '', validUntil: '', hours: '' });
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar o treinamento. Tente novamente.'),
   });
   const remove = useMutation({
     mutationFn: (id: string) =>
@@ -541,7 +541,7 @@ function Trainings({ technicianId }: { technicianId: string }) {
       validUntil: form.validUntil || undefined,
       hours: form.hours || undefined,
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     add.mutate(parsed.data);
   };
   return (

@@ -24,6 +24,8 @@
 .gp-tile[data-box='A'] { background: var(--color-state-awaiting); color: var(--color-on-state-awaiting); }
 .gp-tile[data-box='B'] { background: var(--color-warning-solid); color: var(--color-on-solid); }
 .gp-tile[data-box='L'] { background: var(--color-success-solid); color: var(--color-on-solid); }
+/* P: Encaixar preventiva, aberto pelo cartão Preventivas para encaixar, no mesmo molde das caixinhas (R26). */
+.gp-tile[data-box='P'] { background: var(--color-text); color: var(--color-surface); }
 
 /* Faixa do carro: fica à vista enquanto o corpo rola. Uma faixa branca cobre os 16 px acima dela, de lado a lado
    do corpo: nada do que rola aparece na fresta entre o cabeçalho e a faixa. */

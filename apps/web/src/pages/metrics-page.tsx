@@ -96,12 +96,12 @@ function SectionSkeleton({
 
 /** As dicas dos cartões: as mesmas no esqueleto e no cartão carregado, para nada mudar de texto quando o dado chega. */
 const HINTS = {
-  reading: `a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`,
-  reliability: 'MKBF é a métrica norte: km da frota dividido pelas quebras (fichas A, S e T)',
+  reading: 'o que fugiu do padrão e por quê; clique numa data para abrir o dia',
+  reliability: 'MKBF é o km entre quebras: km da frota dividido pelas quebras (fichas A, S e T)',
   operation:
-    'frota que saiu e viagens cumpridas, da planilha carro-linha-dia e da planilha de viagens (SPTrans); a programação de frota é estimada pelos dias comparáveis até a escala chegar',
-  consumption: 'rendimento da frota no mês, da planilha de abastecimento e recarga; o detalhe carro a carro está em Consumo',
-  board: 'o quadro da garagem, dia a dia, lido das planilhas; clique num dia para ver o que aconteceu',
+    'frota que saiu e viagens cumpridas, dos registros de operação por carro, linha e dia e das viagens da SPTrans; a programação de frota é estimada pelos dias comparáveis até a escala chegar',
+  consumption: 'rendimento da frota no mês, dos registros de abastecimento e recarga; o detalhe carro a carro está em Consumo',
+  board: 'o quadro da garagem, dia a dia, lido dos registros da operação; clique num dia para ver o que aconteceu',
 };
 const READING_HEADING = (
   <>
@@ -167,7 +167,7 @@ function Delta({
       ) : (
         <ArrowDownRight size={14} aria-hidden />
       )}
-      {flat ? (perDay ? 'por dia, igual a' : 'igual a') : `${good ? 'melhorou' : 'piorou'} ${pct}${perDay ? ' por dia' : ''} vs`} {label}
+      {flat ? (perDay ? 'por dia, igual a' : 'igual a') : `${good ? 'melhorou' : 'piorou'} ${pct}${perDay ? ' por dia' : ''} contra`} {label}
     </span>
   );
 }
@@ -305,7 +305,7 @@ function WoBack({ data }: { data: R1Metrics }) {
         rows={[
           { label: 'indisponibilidade média', value: data.averageDowntimeMinutes === null ? '—' : formatMinutes(data.averageDowntimeMinutes) },
           { label: 'retrabalho interno', value: `${data.internalRework.rejections} de ${data.internalRework.inspections}`, tone: (rework ?? 0) > 0.1 ? 'warn' : undefined },
-          { label: 'resolvido em campo', value: data.fieldResolution.rate === null ? '—' : `${(data.fieldResolution.rate * 100).toFixed(0)}%` },
+          { label: 'resolvido na rua', value: data.fieldResolution.rate === null ? '—' : `${(data.fieldResolution.rate * 100).toFixed(0)}%` },
         ]}
       />
     </>
@@ -493,7 +493,7 @@ export function MetricsPage() {
     eyebrow: 'Gestão',
     title: 'Indicadores',
     description:
-      `O mês da frota em quatro temas: confiabilidade, operação, consumo e oficina — tudo lido das planilhas da ${brand.name} e do processo, ninguém digita.`,
+      `O mês da frota em quatro temas: confiabilidade, operação, consumo e oficina, tudo lido dos registros da ${brand.name} e do processo, sem digitação.`,
     actions: <MonthControl />,
   });
 
@@ -569,7 +569,7 @@ export function MetricsPage() {
   const kmPerDay = board && kmDays ? Math.round(kmAllOf(board.totals) / kmDays) : null;
   const boardDays = board ? counted(board).length : 0;
   // A conta do MKBF terminou antes do fim do mês pedido: diz até que dia e qual fonte parou.
-  const mkbfCut = data.mkbf.through ? `${data.mkbf.through.by === 'fichas' ? 'fichas de quebra' : 'dados'} até ${shortDay(data.mkbf.through.day)}` : null;
+  const mkbfCut = data.mkbf.through ? `dados atualizados até ${shortDay(data.mkbf.through.day)}` : null;
   const failuresPerDay = board && boardDays ? board.totals.failures / boardDays : null;
   const failuresPair = board ? perDayPair(board, 'failures') : null;
   // O mês inteiro vem depois do último dia com km e fichas de quebra: não há quebra contada, e "0" seria falso.
@@ -676,7 +676,7 @@ export function MetricsPage() {
                 label={prevShort}
               />
             ) : (
-              <span className="tp-kpi__note">retornos não programados</span>
+              <span className="tp-kpi__note">fichas A, S e T</span>
             )}
             {failuresPerDay !== null && !noBreakdownData && (
               <span className="tp-kpi__note">
@@ -697,8 +697,8 @@ export function MetricsPage() {
 
         {data.mkbf.mkbf === null && (
           <p className="tp-muted">
-            Sem retorno não programado no período — a divisão não teria significado, então o
-            indicador fica em branco em vez de mostrar um número enganoso.
+            Sem quebra no período: a divisão não teria significado, então o indicador fica em
+            branco em vez de mostrar um número enganoso.
           </p>
         )}
       </CollapsibleCard>
@@ -843,7 +843,7 @@ export function MetricsPage() {
           <div>
             <h3>Oficina</h3>
             <span className="chart__hint">
-              indisponibilidade, triagem, resolução em campo, retrabalho e alinhamento de código —
+              indisponibilidade, triagem, resolução na rua, retrabalho e alinhamento de código,
               derivados do processo nas OS
             </span>
           </div>
@@ -913,11 +913,11 @@ export function MetricsPage() {
           </section>
 
           <section className="metrics-office__block">
-            <h3>SLA de triagem</h3>
+            <h3>Prazo da triagem</h3>
             <p className="tp-muted">
-              {`Do registro do evento até a decisão do PCM. Os valores-alvo ainda serão pactuados com a ${brand.name}; por ora, só se mede.`}
+              Do registro do evento até a decisão do PCM. Ainda sem meta: por ora, só se mede.
             </p>
-            <KpiRow label="SLA de triagem">
+            <KpiRow label="Prazo da triagem" stack>
               <Kpi name="Triagens" value={data.triageSla.count} reading="decididas pelo PCM no mês" />
               <Kpi
                 name="Mediana"
@@ -933,10 +933,10 @@ export function MetricsPage() {
           </section>
 
           <section className="metrics-office__block">
-            <h3>Resolução em campo e retrabalho</h3>
-            <KpiRow label="Resolução em campo e retrabalho">
+            <h3>Resolução na rua e retrabalho</h3>
+            <KpiRow label="Resolução na rua e retrabalho" stack>
               <Kpi
-                name="Resolvido em campo"
+                name="Resolvido na rua"
                 {...share(data.fieldResolution.rate)}
                 reading={data.fieldResolution.rate === null ? undefined : `${data.fieldResolution.resolvedInField} de ${data.fieldResolution.total} socorros`}
               />
@@ -975,7 +975,7 @@ export function MetricsPage() {
             <p className="tp-muted">
               O código decidido no registro se sustenta frente ao que a manutenção constata?
               Compara, por evento com constatação, o Sistema e o Subsistema completo (padrão de
-              codificação, seção 8.2).
+              codificação).
             </p>
             {data.codeAlignment.compared === 0 ? (
               <p className="tp-table__empty">
@@ -983,7 +983,7 @@ export function MetricsPage() {
                 oficina.
               </p>
             ) : (
-              <KpiRow label="Alinhamento origem × diagnóstico">
+              <KpiRow label="Alinhamento origem × diagnóstico" stack>
                 <Kpi name="Comparados" value={data.codeAlignment.compared} reading="eventos com constatação da oficina" />
                 <Kpi
                   name="Sistema confere"

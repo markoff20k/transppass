@@ -252,11 +252,11 @@ export function GarageKpis({ waiting, inService, board, now }: {
   const specs: KpiSpec[] = [
     {
       key: 'waiting',
-      label: 'Aguardando valeta',
-      tip: 'Carros na fila que ainda não entraram em atendimento, na ordem em que vão para a valeta. Ao lado de cada um, há quanto tempo espera.',
+      label: 'Na fila da garagem',
+      tip: 'Carros na fila da garagem que ainda não entraram em atendimento, na ordem em que vão para a valeta. Ao lado de cada um, há quanto tempo espera.',
       value: waiting.length,
-      title: 'Aguardando valeta, na ordem da fila',
-      empty: 'Nenhum carro aguardando valeta.',
+      title: 'Na fila da garagem, na ordem da fila',
+      empty: 'Nenhum carro na fila da garagem.',
       rows: waiting.map((r) => fromQueue(r, waitLabel((now - new Date(r.enteredAt).getTime()) / MIN_MS))),
     },
     {
@@ -273,7 +273,7 @@ export function GarageKpis({ waiting, inService, board, now }: {
       key: 'bacalhau',
       label: 'Bacalhau',
       tone: board?.bacalhau.length ? 'warn' : undefined,
-      tip: 'Carros parados à espera de peça: no estado Aguardando peça ou com algum serviço parado por material. A OS aberta à mão não entra, porque o carro segue rodando. Ao lado de cada um, há quanto tempo a OS está aberta.',
+      tip: 'Carros parados à espera de peça: no estado Aguardando peça ou com algum serviço parado por material. A OS avulsa não entra, porque o carro segue rodando. Ao lado de cada um, há quanto tempo a OS está aberta.',
       value: board?.bacalhau.length ?? 0,
       title: 'Bacalhau: parados à espera de peça',
       empty: 'Nenhum carro parado à espera de peça.',
@@ -282,10 +282,10 @@ export function GarageKpis({ waiting, inService, board, now }: {
     {
       key: 'entry',
       label: 'Aguarda atuação',
-      tip: 'OS abertas à mão que esperam a oficina atuar. O carro segue rodando: a OS não conta como carro parado.',
+      tip: 'OS avulsas que esperam a oficina atuar. O carro segue rodando: a OS não conta como carro parado.',
       value: board?.awaitingEntry.length ?? 0,
       title: 'Aguarda atuação da oficina',
-      empty: 'Nenhuma OS aguardando atuação.',
+      empty: 'Nenhuma OS aguarda atuação.',
       rows: (board?.awaitingEntry ?? []).map((r) => fromBoard(r, since(r))),
     },
     {
@@ -301,11 +301,11 @@ export function GarageKpis({ waiting, inService, board, now }: {
     {
       key: 'safety',
       label: 'Falhas de segurança',
-      tip: 'Carros aguardando valeta com falha de segurança. Eles entram na fila à frente dos de criticidade menor. O cartão fica vermelho quando há pelo menos um.',
+      tip: 'Carros na fila da garagem com falha de segurança. Eles entram na fila à frente dos de criticidade menor. O cartão fica vermelho quando há pelo menos um.',
       tone: safety.length ? 'danger' : undefined,
       value: safety.length,
-      title: 'Falhas de segurança aguardando valeta',
-      empty: 'Nenhum carro com falha de segurança aguardando valeta.',
+      title: 'Falhas de segurança na fila da garagem',
+      empty: 'Nenhum carro com falha de segurança na fila da garagem.',
       rows: safety.map((r) => fromQueue(r, `${r.position}º na fila`)),
     },
   ];

@@ -170,7 +170,7 @@ export function CreateScheduleDrawer({
       setError(null);
       onCreated(d.id);
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao programar a parada'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível programar a parada. Tente novamente.'),
   });
 
   return (
@@ -179,7 +179,7 @@ export function CreateScheduleDrawer({
       onClose={onClose}
       eyebrow="Nova parada preventiva"
       title="Programar parada"
-      description="O escopo soma o pacote vigente e o backlog do carro. O carro só sai da escala com kit e equipe confirmados."
+      description="A parada leva o pacote vigente e as pendências do carro. O carro só sai da escala com kit e equipe confirmados."
       footer={
         <>
           <MissingHint req={req} />
@@ -260,9 +260,9 @@ export function CreateScheduleDrawer({
 
       {vehicleId && (
         <div className="tp-stack tp-stack--tight">
-          <h3>Backlog do carro: entra no escopo?</h3>
+          <h3>Pendências do carro: entram nesta parada?</h3>
           {(backlog.data ?? []).length === 0 ? (
-            <p className="tp-muted">Sem pendências no backlog.</p>
+            <p className="tp-muted">O carro não tem pendências.</p>
           ) : (
             (backlog.data ?? []).map((b) => (
               <label key={b.id} className="tp-check">
@@ -287,5 +287,5 @@ export function CreateScheduleDrawer({
 }
 
 function sourceLabel(s: string): string {
-  return ({ DEFERRED_EVENT: 'deferido na triagem', INSPECTION: 'apontado na inspeção', CLEANING: 'avaria da limpeza', FIELD_SERVICE: 'constatado no socorro', MANUAL: 'manual' } as Record<string, string>)[s] ?? s;
+  return ({ DEFERRED_EVENT: 'adiado na triagem', INSPECTION: 'apontado na inspeção', CLEANING: 'avaria da limpeza', FIELD_SERVICE: 'constatado no socorro', MANUAL: 'avulso' } as Record<string, string>)[s] ?? s;
 }

@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
+import { ChevronDown, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
 import {
   DAY_PLAN_SLOTS,
   OFFICE_STATUS_LABELS,
@@ -206,7 +206,7 @@ function GoalView({ plan }: { plan: DayPlan }) {
               </span>
               {i.atRisk && !i.releasedAt && (
                 <span className="wa-row__risk">
-                  <ShieldAlert size={13} aria-hidden /> Entre os carros de maior risco: inspecionar antes de soltar
+                  <ShieldAlert size={13} aria-hidden /> Entre os carros de maior risco: inspecionar antes de liberar
                 </span>
               )}
             </span>
@@ -256,7 +256,7 @@ function RiskBlock({ plan }: { plan: DayPlan }) {
   return (
     <section className="wa-risk">
       <header>
-        <b>Inspecionar antes de soltar</b>
+        <b>Inspecionar antes de liberar</b>
         <span>
           {plural(plan.riskCars.length, 'Este carro está', 'Estes carros estão')} na oficina e entre os 20 com mais chance de quebrar nos próximos 14 dias.
         </span>
@@ -288,7 +288,12 @@ function RiskBlock({ plan }: { plan: DayPlan }) {
 
 // --- Falha reincidente -------------------------------------------------------------------
 
-const chainTitle = (c: Pick<RepeatChain, 'times' | 'family' | 'spanDays'>) => `${c.times}ª vez por ${c.family} em ${c.spanDays} ${plural(c.spanDays, 'dia', 'dias')}`;
+/** Dias entre a primeira e a última vez contados pelas datas da linha do tempo, para o título e a linha baterem. */
+const chainSpan = (c: Pick<RepeatChain, 'spanDays' | 'days'>) => (c.days.length > 1 ? daysBetween(c.days[0]!, c.days[c.days.length - 1]!) : c.spanDays);
+const chainTitle = (c: Pick<RepeatChain, 'times' | 'family' | 'spanDays' | 'days'>) => {
+  const span = chainSpan(c);
+  return `${c.times}ª vez por ${c.family} em ${span} ${plural(span, 'dia', 'dias')}`;
+};
 
 /** Selo curto na linha da planilha: "3ª vez". A dica diz o sistema e o prazo. */
 export function RepeatChip({ chains }: { chains: RepeatChain[] | undefined }) {
@@ -363,7 +368,7 @@ function causeLead(c: RepeatChainDetail, k: RepeatCauses): string {
  * mesma falha em outros carros, com a contagem; a peça do conserto vem de complemento, quando há.
  * Sem base nenhuma, diz isso e o próximo passo.
  */
-function Causes({ c }: { c: RepeatChainDetail }) {
+function Causes({ c, showFix = true }: { c: RepeatChainDetail; showFix?: boolean }) {
   const k = c.causes;
   const top = k ? Math.max(...k.items.map((i) => i.cases)) : 0;
   return (
@@ -396,7 +401,7 @@ function Causes({ c }: { c: RepeatChainDetail }) {
           serviços abaixo.
         </p>
       )}
-      {c.fix && (
+      {showFix && c.fix && (
         <p className="wa-cause__part">
           Peça mais aplicada no conserto que encerrou, em carros iguais: <b>{c.fix.part}</b> ({c.fix.cases} de {c.fix.of}).{' '}
           {c.fixAlreadyTried ? 'Neste carro ela já foi trocada sem resolver: vale procurar a causa em volta dela.' : 'Neste carro ela ainda não foi trocada.'}
@@ -407,12 +412,12 @@ function Causes({ c }: { c: RepeatChainDetail }) {
 }
 
 /** O detalhe de um caso: linha do tempo, onde a causa costuma estar e o que já foi feito em cada vez. */
-function ChainDetail({ c, showLinks = true }: { c: RepeatChainDetail; showLinks?: boolean }) {
+function ChainDetail({ c, showLinks = true, showFix = true }: { c: RepeatChainDetail; showLinks?: boolean; showFix?: boolean }) {
   return (
     <div className="wa-chain">
       <Timeline days={c.days} />
       {/* A API anterior a esta regra não manda `causes`: o bloco só aparece com o contrato novo. */}
-      {c.causes !== undefined && <Causes c={c} />}
+      {c.causes !== undefined && <Causes c={c} showFix={showFix} />}
       <section className="wa-done">
         <h4>O que já foi feito neste carro</h4>
         <ol className="wa-eps">
@@ -462,16 +467,77 @@ export function RepeatAlert({ vehicleId, compact = false }: { vehicleId: string;
     staleTime: 5 * 60_000,
   });
   if (!data?.chains.length) return null;
+  if (compact)
+    return (
+      <div className="wa-alert wa-alert--compact" role="note">
+        {data.chains.map((c) => (
+          <RepeatSummary key={c.familyKey} c={c} />
+        ))}
+      </div>
+    );
   return (
-    <div className={`wa-alert${compact ? ' wa-alert--compact' : ''}`} role="note">
+    <div className="wa-alert" role="note">
       {data.chains.map((c) => (
         <div key={c.familyKey} className="wa-alert__one">
           <b className="wa-alert__t">
             <RotateCcw size={15} aria-hidden /> {chainTitle(c)}
           </b>
-          <ChainDetail c={c} showLinks={!compact} />
+          <ChainDetail c={c} showLinks />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** A causa que mais aparece nos consertos que encerraram a mesma falha em outros carros. */
+const topCause = (c: RepeatChainDetail) => (c.causes?.items.length ? c.causes.items.reduce((a, b) => (b.cases > a.cases ? b : a)) : null);
+
+/**
+ * R11: no painel Liberar (caixinha L) o aviso cabe em duas linhas: a causa mais comum e se a peça
+ * do conserto já foi trocada neste carro. "Ver o caso" abre o detalhe ali mesmo.
+ */
+function RepeatSummary({ c }: { c: RepeatChainDetail }) {
+  const [open, setOpen] = useState(false);
+  const k = c.causes;
+  const top = topCause(c);
+  const low = (t: string) => t.toLocaleLowerCase('pt-BR');
+  // A peça do conserto que já leva o nome da causa ("Compressor do ar-condicionado") não se repete.
+  const samePart = !!(top && c.fix && low(c.fix.part).includes(low(top.label)));
+  const cause =
+    k === undefined ? null : !top || !k ? (
+      'Ainda não há conserto em outro carro para comparar: registre o diagnóstico na OS.'
+    ) : (
+      <>
+        {k.confidence === 'HINT' ? 'Com poucos casos, em ' : 'Em '}
+        {k.scope === 'MODEL' ? 'carros iguais' : causePlace(c, k)}, a causa mais frequente foi <b>{low(top.label)}</b> ({top.cases} de {k.of} {plural(k.of, 'vez', 'vezes')}).
+      </>
+    );
+  const fix = !c.fix ? null : samePart ? (
+    c.fixAlreadyTried ? ' Neste carro essa peça já foi trocada sem resolver.' : ' Neste carro essa peça ainda não foi trocada.'
+  ) : (
+    <>
+      {' '}Peça mais usada no conserto: <b>{low(c.fix.part)}</b>, {c.fixAlreadyTried ? 'já trocada neste carro sem resolver.' : 'ainda não trocada neste carro.'}
+    </>
+  );
+  return (
+    <div className="wa-alert__one">
+      <div className="wa-sum__top">
+        <b className="wa-alert__t">
+          <RotateCcw size={15} aria-hidden /> Falha reincidente: {chainTitle(c)}
+        </b>
+        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm wa-sum__btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Recolher' : 'Ver o caso'}
+          <ChevronDown size={16} aria-hidden />
+        </button>
+      </div>
+      {(cause || fix) && (
+        <p className="wa-sum__p">
+          {cause}
+          {fix}
+        </p>
+      )}
+      {/* A peça do conserto já está na frase acima: o caso aberto não a repete. */}
+      {open && <ChainDetail c={c} showLinks={false} showFix={false} />}
     </div>
   );
 }
@@ -567,7 +633,7 @@ export function RepeatFailuresCard() {
                         <td>{c.family}</td>
                         <td>
                           <span className="tp-badge tp-badge--pending">
-                            {c.times} vezes em {c.spanDays} {plural(c.spanDays, 'dia', 'dias')}
+                            {c.times} vezes em {chainSpan(c)} {plural(chainSpan(c), 'dia', 'dias')}
                           </span>
                         </td>
                         <td>

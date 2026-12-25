@@ -60,15 +60,15 @@ export function candidateOf(r: GarageSheetRow): PlanCandidate | null {
   const partNote = withdraw ? `${withdraw === 1 ? '1 peça' : `${withdraw} peças`} a retirar no Almoxarifado` : null;
   if (ALMOST.has(r.stageKey)) return { row: r, slot: 'MORNING', next: NEXT_TEXT[r.stageKey] ?? 'Falta liberar', partNote, open };
   const started = tasks.some((t) => t.status !== 'PENDING');
-  const left = tasks.length ? `${open === 1 ? 'Falta 1 tarefa' : `Faltam ${open} de ${tasks.length} tarefas`}` : 'Sem tarefa lançada';
+  const left = tasks.length ? `${open === 1 ? 'Falta 1 serviço' : `Faltam ${open} de ${tasks.length} serviços`}` : 'Sem serviço lançado';
   if (started) {
     if (open <= 2) return { row: r, slot: 'AFTERNOON', next: left, partNote, open };
     if (open <= 5) return { row: r, slot: 'EVENING', next: left, partNote, open };
     return null;
   }
   // Por iniciar: o serviço ainda nem começou (ou voltou da inspeção para retrabalho).
-  const what = r.stageKey === 'REWORK' ? 'Refazer o serviço' : 'Iniciar o serviço';
-  const toStart = open === 1 ? `${what} (1 tarefa)` : `${what} (${open} tarefas)`;
+  const what = r.stageKey === 'REWORK' ? 'Refazer' : 'Iniciar';
+  const toStart = open === 1 ? `${what} 1 serviço` : `${what} ${open} serviços`;
   if (open === 1) return { row: r, slot: 'AFTERNOON', next: toStart, partNote, open };
   if (open >= 1 && open <= 3) return { row: r, slot: 'EVENING', next: toStart, partNote, open };
   return null;

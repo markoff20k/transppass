@@ -115,6 +115,13 @@ const START_CARD_QUESTIONS = new Set(
     'Qual a média de km por dia?',
     'Como está o MKBF do mês?',
     'O que está segurando a fila?',
+    // Redação nova das perguntas prontas (23/12/2026); as antigas acima seguem para o histórico gravado.
+    'Quantos carros estão em Bacalhau?',
+    'Quantos socorros foram resolvidos na rua este mês?',
+    'Como está o prazo da triagem este mês?',
+    'Quais falhas foram adiadas?',
+    'Quais carros estão indisponíveis?',
+    'Há carros com a leitura de km atrasada?',
   ].map(iaQuestionKey),
 );
 

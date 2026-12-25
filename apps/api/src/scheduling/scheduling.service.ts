@@ -443,7 +443,7 @@ export class SchedulingService implements OnApplicationBootstrap {
       await this.notifications.notify(tx, {
         role: UserRole.PCM,
         title: 'Kit separado',
-        body: 'O Estoque separou o kit da parada preventiva. Falta a reserva de equipe para sair da escala.',
+        body: 'O Almoxarifado separou o kit da parada preventiva. Falta a reserva de equipe para sair da escala.',
         entity: 'ScheduledMaintenance',
         entityId: id,
       });
@@ -733,7 +733,7 @@ export class SchedulingService implements OnApplicationBootstrap {
         return scope.map((s) =>
           s.maintenanceTask
             ? step(s.maintenanceTask.description, s.maintenanceTask.specialty?.name ?? null, s.maintenanceTask.estimatedMinutes)
-            : step(s.backlogItem?.description ?? 'Item do backlog', null, null),
+            : step(s.backlogItem?.description ?? 'Pendência do carro', null, null),
         );
       }
     }
@@ -803,7 +803,7 @@ export class SchedulingService implements OnApplicationBootstrap {
     // Em execução o carro já saiu da escala: kit, equipe e data não travam mais nada.
     if (s.status === ScheduleStatus.IN_EXECUTION) return { canLeaveSchedule: true, blockingReasons };
     if (!s.plannedDate) blockingReasons.push('Defina a data da parada');
-    if (!s.kitReady) blockingReasons.push('Kit ainda não separado pelo Estoque');
+    if (!s.kitReady) blockingReasons.push('Kit ainda não separado pelo Almoxarifado');
     if (!s.teamReserved) blockingReasons.push('Equipe ainda não reservada pela Manutenção');
     return { canLeaveSchedule: blockingReasons.length === 0, blockingReasons };
   }

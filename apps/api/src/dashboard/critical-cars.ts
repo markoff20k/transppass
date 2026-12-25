@@ -693,8 +693,8 @@ export async function computeVehicleScan(deps: CriticalDeps, vehicleId: string, 
   if (bacalhau) alerts.push({ kind: 'bacalhau', text: `Bacalhau: carro parado aguardando peça${wo ? ` na OS ${wo.code} desde ${fmtDay(wo.openedAt.slice(0, 10))}` : ''}` });
   else if (wo && stopped) alerts.push({ kind: 'stopped', text: `Carro parado: OS ${wo.code} desde ${fmtDay(wo.openedAt.slice(0, 10))}, etapa "${wo.stage.label}"${wo.stage.owner ? ` (com ${wo.stage.owner})` : ''}` });
   const waitingPart = reqs.filter((p) => p.blocksTask && (p.status === 'Aguardando peça' || p.stock === 0));
-  if (waitingPart.length) alerts.push({ kind: 'part', text: `${waitingPart.length} pedido(s) de material sem saldo segurando serviço: ${waitingPart.slice(0, 3).map((p) => `${p.material} (${p.materialCode})`).join('; ')}` });
-  if (awaiting.length) alerts.push({ kind: 'awaiting', text: `${awaiting.length} OS aguardando atuação (carro disponível): ${awaiting.map((w) => w.code).join(', ')}` });
+  if (waitingPart.length) alerts.push({ kind: 'part', text: `${waitingPart.length === 1 ? '1 solicitação de material sem saldo segurando serviço' : `${waitingPart.length} solicitações de material sem saldo segurando serviço`}: ${waitingPart.slice(0, 3).map((p) => `${p.material} (${p.materialCode})`).join('; ')}` });
+  if (awaiting.length) alerts.push({ kind: 'awaiting', text: `${awaiting.length} OS ${awaiting.length === 1 ? 'aguarda' : 'aguardam'} atuação (carro disponível): ${awaiting.map((w) => w.code).join(', ')}` });
   if (mkbfCar.unscheduledReturns >= 2 && mkbfCar.mkbf !== null && mkbfGroup.mkbf !== null && mkbfCar.mkbf < mkbfGroup.mkbf * 0.7) {
     alerts.push({ kind: 'mkbf', text: `MKBF do carro ${fmtInt(mkbfCar.mkbf)} km, ${fmtInt((1 - mkbfCar.mkbf / mkbfGroup.mkbf) * 100)}% abaixo do grupo ${groupName} (${fmtInt(mkbfGroup.mkbf)} km), com ${mkbfCar.unscheduledReturns} quebras` });
   }

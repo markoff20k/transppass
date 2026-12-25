@@ -510,7 +510,7 @@ export class GarageService {
     if (!ids.length) throw new BadRequestException('Escolha o mecânico');
     const found = await this.prisma.technician.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, isActive: true } });
     const byId = new Map(found.map((t) => [t.id, t]));
-    if (ids.some((id) => !byId.has(id) || (!byId.get(id)!.isActive && !keep.includes(id)))) throw new BadRequestException('Técnico inválido ou inativo');
+    if (ids.some((id) => !byId.has(id) || (!byId.get(id)!.isActive && !keep.includes(id)))) throw new BadRequestException('Mecânico inválido ou inativo');
     return ids.map((id) => nicknameOf(byId.get(id)?.name) ?? '');
   }
 
@@ -540,8 +540,8 @@ export class GarageService {
     const leader = await this.confirm.verify(input.confirmToken, sessionUserId);
     const state = await this.releaseState(workOrderId);
     const task = state.tasks.find((t) => t.id === input.taskId);
-    if (!task) throw new BadRequestException('Tarefa não encontrada nesta ficha.');
-    if (task.status !== TaskStatus.IN_PROGRESS) throw new BadRequestException('Só a tarefa em andamento pode ser concluída. Confira a lista da ficha.');
+    if (!task) throw new BadRequestException('Serviço não encontrado nesta ficha.');
+    if (task.status !== TaskStatus.IN_PROGRESS) throw new BadRequestException('Só o serviço em andamento pode ser concluído. Confira a lista da ficha.');
 
     const subsystem = subsystemByCode(task.subsystemCode);
     let finish = {};
@@ -562,7 +562,7 @@ export class GarageService {
       entityId: workOrderId,
       after: { task: task.code, foundCode: input.foundCode ?? null, sessionUserId },
     });
-    return { workOrderId, message: `Tarefa ${task.code} concluída.` };
+    return { workOrderId, message: `Serviço ${task.code} concluído.` };
   }
 
   // --- Caixinha O: carro na rua com a ficha aberta -------------------------------
@@ -819,8 +819,8 @@ export class GarageService {
         blocksTask,
         stopped: false,
         message: blocksTask
-          ? 'Peça pedida. Sem saldo: o serviço fica aguardando a peça.'
-          : 'Peça pedida. Há saldo: o serviço segue e a peça fica a retirar.',
+          ? 'Peça solicitada. Sem saldo: o serviço fica parado esperando a peça.'
+          : 'Peça solicitada. Há saldo: o serviço segue e a peça fica a retirar.',
       };
     }
 
@@ -836,7 +836,7 @@ export class GarageService {
     const missing = requested.filter((r) => r.blocksTask);
     const alreadyStopped = open.some((r) => r.status === MaterialRequestStatus.WAITING_PART);
     const toStop = missing.length || alreadyStopped ? missing : requested;
-    if (!open.length) throw new BadRequestException('Não há peça pedida nesta ficha. Escolha a peça que falta.');
+    if (!open.length) throw new BadRequestException('Não há peça solicitada nesta ficha. Escolha a peça que falta.');
     if (!toStop.length) return { workOrderId, requestId, blocksTask: true, stopped: true, message: 'O carro já está parado esperando peça.' };
 
     const reason = await this.partWaitingReason(input.reasonCodeId);
@@ -846,7 +846,7 @@ export class GarageService {
         requestId,
         blocksTask: true,
         stopped: false,
-        message: 'Peça pedida. Para marcar o carro como parado, o Estoque precisa informar o motivo da espera.',
+        message: 'Peça solicitada. Para marcar o carro como parado, o Almoxarifado precisa informar o motivo da espera.',
       };
     }
     const expectedAt = input.expectedAt ?? new Date(Date.now() + DEFAULT_PART_WAIT_HOURS * HOUR_MS);
@@ -1711,9 +1711,9 @@ export function blockersOf(detail: WorkOrderDetail, isCorrective: IsCorrective =
     out.push({
       what:
         running.length === 1
-          ? `A tarefa da preventiva ${codes} está em andamento`
-          : `${running.length} tarefas da preventiva em andamento: ${codes}${more > 0 ? ` e mais ${more}` : ''}`,
-      who: 'Líder: marcar a tarefa como concluída na OS quando o mecânico avisar',
+          ? `O serviço da preventiva ${codes} está em andamento`
+          : `${running.length} serviços da preventiva em andamento: ${codes}${more > 0 ? ` e mais ${more}` : ''}`,
+      who: 'Líder: marcar o serviço como concluído na OS quando o mecânico avisar',
     });
   }
 

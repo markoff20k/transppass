@@ -59,12 +59,12 @@ const OUT: ReadonlySet<VehicleStatus> = new Set<VehicleStatus>([
 
 /** Carro fora da Garagem (sem entrada na fila): situação, família, etapa por extenso, com quem, o que falta. */
 const STATUS_SIT: Partial<Record<VehicleStatus, [string, SituationFamily, string, string, string]>> = {
-  AWAITING_TRIAGE: ['Triagem', 'wait', 'Aguardando triagem', 'Manutenção', 'triar a falha'],
-  FIELD_SERVICE: ['Socorro', 'stuck', 'Socorro em campo', 'Socorro', 'trazer o carro à garagem'],
-  AWAITING_MAINTENANCE: ['Fila da garagem', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'],
-  IN_MAINTENANCE: ['Em execução', 'run', 'Em manutenção', 'Mecânico', 'concluir o serviço'],
+  AWAITING_TRIAGE: ['Triagem', 'wait', 'Aguarda triagem', 'Manutenção', 'triar a falha'],
+  FIELD_SERVICE: ['Socorro', 'stuck', 'Socorro na rua', 'Socorro', 'trazer o carro à garagem'],
+  AWAITING_MAINTENANCE: ['Fila da garagem', 'wait', 'Na fila da garagem', 'Mecânico', 'iniciar o atendimento'],
+  IN_MAINTENANCE: ['Serviço', 'run', 'Em manutenção', 'Mecânico', 'concluir o serviço'],
   AWAITING_PART: ['Bacalhau', 'stuck', 'Esperando peça', 'Almoxarifado', 'entregar a peça'],
-  IN_INSPECTION: ['A inspecionar', 'run', 'Aguardando inspeção', 'Inspetor', 'inspecionar o serviço'],
+  IN_INSPECTION: ['A inspecionar', 'run', 'Falta inspeção', 'Inspetor', 'inspecionar o serviço'],
   IN_CLEANING: ['Em limpeza', 'run', 'Em limpeza', 'Limpeza', 'terminar a limpeza'],
   OUT_OF_SERVICE: ['Parado', 'wait', 'Fora de serviço', 'Manutenção', 'definir o destino'],
 };
@@ -181,7 +181,7 @@ function rowsOf(vehicles: DashboardVehicle[], queue: QueueEntryRow[], now: numbe
       [sit, fam, stage, owner, action] = STATUS_SIT.AWAITING_PART!;
       if (q?.stage) ({ text: detail, n: bacalhau } = splitBacalhau(q.stage.detail));
     } else if (q && q.status === 'WAITING' && !blocked) {
-      [sit, fam, stage, owner, action] = ['Fila da garagem', 'wait', 'Na fila da valeta', 'Mecânico', 'iniciar o atendimento'];
+      [sit, fam, stage, owner, action] = ['Fila da garagem', 'wait', 'Na fila da garagem', 'Mecânico', 'iniciar o atendimento'];
       detail = `${rank.get(v.code) ?? q.position}º da fila`;
     } else if (q?.stage) {
       const s = situationOf(q.stage);
@@ -683,15 +683,15 @@ function CarBack({
           <span>MKBF</span>
           <b>{!l ? '…' : l.mkbf == null ? '—' : <>{formatNumber(l.mkbf)}<small> km</small></>}</b>
         </div>
-        <div title="Voltas à oficina pelo mesmo sistema em 30 dias">
-          <span>Retornos</span>
+        <div title="Quebras nos últimos 30 dias (fichas A, S e T)">
+          <span>Quebras</span>
           <b>{num(l?.returns)}</b>
         </div>
         <div title="OS abertas nos últimos 30 dias, a atual incluída">
           <span>OS</span>
           <b>{l ? formatNumber(osCount) : '…'}</b>
         </div>
-        <div title="Tempo fora da operação nos últimos 30 dias, a parada atual incluída">
+        <div title="Tempo indisponível nos últimos 30 dias, a parada atual incluída">
           <span>Parado</span>
           <b>
             {down >= 24 ? (

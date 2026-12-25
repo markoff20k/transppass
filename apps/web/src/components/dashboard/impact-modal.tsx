@@ -187,7 +187,7 @@ function ImpactReading({ ia }: { ia: Reading }) {
       ) : ia.error && !r ? (
         <p className="ind-ia__error" role="alert">
           <TriangleAlert size={16} aria-hidden />
-          <span>{ia.error instanceof ApiError ? ia.error.message : 'Não foi possível redigir a leitura agora.'}</span>
+          <span>{ia.error instanceof ApiError ? ia.error.message : 'Não foi possível redigir a leitura agora. Tente novamente.'}</span>
         </p>
       ) : r ? (
         <div className={`ind-ia__body${ia.stale ? ' is-stale' : ''}`}>

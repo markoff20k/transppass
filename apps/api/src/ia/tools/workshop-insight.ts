@@ -26,6 +26,7 @@ import {
 } from '@app/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { STOPS_VEHICLE } from '../../common/manual-work-order';
+import { iaName } from '../../common/brand';
 import { MIN_KM_14D } from '../../garage/advice/breakdown-risk';
 import { CLOSED_AFTER_DAYS } from '../../garage/advice/repeat-failures';
 import type { IaToolDef } from '../ia-tools.service';
@@ -106,13 +107,13 @@ export const RECORDS_TOOL_NAME = 'fichas_manutencao';
 export const DOWNTIME_TOOL_NAME = 'tempo_parado';
 
 /** A definição única de reincidência, a da tela Falhas reincidentes. */
-export const REPEAT_RULE = `Falha reincidente = a mesma família de defeito constatado voltando no mesmo carro em até ${REPEAT_WINDOW_DAYS} dias (fichas de quebra: recolhida anormal, socorro e troca). Fichas da mesma família a menos de 48 h uma da outra são a mesma vez. A cadeia aparece enquanto a última vez tem até ${REPEAT_RECENT_DAYS} dias; com ${CLOSED_AFTER_DAYS} dias sem nova volta ela se encerra e a última ficha é a que resolveu. Os dias são contados do último dia completo com ficha de quebra ("contaValeAte"), não do dia de hoje. Só carros da frota.`;
-export const RISK_RULE = `Pontos do carro = 3 × quebras nos últimos 30 dias + quebras nos últimos 90 dias + 2 × falhas voltando nos últimos 60 dias (a mesma definição de Falhas reincidentes), todos contados até o último dia completo com ficha de quebra ("contaValeAte"). Quebra = ficha de recolhida anormal, socorro ou troca, a régua do MKBF. Entram só os carros rodando (pelo menos ${MIN_KM_14D} km nos 14 dias anteriores). A lista traz os ${RISK_LIST_SIZE} carros com mais pontos e aponta quem tem mais chance de quebrar nos próximos ${RISK_HORIZON_DAYS} dias. É diferente de "Carros críticos", que é o ranking do que já aconteceu no período.`;
+export const REPEAT_RULE = `Falha reincidente = a mesma família de defeito constatado de novo no mesmo carro em até ${REPEAT_WINDOW_DAYS} dias (fichas de quebra: recolhida anormal, socorro e troca). Fichas da mesma família a menos de 48 h uma da outra são a mesma vez. A cadeia aparece enquanto a última vez tem até ${REPEAT_RECENT_DAYS} dias; com ${CLOSED_AFTER_DAYS} dias sem nova volta ela se encerra e a última ficha é a que resolveu. Os dias são contados do último dia completo com ficha de quebra ("contaValeAte"), não do dia de hoje. Só carros da frota.`;
+export const RISK_RULE = `Pontos do carro = 3 × quebras nos últimos 30 dias + quebras nos últimos 90 dias + 2 × falhas reincidentes nos últimos 60 dias (a mesma definição de Falhas reincidentes), todos contados até o último dia completo com ficha de quebra ("contaValeAte"). Quebra = ficha de recolhida anormal, socorro ou troca, a régua do MKBF. Entram só os carros rodando (pelo menos ${MIN_KM_14D} km nos 14 dias anteriores). A lista traz os ${RISK_LIST_SIZE} carros com mais pontos e aponta quem tem mais chance de quebrar nos próximos ${RISK_HORIZON_DAYS} dias. É diferente de "Carros críticos", que é o ranking do que já aconteceu no período.`;
 export const PLAN_RULE = `Plano de hoje = até ${DAY_PLAN_MAX_CARS} carros parados na oficina que dá para liberar hoje, em ordem, cada um com a meta de horário (${Object.values(DAY_PLAN_SLOTS)
   .map((s) => s.label.toLowerCase())
   .join(', ')}). Carro em Bacalhau fica fora do plano. Horas que voltam = horas de operação que o carro recupera hoje se sair na meta; os pontos são essas horas ÷ horas exigidas da frota no dia. O plano é montado na primeira leitura do dia e fica o mesmo até alguém usar "Refazer o plano" na Garagem; os status são os de agora.`;
 export const DOWNTIME_CAUSE_RULE =
-  'Tempo parado por causa = tempo que cada trecho do relógio de parada das OS ficou DENTRO do período, por etapa (Fila, Material, Execução, Inspeção, Limpeza, Aguardando liberação). Entra o trecho que começou antes do período e o que ainda está aberto (conta até agora), inclusive de OS ainda não liberada. OS avulsa (aberta à mão, que só sinaliza) e OS ligada não contam. É medido pelo sistema: só existe a partir das OS abertas no sistema, o histórico importado não tem.';
+  'Tempo parado por etapa = tempo que cada trecho do relógio de parada das OS ficou DENTRO do período, por etapa (Fila, Material, Execução, Inspeção, Limpeza, Aguarda liberar). Entra o trecho que começou antes do período e o que ainda está aberto (conta até agora), inclusive de OS ainda não liberada. OS avulsa (que só sinaliza) e OS ligada não contam. É medido pelo sistema: só existe a partir das OS abertas no sistema, o histórico do sistema anterior não tem.';
 export const DOWNTIME_WO_RULE =
   'Tempo parado por OS = média da quebra à liberação. Dois métodos, um só por período: MEDIDO nas OS liberadas pelo sistema com o carro parado; sem nenhuma no período, ESTIMADO pela operação e pelas fichas = horas paradas da disponibilidade ÷ quebras (recolhida anormal, socorro e troca). Medido e estimado nunca se comparam.';
 
@@ -211,7 +212,7 @@ export async function planOut(deps: WorkshopInsightDeps) {
     return {
       plano: 'Plano de hoje',
       dia: fmtDay(today),
-      aindaNaoMontado: 'O plano de hoje ainda não foi montado: ele é montado na primeira vez que alguém abre a tela Garagem / Fila no dia. Não quer dizer que não há carro para liberar.',
+      aindaNaoMontado: 'O plano de hoje ainda não foi montado: ele é montado na primeira vez que alguém abre a tela Garagem no dia. Não quer dizer que não há carro para liberar.',
       enquantoIsso: 'Os carros parados agora, por etapa e por status da Garagem, estão em frota_agora; a ordem de atendimento está em fila.',
     };
   }
@@ -225,7 +226,7 @@ export async function planOut(deps: WorkshopInsightDeps) {
     statusLidosEm: fmtStamp(p.generatedAt),
     frase: p.headline,
     complemento: p.subline,
-    fraseRedigidaPor: p.written ? 'ia.Transppass (os números são do sistema)' : 'sistema',
+    fraseRedigidaPor: p.written ? `${iaName()} (os números são do sistema)` : 'sistema',
     carrosNoPlano: p.total,
     liberadosHoje: p.released,
     faltamLiberar: p.total - p.released,
@@ -245,7 +246,7 @@ export async function planOut(deps: WorkshopInsightDeps) {
       statusNaGaragem: OFFICE_STATUS_LABELS[i.status],
       liberadoAs: i.releasedAt ? fmtHour(i.releasedAt) : null,
       horasQueVoltam: i.hoursBack,
-      ...(i.atRisk ? { carroEmRisco: 'está entre os Carros em risco: inspecionar antes de soltar' } : {}),
+      ...(i.atRisk ? { carroEmRisco: 'está entre os Carros em risco: inspecionar antes de liberar' } : {}),
     })),
     inspecionarAntesDeSoltar: {
       oQueE: 'Carros da lista Carros em risco que estão na oficina agora.',
@@ -813,7 +814,7 @@ export async function downtimeOut(deps: WorkshopInsightDeps, i: DowntimeInput) {
 
   // --- Por causa (cartão "Tempo parado por causa") ---
   const causeHead = {
-    cartao: 'Tempo parado por causa',
+    cartao: 'Tempo parado por etapa',
     metodo: 'MEDIDO pelo relógio de parada das OS do sistema',
     periodo: fmtRange(d.from, d.to),
     ...(d.from !== de || d.to !== ate ? { periodoPedido: fmtRange(de, ate), obs: 'O período não passa de hoje.' } : {}),
@@ -821,7 +822,7 @@ export async function downtimeOut(deps: WorkshopInsightDeps, i: DowntimeInput) {
     unidade: 'horas',
   };
   const noCause = since
-    ? `${NO_DATA}: nenhum trecho de parada medido em ${fmtRange(d.from, d.to)}. O tempo parado por causa é medido desde ${fmtDay(since)}. ${internalNote('antes desse dia não há medição por causa: não trate como zero hora parada.')}`
+    ? `${NO_DATA}: nenhum trecho de parada medido em ${fmtRange(d.from, d.to)}. O tempo parado por etapa é medido desde ${fmtDay(since)}. ${internalNote('antes desse dia não há medição por etapa: não trate como zero hora parada.')}`
     : `${NO_DATA}: ainda não há OS com tempo parado medido. ${internalNote('não trate como zero hora parada.')}`;
   let porCausa: Record<string, unknown>;
   if (vehicle) {
@@ -920,7 +921,7 @@ export function buildWorkshopInsightTools(deps: WorkshopInsightDeps): IaToolDef[
     {
       name: PLAN_TOOL_NAME,
       description:
-        'O Plano de hoje da oficina, o mesmo do topo da Garagem: os carros parados que dá para liberar hoje, em ordem, cada um com a OS, a falha, o que falta para liberar, a peça, a meta de horário (até as 10h, até as 15h, até o fim do dia), o status de agora na Garagem (Pendente, Serviço, Aguardando, Bacalhau) e as horas de operação que voltam; quantos já foram liberados; as horas e os pontos de disponibilidade que o plano devolve; quantos carros estão parados na oficina e quantos em Bacalhau (fora do plano); e os Carros em risco que estão na oficina agora, para inspecionar antes de soltar. QUANDO USAR: "qual é o plano de hoje / do dia", "o que a oficina libera hoje", "quais carros saem até as 10h", "quanto o plano devolve de disponibilidade", "como está o cumprimento do plano". O sistema calcula tudo; cite os carros pelo prefixo que vier. Não recebe parâmetros.',
+        'O Plano de hoje da oficina, o mesmo do topo da Garagem: os carros parados que dá para liberar hoje, em ordem, cada um com a OS, a falha, o que falta para liberar, a peça, a meta de horário (até as 10h, até as 15h, até o fim do dia), o status de agora na Garagem (Pendente, Serviço, Aguardando, Bacalhau) e as horas de operação que voltam; quantos já foram liberados; as horas e os pontos de disponibilidade que o plano devolve; quantos carros estão parados na oficina e quantos em Bacalhau (fora do plano); e os Carros em risco que estão na oficina agora, para inspecionar antes de liberar. QUANDO USAR: "qual é o plano de hoje / do dia", "o que a oficina libera hoje", "quais carros saem até as 10h", "quanto o plano devolve de disponibilidade", "como está o cumprimento do plano". O sistema calcula tudo; cite os carros pelo prefixo que vier. Não recebe parâmetros.',
       schema: planSchema,
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       label: () => 'Plano de hoje',
@@ -928,7 +929,7 @@ export function buildWorkshopInsightTools(deps: WorkshopInsightDeps): IaToolDef[
     },
     {
       name: REPEATS_TOOL_NAME,
-      description: `Falhas reincidentes, a mesma lista da Garagem: carros em que a mesma família de defeito constatado voltou em até ${REPEAT_WINDOW_DAYS} dias (esta é a ÚNICA definição de reincidência a usar; a "reincidência" de carros críticos e do raio-x é outra conta, por período). Sem "carro": todas as cadeias abertas agora na frota (carro, falha, quantas vezes, em quantos dias, datas, quantas foram socorro na rua, OS aberta agora), a contagem por falha e o resumo dos últimos 6 meses (quebras com defeito constatado, voltas e voltas com socorro), com total e paginação. Com "carro": vez a vez, o que foi constatado, o que foi feito e as peças aplicadas, a taxa de volta de cada serviço em carros iguais, onde a causa costuma estar (o item da ficha que encerrou a mesma falha em outros carros) e a peça do conserto que encerrou. QUANDO USAR: "quais falhas estão voltando", "que carros têm falha reincidente", "o 81759 voltou com a mesma falha: o que já foi feito e onde costuma estar a causa", "que serviço não resolveu". A saída diz até que dia há ficha de quebra carregada.`,
+      description: `Falhas reincidentes, a mesma lista da Garagem: carros em que a mesma família de defeito constatado voltou em até ${REPEAT_WINDOW_DAYS} dias (esta é a ÚNICA definição de reincidência a usar; a "reincidência" de carros críticos e do raio-x é outra conta, por período). Sem "carro": todas as cadeias abertas agora na frota (carro, falha, quantas vezes, em quantos dias, datas, quantas foram socorro na rua, OS aberta agora), a contagem por falha e o resumo dos últimos 6 meses (quebras com defeito constatado, voltas e voltas com socorro), com total e paginação. Com "carro": vez a vez, o que foi constatado, o que foi feito e as peças aplicadas, a taxa de volta de cada serviço em carros iguais, onde a causa costuma estar (o item da ficha que encerrou a mesma falha em outros carros) e a peça do conserto que encerrou. QUANDO USAR: "quais falhas são reincidentes", "que carros têm falha reincidente", "o 81759 voltou com a mesma falha: o que já foi feito e onde costuma estar a causa", "que serviço não resolveu". A saída diz até que dia há ficha de quebra.`,
       schema: repeatsSchema,
       inputSchema: {
         type: 'object',
@@ -945,7 +946,7 @@ export function buildWorkshopInsightTools(deps: WorkshopInsightDeps): IaToolDef[
     },
     {
       name: RISK_TOOL_NAME,
-      description: `Carros em risco, a mesma lista do cartão do Dashboard: os ${RISK_LIST_SIZE} carros com mais chance de quebrar nos próximos ${RISK_HORIZON_DAYS} dias, pelos pontos que o sistema calcula (3 × quebras em 30 dias + quebras em 90 dias + 2 × falhas voltando em 60 dias; só carros rodando). Para cada carro: posição, quebras em 30 e 90 dias, falhas voltando, o motivo em palavras e, se está na oficina agora, o status na Garagem. Traz também quantos estão na oficina e quantos rodando, a lista por modelo e o acerto da conta medido no histórico (de cada 20 apontados, quantos quebraram em 14 dias, contra o normal da frota). QUANDO USAR: "quais carros têm mais risco de quebrar", "quais carros de risco estão na oficina", "o 81759 está em risco?", "a conta de risco acerta?". NÃO é "Carros críticos" (ranking do que já aconteceu no período: quebras, custo, reincidência e tempo parado). A saída diz até que dia há km carregado: a lista vale a partir do dia seguinte.`,
+      description: `Carros em risco, a mesma lista do cartão do Dashboard: os ${RISK_LIST_SIZE} carros com mais chance de quebrar nos próximos ${RISK_HORIZON_DAYS} dias, pelos pontos que o sistema calcula (3 × quebras em 30 dias + quebras em 90 dias + 2 × falhas reincidentes em 60 dias; só carros rodando). Para cada carro: posição, quebras em 30 e 90 dias, falhas reincidentes, o motivo em palavras e, se está na oficina agora, o status na Garagem. Traz também quantos estão na oficina e quantos rodando, a lista por modelo e o acerto da conta medido no histórico (de cada 20 apontados, quantos quebraram em 14 dias, contra o normal da frota). QUANDO USAR: "quais carros têm mais risco de quebrar", "quais carros de risco estão na oficina", "o 81759 está em risco?", "a conta de risco acerta?". NÃO é "Carros críticos" (ranking do que já aconteceu no período: quebras, custo, reincidência e tempo parado). A saída diz até que dia há km: a lista vale a partir do dia seguinte.`,
       schema: riskSchema,
       inputSchema: {
         type: 'object',
@@ -960,7 +961,7 @@ export function buildWorkshopInsightTools(deps: WorkshopInsightDeps): IaToolDef[
     },
     {
       name: RECORDS_TOOL_NAME,
-      description: `Fichas de manutenção do histórico da oficina (na tela, o cartão Fichas de manutenção da página do carro): cada ficha com data, carro, tipo (garagem, recolhida normal, recolhida anormal, socorro, troca, valetamento, preventiva...), defeito alegado e constatado, o que foi feito, linha, mecânico, os serviços (com km do serviço e KM LIM) e as peças aplicadas com custo. Filtra por período, carro, tipo, só quebras, só preventivas, texto (alegado, constatado ou o que foi feito), serviço, peça, matrícula do mecânico e linha. Devolve o total do recorte, quantas são quebras, quantas têm item preventivo, o custo das peças, a contagem por tipo, os carros com mais fichas e a lista paginada ("mostrando N de M"), além de até que dia há ficha carregada. QUANDO USAR: "quantas fichas a oficina abriu em novembro, por tipo", "quando foi a última troca de embreagem do 81759", "o que foi feito na preventiva de outubro do 80412", "quais carros tiveram ficha de freio em novembro", "quantas fichas o mecânico 1234 fez em dezembro", "histórico do carro". Não são as OS abertas no sistema. Sem período: com "carro", o histórico inteiro dele; sem carro, os ${RECORDS_DEFAULT_DAYS} dias até a última ficha carregada. Para contar, o total já vem pronto: nunca conte pela lista, que é só uma página.`,
+      description: `Fichas de manutenção do histórico da oficina (na tela, o cartão Fichas de manutenção da página do carro): cada ficha com data, carro, tipo (garagem, recolhida normal, recolhida anormal, socorro, troca, valetamento, preventiva e outros), defeito alegado e constatado, o que foi feito, linha, mecânico, os serviços (com km do serviço e KM LIM) e as peças aplicadas com custo. Filtra por período, carro, tipo, só quebras, só preventivas, texto (alegado, constatado ou o que foi feito), serviço, peça, matrícula do mecânico e linha. Devolve o total do recorte, quantas são quebras, quantas têm item preventivo, o custo das peças, a contagem por tipo, os carros com mais fichas e a lista paginada ("mostrando N de M"), além de até que dia há ficha. QUANDO USAR: "quantas fichas a oficina abriu em novembro, por tipo", "quando foi a última troca de embreagem do 81759", "o que foi feito na preventiva de outubro do 80412", "quais carros tiveram ficha de freio em novembro", "quantas fichas o mecânico 1234 fez em dezembro", "histórico do carro". Não são as OS abertas no sistema. Sem período: com "carro", o histórico inteiro dele; sem carro, os ${RECORDS_DEFAULT_DAYS} dias até a última ficha. Para contar, o total já vem pronto: nunca conte pela lista, que é só uma página.`,
       schema: recordsSchema,
       inputSchema: {
         type: 'object',
@@ -989,7 +990,7 @@ export function buildWorkshopInsightTools(deps: WorkshopInsightDeps): IaToolDef[
     {
       name: DOWNTIME_TOOL_NAME,
       description:
-        'Tempo parado, com as mesmas contas dos dois cartões do Dashboard, dizendo qual é medido e qual é estimado. (1) "Tempo parado por causa": horas paradas dentro do período por etapa (Fila, Material, Execução, Inspeção, Limpeza, Aguardando liberação), com a parte de cada uma, quantos carros pararam, a média por carro, os carros com mais tempo parado e quantos trechos seguem abertos; sempre MEDIDO pelo relógio das OS do sistema, inclui a parada que começou antes do período e a de OS ainda aberta. (2) "Tempo parado por OS": a média da quebra à liberação, MEDIDA nas OS liberadas pelo sistema ou, sem nenhuma no período (todo o histórico importado), ESTIMADA pela operação e pelas fichas (horas paradas da disponibilidade ÷ quebras), com o período usado e a comparação com o período anterior. QUANDO USAR: "onde o carro parado mais ficou: fila, peça ou execução", "quanto tempo os carros esperaram peça", "qual o tempo médio de carro parado em novembro", "quais carros ficaram mais tempo parados", "tempo parado do 81759". Sem "de" e "ate" vale o mês corrente até hoje. Quando vier "Sem dados para este período", diga isso e desde quando há medição: nunca zero.',
+        'Tempo parado, com as mesmas contas dos dois cartões do Dashboard, dizendo qual é medido e qual é estimado. (1) "Tempo parado por etapa": horas paradas dentro do período por etapa (Fila, Material, Execução, Inspeção, Limpeza, Aguarda liberar), com a parte de cada uma, quantos carros pararam, a média por carro, os carros com mais tempo parado e quantos trechos seguem abertos; sempre MEDIDO pelo relógio das OS do sistema, inclui a parada que começou antes do período e a de OS ainda aberta. (2) "Tempo parado por OS": a média da quebra à liberação, MEDIDA nas OS liberadas pelo sistema ou, sem nenhuma no período (todo o histórico do sistema anterior), ESTIMADA pela operação e pelas fichas (horas paradas da disponibilidade ÷ quebras), com o período usado e a comparação com o período anterior. QUANDO USAR: "onde o carro parado mais ficou: fila, peça ou execução", "quanto tempo os carros esperaram peça", "qual o tempo médio de carro parado em novembro", "quais carros ficaram mais tempo parados", "tempo parado do 81759". Sem "de" e "ate" vale o mês corrente até hoje. Quando vier "Sem dados para este período", diga isso e desde quando há medição: nunca zero.',
       schema: downtimeSchema,
       inputSchema: {
         type: 'object',

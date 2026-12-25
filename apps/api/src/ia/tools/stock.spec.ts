@@ -99,7 +99,7 @@ describe('almoxarifado', () => {
     const { tool } = almox({ requests: [r] });
     const out = (await tool.run({ foco: 'pedidos' })) as Record<string, any>;
     expect(out.alertas).toContain('1 peça com prazo vencido travando carro na oficina (80002)');
-    expect(out.alertas).toContain('1 carro em Bacalhau (parado aguardando peça, a etapa Bacalhau do fluxo da garagem): 80002');
+    expect(out.alertas).toContain('1 carro em Bacalhau (parado por peça, a etapa Bacalhau do fluxo da garagem): 80002');
     expect(out.pedidos.comPrazoVencido[0]).toMatchObject({ carro: '80002', prazoVencidoHa: '2 dias', motivo: 'Sem saldo em estoque' });
   });
 });

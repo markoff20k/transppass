@@ -109,7 +109,7 @@ export interface KpiProps {
 const HOT: Partial<Record<KpiTone, number>> = { danger: 3, pending: 2, warn: 1 };
 const NO_DATA = 'Sem dados para este período';
 
-const RowContext = createContext<{ loading: boolean; fit: string; ink: boolean }>({ loading: false, fit: '', ink: false });
+const RowContext = createContext<{ loading: boolean; fit: string; ink: boolean; plain: boolean }>({ loading: false, fit: '', ink: false, plain: false });
 
 const digitsOf = (v: number | string) => String(v).replace(/\D/g, '').length;
 const textOf = (v: number | string) => (typeof v === 'number' ? v.toLocaleString('pt-BR') : v);
@@ -168,11 +168,13 @@ const DS_WIDTH = 484;
  * vizinhas com o mesmo número de indicadores saem iguais. O conteúdo largo se resolve dentro da peça
  * (o número em tinta encolhe, o percentual entra no disco do anel, o total vai para baixo do anel).
  */
-function pickLayout(W: number, n: number, lead: boolean, dist: boolean): Layout {
+function pickLayout(W: number, n: number, lead: boolean, dist: boolean, stack = false): Layout {
   const k = W >= 2000 ? 1.2 : 1;
   const gap = 8 * k;
   const avail = W - 2 * gap - (n - 1) * gap;
   const flat = avail / n;
+  // Página de medidas: todas as fileiras com o nome em cima e o número embaixo, na mesma altura.
+  if (stack && flat >= STACK_MIN * k) return { lay: 'stack', cols: n, lg: 1, ds: false };
   if (flat >= SIDE_MIN * k) {
     // Colunas iguais em toda fileira (a peça com a distribuição é a exceção, porque precisa da largura).
     // Só em fileira apertada o destaque fica com o piso de LEAD_MIN, tirado da sobra das outras (que não
@@ -205,17 +207,22 @@ export interface KpiRowProps {
   loadingLabel?: string;
   /** `false` desliga a escolha automática do destaque. */
   autoLead?: boolean;
+  /**
+   * Fileira de medidas (página Indicadores): sempre nome em cima, número grande embaixo e leitura no pé,
+   * com a contagem em tinta (sem lente). O anel pequeno fica só onde o número é parte de um total.
+   */
+  stack?: boolean;
   className?: string;
 }
 
-export function KpiRow({ children, label = 'Indicadores', loading = false, busy = false, loadingLabel = 'Carregando', autoLead = true, className }: KpiRowProps) {
+export function KpiRow({ children, label = 'Indicadores', loading = false, busy = false, loadingLabel = 'Carregando', autoLead = true, stack = false, className }: KpiRowProps) {
   const host = useRef<HTMLDivElement>(null);
   const kids = Children.toArray(children).filter(isValidElement) as ReactElement<KpiProps>[];
   const props = kids.map((c) => (c.type === Kpi ? c.props : null));
 
   // Destaque: o que a tela marcou; senão, o mais grave entre as contagens acesas.
   let lead = props.findIndex((p) => p?.lead === true);
-  if (lead < 0 && autoLead && !loading) {
+  if (lead < 0 && autoLead && !stack && !loading) {
     let best = 0;
     props.forEach((p, i) => {
       const r = p ? leadRank(p) : 0;
@@ -248,7 +255,7 @@ export function KpiRow({ children, label = 'Indicadores', loading = false, busy 
       ro.disconnect();
     };
   }, []);
-  const layout = width ? pickLayout(width, Math.max(1, kids.length), lead >= 0, lead >= 0 && !!props[lead]?.distribution?.length) : null;
+  const layout = width ? pickLayout(width, Math.max(1, kids.length), lead >= 0, lead >= 0 && !!props[lead]?.distribution?.length, stack) : null;
 
   // Carregando: o encaixe que ficaria pela metade atrás da placa do loader some inteiro.
   useLayoutEffect(() => {
@@ -262,7 +269,7 @@ export function KpiRow({ children, label = 'Indicadores', loading = false, busy 
   });
 
   return (
-    <RowContext.Provider value={{ loading, ink, fit: `${width}|${layout?.lay}|${layout?.cols}|${layout?.lg}|${layout?.ds}|${lead}|${fonts}|${ink}` }}>
+    <RowContext.Provider value={{ loading, ink, plain: stack, fit: `${width}|${layout?.lay}|${layout?.cols}|${layout?.lg}|${layout?.ds}|${lead}|${fonts}|${ink}` }}>
       <div
         ref={host}
         className={`kc${className ? ` ${className}` : ''}`}
@@ -295,7 +302,7 @@ const INK_MIN = 0.55;
 const INK_STEPS = [28, 22, 18, 16];
 
 export function Kpi(p: KpiProps) {
-  const { loading, ink } = useContext(RowContext);
+  const { loading, ink, plain } = useContext(RowContext);
   const piece = useRef<HTMLDivElement>(null);
   // O que só entra quando cabe: o número em tinta no tamanho cheio, o complemento da leitura e a ação por
   // extenso. A peça mostra tudo, mede, e recua (número menor, sem complemento, ação curta) se algo ficar
@@ -343,7 +350,9 @@ export function Kpi(p: KpiProps) {
     if (cut('.kc-me')) el.toggleAttribute('data-x', false);
     if (cut('.kc-ac > .l') || cut('.kc-ac > .on')) el.toggleAttribute('data-short', true);
   });
-  const s = shape(p);
+  const shaped = shape(p);
+  // Fileira de medidas: a contagem sai em tinta, como as outras medidas, nunca na lente.
+  const s = plain && shaped.kind === 'count' ? { ...shaped, kind: 'measure' as Kind, lens: false, lit: false } : shaped;
   const fit = s.fit && !ink;
   const tone = p.tone ?? 'neutral';
   const toggles = p.selected !== undefined;

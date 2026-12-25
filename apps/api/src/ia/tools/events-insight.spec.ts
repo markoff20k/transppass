@@ -424,7 +424,7 @@ describe('eventos: recortes dos cartões', () => {
     expect(t.listCall().where.AND[1]).toEqual({ status: 'DEFERRED' });
     expect(t.listCall().where.AND[0].status).toBeUndefined(); // o recorte vence o estado
     expect(out.aviso).toMatch(/recorte vence/);
-    expect(out.itens[0].triagem).toEqual({ destino: 'Segue na linha (manutenção à noite)', motivo: 'Baixo impacto na operação', observacao: 'Roda até a noite', decididaEm: '20/12/2026 15:00', tempoAteADecisao: '30 min' });
+    expect(out.itens[0].triagem).toEqual({ destino: 'Segue na linha', motivo: 'Baixo impacto na operação', observacao: 'Roda até a noite', decididaEm: '20/12/2026 15:00', tempoAteADecisao: '30 min' });
     expect(out.itens[0]).toMatchObject({ contaComoQuebra: false, os: 'OS-2026-000021', esperaHa: '2 dias' });
     expect(out.pendenciasDeDeferimentoNosCarros.itens[0]).toEqual({ carro: '81759', pendencia: 'Ar sem gelar (deferido na triagem)', desde: '20/12/2026' });
     expect(t.prisma.vehicleBacklogItem.findMany.mock.calls[0][0].where).toMatchObject({ resolvedAt: null, source: 'DEFERRED_EVENT' });
@@ -434,7 +434,7 @@ describe('eventos: recortes dos cartões', () => {
     const out = (await setup({ events: [] }).eventos.run({ recorte: 'deferidos', carro: '81759' })) as any;
     expect(out.total).toBe(0);
     expect(out.notaDoCartao).toMatch(/frota inteira/);
-    expect(out.nota).toMatch(/Nenhum evento em "Deferidos"/);
+    expect(out.nota).toMatch(/Nenhum evento em "Adiados"/);
   });
 });
 
@@ -456,9 +456,9 @@ describe('pendencias_do_carro', () => {
     const out = (await t.pendencias.run({})) as any;
     expect(t.prisma.vehicleBacklogItem.findMany.mock.calls[0][0]).toMatchObject({ where: { resolvedAt: null }, orderBy: { createdAt: 'asc' } });
     expect(out.pendenciasEmAberto).toBe(3);
-    expect(out.porOrigem).toEqual({ 'avaria da limpeza': 1, 'deferido na triagem': 1, manual: 1 });
+    expect(out.porOrigem).toEqual({ 'avaria da limpeza': 1, 'adiado na triagem': 1, manual: 1 });
     expect(out.carrosComPendencia.itens[0]).toMatchObject({ carro: '81759', pendencias: 2 });
-    expect(out.itens.lista[1]).toMatchObject({ carro: '81759', origem: 'deferido na triagem', jaNoEscopoDaParadaDe: '28/12/2026', abertaHa: '21 dias' });
+    expect(out.itens.lista[1]).toMatchObject({ carro: '81759', origem: 'adiado na triagem', jaNoEscopoDaParadaDe: '28/12/2026', abertaHa: '21 dias' });
     expect(out.itens.lista[2].foraDeEscopo).toBeDefined(); // parada já concluída não conta
     expect(out.itens.mostrando).toBe('3 de 3');
     expect(out.falhasDeferidasNaTriagem.total).toBe(0);

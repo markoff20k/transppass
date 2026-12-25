@@ -203,7 +203,7 @@ describe('raio_x_carro', () => {
     expect(out.situacaoAgora.osAberta).toMatchObject({ codigo: 'OS-1', etapa: 'Aguardando peça' });
     expect(out.situacaoAgora.notaOsAguardando).toContain('segue disponível');
     expect(out.alertas[0]).toMatch(/^Bacalhau: carro parado aguardando peça na OS OS-1/);
-    expect(out.alertas.some((a: string) => a.includes('OS aguardando atuação (carro disponível): OS-2'))).toBe(true);
+    expect(out.alertas.some((a: string) => a.includes('OS aguarda atuação (carro disponível): OS-2'))).toBe(true);
   });
 
   it('rótulo curto para a tela', () => {

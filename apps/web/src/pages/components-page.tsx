@@ -86,7 +86,7 @@ export function ComponentsPage() {
     listed,
     [
       { key: 'vehicle', kind: 'text', label: 'carro', get: (c) => `${carLabel(c.vehicleCode)} ${c.vehicleCode}`, placeholder: 'Prefixo' },
-      { key: 'component', kind: 'text', label: 'tipo ou nº de série', get: (c) => `${c.kindLabel} ${c.serialNumber ?? ''} ${c.technology === 'EBUS' ? 'eBUS' : 'diesel'}`, placeholder: 'Tipo ou série' },
+      { key: 'component', kind: 'text', label: 'tipo ou nº de série', get: (c) => `${c.kindLabel} ${c.serialNumber ?? ''} ${c.technology === 'EBUS' ? 'elétrico' : 'diesel'}`, placeholder: 'Tipo ou série' },
       { key: 'life', kind: 'select', label: 'vida usada', get: (c) => STATUS_LABEL[c.status], options: Object.values(STATUS_LABEL), all: 'Todas' },
       { key: 'remaining', kind: 'number', label: 'km restante', get: (c) => c.remainingKm, placeholder: '<10000' },
       { key: 'installed', kind: 'text', label: 'data da instalação', get: (c) => formatDate(c.installedAt), placeholder: 'dd/mm' },
@@ -122,8 +122,8 @@ export function ComponentsPage() {
               <span>
                 Cada componente nasce no km do carro na instalação. Vida usada = km atual − km da
                 instalação. Acima de {COMPONENT_NEAR_LIFE_PCT}% da vida esperada entra em atenção;
-                acima de 100% está rodando além da vida. As vidas esperadas são as do cadastro
-                (ASSUMIDAS até a Manutenção fixar por modelo).
+                acima de 100% está rodando além da vida. As vidas esperadas são as do cadastro;
+                a Manutenção pode ajustá-las por modelo.
               </span>
             </InfoTip>
           }
@@ -281,7 +281,7 @@ export function ComponentsPage() {
                     <td>
                       <span className="mat-desc">{c.kindLabel}</span>
                       <span className="mat-sub">{c.serialNumber ? `nº ${c.serialNumber}` : 'sem nº de série'}</span>
-                      <span className="mat-sub">{c.technology === 'EBUS' ? 'eBUS' : 'diesel'}</span>
+                      <span className="mat-sub">{c.technology === 'EBUS' ? 'elétrico' : 'diesel'}</span>
                     </td>
                     <td style={{ minWidth: 190 }}>
                       <span className={`cmp-life cmp-life--${c.status.toLowerCase()}`}>
@@ -387,7 +387,7 @@ function InstallDrawer({
     mutationFn: (input: InstallComponentInput) => api.post('/components', input),
     onSuccess: onDone,
     onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Não foi possível registrar'),
+      setError(err instanceof ApiError ? err.message : 'Não foi possível registrar. Tente novamente.'),
   });
   const req = useRequired([{ id: 'cmp-vehicle', label: 'Carro', ok: Boolean(vehicleId) }]);
   const submit = () => {
@@ -400,7 +400,7 @@ function InstallDrawer({
       reason,
       note: note || undefined,
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     save.mutate(parsed.data);
   };

@@ -89,7 +89,7 @@ export class MaterialsService {
       where: { id: workOrderTaskId },
       include: { workOrder: { select: { id: true, status: true } } },
     });
-    if (!task) throw new NotFoundException('Sub-OS não encontrada');
+    if (!task) throw new NotFoundException('Serviço não encontrado');
     if (task.workOrder.status === WorkOrderStatus.RELEASED) throw new BadRequestException('A OS já foi liberada');
     if (task.workOrder.status === WorkOrderStatus.CANCELLED) throw new BadRequestException('A OS foi cancelada');
     return { workOrderId: task.workOrderId, workOrderTaskId: task.id };
@@ -117,10 +117,10 @@ export class MaterialsService {
     const wo = event.workOrder;
     if (!wo) {
       if (event.isImported || event.status === EventStatus.CLOSED || event.status === EventStatus.CANCELLED) {
-        throw new BadRequestException('A falha já foi encerrada: não recebe pedido de peça');
+        throw new BadRequestException('A falha já foi encerrada: não recebe solicitação de peça');
       }
       // Antes da triagem o carro da falha ainda pode ser corrigido: a peça se pede na própria triagem.
-      if (!event.triage) throw new BadRequestException('A peça desta falha se pede na triagem');
+      if (!event.triage) throw new BadRequestException('A peça desta falha se solicita na triagem');
       return { workOrderId: null, workOrderTaskId: null, eventId };
     }
     if (wo.status === WorkOrderStatus.RELEASED) throw new BadRequestException('A OS desta falha já foi liberada');
@@ -351,7 +351,7 @@ export class MaterialsService {
 
     const reason = await this.prisma.reasonCode.findUnique({ where: { id: input.reasonCodeId } });
     if (!reason || reason.list !== ReasonCodeList.PART_WAITING) {
-      throw new BadRequestException('Código de motivo inválido para aguardando peça');
+      throw new BadRequestException('Motivo inválido para a espera de peça');
     }
     if (!reason.isActive) throw new BadRequestException('Este código de motivo está desativado');
 
@@ -529,13 +529,13 @@ export class MaterialsService {
     let currentVehicleId: string | null = component.currentVehicleId;
     if (input.toStatus === PoolComponentStatus.IN_USE) {
       if (!input.workOrderTaskId) {
-        throw new BadRequestException('Informe a sub-OS em que o componente foi aplicado');
+        throw new BadRequestException('Informe o serviço em que o componente foi aplicado');
       }
       const task = await this.prisma.workOrderTask.findUnique({
         where: { id: input.workOrderTaskId },
         include: { workOrder: { select: { vehicleId: true } } },
       });
-      if (!task) throw new NotFoundException('Sub-OS não encontrada');
+      if (!task) throw new NotFoundException('Serviço não encontrado');
       currentVehicleId = task.workOrder.vehicleId;
     } else {
       currentVehicleId = null;

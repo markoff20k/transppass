@@ -104,7 +104,7 @@ function cellTitle(key: DailyKey, d: BoardDay, pending: string): string {
   if (d.empty) return `${date}: sem dado`;
   switch (key) {
     case BoardIndicator.FLEET_COMPLIANCE:
-      if (d.fleet.note === 'incomplete-sheet') return `${date}: planilha carro-linha-dia incompleta (${d.fleet.vehicles} de ${d.fleet.scheduled} carros com km em linha); sem percentual`;
+      if (d.fleet.note === 'incomplete-sheet') return `${date}: dados incompletos (${d.fleet.vehicles} de ${d.fleet.scheduled} carros com km em linha); sem percentual`;
       if (d.fleet.note === 'no-reference') return `${date}: tabela especial, sem dia comparável; ${d.fleet.covered} tabelas cobertas por ${d.fleet.vehicles} carros`;
       return `${date}: ${d.fleet.covered} de ${d.fleet.programmed ?? '—'} tabelas cobertas (${d.fleet.vehicles} carros) · programado estimado`;
     case BoardIndicator.FAILURES:
@@ -172,7 +172,7 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
             </button>
           )}
           <span className="board__caption-sub">
-            {withData === daysInMonth ? `${daysInMonth} dias com dado` : board.lastDataDate ? `dados até ${fmtDay(board.lastDataDate)} · ${withData} de ${daysInMonth} dias` : 'sem dado neste mês'}
+            {withData === daysInMonth ? `${daysInMonth} dias com dado` : board.lastDataDate ? `Dados atualizados até ${fmtDay(board.lastDataDate)} · ${withData} de ${daysInMonth} dias` : 'sem dado neste mês'}
             {cutNote ? ` · ${cutNote}` : ''}
           </span>
           <FilterTools filters={filters} />
@@ -232,14 +232,14 @@ export function IndicatorBoard({ board, canEdit, onOpenDay, onSaveTarget, onShif
             {MONTHLY_ROWS.filter((key) => shownRows.has(key)).map((key) => (
               <BoardRow key={key} indicator={key} board={board} canEdit={canEdit} onSaveTarget={onSaveTarget} monthlyOnly>
                 <td className="board__c board__c--span" colSpan={daysInMonth}>
-                  <span>leitura mensal, da planilha de abastecimento</span>
+                  <span>leitura mensal, dos registros de abastecimento</span>
                 </td>
               </BoardRow>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="board__foot">Sábado e domingo em cinza; feriado e data especial com {brand.id === 'transppass' ? 'ponto laranja' : 'ponto'} sob o dia. Dia sem percentual: tabela especial ou planilha incompleta, explicado no título da célula. Clique num dia para abrir o que aconteceu.</p>
+      <p className="board__foot">Sábado e domingo em cinza; feriado e data especial com {brand.id === 'transppass' ? 'ponto laranja' : 'ponto'} sob o dia. Dia sem percentual: tabela especial ou dados incompletos, explicado no título da célula. Clique num dia para abrir o que aconteceu.</p>
     </div>
   );
 }

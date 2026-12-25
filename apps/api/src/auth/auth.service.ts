@@ -41,7 +41,7 @@ export class AuthService {
 
     // Mensagem generica de proposito: nao revela se o e-mail existe.
     if (!user || !user.isActive || !(await argon2.verify(user.passwordHash, input.password))) {
-      throw new UnauthorizedException('E-mail ou senha incorretos. Confira e tente de novo.');
+      throw new UnauthorizedException('E-mail ou senha incorretos. Confira e tente novamente.');
     }
 
     const tokens = await this.issueTokens(user, meta);

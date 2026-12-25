@@ -166,7 +166,7 @@ export function StockPage() {
     { key: 'stockQty', kind: 'number', label: 'saldo', get: (k) => k.stockQty },
     { key: 'reorderPoint', kind: 'number', label: 'ponto de pedido', get: (k) => k.reorderPoint },
     { key: 'reorderQty', kind: 'number', label: 'quantidade a repor', get: (k) => k.reorderQty },
-    { key: 'supplier', kind: 'text', label: 'fornecedor', get: (k) => `${k.supplierName ?? ''}${k.supplierSlaDays ? ` SLA ${k.supplierSlaDays} dias` : ''}`, placeholder: 'Nome' },
+    { key: 'supplier', kind: 'text', label: 'fornecedor', get: (k) => `${k.supplierName ?? ''}${k.supplierSlaDays ? ` prazo de ${k.supplierSlaDays} ${k.supplierSlaDays === 1 ? 'dia' : 'dias'}` : ''}`, placeholder: 'Nome' },
     { key: 'pendingRequests', kind: 'number', label: 'pedidos abertos', get: (k) => k.pendingRequests, placeholder: '>0' },
   ]);
   const poolFilters = useTableFilters('estoque-pool', poolRows, [
@@ -278,7 +278,7 @@ export function StockPage() {
                     <td className={`is-num${k.stockQty <= 0 ? ' tp-warning-text' : ''}`}>{formatNumber(k.stockQty)} <small className="tp-muted">{k.unit}</small></td>
                     <td className="is-num tp-muted">{formatNumber(k.reorderPoint)}</td>
                     <td className="is-num is-strong">{k.reorderQty === null ? '—' : formatNumber(k.reorderQty)}</td>
-                    <td className="tp-muted">{k.supplierName ?? '—'}{k.supplierSlaDays ? <span className="mat-sub">SLA {k.supplierSlaDays} dias</span> : null}</td>
+                    <td className="tp-muted">{k.supplierName ?? '—'}{k.supplierSlaDays ? <span className="mat-sub">prazo de {k.supplierSlaDays} {k.supplierSlaDays === 1 ? 'dia' : 'dias'}</span> : null}</td>
                     <td className={`is-num${k.pendingRequests ? ' tp-warning-text' : ' tp-muted'}`}>{k.pendingRequests}</td>
                   </tr>
                 ))}
@@ -445,7 +445,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
     meta: { success: 'Movimentação da ferramenta registrada' },
     mutationFn: () => (tool?.loanedToName ? api.post(`/materials/tools/${tool.id}/return`) : api.post('/materials/tools/loan', { toolId: tool?.id })),
     onSuccess: () => { setError(null); onChanged(); },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha na operação'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar a movimentação. Tente novamente.'),
   });
   if (!tool) return null;
   const returning = Boolean(tool.loanedToName);
@@ -485,7 +485,7 @@ function ToolDrawer({ tool, onClose, onChanged }: { tool: ToolRow | null; onClos
 
 const POOL_MOVES: { to: PoolComponentStatus; label: string; hint: string }[] = [
   { to: PoolComponentStatus.IN_STOCK, label: 'Voltou ao saldo', hint: 'Recuperado ou retirado de um carro, pronto para aplicar.' },
-  { to: PoolComponentStatus.IN_USE, label: 'Aplicado no carro', hint: 'Instalado numa sub-OS — informe a sub-OS quando houver.' },
+  { to: PoolComponentStatus.IN_USE, label: 'No carro', hint: 'Instalado num serviço da OS: informe o serviço quando houver.' },
   { to: PoolComponentStatus.IN_WORKSHOP, label: 'Enviado à Oficina', hint: 'Em recuperação; sai do saldo até voltar.' },
   { to: PoolComponentStatus.SCRAPPED, label: 'Sucateado', hint: 'Sem recuperação. Movimento definitivo.' },
 ];
@@ -499,7 +499,7 @@ function PoolDrawer({ component, onClose, onChanged }: { component: PoolComponen
     meta: { success: 'Componente movimentado no pool' },
     mutationFn: () => api.post(`/materials/pool/${component?.id}/move`, { toStatus, note: note || undefined }),
     onSuccess: () => { setError(null); setToStatus(null); setNote(''); onChanged(); },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao movimentar'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível movimentar o componente. Tente novamente.'),
   });
   const req = useRequired([{ id: 'pool-move', label: 'Para onde vai', ok: Boolean(toStatus) }]);
   const carLabel = useCarLabel();
@@ -591,7 +591,7 @@ function RequestDrawer({
       setError(null);
       onChanged();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha na operação'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível atualizar a solicitação. Tente novamente.'),
   });
 
   const close = () => {
@@ -818,7 +818,7 @@ function RequestDrawer({
               Prazo previsto <span className="tp-label__required">obrigatório</span>
             </label>
             <input id="wt-date" className="tp-input" type="date" value={expectedAt} onChange={(e) => setExpectedAt(e.target.value)} />
-            <span className="tp-help">Vencido o prazo, o PCM e o Estoque são escalonados automaticamente.</span>
+            <span className="tp-help">Vencido o prazo, o PCM e o Almoxarifado são escalonados automaticamente.</span>
           </div>
         </div>
       )}

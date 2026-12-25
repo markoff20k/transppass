@@ -50,13 +50,13 @@ export const FIVE_S_MAX_SCORE = 4;
 /** Conformidade: cada POP/instrução é conforme (1) ou não (0). */
 export const COMPLIANCE_CRITERIA: AuditCriterionDef[] = [
   { key: 'ITMAN01', label: 'IT.MAN-01 — plano preventivo diesel', hint: 'paradas na janela, escopo executado, kit conforme' },
-  { key: 'ITMAN54_60', label: 'IT.MAN-54 / IT.MAN-60 — planos eBUS', hint: 'alta tensão com técnico habilitado; itens por km cumpridos' },
+  { key: 'ITMAN54_60', label: 'IT.MAN-54 / IT.MAN-60 — planos dos elétricos', hint: 'alta tensão com mecânico habilitado; itens por km cumpridos' },
   { key: 'ITMAN03', label: 'IT.MAN-03 — pneus', hint: 'TWI, pressão e rodízio registrados' },
   { key: 'FR168', label: 'FR.168 — ferramental', hint: 'quantidade disponível ≥ necessária; calibração em dia' },
   { key: 'CHECKLIST', label: 'Checklist diário de conservação', hint: 'feito antes da saída; reprovação virou OS' },
   { key: 'TRIAGEM', label: 'Triagem e priorização com motivo', hint: 'toda mudança de fila com código de motivo' },
-  { key: 'PORTOES', label: 'Portões de liberação', hint: 'nenhum carro liberado sem inspeção e limpeza' },
-  { key: 'LIMPEZA', label: 'Padrão de limpeza do contrato', hint: 'checklist de limpeza completo; avarias viraram backlog' },
+  { key: 'PORTOES', label: 'Etapas de liberação', hint: 'nenhum carro liberado sem inspeção e limpeza' },
+  { key: 'LIMPEZA', label: 'Padrão de limpeza do contrato', hint: 'checklist de limpeza completo; avarias viraram pendência' },
   { key: 'ESTOQUE', label: 'Aguardando peça com motivo e prazo', hint: 'nenhuma OS parada por material sem prazo' },
   { key: 'KM', label: 'Lançamento diário de km', hint: 'sem carro com odômetro atrasado há mais de 2 dias' },
 ];

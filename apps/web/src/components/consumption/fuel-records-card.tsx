@@ -73,7 +73,7 @@ export function FuelRecordsCard({ from, to }: { from: string; to: string }) {
       { key: 'when', kind: 'text', label: 'data e hora', get: (r) => `${day(r.recordedAt)} ${time(r.recordedAt)}`, placeholder: 'Dia ou hora' },
       { key: 'car', kind: 'text', label: 'carro', get: (r) => `${r.vehicleCode} ${carLabel(r.vehicleCode)} ${carInfo(r.vehicleCode)}`, placeholder: 'Prefixo, modelo' },
       { key: 'who', kind: 'select', label: 'quem abasteceu', get: (r) => r.user, all: 'Todos' },
-      { key: 'km', kind: 'number', label: 'hodômetro', get: (r) => r.odometerKm },
+      { key: 'km', kind: 'number', label: 'odômetro', get: (r) => r.odometerKm },
       { key: 'start', kind: 'number', label: 'bomba no início', get: (r) => r.pumpStart },
       { key: 'end', kind: 'number', label: 'bomba no fim', get: (r) => r.pumpEnd },
       { key: 'liters', kind: 'number', label: 'litros', get: (r) => r.liters, placeholder: '>100' },
@@ -154,7 +154,7 @@ export function FuelRecordsCard({ from, to }: { from: string; to: string }) {
                         Quem abasteceu
                       </SortTh>
                       <SortTh col="km" sort={sort} onSort={toggleSort} className="is-num">
-                        Hodômetro
+                        Odômetro
                       </SortTh>
                       <th className="is-num">Bomba no início</th>
                       <th className="is-num">Bomba no fim</th>
@@ -188,7 +188,7 @@ export function FuelRecordsCard({ from, to }: { from: string; to: string }) {
                           {r.user}
                         </td>
                         <td className="is-num">
-                          {r.corrected.odometer && <Typed what="Hodômetro" />}
+                          {r.corrected.odometer && <Typed what="Odômetro" />}
                           {r.odometerKm == null ? '—' : km(r.odometerKm)}
                         </td>
                         <td className="is-num">
@@ -251,7 +251,7 @@ function RecordDrawer({ record, onClose }: { record: FuelRecordRow | null; onClo
         { kind: 'bus', label: 'Ônibus', value: carLabel(r.vehicleCode), note: r.corrected.vehicle ? 'carro digitado' : undefined },
         {
           kind: 'odometer',
-          label: 'Hodômetro',
+          label: 'Odômetro',
           value: r.odometerKm == null ? 'sem km' : km(r.odometerKm),
           note: r.corrected.odometer ? 'km digitado' : undefined,
         },

@@ -212,7 +212,7 @@ export function DesignKitPage() {
 
         <h3>Alvos de chão</h3>
         <p className="tp-muted">
-          Socorro, sub-OS, inspeção e limpeza. Mínimo de 48px de altura, texto de 16px: a operação é com
+          Socorro, serviço, inspeção e limpeza. Mínimo de 48px de altura, texto de 16px: a operação é com
           uma mão e com luva.
         </p>
         <div className="tp-btn-group">
@@ -242,7 +242,7 @@ export function DesignKitPage() {
               <span className="tp-help">Sem motivo, a fila não muda.</span>
             </div>
             <div className="tp-field">
-              <label className="tp-label" htmlFor="dk-3">Leitura do hodômetro</label>
+              <label className="tp-label" htmlFor="dk-3">Leitura do odômetro</label>
               <input id="dk-3" className="tp-input tp-input--num" defaultValue="184320" aria-invalid="true" />
               <span className="tp-error">Delta de 5.240 km é inviável para um dia de operação</span>
             </div>
@@ -442,13 +442,13 @@ export function DesignKitPage() {
           <div className="tp-alert tp-alert--success">Carro 81759 liberado.</div>
           <div className="tp-alert tp-alert--warning">
             <strong>Falta para liberar:</strong>
-            <ul><li>1 sub-OS sem inspeção: S02</li><li>A limpeza ainda não foi concluída</li></ul>
+            <ul><li>1 serviço sem inspeção: S02</li><li>A limpeza ainda não foi concluída</li></ul>
           </div>
-          <div className="tp-alert tp-alert--danger">Falha de segurança (PNE-APU-01) não pode ser deferida.</div>
+          <div className="tp-alert tp-alert--danger">Falha de segurança (PNE-APU-01) não pode ser adiada.</div>
         </div>
         <h3>Portões</h3>
         <ul className="tp-gates">
-          <li className="tp-gate tp-gate--open">Todas as sub-OS concluídas</li>
+          <li className="tp-gate tp-gate--open">Todos os serviços concluídos</li>
           <li className="tp-gate tp-gate--open">Todas as inspeções aprovadas</li>
           <li className="tp-gate">Limpeza concluída</li>
         </ul>
@@ -474,7 +474,7 @@ export function DesignKitPage() {
         <h2>O que o kit impõe</h2>
         <ul className="rules">
           <li><strong>Cor nunca é o único sinal.</strong> Toda linha marcada e todo segmento de barra vêm com texto ou etiqueta.</li>
-          <li><strong>Alvo de chão tem 48px.</strong> Socorro, sub-OS, inspeção e limpeza são operados com uma mão e com luva.</li>
+          <li><strong>Alvo de chão tem 48px.</strong> Socorro, serviço, inspeção e limpeza são operados com uma mão e com luva.</li>
           <li><strong>Foco sempre visível.</strong> Anel {TINT} de contorno duplo, que funciona nos dois temas. Nunca remover.</li>
           <li><strong>Números alinham.</strong> <code>tabular-nums</code> em tabela e KPI — ler km em coluna desalinhada é erro real.</li>
           <li><strong>O escuro não é preto.</strong> Preto puro com texto branco vibra e cansa em turno de 8 horas.</li>

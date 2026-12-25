@@ -250,7 +250,7 @@ export class QueueService implements OnApplicationBootstrap {
       where: { status: { in: [QueueStatus.WAITING, QueueStatus.IN_SERVICE] } },
       orderBy: [{ status: 'asc' }, { position: 'asc' }],
       include: {
-        vehicle: { select: { code: true } },
+        vehicle: { select: { code: true, ccoPrefix: true } },
         event: { include: { catalogItem: { select: { estimatedRepairMinutes: true } } } },
       },
     });
@@ -269,7 +269,7 @@ export class QueueService implements OnApplicationBootstrap {
           where: { id: entry.id },
           data: { estimatedCompletionAt },
         });
-        affected.push({ id: entry.id, vehicleCode: entry.vehicle.code, estimatedCompletionAt });
+        affected.push({ id: entry.id, vehicleCode: entry.vehicle.ccoPrefix ?? entry.vehicle.code, estimatedCompletionAt });
       }
     }
 

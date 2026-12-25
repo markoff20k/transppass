@@ -21,7 +21,7 @@ export function DamageDrawer({ row, onClose, onDone }: { row: CleaningQueueRow |
       setDescription('');
       onDone();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar a avaria'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar a avaria. Tente novamente.'),
   });
   if (!row) return null;
   return (

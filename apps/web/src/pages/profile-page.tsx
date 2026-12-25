@@ -81,11 +81,22 @@ export function ProfilePage() {
     <>
       <SummaryKpis />
       <ProfileCard user={user} onSaved={updateUser} />
-      <div className="tp-grid-2">
-        <PreferencesCard user={user} onSaved={updateUser} />
-        <PasswordCard />
-        {PIN_ROLES.includes(user.role) && <PinCard user={user} onSaved={updateUser} />}
-      </div>
+      {/* Quem tem PIN: Preferências na largura toda e Senha e PIN lado a lado, com os botões na mesma altura.
+          Sem PIN, Preferências e Senha dividem a fileira. */}
+      {PIN_ROLES.includes(user.role) ? (
+        <>
+          <PreferencesCard user={user} onSaved={updateUser} wide />
+          <div className="tp-grid-2 account__security">
+            <PasswordCard />
+            <PinCard user={user} onSaved={updateUser} />
+          </div>
+        </>
+      ) : (
+        <div className="tp-grid-2">
+          <PreferencesCard user={user} onSaved={updateUser} />
+          <PasswordCard />
+        </div>
+      )}
       <AlertsCard user={user} onSaved={updateUser} />
       <ActivityCard />
     </>
@@ -293,7 +304,7 @@ function SummaryKpis() {
 
 // ---------------------------------------------------------------------------
 
-function PreferencesCard({ user, onSaved }: { user: PublicUser; onSaved: (u: PublicUser) => void }) {
+function PreferencesCard({ user, onSaved, wide = false }: { user: PublicUser; onSaved: (u: PublicUser) => void; wide?: boolean }) {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const resolvedDark =
@@ -310,7 +321,7 @@ function PreferencesCard({ user, onSaved }: { user: PublicUser; onSaved: (u: Pub
   return (
     <CollapsibleCard
       id="perfil.preferencias"
-      className="tp-card"
+      className={`tp-card${wide ? ' account__prefs--wide' : ''}`}
       headClassName="tp-card__head"
       label={t.profile.prefsTitle}
       head={<CardHead title={t.profile.prefsTitle} hint="tema e posição dos avisos; salvo na hora" />}

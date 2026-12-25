@@ -134,8 +134,8 @@ function workOrder(id: string): WorkOrderDetail {
       canTechClose: false,
       canRelease: false,
       blockingReasons: isFirst
-        ? ['1 sub-OS ainda não concluída(s): S01', 'A limpeza ainda não foi concluída']
-        : ['1 sub-OS ainda não concluída(s): S01', 'Há 1 solicitação de material em aberto'],
+        ? ['1 serviço ainda não concluído: S01', 'A limpeza ainda não foi concluída']
+        : ['1 serviço ainda não concluído: S01', 'Há 1 solicitação de material em aberto'],
     },
   };
 }
@@ -175,7 +175,7 @@ function signalledWorkOrder(over: Partial<WorkOrderDetail> = {}): WorkOrderDetai
       status: TaskStatus.PENDING, assignedToName: null, startedAt: null, checklist: [], openMaterialRequests: 0, pendingWithdrawals: 0,
     }],
     breakdown: [],
-    gates: { ...base.gates, blockingReasons: ['1 sub-OS ainda não concluída(s): S01'] },
+    gates: { ...base.gates, blockingReasons: ['1 serviço ainda não concluído: S01'] },
     ...over,
   };
 }

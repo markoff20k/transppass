@@ -88,7 +88,7 @@ export function VehiclesPage() {
       { key: 'model', kind: 'text', label: 'modelo', get: (v) => `${v.model ?? ''} ${v.modelYear ?? ''}` },
       { key: 'technology', kind: 'select', label: 'tecnologia', get: (v) => VEHICLE_TECHNOLOGY_LABELS[v.technology], all: 'Todas' },
       { key: 'kmSource', kind: 'select', label: 'fonte de km', get: (v) => KM_SOURCE_LABELS[v.kmSource], all: 'Todas' },
-      { key: 'offset', kind: 'number', label: 'offset', get: (v) => v.odometerOffset },
+      { key: 'offset', kind: 'number', label: 'ajuste do odômetro', get: (v) => v.odometerOffset },
       { key: 'currentKm', kind: 'number', label: 'km atual', get: (v) => v.currentKm },
       { key: 'status', kind: 'select', label: 'estado', get: statusText },
       { key: 'actions', kind: 'none' },
@@ -131,8 +131,8 @@ export function VehiclesPage() {
               : `${reserves} ${reserves === 1 ? 'reserva' : 'reservas'} · ${lots.length} ${lots.length === 1 ? 'lote' : 'lotes'}`
           }
         />
-        <Kpi name="Diesel" value={isError ? null : diesel} reading="km lançado à mão" readingExtra=", todo dia" />
-        <Kpi name="eBUS" value={isError ? null : ebus} reading="km por telemetria" />
+        <Kpi name="Diesel" value={isError ? null : diesel} reading="km lançado no sistema" readingExtra=", todo dia" />
+        <Kpi name="Elétricos" value={isError ? null : ebus} reading="km por telemetria" />
         <Kpi
           name="Com telemetria"
           value={isError ? null : telemetry}
@@ -187,7 +187,7 @@ export function VehiclesPage() {
                   <SortTh col="model" sort={sort} onSort={toggleSort}>Modelo</SortTh>
                   <SortTh col="technology" sort={sort} onSort={toggleSort}>Tecnologia</SortTh>
                   <SortTh col="kmSource" sort={sort} onSort={toggleSort}>Fonte de km</SortTh>
-                  <SortTh col="offset" sort={sort} onSort={toggleSort} className="is-num">Offset</SortTh>
+                  <SortTh col="offset" sort={sort} onSort={toggleSort} className="is-num">Ajuste do odômetro</SortTh>
                   <SortTh col="currentKm" sort={sort} onSort={toggleSort} className="is-num">Km atual</SortTh>
                   <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
                   <th className="is-action" aria-label="Ações" />
@@ -341,7 +341,7 @@ function VehicleDrawer({
         ? api.patch<Vehicle>(`/vehicles/${editing.id}`, input)
         : api.post<Vehicle>('/vehicles', input),
     onSuccess: onSaved,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao salvar o carro'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o carro. Tente novamente.'),
   });
 
   const deactivate = useMutation({
@@ -349,7 +349,7 @@ function VehicleDrawer({
     mutationFn: () =>
       api.patch<Vehicle>(`/vehicles/${editing?.id}`, { isActive: !editing?.isActive }),
     onSuccess: onSaved,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao alterar o carro'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível alterar o carro. Tente novamente.'),
   });
 
   const req = useRequired([
@@ -368,7 +368,7 @@ function VehicleDrawer({
       description={
         editing
           ? `Placa ${editing.plate} · classe e lote vêm da Escala de Carros`
-          : 'Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e offset são definidos aqui.'
+          : 'Classe e lote vêm da Escala de Carros; tecnologia, fonte de km e ajuste do odômetro são definidos aqui.'
       }
       footer={
         <>
@@ -507,7 +507,7 @@ function VehicleDrawer({
           </div>
           <div className="tp-field">
             <label className="tp-label" htmlFor="vf-offset">
-              Offset de hodômetro (km)
+              Ajuste do odômetro (km)
             </label>
             <input
               id="vf-offset"
@@ -517,8 +517,8 @@ function VehicleDrawer({
             />
           </div>
           <span className="tp-help is-full" style={{ gridColumn: '1 / -1' }}>
-            Offset: diferença entre o hodômetro físico e a quilometragem real acumulada. Use ao trocar o
-            hodômetro, para não quebrar a série histórica. Toda mudança fica na auditoria.
+            Ajuste do odômetro: diferença entre o odômetro do carro e a quilometragem real acumulada. Use
+            ao trocar o odômetro, para não quebrar a série histórica. Toda mudança fica na auditoria.
           </span>
           <div className="tp-field">
             <label className="tp-label" htmlFor="vf-mfr">

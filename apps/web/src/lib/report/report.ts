@@ -72,7 +72,7 @@ async function loadPart<T>(load: () => Promise<T>): Promise<T> {
     throw new Error(
       navigator.onLine
         ? 'O sistema foi atualizado com esta tela aberta. Atualize a página (F5) e gere o arquivo de novo.'
-        : 'Sem conexão com o servidor. Confira a rede e tente de novo.',
+        : 'Sem conexão com o servidor. Confira a rede e tente novamente.',
     );
   }
 }

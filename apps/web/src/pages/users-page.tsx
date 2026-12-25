@@ -134,9 +134,9 @@ export function UsersPage() {
     author: me?.name,
     scope: [...describeFilters(filters), ...(showInactive ? ['inclui contas desativadas'] : [])],
     kpis: [
-      { label: 'Contas ativas', value: activeRows.length, note: showInactive ? `${rows.length - activeRows.length} desativada(s) na lista` : 'desativadas ficam fora' },
+      { label: 'Contas ativas', value: activeRows.length, note: showInactive ? `${rows.length - activeRows.length} ${rows.length - activeRows.length === 1 ? 'desativada' : 'desativadas'} na lista` : 'desativadas ficam fora' },
       { label: 'Perfis em uso', value: `${roles} / ${Object.keys(USER_ROLE_LABELS).length}`, note: 'cada área enxerga só a sua tela' },
-      { label: 'Operação e oficina', value: operational, note: 'CCO, plantão, socorro, mecânicos, estoque' },
+      { label: 'Operação e oficina', value: operational, note: 'CCO, plantão, socorro, mecânicos, almoxarifado' },
       { label: 'Administradores', value: admins, note: 'quanto menos, melhor' },
     ],
     tableTitle: 'Contas',
@@ -178,7 +178,7 @@ export function UsersPage() {
           gauge={isError ? undefined : { value: roles, total: roleTotal }}
           reading="cada área, a sua tela"
         />
-        <Kpi name="Operação e oficina" value={isError ? null : operational} reading="CCO, plantão, socorro" readingExtra=", oficina, estoque" />
+        <Kpi name="Operação e oficina" value={isError ? null : operational} reading="CCO, plantão, socorro" readingExtra=", oficina, almoxarifado" />
         <Kpi
           name="Administradores"
           value={isError ? null : admins}
@@ -306,13 +306,13 @@ export function UsersPage() {
 
 const ROLE_HINTS: Record<UserRole, string> = {
   ADMIN: 'Tudo, inclusive contas e cadastros.',
-  PCM: 'Triagem (com pedido de peça), fila, preventiva, catálogo e indicadores.',
+  PCM: 'Triagem (com solicitação de peça), fila da garagem, preventiva, catálogo e indicadores.',
   CCO: 'Registra eventos e abre demandas do plantão.',
   PLANTAO: 'Reservas e janelas de reposição.',
-  SOCORRO: 'Apontamento do socorro em campo.',
+  SOCORRO: 'Apontamento do socorro na rua.',
   MANUTENCAO: 'Encarregado: OS, equipes, liberação do carro.',
-  MECANICO: 'Executa sub-OS e pede material.',
-  INSPETOR: 'Inspeciona sub-OS concluídas.',
+  MECANICO: 'Executa serviços e solicita material.',
+  INSPETOR: 'Inspeciona serviços concluídos.',
   ESTOQUE: 'Fila de materiais, pool, kits e ferramentas.',
   LIMPEZA: 'Checklist de limpeza e avarias.',
   GESTAO: 'Só leitura de indicadores.',

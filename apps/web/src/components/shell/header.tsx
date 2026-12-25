@@ -6,7 +6,8 @@ import { MAX_SHORTCUTS, type DemoPulseResult, type DemoStatus, type PublicUser }
 import { Theme } from '@app/design-kit';
 import { useAuth } from '@/features/auth/use-auth';
 import { useIa } from '@/features/ia/ia.context';
-import { IaBot } from '@/features/ia/ia-mark';
+import { IaBot, IaName } from '@/features/ia/ia-mark';
+import { brand } from '@/brand/brand';
 import { useTheme } from '@/features/theme/use-theme';
 import { useI18n } from '@/i18n/i18n.context';
 import { Locale, LOCALE_LABELS } from '@/i18n/dictionaries';
@@ -35,9 +36,12 @@ export function Header({ onOpenDrawer, collapsed, onToggleCollapse, collapseHint
   const spec = usePageHeaderSpec();
 
   const crumbs = spec?.crumbs ?? [];
+  // R2 (24/12/2026): a trilha só aparece onde há para onde voltar (uma OS aberta, o consumo de um
+  // carro). Nas telas do menu ela repetiria o título logo abaixo; o menu lateral já marca a tela.
+  const hasTrail = crumbs.some((c) => Boolean(c.to));
 
   return (
-    <header className="header">
+    <header className={hasTrail ? 'header header--trail' : 'header'}>
       <button
         type="button"
         className="header__btn header__menu"
@@ -58,25 +62,29 @@ export function Header({ onOpenDrawer, collapsed, onToggleCollapse, collapseHint
       >
         <PanelLeft />
       </button>
-      <i className="header__divider" aria-hidden />
+      {hasTrail && (
+        <>
+          <i className="header__divider" aria-hidden />
 
-      <nav className="header__crumbs" aria-label={t.nav.youAreHere}>
-        <Link to="/" className="is-parent">
-          {t.header.home}
-        </Link>
-        {crumbs.map((c) => (
-          <span key={`${c.label}-${c.to ?? ''}`} className="is-parent" style={{ display: 'contents' }}>
-            <ChevronRight size={14} className="header__sep" />
-            {c.to ? <Link to={c.to}>{c.label}</Link> : <span>{c.label}</span>}
-          </span>
-        ))}
-        {spec?.title && (
-          <>
-            <ChevronRight size={14} className="header__sep" />
-            <span className="is-current">{spec.title}</span>
-          </>
-        )}
-      </nav>
+          <nav className="header__crumbs" aria-label={t.nav.youAreHere}>
+            <Link to="/" className="is-parent">
+              {t.header.home}
+            </Link>
+            {crumbs.map((c) => (
+              <span key={`${c.label}-${c.to ?? ''}`} className="is-parent" style={{ display: 'contents' }}>
+                <ChevronRight size={14} className="header__sep" />
+                {c.to ? <Link to={c.to}>{c.label}</Link> : <span>{c.label}</span>}
+              </span>
+            ))}
+            {spec?.title && (
+              <>
+                <ChevronRight size={14} className="header__sep" />
+                <span className="is-current">{spec.title}</span>
+              </>
+            )}
+          </nav>
+        </>
+      )}
 
       <div className="header__spacer" />
 
@@ -489,7 +497,11 @@ function Dropdown({
   );
 }
 
-/** O robô: abre e fecha o painel da ia.Transppass; aceso quando aberto. */
+/**
+ * O atalho da ia.Transppass (R8, 24/12/2026): mora na barra de cima, com o nome, igual em toda
+ * tela, e nunca cobre a tela de trabalho (o botão flutuante da borda direita saiu). Abre e fecha o
+ * painel; aceso quando aberto.
+ */
 function IaButton() {
   const { t } = useI18n();
   const { open, toggle, status } = useIa();
@@ -499,10 +511,12 @@ function IaButton() {
       className={`header__btn header__ia${open ? ' is-on' : ''}${status && !status.enabled ? ' is-off' : ''}`}
       onClick={toggle}
       aria-pressed={open}
-      title={t.ia.open}
-      aria-label={t.ia.open}
+      aria-label={`${t.ia.askIn} ${brand.ia}`}
     >
       <IaBot size={24} />
+      <span className="header__ia-label">
+        {t.ia.askIn} <IaName />
+      </span>
     </button>
   );
 }

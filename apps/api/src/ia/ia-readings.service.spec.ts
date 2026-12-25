@@ -114,11 +114,12 @@ describe('frase do dia: resposta cortada, vazia ou longa', () => {
     expect(r!.summary).toContain('2.342 km');
   });
 
-  it('uma frase só, longa demais, corta na palavra e fecha com reticências', () => {
-    const s = shortenDaySummary(`Carros ${'parados na garagem '.repeat(30)}fim`, 120);
-    expect(s.length).toBeLessThanOrEqual(120);
-    expect(s.endsWith('…')).toBe(true);
-    expect(s).not.toMatch(/\s…$/);
+  it('uma frase só, longa demais, não sai cortada: a leitura não passa e o porquê diz o motivo', () => {
+    const oneSentence = `Carros ${'parados na garagem '.repeat(30)}fim`;
+    expect(shortenDaySummary(oneSentence, 120)).toBe('');
+    const big = `Carros ${'parados na garagem '.repeat(30)}fim.`;
+    expect(parseDayReading(JSON.stringify({ summary: big }))).toBeNull();
+    expect(dayReadingProblem(JSON.stringify({ summary: big }))).toMatch(/^primeira frase longa demais/);
   });
 
   it('extrai o JSON com texto e chaves em volta', () => {

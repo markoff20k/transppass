@@ -36,7 +36,8 @@ const fmtKm = (km: number) => Math.round(km).toLocaleString('pt-BR');
 const fmtDay = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: TZ });
 /** Minúscula só em palavra comum: sigla e texto digitado ("QA", "ABS") ficam como vieram. */
 const lowerFirst = (s: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
-const short = (s: string | null | undefined, max = 80) => (s ? (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s) : null);
+/** O texto inteiro, sem corte nem reticências: a tela quebra a linha. O limite antigo fica só na assinatura. */
+const short = (s: string | null | undefined, _max?: number) => s || null;
 
 /**
  * O carro no texto da espera, como a tela mostra: "Carro 759 quebrado na rua" vira
@@ -136,8 +137,8 @@ export class PendingRules {
     return rows.map((e) => ({
       key: `triage:${e.id}`,
       kind: 'triage',
-      title: `Carro ${e.vehicle.code}${e.lineCode ? ` na linha ${e.lineCode}` : ''} aguardando triagem`,
-      detail: `Ficha ${e.code}: ${short(e.catalogItem?.description ?? e.reportedDescription) ?? 'falha registrada'}. Socorro, recolhe ou segue viagem?`,
+      title: `Carro ${e.vehicle.code}${e.lineCode ? ` na linha ${e.lineCode}` : ''} aguarda triagem`,
+      detail: `Ficha ${e.code}: ${short(e.catalogItem?.description ?? e.reportedDescription) ?? 'falha registrada'}. Socorro na rua, oficina ou segue na linha?`,
       vehicleCode: e.vehicle.code,
       href: '/triagem',
       entity: 'FailureEvent',
@@ -226,7 +227,7 @@ export class PendingRules {
     return rows.map((t) => ({
       key: `task:${t.id}:${t.userId}`,
       kind: 'task',
-      title: `Carro ${t.workOrder.vehicle.code}: sub-OS ${subOsNumber(t.workOrder.code, t.code)} atribuída a você`,
+      title: `Carro ${t.workOrder.vehicle.code}: serviço ${subOsNumber(t.workOrder.code, t.code)} atribuído a você`,
       detail: short(`${t.workOrder.code} · ${t.description}`, 400),
       vehicleCode: t.workOrder.vehicle.code,
       href: `/os/${t.workOrder.id}`,
@@ -248,7 +249,7 @@ export class PendingRules {
       kind: 'cleaning',
       title: c.status === CleaningStatus.IN_PROGRESS ? `Carro ${c.workOrder.vehicle.code}: limpeza em andamento` : `Carro ${c.workOrder.vehicle.code} esperando limpeza`,
       detail: c.workOrder.type === 'CLEANING'
-        ? `${c.workOrder.code}: limpeza pedida${c.reason ? ` (${c.reason})` : ''}. Depois da limpeza, o carro vai para a liberação.`
+        ? `${c.workOrder.code}: limpeza solicitada${c.reason ? ` (${c.reason})` : ''}. Depois da limpeza, o carro vai para a liberação.`
         : isManualWorkOrder(c.workOrder)
         ? `${c.workOrder.code} encerrada na oficina. Depois da limpeza, a OS fica pronta para concluir.`
         : `${c.workOrder.code} encerrada na oficina. Depois da limpeza, o carro vai para a liberação.`,
@@ -287,7 +288,7 @@ export class PendingRules {
           key: `material:${r.id}`,
           kind: 'material',
           title: `Carro ${r.event.vehicle.code}: separar ${short(r.material.description, 60)}`,
-          detail: `${r.material.code} · ${Number(r.quantity).toLocaleString('pt-BR')} ${r.material.unit} · falha ${r.event.code}, OS ainda não aberta`,
+          detail: `${r.material.code} · ${Number(r.quantity).toLocaleString('pt-BR')} ${r.material.unit} · ficha ${r.event.code}, OS ainda não aberta`,
           vehicleCode: r.event.vehicle.code,
           href: '/estoque',
           entity: 'MaterialRequest',
@@ -306,7 +307,7 @@ export class PendingRules {
         key: `part:${p.id}`,
         kind: 'part',
         title: `${vehicleCode ? `Carro ${vehicleCode}: ` : ''}peça com prazo vencido`,
-        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ev ? ` · falha ${ev.code}, OS ainda não aberta` : ''}`,
+        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ev ? ` · ficha ${ev.code}, OS ainda não aberta` : ''}`,
         vehicleCode,
         href: '/estoque',
         entity: 'PartWaiting',

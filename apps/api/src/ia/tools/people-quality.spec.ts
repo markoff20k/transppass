@@ -229,7 +229,7 @@ describe('equipe_tecnica', () => {
     expect(tr.aVencer.total).toBe(1);
     expect(tr.semDataDeValidade).toBe(1);
     expect(tr.vencidos.lista.map((x: any) => x.tecnico).sort()).toEqual(['Carlos Henrique de Souza', 'Rafael Augusto Lima']);
-    expect(tr.aVencer.lista[0]).toMatchObject({ tecnico: 'Bruno César Oliveira', tipo: 'Alta tensão / eBUS (NR-10 + fabricante)', venceEm: '12 dias' });
+    expect(tr.aVencer.lista[0]).toMatchObject({ tecnico: 'Bruno César Oliveira', tipo: 'Alta tensão / elétricos (NR-10 + fabricante)', venceEm: '12 dias' });
     expect(tr.altaTensao.semAltaTensaoValida).toEqual(['Rafael Augusto Lima (70093)']);
     // A prova: a mesma soma que TechniciansService devolve em trainingsExpiring.
     const realNow = Date.now;
@@ -349,7 +349,7 @@ describe('checklist_diario', () => {
     ]);
     expect(out.itensMaisReprovados.lista).toEqual([{ item: 'Pneus', reprovacoes: 1 }]);
     expect(out.porConferente.lista).toEqual([{ conferente: 'Marta Conferente', checklists: 2, reprovados: 1 }]);
-    expect(out.cobertura).toContain('2 checklist(s)');
+    expect(out.cobertura).toContain('2 checklists registrados');
   });
 
   it('dia sem nenhum checklist: "Sem dados para este período" e até quando há registro, nunca "0 conferidos"', async () => {
@@ -541,7 +541,7 @@ describe('laboratorio_pecas', () => {
     ]);
     expect(out.regra).toContain('não é prazo de entrega');
     expect(out.inspecoes).toMatchObject({ total: 3, reprovadas: 2, naGarantia: 2, reclamacoesAbertas: 1, mostrando: 'todos (3)' });
-    expect(out.inspecoes.lista[0]).toMatchObject({ carro: '81759', resultado: 'Reprovada', motivo: 'Falha prematura em uso', kmEmServico: '12.000 km', reclamacao: 'Reclamação aberta' });
+    expect(out.inspecoes.lista[0]).toMatchObject({ carro: '81759', resultado: 'Reprovada', motivo: 'Falha prematura em uso', kmEmServico: '12.000 km', reclamacao: 'Garantia aberta' });
   });
 
   it('"o alternador que falhou no 81759 estava na garantia?": filtra por carro (prefixo) e por peça', async () => {
@@ -550,7 +550,7 @@ describe('laboratorio_pecas', () => {
     expect(out.inspecoes.total).toBe(1);
     expect(out.inspecoes.lista[0]).toMatchObject({ carro: '81759', naGarantia: true, fornecedor: 'Bosch' });
     const claims = await lab().run('laboratorio_pecas', { garantia: 'aberta' });
-    expect(claims.inspecoes).toMatchObject({ total: 1, recorte: 'garantia: reclamação aberta' });
+    expect(claims.inspecoes).toMatchObject({ total: 1, recorte: 'garantia: aberta' });
     const none = await lab().run('laboratorio_pecas', { fornecedor: 'Inexistente' });
     expect(none.inspecoes.semDados).toBe('Nenhuma inspeção neste recorte.');
     expect(none.fornecedores.nenhum).toBeDefined();
@@ -594,7 +594,7 @@ describe('pendencias_abertas', () => {
     expect(p.inbox).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000000', 'ADMIN');
     expect(out).toMatchObject({ recorte: 'todos os times', abertas: 3, comPrazoVencido: 1, escaladas: 1 });
     expect(out.porTime).toEqual(expect.arrayContaining([{ time: 'Manutenção', abertas: 1, comPrazoVencido: 1 }, { time: 'Almoxarifado', abertas: 1, comPrazoVencido: 0 }]));
-    expect(out.porTipo).toEqual(expect.arrayContaining([{ tipo: 'Serviço sem técnico', abertas: 1, comPrazoVencido: 1, prazoParaResolver: '2 h' }, { tipo: 'Material a separar', abertas: 1, comPrazoVencido: 0, prazoParaResolver: '45 min' }]));
+    expect(out.porTipo).toEqual(expect.arrayContaining([{ tipo: 'Serviço sem mecânico', abertas: 1, comPrazoVencido: 1, prazoParaResolver: '2 h' }, { tipo: 'Material a separar', abertas: 1, comPrazoVencido: 0, prazoParaResolver: '45 min' }]));
     expect(out.pendencias.lista[0]).toMatchObject({ pendencia: 'Carro 80015: S04 sem técnico definido', carro: '80015', time: 'Manutenção', esperandoHa: '2 dias', prazoVencidoHa: '46 h' });
     expect(out.pendencias.lista[0].escaladaEm).toBeDefined();
     expect(JSON.stringify(out)).not.toContain('Carro 015');
@@ -786,7 +786,7 @@ describe('retrabalho', () => {
     ]);
     expect(out.porCarro.lista).toEqual([{ carro: '81759', reprovacoes: 2, servicosReprovados: 1 }, { carro: '80015', reprovacoes: 1, servicosReprovados: 1 }]);
     expect(out.ultimasReprovacoes.lista[0]).toMatchObject({ carro: '81759', mecanicos: 'Carlos Henrique de Souza, Bruno César Oliveira', inspetor: 'Ivo Inspetor', motivo: 'Folga fora de especificação', medicoesForaDaFaixa: ['Folga do pedal: 14 mm (faixa 5 a 10)'], vezesQueOServicoFoiReaberto: 2 });
-    expect(out.cobertura).toContain('12 inspeção(ões)');
+    expect(out.cobertura).toContain('12 inspeções');
   });
 
   it('carro pelo prefixo: o serviço e a ferramenta filtram o mesmo carro', async () => {

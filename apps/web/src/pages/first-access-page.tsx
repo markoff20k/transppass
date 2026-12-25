@@ -108,7 +108,7 @@ export function FirstAccessPage() {
       navigate('/', { replace: true });
     } catch (err) {
       setPhase('edit');
-      const message = err instanceof ApiError ? err.message : 'Não foi possível definir a senha. Tente de novo.';
+      const message = err instanceof ApiError ? err.message : 'Não foi possível definir a senha. Tente novamente.';
       if (err instanceof ApiError && err.body.statusCode === 400 && /atual/i.test(message)) {
         setCurrentError('A senha provisória não confere. Confira com quem criou a sua conta.');
         setCurrent('');

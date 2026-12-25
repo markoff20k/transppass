@@ -241,7 +241,7 @@ describe('abastecimentos_app', () => {
     const { run } = world({ fuelRecords: records, ocr });
     const out = await run('abastecimentos_app', { de: '2026-12-19', ate: '2026-12-20' });
     expect(out.valoresDigitados).toMatchObject({ registrosComAlgumValorDigitado: 1, hodometro: 1, leituraDoFimDaBomba: 1, numeroDoCarro: 0, leituraDoInicioDaBomba: 0 });
-    expect(out.registros.itens[1].digitadoNoLugarDaFoto).toEqual(['hodômetro (a foto leu 123)', 'leitura do fim da bomba (a foto não foi lida)']);
+    expect(out.registros.itens[1].digitadoNoLugarDaFoto).toEqual(['odômetro (a foto leu 123)', 'leitura do fim da bomba (a foto não foi lida)']);
     expect(out.registros.itens[0].digitadoNoLugarDaFoto).toBeUndefined();
     expect(out.registros.itens[2].obs).toMatch(/só com os litros/);
     const only = await run('abastecimentos_app', { de: '2026-12-19', ate: '2026-12-20', soDigitados: true });
@@ -338,10 +338,10 @@ const READINGS = [
 describe('consumo_por_dia', () => {
   it('sourcesByDay: a fonte de cada dia e o resumo por fonte, sem citar o nome do arquivo', () => {
     const { byDay, summary } = sourcesByDay(READINGS.map((r) => ({ date: utc(r.date), source: r.source, _count: { _all: r.n }, _sum: { amount: r.amount } })));
-    expect(byDay.get('2026-12-17')).toBe('Planilha');
-    expect(byDay.get('2026-12-19')).toBe('Aplicativo (1 carro) + Planilha (2 carros)');
+    expect(byDay.get('2026-12-17')).toBe('Lançamento');
+    expect(byDay.get('2026-12-19')).toBe('Aplicativo (1 carro) + Lançamento (2 carros)');
     expect(summary).toEqual([
-      { origem: 'Planilha', carroDias: 8, consumo: 1350, dias: 3, de: '17/12/2026', ate: '19/12/2026' },
+      { origem: 'Lançamento', carroDias: 8, consumo: 1350, dias: 3, de: '17/12/2026', ate: '19/12/2026' },
       { origem: 'Aplicativo', carroDias: 1, consumo: 150, dias: 1, de: '19/12/2026', ate: '19/12/2026' },
     ]);
   });
@@ -353,9 +353,9 @@ describe('consumo_por_dia', () => {
     expect(out.totaisDaFrota).toMatchObject({ km: 3000, consumo: 1500, rendimento: 2, carrosComRegistro: 3 });
     expect(out.cobertura).toMatchObject({ consumoDaTecnologiaAte: '19/12/2026', ultimoDiaComKmNoPeriodo: '19/12/2026' });
     expect(out.serie.itens.map((d: any) => [d.dia, d.origem])).toEqual([
-      ['17/12 qui', 'Planilha'],
-      ['18/12 sex', 'Planilha'],
-      ['19/12 sáb', 'Aplicativo (1 carro) + Planilha (2 carros)'],
+      ['17/12 qui', 'Lançamento'],
+      ['18/12 sex', 'Lançamento'],
+      ['19/12 sáb', 'Aplicativo (1 carro) + Lançamento (2 carros)'],
     ]);
     expect(out.piorDia).toMatchObject({ dia: '18/12/2026', rendimento: 1.667 });
     expect(out.melhorDia).toMatchObject({ dia: '17/12/2026', rendimento: 2.5 });
@@ -391,7 +391,7 @@ describe('consumo_por_dia', () => {
     const out = await run('consumo_por_dia', { de: '2026-10-01', ate: '2026-12-11' });
     expect(out.serie.granularidade).toMatch(/^mês/);
     expect(out.serie.itens).toEqual([
-      { mes: 'out/26', km: 2000, consumo: 1000, rendimento: 2, diasComDado: 2, origem: 'Planilha' },
+      { mes: 'out/26', km: 2000, consumo: 1000, rendimento: 2, diasComDado: 2, origem: 'Lançamento' },
       { mes: 'nov/26', km: 900, consumo: 300, rendimento: 3, diasComDado: 1, origem: 'Sem origem registrada' },
     ]);
   });
@@ -429,8 +429,8 @@ describe('consumo_por_dia', () => {
     expect(consumption.vehicle).toHaveBeenCalledWith('v759', { from: '2026-12-17', to: '2026-12-19' });
     expect(out.carro).toBe('81759');
     expect(out).toMatchObject({ situacao: 'Acima do grupo', desvioPct: 46.7, posicaoNoGrupo: '22º de 23 carros comparáveis (1º = o que menos gasta)' });
-    expect(out.serie.itens.map((d: any) => d.origem)).toEqual(['Planilha', 'Planilha', 'Aplicativo']);
-    expect(out.origens.map((f: any) => [f.origem, f.dias])).toEqual([['Planilha', 2], ['Aplicativo', 1]]);
+    expect(out.serie.itens.map((d: any) => d.origem)).toEqual(['Lançamento', 'Lançamento', 'Aplicativo']);
+    expect(out.origens.map((f: any) => [f.origem, f.dias])).toEqual([['Lançamento', 2], ['Aplicativo', 1]]);
   });
 
   it('lote que não existe e período recusado pelo serviço viram erro, nunca número', async () => {
@@ -717,7 +717,7 @@ describe('viagens', () => {
 
   it('linha que não existe e período sem planilha não viram zero', async () => {
     const { run } = world({ trips: TRIPS, events: EVENTS });
-    expect((await run('viagens', { de: '2026-12-07', ate: '2026-12-09', linha: '9999' })).erro).toMatch(/não existe na planilha de viagens/);
+    expect((await run('viagens', { de: '2026-12-07', ate: '2026-12-09', linha: '9999' })).erro).toMatch(/não existe no registro de viagens/);
     expect((await run('viagens', { de: '2026-12-07', ate: '2026-12-09', linha: '8050-99' })).erro).toMatch(/Parecidas: 8050-10, 8050-21/);
     const late = await run('viagens', { de: '2026-12-15', ate: '2026-12-20' });
     expect(late.semDados).toBe(SEM_DADOS);
@@ -760,7 +760,8 @@ describe('viagens_perdidas', () => {
     expect(out.contaDaPlanilhaDeViagens).toMatchObject({ nome: NOME_PLANILHA, total: 100, programadas: 920, perdidasPct: '10,9%', cumprimentoPct: 89.1, dadosAte: '09/12/2026' });
     expect(out.contaDaPlanilhaDeViagens.ondeAparece).toMatch(/Dashboard/);
     expect(out.contaDoCCO).toMatchObject({ nome: NOME_CCO, total: 15, ocorrenciasComPerda: 4, dadosAte: '09/12/2026' });
-    expect(out.contaDoCCO.ondeAparece).toMatch(/Daily/);
+    expect(out.contaDoCCO.ondeAparece).toMatch(/Dashboard/);
+    expect(out.contaDoCCO.ondeAparece).not.toMatch(/Daily/);
     expect(NOME_PLANILHA).not.toBe(NOME_CCO);
     expect(JSON.stringify(out)).not.toMatch(FORBIDDEN);
   });
@@ -813,7 +814,7 @@ describe('viagens_perdidas', () => {
     expect(stale.cartaoDaDaily).toMatchObject({ ocorrenciasDoCCOAte: '09/12/2026', fraseParaOUsuario: 'Ocorrências do CCO atualizadas até 09/12.' });
     expect(stale.cartaoDaDaily.aviso).toMatch(/^Nota interna \(não repita ao usuário\): .*falta de dado/);
     const none = await world({ trips: TRIPS, events: [] }).run('viagens_perdidas', { de: '2026-12-07', ate: '2026-12-09' });
-    expect(none.cartaoDaDaily.aviso).toMatch(/estimativa pelas janelas de reposição vencidas/);
+    expect(none.cartaoDaDaily.aviso).toMatch(/Sem viagem perdida apurada pelo CCO/);
     expect(none.contaDoCCO.semDados).toBe(SEM_DADOS);
   });
 

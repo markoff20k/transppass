@@ -16,8 +16,8 @@ import { FieldQueue } from '@/components/field-service/field-queue';
 export function FieldServicePage() {
   usePageHeader({
     eyebrow: 'Operação',
-    title: 'Atendimento na rua',
-    description: 'PAM resolve em até 30 minutos; passou disso, vira Socorro sozinho. Apontamento por toque, desfecho em um botão.',
+    title: 'Socorro',
+    description: 'Atendimento na rua: o PAM resolve em até 30 minutos; passou disso, vira Socorro sozinho. Cada etapa e o desfecho se registram em um clique.',
     actions: (
       <Link to="/socorro/tv" className="tp-btn tp-btn--secondary tp-btn--sm clean-tv-link">
         <Tv size={14} aria-hidden /> Modo TV

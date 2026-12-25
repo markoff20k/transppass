@@ -43,7 +43,7 @@ export async function garagePost<T>(path: string, body: unknown): Promise<T> {
     try {
       res = await send();
     } catch {
-      throw failure(path, 0, 'Não foi possível conectar ao servidor. Verifique sua conexão e tente de novo.');
+      throw failure(path, 0, 'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
     }
     const payload: unknown = await res.json().catch(() => null);
     // Mensagem de erro só é exibida: sai com o nome da marca desta aba.
@@ -60,7 +60,7 @@ export async function garagePost<T>(path: string, body: unknown): Promise<T> {
 
   if (!res.ok) {
     if (isApiErrorBody(payload)) throw new ApiError(payload);
-    throw failure(path, res.status, 'O servidor está temporariamente indisponível. Tente de novo em instantes.');
+    throw failure(path, res.status, 'O servidor está temporariamente indisponível. Tente novamente em instantes.');
   }
   return payload as T;
 }

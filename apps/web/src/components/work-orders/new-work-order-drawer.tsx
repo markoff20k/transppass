@@ -115,7 +115,7 @@ export function NewWorkOrderDrawer({
 
   const req = useRequired([
     { id: 'no-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
-    { id: 'no-task', label: 'Serviço a executar (Tarefa)', ok: Boolean(task) || (Boolean(typed) && !typedError) },
+    { id: 'no-task', label: 'Serviço a executar', ok: Boolean(task) || (Boolean(typed) && !typedError) },
   ]);
 
   const mutation = useMutation({
@@ -142,7 +142,7 @@ export function NewWorkOrderDrawer({
       navigate(`/os/${created.id}`);
     },
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível abrir a OS. Tente de novo.');
+      setError(err instanceof ApiError ? err.message : 'Não foi possível abrir a OS. Tente novamente.');
       // A recusa quase sempre é o estado do carro que mudou: a consulta mostra o motivo atual.
       void check.refetch();
     },
@@ -156,7 +156,7 @@ export function NewWorkOrderDrawer({
       onClose={onClose}
       eyebrow="Nova OS"
       title="Abrir ordem de serviço"
-      description="Para sinalizar um serviço sem evento nem parada programada. A OS aberta à mão não conta o carro como parado: ele segue disponível, e a oficina inicia a atuação quando for executar."
+      description="Para sinalizar um serviço sem evento nem parada programada. A OS avulsa não conta o carro como parado: ele segue disponível, e a oficina inicia a atuação quando for executar."
       footer={
         <>
           <MissingHint req={req} />
@@ -169,7 +169,7 @@ export function NewWorkOrderDrawer({
             disabled={!req.complete || checking || Boolean(blocker) || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
-            {mutation.isPending ? 'Abrindo…' : 'Abrir OS'}
+            {mutation.isPending ? 'Abrindo' : 'Abrir OS'}
           </button>
         </>
       }
@@ -226,13 +226,13 @@ export function NewWorkOrderDrawer({
           vehicles={pickerVehicles}
           disabled={Boolean(vehicle)}
         />
-        {checking && <span className="tp-help">Conferindo o carro…</span>}
+        {checking && <span className="tp-help">Conferindo o carro</span>}
         {check.isError && (
           <>
             <span className="tp-error">Não foi possível conferir o carro nem carregar as tarefas do cadastro.</span>
             <div className="tp-row">
               <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => void check.refetch()}>
-                Tentar de novo
+                Tentar novamente
               </button>
             </div>
           </>
@@ -278,7 +278,7 @@ export function NewWorkOrderDrawer({
 
       <div className="tp-field" {...req.mark('no-task')}>
         <label className="tp-label" htmlFor="no-task">
-          Serviço a executar (Tarefa) <span className="tp-label__required">obrigatório</span>
+          Serviço a executar <span className="tp-label__required">obrigatório</span>
         </label>
         <SearchSelect
           id="no-task"
@@ -302,7 +302,7 @@ export function NewWorkOrderDrawer({
             !vehicleId
               ? 'Escolha o carro primeiro'
               : checking
-                ? 'Carregando as tarefas…'
+                ? 'Carregando as tarefas'
                 : 'Buscar tarefa do cadastro ou digitar o serviço'
           }
           emptyText={
@@ -326,7 +326,7 @@ export function NewWorkOrderDrawer({
           </span>
         ) : (
           <span className="tp-help">
-            Escolha uma tarefa do cadastro do carro ou digite o serviço. Vira o primeiro serviço da OS (S01).
+            Escolha uma tarefa do cadastro do carro ou digite o serviço. Ele vira o primeiro serviço da OS (S01).
           </span>
         )}
       </div>

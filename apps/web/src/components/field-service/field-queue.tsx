@@ -38,7 +38,7 @@ import {
 type Group = 'way' | 'car';
 const STATS: { group: Group; tone: 'PENDENTE' | 'SERVICO'; label: string; tip: string }[] = [
   { group: 'way', tone: 'PENDENTE', label: 'A caminho', tip: 'Equipe despachada, ainda sem chegar ao carro' },
-  { group: 'car', tone: 'SERVICO', label: 'No carro / em reparo', tip: 'Equipe no carro: chegada apontada, reparo em curso ou terminado aguardando o desfecho' },
+  { group: 'car', tone: 'SERVICO', label: 'Equipe no carro', tip: 'Equipe no carro: chegada apontada, reparo em curso ou terminado aguardando o desfecho' },
 ];
 const groupOf = (e: FailureEventSummary): Group => (stageOf(e) === 'dispatched' ? 'way' : 'car');
 
@@ -52,7 +52,7 @@ type Panel = { id: string; view: 'field' | 'dispatch' | 'estimate' | 'outcome'; 
 const WAITING_FOR: Record<ReturnType<typeof stageOf>, string> = {
   dispatched: 'Aguarda a chegada',
   arrived: 'Aguarda o reparo',
-  started: 'Aguarda o fim do reparo',
+  started: 'Aguarda o fim',
   finished: 'Aguarda o desfecho',
 };
 
@@ -93,7 +93,7 @@ export function FieldQueue({ tv = false }: { tv?: boolean }) {
     meta: { success: 'Etapa do socorro apontada' },
     mutationFn: ({ id, step: s }: { id: string; step: FieldStep }) => api.post(`/events/${id}/field/step`, { step: s }),
     onSuccess: () => setError(null),
-    onError: (err, v) => setError({ id: v.id, text: err instanceof ApiError ? err.message : 'Falha no apontamento. Tente de novo.' }),
+    onError: (err, v) => setError({ id: v.id, text: err instanceof ApiError ? err.message : 'Não foi possível registrar o apontamento. Tente novamente.' }),
     onSettled: refresh,
   });
 

@@ -29,6 +29,7 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { FailureCodeRules } from '@/components/failure-code/failure-code-rules';
+import { FailureSituation, situationText } from '@/components/failure-code/failure-situation';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { SearchSelect } from '@/components/ui/search-select';
 import { formatNumber } from '@/lib/format';
@@ -45,11 +46,8 @@ import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 type CatalogSort = 'code' | 'description' | 'composite' | 'repair' | 'fieldRate';
 type CodesSort = 'code' | 'description' | 'group';
 
-/** Texto do selo de fast-track, com a inicial maiúscula como todo selo. */
-const FAST_TRACK_LABEL = FAST_TRACK_ENABLED ? 'Fast-track' : 'Fast-track pausado';
-/** Os selos da falha, como a coluna Regras mostra: é onde o filtro da coluna procura. */
-const itemFlags = (i: FailureCatalogItem) =>
-  [i.isSafety && 'Segurança', i.isFastTrack && FAST_TRACK_LABEL, i.isDeferrable && 'Deferível'].filter(Boolean).join(' ');
+/** O texto da coluna Situação: é onde o filtro da coluna procura. */
+const itemFlags = (i: FailureCatalogItem) => situationText(i);
 
 type Panel =
   | { kind: 'closed' }
@@ -105,7 +103,7 @@ export function CatalogPage() {
     { key: 'code', kind: 'text', label: 'código', get: (i) => i.code },
     { key: 'description', kind: 'text', label: 'descrição', get: (i) => i.description },
     { key: 'composite', kind: 'text', label: 'código composto', get: (i) => (i.failureModeCode && i.subsystemCode ? `${i.failureModeCode}-${i.subsystemCode}` : i.system) },
-    { key: 'flags', kind: 'text', label: 'regras', get: itemFlags },
+    { key: 'flags', kind: 'text', label: 'situação', get: itemFlags },
     { key: 'repair', kind: 'number', label: 'reparo em minutos', get: (i) => i.estimatedRepairMinutes },
     { key: 'fieldRate', kind: 'number', label: 'taxa de campo em %', get: (i) => (i.fieldResolutionRate === null ? null : Math.round(i.fieldResolutionRate * 100)) },
     { key: 'kit', kind: 'none' },
@@ -187,7 +185,7 @@ export function CatalogPage() {
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Código</SortTh>
                   <SortTh col="description" sort={sort} onSort={toggleSort}>Descrição</SortTh>
                   <SortTh col="composite" sort={sort} onSort={toggleSort}>Código composto</SortTh>
-                  <th>Regras</th>
+                  <th>Situação</th>
                   <SortTh col="repair" sort={sort} onSort={toggleSort} className="is-num">Reparo (min)</SortTh>
                   <SortTh col="fieldRate" sort={sort} onSort={toggleSort} className="is-num">Taxa de campo</SortTh>
                   <th>Kit corretivo</th>
@@ -210,20 +208,7 @@ export function CatalogPage() {
                       )}
                     </td>
                     <td>
-                      <span className="tp-row catalog-table__flags">
-                        {item.isSafety && (
-                          <span className="tp-badge tp-badge--danger">Segurança</span>
-                        )}
-                        {item.isFastTrack && (
-                          <span
-                            className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`}
-                            title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}
-                          >
-                            {FAST_TRACK_LABEL}
-                          </span>
-                        )}
-                        {item.isDeferrable && <span className="tp-badge">Deferível</span>}
-                      </span>
+                      <FailureSituation isSafety={item.isSafety} isFastTrack={item.isFastTrack} isDeferrable={item.isDeferrable} />
                     </td>
                     <td className="is-num">{item.estimatedRepairMinutes ?? '—'}</td>
                     <td className="is-num">
@@ -272,8 +257,8 @@ export function CatalogPage() {
       >
         <div className="tp-stack">
           <div className="tp-alert tp-alert--warning">
-            O conteúdo definitivo das cinco listas precisa ser fechado por PCM, Estoque, Manutenção e
-            Operação. O que está aqui é a carga inicial.
+            O conteúdo das cinco listas é definido por PCM, Almoxarifado, Manutenção e Operação.
+            Combine com essas áreas antes de mudar um código.
           </div>
           {reasonCodes.isError ? (
             <QueryError onRetry={() => void reasonCodes.refetch()} busy={reasonCodes.isFetching} />
@@ -390,7 +375,7 @@ function NewItemDrawer({
       setError(null);
       onDone();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao criar a falha'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível criar a falha. Tente novamente.'),
   });
 
   return (
@@ -477,8 +462,8 @@ function NewItemDrawer({
         <div className="tp-stack tp-stack--tight">
           <h3>Regras que dirigem o processo</h3>
           <label className="tp-check">
-            <input type="checkbox" {...register('isSafety')} /> Segurança — bloqueia retorno à linha
-            e deferimento
+            <input type="checkbox" {...register('isSafety')} /> Segurança: não volta à linha nem
+            pode esperar
           </label>
           <label className="tp-check">
             <input type="checkbox" {...register('isFastTrack')} /> Fast-track — abre OS e prioriza
@@ -486,10 +471,10 @@ function NewItemDrawer({
           </label>
           {!FAST_TRACK_ENABLED && <span className="tp-help">Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado.</span>}
           <label className="tp-check">
-            <input type="checkbox" disabled={isSafety} {...register('isDeferrable')} /> Deferível —
-            pode esperar a parada programada
+            <input type="checkbox" disabled={isSafety} {...register('isDeferrable')} /> Pode esperar a
+            parada programada
           </label>
-          {isSafety && <span className="tp-help">Falha de segurança nunca é deferível.</span>}
+          {isSafety && <span className="tp-help">Falha de segurança nunca pode esperar.</span>}
           {errors.isDeferrable && <span className="tp-error">{errors.isDeferrable.message}</span>}
         </div>
 
@@ -533,7 +518,7 @@ function CorrectiveKitDrawer({
     mutationFn: (input: CreateKitInput) => api.post(`/plans/catalog-items/${item?.id}/kit`, input),
     onSuccess: onDone,
     onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o kit'),
+      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o kit. Tente novamente.'),
   });
   const submit = () => {
     if (!item) return;
@@ -542,7 +527,7 @@ function CorrectiveKitDrawer({
       name: kit?.name ?? `Kit corretivo — ${item.description}`,
       items: items.filter((i) => i.materialId),
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     if (parsed.data.items.length === 0) return setError('Acrescente ao menos um material');
     setError(null);
     save.mutate(parsed.data);
@@ -558,7 +543,7 @@ function CorrectiveKitDrawer({
       onClose={onClose}
       eyebrow={item ? `${item.code} · ${item.description}` : undefined}
       title={kit ? `Kit corretivo · v${kit.version}` : 'Montar kit corretivo'}
-      description="O que o Estoque separa quando esta falha recolhe um carro. Na OS, a sub-OS pede o kit inteiro com um clique."
+      description="O que o Almoxarifado separa quando esta falha recolhe um carro. Na OS, o serviço solicita o kit inteiro com um clique."
       footer={
         <>
           <MissingHint req={req} />
@@ -661,7 +646,7 @@ function NewReasonDrawer({
       setError(null);
       onDone();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao criar o código'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível criar o código. Tente novamente.'),
   });
 
   if (!list) return null;
@@ -753,7 +738,7 @@ function CatalogVersions({
       setError(null);
       onPublished();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível publicar'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível publicar. Tente novamente.'),
   });
   const draftItems = draft.data ? items.filter((i) => i.versionId === draft.data!.id).length : 0;
   return (
@@ -834,8 +819,7 @@ function TransppassCodes() {
         <div>
           <h3>{`Classificação da ${brand.name}`}</h3>
           <span className="chart__hint">
-            os códigos do sistema atual (arquivo "Serviços"): o que o motorista alega e o que a
-            oficina constata. O de-para com o padrão Modo × Subsistema é o próximo passo.
+            os códigos do sistema anterior: o que o motorista alega e o que a oficina constata
           </span>
         </div>
         <FilterTools filters={codeFilters} />

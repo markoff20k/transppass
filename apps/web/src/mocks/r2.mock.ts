@@ -136,7 +136,7 @@ function detail(id: string): ScheduleDetail {
           { id: 'sc-4', kind: 'task', description: 'Inspeção de freios e cuícas', specialtyName: 'Pneus', estimatedMinutes: 45 },
           { id: 'sc-5', kind: 'task', description: 'Verificação do sistema de carga', specialtyName: 'Elétrica', estimatedMinutes: 30 },
           { id: 'sc-6', kind: 'task', description: 'Lubrificação de articulações', specialtyName: 'Mecânica', estimatedMinutes: 30 },
-          { id: 'sc-7', kind: 'backlog', description: 'Ar-condicionado sem refrigeração (deferido na triagem)', specialtyName: null, estimatedMinutes: null },
+          { id: 'sc-7', kind: 'backlog', description: 'Ar-condicionado sem refrigeração (adiado na triagem)', specialtyName: null, estimatedMinutes: null },
           { id: 'sc-8', kind: 'backlog', description: 'Banco 12 com estofado rasgado (avaria da limpeza)', specialtyName: null, estimatedMinutes: null },
         ]
       : [
@@ -157,7 +157,7 @@ function detail(id: string): ScheduleDetail {
 
 const backlog: Record<string, BacklogItemRow[]> = {
   [vehicles[0]!.id]: [
-    { id: 'bl-1', description: 'Ar-condicionado sem refrigeração (deferido na triagem)', source: 'DEFERRED_EVENT', createdAt: iso(-10 * DAY), catalogCode: 'AC-CLI-01' },
+    { id: 'bl-1', description: 'Ar-condicionado sem refrigeração (adiado na triagem)', source: 'DEFERRED_EVENT', createdAt: iso(-10 * DAY), catalogCode: 'AC-CLI-01' },
     { id: 'bl-2', description: 'Banco 12 com estofado rasgado', source: 'CLEANING', createdAt: iso(-4 * DAY), catalogCode: null },
   ],
   [vehicles[2]!.id]: [{ id: 'bl-3', description: 'Ruído no eixo traseiro em baixa velocidade', source: 'INSPECTION', createdAt: iso(-7 * DAY), catalogCode: null }],

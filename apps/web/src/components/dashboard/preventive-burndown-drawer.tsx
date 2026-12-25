@@ -298,9 +298,9 @@ export function PreventiveBurndownDrawer({
       scope: [
         `${b.scopeView}: ${viewText}`,
         ...(data.filter.lot ? [`${b.scopeLot}: ${lotName(data.filter.lot)}`] : []),
-        ...(fleetText ? [`Recorte: ${fleetText}`] : []),
+        ...(fleetText ? [`Frota: ${fleetText}`] : []),
         ...(data.filter.package ? [`${b.scopePackage}: ${data.filter.package}`] : []),
-        ...(filters.fleet?.label ? [`Recorte: ${filters.fleet.label}`] : []),
+        ...(filters.fleet?.label ? [`Frota: ${filters.fleet.label}`] : []),
         ...describeFilters(filters),
         // O período do vencimento fica em duas chaves (de/até), fora do que describeFilters lê.
         ...(from || to ? [`${b.scopeDue}: ${[from && `${b.scopeFrom} ${fullDay(from)}`, to && `${b.scopeTo} ${fullDay(to)}`].filter(Boolean).join(' ')}`] : []),

@@ -59,7 +59,7 @@ export function MonthReading({
         <>
           <div>
             <h3><IaBot size={18} /> Leitura do mês · <IaName /></h3>
-            <span className="chart__hint">{`a leitura do mês: o que fugiu do padrão e por quê, informado pelos agentes de Inteligência Artificial da ${brand.name} (${brand.ia}); clique numa data para abrir o dia`}</span>
+            <span className="chart__hint">o que fugiu do padrão e por quê; clique numa data para abrir o dia</span>
           </div>
           <span className="reading__head-tools">
             <span className={`reading__source${source === 'ia' ? ' is-ia' : ''}`} title={generatedAt ? formatDateTime(generatedAt) : undefined}>

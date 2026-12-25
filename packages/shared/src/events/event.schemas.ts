@@ -44,9 +44,9 @@ export type EventStatus = (typeof EventStatus)[keyof typeof EventStatus];
 export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   REGISTERED: 'Registrado',
   IN_TRIAGE: 'Em triagem',
-  FIELD_SERVICE: 'Socorro em campo',
+  FIELD_SERVICE: 'Socorro na rua',
   RECALLED: 'Recolhido',
-  DEFERRED: 'Deferido',
+  DEFERRED: 'Adiada',
   IN_MAINTENANCE: 'Em manutenção',
   CLOSED: 'Encerrado',
   CANCELLED: 'Cancelado',
@@ -85,9 +85,9 @@ export const TriageDestination = {
 export type TriageDestination = (typeof TriageDestination)[keyof typeof TriageDestination];
 
 export const TRIAGE_DESTINATION_LABELS: Record<TriageDestination, string> = {
-  FIELD: 'Atendimento na rua',
+  FIELD: 'Socorro na rua',
   RECALL: 'Oficina',
-  DEFER: 'Segue na linha (manutenção à noite)',
+  DEFER: 'Segue na linha',
 };
 
 export const FieldOutcome = {
@@ -100,11 +100,11 @@ export const FieldOutcome = {
 export type FieldOutcome = (typeof FieldOutcome)[keyof typeof FieldOutcome];
 
 export const FIELD_OUTCOME_LABELS: Record<FieldOutcome, string> = {
-  RESOLVED_IN_FIELD: 'Resolvido em campo',
+  RESOLVED_IN_FIELD: 'Resolvido na rua',
   TOWED: 'Rebocado',
-  RETURNED_UNDER_OWN_POWER: 'Retornou por meios próprios',
-  NOT_FOUND: 'Carro não localizado',
-  CANCELLED: 'Atendimento cancelado',
+  RETURNED_UNDER_OWN_POWER: 'Voltou rodando',
+  NOT_FOUND: 'Não localizado',
+  CANCELLED: 'Cancelado',
 };
 
 /**
@@ -241,7 +241,7 @@ export function eventEditScope(
   role: UserRole | string | null | undefined,
 ): EventEditScope {
   if (event.isImported) {
-    const reason = 'Evento importado: corrija no sistema de origem';
+    const reason = 'Esta ficha veio do histórico e não pode ser alterada aqui.';
     return { text: false, code: false, reportedAt: false, vehicle: false, reasons: { text: reason, code: reason, reportedAt: reason, vehicle: reason } };
   }
   const canReclassify = EVENT_RECLASSIFY_ROLES.includes(role as UserRole);
@@ -354,7 +354,7 @@ export const triageSchema = z
     ...failureCodeInput,
   })
   .refine((v) => v.destination !== TriageDestination.DEFER || Boolean(v.reasonCodeId), {
-    message: 'Deferir exige código de motivo',
+    message: 'Adiar exige motivo',
     path: ['reasonCodeId'],
   })
   .refine((v) => new Set((v.materials ?? []).map((m) => m.materialId)).size === (v.materials ?? []).length, {

@@ -220,7 +220,7 @@ describe('IaIndicatorsService.card no modo Comparar', () => {
     const { provider } = scripted();
     const { svc, widgets } = build(provider);
     const r = await svc.card(cardInput({ kind: 'mkbf', compare: 'tech', technologies: 'EBUS' }));
-    expect(r).toMatchObject({ tone: 'info', text: expect.stringContaining('já fixa a tecnologia (eBUS)') });
+    expect(r).toMatchObject({ tone: 'info', text: expect.stringContaining('já fixa a tecnologia (Elétrico)') });
     expect(provider.complete).not.toHaveBeenCalled();
     expect(widgets.build).not.toHaveBeenCalled();
   });

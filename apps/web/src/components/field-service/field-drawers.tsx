@@ -79,7 +79,7 @@ export function FieldDrawer({
       setError(null);
       onChanged();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha no apontamento'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar o apontamento. Tente novamente.'),
   });
 
   const steps: { key: Stage; label: string; at: string | null }[] = [
@@ -95,7 +95,7 @@ export function FieldDrawer({
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`${event.code} · ${stage === 'finished' ? 'reparo concluído' : `na rua há ${formatMinutes(elapsed)}`}`}
+      eyebrow={`${event.code} · ${stage === 'finished' ? 'reparo feito' : `na rua há ${formatMinutes(elapsed)}`}`}
       title={`Carro ${carLabel(event.vehicleCode)}`}
       description={description}
       footer={
@@ -154,7 +154,7 @@ export function FieldDrawer({
         </div>
         <div>
           <dt>Na rua</dt>
-          <dd className={`field-strong${late ? ' tp-pending-text' : ''}`}>{stage === 'finished' ? 'Reparo concluído' : formatMinutes(elapsed)}</dd>
+          <dd className={`field-strong${late ? ' tp-pending-text' : ''}`}>{stage === 'finished' ? 'Reparo feito' : formatMinutes(elapsed)}</dd>
         </div>
         <div>
           <dt>Viatura de apoio</dt>
@@ -199,8 +199,8 @@ export function FieldDrawer({
 
 const OUTCOME_HINTS: Record<FieldOutcome, string> = {
   RESOLVED_IN_FIELD: 'O carro volta à linha agora, sem passar pela garagem.',
-  TOWED: 'Guincho acionado; o carro entra na fila de manutenção.',
-  RETURNED_UNDER_OWN_POWER: 'Roda até a garagem por meios próprios e entra na fila.',
+  TOWED: 'Guincho acionado; o carro entra na fila da garagem.',
+  RETURNED_UNDER_OWN_POWER: 'Roda até a garagem por meios próprios e entra na fila da garagem.',
   NOT_FOUND: 'A equipe não localizou o carro no ponto informado.',
   CANCELLED: 'O acionamento foi cancelado pelo CCO.',
 };
@@ -246,7 +246,7 @@ export function OutcomeDrawer({
           .map((m) => ({ materialId: m.materialId, quantity: Number(m.quantity), serialNumber: m.serialNumber || undefined })),
       }),
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar o desfecho'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar o desfecho. Tente novamente.'),
   });
   const req = useRequired([{ id: 'fo-outcome', label: 'O que aconteceu na rua', ok: Boolean(outcome) }]);
   // O clique no aviso leva à primeira saída que a falha permite.
@@ -427,15 +427,15 @@ export function EstimateDrawer({ event, field, onClose, onDone }: { event: Failu
     meta: { success: 'Tempo estimado do reparo registrado' },
     mutationFn: () => api.post(`/events/${event.id}/field/estimate`, { minutes: value }),
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar a estimativa'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar a estimativa. Tente novamente.'),
   });
   return (
     <Drawer
       open
       onClose={onClose}
-      eyebrow={`Atendimento na rua · carro ${carLabel(event.vehicleCode)}`}
+      eyebrow={`Socorro · carro ${carLabel(event.vehicleCode)}`}
       title="Tempo estimado do reparo"
-      description="O sistema sugere; o técnico confirma ou ajusta. A previsão de término conta do início do reparo."
+      description="O sistema sugere; o mecânico confirma ou ajusta. A previsão de término conta do início do reparo."
       footer={
         <>
           <MissingHint req={req} />
@@ -489,7 +489,7 @@ export function DispatchDrawer({ event, onClose, onDone }: { event: FailureEvent
     meta: { success: 'Equipe despachada' },
     mutationFn: () => api.post(`/events/${event.id}/field/dispatch`, { supportVehicleCode: code.trim() || undefined }),
     onSuccess: onDone,
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar o despacho'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar o despacho. Tente novamente.'),
   });
   return (
     <Drawer
@@ -497,7 +497,7 @@ export function DispatchDrawer({ event, onClose, onDone }: { event: FailureEvent
       onClose={onClose}
       eyebrow={`Socorro · carro ${carLabel(event.vehicleCode)}`}
       title="Despacho da equipe"
-      description="Qual viatura de apoio saiu para o carro. Quem registra fica como técnico responsável."
+      description="Qual viatura de apoio saiu para o carro. Quem registra fica como mecânico responsável."
       footer={
         <>
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>

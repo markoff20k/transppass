@@ -20,7 +20,7 @@ const TABS: { key: GarageTab; label: string; description: string; tv: string }[]
   {
     key: 'mecanicos',
     label: 'Mecânicos',
-    description: 'A alocação dos mecânicos: quem está em qual carro e tarefa, desde quando, quem está livre e a carga do dia.',
+    description: 'A alocação dos mecânicos: quem está em qual carro e serviço, desde quando, quem está livre e a carga do dia.',
     tv: '/fila/mecanicos/tv',
   },
 ];

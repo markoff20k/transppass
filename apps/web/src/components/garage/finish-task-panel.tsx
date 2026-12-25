@@ -44,10 +44,10 @@ export function FinishTaskPanel({ row, taskId, onClose }: { row: GarageSheetRow;
     <PanelShell
       row={row}
       letter="L"
-      title={task ? `Concluir a tarefa ${task.code}` : 'Concluir tarefa'}
+      title={task ? `Concluir o serviço ${task.code}` : 'Concluir o serviço'}
       subject={serviceSubject(task)}
       onClose={onClose}
-      footer={<ConfirmFooter c={c} label="Concluir tarefa" onCancel={onClose} />}
+      footer={<ConfirmFooter c={c} label="Concluir o serviço" onCancel={onClose} />}
     >
       {task &&
         (serviceSubject(task) ? (

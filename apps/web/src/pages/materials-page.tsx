@@ -366,7 +366,7 @@ function MaterialDrawer({
       reorderPoint: form.reorderPoint === '' ? undefined : form.reorderPoint,
       reorderQty: form.reorderQty === '' ? undefined : form.reorderQty,
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     save.mutate(parsed.data);
   };

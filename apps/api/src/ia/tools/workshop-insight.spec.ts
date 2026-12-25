@@ -504,7 +504,7 @@ describe('plano_de_hoje', () => {
   it('cita o carro pelo prefixo do CCO e os nomes da Garagem', async () => {
     const out: any = await planOut(deps());
     expect(out.carros[0]).toMatchObject({ ordem: 1, carro: '81759', os: 'OS-0101', meta: 'Até as 10h', statusNaGaragem: 'Encerrada', liberadoAs: '09:40', horasQueVoltam: 12.5 });
-    expect(out.carros[0].carroEmRisco).toMatch(/inspecionar antes de soltar/);
+    expect(out.carros[0].carroEmRisco).toMatch(/inspecionar antes de liberar/);
     expect(out.carros[1]).toMatchObject({ carro: '80015', meta: 'Até as 15h', statusNaGaragem: 'Serviço', liberadoAs: null, oQueFalta: 'Faltam 2 de 3 tarefas' });
     expect(out.inspecionarAntesDeSoltar).toMatchObject({ total: 1, carros: [{ carro: '80412', motivo: '4 quebras em 30 dias, 9 em 90', onde: 'Em Bacalhau' }] });
     expect(out.acertoDoRisco).toMatch(/de cada 20 carros apontados em risco, 14,2 quebraram em até 14 dias/);
@@ -557,7 +557,7 @@ describe('falhas_reincidentes', () => {
       { falha: 'Motor', cadeias: 2 },
       { falha: 'Freio', cadeias: 1 },
     ]);
-    expect(out.regra).toMatch(/mesma família de defeito constatado voltando no mesmo carro em até 30 dias/);
+    expect(out.regra).toMatch(/mesma família de defeito constatado de novo no mesmo carro em até 30 dias/);
     // A última ficha de QUEBRA (a de garagem do dia 22 não conta).
     // A conta vale até o último dia completo com ficha de quebra (não é o último dia com km).
     expect(out.cobertura).toMatchObject({ ultimaFichaDeQuebraCarregada: '21/12/2026', contaValeAte: '21/12/2026' });
@@ -732,13 +732,13 @@ describe('tempo_parado', () => {
     const card = await new DashboardService(prisma, null as any, null as any, null as any, null as any).downtime({ from: input.de, to: input.ate });
     const out: any = await downtimeOut(makeDeps({ prisma }), input);
     const pc = out.porCausa;
-    expect(pc.cartao).toBe('Tempo parado por causa');
+    expect(pc.cartao).toBe('Tempo parado por etapa');
     expect(pc.horasParadas).toBe(Math.round(card.totalDowntimeMinutes / 6) / 10);
     // O trecho de peça aberto desde 25/11 entra com os 10 dias de dentro do período (240 h), não some nem entra inteiro.
     expect(pc.causas[0]).toMatchObject({ causa: 'Material', horas: 240, carros: 1 });
-    expect(pc.causas.map((c: any) => c.causa)).toEqual(card.downtimeByCause.map((c) => ({ MATERIAL: 'Material', EXECUTION: 'Execução', QUEUE: 'Fila', RELEASE_WAIT: 'Aguardando liberação' })[c.cause as string]));
+    expect(pc.causas.map((c: any) => c.causa)).toEqual(card.downtimeByCause.map((c) => ({ MATERIAL: 'Material', EXECUTION: 'Execução', QUEUE: 'Fila', RELEASE_WAIT: 'Aguarda liberar' })[c.cause as string]));
     expect(pc.causas.find((c: any) => c.causa === 'Execução')).toMatchObject({ horas: 15, carros: 2, mediaPorCarroHoras: 7.5 });
-    expect(pc.causas.find((c: any) => c.causa === 'Aguardando liberação').horas).toBe(1);
+    expect(pc.causas.find((c: any) => c.causa === 'Aguarda liberar').horas).toBe(1);
     expect(pc.carrosQuePararam).toBe(card.vehicleCount);
     expect(pc.mediaPorCarroHoras).toBe(Math.round((card.avgMinutesPerVehicle ?? 0) / 6) / 10);
     expect(pc.trechosAindaAbertos).toBe(1);
@@ -759,7 +759,7 @@ describe('tempo_parado', () => {
   it('um carro: as horas dele por causa; carro sem parada medida não vira zero', async () => {
     const deps = makeDeps({ segments: segments() });
     const out: any = await downtimeOut(deps, { ...input, carro: '80412' });
-    expect(out.porCausa).toMatchObject({ carro: '80412', horasParadas: 4, os: 2, causas: [{ causa: 'Execução', horas: 3 }, { causa: 'Aguardando liberação', horas: 1 }] });
+    expect(out.porCausa).toMatchObject({ carro: '80412', horasParadas: 4, os: 2, causas: [{ causa: 'Execução', horas: 3 }, { causa: 'Aguarda liberar', horas: 1 }] });
     expect((deps.widgets.build as jest.Mock).mock.calls[0][0]).toMatchObject({ kind: 'downtime', from: '2026-12-01', to: '2026-12-10', vehicleId: 'v412' });
     const none: any = await downtimeOut(makeDeps({ segments: segments().slice(0, 3) }), { ...input, carro: '412' });
     expect(none.porCausa.horasParadas).toBeNull();

@@ -375,7 +375,7 @@ describe('preventive-insight: Preventivas na tolerância', () => {
     expect(diesel.recorte).toEqual({ frota: 'E8 · Diesel · Padron 13M · Mercedes-Benz O500 U-AC', carrosNoRecorte: 4 });
     expect(diesel.contadores.carrosNaTolerancia).toBe(2);
     const ebus = await d.run('preventivas_na_tolerancia', { tecnologia: 'eletrico' });
-    expect(ebus.recorte).toEqual({ frota: 'eBUS', carrosNoRecorte: 1 });
+    expect(ebus.recorte).toEqual({ frota: 'Elétrico', carrosNoRecorte: 1 });
     expect(ebus.contadores).toMatchObject({ carrosNaTolerancia: 0, Vencida: 0 });
     expect(ebus.contadoresDaFrotaInteira).toMatchObject({ carrosNaTolerancia: 2, Vencida: 1 });
     expect(ebus.lista).toMatchObject({ total: 0, mostrando: 'todos (0)' });

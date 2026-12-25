@@ -21,7 +21,7 @@ export type ReplacementDemandStatus =
 
 export const DEMAND_STATUS_LABELS: Record<ReplacementDemandStatus, string> = {
   OPEN: 'Aberta',
-  ASSIGNED: 'Reserva designada',
+  ASSIGNED: 'Com reserva',
   MET: 'Janela atendida',
   MISSED: 'Janela vencida',
   CANCELLED: 'Cancelada',

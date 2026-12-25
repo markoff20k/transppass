@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { ChevronDown, LogOut, Search, UserRound, X } from 'lucide-react';
+import { ChevronDown, ChevronsUpDown, LogOut, Search, UserRound, X } from 'lucide-react';
 import { USER_ROLE_LABELS } from '@app/shared';
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
@@ -244,7 +244,7 @@ export function Sidebar({ collapsed, onNavigate, drawer, onClose, onSearch, sear
         <i ref={thumbRef} className="sidebar__thumb" aria-hidden onPointerDown={onThumbDown} />
       </nav>
 
-      {/* Quem está conectado, e a saída — no rodapé, como todo app de mesa. */}
+      {/* Quem está conectado — no rodapé, como todo app de mesa; o menu dele leva a Minha conta e a Sair. */}
       <div className="sidebar__bottom">
         <button
           ref={userRef}
@@ -268,9 +268,8 @@ export function Sidebar({ collapsed, onNavigate, drawer, onClose, onSearch, sear
             <span className="sidebar__user-name">{user?.name}</span>
             <span className="sidebar__user-role">{roleLabel}</span>
           </span>
-        </button>
-        <button type="button" className="sidebar__logout" onClick={() => void logout()} title={t.header.signOut} aria-label={t.header.signOut}>
-          <LogOut className="sidebar__icon" strokeWidth={1.75} aria-hidden />
+          {/* R3: Sair mora só no menu da conta; a seta avisa que o nome abre um menu. */}
+          <ChevronsUpDown className="sidebar__icon sidebar__user-caret" strokeWidth={1.75} aria-hidden />
         </button>
       </div>
 

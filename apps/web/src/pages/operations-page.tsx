@@ -282,7 +282,7 @@ export function OperationsPage() {
                         <span className="tp-badge tp-badge--status tp-badge--success">{COVERED}</span>
                       ) : (
                         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setPanel({ kind: 'create', originVehicleId: r.vehicleId })}>
-                          <Plus size={14} aria-hidden /> Pedir reposição
+                          <Plus size={14} aria-hidden /> Solicitar reposição
                         </button>
                       )}
                     </td>
@@ -375,7 +375,7 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
       setError(null);
       onCreated(d.id);
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao abrir a demanda'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível abrir a demanda. Tente novamente.'),
   });
   const req = useRequired([{ id: 'dm-line', label: 'Linha', ok: Boolean(lineCode.trim()) }]);
 
@@ -384,14 +384,14 @@ function CreateDemandDrawer({ open, originVehicleId, onClose, onCreated }: { ope
       open={open}
       onClose={onClose}
       eyebrow="Nova demanda"
-      title="Pedir reposição"
+      title="Solicitar reposição"
       description="A janela começa a contar agora. Atendida ou vencida, fica registrada."
       footer={
         <>
           <MissingHint req={req} />
           <button type="button" className="tp-btn tp-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="tp-btn tp-btn--primary" disabled={!req.complete || mutation.isPending} onClick={() => mutation.mutate({ lineCode: lineCode.trim(), originVehicleId: vehicleId || undefined, windowMinutes: Number(windowMinutes), note: note || undefined })}>
-            {mutation.isPending ? 'Abrindo…' : 'Abrir demanda'}
+            {mutation.isPending ? 'Abrindo' : 'Abrir demanda'}
           </button>
         </>
       }
@@ -440,7 +440,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
       void demand.refetch();
       onChanged();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha na operação'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível atualizar a demanda. Tente novamente.'),
   });
 
   const close = () => {
@@ -467,7 +467,7 @@ function DemandDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
       open
       onClose={close}
       eyebrow={d ? DEMAND_STATUS_LABELS[d.status] : 'Demanda'}
-      title={d ? `Linha ${d.lineCode}` : 'Carregando…'}
+      title={d ? `Linha ${d.lineCode}` : 'Carregando'}
       description={d?.originVehicleCode ? `Titular ${carLabel(d.originVehicleCode)}${d.originReason ? ` · ${d.originReason}` : ''}` : undefined}
       footer={
         d ? (

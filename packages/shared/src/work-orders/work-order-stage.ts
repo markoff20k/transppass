@@ -34,7 +34,7 @@ export type WorkOrderStageTone = 'info' | 'warning' | 'danger' | 'success' | 'ne
 
 export interface WorkOrderStage {
   key: WorkOrderStageKey;
-  /** A etapa, curta: "Aguardando encerramento técnico". */
+  /** A etapa, curta: "A encerrar". */
   label: string;
   /** O fato que completa a etapa: "2 de 2 serviços prontos". Não repete quem age. */
   detail: string | null;
@@ -92,7 +92,7 @@ export function workOrderStage(wo: WorkOrderStageInput): WorkOrderStage {
   });
   if (wo.releasedAt || wo.status === 'RELEASED') return stage('RELEASED', 'Liberada', 'success');
   if (wo.status === 'CANCELLED') return stage('CANCELLED', 'Cancelada', 'neutral');
-  if (wo.status === 'AWAITING_ENTRY') return stage('AWAITING_ENTRY', 'Aguardando atuação', 'neutral', 'o carro segue rodando', ['Manutenção', 'iniciar a atuação']);
+  if (wo.status === 'AWAITING_ENTRY') return stage('AWAITING_ENTRY', 'Aguarda atuação', 'neutral', 'o carro segue rodando', ['Manutenção', 'iniciar a atuação']);
 
   const tasks = wo.tasks.filter((t) => t.status !== 'CANCELLED');
   const total = tasks.length;
@@ -100,12 +100,12 @@ export function workOrderStage(wo: WorkOrderStageInput): WorkOrderStage {
   const ready = `${settled} de ${plural(total, 'serviço pronto', 'serviços prontos')}`;
   // OS de limpeza: sem serviço, o caminho é só limpeza e liberação.
   if (total === 0 && wo.type === 'CLEANING') {
-    if (wo.pendingDamage) return stage('CLEANING_DAMAGE', 'Avaria vista na limpeza', 'neutral', plural(wo.pendingDamage, 'avaria sem decisão', 'avarias sem decisão'), ['Manutenção', 'decidir a avaria']);
-    if (wo.cleaningStatus === 'IN_PROGRESS') return stage('IN_CLEANING', 'Em limpeza', 'info', 'limpeza pedida', ['Limpeza', 'terminar a limpeza']);
-    if (wo.cleaningStatus !== 'DONE') return stage('AWAITING_CLEANING', 'Aguardando limpeza', 'neutral', 'limpeza pedida', ['Limpeza', 'limpar o carro']);
-    return stage('READY_TO_RELEASE', 'Pronto para liberar', 'success', 'carro limpo', ['Manutenção', 'liberar o carro']);
+    if (wo.pendingDamage) return stage('CLEANING_DAMAGE', 'Avaria a decidir', 'neutral', plural(wo.pendingDamage, 'avaria sem decisão', 'avarias sem decisão'), ['Manutenção', 'decidir a avaria']);
+    if (wo.cleaningStatus === 'IN_PROGRESS') return stage('IN_CLEANING', 'Em limpeza', 'info', 'limpeza solicitada', ['Limpeza', 'terminar a limpeza']);
+    if (wo.cleaningStatus !== 'DONE') return stage('AWAITING_CLEANING', 'Falta limpeza', 'neutral', 'limpeza solicitada', ['Limpeza', 'limpar o carro']);
+    return stage('READY_TO_RELEASE', 'A liberar', 'success', 'carro limpo', ['Manutenção', 'liberar o carro']);
   }
-  if (total === 0) return stage('NO_TASKS', 'Sem serviço lançado', 'neutral', null, ['Manutenção', 'lançar o serviço']);
+  if (total === 0) return stage('NO_TASKS', 'Sem serviço', 'neutral', null, ['Manutenção', 'lançar o serviço']);
 
   // Retrabalho primeiro: serviço reprovado na inspeção volta para o mecânico.
   const rework = tasks.filter(isReworkTask).length;
@@ -121,11 +121,11 @@ export function workOrderStage(wo: WorkOrderStageInput): WorkOrderStage {
   if (blocked) return stage('BACALHAU', 'Bacalhau', 'warning', `${plural(blocked, 'serviço parado', 'serviços parados')} esperando peça`, ['Almoxarifado', 'entregar a peça']);
 
   // Todo o serviço terminou: o resto é o caminho até liberar.
-  if (!wo.techClosedAt) return stage('AWAITING_TECH_CLOSE', 'Aguardando encerramento técnico', 'neutral', ready, ['Manutenção', 'encerrar a OS']);
+  if (!wo.techClosedAt) return stage('AWAITING_TECH_CLOSE', 'A encerrar', 'neutral', ready, ['Manutenção', 'encerrar a OS']);
   const approved = tasks.filter((t) => t.status === 'APPROVED').length;
-  if (approved < total) return stage('AWAITING_INSPECTION', 'Aguardando inspeção', 'neutral', `${approved} de ${plural(total, 'serviço aprovado', 'serviços aprovados')}`, ['Inspetor', 'inspecionar']);
-  if (wo.pendingDamage) return stage('CLEANING_DAMAGE', 'Avaria vista na limpeza', 'neutral', plural(wo.pendingDamage, 'avaria sem decisão', 'avarias sem decisão'), ['Manutenção', 'decidir a avaria']);
+  if (approved < total) return stage('AWAITING_INSPECTION', 'Falta inspeção', 'neutral', `${approved} de ${plural(total, 'serviço aprovado', 'serviços aprovados')}`, ['Inspetor', 'inspecionar']);
+  if (wo.pendingDamage) return stage('CLEANING_DAMAGE', 'Avaria a decidir', 'neutral', plural(wo.pendingDamage, 'avaria sem decisão', 'avarias sem decisão'), ['Manutenção', 'decidir a avaria']);
   if (wo.cleaningStatus === 'IN_PROGRESS') return stage('IN_CLEANING', 'Em limpeza', 'info', 'serviços aprovados', ['Limpeza', 'terminar a limpeza']);
-  if (wo.cleaningStatus !== 'DONE') return stage('AWAITING_CLEANING', 'Aguardando limpeza', 'neutral', 'serviços aprovados', ['Limpeza', 'limpar o carro']);
-  return stage('READY_TO_RELEASE', 'Pronto para liberar', 'success', 'serviços aprovados e carro limpo', ['Manutenção', 'liberar o carro']);
+  if (wo.cleaningStatus !== 'DONE') return stage('AWAITING_CLEANING', 'Falta limpeza', 'neutral', 'serviços aprovados', ['Limpeza', 'limpar o carro']);
+  return stage('READY_TO_RELEASE', 'A liberar', 'success', 'serviços aprovados e carro limpo', ['Manutenção', 'liberar o carro']);
 }

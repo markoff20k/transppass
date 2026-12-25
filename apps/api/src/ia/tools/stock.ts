@@ -194,7 +194,7 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
   if (overdueOther > 0) alertas.push(`${overdueOther} peça${overdueOther > 1 ? 's' : ''} aguardando com prazo vencido`);
   const bacalhauCars = flowBacalhau ?? distinctCars(bacalhau);
   if (bacalhauCars.length) {
-    alertas.push(`${bacalhauCars.length} carro${bacalhauCars.length > 1 ? 's' : ''} em Bacalhau (parado${bacalhauCars.length > 1 ? 's' : ''} aguardando peça, a etapa Bacalhau do fluxo da garagem): ${bacalhauCars.join(', ')}`);
+    alertas.push(`${bacalhauCars.length} carro${bacalhauCars.length > 1 ? 's' : ''} em Bacalhau (parado${bacalhauCars.length > 1 ? 's' : ''} por peça, a etapa Bacalhau do fluxo da garagem): ${bacalhauCars.join(', ')}`);
   }
   const zeroA = zeroKanban.filter((k) => k.abcClass === 'A');
   if (zeroA.length) alertas.push(`${zeroA.length} item${zeroA.length > 1 ? 's' : ''} curva A zerado${zeroA.length > 1 ? 's' : ''} no ponto de pedido: ${zeroA.slice(0, 4).map((k) => k.description).join('; ')}`);
@@ -247,7 +247,7 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
 
   if (foco === 'pedidos' || foco === 'tudo') {
     out.pedidos = {
-      nota: 'Pedido preso à falha sem OS (feito na triagem) não deixa carro parado: o carro segue na rua. OS aberta à mão e preventiva encaixada também não contam o carro como parado. "carrosNaOficinaTravadosPorPeca" são os carros parados na oficina com algum serviço esperando peça do balcão; "bacalhau" são os carros da etapa Bacalhau do fluxo da garagem (parados só por peça, nenhum serviço andando): a mesma lista de frota_agora. "prazoDaPeca" é a data prevista de chegada de cada peça aguardada.',
+      nota: 'Pedido preso à falha sem OS (feito na triagem) não deixa carro parado: o carro segue na rua. OS avulsa e preventiva encaixada também não contam o carro como parado. "carrosNaOficinaTravadosPorPeca" são os carros parados na oficina com algum serviço esperando peça do balcão; "bacalhau" são os carros da etapa Bacalhau do fluxo da garagem (parados só por peça, nenhum serviço andando): a mesma lista de frota_agora. "prazoDaPeca" é a data prevista de chegada de cada peça aguardada.',
       porSituacao: Object.fromEntries((Object.keys(STAGE_LABEL) as (keyof typeof STAGE_LABEL)[]).map((s) => [STAGE_LABEL[s], byStage(s).length]).filter(([, n]) => n)),
       carrosNaOficinaTravadosPorPeca: distinctCars(stopped),
       bacalhau: bacalhauCars,
@@ -421,7 +421,7 @@ export function buildStockTools(deps: StockToolsDeps): IaToolDef[] {
     {
       name: 'almoxarifado',
       description:
-        'O almoxarifado e o balcão de peças AGORA, para avisar riscos: itens no ponto de pedido ou abaixo e zerados (curva ABC, fornecedor, SLA de garantia do fornecedor, quantos pedidos esperam cada item); pedidos da oficina e da triagem em aberto (a separar, a entregar, a retirar, aguardando peça com prazo e se venceu), os mais antigos com carro e OS ou falha; quais deixam carro parado, os carros da etapa Bacalhau (a mesma lista de frota_agora) e o prazo de chegada de cada peça aguardada; ferramentas com calibração vencida, a vencer em 30 dias e insuficientes; pool rotativo. Traz "alertas" prontos (ex.: item zerado com carros esperando, peça com prazo vencido segurando carro). QUANDO USAR: "como está o estoque", "o que está faltando", "tem carro parado por peça", "quais peças estão atrasadas", "ferramentas vencidas". Pedido preso a uma falha ainda sem OS não deixa carro parado (o carro está na rua). Para consumo e custo de peças num período, use consumo_pecas.',
+        'O almoxarifado e o balcão de peças AGORA, para avisar riscos: itens no ponto de pedido ou abaixo e zerados (curva ABC, fornecedor, prazo de garantia do fornecedor, quantos pedidos esperam cada item); pedidos da oficina e da triagem em aberto (a separar, a entregar, a retirar, aguardando peça com prazo e se venceu), os mais antigos com carro e OS ou falha; quais deixam carro parado, os carros da etapa Bacalhau (a mesma lista de frota_agora) e o prazo de chegada de cada peça aguardada; ferramentas com calibração vencida, a vencer em 30 dias e insuficientes; reserva de componentes. Traz "alertas" prontos (ex.: item zerado com carros esperando, peça com prazo vencido segurando carro). QUANDO USAR: "como está o estoque", "o que está faltando", "tem carro parado por peça", "quais peças estão atrasadas", "ferramentas vencidas". Pedido preso a uma falha ainda sem OS não deixa carro parado (o carro está na rua). Para consumo e custo de peças num período, use consumo_pecas.',
       schema: z.object({ foco: z.enum(FOCOS).optional() }),
       inputSchema: {
         type: 'object',

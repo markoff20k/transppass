@@ -24,7 +24,7 @@ type Tone = 'PENDENTE' | 'SERVICO' | 'ENCERRADA';
 const STATS: { status: CleaningStatus; tone: Tone; label: string; tip: string }[] = [
   { status: 'PENDING', tone: 'PENDENTE', label: 'Aguardando', tip: 'Carros esperando a limpeza começar' },
   { status: 'IN_PROGRESS', tone: 'SERVICO', label: 'Limpando', tip: 'Carros com a limpeza começada' },
-  { status: 'DONE', tone: 'ENCERRADA', label: 'Prontas para liberar', tip: 'Limpeza concluída: a Manutenção devolve o carro à operação' },
+  { status: 'DONE', tone: 'ENCERRADA', label: 'A liberar', tip: 'Limpeza concluída: a Manutenção devolve o carro à operação' },
 ];
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -247,7 +247,7 @@ function CleaningLine({
         {info && <span className="sq-sub">{info}</span>}
       </td>
       <td className="sq-part">
-        <b>{row.request ? 'Pedido de limpeza' : 'Fim da manutenção'}</b>
+        <b>{row.request ? 'Limpeza solicitada' : 'Fim da manutenção'}</b>
         <span className="sq-sub">
           {row.request ? (
             <>
@@ -295,7 +295,7 @@ function CleaningLine({
       })}
       <td>
         <span className="gs-status sq-status" data-s={isDone ? 'ENCERRADA' : cleaning ? 'SERVICO' : 'PENDENTE'}>
-          {isDone ? 'Pronta' : cleaning ? `Limpando · ${checked} de ${total}` : 'Aguardando'}
+          {isDone ? 'Pronta' : cleaning ? `Limpando ${checked}/${total}` : 'Aguardando'}
         </span>
       </td>
       <td className="sq-act">

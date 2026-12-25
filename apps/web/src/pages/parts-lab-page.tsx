@@ -190,7 +190,7 @@ export function PartsLabPage() {
                   <div className="pq-supplier__bar" aria-hidden><i style={{ width: `${(x.rejected / maxRej) * 100}%` }} /></div>
                 </div>
                 <span className="pq-rate">{x.rejected}<small className="tp-muted">/{x.inspected}</small></span>
-                <span className="tp-muted" style={{ fontSize: 'var(--tp-text-xs)' }}>{x.claimsOpen ? `${x.claimsOpen} garantia(s) aberta(s)` : '—'}</span>
+                <span className="tp-muted" style={{ fontSize: 'var(--tp-text-xs)' }}>{x.claimsOpen ? `${x.claimsOpen} ${x.claimsOpen === 1 ? 'garantia aberta' : 'garantias abertas'}` : '—'}</span>
               </div>
             ))}
           </section>

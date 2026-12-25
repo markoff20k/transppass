@@ -83,7 +83,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
         <>
           <div>
             <h3>{TITLE}</h3>
-            <span className="chart__hint">peças pedidas para OS que não há no almoxarifado; informe a chegada para liberar o serviço</span>
+            <span className="chart__hint">peças solicitadas para OS que não há no almoxarifado; informe a chegada para liberar o serviço</span>
           </div>
           {missing.length > 0 && <FilterTools filters={filters} />}
         </>
@@ -94,7 +94,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
       ) : error ? (
         <QueryError onRetry={onRetry} />
       ) : missing.length === 0 ? (
-        <EmptyState title="Nenhum material em falta" hint="Tudo o que as OS pediram tem saldo." />
+        <EmptyState title="Nenhum material em falta" hint="Tudo o que as OS solicitaram tem saldo." />
       ) : (
         <div className="tp-table-wrap">
           <table className="tp-table tp-table--filters">
@@ -186,7 +186,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
         >
           <ul className="pvr__join">
             <li>O saldo sobe {formatNumber(arriving.quantity)} e o pedido fica separado para a entrega na valeta.</li>
-            <li>Se nada mais falta para a {arriving.workOrderCode ?? 'OS'}, ela sai de "aguardando peça" e o carro volta para a execução (ou para a fila, se ainda não entrou na valeta).</li>
+            <li>Se nada mais falta para a {arriving.workOrderCode ?? 'OS'}, ela deixa de aguardar peça e o carro volta ao serviço (ou para a fila da garagem, se ainda não entrou na valeta).</li>
             <li>Manutenção e PCM são avisados. O serviço volta a andar quando a peça for entregue na valeta.</li>
           </ul>
         </Modal>

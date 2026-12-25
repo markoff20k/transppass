@@ -1,4 +1,3 @@
-import { brand } from '@/brand/brand';
 import { useDeferredValue, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -171,7 +170,7 @@ export function MaintenanceHistorySection() {
         <div>
           <h3>Histórico de manutenção</h3>
           <span className="chart__hint">
-            {`fichas e OS importadas da ${brand.name}: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF`}
+            {`fichas e OS do sistema anterior: o que o motorista alegou, o que a oficina constatou e o que foi feito · A, S e T são as quebras que contam no MKBF`}
           </span>
         </div>
         {summary && !periodInvalid && summary.total > 0 && summary.firstAt && summary.lastAt && (
@@ -310,7 +309,7 @@ export function MaintenanceHistorySection() {
         <QueryError message={errorMessageOf(listQuery.error)} onRetry={() => void listQuery.refetch()} busy={listQuery.isFetching} />
       ) : rows.length === 0 ? (
         !hasFilters && (summary?.total ?? 0) === 0 ? (
-          <EmptyState title="Nenhum histórico importado ainda" />
+          <EmptyState title="Nenhuma ficha do sistema anterior ainda" />
         ) : (
           <EmptyState title="Nenhuma ficha com esses filtros" hint="Mude o período ou limpe os filtros para ver outras fichas." />
         )

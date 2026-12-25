@@ -47,7 +47,7 @@ export function CleaningPage() {
   usePageHeader({
     eyebrow: 'Execução',
     title: 'Limpeza',
-    description: 'Carros que esperam a limpeza do contrato: os que a oficina terminou e os pedidos de limpeza.',
+    description: 'Carros que esperam a limpeza do contrato: os que a oficina terminou e as limpezas solicitadas.',
     actions: (
       <>
         {canRequest && (
@@ -111,7 +111,7 @@ export function CleaningPage() {
       <div className="clean-narrow">
       {/* As cores de estado do sistema: espera cinza, em limpeza azul, limpo verde. */}
       <KpiRow label="Indicadores da limpeza">
-        <Kpi name="Esperando limpeza" value={noData ? '—' : waiting} reading="da oficina e pedidos" {...bySit('PENDING', waiting)} />
+        <Kpi name="Esperando limpeza" value={noData ? '—' : waiting} reading="da oficina e solicitadas" {...bySit('PENDING', waiting)} />
         <Kpi name="Em limpeza" value={noData ? '—' : cleaning} tone="info" reading="checklist começado" {...bySit('IN_PROGRESS', cleaning)} />
         <Kpi name="Limpos, para liberar" value={noData ? '—' : done} tone="good" reading="a Manutenção libera" readingExtra=" e devolve à operação" {...bySit('DONE', done)} />
         <Kpi name="Limpezas hoje" value={query.data?.doneToday ?? '—'} reading="concluídas desde 0h" />
@@ -232,7 +232,7 @@ function CleaningCard({
         <p className="clean-card__ask">
           <Droplets size={16} aria-hidden />
           <span className="clean-card__ask-text">
-            <b>Pedido de limpeza</b>
+            <b>Limpeza solicitada</b>
             {row.request.reason ? ` · ${row.request.reason}` : ''}
           </span>
           <span className="clean-card__ask-who">

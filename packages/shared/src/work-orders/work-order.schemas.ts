@@ -108,7 +108,7 @@ export const DOWNTIME_CAUSE_LABELS: Record<DowntimeCause, string> = {
   EXECUTION: 'Execução',
   INSPECTION: 'Inspeção',
   CLEANING: 'Limpeza',
-  RELEASE_WAIT: 'Aguardando liberação',
+  RELEASE_WAIT: 'Aguarda liberar',
 };
 
 export const CleaningStatus = {
@@ -157,7 +157,7 @@ export const openWorkOrderSchema = z
      * O serviço a executar vira o primeiro item da OS (S01). Sai do cadastro
      * de tarefas (Planos), com a especialidade da tarefa...
      */
-    maintenanceTaskId: z.string().uuid('Selecione a tarefa').optional(),
+    maintenanceTaskId: z.string().uuid('Selecione o serviço').optional(),
     /** ...ou, quando a tarefa não está no cadastro, vale o texto digitado. */
     description: z.string().trim().min(3, 'Descreva o serviço').max(500).optional(),
   })

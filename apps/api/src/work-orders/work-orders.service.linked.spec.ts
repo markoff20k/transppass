@@ -163,7 +163,7 @@ describe('Portões com OS ligadas', () => {
     const gates = await gatesOf(svc, WO_ID);
     expect(gates.canTechClose).toBe(false);
     // O serviço da preventiva ligada aparece como P01 (a S01 é a da própria OS).
-    expect(gates.blockingReasons).toContain('1 serviço(s) ainda não concluído(s): P01');
+    expect(gates.blockingReasons).toContain('1 serviço ainda não concluído: P01');
   });
 
   it('a OS de limpeza ligada responde com os portões da origem', async () => {

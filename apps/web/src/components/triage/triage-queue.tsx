@@ -39,8 +39,8 @@ const PLATES: Record<Group, { tone: Tone; plate: string }> = {
  */
 type FilterGroup = Exclude<Group, 'waiting'>;
 const STATS: { group: FilterGroup; label: string; tip: string }[] = [
-  { group: 'late', label: 'Espera vencida', tip: 'Eventos esperando decisão há mais de 30 min (SLA de decisão)' },
-  { group: 'safety', label: 'Falhas de segurança', tip: 'Falhas de segurança: não voltam à linha nem podem ser deferidas' },
+  { group: 'late', label: 'Espera vencida', tip: 'Eventos esperando decisão há mais de 30 min (prazo da triagem)' },
+  { group: 'safety', label: 'Falhas de segurança', tip: 'Falhas de segurança: não voltam à linha nem podem esperar' },
 ];
 
 const failureOf = (e: FailureEventSummary) => e.failureLabel ?? e.catalog?.description ?? e.reportedDescription ?? 'Falha não classificada';
@@ -173,7 +173,7 @@ export function TriageQueue({
                 ) : s.group === 'late' && n > 0 ? (
                   <span className="gs-stat__x">acima de 30 min</span>
                 ) : s.group === 'safety' && n > 0 ? (
-                  <span className="sq-stat__note">não podem ser deferidas</span>
+                  <span className="sq-stat__note">não podem esperar</span>
                 ) : null}
               </span>
             </button>
@@ -279,7 +279,7 @@ export function TriageQueue({
                     <td className="sq-part tri-wait">
                       <b className={wait > SLA_SECONDS ? 'sq-late' : undefined}>{formatDuration(wait)}</b>
                       <span className={`sq-sub${wait > SLA_SECONDS ? ' sq-late' : ''}`}>
-                        {wait > SLA_SECONDS ? 'SLA vencido' : `vence em ${formatDuration(SLA_SECONDS - wait)}`}
+                        {wait > SLA_SECONDS ? 'Prazo vencido' : `vence em ${formatDuration(SLA_SECONDS - wait)}`}
                       </span>
                     </td>
                     <td>
@@ -291,7 +291,8 @@ export function TriageQueue({
                       ) : (
                         <button
                           type="button"
-                          className="tp-btn tp-btn--primary sq-btn"
+                          // Laranja só na próxima a decidir (a fila já vem pela urgência); as outras em cinza.
+                          className={`tp-btn ${e.id === shown[0]?.e.id ? 'tp-btn--primary' : 'tp-btn--ghost'} sq-btn`}
                           onClick={(ev) => {
                             ev.stopPropagation();
                             onPick?.(e);

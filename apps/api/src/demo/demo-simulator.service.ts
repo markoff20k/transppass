@@ -172,7 +172,7 @@ export class DemoSimulatorService implements OnModuleInit {
    */
   async setEnabled(enabled: boolean, userId?: string): Promise<DemoStatus> {
     const running = this.phase ?? (await this.phaseElsewhere());
-    if (running) throw new ConflictException(running === 'building' ? 'A demonstração ainda está sendo montada' : 'A demonstração ainda está sendo limpa');
+    if (running) throw new ConflictException(running === 'building' ? 'A Simulação ainda está sendo montada' : 'A Simulação ainda está sendo desligada');
     await this.prisma.appSetting.upsert({
       where: { key: SETTING_KEY },
       create: { key: SETTING_KEY, value: String(enabled), updatedBy: userId ?? null },

@@ -67,7 +67,7 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
     { key: 'spec', kind: 'select', label: 'especialidade', get: (r) => r.specialtyName },
     { key: 'status', kind: 'select', label: 'situação', get: (r) => STATUS_LABEL[r.status], options: [STATUS_LABEL.EM_SERVICO, STATUS_LABEL.LIVRE] },
     { key: 'car', kind: 'text', label: 'carro', get: (r) => r.tasks.map((t) => `${carLabel(t.vehicleCode)} ${t.vehicleCode}`).join(' '), placeholder: 'Nº' },
-    { key: 'task', kind: 'text', label: 'tarefa', get: (r) => r.tasks.map((t) => `${t.code} ${t.description}`).join(' '), placeholder: 'Buscar tarefa' },
+    { key: 'task', kind: 'text', label: 'serviço', get: (r) => r.tasks.map((t) => `${t.code} ${t.description}`).join(' '), placeholder: 'Buscar serviço' },
     { key: 'since', kind: 'none' },
     { key: 'today', kind: 'none' },
   ];
@@ -93,10 +93,10 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
   const showFilters = filtersOpen && !tv;
   const stats: { key: StatusFilter | null; label: string; n: number; tone?: string; tip: string }[] = [
     { key: 'all', label: 'Mecânicos', n: c.total, tip: 'Mecânicos ativos: mostra a lista inteira' },
-    { key: 'EM_SERVICO', label: 'Em serviço', n: c.busy, tone: 'SERVICO', tip: 'Com tarefa em execução agora' },
-    { key: 'LIVRE', label: 'Livres', n: c.free, tone: 'PENDENTE', tip: 'Sem tarefa em execução agora' },
-    { key: null, label: 'Tarefas em execução', n: c.runningTasks, tip: 'Tarefas andando na garagem agora' },
-    { key: null, label: 'Tarefas sem mecânico', n: c.unassigned, tone: c.unassigned ? 'BACALHAU' : undefined, tip: 'Tarefas a fazer nas fichas da garagem que ainda não têm mecânico' },
+    { key: 'EM_SERVICO', label: 'Em serviço', n: c.busy, tone: 'SERVICO', tip: 'Com serviço em execução agora' },
+    { key: 'LIVRE', label: 'Livres', n: c.free, tone: 'PENDENTE', tip: 'Sem serviço em execução agora' },
+    { key: null, label: 'Serviços em execução', n: c.runningTasks, tip: 'Serviços andando na garagem agora' },
+    { key: null, label: 'Serviços sem mecânico', n: c.unassigned, tone: c.unassigned ? 'BACALHAU' : undefined, tip: 'Serviços a fazer nas fichas da garagem que ainda não têm mecânico' },
   ];
 
   return (
@@ -145,7 +145,7 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
             </span>
             {c.unassigned > 0 && (
               <span className="gs-sum">
-                <b>{c.unassigned}</b> {c.unassigned === 1 ? 'tarefa sem mecânico' : 'tarefas sem mecânico'}
+                <b>{c.unassigned}</b> {c.unassigned === 1 ? 'serviço sem mecânico' : 'serviços sem mecânico'}
               </span>
             )}
           </div>
@@ -217,9 +217,9 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
               <th>Especialidade</th>
               <th>Situação</th>
               <th>Carro</th>
-              <th>Tarefa atual</th>
-              <th title="Em serviço: início da tarefa. Livre: desde quando está sem tarefa hoje">Desde</th>
-              <th title="Tarefas dele: concluídas hoje (verde), em execução (azul) e a fazer (cinza)">Tarefas</th>
+              <th>Serviço atual</th>
+              <th title="Em serviço: início do serviço. Livre: desde quando está sem serviço hoje">Desde</th>
+              <th title="Serviços dele: concluídos hoje (verde), em execução (azul) e a fazer (cinza)">Serviços</th>
             </tr>
             {showFilters && <FilterRow filters={filters} />}
           </thead>
@@ -247,9 +247,9 @@ export function MechanicsSheet({ tv = false }: { tv?: boolean }) {
                 <td colSpan={7} className="gs-empty">
                   {/* Modo TV: desenho aprovado, a frase simples de sempre (sem dica de ação numa tela só de leitura). */}
                   {tv ? (
-                    all.length === 0 ? 'Nenhum mecânico ativo no cadastro de técnicos.' : 'Nenhum mecânico nesta situação agora.'
+                    all.length === 0 ? 'Nenhum mecânico ativo no cadastro de mecânicos.' : 'Nenhum mecânico nesta situação agora.'
                   ) : all.length === 0 ? (
-                    <EmptyState title="Nenhum mecânico ativo" hint="Os mecânicos entram aqui pelo cadastro de técnicos." />
+                    <EmptyState title="Nenhum mecânico ativo" hint="Os mecânicos entram aqui pelo cadastro de mecânicos." />
                   ) : (
                     <EmptyState title="Nenhum mecânico nesta situação agora" hint="Limpe o filtro no contador para ver todos." />
                   )}
@@ -296,7 +296,7 @@ function MechanicLine({
       >
         <td className="gm-name">
           <span className="gs-car__in">
-            {!readOnly && <RowToggle open={open} onToggle={onToggle} what={`as tarefas de ${r.nickname}`} />}
+            {!readOnly && <RowToggle open={open} onToggle={onToggle} what={`os serviços de ${r.nickname}`} />}
             <span className="gm-name__t" title={`${r.name} · RE ${r.registration}`}>
               <b>{r.nickname}</b>
               <small className="tp-chip">RE {r.registration}</small>
@@ -317,7 +317,7 @@ function MechanicLine({
               {r.alsoRunning > 0 && <span className="tp-chip gm-more">+{r.alsoRunning}</span>}
             </span>
           ) : (
-            <span className="gs-muted">Sem tarefa em execução</span>
+            <span className="gs-muted">Sem serviço em execução</span>
           )}
         </td>
         <td className="gs-num" title={r.since ? new Date(r.since).toLocaleString('pt-BR') : undefined}>
@@ -341,12 +341,12 @@ function MechanicLine({
             <div className="gs-tasks">
               <div className="gs-tasks__head">
                 <span className="gs-tasks__k">
-                  Tarefas de {r.name} <b>{r.tasks.length}</b>
+                  Serviços de {r.name} <b>{r.tasks.length}</b>
                 </span>
                 <CollapseButton onClick={onToggle} />
               </div>
               {r.tasks.length === 0 ? (
-                <span className="gs-muted">Nenhuma tarefa aberta nem concluída hoje.</span>
+                <span className="gs-muted">Nenhum serviço aberto nem concluído hoje.</span>
               ) : (
                 <ul className="gs-tasks__list">
                   {r.tasks.map((t) => (

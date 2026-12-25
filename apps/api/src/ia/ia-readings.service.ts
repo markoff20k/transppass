@@ -1,10 +1,10 @@
-import { brandPayload, iaName } from '../common/brand';
+import { brandPayload, currentBrand, iaName } from '../common/brand';
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { formatDuration, garageFlowReading, garageFlowRunningPct, IA_DAY_READING_TTL_MINUTES, IA_NAME, type BoardInsight, type GarageFlow, type IaReading, type IaReadingKind, type IaUsage } from '@app/shared';
+import { formatDuration, garageFlowReading, garageFlowRunningPct, IA_DAY_READING_TTL_MINUTES, type BoardInsight, type GarageFlow, type IaReading, type IaReadingKind, type IaUsage } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { BoardService } from '../metrics/board.service';
 import { DashboardService } from '../dashboard/dashboard.service';
@@ -136,7 +136,7 @@ export class IaReadingsService {
       // A leitura de regras: a verdade apurada pelo sistema, que o modelo reescreve sem alterar número.
       insights: plainBoardInsights(await this.rulesInsights(b), b),
     };
-    const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você redige a leitura mensal dos indicadores para a equipe de manutenção e a gestão, em português do Brasil, a partir dos números que recebe. Nunca invente número, data, carro ou linha: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio. Nunca cite o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. ${COVERAGE_RULE_SHORT} O sistema registra a chuva (medida na região da garagem) e a lentidão do trânsito da CET por dia, mas esta leitura não recebe esses dados: não atribua nenhum número a chuva ou a trânsito e nunca escreva que o sistema não registra chuva ou trânsito; para o que aconteceu na rua num dia, a consulta é feita no chat.`;
+    const system = `Você é a ${iaName()}, agente de PCM ${currentBrand().iaCompany}. Você redige a leitura mensal dos indicadores para a equipe de manutenção e a gestão, em português do Brasil, a partir dos números que recebe. Nunca invente número, data, carro ou linha: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 3,2%; 1,70 km/l), datas como 18/11. Tom de analista experiente, direto, sem floreio. Nunca cite o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. ${COVERAGE_RULE_SHORT} O sistema registra a chuva (medida na região da garagem) e a lentidão do trânsito da CET por dia, mas esta leitura não recebe esses dados: não atribua nenhum número a chuva ou a trânsito e nunca escreva que o sistema não registra chuva ou trânsito; para o que aconteceu na rua num dia, a consulta é feita no chat.`;
     const prompt = `Escreva a leitura do mês ${b.month} a partir dos dados abaixo (JSON). Responda SOMENTE com um JSON válido, sem comentários nem cercas de código, neste formato:
 {"summary": "parágrafo de abertura, 2 a 3 frases, o mês em uma leitura: o que foi bem, o que preocupa, o que explica", "insights": [{"kind": "day|fleet|failures|mkbf|trips|consumption|data", "tone": "info|good|warn|bad", "date": "AAAA-MM-DD ou null", "title": "até 90 caracteres, com o número principal", "text": "1 a 3 frases com o porquê e a comparação"}]}
 
@@ -160,7 +160,7 @@ Regras:
     const parsed = parseReading(out.text);
     if (!parsed) {
       this.log.warn(`leitura de ${key}: resposta do modelo fora do formato; mantida a leitura de regras`);
-      throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes. A leitura anterior continua na tela.`);
+      throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes. A leitura anterior continua na tela.`);
     }
     const row = await this.prisma.aiReading.upsert({
       where: { kind_key: { kind, key } },
@@ -222,16 +222,16 @@ Regras:
       alerts: d.alerts,
       ...(preventivas ? { preventivas } : {}),
     };
-    const system = `Você é a ${IA_NAME}, agente de PCM da Transppass (ônibus urbanos, São Paulo). Você escreve, em português do Brasil, a frase que abre o Dashboard da manutenção: o que a equipe precisa saber ao olhar a tela agora. Nunca invente número, carro ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 92,4%). Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${IA_NAME}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. ${COVERAGE_RULE_SHORT} ${STREET_RULE_SHORT}`;
+    const system = `Você é a ${iaName()}, agente de PCM ${currentBrand().iaCompany}. Você escreve, em português do Brasil, a frase que abre o Dashboard da manutenção: o que a equipe precisa saber ao olhar a tela agora. Nunca invente número, carro ou causa: use só o que está nos dados. Números no padrão brasileiro (1.366.513 km; 92,4%). Tom de analista experiente, direto, sem floreio, sem saudação. Sua identidade é só ${iaName()}; nunca cite fornecedor nem modelo, nem o nome do sistema de origem dos dados (ERP, JB), e não descreva de onde nem como os dados entram no sistema. ${COVERAGE_RULE_SHORT} ${STREET_RULE_SHORT}`;
     const prompt = `Escreva a leitura de agora a partir dos dados abaixo (JSON). Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"summary": "1 ou 2 frases, até 240 caracteres"}
 
 Regras:
 - Carro sempre pelo prefixo que vem nos dados (ex.: 80035). Tempo sempre como vem escrito nos dados (ex.: "32h15", "45 min", "1.240 h"); nunca converta para minutos ou horas decimais.
 - Datas sempre no formato dd/mm, com dois dígitos no dia e no mês (ex.: 08/12, nunca 8/12).
 - Comece pelo que mais importa agora: quantos carros estão indisponíveis e em que etapa estão segurando, com números. Quando vier "fluxoDaGaragem", os carros indisponíveis e as etapas são os dele (Triagem, Socorro, Fila da garagem, Oficina, Bacalhau, Inspeção, Limpeza, Liberação) e o "gargalo" é a etapa a citar; use os nomes das etapas como vêm.
-- Diga "indisponíveis", não "fora da rua". Carro aguardando peça é "em Bacalhau".
+- Diga "indisponíveis" para os carros parados. Carro parado por peça é "em Bacalhau".
 - "fleet.availabilityPct" é o anel "Em operação agora" (carros prontos ÷ frota), com meta de 93% ("metaPct"): quando "situacaoDaMeta" for abaixo da meta, diga o percentual e que está abaixo da meta de 93%; na meta, não precisa citar a meta.
-- OS aberta NÃO é carro parado: "workOrders.open" inclui as OS abertas à mão, que só sinalizam e não param carro. Nunca escreva que N OS seguram N carros; para carro parado valem os números de "fluxoDaGaragem" (ou "seguramCarro", as OS que de fato seguram carro). "rodandoComFichaAberta" são carros em operação, não parados. A OS mais atrasada ("mostOverdue") só entra como "OS atrasada", sem dizer que o carro está parado.
+- OS aberta NÃO é carro parado: "workOrders.open" inclui as OS avulsas, que só sinalizam e não param carro. Nunca escreva que N OS seguram N carros; para carro parado valem os números de "fluxoDaGaragem" (ou "seguramCarro", as OS que de fato seguram carro). "rodandoComFichaAberta" são carros em operação, não parados. A OS mais atrasada ("mostOverdue") só entra como "OS atrasada", sem dizer que o carro está parado.
 - Feche com o MKBF do mês contra o mês anterior (melhor ou pior, quanto), e, se "dataThrough" for antes de hoje, diga só a data, assim: "Dados atualizados até 20/12."
 - Garagem sem carro parado e sem pendência: diga isso em uma frase e vá para o MKBF.
 - Quando vier "preventivas" (o plano de preventivas por km do mês: "aderenciaAteHoje" = executadas ÷ janelas que já venceram; "herdadasEmAberto" vieram de meses anteriores e ficam fora dessa conta; ao citá-las, use o mês como vem em "herdadas"): só entra na frase se pesar mais que o resto, com "situacaoDaMeta" abaixo da meta ou muitas "atrasadas". Aí diga a aderência contra a "meta" e quantas estão atrasadas (gatilho alcançado e sem serviço; não escreva "vencidas", que é a faixa da lista Preventivas na tolerância), com os números como vêm. Na meta, não cite.
@@ -268,7 +268,7 @@ Regras:
       parsed = parseDayReading(out.text);
       if (!parsed) {
         this.log.warn(`frase do dia ${key}: 2ª resposta fora do formato (${dayReadingProblem(out.text, out.truncated)}) · início: ${out.text.slice(0, 200).replace(/\s+/g, ' ')}`);
-        throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura do dia agora. Tente de novo em instantes.`);
+        throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura do dia agora. Tente novamente em instantes.`);
       }
     }
     const row = await this.prisma.aiReading.upsert({
@@ -363,7 +363,7 @@ export function parseReading(text: string): z.infer<typeof readingSchema> | null
 
 /**
  * A frase do dia da resposta. Texto completo, mas acima do limite, não é descartado: é encurtado
- * no fim da última frase que cabe (shortenDaySummary). Resposta cortada no meio do JSON não serve:
+ * no fim da última frase que cabe (shortenDaySummary); se nem a primeira couber, não passa. Resposta cortada no meio do JSON não serve:
  * o texto ficaria pela metade.
  */
 export function parseDayReading(text: string): z.infer<typeof dayReadingSchema> | null {
@@ -376,8 +376,9 @@ export function parseDayReading(text: string): z.infer<typeof dayReadingSchema> 
 
 /**
  * Encurta a frase do dia até o limite sem cortar no meio: fica com as frases inteiras que cabem;
- * se nem a primeira couber, corta na última palavra e fecha com reticências. "2.342 km" e "27,1%"
- * não quebram a frase (o ponto só fecha frase quando vem seguido de espaço).
+ * se nem a primeira couber, devolve vazio: a leitura não passa na validação e entra o texto das
+ * regras ou o pedido de nova redação (nada de frase truncada). "2.342 km" e "27,1%" não quebram a
+ * frase (o ponto só fecha frase quando vem seguido de espaço).
  */
 export function shortenDaySummary(text: string, max = DAY_SUMMARY_MAX): string {
   const s = text.trim().replace(/\s+/g, ' ');
@@ -389,10 +390,8 @@ export function shortenDaySummary(text: string, max = DAY_SUMMARY_MAX): string {
     if (next.length > max) break;
     out = next;
   }
-  if (out) return out.replace(/;$/, '.');
-  const cut = s.slice(0, max - 1);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, '')}…`;
+  // Nem a primeira frase cabe: vazio, para a leitura cair na validação em vez de sair cortada.
+  return out ? out.replace(/;$/, '.') : '';
 }
 
 /** Por que a frase do dia não passou: vazia, cortada no teto de tokens, JSON quebrado, sem "summary", curta demais. */
@@ -408,6 +407,7 @@ export function dayReadingProblem(text: string, truncated = false): string {
   const s = (obj as { summary?: unknown }).summary;
   if (typeof s !== 'string') return 'sem o campo "summary"';
   const n = s.trim().length;
+  if (n > DAY_SUMMARY_MAX && !shortenDaySummary(s)) return `primeira frase longa demais (mais de ${DAY_SUMMARY_MAX} caracteres)`;
   return n < 10 ? `texto curto demais (${n} caracteres)` : 'formato inesperado';
 }
 

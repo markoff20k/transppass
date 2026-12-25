@@ -77,7 +77,7 @@ export type PoolComponentStatus =
 
 export const POOL_STATUS_LABELS: Record<PoolComponentStatus, string> = {
   IN_STOCK: 'Em saldo',
-  IN_USE: 'Aplicado no carro',
+  IN_USE: 'No carro',
   IN_WORKSHOP: 'Na Oficina',
   SCRAPPED: 'Sucateado',
 };
@@ -97,7 +97,7 @@ export const requestMaterialSchema = z
     blocksTask: z.boolean().optional(),
   })
   .refine((v) => Boolean(v.workOrderTaskId) !== Boolean(v.eventId), {
-    message: 'Informe a tarefa da OS ou a falha',
+    message: 'Informe o serviço da OS ou a falha',
     path: ['workOrderTaskId'],
   });
 

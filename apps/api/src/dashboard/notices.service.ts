@@ -45,7 +45,8 @@ function since(from: Date, now: Date): string {
   if (min < 48 * 60) return `há ${formatDuration(min)}`;
   return `há ${Math.floor(min / (24 * 60))} dias`;
 }
-const short = (s: string | null | undefined, max = 60) => (s ? (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s) : null);
+/** O texto inteiro, sem corte nem reticências: a tela quebra a linha. O limite antigo fica só na assinatura. */
+const short = (s: string | null | undefined, _max?: number) => s || null;
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /**
@@ -130,7 +131,7 @@ export class NoticesService {
     // serviço e vai para a linha do Almoxarifado, como no fluxo da garagem.
     const blocked = (r: (typeof rows)[number]) => r.vehicle.status === VehicleStatus.AWAITING_PART || stuck.has(r.vehicleId);
     const stages: { key: string; area: string; label: (n: number) => string; match: (r: (typeof rows)[number]) => boolean; to: string }[] = [
-      { key: 'queue', area: 'Fila', label: (n) => (n === 1 ? '1 carro aguardando valeta' : `${n} carros aguardando valeta`), match: (r) => r.status === WorkOrderStatus.OPEN && !blocked(r), to: '/fila' },
+      { key: 'queue', area: 'Fila', label: (n) => (n === 1 ? '1 carro na fila da garagem' : `${n} carros na fila da garagem`), match: (r) => r.status === WorkOrderStatus.OPEN && !blocked(r), to: '/fila' },
       { key: 'service', area: 'Oficina', label: (n) => (n === 1 ? '1 carro em serviço na oficina' : `${n} carros em serviço na oficina`), match: (r) => (r.status === WorkOrderStatus.IN_PROGRESS || r.status === WorkOrderStatus.WAITING_PART) && !blocked(r), to: '/os' },
       { key: 'part', area: 'Almoxarifado', label: (n) => (n === 1 ? '1 carro parado esperando peça' : `${n} carros parados esperando peça`), match: (r) => !afterService.includes(r.status) && blocked(r), to: '/estoque' },
       { key: 'cleaning', area: 'Limpeza', label: (n) => (n === 1 ? '1 carro na limpeza' : `${n} carros na limpeza`), match: (r) => afterService.includes(r.status) && cleaningOpen(r), to: '/limpeza' },
@@ -217,7 +218,7 @@ export class NoticesService {
         kind: 'triage',
         area: 'CCO',
         title: `Carro ${carLabel(e.vehicle)}${where} aguarda triagem ${since(e.reportedAt, now)}${failure ? `: ${lower(failure)}` : ''}`,
-        text: `Ficha ${e.code} sem decisão: ninguém disse ainda se o carro recebe socorro, recolhe ou segue viagem.`,
+        text: `Ficha ${e.code} sem decisão: falta escolher entre socorro na rua, oficina ou seguir na linha.`,
         to: '/triagem',
         at: e.reportedAt.toISOString(),
         vehicleCode: e.vehicle.code,
@@ -261,11 +262,11 @@ export class NoticesService {
       select: { id: true, code: true, status: true, estimatedCompletionAt: true, openedAt: true, vehicle: { select: { code: true, ccoPrefix: true } } },
     });
     const stage: Record<WorkOrderStatus, string> = {
-      AWAITING_ENTRY: 'aguardando atuação',
+      AWAITING_ENTRY: 'aguarda atuação',
       OPEN: 'ainda sem mecânico',
       IN_PROGRESS: 'em execução',
-      WAITING_PART: 'parada aguardando peça',
-      TECH_CLOSED: 'aguardando inspeção',
+      WAITING_PART: 'em Bacalhau',
+      TECH_CLOSED: 'aguarda inspeção',
       IN_INSPECTION: 'em inspeção',
       IN_CLEANING: 'na limpeza',
       RELEASED: 'liberada',
@@ -364,7 +365,7 @@ export class NoticesService {
           severity: 'warning',
           kind: 'queue',
           area: 'Fila',
-          title: `Carro ${carLabel(q.vehicle)} aguarda valeta ${since(q.enteredAt, now)}, ${q.rank}º da fila`,
+          title: `Carro ${carLabel(q.vehicle)} na fila da garagem ${since(q.enteredAt, now)}, ${q.rank}º da fila`,
           text: `Entrou na fila da garagem e ainda não começou o serviço.`,
           to: '/fila',
           at: q.enteredAt.toISOString(),
@@ -394,7 +395,7 @@ export class NoticesService {
         title: late
           ? `Linha ${d.lineCode} sem carro reserva, janela venceu ${since(d.windowEndsAt, now)}`
           : `Linha ${d.lineCode} ainda sem carro reserva, janela fecha em ${left} min`,
-        text: `Troca pedida ${since(d.requestedAt, now)}${d.originVehicle ? ` para substituir o carro ${carLabel(d.originVehicle)}` : ''}. Sem reserva a viagem se perde.`,
+        text: `Troca solicitada ${since(d.requestedAt, now)}${d.originVehicle ? ` para substituir o carro ${carLabel(d.originVehicle)}` : ''}. Sem reserva a viagem se perde.`,
         to: '/plantao',
         at: d.windowEndsAt.toISOString(),
         vehicleCode: d.originVehicle?.code ?? null,

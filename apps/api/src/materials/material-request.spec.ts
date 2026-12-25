@@ -144,7 +144,7 @@ describe('Contratos do pedido pela falha', () => {
     expect(requestMaterialSchema.safeParse({ workOrderTaskId: TASK, eventId: EV, materialId: MAT, quantity: 1 }).success).toBe(false);
     const none = requestMaterialSchema.safeParse({ materialId: MAT, quantity: 1 });
     expect(none.success).toBe(false);
-    expect(none.success ? '' : none.error.issues[0]?.message).toBe('Informe a tarefa da OS ou a falha');
+    expect(none.success ? '' : none.error.issues[0]?.message).toBe('Informe o serviço da OS ou a falha');
   });
 
   it('triagem com peças: opcional, sem repetir a mesma peça', () => {

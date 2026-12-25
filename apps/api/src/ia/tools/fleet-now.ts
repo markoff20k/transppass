@@ -98,7 +98,7 @@ export const STAGE_LABEL: Record<GarageFlowStageKey, string> = {
 const STAGE_HELP: Record<GarageFlowStageKey, string> = {
   triage: 'falha apontada, o PCM decide o destino (prazo de 30 min)',
   field: 'carro na rua, equipe de socorro no local',
-  queue: 'triado, com OS aberta, aguarda valeta',
+  queue: 'triado, com OS aberta, aguarda a oficina',
   shop: 'na oficina, OS em andamento',
   part: 'travado por falta de peça',
   inspection: 'serviço encerrado, aguarda o Líder aprovar',
@@ -315,7 +315,7 @@ function summary(d: Loaded, i: { etapa?: Etapa; statusGaragem?: StatusGaragem; l
               limit,
             )
           : {}),
-        nota: 'Estes carros estão em operação (contam no anel): seguem na linha com a ficha aberta, deferidos na Triagem ou marcados em Operação na Garagem. Não são carros parados.',
+        nota: 'Estes carros estão em operação (contam no anel): seguem rodando com a ficha aberta, adiados na Triagem ou marcados em Operação na Garagem. Não são carros parados.',
       },
       liberadosHoje: flow.releasedToday,
       regraDoAtraso:
@@ -334,7 +334,7 @@ function summary(d: Loaded, i: { etapa?: Etapa; statusGaragem?: StatusGaragem; l
       ...(part.oldestMinutes !== null ? { maisAntigoHa: flowDuration(part.oldestMinutes) } : {}),
       fichasEmBacalhauNaGaragem: c.bacalhau,
       regra:
-        'Regra única da Garagem: carro com status aguardando peça, ou cuja OS aguarda peça ou tem serviço parado por material sem nenhum outro andando. "carrosParadosPorPeca" é o número do fluxo do Dashboard (só a frota, um carro por vez); "fichasEmBacalhauNaGaragem" é o contador da planilha (fichas, inclui OS aberta à mão e veículo de apoio).',
+        'Regra única da Garagem: carro com status Bacalhau, ou cuja OS aguarda peça ou tem serviço parado por material sem nenhum outro andando. "carrosParadosPorPeca" é o número do fluxo do Dashboard (só a frota, um carro por vez); "fichasEmBacalhauNaGaragem" é o contador da planilha (fichas, inclui OS avulsa e veículo de apoio).',
     },
     garagem: {
       fichasAbertas: c.open,
@@ -347,12 +347,12 @@ function summary(d: Loaded, i: { etapa?: Etapa; statusGaragem?: StatusGaragem; l
       atrasadas: { total: c.late.total, pendente: c.late.pendente, servico: c.late.servico, operacao: c.late.operacao, aguardando: c.late.aguardando, bacalhau: c.late.bacalhau },
       ...(office ? { fichas: { status: OFFICE_STATUS_LABELS[office], ...shown(officeRows.map((r) => sheetRowOut(d, r)), limit) } } : {}),
       legenda:
-        'Placar da planilha da Garagem, uma ficha (OS de origem) por linha. Pendente = ninguém começou; Serviço = mecânico trabalhando ou inspeção, limpeza, liberar; Aguardando = peça pedida, ficha não travada; Bacalhau = travada por peça; Operação = carro rodando com a ficha aberta; Encerrada = liberada hoje. Atrasada = previsão de saída vencida. Conta fichas, não carros: inclui OS aberta à mão (que não para o carro) e veículo de apoio, por isso não fecha com os indisponíveis do anel.',
+        'Placar da planilha da Garagem, uma ficha (OS de origem) por linha. Pendente = ninguém começou; Serviço = mecânico trabalhando ou inspeção, limpeza, liberar; Aguardando = peça solicitada, ficha não travada; Bacalhau = travada por peça; Operação = carro rodando com a ficha aberta; Encerrada = liberada hoje. Atrasada = previsão de saída vencida. Conta fichas, não carros: inclui OS avulsa (que não para o carro) e veículo de apoio, por isso não fecha com os indisponíveis do anel.',
     },
     liberadasHoje: {
       noFluxoDoDashboard: flow.releasedToday,
       naGaragem: c.encerrada,
-      nota: 'Fluxo do Dashboard: OS liberadas hoje que seguravam carro da frota (carros que voltaram a rodar). Garagem: toda ficha de origem liberada hoje, inclusive a aberta à mão e a de limpeza. Para "quantos carros a oficina devolveu hoje" use a do fluxo.',
+      nota: 'Fluxo do Dashboard: OS liberadas hoje que seguravam carro da frota (carros que voltaram a rodar). Garagem: toda ficha de origem liberada hoje, inclusive a OS avulsa e a de limpeza. Para "quantos carros a oficina devolveu hoje" use a do fluxo.',
     },
     apoio: {
       veiculos: support.length,
@@ -422,7 +422,7 @@ export function buildFleetNowTools(deps: FleetNowDeps): IaToolDef[] {
     {
       name: FLEET_NOW_TOOL_NAME,
       description:
-        'A frota NESTE INSTANTE, com os mesmos números do anel "Em operação agora" e do cartão "Fluxo da garagem agora" do Dashboard e da planilha da Garagem. Traz: frota, carros em operação, percentual e a meta de 93%; os indisponíveis por etapa (Triagem, Socorro, Fila da garagem, Oficina, Bacalhau, Inspeção, Limpeza, Liberação) com a lista de carros pelo prefixo do CCO, há quanto tempo cada um está na etapa, o atraso e o motivo; o gargalo escolhido pelo sistema; os carros fora de operação; os que rodam com a ficha aberta (deferidos); a fila da valeta com o mais antigo; o Bacalhau pela regra da Garagem; os liberados hoje; o placar da Garagem (Pendente, Serviço, Operação, Aguardando, Bacalhau, Encerrada, com os atrasados de cada um); e os veículos de apoio à parte. Só a frota conta (guincho e carro de treinamento ficam fora). O percentual é "em operação agora" (carros prontos ÷ frota), NÃO a Disponibilidade operacional por horas: para essa use indicador com tipo disponibilidade (o número do cartão) e impacto_disponibilidade (os carros que mais tiraram). QUANDO USAR: "como está a frota/garagem agora", "quantos carros em operação / indisponíveis", "qual o gargalo", "quantos em Bacalhau", "quem está na fila e há quanto tempo", "quantas fichas Pendentes / Aguardando na Garagem", "onde está o carro X agora". Cada lista vem com "mostrando N de M"; para ver todos os carros de uma etapa passe "etapa"; para as fichas de um status da Garagem passe "statusGaragem"; para um carro só passe "carro".',
+        'A frota NESTE INSTANTE, com os mesmos números do anel "Em operação agora" e do cartão "Fluxo da garagem agora" do Dashboard e da planilha da Garagem. Traz: frota, carros em operação, percentual e a meta de 93%; os indisponíveis por etapa (Triagem, Socorro, Fila da garagem, Oficina, Bacalhau, Inspeção, Limpeza, Liberação) com a lista de carros pelo prefixo do CCO, há quanto tempo cada um está na etapa, o atraso e o motivo; o gargalo escolhido pelo sistema; os carros com status Fora de operação (inativos, também indisponíveis); os que rodam com a ficha aberta (adiados); a Fila da garagem com o mais antigo; o Bacalhau pela regra da Garagem; os liberados hoje; o placar da Garagem (Pendente, Serviço, Operação, Aguardando, Bacalhau, Encerrada, com os atrasados de cada um); e os veículos de apoio à parte. Só a frota conta (guincho e carro de treinamento ficam fora). O percentual é "em operação agora" (carros prontos ÷ frota), NÃO a Disponibilidade operacional por horas: para essa use indicador com tipo disponibilidade (o número do cartão) e impacto_disponibilidade (os carros que mais tiraram). QUANDO USAR: "como está a frota/garagem agora", "quantos carros em operação / indisponíveis", "qual o gargalo", "quantos em Bacalhau", "quem está na fila e há quanto tempo", "quantas fichas Pendentes / Aguardando na Garagem", "onde está o carro X agora". Cada lista vem com "mostrando N de M"; para ver todos os carros de uma etapa passe "etapa"; para as fichas de um status da Garagem passe "statusGaragem"; para um carro só passe "carro".',
       schema: fleetNowSchema,
       inputSchema: {
         type: 'object',

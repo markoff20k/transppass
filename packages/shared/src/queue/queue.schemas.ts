@@ -59,7 +59,7 @@ export function criticalityLabel(value: number): string {
   if (value >= CRITICALITY.FIELD_SERVICE) return 'Socorro/PAM';
   // Corretiva sem prioridade especial. O tipo da OS (Corretiva, Preventiva) vai em cima, no mesmo selo.
   if (value >= CRITICALITY.STANDARD) return 'Normal';
-  if (value >= CRITICALITY.MANUAL) return 'OS manual';
+  if (value >= CRITICALITY.MANUAL) return 'OS avulsa';
   return 'Adiada';
 }
 

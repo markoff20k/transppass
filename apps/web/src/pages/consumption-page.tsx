@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,11 +10,12 @@ import {
   Fuel,
   Minus,
   RefreshCw,
-  Search,
   Zap,
 } from 'lucide-react';
 import {
   CONSUMPTION_FLAG_LABELS,
+  CONSUMPTION_HIGH_DEVIATION,
+  CONSUMPTION_WATCH_DEVIATION,
   ConsumptionFlag,
   FUEL_APP_SOURCE,
   VehicleTechnology,
@@ -42,8 +43,10 @@ import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 import { FuelRecordsCard } from '@/components/consumption/fuel-records-card';
-import { BackRows, FlipKpi, KpiAi, pctChange } from '@/components/ui/flip-kpi';
-import { KpiRing } from '@/components/ui/kpi-console';
+import { pctChange } from '@/components/ui/flip-kpi';
+import { Kpi, KpiRow } from '@/components/ui/kpi-console';
+import { FilterRow } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import {
   comparisonOf,
   monthPeriod,
@@ -74,7 +77,6 @@ import {
   fmtDeviation,
   fmtRatio,
   improvement,
-  ratioFormula,
   unitsOf,
   horizonTitle,
 } from '@/lib/consumption';
@@ -251,7 +253,6 @@ export function ConsumptionPage() {
     }
   }, [data, isPlaceholderData, period, energy, months, queryClient]);
 
-  const [search, setSearch] = useUiState<string>('consumo.search', '');
   const [flag, setFlag] = useUiState<FlagFilter>('consumo.flag', 'ALL');
   // Recorte da frota (lote, tecnologia, classe, modelo): o mesmo painel dos cartões do Dashboard, salvo na conta.
   const [group, setGroup] = useFleetGroupState('consumo');
@@ -264,26 +265,33 @@ export function ConsumptionPage() {
     { key: 'deviation', dir: 'desc' },
     { deviation: 'desc', ratio: 'desc', km: 'desc', amount: 'desc' },
   );
-  const term = useDeferredValue(search.trim().toLowerCase());
+  // R20 — Todos os carros filtra em cada coluna, como as outras tabelas do sistema; na barra ficam só o recorte
+  // da frota (não é coluna) e a contagem. A situação continua no estado da conta: o indicador Fora do padrão a liga.
+  const base = useMemo(
+    () =>
+      (data?.vehicles ?? []).filter((r) => {
+        if (flag === 'OFF' && r.flag !== ConsumptionFlag.HIGH && r.flag !== ConsumptionFlag.WATCH) return false;
+        if (flag !== 'ALL' && flag !== 'OFF' && r.flag !== flag) return false;
+        if (inGroup && !inGroup(r.code)) return false;
+        return true;
+      }),
+    [data, flag, inGroup],
+  );
+  const colFilters = useTableFilters<ConsumptionVehicleRow>('consumo.tabela', base, [
+    { key: 'code', kind: 'text', label: 'carro', placeholder: 'Carro', get: (r) => `${carLabel(r.code)} ${r.code} ${r.plate}` },
+    { key: 'model', kind: 'select', label: 'modelo', get: (r) => r.model },
+    { key: 'tech', kind: 'select', label: 'grupo', get: (r) => r.tech },
+    { key: 'km', kind: 'number', label: 'km', placeholder: '>0', get: (r) => r.km },
+    { key: 'amount', kind: 'number', label: u.amount, placeholder: '>0', get: (r) => (r.days > 0 ? r.amount : null) },
+    { key: 'ratio', kind: 'number', label: u.ratio, placeholder: '<1,5', get: (r) => r.ratio },
+    { key: 'reference', kind: 'none' },
+    { key: 'deviation', kind: 'number', label: 'contra o grupo, em %', placeholder: '>10', get: (r) => (r.deviation === null ? null : Math.round(r.deviation * 1000) / 10) },
+    { key: 'days', kind: 'number', label: 'dias', placeholder: '>0', get: (r) => r.days },
+    { key: 'flag', kind: 'none' },
+  ]);
 
   const rows = useMemo(() => {
-    const all = data?.vehicles ?? [];
-    const filtered = all.filter((r) => {
-      if (flag === 'OFF' && r.flag !== ConsumptionFlag.HIGH && r.flag !== ConsumptionFlag.WATCH)
-        return false;
-      if (flag !== 'ALL' && flag !== 'OFF' && r.flag !== flag) return false;
-      if (inGroup && !inGroup(r.code)) return false;
-      if (
-        term &&
-        !r.code.toLowerCase().includes(term) &&
-        !carLabel(r.code).includes(term) &&
-        !r.plate.toLowerCase().includes(term) &&
-        !(r.model ?? '').toLowerCase().includes(term) &&
-        !r.tech.toLowerCase().includes(term)
-      )
-        return false;
-      return true;
-    });
+    const filtered = colFilters.rows;
     const dir = sort.dir === 'asc' ? 1 : -1;
     const val = (r: ConsumptionVehicleRow): number | string =>
       sort.key === 'code'
@@ -303,11 +311,11 @@ export function ConsumptionPage() {
       if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb, 'pt-BR', { numeric: true }) * dir;
       return ((va as number) - (vb as number)) * dir || carLabel(a.code).localeCompare(carLabel(b.code), 'pt-BR', { numeric: true });
     });
-  }, [data, flag, term, sort, carLabel, inGroup]);
+  }, [colFilters.rows, sort, carLabel]);
   const pager = usePager(
     'consumo-carros',
     rows.length,
-    `${energy}|${from}|${to}|${flag}|${term}|${groupKey}|${sort.key}|${sort.dir}`,
+    `${energy}|${from}|${to}|${flag}|${colFilters.resetKey}|${groupKey}|${sort.key}|${sort.dir}`,
   );
 
   const weekly = period.days > WEEKLY_FROM_DAYS;
@@ -344,18 +352,21 @@ export function ConsumptionPage() {
     data.quality.lastDate < data.quality.lastKmDate;
   const empty = cur.vehicles === 0;
   const carHref = (id: string) => `/consumo/carro/${id}${periodSearch(period)}`;
+  // Indicador que filtra: liga a situação na tabela Todos os carros e leva até ela; clicado de novo, desliga.
+  const showFlag = (next: FlagFilter) => {
+    if (flag === next) {
+      setFlag('ALL');
+      return;
+    }
+    setFlag(next);
+    requestAnimationFrame(() => document.querySelector('.cons-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   // O verso dos quatro cartões: comparação com o período anterior, médias e onde o desvio se concentra.
   const diesel = energy === VehicleTechnology.DIESEL;
   const stalls = data.quality.stalledVehicles.length;
   const offTech = [...data.byTech].sort((a, b) => b.high + b.watch - (a.high + a.watch))[0];
   const kmPct = pctChange(cur.km, data.previous.km);
   const amtPct = pctChange(cur.amount, data.previous.amount);
-  const ratioBetter =
-    cur.ratio !== null && data.previous.ratio !== null && cur.ratio !== data.previous.ratio
-      ? diesel
-        ? cur.ratio > data.previous.ratio
-        : cur.ratio < data.previous.ratio
-      : null;
   const perCar = (v: number) => (cur.vehicles ? formatNumber(Math.round(v / cur.vehicles)) : '—');
   const perDay = (v: number) => (cur.days ? formatNumber(Math.round(v / cur.days)) : '—');
   const coverage = data.fleetVehicles ? Math.round((cur.vehicles / data.fleetVehicles) * 100) : 0;
@@ -413,7 +424,7 @@ export function ConsumptionPage() {
                     {energy === VehicleTechnology.DIESEL
                       ? 'Soma do km rodado dividida pela soma dos litros, só dos carros com registro de abastecimento no período.'
                       : 'Soma dos kWh dividida pela soma do km rodado, só dos carros com registro de recarga no período.'}{' '}
-                    O km vem do odômetro diário; o consumo, da planilha de abastecimento. A
+                    O km vem do odômetro diário; o consumo, dos registros de abastecimento. A
                     comparação é com {cmp.name} ({cmp.range}).
                   </span>
                 </InfoTip>
@@ -448,7 +459,7 @@ export function ConsumptionPage() {
                       <Minus size={14} aria-hidden />
                     )}
                     {delta > 0.002 ? 'melhorou ' : delta < -0.002 ? 'piorou ' : 'igual '}
-                    {fmtDeviation(Math.abs(delta), 1).replace(/^[+−]/, '')} vs {cmp.name}
+                    {fmtDeviation(Math.abs(delta), 1).replace(/^[+−]/, '')} contra {cmp.name}
                   </span>
                 )}
                 <span className="tp-muted">
@@ -456,11 +467,87 @@ export function ConsumptionPage() {
                 </span>
               </div>
             )}
-            <span className="cons-hero__formula">
-              {empty
-                ? `Nenhum registro de consumo ${phrase}.`
-                : `${ratioFormula(energy, cur)} · ${cur.vehicles} carros com registro · ${cur.days} ${cur.days === 1 ? 'dia' : 'dias'}`}
-            </span>
+            {empty ? (
+              <span className="cons-hero__formula">{`Nenhum registro de consumo ${phrase}.`}</span>
+            ) : (
+              /* R21 — Os números de que o rendimento vem, ao lado dele, na faixa de indicadores do sistema (era o cartão
+                 Números do período, com cartões que viravam). A comparação com o período anterior fica na dica de cada um. */
+              <KpiRow label="Números do período" busy={isPlaceholderData} loadingLabel="Calculando" className="cons-hero__kpis">
+                <Kpi
+                  name="Km rodados"
+                  value={formatNumber(cur.km)}
+                  unit="km"
+                  reading={`${perCar(cur.km)} km por carro`}
+                  tip={
+                    <InfoTip label="Km rodados contra o período anterior" align="start">
+                      <b>Km rodados</b>
+                      <span>
+                        Dos carros com registro {phrase}. {kmPct ? `Rodagem ${kmPct} contra ${cmp.name}` : `Sem ${cmp.name} para comparar`} ({cmp.range}: {formatNumber(data.previous.km)} km); {perDay(cur.km)} km por dia com registro.
+                      </span>
+                    </InfoTip>
+                  }
+                />
+                <Kpi
+                  name={u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)}
+                  value={fmtAmount(cur.amount)}
+                  unit={u.amount}
+                  reading={`${perDay(cur.amount)} ${u.amount} por dia`}
+                  tip={
+                    <InfoTip label={`${u.amountLong} contra o período anterior`} align="start">
+                      <b>{u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)}</b>
+                      <span>
+                        {cur.days} {cur.days === 1 ? 'dia' : 'dias'} com registro de {period.days}.{' '}
+                        {amtPct ? `Consumo ${amtPct} contra ${cmp.name}` : `Sem ${cmp.name} para comparar`} ({cmp.range}: {fmtAmount(data.previous.amount)} {u.amount}); {perCar(cur.amount)} {u.amount} por carro com registro.
+                      </span>
+                    </InfoTip>
+                  }
+                />
+                {/* Parte de um total do dado: o anel mostra a mesma fração do número ao lado. */}
+                <Kpi
+                  name="Carros com registro"
+                  value={cur.vehicles}
+                  unit={`de ${formatNumber(data.fleetVehicles)}`}
+                  tone={noData > 0 ? 'warn' : 'good'}
+                  lead={false}
+                  gauge={{ value: cur.vehicles, total: data.fleetVehicles }}
+                  reading={`${coverage}% da frota`}
+                  tip={
+                    <InfoTip label="Cobertura do registro" align="start">
+                      <b>Carros com registro</b>
+                      <span>
+                        {noData > 0
+                          ? `${noData} ${noData === 1 ? 'carro rodou' : 'carros rodaram'} ${phrase} sem nenhum registro: o km ${noData === 1 ? 'dele' : 'deles'} fica fora do rendimento.`
+                          : `Todo carro que rodou ${phrase} tem registro de ${diesel ? 'abastecimento' : 'recarga'}.`}
+                        {stalls > 0 ? ` ${stalls} com odômetro parado.` : ''}
+                      </span>
+                    </InfoTip>
+                  }
+                  action={noData > 0 ? { label: noData === 1 ? 'Ver o carro sem registro' : `Ver os ${noData} sem registro`, short: 'Ver', onClick: () => showFlag(ConsumptionFlag.NO_DATA) } : undefined}
+                  selected={noData > 0 ? flag === ConsumptionFlag.NO_DATA : undefined}
+                />
+                <Kpi
+                  name="Fora do padrão"
+                  value={offTotal}
+                  unit={`de ${formatNumber(cur.vehicles)}`}
+                  tone={high > 0 ? 'warn' : offTotal > 0 ? 'neutral' : 'good'}
+                  lead={false}
+                  gauge={{ value: offTotal, total: cur.vehicles }}
+                  reading={`${high} acima · ${watch} em atenção`}
+                  tip={
+                    <InfoTip label="O que é fora do padrão" align="start">
+                      <b>Fora do padrão</b>
+                      <span>
+                        Carro que gasta mais que a mediana do grupo: atenção a partir de {Math.round(CONSUMPTION_WATCH_DEVIATION * 100)}% acima, acima do grupo a partir de {Math.round(CONSUMPTION_HIGH_DEVIATION * 100)}%.
+                        {offTotal > 0 && offTech ? ` ${offPct}% dos carros com registro; ${offTech.tech} concentra ${offTech.high + offTech.watch}.` : ''}
+                      </span>
+                    </InfoTip>
+                  }
+                  action={offTotal > 0 ? { label: offTotal === 1 ? 'Ver o carro' : `Ver os ${formatNumber(offTotal)} carros`, short: 'Ver', onClick: () => showFlag('OFF') } : undefined}
+                  selected={offTotal > 0 ? flag === 'OFF' : undefined}
+                  status={offTotal === 0 ? { label: 'Todos no padrão', good: true } : undefined}
+                />
+              </KpiRow>
+            )}
           </div>
           <div className="cons-hero__side">
             <div className="cons-hero__side-head">
@@ -511,138 +598,6 @@ export function ConsumptionPage() {
           </section>
         ) : (
           <>
-            <CollapsibleCard
-              id="consumo.kpis"
-              className="tp-card cons-kpis"
-              label="Números do período"
-              head={
-                <div>
-                  <h3>Números do período</h3>
-                  <span className="chart__hint">
-                    km, {u.amountLong.toLowerCase()}, cobertura e desvios {phrase}; clique num
-                    cartão para ver a leitura no verso
-                  </span>
-                </div>
-              }
-            >
-              <div className="tp-kpi-row">
-                <FlipKpi
-                  label="Km rodados"
-                  back={
-                    <>
-                      <KpiAi>
-                        {kmPct
-                          ? `Rodagem ${kmPct} contra ${cmp.name}; ${perCar(cur.km)} km por carro com registro.`
-                          : `${perCar(cur.km)} km por carro com registro; sem ${cmp.name} para comparar.`}
-                      </KpiAi>
-                      <BackRows
-                        rows={[
-                          { label: cmp.name, value: `${formatNumber(data.previous.km)} km` },
-                          { label: 'por carro com registro', value: `${perCar(cur.km)} km` },
-                          { label: 'por dia com registro', value: `${perDay(cur.km)} km` },
-                        ]}
-                      />
-                    </>
-                  }
-                >
-                  <strong className="tp-kpi__value">{formatNumber(cur.km)}</strong>
-                  <span className="tp-kpi__note">dos carros com registro</span>
-                  <span className="tp-kpi__note">{perCar(cur.km)} km por carro</span>
-                </FlipKpi>
-                <FlipKpi
-                  label={u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1)}
-                  back={
-                    <>
-                      <KpiAi>
-                        {amtPct && kmPct
-                          ? `Consumo ${amtPct} e rodagem ${kmPct} contra ${cmp.name}: rendimento ${ratioBetter === null ? 'igual' : ratioBetter ? 'melhor' : 'pior'}.`
-                          : `${perDay(cur.amount)} ${u.amount} por dia com registro; sem ${cmp.name} para comparar.`}
-                      </KpiAi>
-                      <BackRows
-                        rows={[
-                          { label: cmp.name, value: `${fmtAmount(data.previous.amount)} ${u.amount}` },
-                          { label: 'por carro com registro', value: `${perCar(cur.amount)} ${u.amount}` },
-                          { label: 'por dia com registro', value: `${perDay(cur.amount)} ${u.amount}` },
-                        ]}
-                      />
-                    </>
-                  }
-                >
-                  <strong className="tp-kpi__value">
-                    {fmtAmount(cur.amount)} <small className="tp-kpi__of">{u.amount}</small>
-                  </strong>
-                  <span className="tp-kpi__note">
-                    {cur.days} {cur.days === 1 ? 'dia' : 'dias'} com registro de {period.days}
-                  </span>
-                  <span className="tp-kpi__note">
-                    {perDay(cur.amount)} {u.amount} por dia
-                  </span>
-                </FlipKpi>
-                <FlipKpi
-                  className={noData > 0 ? 'tp-kpi--warn' : 'tp-kpi--good'}
-                  label="Carros com registro"
-                  onOpen={noData > 0 ? () => setFlag(ConsumptionFlag.NO_DATA) : undefined}
-                  backLabel="Ver os carros sem registro"
-                  back={
-                    <>
-                      <KpiAi>
-                        {noData > 0
-                          ? `${noData} ${noData === 1 ? 'carro rodou' : 'carros rodaram'} ${phrase} sem nenhum registro: o km ${noData === 1 ? 'dele' : 'deles'} fica fora do rendimento.`
-                          : `Cobertura completa: todo carro que rodou ${phrase} tem registro de ${diesel ? 'abastecimento' : 'recarga'}.`}
-                      </KpiAi>
-                      <BackRows
-                        rows={[
-                          { label: 'rodaram sem registro', value: String(noData), tone: noData > 0 ? 'warn' : undefined },
-                          { label: 'cobertura da frota', value: `${coverage}%` },
-                          { label: 'odômetro parado', value: String(stalls), tone: stalls > 0 ? 'warn' : undefined },
-                        ]}
-                      />
-                    </>
-                  }
-                >
-                  {/* Parte de um total do dado: o anel mostra a mesma fração do número ao lado. */}
-                  <strong className="tp-kpi__value">
-                    {data.fleetVehicles > 0 && <KpiRing gauge={{ value: cur.vehicles, total: data.fleetVehicles }} tone={noData > 0 ? 'warn' : 'good'} />}
-                    {cur.vehicles} <small className="tp-kpi__of">de {data.fleetVehicles}</small>
-                  </strong>
-                  <span className="tp-kpi__note">
-                    {noData > 0
-                      ? `${noData} ${noData === 1 ? 'rodou' : 'rodaram'} sem registro`
-                      : 'nenhum rodou sem registro'}
-                  </span>
-                  <span className="tp-kpi__note">cobertura de {coverage}% da frota</span>
-                </FlipKpi>
-                <FlipKpi
-                  className={high > 0 ? 'tp-kpi--warn' : watch > 0 ? '' : 'tp-kpi--good'}
-                  label="Fora do padrão"
-                  onOpen={offTotal > 0 ? () => setFlag('OFF') : undefined}
-                  backLabel="Ver os carros fora do padrão"
-                  back={
-                    <>
-                      <KpiAi>
-                        {offTotal === 0 || !offTech
-                          ? `Nenhum carro foge do grupo ${phrase}: todos dentro do padrão dos iguais a ele.`
-                          : `${offTotal} de ${cur.vehicles} carros (${offPct}%) fogem do grupo; ${offTech.tech} concentra ${offTech.high + offTech.watch}.`}
-                      </KpiAi>
-                      <BackRows
-                        rows={[
-                          { label: 'acima do grupo', value: String(high), tone: high > 0 ? 'warn' : undefined },
-                          { label: 'em atenção', value: String(watch) },
-                          {
-                            label: offTech ? `grupo com mais desvios: ${offTech.tech}` : 'grupo com mais desvios',
-                            value: offTech ? String(offTech.high + offTech.watch) : '—',
-                          },
-                        ]}
-                      />
-                    </>
-                  }
-                >
-                  <strong className="tp-kpi__value">{high + watch}</strong>
-                  <span className="tp-kpi__note">{high} acima do grupo</span>
-                  <span className="tp-kpi__note">{watch} em atenção</span>
-                </FlipKpi>
-              </div>
-            </CollapsibleCard>
 
             {(noData > 0 ||
               data.quality.missingDates.length > 0 ||
@@ -663,8 +618,8 @@ export function ConsumptionPage() {
                 {data.quality.missingDates.length > 0 && (
                   <span className="cons-quality__item">
                     {data.quality.missingDates.length === 1
-                      ? 'dia sem planilha de consumo'
-                      : `${data.quality.missingDates.length} dias sem planilha de consumo`}{' '}
+                      ? 'dia sem registro de abastecimento'
+                      : `${data.quality.missingDates.length} dias sem registro de abastecimento`}{' '}
                     (
                     {data.quality.missingDates
                       .map((d) => formatDate(`${d}T12:00:00`).slice(0, 5))
@@ -730,7 +685,7 @@ export function ConsumptionPage() {
                 )}
                 {qualityOpen === 'kmNoFuel' && (
                   <QualityDetail
-                    lead="Rodou nesses dias e a planilha não tem abastecimento do carro. O km conta no período (o carro abastece em outros dias e o combustível cobre a rodagem), só o rendimento do dia fica vazio."
+                    lead="Rodou nesses dias e não há registro de abastecimento do carro. O km conta no período (o carro abastece em outros dias e o combustível cobre a rodagem), só o rendimento do dia fica vazio."
                     cars={data.quality.kmWithoutFuel}
                     href={carHref}
                   />
@@ -823,57 +778,24 @@ export function ConsumptionPage() {
               }
             >
               <div className="tp-toolbar">
-                <label className="tp-search">
-                  <Search size={15} aria-hidden />
-                  <input
-                    type="search"
-                    className="tp-input"
-                    placeholder="Carro, placa, modelo ou grupo"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    aria-label="Buscar carro"
-                  />
-                </label>
                 <FleetGroupFilter value={group} onChange={setGroup} />
-                <div className="tp-segmented" role="radiogroup" aria-label="Situação">
-                  {(
-                    [
-                      ['ALL', 'Todos'],
-                      ['OFF', 'Fora do padrão'],
-                      [ConsumptionFlag.HIGH, CONSUMPTION_FLAG_LABELS.HIGH],
-                      [ConsumptionFlag.WATCH, CONSUMPTION_FLAG_LABELS.WATCH],
-                      [ConsumptionFlag.NO_DATA, CONSUMPTION_FLAG_LABELS.NO_DATA],
-                    ] as [FlagFilter, string][]
-                  ).map(([key, text]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      role="radio"
-                      aria-checked={flag === key}
-                      className={`tp-segmented__item${flag === key ? ' is-active' : ''}`}
-                      onClick={() => setFlag(key)}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
                 <ActiveFilters
-                  on={Boolean(search.trim() || group || flag !== 'ALL')}
+                  on={Boolean(colFilters.active || group || flag !== 'ALL')}
                   shown={rows.length}
                   total={data?.vehicles.length ?? null}
                   unit={rows.length === 1 ? 'carro' : 'carros'}
                   onClear={() => {
-                    setSearch('');
+                    colFilters.clear();
                     setGroup(null);
                     setFlag('ALL');
                   }}
                 />
               </div>
-              {rows.length === 0 ? (
-                <EmptyState title="Nenhum carro com esse filtro" hint="Mude a busca, o recorte da frota ou a situação." />
+              {data.vehicles.length === 0 ? (
+                <EmptyState title="Nenhum carro no período" hint="Escolha outro período para ver a comparação carro a carro." />
               ) : (
                 <div className="tp-table-wrap">
-                  <table className="tp-table tp-table--compact cons-table">
+                  <table className="tp-table tp-table--compact tp-table--filters cons-table">
                     <thead>
                       <tr>
                         <SortTh col="code" sort={sort} onSort={toggleSort}>
@@ -892,13 +814,41 @@ export function ConsumptionPage() {
                         </SortTh>
                         <th className="is-num">Mediana do grupo</th>
                         <SortTh col="deviation" sort={sort} onSort={toggleSort} className="is-num">
-                          vs grupo
+                          Contra o grupo
                         </SortTh>
                         <th className="is-num">Dias</th>
                         <th>Situação</th>
                       </tr>
+                      <FilterRow
+                        filters={colFilters}
+                        cells={{
+                          flag: (
+                            <select
+                              className="tp-select"
+                              aria-label="Filtrar por situação"
+                              value={flag}
+                              onChange={(e) => setFlag(e.target.value as FlagFilter)}
+                            >
+                              <option value="ALL">Todas</option>
+                              <option value="OFF">Fora do padrão</option>
+                              {[ConsumptionFlag.HIGH, ConsumptionFlag.WATCH, ConsumptionFlag.OK, ConsumptionFlag.FEW_DAYS, ConsumptionFlag.NO_DATA].map((f) => (
+                                <option key={f} value={f}>
+                                  {CONSUMPTION_FLAG_LABELS[f]}
+                                </option>
+                              ))}
+                            </select>
+                          ),
+                        }}
+                      />
                     </thead>
                     <tbody>
+                      {rows.length === 0 && (
+                        <tr>
+                          <td colSpan={10} className="tp-table__empty-row">
+                            Nenhum carro com esses filtros. Mude ou limpe os filtros das colunas.
+                          </td>
+                        </tr>
+                      )}
                       {pager.slice(rows).map((r) => (
                         <tr
                           key={r.vehicleId}
@@ -957,7 +907,7 @@ export function ConsumptionPage() {
         {origin.kind !== 'none' && (
           <p className="cons-source tp-muted">
             {origin.kind === 'synthetic'
-              ? 'Consumo de dados sintéticos de desenvolvimento (os registros reais ainda não foram carregados)'
+              ? 'Consumo da Simulação'
               : origin.kind === 'app'
                 ? 'Consumo registrado pelo aplicativo de abastecimento'
                 : origin.kind === 'records'

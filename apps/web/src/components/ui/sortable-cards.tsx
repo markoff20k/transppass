@@ -118,6 +118,7 @@ export function SortableList({
           <div
             key={key}
             className={cls}
+            data-sort-key={key}
             draggable
             onDragStart={onDragStart(key)}
             onDragOver={onDragOver(key)}

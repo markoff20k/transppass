@@ -9,7 +9,14 @@ const nf = (n: number) => n.toLocaleString('pt-BR');
  * Linha de filtros de toda tabela: segunda linha do cabeçalho, um controle
  * embaixo de cada título. O modelo vem de `useTableFilters` em lib/table-filters.
  */
-export function FilterRow<T>({ filters }: { filters: TableFilters<T> }) {
+export function FilterRow<T>({
+  filters,
+  cells,
+}: {
+  filters: TableFilters<T>;
+  /** Controle próprio no lugar do da coluna (pela `key`): o filtro que a tela guarda fora da tabela, como a situação ligada ao indicador do topo. */
+  cells?: Readonly<Record<string, ReactNode>>;
+}) {
   const { cols, values, set } = filters;
   const ref = useRef<HTMLTableRowElement>(null);
   // A linha gruda logo abaixo dos títulos, e a altura deles muda de tabela para tabela: mede e avisa o CSS.
@@ -26,6 +33,7 @@ export function FilterRow<T>({ filters }: { filters: TableFilters<T> }) {
   return (
     <tr ref={ref} className="tp-table__filters">
       {cols.map((col) => {
+        if (cells && col.key in cells) return <th key={col.key}>{cells[col.key]}</th>;
         if (col.kind === 'none') return <th key={col.key} aria-hidden />;
         if (col.kind === 'select') {
           return (

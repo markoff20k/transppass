@@ -241,7 +241,7 @@ function ReleaseForm({ row, check, onClose }: { row: GarageSheetRow; check: Gara
       {check.leftover.length > 0 && (
         <p className="gp-note">
           <b>
-            {check.leftover.length === 1 ? '1 tarefa da preventiva não iniciada fica' : `${check.leftover.length} tarefas da preventiva não iniciadas ficam`} para a próxima parada do carro
+            {check.leftover.length === 1 ? '1 serviço da preventiva não iniciado fica' : `${check.leftover.length} serviços da preventiva não iniciados ficam`} para a próxima parada do carro
           </b>
           {': '}
           {check.leftover

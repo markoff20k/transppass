@@ -470,7 +470,7 @@ describe('socorros: carros', () => {
     expect(out.carrosComMaisSocorros).toBeUndefined();
     expect(out.socorrosDoCarro.total).toBe(3);
     expect(out.socorrosDoCarro.mostrando).toBeUndefined();
-    expect(out.socorrosDoCarro.lista.map((x: any) => x.origem)).toEqual(['despachado no sistema (PAM)', 'chamado SOS importado', 'ficha de socorro importada']);
+    expect(out.socorrosDoCarro.lista.map((x: any) => x.origem)).toEqual(['despachado no sistema (PAM)', 'chamado SOS do sistema anterior', 'ficha de socorro do sistema anterior']);
     expect(out.socorrosDoCarro.lista[0].desfecho).toBe('rebocado');
     expect(out.socorrosDoCarro.lista[1].quando).toBe('06/12 10:00');
   });

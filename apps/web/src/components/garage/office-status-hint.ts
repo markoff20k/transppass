@@ -4,8 +4,8 @@ import type { OfficeTone } from './use-office-status';
 /** O que cada passo do Serviço quer dizer ("Serv. inspeção"). */
 const STEP_HINTS: Record<string, string> = {
   retrabalho: 'O serviço foi reprovado na inspeção e voltou para ser refeito.',
-  encerrar: 'O mecânico terminou; falta o líder encerrar o serviço.',
-  'inspeção': 'Serviço encerrado, aguardando a inspeção do líder.',
+  encerrar: 'O mecânico terminou; falta o Líder encerrar o serviço.',
+  'inspeção': 'Serviço encerrado, aguardando a inspeção do Líder.',
   avaria: 'A limpeza apontou avaria e o carro voltou para a oficina.',
   limpeza: 'Serviço aprovado; o carro está na limpeza.',
   liberar: 'Tudo pronto; falta liberar o carro para a operação.',

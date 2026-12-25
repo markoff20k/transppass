@@ -145,7 +145,7 @@ export function FailureCodePicker({
         </div>
       )}
       {flags?.isSafety && (
-        <div className="tp-alert tp-alert--danger">Falha de segurança: não volta à linha nem pode ser deferida.</div>
+        <div className="tp-alert tp-alert--danger">Falha de segurança: não volta à linha nem pode esperar.</div>
       )}
     </div>
   );
@@ -157,13 +157,13 @@ export function FlagBadges({ flags }: { flags: ResolvedFlags }) {
     'rule:subsystem': 'regra do PCM para o subsistema',
     'rule:mode': 'regra do PCM para o modo de falha',
     'catalog-item': 'marcações do item do catálogo',
-    default: 'sem regra: padrão (deferível)',
+    default: 'sem regra: vale o padrão (pode esperar)',
   };
   return (
     <span className="tp-row" title={source[flags.source]}>
       {flags.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
       {flags.isFastTrack && <span className="tp-badge tp-badge--brand">Fast-track</span>}
-      {flags.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
+      {flags.isDeferrable ? <span className="tp-badge">Pode esperar</span> : <span className="tp-badge">Não pode esperar</span>}
     </span>
   );
 }

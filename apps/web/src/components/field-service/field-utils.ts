@@ -39,7 +39,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   dispatched: 'A caminho',
   arrived: 'No carro',
   started: 'Em reparo',
-  finished: 'Reparo concluído',
+  finished: 'Reparo feito',
 };
 /** Selo do painel (tp-badge). */
 export const STAGE_TONES: Record<Stage, string> = {

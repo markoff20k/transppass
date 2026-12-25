@@ -276,7 +276,7 @@ export const teamSchema = z.object({
 type TeamInput = z.infer<typeof teamSchema>;
 
 export const OPEN_TASK_RULE =
-  'Serviço aberto = em execução, pendente ou aguardando material, em OS que já entrou na garagem; serviço com vários mecânicos conta para cada um (a mesma conta da coluna "Sub-OS abertas" da tela Técnicos).';
+  'Serviço aberto = em execução, pendente ou aguardando material, em OS que já entrou na garagem; serviço com vários mecânicos conta para cada um (a mesma conta dos serviços abertos da tela Mecânicos).';
 
 /** Vencido e a vencer pela regra da tela Técnicos: vencido = validade antes de agora; a vencer = dentro da janela. */
 export function trainingState(
@@ -350,11 +350,11 @@ function boardOut(rows: TechnicianRow[], limit: number) {
           .filter((t) => t.missingHighVoltage)
           .map((t) => `${t.name} (${t.registration})`),
         regra:
-          'Técnico que atua em elétrico sem treinamento de Alta tensão / eBUS dentro da validade (o aviso "sem alta tensão" da tela Técnicos).',
+          'Mecânico que atua em elétrico sem treinamento de Alta tensão dentro da validade (o aviso "sem alta tensão" da tela Mecânicos).',
       },
       comTreinamentoARenovar: {
         tecnicos: rows.filter((t) => t.trainingsExpiring > 0).length,
-        regra: `Técnicos com treinamento vencido ou vencendo em ${TRAINING_SOON_DAYS} dias (o "com treinamento a renovar" da tela Técnicos).`,
+        regra: `Mecânicos com treinamento vencido ou vencendo em ${TRAINING_SOON_DAYS} dias (o "com treinamento a renovar" da tela Mecânicos).`,
       },
       cargaDeServico: {
         servicosAbertosNoTotal: rows.reduce((s, t) => s + t.openTasks, 0),
@@ -417,7 +417,7 @@ async function trainingsOut(
     ...(list.length
       ? {}
       : {
-          semDados: `Nenhum treinamento registrado para ${rows.length === 1 ? 'este técnico' : 'estes técnicos'} na matriz de treinamentos (tela Técnicos).`,
+          semDados: `Nenhum treinamento registrado para ${rows.length === 1 ? 'este mecânico' : 'estes mecânicos'} na matriz de treinamentos (tela Mecânicos).`,
         }),
     registros: list.length,
     vencidos: { total: totalOf(expired), ...expired },
@@ -442,7 +442,7 @@ async function trainingsOut(
         .filter((t) => t.missingHighVoltage)
         .map((t) => `${t.name} (${t.registration})`),
     },
-    regra: `Vencido = validade antes de hoje; a vencer = validade nos próximos ${TRAINING_SOON_DAYS} dias; treinamento sem data de validade não vence. A tela Técnicos soma os dois no selo "vencendo".`,
+    regra: `Vencido = validade antes de hoje; a vencer = validade nos próximos ${TRAINING_SOON_DAYS} dias; treinamento sem data de validade não vence. A tela Mecânicos soma os dois no selo "vencendo".`,
   };
   return { out };
 }
@@ -575,7 +575,7 @@ export function productionByTechnician(
         : 0;
     for (const id of ids) {
       const cur = by.get(id) ?? {
-        mecanico: nameOf(id) ?? 'Técnico fora do cadastro',
+        mecanico: nameOf(id) ?? 'Mecânico fora do cadastro',
         servicosConcluidos: 0,
         horasDeServico: 0,
         servicosReabertos: 0,
@@ -686,7 +686,7 @@ async function productionOut(
         }
       : {}),
     regra:
-      'Conta o serviço da OS (sub-OS) que terminou no período, de qualquer OS; serviço com vários mecânicos conta para cada um. "horasDeServico" é o relógio do serviço (fim menos início), não hora-homem apontada. O custo de mão de obra em reais não é calculado. Só entram serviços lançados no sistema: as fichas importadas do histórico ficam em fichas_manutencao.',
+      'Conta o serviço da OS que terminou no período, de qualquer OS; serviço com vários mecânicos conta para cada um. "horasDeServico" é o relógio do serviço (fim menos início), não hora-homem apontada. O custo de mão de obra em reais não é calculado. Só entram serviços lançados no sistema: as fichas do sistema anterior ficam em fichas_manutencao.',
   };
   return { out };
 }
@@ -701,7 +701,7 @@ async function technicalTeam(deps: PeopleQualityDeps, i: TeamInput) {
     if (!car) return carNotFound(i.carro);
   }
   const all = await deps.technicians.list(true);
-  if (!all.length) return { semDados: 'Nenhum técnico ativo no cadastro (tela Técnicos).' };
+  if (!all.length) return { semDados: 'Nenhum mecânico ativo no cadastro (tela Mecânicos).' };
   let rows = all;
   if (i.especialidade) {
     const q = norm(i.especialidade);
@@ -714,14 +714,14 @@ async function technicalTeam(deps: PeopleQualityDeps, i: TeamInput) {
   }
   const recorte = [
     i.especialidade ? `especialidade "${i.especialidade}"` : null,
-    i.tecnico ? `técnico "${i.tecnico}"` : null,
+    i.tecnico ? `mecânico "${i.tecnico}"` : null,
   ]
     .filter(Boolean)
     .join(', ');
   if (!rows.length) {
     return {
       encontrado: false,
-      erro: `Nenhum técnico ativo com ${recorte}.`,
+      erro: `Nenhum mecânico ativo com ${recorte}.`,
       especialidadesNoCadastro: [...new Set(all.map((t) => t.specialtyName))],
       tecnicosAtivos: all.length,
     };
@@ -729,8 +729,8 @@ async function technicalTeam(deps: PeopleQualityDeps, i: TeamInput) {
   const filtered = rows.length !== all.length;
   const ids = filtered ? new Set(rows.map((t) => t.id)) : null;
   const out: Record<string, unknown> = {
-    fonte: 'Cadastro de técnicos e alocação da Garagem, agora.',
-    recorte: recorte || 'todos os técnicos ativos',
+    fonte: 'Cadastro de mecânicos e alocação da Garagem, agora.',
+    recorte: recorte || 'todos os mecânicos ativos',
     ...(filtered ? { tecnicosNoRecorte: rows.length, tecnicosAtivosNoTotal: all.length } : {}),
   };
   // A pergunta "quem está no carro X" é sempre de alocação (ou de produção, com período).
@@ -833,10 +833,10 @@ async function dailyChecklist(deps: PeopleQualityDeps, i: ChecklistInput) {
     _count: { _all: true },
   });
   const cobertura = span._count._all
-    ? `Há ${span._count._all} checklist(s) registrados no sistema, de ${fmtDate(span._min.checkedAt)} a ${fmtDate(span._max.checkedAt)} (último em ${fmtDateTime(span._max.checkedAt)}).`
+    ? `Há ${span._count._all} ${span._count._all === 1 ? 'checklist registrado' : 'checklists registrados'} no sistema, de ${fmtDate(span._min.checkedAt)} a ${fmtDate(span._max.checkedAt)} (último em ${fmtDateTime(span._max.checkedAt)}).`
     : 'Nenhum checklist diário registrado no sistema ainda.';
   const fonte =
-    'Tela Checklist diário (o mesmo resumo que a Daily mostra em "carros com checklist diário feito").';
+    'Tela Checklist diário.';
 
   // Carro sem data: os últimos checklists dele, de qualquer dia.
   if (car && !i.data && !i.de && !i.ate) {
@@ -1156,7 +1156,7 @@ async function processAudits(deps: PeopleQualityDeps, i: AuditsInput) {
   });
   const out = {
     fonte:
-      'Tela Auditorias (5S mensal e conformidade de POPs trimestral). O "devendo" é o mesmo número da Daily.',
+      'Tela Auditorias (5S mensal e conformidade de POPs trimestral).',
     retratoDe: fmtDateTime(now),
     recorte: [i.tipo ? AUDIT_KIND_LABELS[kind!] : 'os dois tipos', area ?? 'todas as áreas'].join(
       ', ',
@@ -1506,7 +1506,7 @@ async function partsLab(deps: PeopleQualityDeps, i: LabInput) {
   );
   const out = {
     fonte,
-    cobertura: `Há ${total} inspeção(ões) de peça registradas, de ${fmtDate(span._min.inspectedAt)} a ${fmtDate(span._max.inspectedAt)}.`,
+    cobertura: `Há ${total} ${total === 1 ? 'inspeção de peça registrada' : 'inspeções de peça registradas'}, de ${fmtDate(span._min.inspectedAt)} a ${fmtDate(span._max.inspectedAt)}.`,
     ...(total > scanned.length
       ? {
           aviso: `A busca leu as ${scanned.length} inspeções mais recentes de ${total}; as mais antigas ficam fora da lista.`,
@@ -1550,7 +1550,7 @@ async function partsLab(deps: PeopleQualityDeps, i: LabInput) {
             car ? `carro ${car.ccoPrefix ?? car.code}` : null,
             i.resultado ? `resultado ${i.resultado}` : null,
             i.garantia
-              ? `garantia: ${WARRANTY_CLAIM_LABELS[CLAIM_OF[i.garantia]].toLowerCase()}`
+              ? `garantia: ${WARRANTY_CLAIM_LABELS[CLAIM_OF[i.garantia]].toLowerCase().replace(/^garantia /, '')}`
               : null,
             from || to
               ? `de ${i.de ? fmtKey(i.de) : 'o início'} a ${i.ate ? fmtKey(i.ate) : 'hoje'}`
@@ -1869,7 +1869,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       };
   return {
     fonte:
-      'Tela Daily 15 min (quadro da reunião diária). Cada número abaixo traz a SUA janela: não é o mês corrente.',
+      'Quadro das janelas móveis (30 dias, 7 dias, ontem e agora). Cada número abaixo traz a SUA janela: não é o mês corrente. Não cite nome de tela para este quadro.',
     retratoDe: fmtDateTime(now),
     mkbf: {
       janela: `últimos 30 dias (de ${mkbfFrom} até hoje), contra os 30 dias anteriores`,
@@ -1932,7 +1932,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       regra:
         'OS aberta conta a partir da entrada na garagem; a que aguarda atuação, a de limpeza e a OS ligada (preventiva encaixada) ficam fora.',
       filaEPecaSaoDoFluxo:
-        'carrosNaFilaDaGaragem e carrosAguardandoPeca são CARROS, lidos do fluxo da garagem: os mesmos números de Fila da garagem e Bacalhau de frota_agora, do Dashboard e da Garagem. O carro da fila travado por peça conta em Bacalhau (aguardando peça). Não são contagem de OS: para "quantas OS abertas agora", o número é o de os_lista.',
+        'carrosNaFilaDaGaragem e carrosAguardandoPeca são CARROS, lidos do fluxo da garagem: os mesmos números de Fila da garagem e Bacalhau de frota_agora, do Dashboard e da Garagem. O carro da fila travado por peça conta em Bacalhau. Não são contagem de OS: para "quantas OS abertas agora", o número é o de os_lista.',
     },
     checklistDiarioHoje: checklist,
     falhasMaisFrequentes7Dias: d.topFailures7d.map((f) => ({
@@ -1940,7 +1940,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
       quebras: f.count,
     })),
     carrosComDuasOuMaisQuebrasEm30Dias: {
-      nota: 'Cartão "Carros reincidentes" da Daily: os 8 carros com mais quebras em 30 dias, dos quais só os com 2 ou mais aparecem. NÃO é a lista "Falhas reincidentes" da Garagem (mesma falha voltando no mesmo carro): para essa use falhas_reincidentes.',
+      nota: 'Carros reincidentes: os 8 carros com mais quebras em 30 dias, dos quais só os com 2 ou mais aparecem. NÃO é a lista "Falhas reincidentes" da Garagem (a mesma falha de novo no mesmo carro): para essa use falhas_reincidentes.',
       total: d.repeatVehicles30d.length,
       lista: d.repeatVehicles30d.map((v) => ({
         carro: prefix(v.vehicleCode),
@@ -1976,7 +1976,7 @@ async function dailyBoard(deps: PeopleQualityDeps) {
         }
       : { semDados: `${NO_DATA}: nenhuma viagem nos últimos 30 dias.` },
     aviso:
-      internalNote('as janelas da Daily andam com o relógio: se o km, as fichas ou as viagens estiverem atualizados só até dias atrás, o quadro mostra menos do que aconteceu. Confira com cobertura_dos_dados antes de comparar com o Dashboard; ao usuário, só a data.'),
+      internalNote('as janelas móveis andam com o relógio: se o km, as fichas ou as viagens estiverem atualizados só até dias atrás, o quadro mostra menos do que aconteceu. Confira com cobertura_dos_dados antes de comparar com o Dashboard; ao usuário, só a data.'),
   };
 }
 
@@ -2069,7 +2069,7 @@ export function reworkBreakdown(
     byTechnician: [...rejectedByTech.entries()]
       .map(([id, reprovacoes]) => ({
         mecanico:
-          id === '—' ? 'Sem mecânico registrado' : (nameOf(id) ?? 'Técnico fora do cadastro'),
+          id === '—' ? 'Sem mecânico registrado' : (nameOf(id) ?? 'Mecânico fora do cadastro'),
         reprovacoes,
         servicosInspecionados: inspectedByTech.get(id) ?? 0,
       }))
@@ -2172,12 +2172,12 @@ async function reworkDetail(deps: PeopleQualityDeps, i: ReworkInput) {
   const perCar = cut(b.byCar, 10);
   const out = {
     fonte:
-      'Inspeções de serviço da OS. O total é o do indicador Retrabalho (Indicadores da oficina e Daily).',
+      'Inspeções de serviço da OS. O total é o do indicador Retrabalho (Indicadores da oficina).',
     periodo: `${fmtKey(de)} a ${fmtKey(ate)}`,
     ...(trimmed ? { aviso: `Período encurtado para os últimos ${PERIOD_MAX_DAYS} dias.` } : {}),
     ...(car ? { carro: car.ccoPrefix ?? car.code } : {}),
     cobertura: span._count._all
-      ? `Há ${span._count._all} inspeção(ões) de serviço registradas, de ${fmtDate(span._min.inspectedAt)} a ${fmtDate(span._max.inspectedAt)}.`
+      ? `Há ${span._count._all} ${span._count._all === 1 ? 'inspeção de serviço registrada' : 'inspeções de serviço registradas'}, de ${fmtDate(span._min.inspectedAt)} a ${fmtDate(span._max.inspectedAt)}.`
       : 'Nenhuma inspeção de serviço registrada no sistema ainda.',
     ...(total.inspections
       ? {}
@@ -2245,7 +2245,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: TEAM_TOOL_NAME,
       description:
-        'A equipe técnica da manutenção (tela Técnicos e alocação dos mecânicos da Garagem). Traz: quadro (técnicos ativos por especialidade e nível 1/2/3, inspetores, quem atua em elétrico), carga de serviço (serviços abertos por técnico), alocação AGORA (quem está em serviço, em qual carro, OS e serviço, desde quando; quem está livre; serviços sem mecânico), treinamentos (vencidos, a vencer em 30 dias, por tipo, e técnicos de elétrico SEM alta tensão válida) e, com foco "producao" e um período, os serviços concluídos por mecânico com horas de relógio e reaberturas. QUANDO USAR: "tem técnico de elétrico sem alta tensão?", "quais treinamentos vencem?", "quem está com mais serviço?", "quais mecânicos estão livres?", "quem está trabalhando no 81759?" (informe carro), "quantos eletricistas sênior temos?" (informe especialidade), "quem trabalhou no 81759 esta semana e quanto tempo levou?" (foco producao + carro + período). O sistema guarda mecânico, início e fim de cada serviço; só o custo de mão de obra em reais não é calculado.',
+        'A equipe de mecânicos da manutenção (tela Cadastros › Mecânicos e alocação dos mecânicos da Garagem). Traz: quadro (mecânicos ativos por especialidade e nível 1/2/3, inspetores, quem atua em elétrico), carga de serviço (serviços abertos por mecânico), alocação AGORA (quem está em serviço, em qual carro, OS e serviço, desde quando; quem está livre; serviços sem mecânico), treinamentos (vencidos, a vencer em 30 dias, por tipo, e mecânicos de elétrico SEM alta tensão válida) e, com foco "producao" e um período, os serviços concluídos por mecânico com horas de relógio e reaberturas. QUANDO USAR: "tem mecânico de elétrico sem alta tensão?", "quais treinamentos vencem?", "quem está com mais serviço?", "quais mecânicos estão livres?", "quem está trabalhando no 81759?" (informe carro), "quantos eletricistas sênior temos?" (informe especialidade), "quem trabalhou no 81759 esta semana e quanto tempo levou?" (foco producao + carro + período). O sistema guarda mecânico, início e fim de cada serviço; só o custo de mão de obra em reais não é calculado.',
       schema: teamSchema,
       inputSchema: {
         type: 'object',
@@ -2256,7 +2256,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
             description:
               'quadro (níveis e carga), alocacao (quem faz o quê agora), treinamentos, producao (serviços concluídos no período) ou tudo (padrão: quadro + alocação + treinamentos)',
           },
-          tecnico: { type: 'string', description: 'Nome (ou parte) ou matrícula de um técnico' },
+          tecnico: { type: 'string', description: 'Nome (ou parte) ou matrícula de um mecânico' },
           especialidade: {
             type: 'string',
             description: 'Especialidade (ex.: Elétrica, Mecânica); parte do nome serve',
@@ -2280,14 +2280,14 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
               : i.foco === 'alocacao'
                 ? 'Alocação dos mecânicos agora'
                 : i.tecnico
-                  ? `Técnico ${String(i.tecnico)}`
-                  : 'Equipe técnica',
+                  ? `Mecânico ${String(i.tecnico)}`
+                  : 'Equipe de mecânicos',
       run: (i) => technicalTeam(deps, i as TeamInput),
     },
     {
       name: CHECKLIST_TOOL_NAME,
       description:
-        'Checklist diário de conservação (tela Checklist; o mesmo número da Daily). Num dia: frota, carros conferidos, aprovados, reprovados e sem checklist, os carros reprovados com os itens reprovados, o conferente e o evento corretivo aberto, os itens que mais reprovam, checklists por conferente e a lista dos carros sem checklist. Num intervalo (até 31 dias): dia a dia, itens que mais reprovam, carros reprovados e conferentes. Com carro: os checklists daquele carro (sem data, os últimos de qualquer dia). Sem data, vale hoje. QUANDO USAR: "quantos carros sem checklist hoje?", "quais itens mais reprovam este mês?", "o 81759 reprovou em quê ontem?", "qual conferente mais reprova?". A saída diz até que dia há checklist registrado; dia sem registro vem como "Sem dados para este período", não como zero.',
+        'Checklist diário de conservação (tela Checklist). Num dia: frota, carros conferidos, aprovados, reprovados e sem checklist, os carros reprovados com os itens reprovados, o conferente e o evento corretivo aberto, os itens que mais reprovam, checklists por conferente e a lista dos carros sem checklist. Num intervalo (até 31 dias): dia a dia, itens que mais reprovam, carros reprovados e conferentes. Com carro: os checklists daquele carro (sem data, os últimos de qualquer dia). Sem data, vale hoje. QUANDO USAR: "quantos carros sem checklist hoje?", "quais itens mais reprovam este mês?", "o 81759 reprovou em quê ontem?", "qual conferente mais reprova?". A saída diz até que dia há checklist registrado; dia sem registro vem como "Sem dados para este período", não como zero.',
       schema: checklistSchema,
       inputSchema: {
         type: 'object',
@@ -2306,7 +2306,7 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: AUDITS_TOOL_NAME,
       description:
-        'Auditorias 5S (mensal) e de conformidade de POPs (trimestral), por área (tela Auditorias). Traz por área a nota atual (0 a 100), a anterior e a variação, a data da última, a próxima data e se está devendo (nunca auditada ou com a próxima data vencida); a nota média de cada tipo; o total devendo (o mesmo da Daily); e, da última auditoria de cada área, o plano de ação e os critérios com nota abaixo do máximo. Com área, traz também o histórico de notas dela. QUANDO USAR: "qual a nota do 5S do almoxarifado?", "como evoluiu?", "quais áreas estão com auditoria devendo?", "quais ações ficaram da última auditoria de conformidade?".',
+        'Auditorias 5S (mensal) e de conformidade de POPs (trimestral), por área (tela Auditorias). Traz por área a nota atual (0 a 100), a anterior e a variação, a data da última, a próxima data e se está devendo (nunca auditada ou com a próxima data vencida); a nota média de cada tipo; o total devendo; e, da última auditoria de cada área, o plano de ação e os critérios com nota abaixo do máximo. Com área, traz também o histórico de notas dela. QUANDO USAR: "qual a nota do 5S do almoxarifado?", "como evoluiu?", "quais áreas estão com auditoria devendo?", "quais ações ficaram da última auditoria de conformidade?".',
       schema: auditsSchema,
       inputSchema: {
         type: 'object',
@@ -2441,10 +2441,10 @@ export function buildPeopleQualityTools(deps: PeopleQualityDeps): IaToolDef[] {
     {
       name: DAILY_BOARD_TOOL_NAME,
       description:
-        'O quadro da Daily 15 min (tela Daily), com a janela de cada número escrita: MKBF dos últimos 30 dias corridos contra os 30 anteriores, disponibilidade agora e média de 7 dias contra a meta, retrabalho de 30 dias, viagens perdidas (ontem, 7 e 30 dias), quebras de ontem e dos 7 dias, OS abertas, com a previsão vencida, abertas e liberadas ontem, na fila e aguardando peça, checklist diário de hoje, as falhas mais frequentes da semana, os carros com 2 ou mais quebras em 30 dias, e a rotina do dia (carros sem km lançado há mais de 2 dias, materiais no ponto de pedido, componentes além da vida esperada, auditorias devendo). QUANDO USAR: quando a pessoa estiver na tela Daily ou pedir "o resumo da Daily", "o que atacar hoje", e SEMPRE que a pergunta citar um número da Daily: as janelas dela não são o mês corrente, então não responda com mkbf_cartao nem quadro_mes.',
+        'O quadro das janelas móveis, com a janela de cada número escrita: MKBF dos últimos 30 dias corridos contra os 30 anteriores, disponibilidade agora e média de 7 dias contra a meta, retrabalho de 30 dias, viagens perdidas (ontem, 7 e 30 dias), quebras de ontem e dos 7 dias, OS abertas, com a previsão vencida, abertas e liberadas ontem, na Fila da garagem e em Bacalhau, checklist diário de hoje, as falhas mais frequentes da semana, os carros com 2 ou mais quebras em 30 dias, e a rotina do dia (carros sem km lançado há mais de 2 dias, materiais no ponto de pedido, componentes além da vida esperada, auditorias devendo). QUANDO USAR: "o que atacar hoje", "como estão os últimos 30 dias", "quantas quebras ontem e na semana", e SEMPRE que a pergunta pedir essas janelas móveis: elas não são o mês corrente, então não responda com mkbf_cartao nem quadro_mes. Não cite nome de tela para este quadro.',
       schema: dailyBoardSchema,
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      label: () => 'Quadro da Daily',
+      label: () => 'Quadro dos últimos 30 dias',
       run: () => dailyBoard(deps),
     },
     {

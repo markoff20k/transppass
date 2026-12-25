@@ -43,12 +43,14 @@ const at = (km: number, r: PreventiveRangeItem) => Math.min(100, Math.max(0, ((k
 /** A dica da barra, igual à da coluna Tarefas da Planilha: "0 concluídas · 1 em execução · 12 a fazer". */
 function progressTip(pg: { done: number; running: number; total: number }): string {
   const todo = Math.max(0, pg.total - pg.done - pg.running);
-  return `${pg.done} ${pg.done === 1 ? 'concluída' : 'concluídas'} · ${pg.running} em execução · ${todo} a fazer`;
+  return `${pg.done} ${pg.done === 1 ? 'concluído' : 'concluídos'} · ${pg.running} em execução · ${todo} a fazer`;
 }
 
 /** Situações na ordem da lista (vencida primeiro), com a cor do selo do cartão no ponto do filtro. */
 const BANDS = BANDS_BY_URGENCY;
-const WHERE_OPTIONS = ['Em atendimento', 'Aguardando valeta', 'OS em aberto'] as const;
+const WHERE_OPTIONS = ['Em atendimento', 'Na fila da garagem', 'OS em aberto'] as const;
+/** Rótulo antigo do filtro salvo na conta → o de hoje. */
+const WHERE_RENAMED = { 'Aguardando valeta': 'Na fila da garagem' };
 const STEP_OPTIONS = ['A encaixar', 'Encaixada, não iniciada', 'Encaixada, em andamento'] as const;
 /** Abaixo disso a lista cabe no olho: a barra de filtros só aparece com filtro salvo ligado. */
 const FILTER_MIN = 2;
@@ -62,7 +64,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
   const queue = queueQuery.data ?? [];
   // A API só deixa ADMIN e PCM executarem junto (POST /scheduling/seize); os outros perfis veem a oportunidade.
   const canAct = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
-  const { ask, modal } = useJoinPreventive();
+  const { ask, modal } = useJoinPreventive({ garage: place === 'fila' });
   const range = useQuery({
     queryKey: ['dashboard', 'preventive-range'],
     queryFn: () => api.get<PreventiveRange>('/dashboard/preventive-range'),
@@ -105,7 +107,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
             .join(' '),
       },
       { key: 'pkg', kind: 'select', label: 'preventiva', get: (r) => r.packageName, all: 'Todas as preventivas' },
-      { key: 'where', kind: 'select', label: 'onde o carro está', get: whereText, options: WHERE_OPTIONS, all: 'Todos os locais' },
+      { key: 'where', kind: 'select', label: 'onde o carro está', get: whereText, options: WHERE_OPTIONS, all: 'Todos os locais', renamed: WHERE_RENAMED },
       { key: 'step', kind: 'select', label: 'andamento', get: stepText, options: STEP_OPTIONS, all: 'Todo andamento' },
     ],
     { car: (r) => r.vehicleCode },
@@ -266,7 +268,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                 </header>
 
                 <p className="pjoin__where">
-                  {q?.status === 'IN_SERVICE' ? <>Em atendimento · {order}</> : q ? <>Aguardando valeta · {q.position}º · {order}</> : <>{order} em aberto</>}
+                  {q?.status === 'IN_SERVICE' ? <>Em atendimento · {order}</> : q ? <>Na fila da garagem · {q.position}º · {order}</> : <>{order} em aberto</>}
                 </p>
 
                 <div className="pjoin__pkg">
@@ -297,7 +299,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                     <p className="pjoin__pgline">
                       <span>
                         <b>
-                          {pg.done} de {pg.total} tarefas concluídas
+                          {pg.done} de {pg.total} {pg.total === 1 ? 'serviço concluído' : 'serviços concluídos'}
                         </b>
                         {pg.running > 0 && <span className="tp-muted"> · {pg.running} em execução</span>}
                       </span>
@@ -307,7 +309,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                       className="pjoin__pgbar"
                       role="img"
                       title={progressTip(pg)}
-                      aria-label={`Tarefas: ${progressTip(pg)}`}
+                      aria-label={`Serviços: ${progressTip(pg)}`}
                     >
                       <i style={{ width: `${pg.total ? (pg.done / pg.total) * 100 : 0}%` }} />
                       <i className="is-run" style={{ width: `${pg.total ? (pg.running / pg.total) * 100 : 0}%` }} />
@@ -315,7 +317,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
                     {pg.pending.length > 0 ? (
                       <details className="tp-disclosure pjoin__pending">
                         <summary>
-                          {pg.pending.length === 1 ? 'Falta 1 tarefa' : `Faltam ${pg.pending.length} tarefas`}
+                          {pg.pending.length === 1 ? 'Falta 1 serviço' : `Faltam ${pg.pending.length} serviços`}
                         </summary>
                         <ul>
                           {pg.pending.map((t) => (

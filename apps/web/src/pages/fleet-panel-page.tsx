@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Clock3, LayoutGrid, List, Search, Wrench } from 'lucide-react';
@@ -7,16 +7,13 @@ import {
   KM_SOURCE_LABELS,
   KmSource,
   VEHICLE_CLASS_LABELS,
-  VEHICLE_STATUS_HINTS,
   VEHICLE_APPLICATIONS,
   VEHICLE_APPLICATION_LABELS,
-  VEHICLE_STATUS_LABELS,
   vehicleStatusHint,
   vehicleStatusLabel,
   VEHICLE_TECHNOLOGY_LABELS,
   VehicleTechnology,
   type VehicleApplication,
-  type VehicleStatus,
   type FleetPanelRow,
   type FleetPanelSummary,
 } from '@app/shared';
@@ -40,6 +37,8 @@ import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { groupQuery, useFleetGroupState } from '@/lib/fleet-group';
 import { Pager } from '@/components/ui/pager';
 import { ActiveFilters } from '@/components/ui/active-filters';
+import { FilterEmpty, FilterRow } from '@/components/ui/table-filters';
+import { useTableFilters } from '@/lib/table-filters';
 import { pagerOf, usePagerState } from '@/lib/pager';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { SortTh, useSortState, useSortedRows } from '@/components/ui/sort-th';
@@ -88,7 +87,6 @@ export function FleetPanelPage() {
   const [family, setFamily] = useUiState<Family | null>('frota.family', null);
   const [hovered, setHovered] = useState<Family | null>(null);
 
-  const [savedStatus, setSavedStatus] = useUiState<string>('frota.status', '');
   const [savedSearch, setSavedSearch] = useUiState<string>('frota.search', '');
   // O recorte da frota (lote, tecnologia, classe, fabricante · modelo) no lugar dos botões de lote.
   const [group, setGroup] = useFleetGroupState('frota');
@@ -104,13 +102,13 @@ export function FleetPanelPage() {
 
   const fromUrl = (key: string, saved: string) =>
     params.has(key) ? (params.get(key) ?? '') : saved;
-  const status = fromUrl('status', savedStatus) as VehicleStatus | '';
-  const search = fromUrl('search', savedSearch);
+  // A busca da barra é da Grade; na Tabela o prefixo se filtra na coluna (R20). Nada filtra escondido: ao
+  // passar para a Tabela (ou ao chegar nela por um link com ?search), o texto vai para o filtro da coluna Prefixo.
+  const search = view === 'grid' ? fromUrl('search', savedSearch) : '';
   const application = fromUrl('app', savedApplication) as VehicleApplication | '';
   const onlyStale = params.has('stale') ? params.get('stale') === '1' : savedOnlyStale;
 
   const savedSetters: Record<string, (value: string) => void> = {
-    status: setSavedStatus,
     search: setSavedSearch,
     app: setSavedApplication,
     stale: (value) => setSavedOnlyStale(value === '1'),
@@ -125,17 +123,34 @@ export function FleetPanelPage() {
   };
 
   // Filtros salvos na conta voltam na próxima visita: a barra mostra que estão ligados e limpa tudo de uma vez.
-  const filtersOn = Boolean(status || search.trim() || group || application || onlyStale || family);
+  const barFiltersOn = Boolean(search.trim() || group || application || onlyStale || family);
   const clearFilters = () => {
     for (const set of Object.values(savedSetters)) set('');
     setFamily(null);
     setGroup(null);
+    tableFilters.clear();
     const next = new URLSearchParams(params);
     for (const key of Object.keys(savedSetters)) next.delete(key);
     setParams(next, { replace: true });
   };
 
-  const changeView = (v: View) => setView(v);
+  // Busca da Grade levada para a coluna Prefixo da Tabela, à vista, e tirada da URL e da conta.
+  const moveSearchToColumn = (text: string) => {
+    if (text.trim()) tableFilters.set('code', text.trim());
+    setSavedSearch('');
+    const next = new URLSearchParams(params);
+    next.delete('search');
+    setParams(next, { replace: true });
+  };
+  const changeView = (v: View) => {
+    if (v === 'table' && view === 'grid' && search.trim()) moveSearchToColumn(search);
+    setView(v);
+  };
+  const urlSearch = params.get('search');
+  useEffect(() => {
+    if (view === 'table' && urlSearch !== null) moveSearchToColumn(urlSearch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, urlSearch]);
 
   usePageHeader({
     eyebrow: 'Operação',
@@ -180,13 +195,12 @@ export function FleetPanelPage() {
   const recorte = groupQuery(group).slice(1);
   const query = useMemo(() => {
     const p = new URLSearchParams();
-    if (status) p.set('status', status);
     if (searchQ) p.set('search', searchQ);
     if (application) p.set('application', application);
     // O recorte vai para a API (o mesmo dos indicadores): os KPIs do topo acompanham.
     const base = p.toString();
     return recorte ? (base ? `${base}&${recorte}` : recorte) : base;
-  }, [status, searchQ, recorte, application]);
+  }, [searchQ, recorte, application]);
 
   const { data, isPending, isError, isFetching, refetch, isPlaceholderData } = useQuery({
     queryKey: ['fleet-panel', query],
@@ -204,8 +218,22 @@ export function FleetPanelPage() {
         .filter((r) => (onlyStale ? r.isKmDegraded : true)),
     [allRows, family, onlyStale],
   );
+  // R20 — Na Tabela, o filtro fica em cada coluna (como nas outras tabelas do sistema). Classe e tecnologia
+  // ficam no seletor de frota; o odômetro atrasado é o mesmo filtro da Grade e do indicador do topo.
+  const tableFilters = useTableFilters<FleetPanelRow>('frota.tabela', visible, [
+    { key: 'code', kind: 'text', label: 'prefixo', placeholder: 'Prefixo', get: (r) => `${carLabel(r.code)} ${r.code} ${r.plate}` },
+    { key: 'class', kind: 'none' },
+    { key: 'technology', kind: 'none' },
+    { key: 'status', kind: 'select', label: 'estado', get: (r) => vehicleOffice(r.id, r.status)?.label ?? vehicleStatusLabel(r) },
+    { key: 'currentKm', kind: 'number', label: 'km atual', placeholder: '>30', get: (r) => r.currentKm },
+    { key: 'avgDailyKm', kind: 'number', label: 'média por dia', placeholder: '>0', get: (r) => (r.avgDailyKm === null ? null : Math.round(r.avgDailyKm)) },
+    { key: 'projectedKm', kind: 'number', label: 'km projetado hoje', placeholder: '>30', get: (r) => r.projectedKm },
+    { key: 'reading', kind: 'none' },
+    { key: 'kmSource', kind: 'select', label: 'fonte de km', all: 'Todas', get: (r) => KM_SOURCE_LABELS[r.kmSource] },
+  ]);
+  const tableRows = view === 'table' ? tableFilters.rows : visible;
   // A tabela ordena pelo cabeçalho; a grade segue na ordem do prefixo.
-  const sortedVisible = useSortedRows(visible, sort, {
+  const sortedVisible = useSortedRows(tableRows, sort, {
     code: (r) => carLabel(r.code),
     // A coluna da placa saiu da tabela: ordem salva por placa passa a valer como a do prefixo.
     plate: (r) => carLabel(r.code),
@@ -219,10 +247,10 @@ export function FleetPanelPage() {
     kmSource: (r) => KM_SOURCE_LABELS[r.kmSource],
   });
 
-  const resetKey = `${status}|${search}|${groupKey}|${application}|${onlyStale}|${family}`;
+  const resetKey = `${search}|${groupKey}|${application}|${onlyStale}|${family}`;
   // Centenas de carros ilustrados pesam no navegador: a grade também é paginada.
   const gridPaging = usePagerState('frota-grade', resetKey);
-  const tablePaging = usePagerState('frota-tabela', `${resetKey}|${sort.key}:${sort.dir}`);
+  const tablePaging = usePagerState('frota-tabela', `${resetKey}|${tableFilters.resetKey}|${sort.key}:${sort.dir}`);
 
   if (isPending) return <BrandLoader size={44} label="Carregando painel" />;
   if (isError && !data) {
@@ -246,7 +274,8 @@ export function FleetPanelPage() {
   const stale = summary.degradedKmCount;
   const availabilityTone = availabilityPct >= AVAILABILITY_TARGET ? 'good' : availabilityPct >= AVAILABILITY_TARGET - 10 ? 'warn' : 'danger';
 
-  const pager = pagerOf(tablePaging, visible.length);
+  const pager = pagerOf(tablePaging, tableRows.length);
+  const filtersOn = barFiltersOn || (view === 'table' && tableFilters.active);
   const gridPager = pagerOf(gridPaging, visible.length);
   return (
     <>
@@ -318,7 +347,34 @@ export function FleetPanelPage() {
       <section className="tp-card dash-fleet">
         <div className="tp-card__head dash-fleet__head">
           <div>
-            <h3>A frota agora</h3>
+            {/* R22 — Como ler os cartões: na dica do título, no mesmo balão do resto do sistema (não mais em linhas fixas). */}
+            <h3 className="dash-fleet__title">
+              A frota agora
+              {/* Só na Grade: a Tabela não tem cartões para ler. */}
+              {view === 'grid' && (
+              <InfoTip label="Como ler os cartões" align="start" className="fleet-tip fleet-guide-tip">
+                <b>Como ler os cartões</b>
+                <ul className="fleet-guide fleet-guide--tip">
+                  <li>
+                    <span className="fleet-guide__swatch" aria-hidden /> etiqueta = estado do carro agora · clique no cartão para abrir o carro
+                  </li>
+                  <li>
+                    <span className="fleet-guide__flip" aria-hidden>
+                      <Wrench size={10} />
+                    </span>{' '}
+                    vira o cartão e mostra a manutenção sem sair da tela
+                  </li>
+                  <li>
+                    <Clock3 size={12} aria-hidden /> odômetro = quando o km foi lido pela última vez
+                  </li>
+                  <li>
+                    <TechIcon technology={VehicleTechnology.DIESEL} /> diesel{' '}
+                    <TechIcon technology={VehicleTechnology.EBUS} /> elétrico: tecnologia do carro
+                  </li>
+                </ul>
+              </InfoTip>
+              )}
+            </h3>
             <span className="chart__hint">
               cada carro no estado em que está — a legenda filtra por família
             </span>
@@ -331,18 +387,22 @@ export function FleetPanelPage() {
           />
         </div>
 
+        {/* R20 — Grade: a barra arrumada (busca, frota, aplicação e odômetro, todos com a forma de campo; o estado
+            sai porque a legenda já filtra). Tabela: só o que não é coluna (frota e aplicação) e a contagem. */}
         <div className="tp-toolbar">
-          <label className="tp-search">
-            <Search size={15} aria-hidden />
-            <input
-              type="search"
-              className="tp-input"
-              placeholder="Prefixo ou placa"
-              aria-label="Buscar por prefixo ou placa"
-              value={search}
-              onChange={(e) => setParam('search', e.target.value)}
-            />
-          </label>
+          {view === 'grid' && (
+            <label className="tp-search">
+              <Search size={15} aria-hidden />
+              <input
+                type="search"
+                className="tp-input"
+                placeholder="Prefixo ou placa"
+                aria-label="Buscar por prefixo ou placa"
+                value={search}
+                onChange={(e) => setParam('search', e.target.value)}
+              />
+            </label>
+          )}
           {/* O recorte da frota (o mesmo painel dos cartões do Dashboard): vai para a API, e os KPIs acompanham.
               Tecnologia e classe ficam só nele (sem listas próprias repetindo o mesmo filtro). */}
           <FleetGroupFilter value={group} onChange={setGroup} />
@@ -360,55 +420,25 @@ export function FleetPanelPage() {
               </option>
             ))}
           </select>
-          <select
-            className="tp-select"
-            aria-label="Estado"
-            value={status}
-            onChange={(e) => setParam('status', e.target.value)}
-          >
-            <option value="">Todos os estados</option>
-            {Object.entries(VEHICLE_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value} title={VEHICLE_STATUS_HINTS[value as VehicleStatus]}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <label className="tp-check tp-check--inline">
-            <input
-              type="checkbox"
-              checked={onlyStale}
-              onChange={(e) => setParam('stale', e.target.checked ? '1' : '')}
-            />
-            só odômetro atrasado
-          </label>
+          {view === 'grid' && (
+            <select
+              className="tp-select"
+              aria-label="Odômetro"
+              value={onlyStale ? '1' : ''}
+              onChange={(e) => setParam('stale', e.target.value)}
+            >
+              <option value="">Odômetro: todos</option>
+              <option value="1">Odômetro atrasado</option>
+            </select>
+          )}
           <ActiveFilters
             on={filtersOn}
-            shown={visible.length}
-            total={visible.length === rows.length ? null : rows.length}
-            unit={visible.length === 1 ? 'carro' : 'carros'}
+            shown={tableRows.length}
+            total={tableRows.length === rows.length ? null : rows.length}
+            unit={tableRows.length === 1 ? 'carro' : 'carros'}
             onClear={clearFilters}
           />
         </div>
-
-        <ul className="fleet-guide" aria-label="Como ler os cartões">
-          <li>
-            <span className="fleet-guide__swatch" aria-hidden /> etiqueta = estado do carro agora ·
-            clique no cartão para abrir o carro
-          </li>
-          <li>
-            <span className="fleet-guide__flip" aria-hidden>
-              <Wrench size={10} />
-            </span>{' '}
-            vira o cartão e mostra a manutenção sem sair da tela
-          </li>
-          <li>
-            <Clock3 size={12} aria-hidden /> odômetro = quando o km foi lido pela última vez
-          </li>
-          <li>
-            <TechIcon technology={VehicleTechnology.DIESEL} /> diesel ·{' '}
-            <TechIcon technology={VehicleTechnology.EBUS} /> elétrico
-          </li>
-        </ul>
 
         <RefreshVeil active={isPlaceholderData} label="Filtrando a frota">
         {visible.length === 0 ? (
@@ -429,7 +459,7 @@ export function FleetPanelPage() {
           </>
         ) : (
           <div className="tp-table-wrap">
-            <table className="tp-table tbl-panel">
+            <table className="tp-table tp-table--filters tbl-panel">
               <thead>
                 <tr>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Prefixo</SortTh>
@@ -444,8 +474,27 @@ export function FleetPanelPage() {
                   <SortTh col="reading" sort={sort} onSort={toggleSort}>Odômetro</SortTh>
                   <SortTh col="kmSource" sort={sort} onSort={toggleSort}>Fonte de km</SortTh>
                 </tr>
+                <FilterRow
+                  filters={tableFilters}
+                  cells={{
+                    reading: (
+                      <select
+                        className="tp-select"
+                        aria-label="Filtrar por odômetro"
+                        value={onlyStale ? '1' : ''}
+                        onChange={(e) => setParam('stale', e.target.value)}
+                      >
+                        <option value="">Todos</option>
+                        <option value="1">Atrasado</option>
+                      </select>
+                    ),
+                  }}
+                />
               </thead>
               <tbody>
+                <FilterEmpty filters={tableFilters} colSpan={9}>
+                  Nenhum carro com esses filtros. Mude ou limpe os filtros das colunas.
+                </FilterEmpty>
                 {pager.slice(sortedVisible).map((row) => {
                   const fam = familyOf(row.status);
                   const inOffice = vehicleOffice(row.id, row.status);

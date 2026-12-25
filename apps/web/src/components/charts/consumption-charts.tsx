@@ -293,9 +293,9 @@ export function ConsumptionMonthlyChart({ data, energy, height = 150, compact = 
             const prev = i > 0 ? changeText(energy, p.ratio, rows[i - 1]!.ratio) : null;
             const year = i >= 12 ? changeText(energy, p.ratio, rows[i - 12]!.ratio) : null;
             const tipRows: TipRow[] = [{ label: u.ratio, value: fmtRatio(p.ratio), color }, { label: 'Km', value: formatNumber(p.km) }, { label: u.amountLong.charAt(0).toUpperCase() + u.amountLong.slice(1), value: fmtAmount(p.amount) }, { label: 'Carros', value: String(p.vehicles) }];
-            if (prev) tipRows.push({ label: `vs ${rows[i - 1]!.label}`, value: prev.text });
-            if (year) tipRows.push({ label: `vs ${rows[i - 12]!.label}`, value: year.text });
-            if (avg !== null && p.ratio !== null) tipRows.push({ label: 'vs média', value: changeText(energy, p.ratio, avg)?.text ?? '—' });
+            if (prev) tipRows.push({ label: `contra ${rows[i - 1]!.label}`, value: prev.text });
+            if (year) tipRows.push({ label: `contra ${rows[i - 12]!.label}`, value: year.text });
+            if (avg !== null && p.ratio !== null) tipRows.push({ label: 'contra a média', value: changeText(energy, p.ratio, avg)?.text ?? '—' });
             return <Tip title={p.label} rows={tipRows} hint={onSelectMonth ? 'clique para abrir o mês' : undefined} />;
           }}
         />
@@ -345,7 +345,7 @@ export function MonthlyReading({ data, energy, className }: { data: ConsumptionM
       </span>
       {trendWord && (
         <span>
-          Últimos 3 meses <b className={`cons-reading__trend is-${trend!.tone}`}>{trendWord}{trendPct ? ` ${trendPct}` : ''}</b> vs os 3 anteriores
+          Últimos 3 meses <b className={`cons-reading__trend is-${trend!.tone}`}>{trendWord}{trendPct ? ` ${trendPct}` : ''}</b> contra os 3 anteriores
         </span>
       )}
     </p>
@@ -562,7 +562,7 @@ export function FleetSwarm({
         <div className={`chart-tip cons-swarm__tip${hover.y < 120 ? ' is-below' : ''}`} style={{ left: Math.min(Math.max(hover.x, 100), Math.max(100, width - 100)), top: hover.y }}>
           <div className="chart-tip__label">Carro <CarCode code={hover.row.code} /> · {hover.row.model ?? hover.row.tech}</div>
           <div className="chart-tip__row"><span>{u.ratio}</span><b>{fmtRatio(hover.row.ratio)}</b></div>
-          <div className="chart-tip__row"><span>vs grupo</span><b>{fmtDeviation(hover.row.deviation)}{hover.clamped ? ' (fora da régua)' : ''}</b></div>
+          <div className="chart-tip__row"><span>contra o grupo</span><b>{fmtDeviation(hover.row.deviation)}{hover.clamped ? ' (fora da régua)' : ''}</b></div>
           <div className="chart-tip__row"><span>dias com registro</span><b>{hover.row.days}</b></div>
           {hover.row.stall && <div className="chart-tip__row"><span>odômetro parado</span><b>{dayLabel(hover.row.stall.from)} – {dayLabel(hover.row.stall.to)}, fora da conta</b></div>}
           <div className="chart-tip__row chart-tip__hint"><span>clique para abrir o carro</span></div>

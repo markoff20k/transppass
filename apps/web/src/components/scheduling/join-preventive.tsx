@@ -19,7 +19,7 @@ const TOUCHED = [['dashboard'], ['queue'], ['scheduling'], ['work-orders'], ['fl
  * em todo lugar que oferece a ação (Garagem / Fila e Preventiva). `ask` abre a
  * confirmação para a linha; `modal` vai no fim da tela que usa.
  */
-export function useJoinPreventive() {
+export function useJoinPreventive({ garage = false }: { garage?: boolean } = {}) {
   const qc = useQueryClient();
   const [joining, setJoining] = useState<PreventiveRangeItem | null>(null);
   const join = useMutation({
@@ -33,28 +33,48 @@ export function useJoinPreventive() {
   });
 
   const target = joining?.seizeInto;
+  // Na Garagem, o mesmo molde dos painéis das caixinhas (R26): letra P, faixa do carro e botões de toque.
+  const touch = garage ? ' tp-btn--touch' : '';
   const modal =
     joining && target ? (
       <Modal
         open
         onClose={() => !join.isPending && setJoining(null)}
+        className={garage ? 'gp-modal' : undefined}
+        lead={garage ? <span className="gp-tile" data-box="P" aria-hidden>P</span> : undefined}
         title="Encaixar preventiva"
         description={
-          <>
-            Carro <CarCode code={joining.vehicleCode} prefix={joining.ccoPrefix} /> · {packageText(joining.packageName)}, aos {formatNumber(joining.triggerKm)} km
-          </>
+          garage ? (
+            target.code
+          ) : (
+            <>
+              Carro <CarCode code={joining.vehicleCode} prefix={joining.ccoPrefix} /> · {packageText(joining.packageName)}, aos {formatNumber(joining.triggerKm)} km
+            </>
+          )
         }
         footer={
           <>
-            <button type="button" className="tp-btn tp-btn--ghost" disabled={join.isPending} onClick={() => setJoining(null)}>
+            <button type="button" className={`tp-btn tp-btn--ghost${touch}${garage ? ' gp-foot__cancel' : ''}`} disabled={join.isPending} onClick={() => setJoining(null)}>
               Cancelar
             </button>
-            <button type="button" className="tp-btn tp-btn--primary" disabled={join.isPending} onClick={() => join.mutate(joining)}>
+            <button type="button" className={`tp-btn tp-btn--primary${touch}${garage ? ' gp-foot__main' : ''}`} disabled={join.isPending} onClick={() => join.mutate(joining)}>
               {join.isPending ? 'Encaixando' : 'Encaixar preventiva'}
             </button>
           </>
         }
       >
+        {garage && (
+          <div className="gp-car">
+            <CarCode code={joining.vehicleCode} prefix={joining.ccoPrefix} />
+            <div className="gp-car__txt">
+              <p className="gp-car__k">Preventiva a encaixar</p>
+              <p className="gp-car__v">
+                {packageText(joining.packageName)}
+                <small> · aos {formatNumber(joining.triggerKm)} km</small>
+              </p>
+            </div>
+          </div>
+        )}
         <ul className="pvr__join">
           <li>
             {`Abre uma OS de preventiva com ${joining.scope.tasks} ${joining.scope.tasks === 1 ? 'tarefa' : 'tarefas'}, ligada à ${target.code}, sem abrir outra parada; a previsão do carro ganha ${joinTimeText(joining.scope.minutes)}.`}

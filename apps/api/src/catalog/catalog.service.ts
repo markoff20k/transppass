@@ -131,7 +131,7 @@ export class CatalogService {
     const next = { ...before, ...input };
     if (next.isSafety && next.isDeferrable) {
       // RF-05: falha de segurança nunca pode ser deferida.
-      throw new BadRequestException('Falha de segurança não pode ser marcada como deferível');
+      throw new BadRequestException('Falha de segurança não pode ser marcada como "Pode esperar"');
     }
 
     const item = await this.prisma.failureCatalogItem.update({ where: { id }, data: input });
@@ -309,7 +309,7 @@ export class CatalogService {
     const before = await this.prisma.failureCodeRule.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Regra não encontrada');
     const next = { isFastTrack: input.isFastTrack ?? before.isFastTrack, isSafety: input.isSafety ?? before.isSafety, isDeferrable: input.isDeferrable ?? before.isDeferrable };
-    if (next.isSafety && next.isDeferrable) throw new BadRequestException('Falha de segurança não pode ser deferível');
+    if (next.isSafety && next.isDeferrable) throw new BadRequestException('Falha de segurança não pode esperar');
     const rule = await this.prisma.failureCodeRule.update({ where: { id }, data: { ...next, note: input.note, isActive: input.isActive } });
     await this.audit.write({ actorId, action: 'catalog.rule.update', entity: 'FailureCodeRule', entityId: id, before: { isFastTrack: before.isFastTrack, isSafety: before.isSafety, isDeferrable: before.isDeferrable, isActive: before.isActive }, after: next });
     return toRule(rule);

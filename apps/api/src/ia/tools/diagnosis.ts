@@ -406,7 +406,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     const levels = eventLevels(sig);
     if (!levels.length && !sig.allegedCode) {
       return {
-        aviso: 'Não reconheci a falha. Peça ao usuário o sistema (motor, ar-condicionado, portas, freios, elétrica…) e o sintoma (não liga, sem força, não refrigera, vazamento…), ou o código da falha (ex.: PF-011-000).',
+        aviso: 'Não reconheci a falha. Peça ao usuário o sistema (motor, ar-condicionado, portas, freios, elétrica e outros) e o sintoma (não liga, sem força, não refrigera, vazamento e outros), ou o código da falha (ex.: PF-011-000).',
         ...(avisos.length ? { avisos } : {}),
       };
     }
@@ -929,14 +929,14 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     {
       name: 'diagnostico_falha',
       description:
-        'Ponto de partida para a ação corretiva de uma falha: o item do catálogo de falhas que casa (causa provável, tempo estimado de reparo, resolução em campo, se é de segurança, kit corretivo com saldo livre), o histórico da frota com essa falha (ocorrências, carros, quebras, viagens perdidas, reincidência em 30 dias, carros que mais repetem), os defeitos que a oficina mais constatou quando essa queixa foi feita, as peças mais aplicadas nessa falha (com saldo livre no almoxarifado) e, com o carro, o histórico dele com essa falha (datas, constatado, ações e peças). Entrada: o texto da falha ("ar-condicionado não refrigera", "motor sem força"), OU o código composto (ex.: PF-011-000, NR-031), OU o código do catálogo (ex.: AC-CLI-01), OU o código da queixa da ficha (4 dígitos), OU o subsistema (031-002 ou o nome). QUANDO USAR: "o que fazer com a falha X", "o que costuma ser", "que peça separar", "por que o carro Y volta com Z", "esse defeito reincide?". As sugestões são ponto de partida, não diagnóstico: diga isso ao usuário.',
+        'Ponto de partida para a ação corretiva de uma falha: o item do catálogo de falhas que casa (causa provável, tempo estimado de reparo, resolução na rua, se é de segurança, kit corretivo com saldo livre), o histórico da frota com essa falha (ocorrências, carros, quebras, viagens perdidas, reincidência em 30 dias, carros que mais repetem), os defeitos que a oficina mais constatou quando essa queixa foi feita, as peças mais aplicadas nessa falha (com saldo livre no almoxarifado) e, com o carro, o histórico dele com essa falha (datas, constatado, ações e peças). Entrada: o texto da falha ("ar-condicionado não refrigera", "motor sem força"), OU o código composto (ex.: PF-011-000, NR-031), OU o código do catálogo (ex.: AC-CLI-01), OU o código da queixa da ficha (4 dígitos), OU o subsistema (031-002 ou o nome). QUANDO USAR: "o que fazer com a falha X", "o que costuma ser", "que peça separar", "por que o carro Y volta com Z", "esse defeito reincide?". As sugestões são ponto de partida, não diagnóstico: diga isso ao usuário.',
       schema: diagnosisSchema,
       inputSchema: {
         type: 'object',
         properties: {
           falha: { type: 'string', description: 'Texto da falha como o motorista/CCO descreveu (ex.: "ar-condicionado não refrigera")' },
           codigo: { type: 'string', description: 'Código composto (PF-011-000, NR-031), código do catálogo (AC-CLI-01) ou código da queixa da ficha (4 dígitos)' },
-          subsistema: { type: 'string', description: 'Subsistema (031-002), sistema (031) ou o nome (portas, freios…)' },
+          subsistema: { type: 'string', description: 'Subsistema (031-002), sistema (031) ou o nome (ex.: portas, freios)' },
           carro: { type: 'string', description: 'Prefixo do carro (ex.: 81759 ou 759) para trazer o histórico dele com essa falha' },
           meses: { type: 'integer', description: 'Janela do histórico em meses (3 a 36; padrão 24)' },
         },
@@ -969,7 +969,7 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     {
       name: 'impacto_disponibilidade',
       description:
-        'Quais carros mais tiraram da disponibilidade operacional num período (o mesmo "Impacto por carro" do cartão Disponibilidade): a disponibilidade e a meta (93% das horas exigidas), as horas perdidas por motivo (parado o período todo, retido em parte dos dias, quebra em operação) e, carro a carro, as horas e dias de carro perdidos, os pontos percentuais que cada um tirou, os dias retido, o último dia em que rodou e as falhas registradas no período. Pode recortar por lote (E8, AR9) ou tecnologia (DIESEL, EBUS); os pontos continuam sendo da frota inteira. QUANDO USAR: "quem está derrubando a disponibilidade", "por que não batemos a meta", "quais carros atacar primeiro".',
+        'Quais carros mais pesaram na disponibilidade operacional num período (o mesmo "Impacto por carro" do cartão Disponibilidade): a disponibilidade e a meta (93% das horas exigidas), as horas perdidas por motivo (parado o período todo, retido em parte dos dias, quebra em operação) e, carro a carro, as horas e dias de carro perdidos, os pontos percentuais que cada um tirou, os dias retido, o último dia em que rodou e as falhas registradas no período. Pode recortar por lote (E8, AR9) ou tecnologia (DIESEL, EBUS); os pontos continuam sendo da frota inteira. QUANDO USAR: "quem está puxando a disponibilidade para baixo", "por que não batemos a meta", "quais carros atacar primeiro".',
       schema: impactSchema,
       inputSchema: {
         type: 'object',

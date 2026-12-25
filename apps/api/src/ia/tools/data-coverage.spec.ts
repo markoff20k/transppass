@@ -155,7 +155,7 @@ describe('cobertura_dos_dados', () => {
     const { run } = world({ batches: [batch(6, 12), batch(5, 0)], batchCount: 40 });
     const out = await run('cobertura_dos_dados', {});
     expect(out.atualizacoesAutomaticas).toMatchObject({ total: 40, mostrando: '2 de 40' });
-    expect(out.atualizacoesAutomaticas.ultimas[0]).toEqual({ tipo: 'rodagem', em: '22/12/2026 06:05', linhas: 500, aceitas: 488, recusadas: 12 });
+    expect(out.atualizacoesAutomaticas.ultimas[0]).toEqual({ tipo: 'km, operação por linha e consumo', em: '22/12/2026 06:05', linhas: 500, aceitas: 488, recusadas: 12 });
   });
 });
 
@@ -236,7 +236,7 @@ describe('mkbf_cartao', () => {
     const series = kmSeries([['2026-12-01', 100_000, 10], ['2026-12-02', 100_000, 10]]);
     const { run } = world({ widgets: { mkbf: card({ value: 9091, used: { from: '2026-12-01', to: '2026-12-02' }, fellBack: false, series }) }, mkbf: () => ({ kmTraveled: 200_000, unscheduledReturns: 22 }) });
     const out = await run('mkbf_cartao', { de: '2026-12-01', ate: '2026-12-02' });
-    expect(out.serie.nota).toContain('somam 20 quebra(s) e o cartão 22');
+    expect(out.serie.nota).toContain('somam 20 quebras e o cartão 22');
     // A diferença é conta do modelo, não frase da resposta.
     expect(out.serie.nota).toMatch(/^Nota interna \(não repita ao usuário\)/);
   });
@@ -403,7 +403,7 @@ describe('serie_diaria', () => {
       { dado: 'consumo elétrico', usado: '01/12/2026 a 16/12/2026', encurtado: true, dadosAte: '16/12/2026' },
     ]);
     expect(out.notas[0]).toBe('O período inclui hoje (22/12/2026): o dia em andamento é parcial.');
-    expect(out.notas[1]).toMatch(/^Nota interna \(não repita ao usuário\): há 150 ficha\(s\) de quebra em 18\/12\/2026 a 22\/12\/2026/);
+    expect(out.notas[1]).toMatch(/^Nota interna \(não repita ao usuário\): há 150 fichas de quebra em 18\/12\/2026 a 22\/12\/2026/);
     expect(out.fraseParaOUsuario).toBe('Dados atualizados até 17/12.');
   });
 
@@ -632,7 +632,7 @@ describe('dia_da_operacao', () => {
     expect(out.quebras).toMatchObject({ total: 50, mostrando: `${DAY_MAX_FAILURES} de 50` });
     expect(out.quebras.lista).toHaveLength(DAY_MAX_FAILURES);
     // Ficha de carro fora da frota conta no cartão e não nesta lista: a diferença é dita.
-    expect(out.quebras.foraDaFrota).toMatch(/^3 ficha\(s\)/);
+    expect(out.quebras.foraDaFrota).toMatch(/^3 fichas de quebra/);
     expect(out.viagens).toMatchObject({ linhasComPerda: 59, mostrando: `${DAY_MAX_LINES} de 59` });
     expect(out.disponibilidade.retidosNaSaida).toMatchObject({ total: 104, mostrando: `${DAY_MAX_RETAINED} de 104` });
     expect(out.disponibilidade.paradaParcial).toMatchObject({ total: 44, mostrando: `${DAY_MAX_PARTIAL} de 44` });

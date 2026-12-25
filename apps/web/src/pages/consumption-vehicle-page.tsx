@@ -235,7 +235,7 @@ export function ConsumptionVehiclePage() {
                 <b>{u.ratio} do carro</b>
                 <span>
                   {ratioFormula(energy, cur)}: a soma de todo o período, não a média dos dias. O
-                  grupo de comparação é a tecnologia da planilha ({data.tech ?? 'sem grupo'}); a
+                  grupo de comparação é a tecnologia do carro ({data.tech ?? 'sem grupo'}); a
                   referência é a mediana dos carros do grupo com pelo menos 5 dias de registro.
                 </span>
               </InfoTip>
@@ -260,7 +260,7 @@ export function ConsumptionVehiclePage() {
               data.rank
                 ? `${data.rank.position}º de ${data.rank.of} ${data.tech ?? ''}`.trim()
                 : data.flag === ConsumptionFlag.FEW_DAYS
-                  ? 'fora do ranking: menos de 5 dias de registro'
+                  ? 'fora da classificação: menos de 5 dias de registro'
                   : data.deviation === null
                     ? 'amostra pequena demais para comparar'
                     : 'gasta mais que o grupo quando positivo'
@@ -434,7 +434,7 @@ export function ConsumptionVehiclePage() {
                 <div>
                   <h3>Dia a dia</h3>
                   <span className="chart__hint">
-                    km do odômetro e consumo da planilha, do mais recente para o mais antigo
+                    km do odômetro e consumo dos registros de abastecimento, do mais recente para o mais antigo
                   </span>
                 </div>
                 <FilterTools filters={dayFilters} />

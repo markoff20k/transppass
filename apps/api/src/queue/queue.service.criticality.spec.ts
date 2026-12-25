@@ -29,7 +29,7 @@ describe('Criticidade da fila', () => {
     expect(criticalityLabel(CRITICALITY.SAFETY)).toBe('Segurança');
     expect(criticalityLabel(CRITICALITY.FIELD_SERVICE)).toBe('Socorro/PAM');
     expect(criticalityLabel(CRITICALITY.STANDARD)).toBe('Normal');
-    expect(criticalityLabel(CRITICALITY.MANUAL)).toBe('OS manual');
+    expect(criticalityLabel(CRITICALITY.MANUAL)).toBe('OS avulsa');
     expect(criticalityLabel(CRITICALITY.DEFERRED)).toBe('Adiada');
   });
 

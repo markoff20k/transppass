@@ -286,7 +286,7 @@ export function rangeItemOut(it: PreventiveRangeItem, slim = false) {
     ...(it.vehicleStatus && !RUNNING.has(it.vehicleStatus) ? { carroIndisponivelAgora: true } : {}),
     ...(it.seize ? { carroParadoOuComFalhaAgora: true } : {}),
     ...(it.seizeInto ? { podeEncaixarNaOs: it.seizeInto.code } : {}),
-    tamanho: `${it.scope.tasks} tarefas · ${hours(it.scope.minutes)}`,
+    tamanho: `${it.scope.tasks} ${it.scope.tasks === 1 ? 'tarefa' : 'tarefas'} · ${hours(it.scope.minutes)}`,
     ...(it.progress
       ? {
           encaixadaEmAndamento: {

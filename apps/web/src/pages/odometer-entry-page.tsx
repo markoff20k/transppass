@@ -66,7 +66,12 @@ export function OdometerEntryPage() {
   const pending = vehicles.length - entries.length;
 
   const mutation = useMutation({
-    meta: { success: (_d: unknown, v: unknown) => `${(v as { entries?: unknown[] } | undefined)?.entries?.length ?? 0} leitura(s) de km lançada(s)` },
+    meta: {
+      success: (_d: unknown, v: unknown) => {
+        const n = (v as { entries?: unknown[] } | undefined)?.entries?.length ?? 0;
+        return n === 1 ? '1 leitura de km lançada' : `${n} leituras de km lançadas`;
+      },
+    },
     mutationFn: (payload: { entries: { vehicleId: string; rawKm: number; readAt: string }[] }) =>
       api.post<OdometerBatchResult>('/odometer/batch', payload),
     onSuccess: (res) => {
@@ -97,7 +102,7 @@ export function OdometerEntryPage() {
     { key: 'code', kind: 'text', label: 'prefixo', get: (v) => `${v.code} ${v.ccoPrefix ?? ''} ${v.plate}`, placeholder: 'Prefixo, placa' },
     { key: 'currentKm', kind: 'number', label: 'km anterior', get: (v) => (v.currentKm > 0 ? v.currentKm : null) },
     { key: 'reading', kind: 'none' },
-    { key: 'delta', kind: 'number', label: 'delta de km', get: (v) => entryById.get(v.id)?.deltaKm },
+    { key: 'delta', kind: 'number', label: 'km rodado', get: (v) => entryById.get(v.id)?.deltaKm },
     { key: 'validation', kind: 'select', label: 'validação', get: (v) => validationLabel(entryById.get(v.id)?.status), options: VALIDATION_LABELS, all: 'Todas' },
   ], { car: (v) => v.code });
   // A linha em digitação fica na tela mesmo quando deixa de passar no filtro: o campo não some no meio da leitura.
@@ -115,7 +120,7 @@ export function OdometerEntryPage() {
   return (
     <form onSubmit={submit} className="tp-stack">
       <KpiRow label="Indicadores do lançamento de km">
-        <Kpi name="Carros a lançar" value={vehicles.length} reading="frota com km manual" readingExtra=" · eBUS vem por telemetria" />
+        <Kpi name="Carros a lançar" value={vehicles.length} reading="frota com km manual" readingExtra=" · elétricos vêm por telemetria" />
         <Kpi
           name="Preenchidos"
           value={entries.length}
@@ -128,7 +133,7 @@ export function OdometerEntryPage() {
           name="Com suspeita"
           value={suspect.length}
           tone="warn"
-          reading="delta fora da média"
+          reading="km rodado fora da média"
           readingExtra=" · entra marcado"
           action={suspect.length > 0 || validationFilter === VALIDATION_LABELS[2] ? { label: readings(suspect.length), short: 'Ver', onClick: () => toggleValidation(VALIDATION_LABELS[2]) } : undefined}
           selected={suspect.length > 0 || validationFilter === VALIDATION_LABELS[2] ? validationFilter === VALIDATION_LABELS[2] : undefined}
@@ -167,7 +172,7 @@ export function OdometerEntryPage() {
 
         {vehicles.length === 0 && (
           <div className="tp-table__empty">
-            Nenhum carro com fonte de km manual. A frota eBUS é lida por telemetria.
+            Nenhum carro com fonte de km manual. Os elétricos são lidos por telemetria.
           </div>
         )}
 
@@ -179,8 +184,8 @@ export function OdometerEntryPage() {
                 <tr>
                   <th>Prefixo</th>
                   <th className="is-num">Km anterior</th>
-                  <th className="is-num">Leitura do hodômetro</th>
-                  <th className="is-num">Delta</th>
+                  <th className="is-num">Leitura do odômetro</th>
+                  <th className="is-num">Km rodado</th>
                   <th>Validação</th>
                 </tr>
                 <FilterRow filters={filters} />
@@ -212,7 +217,7 @@ export function OdometerEntryPage() {
                           inputMode="numeric"
                           min={0}
                           className="tp-input km-input"
-                          aria-label={`Leitura do hodômetro do carro ${vehicle.ccoPrefix ?? vehicle.code}`}
+                          aria-label={`Leitura do odômetro do carro ${vehicle.ccoPrefix ?? vehicle.code}`}
                           value={values[vehicle.id] ?? ''}
                           onChange={(e) =>
                             setValues((prev) => ({ ...prev, [vehicle.id]: e.target.value }))
@@ -248,14 +253,15 @@ export function OdometerEntryPage() {
           <p className="tp-error">
             {mutation.error instanceof ApiError
               ? mutation.error.message
-              : 'Falha ao enviar os lançamentos'}
+              : 'Não foi possível enviar os lançamentos. Tente novamente.'}
           </p>
         )}
 
         {result && (
           <div className="tp-alert tp-alert--info">
             <strong>
-              {result.accepted} aceito(s), {result.suspect} com suspeita, {result.rejected} recusado(s).
+              {result.accepted} {result.accepted === 1 ? 'leitura aceita' : 'leituras aceitas'}, {result.suspect} com suspeita,{' '}
+              {result.rejected} {result.rejected === 1 ? 'recusada' : 'recusadas'}.
             </strong>
             <ul>
               {result.items
@@ -272,13 +278,15 @@ export function OdometerEntryPage() {
         <div className="tp-card__foot">
           <span className={blocking.length > 0 ? 'tp-error' : 'tp-muted'}>
             {blocking.length > 0
-              ? `${blocking.length} leitura(s) serão recusadas — corrija antes de enviar.`
+              ? blocking.length === 1
+                ? '1 leitura será recusada: corrija antes de enviar.'
+                : `${blocking.length} leituras serão recusadas: corrija antes de enviar.`
               : entries.length === 0
                 ? 'Digite a leitura de pelo menos um carro.'
                 : `${entries.length} de ${vehicles.length} carros preenchidos.`}
           </span>
           <button type="submit" className="tp-btn tp-btn--primary" disabled={entries.length === 0 || mutation.isPending}>
-            {mutation.isPending ? 'Enviando…' : `Lançar ${entries.length} leitura(s)`}
+            {mutation.isPending ? 'Enviando' : entries.length === 1 ? 'Lançar 1 leitura' : `Lançar ${entries.length} leituras`}
           </button>
         </div>
       </section>

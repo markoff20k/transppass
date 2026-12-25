@@ -117,19 +117,19 @@ export function classifyOdometerDelta(deltaKm: number | null): {
   if (deltaKm < KM_DELTA_LIMITS.suspectBelow) {
     return {
       status: OdometerStatus.REJECTED,
-      message: 'Leitura menor que a anterior. Confira se o hodômetro foi trocado e o ajuste de km do carro.',
+      message: 'Leitura menor que a anterior. Confira se o odômetro foi trocado e o Ajuste do odômetro no cadastro do carro.',
     };
   }
   if (deltaKm > KM_DELTA_LIMITS.rejectAbove) {
     return {
       status: OdometerStatus.REJECTED,
-      message: `Delta de ${deltaKm.toLocaleString('pt-BR')} km é inviável para um dia de operação`,
+      message: `São ${deltaKm.toLocaleString('pt-BR')} km rodados em um dia: valor inviável para a operação.`,
     };
   }
   if (deltaKm > KM_DELTA_LIMITS.suspectAbove) {
     return {
       status: OdometerStatus.SUSPECT,
-      message: `Delta de ${deltaKm.toLocaleString('pt-BR')} km acima do esperado — confirme a leitura`,
+      message: `${deltaKm.toLocaleString('pt-BR')} km rodados em um dia, acima do esperado. Confirme a leitura.`,
     };
   }
   if (deltaKm === 0) {

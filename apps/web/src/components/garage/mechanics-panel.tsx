@@ -58,7 +58,7 @@ export function MechanicsPanel({ row, taskId, onClose }: { row: GarageSheetRow; 
         {technicians.isLoading ? (
           <Loading text="Carregando os mecânicos" />
         ) : options.length === 0 ? (
-          <p className="gp-hint">Nenhum mecânico ativo no cadastro de técnicos.</p>
+          <p className="gp-hint">Nenhum mecânico ativo no cadastro de mecânicos.</p>
         ) : (
           <SegMulti id="gp-mech" label="Mecânicos" layout="grid" options={options} value={picked} onChange={setPicked} />
         )}

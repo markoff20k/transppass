@@ -177,7 +177,7 @@ describe('Plano do dia', () => {
     expect(candidateOf(row({ vehicleId: 'a', stageKey: 'AWAITING_INSPECTION', tasks: [task('DONE')] }))?.slot).toBe('MORNING');
     expect(candidateOf(row({ vehicleId: 'b', tasks: [task('IN_PROGRESS'), task('APPROVED')] }))?.slot).toBe('AFTERNOON');
     expect(candidateOf(row({ vehicleId: 'c', tasks: [task('IN_PROGRESS'), task('PENDING'), task('PENDING'), task('PENDING')] }))?.slot).toBe('EVENING');
-    expect(candidateOf(row({ vehicleId: 'd', status: 'PENDENTE', stageKey: 'TO_START', tasks: [task('PENDING')] }))?.next).toBe('Iniciar o serviço (1 tarefa)');
+    expect(candidateOf(row({ vehicleId: 'd', status: 'PENDENTE', stageKey: 'TO_START', tasks: [task('PENDING')] }))?.next).toBe('Iniciar 1 serviço');
     expect(candidateOf(row({ vehicleId: 'e', status: 'BACALHAU', stageKey: 'BACALHAU' }))).toBeNull();
     expect(candidateOf(row({ vehicleId: 'f', status: 'AGUARDANDO', openPartRequests: 1, toWithdraw: 0, tasks: [task('IN_PROGRESS')] }))).toBeNull();
     expect(candidateOf(row({ vehicleId: 'g', status: 'OPERACAO', stageKey: 'AWAITING_ENTRY' }))).toBeNull();

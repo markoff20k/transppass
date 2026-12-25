@@ -58,8 +58,8 @@ export interface TechnicianRow {
 /** Kaizen — matriz de treinamentos: o que cada técnico fez e o que vence. */
 export const TRAINING_KINDS = {
   PLANO_MANUTENCAO: 'Plano de manutenção (IT.MAN)',
-  ALTA_TENSAO: 'Alta tensão / eBUS (NR-10 + fabricante)',
-  NR: 'Norma regulamentadora (NR-12, NR-35…)',
+  ALTA_TENSAO: 'Alta tensão / elétricos (NR-10 + fabricante)',
+  NR: 'Norma regulamentadora (NR-12, NR-35 e outras)',
   PROCEDIMENTO: 'POP / procedimento interno',
   OUTRO: 'Outro',
 } as const;

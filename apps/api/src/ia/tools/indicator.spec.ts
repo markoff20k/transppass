@@ -38,7 +38,7 @@ describe('indicador: fichas de quebra atrasadas', () => {
     const out: any = await indicatorOut(deps(widget({}), { fichas: '2026-12-10' }), { tipo: 'mkbf', ...DEZ });
     expect(out.valor).toBe('4.359 km');
     expect(out.fichasDeQuebraAte).toBe('10/12/2026');
-    expect(out.fichasAtrasadas).toMatch(/^Nota interna \(não repita ao usuário\): .*De 11\/12\/2026 a 19\/12\/2026 há km e nenhuma ficha importada/);
+    expect(out.fichasAtrasadas).toMatch(/^Nota interna \(não repita ao usuário\): .*De 11\/12\/2026 a 19\/12\/2026 há km e nenhuma ficha de quebra/);
     expect(out.fraseParaOUsuario).toBe('Km atualizados até 19/12; fichas de quebra até 10/12. O MKBF pode cair quando as quebras desses dias entrarem.');
     expect(out.periodoAnterior.leitura).toBe('Nota interna (não repita ao usuário): não comparar: o período usado tem dias sem ficha de quebra.');
   });

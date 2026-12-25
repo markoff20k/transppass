@@ -66,7 +66,7 @@ export const TOP = 10;
 export const OUTPUT_BUDGET = 12_000;
 
 export const QUEBRA_RULE =
-  'Quebra = retorno não programado: (a) ficha de manutenção A (recolhida anormal), S (socorro) ou T (troca de carro); (b) evento registrado no próprio sistema, desde o registro, enquanto a triagem não deferir (segue na linha) nem cancelar. Ocorrência do CCO sem ficha fica registrada como evento e NÃO conta como quebra nem entra no MKBF.';
+  'Quebra = retorno não programado: (a) ficha de manutenção A (recolhida anormal), S (socorro) ou T (troca de carro); (b) evento registrado no próprio sistema, desde o registro, enquanto a triagem não adiar (o carro segue rodando) nem cancelar. Ocorrência do CCO sem ficha fica registrada como evento e NÃO conta como quebra nem entra no MKBF.';
 
 export const ESTADOS = {
   registrado: EventStatus.REGISTERED,
@@ -98,7 +98,7 @@ const SEM_FICHA = 'sem ficha (ocorrência do CCO ou registro no sistema)';
 const RECORTE_LABEL: Record<Recorte, string> = {
   seguranca_em_aberto: 'Segurança em aberto',
   aguardando_triagem: 'Aguardando triagem',
-  deferidos: 'Deferidos',
+  deferidos: 'Adiados',
 };
 /** "Aguardando triagem": registrado ou em triagem, a conta do cartão (EventsService). */
 export const AWAITING_TRIAGE: EventStatus[] = [EventStatus.REGISTERED, EventStatus.IN_TRIAGE];
@@ -113,7 +113,7 @@ export const BACKLOG_ORIGENS = {
   manual: 'MANUAL',
 } as const;
 const BACKLOG_LABEL: Record<string, string> = {
-  DEFERRED_EVENT: 'deferido na triagem',
+  DEFERRED_EVENT: 'adiado na triagem',
   INSPECTION: 'apontado na inspeção',
   CLEANING: 'avaria da limpeza',
   FIELD_SERVICE: 'constatado no socorro',
@@ -776,7 +776,7 @@ async function cardCut(deps: EventsInsightDeps, input: EventosInput, recorte: Re
       recorte === 'aguardando_triagem'
         ? 'Eventos registrados ou em triagem, ainda sem decisão. A espera conta do registro.'
         : recorte === 'deferidos'
-          ? 'Eventos que a triagem deferiu: o carro segue na linha e a falha fica para depois. Deixam de contar como quebra. A espera conta da decisão.'
+          ? 'Eventos que a triagem adiou: o carro segue rodando e a falha fica para depois. Deixam de contar como quebra. A espera conta da decisão.'
           : 'Eventos ainda não encerrados nem cancelados cuja falha é de segurança (regra por código da falha, depois o catálogo). A espera conta do registro.',
     ...(input.de && input.ate ? { periodoDoRegistro: period(input.de, input.ate) } : input.de ? { periodoDoRegistro: `a partir de ${br(input.de)}` } : input.ate ? { periodoDoRegistro: `até ${br(input.ate)}` } : {}),
     filtros: Object.keys(recorteTxt).length ? recorteTxt : 'nenhum (frota inteira)',
@@ -800,7 +800,7 @@ async function cardCut(deps: EventsInsightDeps, input: EventosInput, recorte: Re
     });
     out.pendenciasDeDeferimentoNosCarros = open.length
       ? { mostrando: shown(Math.min(open.length, 20), open.length), itens: open.slice(0, 20).map((b) => ({ carro: formatCar(b.vehicle), pendencia: b.description, desde: br(isoDay(b.createdAt)) })) }
-      : 'Nenhum item de pendência de deferimento anotado nesses carros: o que há é o próprio evento deferido.';
+      : 'Nenhuma pendência de falha adiada anotada nesses carros: o que há é o próprio evento adiado.';
   }
   return fitOutput(out, [{ holder: out, key: 'itens', total: all.length, min: 3 }]);
 }
@@ -870,7 +870,7 @@ async function vehicleBacklog(deps: EventsInsightDeps, input: PendenciasInput) {
 
   const itens = { ordem: 'da mais antiga para a mais nova', mostrando: shown(Math.min(limite, items.length), items.length), lista: items.slice(0, limite).map(itemOut) };
   const deferidas = {
-    nota: 'Eventos com estado Deferido (o cartão Deferidos da tela de Eventos): o carro segue na linha com a falha registrada. O deferimento nem sempre gera item de pendência; por isso vêm aqui à parte.',
+    nota: 'Eventos adiados na triagem (o cartão Adiados da tela de Eventos): o carro segue rodando com a falha registrada. Adiar nem sempre gera item de pendência; por isso vêm aqui à parte.',
     total: deferred.length,
     mostrando: shown(Math.min(deferred.length, 15), deferred.length),
     itens: deferred.slice(0, 15).map((e) => itemOf(e, rules, now, { wait: true })),
@@ -879,7 +879,7 @@ async function vehicleBacklog(deps: EventsInsightDeps, input: PendenciasInput) {
     situacao: `agora (${stamp(now)})`,
     recorte: { ...(vehicle ? { carro: formatCar(vehicle) } : { carros: 'frota inteira' }), ...(input.origem ? { origem: BACKLOG_LABEL[BACKLOG_ORIGENS[input.origem]] } : {}) },
     definicao:
-      'Pendência do carro = item em aberto que entra no escopo da próxima parada preventiva: falha deferida na triagem, apontamento de inspeção, avaria da limpeza, constatação do socorro ou serviço deixado para a próxima parada (manual). Nasce do uso do sistema; não vem das fichas importadas.',
+      'Pendência do carro = item em aberto que entra no escopo da próxima parada preventiva: falha adiada na triagem, apontamento de inspeção, avaria da limpeza, constatação do socorro ou serviço deixado para a próxima parada (manual). Nasce do uso do sistema; não vem das fichas do sistema anterior.',
     pendenciasEmAberto: items.length,
     ...(items.length === 0 ? { nota: `Nenhuma pendência em aberto ${vehicle ? `no carro ${formatCar(vehicle)}` : 'na frota'}${input.origem ? ' com esta origem' : ''}.` } : {}),
     porOrigem: Object.fromEntries([...bySource.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => [BACKLOG_LABEL[k] ?? k, n])),
@@ -912,10 +912,10 @@ export const EVENTOS_TOOL_NAME = 'eventos';
 export const PENDENCIAS_TOOL_NAME = 'pendencias_do_carro';
 
 export const EVENTOS_DESCRIPTION =
-  'Eventos e quebras (a tela de Eventos). Num período: total de eventos e de quebras separados, por estado, origem, tipo de ficha (A recolhida anormal, S socorro, T troca) e grupo do CCO (FRO, SOS, RAM, PAM, TRO, SUB); as falhas que mais derrubaram carro, por defeito e por família (os números do cartão Maiores falhas); as linhas e os carros com mais quebras; a série dia a dia; e a lista dos eventos (estado, falha, linha, local, triagem, OS). TODOS os filtros valem para a lista E para os totais: carro, falha (texto), codigoFalha, estado, origem, linha, ficha, grupoCco, lote, soQuebras. Com "recorte" devolve o cartão da tela com a lista de carros, do que espera há mais tempo para o mais novo: seguranca_em_aberto, aguardando_triagem ou deferidos (tempo de espera, destino e motivo da triagem); o recorte é a situação de agora e não precisa de datas. Sem datas e sem recorte usa os últimos 30 dias. A saída diz o período usado, até que dia há ficha, ocorrência do CCO e km ("cobertura"), o recorte aplicado e "mostrando N de M" em toda lista cortada. Quebra é o que conta no MKBF (ficha A/S/T ou evento do sistema não deferido); ocorrência do CCO sem ficha é evento e não é quebra. Carro não encontrado devolve erro, nunca zero. QUANDO USAR: "quantas quebras de X", "quebras do carro Y", "qual linha quebra mais", "quais falhas mais aparecem", "quantas quebras por tipo de ficha", "em que dia houve mais quebra", "quais carros com falha de segurança em aberto", "o que espera triagem há mais tempo", "quais carros estão deferidos e por quê".';
+  'Eventos e quebras (a tela de Eventos). Num período: total de eventos e de quebras separados, por estado, origem, tipo de ficha (A recolhida anormal, S socorro, T troca) e grupo do CCO (FRO, SOS, RAM, PAM, TRO, SUB); as falhas que mais causaram quebra, por defeito e por família (os números do cartão Maiores falhas); as linhas e os carros com mais quebras; a série dia a dia; e a lista dos eventos (estado, falha, linha, local, triagem, OS). TODOS os filtros valem para a lista E para os totais: carro, falha (texto), codigoFalha, estado, origem, linha, ficha, grupoCco, lote, soQuebras. Com "recorte" devolve o cartão da tela com a lista de carros, do que espera há mais tempo para o mais novo: seguranca_em_aberto, aguardando_triagem ou deferidos (os eventos adiados na triagem; ao usuário diga "adiados"), com tempo de espera, destino e motivo da triagem; o recorte é a situação de agora e não precisa de datas. Sem datas e sem recorte usa os últimos 30 dias. A saída diz o período usado, até que dia há ficha, ocorrência do CCO e km ("cobertura"), o recorte aplicado e "mostrando N de M" em toda lista cortada. Quebra é o que conta no MKBF (ficha A/S/T ou evento do sistema não adiado); ocorrência do CCO sem ficha é evento e não é quebra. Carro não encontrado devolve erro, nunca zero. QUANDO USAR: "quantas quebras de X", "quebras do carro Y", "qual linha quebra mais", "quais falhas mais aparecem", "quantas quebras por tipo de ficha", "em que dia houve mais quebra", "quais carros com falha de segurança em aberto", "o que espera triagem há mais tempo", "quais falhas foram adiadas e por quê".';
 
 export const PENDENCIAS_DESCRIPTION =
-  'Pendências do carro para a próxima parada preventiva (o backlog do carro, a lista que o Planejamento usa para montar o escopo): itens em aberto por origem (deferido na triagem, apontado na inspeção, avaria da limpeza, constatado no socorro, manual), desde quando, se já entraram no escopo de uma parada aberta, e as falhas deferidas na triagem que seguem com o carro na linha. Com "carro", as pendências dele; sem carro, a frota: total, por origem, carros com mais pendências e as mais antigas (com "mostrando N de M"). É a situação de agora. QUANDO USAR: "o que está pendente no 81759", "o que fazer no carro na próxima preventiva", "quais carros rodam com falha deferida", "quantas pendências de limpeza em aberto".';
+  'Pendências do carro para a próxima parada preventiva (a lista que o Planejamento usa para montar o escopo): itens em aberto por origem (origem deferido_na_triagem = adiado na triagem, apontado na inspeção, avaria da limpeza, constatado no socorro, manual), desde quando, se já entraram no escopo de uma parada aberta, e as falhas adiadas na triagem com o carro rodando. Com "carro", as pendências dele; sem carro, a frota: total, por origem, carros com mais pendências e as mais antigas (com "mostrando N de M"). É a situação de agora. QUANDO USAR: "o que está pendente no 81759", "o que fazer no carro na próxima preventiva", "quais carros rodam com falha adiada", "quantas pendências de limpeza em aberto".';
 
 export function buildEventsInsightTools(deps: EventsInsightDeps): IaToolDef[] {
   return [

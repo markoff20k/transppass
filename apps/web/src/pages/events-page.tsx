@@ -312,7 +312,7 @@ export function EventsPage() {
             <Kpi
               name="Aguardando triagem"
               value={summary.data ? awaitingTriage : null}
-              reading="SLA de decisão correndo"
+              reading="prazo da decisão correndo"
               status={summary.data && awaitingTriage === 0 && only !== 'awaitingTriage' ? { label: 'Nenhum aguardando', good: true } : undefined}
               action={awaitingTriage > 0 || only === 'awaitingTriage' ? { label: 'Ver os que aguardam', short: 'Ver', onClick: () => toggleOnly('awaitingTriage') } : undefined}
               selected={awaitingTriage > 0 || only === 'awaitingTriage' ? only === 'awaitingTriage' : undefined}
@@ -322,17 +322,17 @@ export function EventsPage() {
               value={summary.data ? safetyOpen : null}
               tone="danger"
               reading="não voltam à linha"
-              readingExtra=" nem podem ser deferidos"
+              readingExtra=" nem podem ser adiados"
               status={summary.data && safetyOpen === 0 && only !== 'safetyOpen' ? { label: 'Nenhum em aberto', good: true } : undefined}
               action={safetyOpen > 0 || only === 'safetyOpen' ? { label: 'Ver as falhas de segurança', short: 'Ver', onClick: () => toggleOnly('safetyOpen') } : undefined}
               selected={safetyOpen > 0 || only === 'safetyOpen' ? only === 'safetyOpen' : undefined}
             />
             <Kpi
-              name="Deferidos"
+              name="Adiados"
               value={summary.data ? deferred : null}
               reading="seguem rodando"
               readingExtra=", com a ficha aberta na Garagem"
-              action={deferred > 0 || onlyDeferred ? { label: 'Ver os deferidos', short: 'Ver', onClick: () => pickStatus(onlyDeferred ? '' : EventStatus.DEFERRED) } : undefined}
+              action={deferred > 0 || onlyDeferred ? { label: 'Ver os adiados', short: 'Ver', onClick: () => pickStatus(onlyDeferred ? '' : EventStatus.DEFERRED) } : undefined}
               selected={deferred > 0 || onlyDeferred ? onlyDeferred : undefined}
             />
           </KpiRow>

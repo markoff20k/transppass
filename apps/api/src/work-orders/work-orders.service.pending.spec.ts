@@ -41,7 +41,7 @@ describe('A OS aberta à mão pronta se conclui; a de evento libera o carro', ()
     const { items } = await build().maintenancePending();
     const release = Object.fromEntries(items.filter((i) => i.kind === 'release').map((i) => [i.workOrderId, i]));
     expect(release.manual).toMatchObject({ isManual: true, title: 'OS pronta para concluir', detail: 'Serviços aprovados e limpeza concluída. Falta só concluir a OS.' });
-    expect(release.evento).toMatchObject({ isManual: false, title: 'Pronto para liberar', detail: 'Serviços aprovados e limpeza concluída. Falta só a liberação.' });
+    expect(release.evento).toMatchObject({ isManual: false, title: 'A liberar', detail: 'Serviços aprovados e limpeza concluída. Falta só a liberação.' });
   });
 
   it('tela Limpeza', async () => {

@@ -192,13 +192,13 @@ describe('EventsService.update', () => {
   it('evento deferido não aceita código que o catálogo não deixa deferir', async () => {
     const rules = [SAFETY_RULE, { ...SAFETY_RULE, id: 'r2', subsystemCode: '011-003', isSafety: false, isDeferrable: false }];
     const { svc, prisma } = build(baseEvent({ status: 'DEFERRED', triage: { decidedAt: new Date(), slaSeconds: 60 } }), { rules });
-    await expect(svc.update(EVENT_ID, { subsystemCode: '011-003' }, 'user-1', 'PCM')).rejects.toThrow('não é deferível');
+    await expect(svc.update(EVENT_ID, { subsystemCode: '011-003' }, 'user-1', 'PCM')).rejects.toThrow('não pode esperar');
     expect(prisma.failureEvent.update).not.toHaveBeenCalled();
   });
 
   it('evento deferido não aceita código de segurança', async () => {
     const { svc, prisma } = build(baseEvent({ status: 'DEFERRED', triage: { decidedAt: new Date(), slaSeconds: 60 } }));
-    await expect(svc.update(EVENT_ID, { failureModeCode: 'BX', subsystemCode: '021-000' }, 'user-1', 'PCM')).rejects.toThrow('não pode ficar deferida');
+    await expect(svc.update(EVENT_ID, { failureModeCode: 'BX', subsystemCode: '021-000' }, 'user-1', 'PCM')).rejects.toThrow('não pode ficar adiada');
     expect(prisma.failureEvent.update).not.toHaveBeenCalled();
   });
 

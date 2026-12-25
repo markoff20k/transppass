@@ -249,10 +249,10 @@ export function QueuePage() {
         id="fila.valeta"
         className="tp-card"
         headClassName="tp-card__head"
-        label="Aguardando valeta"
+        label="Na fila da garagem"
         head={
           <div>
-            <h3>Aguardando valeta</h3>
+            <h3>Na fila da garagem</h3>
             <span className="chart__hint">
               {canReorder ? 'a fila anda da esquerda para a direita; arraste o cartão para mudar a posição' : 'a fila anda da esquerda para a direita: o primeiro é o próximo a entrar'}
             </span>
@@ -263,9 +263,9 @@ export function QueuePage() {
         {queue.isPending ? (
           <BrandLoader size={44} label="Carregando" />
         ) : waiting.length === 0 ? (
-          <div className="tp-table__empty">Nenhum carro aguardando valeta.</div>
+          <div className="tp-table__empty">Nenhum carro na fila da garagem.</div>
         ) : (
-          <div className="queue-cards queue-cards--lane" role="list" aria-label="Fila para a valeta, na ordem de entrada">
+          <div className="queue-cards queue-cards--lane" role="list" aria-label="Fila da garagem, na ordem de entrada">
             <SortableList
               grid
               // Um arrasto por vez: enquanto o anterior salva, os cartões ficam parados.
@@ -346,7 +346,7 @@ function QueueDrawer({
       setError(null);
       onChanged();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao mover'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível mover o carro na fila. Tente novamente.'),
   });
 
   // Iniciar atendimento tira o carro da fila: é a OS que entra em execução; as sub-OS vêm depois.
@@ -358,7 +358,7 @@ function QueueDrawer({
       onChanged();
       onClose();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao iniciar o atendimento'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível iniciar o atendimento. Tente novamente.'),
   });
 
   const close = () => {
@@ -406,7 +406,7 @@ function QueueDrawer({
                 mutation.mutate({ queueEntryId: entry.id, toPosition, reasonCodeId: reasonCodeId || undefined, note: note || undefined });
               }}
             >
-              {mutation.isPending ? 'Movendo…' : `Mover para a posição ${toPosition}`}
+              {mutation.isPending ? 'Movendo' : `Mover para a posição ${toPosition}`}
             </button>
           </>
         ) : (
@@ -429,7 +429,7 @@ function QueueDrawer({
             )}
             {entry.status === 'WAITING' && entry.workOrderId && (
               <button type="button" className="tp-btn tp-btn--primary" disabled={start.isPending} onClick={() => start.mutate()}>
-                {start.isPending ? 'Iniciando…' : 'Iniciar atendimento'}
+                {start.isPending ? 'Iniciando' : 'Iniciar atendimento'}
               </button>
             )}
           </>

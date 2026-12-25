@@ -3,7 +3,6 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma, ScheduleStatus, UserRole, WorkOrderStatus, WorkOrderType } from '@prisma/client';
 import { z } from 'zod';
 import {
-  IA_NAME,
   RECOMMENDATIONS_DISMISS_DAYS,
   RECOMMENDATIONS_REFRESH_HOURS,
   type ConfirmRecommendedActionInput,
@@ -19,6 +18,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { LiveService } from '../../live/live.service';
 import { AuditService } from '../../common/audit.service';
+import { iaName } from '../../common/brand';
 import { NotificationsService } from '../../common/notifications.service';
 import { CriticalCarsService } from '../../dashboard/critical-cars.service';
 import { PreventiveBurndownService } from '../../dashboard/preventive-burndown.service';
@@ -250,7 +250,7 @@ export class RecommendedActionsService implements OnApplicationBootstrap {
       await tx.recommendedActionRun.create({ data: { at: now, baseline: baseline as unknown as Prisma.InputJsonValue, actions: shown.length, writtenBy } });
     });
     this.live.emit('actions');
-    this.log.log(`${shown.length} ação(ões) aberta(s) de ${candidates.length} candidata(s), ${writtenBy === 'ia' ? `redigidas pela ${IA_NAME}` : 'texto das regras'}, em ${Math.round((Date.now() - started) / 100) / 10}s`);
+    this.log.log(`${shown.length} ação(ões) aberta(s) de ${candidates.length} candidata(s), ${writtenBy === 'ia' ? `redigidas pela ${iaName()}` : 'texto das regras'}, em ${Math.round((Date.now() - started) / 100) / 10}s`);
   }
 
   /** Os números da frota nos últimos 90 dias e o que está aberto agora. */
@@ -441,10 +441,10 @@ export class RecommendedActionsService implements OnApplicationBootstrap {
       ganho: { quebrasEvitaveis90d: c.gain.breakdowns, mkbfDaFrotaHoje: c.gain.mkbfNow, mkbfDaFrotaDepois: c.gain.mkbfAfter, custoCorretivoPorMes: c.gain.costMonth },
       fatos: c.facts,
     }));
-    const system = `Você é a ${IA_NAME}, analista de PCM de uma empresa de ônibus. Reescreva, para um gestor sem formação técnica, o título e o motivo de cada ação recomendada.
+    const system = `Você é a ${iaName()}, analista de PCM de uma empresa de ônibus. Reescreva, para um gestor sem formação técnica, o título e o motivo de cada ação recomendada.
 Regras:
 - Português do Brasil, frases curtas e diretas, sem jargão e sem siglas que o leigo não conheça (pode usar "preventiva", "OS" e "MKBF").
-- Título: começa com um verbo no infinitivo (Inspecionar, Antecipar, Encaixar, Pedir) e diz o que fazer e em quem, em até 90 caracteres.
+- Título: começa com um verbo no infinitivo (Inspecionar, Antecipar, Encaixar, Solicitar) e diz o que fazer e em quem, em até 90 caracteres.
 - Motivo: uma frase só, com o porquê em números, em até 200 caracteres.
 - Use SÓ números que estão nos fatos ou no texto atual. Nunca invente número, carro, data ou causa. Carros pelo número como vem nos fatos.
 - Não fale do ganho em MKBF nem do custo: a tela já mostra. Não cite sistema de origem, fornecedor nem tecnologia.
@@ -464,7 +464,7 @@ Regras:
         if (c && acceptWritten(c, w)) out.set(w.key, { titulo: w.titulo, motivo: w.motivo });
       }
     } catch (err) {
-      this.log.warn(`redação da ${IA_NAME} indisponível; fica o texto das regras (${err instanceof Error ? err.message : String(err)})`);
+      this.log.warn(`redação da ${iaName()} indisponível; fica o texto das regras (${err instanceof Error ? err.message : String(err)})`);
     }
     return out;
   }
@@ -544,7 +544,7 @@ Regras:
         this.notifications.notify(tx, {
           role: UserRole.ESTOQUE,
           title: `Peças para as preventivas da semana (${parts.length})`,
-          body: `${p.detail.preventives ?? 0} preventivas vencem em até 7 dias sem saldo destas peças: ${lines.join('; ')}${more}.`,
+          body: `${p.detail.preventives ?? 0} ${(p.detail.preventives ?? 0) === 1 ? 'preventiva vence' : 'preventivas vencem'} em até 7 dias sem saldo destas peças: ${lines.join('; ')}${more}.`,
           entity: 'RecommendedAction',
           entityId: row.id,
           severity: 'warning',
@@ -599,7 +599,7 @@ function messageOf(err: unknown): string {
       return Array.isArray(m) ? m.join('; ') : String(m);
     }
   }
-  return err instanceof Error ? err.message : 'erro inesperado';
+  return err instanceof Error ? err.message : 'não foi possível concluir';
 }
 
 /** A próxima rodada: a hora cheia par seguinte (05 min), como o agendamento. */

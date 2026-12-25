@@ -75,22 +75,22 @@ const impactSchema = z.object({
 });
 
 const LABELS: Record<WidgetKind, string> = {
-  mkbf: 'MKBF (km rodados entre quebras)',
-  breakdowns: 'Quebras (retornos não programados)',
+  mkbf: 'MKBF (km entre quebras)',
+  breakdowns: 'Quebras',
   km: 'Km rodados',
-  availability: 'Disponibilidade operacional (horas disponíveis ÷ horas exigidas: 24 h por carro e por dia menos abastecimento e manobra (30 min no diesel, 2 h 30 no elétrico), limpeza (10 min) e o tempo real de preventiva apurado no dia (hora real da OS preventiva, sem teto, ou, sem OS, o dia parado com ficha PV, mesmo com outras fichas nele, limitado à duração típica de 7 h, com o resto desse dia como perda); a média de 7 h por carro no mês só entra no dia sem apuração; perde só a manutenção não programada; meta de 93% das horas exigidas, igual no diesel e no elétrico, em "target"; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)',
+  availability: 'Disponibilidade operacional (horas disponíveis ÷ horas exigidas: 24 h por carro e por dia menos abastecimento e manobra (30 min no diesel, 2 h 30 no elétrico), limpeza (10 min) e o tempo real de preventiva apurado no dia (hora real da OS preventiva, sem teto, ou, sem OS, o dia parado com ficha de preventiva, mesmo com outras fichas nele, limitado à duração típica de 7 h, com o resto desse dia como perda); a média de 7 h por carro no mês só entra no dia sem apuração; perde só a manutenção não programada; meta de 93% das horas exigidas, igual no diesel e no elétrico, em "target"; estimada pela operação e pelas fichas até a oficina liberar as OS no sistema)',
   fleetReady: 'Frota apta na saída (carros aptos às 4h ÷ frota em operação; estimada pela operação e pelas fichas)',
   lostTrips: 'Viagens perdidas',
   tripsDone: 'Viagens cumpridas (realizadas ÷ programadas)',
-  downtime: 'Tempo parado por OS (média da quebra à liberação; MEDIDO nas OS liberadas pelo sistema ou, sem nenhuma no período, ESTIMADO pela operação e pelas fichas: o campo "metodo" diz qual; a OS aberta à mão não conta o carro como parado)',
+  downtime: 'Tempo parado por OS (média da quebra à liberação; MEDIDO nas OS liberadas pelo sistema ou, sem nenhuma no período, ESTIMADO pela operação e pelas fichas: o campo "metodo" diz qual; a OS avulsa não conta o carro como parado)',
   woReleased: 'OS liberadas',
   woOpened: 'OS abertas no período',
   rescues: 'Socorros',
   fieldResolution: 'Resolvidos na rua',
-  triageSla: 'SLA de triagem (mediana do registro à decisão)',
+  triageSla: 'Prazo da triagem (mediana do registro à decisão)',
   rework: 'Retrabalho (reprovações ÷ inspeções)',
   consumptionDiesel: 'Consumo diesel (km/l)',
-  consumptionEbus: 'Consumo eBUS (kWh/km)',
+  consumptionEbus: 'Consumo dos elétricos (kWh/km)',
   topFailures: 'Maiores falhas',
 };
 
@@ -161,7 +161,7 @@ Regras:
 
 <impacto>${JSON.stringify(facts)}</impacto>`;
       const parsed = await this.completeJson(provider, prompt, 2000, impactSchema, `leitura de impacto ${input.kind}`);
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString() } satisfies IaImpactReading;
     }) as Promise<IaImpactReading>;
   }
@@ -188,11 +188,11 @@ Regras:
         name === 'vehicle'
           ? `o carro ${(data as { carro: { prefixo: string } }).carro.prefixo} (os últimos 30 dias contra a frota, as fichas de manutenção dos últimos 90 dias, a situação da preventiva e a OS que está com ele)`
           : name === 'stock'
-          ? 'o almoxarifado (estoque, reposição, solicitações das valetas, ferramentas, pool rotativo e consumo de peças)'
+          ? 'o almoxarifado (saldo de estoque, reposição, solicitações da oficina, ferramentas, reserva de componentes e consumo de peças)'
           : name === 'preventive'
             ? 'a preventiva (carros na tolerância do plano, vencidas, carros parados que dá para fazer a preventiva junto, paradas programadas, kits e a aderência do mês)'
             : name === 'queue'
-              ? 'a garagem agora (a fila para a valeta, na ordem de entrada; os carros em atendimento; falhas de segurança; esperas e previsões; preventivas que dá para encaixar na OS que já está com o carro; peças em falta que seguram carro)'
+              ? 'a garagem agora (a Fila da garagem, na ordem de entrada; os carros em atendimento; falhas de segurança; esperas e previsões; preventivas que dá para encaixar na OS que já está com o carro; peças em falta que seguram carro)'
               : 'as ordens de serviço (as abertas agora no sistema e o histórico de fichas e OS da manutenção)';
       const prompt = `Leia o resumo abaixo (JSON) sobre ${subject} e escreva a leitura da página para a equipe de manutenção. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código:
 {"summary": "1 ou 2 frases: o que mais importa nesta página agora", "items": [{"tone": "good|bad|warn|info", "title": "até 90 caracteres, com o número principal", "text": "1 ou 2 frases com a comparação, o porquê e onde agir"}]}
@@ -202,14 +202,14 @@ Regras:
 - Compare a janela atual ("current") com a anterior ("previous") quando houver; diga até que dia há dado ("dataThrough").
 - Aponte concentrações: carro, defeito, material ou fornecedor que se repete. Use os nomes e códigos como vêm nos dados.
 - Seções vazias (sem OS aberta, sem solicitação pendente) valem no máximo um item, tom info.
-- "awaitingEntry", quando vier, são as OS aguardando atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "OS aguardando atuação: N".
-- Em "openInSystem", "manual" conta as OS abertas à mão já em atuação: são carga da oficina, mas nunca contam o carro como parado. Não as chame de carro parado nem some o tempo delas como indisponibilidade.
+- "awaitingEntry", quando vier, são as OS avulsas que aguardam atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "Aguarda atuação: N OS".
+- Em "openInSystem", "manual" conta as OS avulsas já em atuação: são carga da oficina, mas nunca contam o carro como parado. Não as chame de carro parado nem some o tempo delas como indisponibilidade.
 - Na leitura de um carro: compare com a frota só pelos pares de "carroXFrota" (MKBF em km e disponibilidade em %, já escritos; diga o período quando o do carro e o da frota diferirem) e diga se ele puxa o indicador para baixo; a preventiva vem em "preventiva" (use o "resumo"; nunca diga "em dia" sem "emDia" verdadeiro); o custo de peças vem em três lados, Pneus à parte; defeito que se repete nas fichas ("defeitosRepetidos") é o principal sinal de onde agir. Cite o carro só pelo prefixo; nunca pela placa.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <pagina>${JSON.stringify(data)}</pagina>`;
       const parsed = await this.completeJson(provider, prompt, 4000, pageSchema, `leitura da página ${name}`);
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       return { summary: parsed.summary, items: parsed.items, generatedAt: new Date().toISOString(), dataThrough: (data as { dataThrough: string | null }).dataThrough } satisfies IaPageReading;
     }) as Promise<IaPageReading>;
   }
@@ -572,7 +572,7 @@ Regras:
 
 <indicadores>${JSON.stringify(data)}</indicadores>`;
       const parsed = await this.completeJson(provider, prompt, 4000, sectionSchema, 'leitura dos indicadores');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       // Só vale item de cartão que está na tela (o burndown, quando foi lido).
       const kinds = new Set<string>([...refs.map((r) => r.kind), ...(pb ? [pb.kind] : [])]);
       return {
@@ -619,7 +619,7 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
 
 <cartao>${JSON.stringify(data)}</cartao>`;
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       // Garantia em código: número abaixo da meta nunca sai com tom verde, redija o modelo o que redigir.
       return { text: parsed.text, tone: (data as { fichasAtrasadas?: unknown }).fichasAtrasadas && parsed.tone === 'good' ? 'warn' : toneWithTarget(parsed.tone, (data as { situacaoDaMeta?: unknown }).situacaoDaMeta), generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
@@ -647,7 +647,7 @@ Regras:
 
 <comparacao>${JSON.stringify(facts)}</comparacao>`;
     const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind} (Comparar)`);
-    if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+    if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
     return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() };
   }
 
@@ -712,7 +712,7 @@ Regras:
 
 <preventivas>${JSON.stringify(facts)}</preventivas>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão das preventivas');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -741,7 +741,7 @@ Regras:
 
 <defeitos>${JSON.stringify(facts)}</defeitos>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão dos defeitos');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -770,7 +770,7 @@ Regras:
 
 <custo>${JSON.stringify(facts)}</custo>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão do custo de manutenção');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
@@ -788,7 +788,7 @@ Regras:
       const d = await this.criticalCars.build(asked);
       const escopo = group ? `recorte da frota: ${fleetText(group)}${d.fleetScope ? ` (${d.fleetScope.vehicles} de ${d.fleetScope.fleet} carros da frota)` : ''}` : 'frota inteira';
       const facts = { indicador: 'Carros críticos', escopo, ...criticalOut(d) };
-      const prompt = `Leia o cartão Carros críticos abaixo (JSON): os carros que mais pesaram no período, cruzando quebras, custo corretivo de peças, reincidência (o mesmo sistema voltando em até 30 dias) e horas paradas. Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
+      const prompt = `Leia o cartão Carros críticos abaixo (JSON): os carros que mais pesaram no período, cruzando quebras, custo corretivo de peças, reincidência (o mesmo sistema quebrando de novo em até 30 dias) e horas paradas. Escreva o que ele está dizendo e o próximo passo. Responda SOMENTE com um JSON válido, sem comentários nem cercas de código: {"text": "3 ou 4 frases, até 560 caracteres", "tone": "good|bad|warn|info"}
 
 Regras:
 - Comece pela concentração ("concentracao"): quantos carros e a fatia deles no custo corretivo e nas quebras, dizendo de quem são os números ("escopo") e quantos carros rodaram ("recorte.carrosQueRodaram").
@@ -801,7 +801,7 @@ Regras:
 
 <criticos>${JSON.stringify(facts)}</criticos>`;
       const parsed = await this.completeJson(provider, prompt, 1800, cardSchema, 'leitura do cartão Carros críticos');
-      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente de novo em instantes.`);
+      if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       return { text: parsed.text, tone: parsed.tone, generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }

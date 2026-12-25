@@ -81,7 +81,7 @@ export function LoginPage() {
       navigate(returnTo, { replace: true });
     } catch (err) {
       // Resposta fora do esperado (ex.: a API reiniciando no meio da entrada): diz o que fazer, sem jargão.
-      setFormError(err instanceof ApiError ? err.message : 'O servidor não concluiu a entrada. Tente de novo em instantes; se continuar, fale com o administrador do sistema.');
+      setFormError(err instanceof ApiError ? err.message : 'Não foi possível entrar. Tente novamente em instantes; se continuar, fale com o administrador do sistema.');
     }
   });
 

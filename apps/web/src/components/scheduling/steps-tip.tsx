@@ -38,7 +38,7 @@ export function StepsTip({
     <InfoTip label={`Ver as tarefas: ${text}`} align="start" wide trigger={`${text}${suffix}`} onOpen={() => setOpen(true)}>
       <b>{text}</b>
       {steps.isError ? (
-        <span>Não foi possível carregar as tarefas.</span>
+        <span>Não foi possível carregar as tarefas. Tente novamente.</span>
       ) : !steps.data ? (
         <span>Carregando as tarefas</span>
       ) : (

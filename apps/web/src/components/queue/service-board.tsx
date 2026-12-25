@@ -132,8 +132,8 @@ export function ServiceBoard({ rows, waitingCount, now, loading, selectedId, onO
       ) : rows.length === 0 ? (
         <div className="tp-table__empty">
           {waitingCount > 0
-            ? 'Nenhum carro em atendimento. Para começar, abra o primeiro carro de Aguardando valeta e inicie o atendimento.'
-            : 'Nenhum carro em atendimento e nenhum em Aguardando valeta.'}
+            ? 'Nenhum carro em atendimento. Para começar, abra o primeiro carro da fila da garagem e inicie o atendimento.'
+            : 'Nenhum carro em atendimento e nenhum na fila da garagem.'}
         </div>
       ) : (
         <div className="yard">

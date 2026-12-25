@@ -8,7 +8,6 @@ import { Header } from './header';
 import { ScreenPalette } from './screen-palette';
 import { IaProvider, useIa } from '@/features/ia/ia.context';
 import { IaPanel } from '@/features/ia/ia-panel';
-import { IaEdgeTab } from '@/features/ia/ia-edge-tab';
 import { PageHeaderContext, createPageHeaderActionsStore, usePageHeaderActions, type PageHeaderSpec } from './page-header.context';
 import { Toaster } from '@/components/ui/toaster';
 import { FetchBar } from './fetch-bar';
@@ -16,6 +15,8 @@ import { useLiveUpdates } from '@/lib/live';
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { useAlertToasts } from '@/features/alerts/use-alert-toasts';
+import { InfoTip } from '@/components/ui/info-tip';
+import { useI18n } from '@/i18n/i18n.context';
 
 /** Menu recolhido: salvo na conta (preferences.ui), com a mesma chave de antes. */
 const COLLAPSE_KEY = 'tp.sidebar.collapsed';
@@ -77,6 +78,7 @@ function ShellInner() {
   useLiveUpdates(me?.id);
   useAlertToasts();
   const ia = useIa();
+  const { t } = useI18n();
   const location = useLocation();
   const [collapsedPref, setCollapsed] = useUiState<boolean | null>(COLLAPSE_KEY, null);
   const collapsed = collapsedPref === true;
@@ -195,18 +197,6 @@ function ShellInner() {
   if (drawer) classes.push('shell--drawer');
   if (ia.open) classes.push('shell--ia');
 
-  // O cabeçalho da página (título + período/ações) fica fixo abaixo da barra ao rolar, encolhido:
-  // o controle de período continua à mão no meio de uma tabela longa. A sentinela diz quando ele "colou".
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const [stuck, setStuck] = useState(false);
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
-    const io = new IntersectionObserver(([entry]) => setStuck(Boolean(entry && !entry.isIntersecting)), { rootMargin: `-${64}px 0px 0px 0px`, threshold: 0 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
   return (
     <PageHeaderContext.Provider value={headerCtx}>
       <div className={classes.join(' ')}>
@@ -226,13 +216,21 @@ function ShellInner() {
 
         <div className="content">
           <FetchBar />
-          <div ref={sentinelRef} className="subheader__sentinel" aria-hidden />
+          {/* R1 (24/12/2026): o cabeçalho da página é sempre a faixa compacta, fixa abaixo da barra ao
+              rolar (o período e as ações ficam à mão no meio de uma tabela longa). A frase que explica a
+              tela fica no (i) ao lado do título. */}
           {spec && (
-            <div className={`subheader${stuck ? ' is-stuck' : ''}`}>
+            <div className="subheader is-stuck">
               <div className="subheader__text">
-                {spec.eyebrow && <span className="subheader__eyebrow">{spec.eyebrow}</span>}
-                <h1 className="subheader__title">{spec.title}</h1>
-                {spec.description && <p className="subheader__desc">{spec.description}</p>}
+                <div className="subheader__heading">
+                  <h1 className="subheader__title">{spec.title}</h1>
+                  {spec.description && (
+                    <InfoTip label={t.nav.aboutScreen} align="start" className="subheader__about">
+                      <span className="tp-tip__title">{t.nav.aboutScreen}</span>
+                      <span className="tp-tip__body">{spec.description}</span>
+                    </InfoTip>
+                  )}
+                </div>
               </div>
               <SubheaderActions />
             </div>
@@ -243,7 +241,6 @@ function ShellInner() {
           </main>
         </div>
         <IaPanel />
-        <IaEdgeTab />
         <Toaster />
         {palette && <ScreenPalette onClose={() => setPalette(false)} counts={counts} />}
       </div>

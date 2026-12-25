@@ -72,7 +72,7 @@ export class OperationsService {
     const vehicle = await this.prisma.vehicle.findUnique({ where: { id: input.vehicleId } });
     if (!vehicle) throw new NotFoundException('Carro reserva não encontrado');
     if (!AVAILABLE_STATUSES.includes(vehicle.status)) {
-      throw new BadRequestException(`O carro ${vehicle.code} não está disponível para reserva`);
+      throw new BadRequestException(`O carro ${vehicle.ccoPrefix ?? vehicle.code} não está disponível para reserva`);
     }
 
     const operator = await this.prisma.operator.findUnique({
@@ -89,7 +89,7 @@ export class OperationsService {
     );
     if (!qualified) {
       throw new BadRequestException(
-        `${operator.name} não tem habilitação vigente para ${vehicle.technology === 'EBUS' ? 'eBUS' : 'diesel'}`,
+        `${operator.name} não tem habilitação vigente para ${vehicle.technology === 'EBUS' ? 'carro elétrico' : 'carro a diesel'}`,
       );
     }
 
@@ -106,7 +106,7 @@ export class OperationsService {
       await this.notifications.notify(tx, {
         role: UserRole.CCO,
         title: `Linha ${demand.lineCode} coberta`,
-        body: `Carro ${vehicle.code} com ${operator.name}${met ? ' dentro da janela' : ' — janela vencida'}.`,
+        body: `Carro ${vehicle.ccoPrefix ?? vehicle.code} com ${operator.name}${met ? ' dentro da janela' : ' — janela vencida'}.`,
         entity: 'ReplacementDemand',
         entityId: demandId,
       });

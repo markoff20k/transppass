@@ -22,7 +22,7 @@ const VIEWS = {
   almoxarifado: { title: 'Almoxarifado', back: '/estoque', backLabel: 'Voltar ao Almoxarifado', key: MATERIAL_QUEUE_KEY, what: 'a fila' },
   limpeza: { title: 'Limpeza', back: '/limpeza', backLabel: 'Voltar à Limpeza', key: CLEANING_QUERY_KEY, what: 'a fila' },
   triagem: { title: 'Triagem', back: '/triagem', backLabel: 'Voltar à Triagem', key: TRIAGE_QUEUE_KEY, what: 'a fila' },
-  socorro: { title: 'Atendimento na rua', back: '/socorro', backLabel: 'Voltar ao Socorro', key: FIELD_QUEUE_KEY, what: 'os atendimentos' },
+  socorro: { title: 'Socorro', back: '/socorro', backLabel: 'Voltar ao Socorro', key: FIELD_QUEUE_KEY, what: 'os atendimentos' },
 } as const;
 
 /**

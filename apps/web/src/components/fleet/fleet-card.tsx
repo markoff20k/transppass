@@ -190,7 +190,7 @@ export function BackHead({ code, flip }: { code: string; flip: Flip }) {
         <span className="fleet-back__eyebrow">Manutenção</span>
         <CarCode code={code} className="fleet-card__code" />
       </div>
-      <button ref={flip.closeBtn} type="button" className="flip__btn" aria-label="Voltar para a frente do card" title="Voltar" onClick={() => flip.turn(false)}>
+      <button ref={flip.closeBtn} type="button" className="flip__btn" aria-label="Voltar para a frente do cartão" title="Voltar" onClick={() => flip.turn(false)}>
         <X size={14} aria-hidden />
       </button>
     </header>
@@ -301,10 +301,10 @@ export function MaintenanceBack({ id, enabled, compact = false }: { id: string; 
       <dl className={`fleet-back__stats${compact ? ' fleet-back__stats--compact' : ''}`} aria-label="Últimos 30 dias">
         <div>
           <dt>MKBF 30d</dt>
-          <dd>{o.last30.mkbf === null ? <span title="Sem retorno não programado no período">∞</span> : `${formatNumber(o.last30.mkbf)} km`}</dd>
+          <dd>{o.last30.mkbf === null ? <span title="Sem quebra no período">∞</span> : `${formatNumber(o.last30.mkbf)} km`}</dd>
         </div>
         <div>
-          <dt>Retornos</dt>
+          <dt>Quebras</dt>
           <dd>{o.last30.returns}</dd>
         </div>
         <div>

@@ -1756,8 +1756,10 @@ small.muted {
   overflow-wrap: anywhere;
 }
 /* Faixa estreita (1280 com o menu aberto): a dica de 12 px não cabe ao lado do rótulo em todos os cartões.
-   Nos três ela desce para a linha de baixo, à esquerda; rótulo e botão de virar ficam na mesma altura nos irmãos. */
-@container dashkpis (max-width: 1000px) {
+   Nos três ela desce para a linha de baixo, à esquerda; rótulo e botão de virar ficam na mesma altura nos irmãos.
+   Os 1180 px cobrem também a fileira de 3/5 em tela larga (2200 a ~2370 px), onde a dica do MKBF ("fevereiro ·
+   fichas atualizadas até 08/12") quebraria ao lado do rótulo e deixaria a data sozinha na segunda linha. */
+@container dashkpis (max-width: 1180px) {
   .dash-kpi__head:has(> .dash-kpi__head-right) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--tp-space-2); row-gap: 0; }
   .dash-kpi__head > .dash-kpi__head-right { display: contents; }
   .dash-kpi__head .dash-kpi__hint { grid-column: 1 / -1; grid-row: 2; margin-top: -4px; text-align: left; }
@@ -3620,6 +3622,15 @@ a.bus-card:hover { transform: translateY(-1px); }
 /* Tooltip dentro de rótulos de KPI e cabeçalhos de tabela */
 .fleet-tip { vertical-align: middle; margin-left: 2px; }
 .fleet-tip .tp-tip__trigger { width: 15px; height: 15px; }
+/* R22 — "Como ler os cartões" do Painel da frota: na dica ao lado de "A frota agora", em lista de uma coluna. */
+.dash-fleet__title { display: inline-flex; align-items: center; gap: 6px; }
+.dash-fleet__title .fleet-guide-tip { margin-left: 0; }
+/* R20 — Barra do Painel: listas com a largura do seletor de frota, a contagem cabe na mesma linha. */
+.dash-fleet > .tp-toolbar select.tp-select { width: 200px; }
+.fleet-guide-tip .tp-tip__panel { width: 360px; text-transform: none; letter-spacing: 0; font-family: var(--tp-font-sans); font-weight: var(--tp-weight-normal); }
+.fleet-guide-tip .tp-tip__panel > b { font-size: var(--tp-text-sm); }
+.fleet-guide.fleet-guide--tip { display: grid; gap: 8px; margin: 2px 0 0; }
+.fleet-guide--tip li { font-size: var(--tp-text-sm); color: var(--color-text-secondary); white-space: normal; }
 .tp-kpi__link { color: var(--color-brand-text); font-weight: var(--tp-weight-semibold); text-decoration: none; }
 .tp-kpi__link:hover { text-decoration: underline; }
 
@@ -4348,8 +4359,8 @@ a.bus-card:hover { transform: translateY(-1px); }
   color: var(--color-text-secondary);
 }
 
-/* Retorno das telas de senha ("Voltar ao login", "Pedir novo link"): botão de toque em largura total. */
-.login__back { width: 100%; gap: var(--tp-space-2); }
+/* "Voltar ao login" das telas de senha: o link do login, no lugar de "Esqueci minha senha", com a seta. */
+.login__back-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 
 .login__brand { display: flex; justify-content: center; }
 .login__brand .tp-logo { color: var(--tp-graphite-700); }
@@ -4694,6 +4705,20 @@ a.bus-card:hover { transform: translateY(-1px); }
   border-top: var(--tp-border-thin) solid var(--color-border-subtle);
 }
 
+/* Senha e PIN lado a lado (quem tem PIN): os dois cartões com a mesma altura e o botão no pé de cada um. */
+.account__security > .ccard:not(.is-collapsed) { display: flex; flex-direction: column; }
+.account__security > .ccard:not(.is-collapsed) > .ccard__body { flex: 1; }
+.account__security > .ccard:not(.is-collapsed) .ccard__inner { display: flex; flex-direction: column; }
+.account__security > .ccard:not(.is-collapsed) .account__form { flex: 1; display: flex; flex-direction: column; }
+.account__security .account__foot { margin-top: auto; }
+/* Recolhido, o cartão fica só com o cabeçalho, sem esticar até a altura do vizinho. */
+.account__security > .ccard.is-collapsed { align-self: start; min-height: 0; }
+
+/* Preferências na largura toda: Modo escuro à esquerda, Posição dos avisos à direita, sem fio entre os dois. */
+.account__prefs--wide .ccard__inner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--tp-space-8); align-items: start; }
+.account__prefs--wide .ccard__inner > .pref { max-width: none; border-top: none; }
+.account__prefs--wide .ccard__inner > .pref + .pref { padding-top: 0; }
+
 .account__saved { font-size: var(--tp-text-xs); color: var(--color-success-text); }
 .account__empty { margin: 0; }
 
@@ -4815,6 +4840,7 @@ a.bus-card:hover { transform: translateY(-1px); }
 
 @media (max-width: 720px) {
   .account__fields, .account__fields--3 { grid-template-columns: minmax(0, 1fr); }
+  .account__prefs--wide .ccard__inner { grid-template-columns: minmax(0, 1fr); }
   .pref--block { grid-template-columns: 28px minmax(0, 1fr); }
   .pref--block .pref__positions { grid-column: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .activity { grid-template-columns: 32px minmax(0, 1fr); }
@@ -5118,9 +5144,6 @@ a.bus-card:hover { transform: translateY(-1px); }
   .fa__done { animation: none; }
 }
 
-.login--single { grid-template-columns: minmax(0, 1fr); }
-.login--single .login__form-col { width: 100%; }
-.password__ok { color: var(--color-success); }
 
 /* Usuários: link de redefinição */
 .reset-link { display: grid; gap: var(--tp-space-2); padding: var(--tp-space-3); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); }
@@ -5140,16 +5163,30 @@ a.bus-card:hover { transform: translateY(-1px); }
 .plan__title h3 { margin: 0; }
 .plan-pkg { border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); overflow: hidden; }
 .plan-pkg + .plan-pkg { margin-top: var(--tp-space-2); }
-/* O cabeçalho do pacote é um botão (a regra global de button impõe nowrap): o nome quebra em linhas e o botão cresce; janela de km e resumo ficam inteiros à direita. */
-.plan-pkg__head { display: flex; align-items: center; justify-content: flex-start; gap: var(--tp-space-3); width: 100%; min-height: 0; height: auto; white-space: normal; padding: var(--tp-space-3) var(--tp-space-4); border: none; background: var(--color-surface-sunken); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
-.plan-pkg__head:hover { background: var(--color-surface-hover); }
-.plan-pkg__head b { font-family: var(--tp-font-mono); font-weight: 600; flex: none; white-space: nowrap; }
-.plan-pkg__head > svg { flex: none; }
-.plan-pkg__head > b + span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .plan-pkg__km { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--tp-weight-semibold); white-space: nowrap; }
 .plan-pkg__km small { color: var(--color-text-secondary); font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); }
-.plan-pkg__meta { flex: none; font-size: var(--tp-text-xs); color: var(--color-text-secondary); white-space: nowrap; }
 .plan-pkg__body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--tp-space-4); padding: var(--tp-space-4); }
+/* Pacotes do plano em lista: uma linha por pacote (intervalo, tarefas, tempo, kit), um aberto por vez;
+   o aberto mostra tarefas e kit num quadro claro dentro da faixa afundada da linha. */
+.plan-list__wrap { overflow: visible; }
+.tp-table.plan-list { table-layout: fixed; width: 100%; }
+.plan-list__c-chev { width: 36px; }
+.plan-list__c-km { width: 190px; }
+.plan-list__c-num { width: 96px; }
+.plan-list__c-kit { width: 172px; }
+.plan-list > tbody > .plan-list__row > td { height: 52px; cursor: pointer; vertical-align: middle; white-space: normal; }
+.plan-list > tbody > .plan-list__row:hover > td { background: var(--color-surface-hover); }
+.plan-list > tbody > .plan-list__row.is-open > td { background: var(--color-surface-sunken); border-bottom: 0; }
+.plan-list > tbody > .plan-list__row:focus-visible { outline: 2px solid var(--color-focus, var(--color-brand)); outline-offset: -2px; }
+.plan-list > thead > tr > th:last-child, .plan-list > tbody > .plan-list__row > td:last-child { padding-left: var(--tp-space-6); }
+.plan-list > tbody > .plan-list__row > .plan-list__chev { color: var(--color-text-secondary); padding-right: 0; }
+.plan-list__chev svg { display: block; }
+.plan-list__code { font-family: var(--tp-font-mono); font-weight: 600; margin-right: 8px; }
+.plan-list > tbody > .plan-list__detail > td { padding: 0; background: var(--color-surface-sunken); white-space: normal; }
+/* Sem o corte da moldura (overflow visível), o último pacote aberto arredonda o próprio fundo nos cantos dela. */
+.plan-list > tbody > .plan-list__detail:last-child > td { border-bottom: 0; border-radius: 0 0 var(--tp-radius-lg) var(--tp-radius-lg); }
+.plan-list > tbody > .plan-list__row:last-child > td { border-bottom: 0; }
+.plan-list__detail .plan-pkg__body { margin: 0 8px 8px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); background: var(--color-surface); border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-lg); }
 .plan-pkg__col { display: grid; gap: var(--tp-space-2); align-content: start; min-width: 0; }
 .plan-pkg__col-head { display: flex; align-items: center; justify-content: space-between; gap: var(--tp-space-2); }
 .plan-pkg__col-head h4 { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--tp-text-base); font-weight: var(--tp-weight-semibold); line-height: 1.35; letter-spacing: 0; text-transform: none; color: var(--color-text); min-width: 0; overflow-wrap: anywhere; }
@@ -5160,11 +5197,15 @@ a.bus-card:hover { transform: translateY(-1px); }
 /* 64 px: o código da tarefa (T01, T12) cabe numa linha só. */
 .plan-tasks th:nth-child(1) { width: 64px; }
 .plan-tasks th:nth-child(2) { width: 96px; }
-/* "Ar-condicionado" sem letra solta: na tela larga cabe numa linha (136 px); no notebook a coluna segue com 104 px (a busca
-   da Tarefa fica inteira) e a célula cede o respiro da direita, para a quebra cair só no hífen. */
-.plan-tasks th:nth-child(4) { width: 104px; }
-@media (max-width: 1500px) { .plan-tasks td:nth-child(4) { padding-right: 2px; } }
-@media (min-width: 1501px) { .plan-tasks th:nth-child(4) { width: 136px; } }
+/* Especialidade numa linha só ("Ar-condicionado" não quebra no hífen): 136 px na tela larga; no notebook a Seção
+   cede 16 px e a coluna fica com 124 px, para a busca do Serviço seguir inteira. */
+.plan-tasks th:nth-child(4) { width: 136px; }
+.plan-tasks td.plan-task__spec { white-space: nowrap; overflow-wrap: normal; }
+@media (max-width: 1500px) {
+  .plan-tasks th:nth-child(2) { width: 80px; }
+  .plan-tasks th:nth-child(4) { width: 124px; }
+  .plan-tasks td.plan-task__spec { padding-right: 4px; }
+}
 .plan-tasks th:nth-child(5) { width: 44px; }
 /* Kit: contagem e "Limpar filtros" em linha própria sob o título, sempre no lugar; ligar um filtro não desce a tabela. */
 .plan-kit__head { flex-wrap: wrap; }
@@ -5340,7 +5381,7 @@ a.bus-card:hover { transform: translateY(-1px); }
 .metrics-history__item { min-width: 0; }
 
 @media (max-width: 1100px) { .metrics-history { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 900px) { .plan-pkg__body { grid-template-columns: minmax(0, 1fr); } .plan-pkg__meta { display: none; } }
+@media (max-width: 900px) { .plan-pkg__body { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .metrics-history { grid-template-columns: minmax(0, 1fr); } .plan-pkg__km { display: none; } }
 
 /* Código composto de falha: picker em cascata, código em mono, resumo */
@@ -5362,8 +5403,10 @@ a.bus-card:hover { transform: translateY(-1px); }
 .fcode-ref .tp-table { margin-bottom: var(--tp-space-2); }
 .fcode-ref th:first-child { width: 96px; }
 @media (max-width: 1500px) { .fcode-ref { grid-template-columns: minmax(0, 1fr); } }
-/* Selos da regra lado a lado na tela larga; no notebook a coluna cede e eles descem. */
-@media (min-width: 1501px) { .fcode-rules__flags, .catalog-table__flags { flex-wrap: nowrap; } }
+/* Situação da falha/regra: um selo só e o fast-track numa linha de apoio abaixo dele. */
+.fail-situation { display: grid; gap: 4px; justify-items: start; }
+.fail-situation__sub { display: inline-flex; align-items: center; gap: 4px; font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-secondary); white-space: nowrap; }
+.fail-situation__sub svg { flex: none; }
 /* Catálogo: o código da falha não quebra; listas de motivo em colunas, com linhas separadas por divisória. */
 .catalog-table td:first-child { white-space: nowrap; }
 .catalog-table th:first-child { min-width: 104px; }
@@ -6010,10 +6053,17 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .wo-toolbar .tp-search { flex: 0 0 220px; }
 .wo-toolbar input.tp-input, .wo-toolbar select.tp-select { font-size: var(--tp-text-sm); }
 .wo-toolbar select.tp-select { max-width: 200px; }
-/* Coluna Tipo com 110 px quando a tabela tem folga; em 1280 ela cede e "+ preventiva" desce inteiro. */
-@media (min-width: 1501px) { .wo-table__type { min-width: 110px; } }
-/* Em 1280 a barra das sub-OS cede 12 px para "+ preventiva" caber inteiro sem a tabela rolar de lado. */
-@media (max-width: 1500px) { .wo-table.tp-table:not(.gs-table) td .tp-progress { min-width: 84px; } }
+/* Tabela de OS (R15, 24/12/2026): o tipo vai embaixo do prefixo do carro, o motivo ganha largura para
+   caber numa linha e o Estado traz o selo e, embaixo, uma linha só com quem age e o quê. */
+.wo-table__car { display: block; }
+.wo-table__type { display: block; margin-top: 2px; font-size: var(--tp-text-xs); color: var(--color-text-muted); max-width: 84px; white-space: normal; }
+.wo-table.tp-table td.wo-table__reason { white-space: normal; min-width: 176px; max-width: 260px; }
+.wo-table__next { display: block; margin-top: 6px; font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-secondary); white-space: normal; }
+.wo-table__next b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+/* O próximo passo mais longo ("Inspetor: inspecionar o serviço") cabe numa linha em 1280; o espaço sai de Serviços. */
+.wo-table.tp-table td.wo-table__state { min-width: 188px; }
+/* Em 1280 a barra dos serviços cede espaço para o Estado caber numa linha sem a tabela rolar de lado. */
+@media (max-width: 1500px) { .wo-table.tp-table:not(.gs-table) td .tp-progress { min-width: 64px; } }
 .wo-table__plus { white-space: nowrap; }
 .wob-card__third { white-space: nowrap; }
 .wob__col--waiting { --lane-text: var(--color-text-secondary); }
@@ -6038,17 +6088,21 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .wob-card { display: grid; gap: 6px; padding: var(--tp-space-3); border: var(--tp-border-thin) solid var(--color-card-border); border-radius: var(--tp-radius-lg); background: var(--color-surface); color: var(--color-text); text-decoration: none; box-shadow: var(--shadow-card); transition: transform var(--tp-duration-fast) var(--tp-ease), box-shadow var(--tp-duration-fast), border-color var(--tp-duration-fast); min-width: 0; }
 .wob-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); border-color: var(--color-border-strong); }
 /* Atrasada: o roxo fica no selo e na previsão; o cartão não ganha borda (13/12/2026). */
-.wob-card__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.wob-card__code { font-family: var(--tp-font-display); font-weight: 700; font-size: var(--tp-text-sm); letter-spacing: 0.02em; }
-.wob-card__car { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--tp-space-3); padding: 4px 0; }
+/* Cartão do quadro (R16, 24/12/2026): o prefixo do carro é o título, com a OS e o tipo embaixo e o
+   desenho do carro pequeno no canto; o selo só aparece quando diz algo além da coluna. */
+.wob-card { gap: 8px; }
+.wob-card__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.wob-card__id { display: grid; gap: 2px; min-width: 0; }
+.wob-card__prefix { font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 700; line-height: 1; margin-bottom: 2px; }
+.wob-card__prefix .car-code { font-weight: 700; }
+.wob-card__meta { font-size: var(--tp-text-xs); color: var(--color-text-muted); line-height: 1.35; overflow-wrap: anywhere; }
+.wob-card__os { white-space: nowrap; }
 .wob-card__render { display: block; line-height: 0; }
 .wob-card__render .busr { width: 96px; height: auto; }
-.wob-card__vehicle { display: flex; align-items: baseline; gap: 8px; font-size: var(--tp-text-xs); min-width: 0; }
-.wob-card__vehicle b { font-size: var(--tp-text-sm); }
-.wob-card__vehicle .tp-mono { color: var(--color-text-secondary); }
-.wob-card__vehicle { flex-wrap: wrap; row-gap: 2px; }
-.wob-card__type { flex-basis: 100%; color: var(--color-text-muted); overflow-wrap: anywhere; line-height: 1.3; }
-.wob-card__reason { margin: 0; font-size: var(--tp-text-xs); line-height: 1.35; min-height: 2.7em; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.wob-card__head .wob-card__render { flex-shrink: 0; margin-top: 4px; }
+.wob-card__head .wob-card__render .busr { width: 60px; }
+.wob-card__badge { display: flex; }
+.wob-card__reason { margin: 0; font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .wob-card__progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
 .wob-card__progress-text { font-size: var(--tp-text-2xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .wob-card__foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: var(--tp-border-thin) solid var(--color-border-subtle); font-size: var(--tp-text-2xs); }
@@ -6059,8 +6113,6 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
    fica inteiro numa linha e o selo desce para a de baixo; no rodapé, relógio e previsão descem
    inteiros em vez de quebrar no meio. */
 @media (min-width: 1101px) { .wob { grid-template-columns: repeat(4, minmax(200px, 1fr)); } }
-.wob-card__head { flex-wrap: wrap; }
-.wob-card__code { white-space: nowrap; }
 .wob-card__origin { display: block; }
 .wob-card__foot { flex-wrap: wrap; row-gap: 4px; }
 .wob-card__foot > span { white-space: nowrap; }
@@ -6071,8 +6123,8 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .wob-await__toggle svg { transition: transform 240ms ease; }
 .wob-await__toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .wob-await__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--tp-space-2); align-items: stretch; }
-/* Código, carro, motivo, sinalizada: se o prefixo quebrar linha num cartão, a sobra fica no carro e o rodapé segue alinhado na linha. */
-.wob-card--await { grid-template-rows: auto 1fr auto auto; box-shadow: none; }
+/* Carro e OS, motivo, sinalizada: a sobra fica no motivo e o rodapé segue alinhado na linha. */
+.wob-card--await { grid-template-rows: auto 1fr auto; box-shadow: none; }
 /* No celular o seletor divide a linha com "Nova OS": sem o ícone os dois cabem, e o texto fica no centro. */
 @media (max-width: 639px) {
   .wob-view .tp-segmented__item { flex: 1; }
@@ -6203,6 +6255,8 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .cons-delta--bad { color: var(--color-danger-text); background: var(--color-danger-soft); }
 .cons-delta--neutral { color: var(--color-text-secondary); background: var(--color-surface-sunken); }
 .cons-hero__formula { font-size: var(--tp-text-sm); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+/* R21 — Os quatro números do período no espaço ao lado do gráfico, em 2 × 2 (a faixa escolhe o arranjo pela largura). */
+.cons-hero__main > .cons-hero__kpis { margin-top: var(--tp-space-2); }
 .cons-hero__side { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--tp-space-2); padding: var(--tp-space-3) var(--tp-space-3) var(--tp-space-1); border: var(--tp-border-thin) solid var(--color-card-border); border-radius: var(--tp-radius-lg); background: color-mix(in srgb, var(--color-surface) 88%, transparent); min-width: 0; }
 .cons-hero__side-head { display: flex; justify-content: space-between; align-items: center; gap: var(--tp-space-2); flex-wrap: wrap; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
 .cons-hero__side-head .tp-muted { text-transform: none; letter-spacing: 0; font-weight: var(--tp-weight-normal); }
@@ -6369,6 +6423,24 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 
 /* Tabela de carros */
 .cons-table tbody tr:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+/* R20 — Com o filtro em cada coluna, as larguras ficam fixas: os campos cabem na coluna e a tabela não rola de lado. */
+.cons-table.tp-table--filters { table-layout: fixed; min-width: 860px; }
+.cons-table.tp-table--filters > thead > tr:first-child > th,
+.cons-table.tp-table--filters > thead > tr:first-child .tp-th-sort { white-space: normal; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(1) { width: 9%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(2),
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(3) { width: 11.5%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(4),
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(5) { width: 7%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(6) { width: 8%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(7) { width: 10.5%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(8) { width: 10%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(9) { width: 8%; }
+.cons-table.tp-table--filters > thead > tr:first-child > :nth-child(10) { width: 17.5%; }
+.cons-table .tp-table__filters input.tp-input,
+.cons-table .tp-table__filters input.tp-table__filter-num,
+.cons-table .tp-table__filters select.tp-select { min-width: 0; max-width: none; }
+.cons-table td { overflow-wrap: anywhere; }
 /* Selo de situação na tabela: a largura do selo do sistema ("Acima do grupo" cabe em 7,75 rem). */
 .cons-flag { justify-content: center; width: 7.75rem; }
 .cons-dev--bad { color: var(--color-danger-text); font-weight: var(--tp-weight-semibold); }
@@ -6594,10 +6666,20 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 @keyframes ia-led-run { 0% { opacity: 1; } 50% { opacity: 0.15; } }
 @keyframes ia-ball-glow { 50% { transform: scale(1.12); filter: drop-shadow(0 0 4px rgb(var(--tp-brand-rgb) / 0.95)); } }
 
-/* O botão no cabeçalho escuro: o Tipê pequeno, aceso quando o painel está aberto. */
-.header__ia { width: 36px; padding: 0; }
+/* O atalho na barra escura de cima (R8, 24/12/2026): a marca e "Perguntar à ia.Transppass", num
+   botão com fundo e fio leves; aceso quando o painel está aberto. Abaixo de 1180 px fica só a marca. */
+.header__ia { width: auto; gap: 8px; padding: 0 12px 0 8px; border-radius: var(--tp-radius-md); background: rgb(255 255 255 / 0.07); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.header__ia:hover { background: rgb(255 255 255 / 0.12); }
 .header__ia .ia-bot .ia-orb svg { filter: none; }
-.header__ia.is-on { background: rgb(var(--tp-brand-rgb) / 0.16); }
+.header__ia-label { font-size: 13px; font-weight: var(--tp-weight-medium); line-height: 1; color: #e6e7e5; white-space: nowrap; }
+.header__ia-label .ia-name { font-weight: var(--tp-weight-semibold); color: var(--tp-orange-400); }
+.header__ia.is-on { background: rgb(var(--tp-brand-rgb) / 0.16); box-shadow: inset 0 0 0 1px rgb(var(--tp-brand-rgb) / 0.4); }
+@media (max-width: 1179px) { .header__ia { width: 36px; padding: 0; background: transparent; box-shadow: none; } .header__ia-label { display: none; } }
+/* Com trilha (OS aberta, consumo de um carro), a trilha precisa da barra: abaixo de 1440 px o atalho
+   fica só com a marca, como na prévia aprovada do segundo nível. Os botões da direita nunca encolhem. */
+@media (max-width: 1439px) { .header--trail .header__ia { width: 36px; padding: 0; background: transparent; box-shadow: none; } .header--trail .header__ia-label { display: none; } }
+.header__actions { flex: none; }
+.header__actions > * { flex: none; }
 .header__ia.is-off .ia-bot { filter: grayscale(1); opacity: 0.6; }
 
 /* --- O painel ------------------------------------------------------------ */
@@ -7171,6 +7253,25 @@ input.tp-input.avc__date { width: auto; min-width: 150px; height: 36px; }
 .dash-section { display: grid; gap: var(--tp-space-3); min-width: 0; }
 /* Os blocos da seção Agora ficam à mesma distância dos cartões do resto do sistema (16 px). */
 .dash-section--now { gap: var(--card-gap); }
+/* Tela larga: Indicadores de agora (3/5) e Carros em risco (2/5) na mesma fileira e na mesma altura. Os demais
+   blocos seguem com a largura inteira; o "dense" puxa o segundo dos dois para o lado do primeiro, na ordem que a
+   pessoa escolheu. Abaixo de 2200 px fica o arranjo de um cartão por linha. */
+@media (min-width: 2200px) {
+  .dash-section--now { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-flow: row dense; }
+  .dash-section--now > * { grid-column: 1 / -1; }
+  .dash-section--now > .sortable[data-sort-key='kpis'] { grid-column: span 3; display: flex; }
+  .dash-section--now > .sortable[data-sort-key='risk'] { grid-column: span 2; display: flex; }
+  .dash-section--now > .sortable[data-sort-key='kpis'] > .ccard,
+  .dash-section--now > .sortable[data-sort-key='risk'] > .ccard { flex: 1 1 auto; min-width: 0; }
+  /* Recolhido, o cartão não estica até a altura do vizinho. */
+  .dash-section--now > .sortable[data-sort-key='kpis'] > .ccard.is-collapsed,
+  .dash-section--now > .sortable[data-sort-key='risk'] > .ccard.is-collapsed { align-self: flex-start; }
+  /* Os três números ocupam a altura da fileira; o conteúdo de cada um fica no alto. */
+  .dash-section--now > .sortable[data-sort-key='kpis'] > .dash-kpis:not(.is-collapsed) { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+  .dash-section--now > .sortable[data-sort-key='kpis'] > .dash-kpis:not(.is-collapsed) .ccard__inner { display: flex; flex-direction: column; }
+  .dash-section--now > .sortable[data-sort-key='kpis'] .ccard__inner > .dash-kpis__grid { flex: 1 1 auto; }
+  .dash-section--now > .sortable[data-sort-key='kpis'] .dash-kpi__face--front { grid-template-rows: auto; align-content: start; }
+}
 /* Indicadores: o mesmo vão dos cartões (16 px) entre a faixa, o cartão da ia.Transppass e as duas grades. */
 .dash-section--indicators { margin-top: var(--tp-space-4); gap: var(--card-gap); }
 .dash-section--indicators > .dash-section__sentinel { margin-bottom: calc(var(--card-gap) * -1); }
@@ -7750,13 +7851,13 @@ body:has(.tp-modal-layer) .period__backdrop { z-index: calc(var(--tp-z-overlay) 
 @media (prefers-reduced-motion: reduce) { .alerts__trigger.is-hot svg { animation: none; } }
 
 .menu.alerts { width: min(460px, calc(100vw - 24px)); max-width: none; min-width: 0; max-height: min(76vh, 720px); padding: 0; gap: 0; overflow: hidden; display: flex; flex-direction: column; }
-.alerts__head { display: grid; gap: var(--tp-space-2); padding: var(--tp-space-3) var(--tp-space-4) var(--tp-space-2); border-bottom: var(--tp-border-thin) solid var(--color-border); }
+.alerts__head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--tp-space-3); padding: var(--tp-space-3) var(--tp-space-4); border-bottom: var(--tp-border-thin) solid var(--color-border); }
 .alerts__title { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
 .alerts__tabs { display: grid; grid-template-columns: 1fr 1fr; }
-.alerts__tabs .tp-segmented__item { justify-content: center; }
-.alerts__teams { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: var(--tp-space-2) var(--tp-space-4) 0; flex: none; }
-.alerts__teams .tp-segmented__item { justify-content: center; min-width: 0; padding-inline: 4px; white-space: nowrap; }
-.alerts__summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: var(--tp-space-2) var(--tp-space-4) 0; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); }
+.alerts__tabs .tp-segmented__item { justify-content: center; font-size: var(--tp-text-xs); }
+.alerts__head .alerts__tabs { justify-self: end; width: 100%; max-width: 300px; }
+.alerts__summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: var(--tp-space-3) var(--tp-space-4) 0; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); flex: none; }
+.alerts__summary select.tp-select.alerts__team { height: 32px; min-height: 32px; width: auto; min-width: 200px; max-width: 60%; padding-top: 0; padding-bottom: 0; font-size: var(--tp-text-sm); }
 .alerts__summary-new { color: var(--color-text-muted); font-weight: var(--tp-weight-medium); }
 .alerts__summary-new b { color: var(--color-text); font-weight: var(--tp-weight-bold); }
 .alerts__summary-late { display: inline-flex; align-items: center; gap: 8px; color: var(--color-pending-text); }
@@ -7781,7 +7882,6 @@ body:has(.tp-modal-layer) .period__backdrop { z-index: calc(var(--tp-z-overlay) 
 .alerts__dot.is-read { background: var(--color-border-strong, var(--color-border)); box-shadow: none; }
 .alerts__car { font-family: var(--tp-font-display); font-size: var(--tp-text-xl); font-weight: 700; line-height: 1; color: var(--color-text); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 .alerts__body { display: grid; gap: 2px; min-width: 0; }
-.alerts__kind { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--a-tone); white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .alerts__body b { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); line-height: 1.3; color: var(--color-text); white-space: normal; overflow-wrap: anywhere; }
 .alerts__detail { font-size: var(--tp-text-xs); color: var(--color-text-secondary); line-height: 1.35; display: block; white-space: normal; overflow-wrap: anywhere; }
 .alerts__time { display: grid; justify-items: end; gap: 2px; font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -7791,16 +7891,12 @@ li.is-read .alerts__body b { font-weight: var(--tp-weight-normal); color: var(--
 .alerts__foot { display: flex; justify-content: flex-end; padding: var(--tp-space-2) var(--tp-space-4); border-top: var(--tp-border-thin) solid var(--color-border); background: var(--color-surface-sunken); }
 /* Sobre a faixa cinza do rodapé o laranja de texto fica abaixo de 4,5:1: um degrau mais escuro no tema claro. */
 .alerts__foot .menu__link { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tp-text-xs); color: var(--tp-orange-800); }
-/* No escuro, o link volta ao laranja de texto e o título e os tipos em roxo e vermelho sobem um degrau (11 px em caixa alta). */
+/* No escuro, o link volta ao laranja de texto e o título sobe um degrau. */
 :root[data-theme='dark'] .alerts__foot .menu__link { color: var(--color-brand-text); }
 :root[data-theme='dark'] .alerts__title { color: var(--color-text-secondary); }
-:root[data-theme='dark'] .alerts__kind.is-pending { color: var(--color-pending-text); }
-:root[data-theme='dark'] .alerts__kind.is-critical { color: var(--color-danger-text); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .alerts__foot .menu__link { color: var(--color-brand-text); }
   :root:not([data-theme='light']) .alerts__title { color: var(--color-text-secondary); }
-  :root:not([data-theme='light']) .alerts__kind.is-pending { color: var(--color-pending-text); }
-  :root:not([data-theme='light']) .alerts__kind.is-critical { color: var(--color-danger-text); }
 }
 @media (max-width: 640px) {
   .menu.alerts { width: auto; max-height: calc(100dvh - var(--shell-header-h) - 24px); }
@@ -7853,6 +7949,18 @@ li.is-read .alerts__body b { font-weight: var(--tp-weight-normal); color: var(--
 .alerts__group span { font-weight: var(--tp-weight-normal); letter-spacing: 0; text-transform: none; }
 .alerts__group.is-new { align-items: center; color: var(--color-text-secondary); }
 .alerts__group.is-new i { width: 8px; height: 8px; border-radius: 50%; background: var(--color-text-secondary); }
+.alerts__group .alerts__group-late { color: var(--color-pending-text); font-weight: var(--tp-weight-semibold); }
+/* Pendências agrupadas por tipo: o tipo é o cabeçalho do grupo e a linha fica com título, detalhe e "Nova · Escalado". */
+.alerts__type { display: grid; gap: 4px; }
+.alerts__type-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.alerts__type:first-child .alerts__type-head { padding-top: 2px; }
+.alerts__type-head b { font-weight: var(--tp-weight-bold); font-variant-numeric: tabular-nums; }
+.alerts__type-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.alerts__type-list .alerts__body b { font-size: var(--tp-text-base); }
+.alerts__meta { margin-top: 2px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-bold); line-height: 1.3; color: var(--tp-graphite-700); }
+:root[data-theme='dark'] .alerts__meta { color: var(--color-text-secondary); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .alerts__meta { color: var(--color-text-secondary); } }
+li.is-seen .alerts__meta { color: var(--color-text-muted); }
 .alerts__new { font-style: normal; font-weight: var(--tp-weight-bold); color: var(--color-text-secondary); }
 .alerts__new::after { content: ' · '; color: var(--color-text-muted); }
 li.is-new .alerts__body b { font-weight: var(--tp-weight-bold); }
@@ -7860,7 +7968,6 @@ li.is-new .alerts__row:not(.is-critical):not(.is-pending) { background: var(--co
 li.is-seen .alerts__row { background: transparent; border-color: transparent; opacity: 0.68; }
 li.is-seen .alerts__row:hover { opacity: 1; background: var(--color-surface-hover); }
 li.is-seen .alerts__body b { font-weight: var(--tp-weight-medium); color: var(--color-text-secondary); }
-li.is-seen .alerts__kind { color: var(--color-text-muted); }
 
 /* OS: faixa do carro e do estado no topo; serviços à esquerda, caminho e tempo à direita. */
 .wo-band { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'car facts' 'car foot'; column-gap: var(--tp-space-5); row-gap: var(--tp-space-3); align-items: center; margin-bottom: 0; padding: var(--tp-space-5); }
@@ -7902,7 +8009,16 @@ li.is-seen .alerts__kind { color: var(--color-text-muted); }
   .wo-band__car { grid-template-columns: auto 1fr; justify-items: start; align-items: center; padding: 0 0 var(--tp-space-3); border-right: 0; border-bottom: var(--tp-border-thin) solid var(--color-border); }
   .wo-band__car .busr { width: 110px; }
 }
-/* Coluna da direita da OS: um painel só, com as seções separadas por fio. */
+/* Coluna da direita da OS: um cartão por assunto, com o espaço entre cartões do sistema (R17, 24/12/2026). */
+.wo-side-col { display: grid; gap: var(--card-gap, 16px); align-content: start; min-width: 0; }
+.wo-side-col > .tp-card { margin: 0; }
+/* Cada cartão da direita recolhe pelo botão no canto, como Serviços desta OS. */
+.wo-side-card__body { display: grid; gap: var(--tp-space-3); min-width: 0; }
+.wo-side-card .wo-gates { margin-top: 0; }
+.wo-side-col > .wo-side__sec + .wo-side__sec { border-top: var(--tp-border-thin) solid var(--color-card-border); }
+.wo-band__facts dd .wo-band__ref { font-size: var(--tp-text-sm); }
+/* Com Evento e OS de origem na faixa, seis fatos cabem numa linha em 1280. */
+.wo-band__facts.wo-band__facts--os { column-gap: 28px; }
 .wo-side { gap: 0; padding-block: var(--tp-space-2); }
 .wo-side__sec { display: grid; gap: var(--tp-space-3); padding-block: var(--tp-space-4); min-width: 0; }
 .wo-side__sec + .wo-side__sec { border-top: var(--tp-border-thin) solid var(--color-border); }
@@ -8571,6 +8687,12 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
    para selo, caixinha, contador e ponto.
    ========================================================================== */
 .gs-card.tp-card { display: block; padding: 0; overflow: hidden; }
+/* R12: a Planilha com título e recolher no canto, como os outros cartões da Garagem. O placar começa sob a dica. */
+.ccard.gs-card--head.tp-card { display: grid; gap: var(--tp-space-4); }
+.ccard.gs-card--head.is-collapsed { gap: 0; padding-bottom: 20px; }
+.gs-card--head > .gs-head { padding: 20px 64px 0 20px; }
+.gs-card--head > .gs-head > .ccard__toggle { top: 20px; right: 20px; }
+.gs-card--head .gs-stats { border-top: 1px solid var(--color-border); }
 /* A regra global de <button> não entra aqui: cada botão da planilha tem a sua. */
 .gs-card .gs-stat, .gs-card .gs-box, .gs-card .gs-icon, .gs-card .gs-attn__i, .gs-card .gs-fclear { font: inherit; min-width: 0; min-height: 0; margin: 0; transition: none; }
 .gs-card svg { max-width: none; flex: none; }
@@ -8943,6 +9065,12 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 .tbl-timeline .tl-pkg { display: block; }
 .tbl-timeline .tl-pkg > span { white-space: nowrap; }
 .tbl-timeline .tl-arrive.tl-arrive { white-space: nowrap; }
+/* Coluna Parada: selo com o dia embaixo, botão Programar no carro vencido ou a vencer, traço no resto,
+   todos na largura do selo e centrados nela. */
+.tbl-timeline .tl-stop { display: inline-grid; justify-items: center; gap: 4px; width: 7.75rem; vertical-align: middle; }
+.tbl-timeline .tl-stop--none { color: var(--color-text-secondary); }
+.tbl-timeline .tl-stop__when { font-size: var(--tp-text-xs); color: var(--color-text-secondary); white-space: nowrap; line-height: 1.2; }
+.tbl-timeline .tl-stop__btn.tl-stop__btn { width: 100%; justify-content: center; }
 @media (min-width: 1501px) {
   .tbl-timeline .tl-pkg { white-space: nowrap; }
   .tbl-timeline th:nth-child(5) { min-width: 180px; }
@@ -8957,6 +9085,10 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
   .tbl-timeline tr > :first-child, .tbl-panel tr > :first-child, .pvr__table tr > :first-child { padding-left: var(--tp-space-3); }
   .tbl-timeline tr > :last-child, .tbl-panel tr > :last-child, .pvr__table tr > :last-child { padding-right: var(--tp-space-3); }
   .tp-table.tbl-timeline td.tl-gap { white-space: normal; }
+  /* Linha do tempo com a coluna Parada (selo de 7,75rem) e Pendências: folga de 6 px entre colunas e os
+     filtros de texto e número cedem a largura mínima, para a tabela caber no cartão a 1280 px. */
+  .tp-table.tbl-timeline { --tp-cell-x: 6px; }
+  .tbl-timeline .tp-table__filters input.tp-input { min-width: 0; }
   .tp-table.tbl-panel th:nth-child(7) .tp-th-sort, .tp-table.tbl-panel th:nth-child(9) .tp-th-sort { white-space: normal; text-align: left; }
   /* O (i) da projeção fica na mesma linha do rótulo: o botão cede a largura dele. */
   .tp-table.tbl-panel th.is-num:nth-child(7) .tp-th-sort { text-align: right; max-width: calc(100% - 22px); }
@@ -9114,6 +9246,8 @@ a.tp-ref { text-decoration: underline; text-decoration-thickness: 1px; text-unde
 
 /* ==== Filas do Almoxarifado e da Limpeza (sq-): a leitura da Garagem, com o próximo passo na linha ==== */
 .sq-card .gs-stats { grid-template-columns: repeat(var(--sq-n, 5), minmax(0, 1fr)); }
+/* Tela larga: a fila para em 1.680 px, alinhada à esquerda como o título; o carro e o próximo passo ficam ao alcance do olho. */
+.sq-card:not(.sq-card--tv) { max-width: 1680px; }
 .sq-card [data-s='mark'] { --c: var(--color-text); --on: var(--color-surface); }
 .sq-stat__note { min-width: 0; font-size: var(--tp-text-xs); line-height: 16px; color: var(--color-text-muted); white-space: normal; overflow-wrap: anywhere; }
 .sq-scroll { overflow-x: auto; }
@@ -9248,6 +9382,18 @@ a.sq-link { display: inline-block; padding: 5px; margin: -5px; }
 /* Escuro: o fundo do ghost e a borda tem o mesmo tom do painel; divisor e Limpar recorte ganham contraste. */
 :root[data-theme='dark'] .wfleet__foot { border-top-color: var(--color-border-strong); }
 :root[data-theme='dark'] .wfleet__panel .tp-btn--ghost:not(:disabled) { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+/* R24 — Dentro de barra de filtros (Painel da frota, Consumo, OS, Garagem), o seletor de frota tem a forma das
+   listas vizinhas: mesma borda, letra normal, seta à direita e ícone cinza; com recorte, segue campo (sem laranja).
+   No cabeçalho do cartão (Preventiva, Dashboard) continua compacto. */
+:is(.tp-toolbar, .gs-tools) .wfleet .wperiod__trigger,
+:is(.tp-toolbar, .gs-tools) .wfleet .wperiod__trigger.is-vehicle { justify-content: flex-start; gap: 8px; border-color: var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-weight: var(--tp-weight-normal); }
+.tp-toolbar .wfleet .wperiod__trigger { min-width: 200px; min-height: 36px; padding: 4px 10px 4px 12px; font-size: var(--tp-text-base); }
+.wo-toolbar .wfleet .wperiod__trigger { font-size: var(--tp-text-sm); }
+:is(.tp-toolbar, .gs-tools) .wfleet .wperiod__trigger:hover { border-color: var(--color-border-strong); background: var(--color-surface); }
+:is(.tp-toolbar, .gs-tools) .wfleet .wperiod__icon { color: var(--color-text-muted); }
+:is(.tp-toolbar, .gs-tools) .wfleet .wperiod__label { flex: 1; text-align: left; }
+:is(.tp-toolbar, .gs-tools) .wfleet .wperiod__chevron { width: 14px; height: 14px; margin-left: auto; color: var(--color-text-muted); }
+:is(.tp-toolbar, .gs-tools) .wfleet__name { font-weight: var(--tp-weight-normal); }
 @media (max-width: 760px) {
   .wfleet__pop .wfleet__panel { width: auto; max-height: 92vh; border-radius: var(--tp-radius-lg) var(--tp-radius-lg) 0 0; }
   .wfleet__row { grid-template-columns: minmax(0, 1fr); }
@@ -9270,86 +9416,26 @@ a.sq-link { display: inline-block; padding: 5px; margin: -5px; }
   .is-unseen .fdf__bar i, .is-unseen .fdf__item-bar i { clip-path: none; }
 }
 
-/* Atalho da ia.Transppass: botão flutuante que muda de forma (21/12/2026, igual ao vídeo de
-   referência do cliente, na cor da marca). A forma e a luz são do SVG; aqui ficam a posição, o
-   recolhe na rolagem, o clarão da volta e o hover. O botão em si nunca muda de tamanho: o que se
-   move é o desenho de dentro, então o hover não liga e desliga. */
-.ia-edge {
-  position: fixed;
-  right: 22px;
-  top: 62vh;
-  z-index: 60;
-  width: 64px;
-  height: 64px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: #ffffff;
-  cursor: pointer;
-  transition: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.ia-edge:hover, .ia-edge:focus-visible, .ia-edge:active { background: transparent; }
-.ia-edge__orb { display: block; width: 64px; height: 64px; filter: drop-shadow(0 8px 16px rgb(var(--tp-brand-rgb) / 0.38)) drop-shadow(0 2px 4px rgb(var(--tp-brand-deep-rgb) / 0.25)); transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease; will-change: transform; }
-/* A marca viva (IaOrb): botão flutuante, cabeçalho e todo lugar onde a ia.Transppass aparece. */
+/* A marca viva (IaOrb): a forma e a luz são do SVG; aqui ficam o giro e a luz. */
 .ia-orb { display: inline-block; flex: none; width: var(--ia-orb, 32px); height: var(--ia-orb, 32px); line-height: 0; }
 .ia-orb svg { display: block; width: 100%; height: 100%; max-width: none; overflow: visible; filter: drop-shadow(0 calc(var(--ia-orb, 32px) * 0.06) calc(var(--ia-orb, 32px) * 0.12) rgb(var(--tp-brand-rgb) / 0.32)); }
-.ia-edge__orb .ia-orb svg { filter: none; }
 .ia-orb.is-live .ia-orb__spin { animation-duration: 7s; }
 .ia-orb.is-live .ia-orb__light--a { animation-duration: 2.4s; }
 .ia-orb.is-live .ia-orb__light--b { animation-duration: 1.8s; }
-.ia-edge:hover .ia-edge__orb { transform: scale(1.08); filter: drop-shadow(0 10px 22px rgb(var(--tp-brand-rgb) / 0.5)) drop-shadow(0 2px 4px rgb(var(--tp-brand-deep-rgb) / 0.25)); }
-.ia-edge:active .ia-edge__orb { transform: scale(0.93); transition-duration: 0.12s; }
-/* Rolando a tela: metade escondida na borda; parou, volta com mola. */
-.ia-edge.is-docked .ia-edge__orb { transform: translateX(54px); transition: transform 0.32s cubic-bezier(0.4, 0, 0.6, 1); }
-.ia-edge.is-docked:hover .ia-edge__orb { transform: translateX(0) scale(1.08); }
-.ia-edge.is-back .ia-edge__orb { transition: transform 0.6s cubic-bezier(0.34, 1.45, 0.5, 1); }
 /* A forma gira devagar; a luz passeia por dentro. */
 .ia-orb__spin { transform-box: fill-box; transform-origin: center; animation: ia-orb-spin 22s linear infinite; }
 .ia-orb__light { transform-box: fill-box; transform-origin: center; mix-blend-mode: screen; }
 .ia-orb__light--a { animation: ia-orb-light-a 6.5s ease-in-out infinite; }
 .ia-orb__light--b { animation: ia-orb-light-b 4.8s ease-in-out infinite; }
 .ia-orb__flash { opacity: 0; }
-.ia-edge.is-back .ia-orb__flash { animation: ia-orb-flash 0.9s ease-out; }
 .ia-orb__star--sm { transform-box: fill-box; transform-origin: center; animation: ia-orb-twinkle 2.8s ease-in-out infinite; }
 @keyframes ia-orb-spin { to { transform: rotate(360deg); } }
 @keyframes ia-orb-light-a { 0%, 100% { transform: translate(-9px, -8px); } 35% { transform: translate(10px, -4px); } 70% { transform: translate(2px, 11px); } }
 @keyframes ia-orb-light-b { 0%, 100% { transform: translate(8px, 10px) scale(1); } 40% { transform: translate(-10px, 4px) scale(1.25); } 75% { transform: translate(4px, -10px) scale(0.9); } }
 @keyframes ia-orb-flash { 0% { opacity: 0; } 30% { opacity: 0.95; } 100% { opacity: 0; } }
 @keyframes ia-orb-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.75; } }
-/* Balão do hover: fora da área do botão, sem receber o mouse; só a opacidade muda. */
-.ia-edge__tip {
-  position: absolute;
-  right: calc(100% + 12px);
-  top: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 10px 14px;
-  border-radius: var(--tp-radius-md);
-  background: var(--tp-graphite-900, #232423);
-  box-shadow: var(--shadow-overlay);
-  white-space: nowrap;
-  text-align: left;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-50%);
-  pointer-events: none;
-  transition: opacity 0.15s ease, visibility 0s linear 0.15s;
-}
-.ia-edge:hover .ia-edge__tip, .ia-edge:focus-visible .ia-edge__tip { opacity: 1; visibility: visible; transition: opacity 0.15s ease 0.08s, visibility 0s; }
-.ia-edge__title { font-size: 14px; font-weight: 600; color: #ffffff; }
-/* O nome sobre o balão escuro: o laranja de texto do tema escuro (400), para continuar laranja inteiro e legível. */
-.ia-edge__title .ia-name { color: var(--tp-orange-400); }
-.ia-edge__sub { font-size: 12px; font-weight: 400; color: var(--tp-graphite-300, #b5b8b4); }
-@media (max-width: 760px) { .ia-edge { display: none; } }
-@media print { .ia-edge { display: none; } }
 .ia-orb.is-still .ia-orb__spin, .ia-orb.is-still .ia-orb__light, .ia-orb.is-still .ia-orb__star--sm { animation: none; }
-@media (prefers-reduced-motion: reduce) { .ia-edge__orb, .ia-edge__tip { transition: none; } .ia-orb__spin, .ia-orb__light, .ia-orb__star--sm, .ia-edge.is-back .ia-orb__flash { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ia-orb__spin, .ia-orb__light, .ia-orb__star--sm { animation: none; } }
 
 /* Triagem: kit da falha e peças mais usadas, para pedir com um toque. */
 .tri-kit { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); font-size: var(--tp-text-sm); }
@@ -9810,13 +9896,13 @@ input.tp-input.account__pin { height: 36px; font-size: var(--tp-text-md); letter
 
 .wa-tl { display: flex; align-items: flex-end; flex-wrap: wrap; row-gap: 6px; }
 .wa-tl__p { display: grid; justify-items: center; gap: 3px; min-width: 42px; font-size: var(--tp-text-xs); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
-.wa-tl__p i { width: 12px; height: 12px; border-radius: 999px; background: var(--color-pending-solid); }
+.wa-tl__p i { width: 12px; height: 12px; border-radius: 999px; background: var(--color-text-secondary); }
 .wa-tl__gap { position: relative; flex: 0 1 44px; min-width: 22px; height: 2px; margin-bottom: 21px; background: var(--color-border-strong); }
 .wa-tl__gap span { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: var(--tp-text-xs); color: var(--color-text-secondary); white-space: nowrap; }
 
 .wa-tls { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: var(--tp-text-sm); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .wa-tls__dots { display: inline-flex; gap: 4px; }
-.wa-tls__dots i { width: 9px; height: 9px; border-radius: 999px; background: var(--color-pending-solid); }
+.wa-tls__dots i { width: 9px; height: 9px; border-radius: 999px; background: var(--color-text-secondary); }
 .wa-chain { display: grid; gap: 12px; }
 .wa-eps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .wa-eps li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--color-border-subtle); }
@@ -9835,7 +9921,7 @@ input.tp-input.account__pin { height: 36px; font-size: var(--tp-text-md); letter
 .wa-cause__list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 180px) auto; align-items: center; gap: 12px; }
 .wa-cause__list b { font-size: var(--tp-text-base); min-width: 0; overflow-wrap: anywhere; }
 .wa-cause__bar { display: block; height: 6px; border-radius: 999px; background: var(--color-border); overflow: hidden; }
-.wa-cause__bar i { display: block; height: 100%; border-radius: 999px; background: var(--color-pending-solid); }
+.wa-cause__bar i { display: block; height: 100%; border-radius: 999px; background: var(--color-text-secondary); }
 .wa-cause__n { min-width: 64px; text-align: right; font-size: var(--tp-text-sm); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wa-cause__part { margin: 0; padding-top: 10px; border-top: 1px solid var(--color-border-subtle); font-size: var(--tp-text-sm); line-height: 1.45; color: var(--color-text-secondary); }
 .wa-cause__part b { color: var(--color-text); }
@@ -9849,6 +9935,17 @@ input.tp-input.account__pin { height: 36px; font-size: var(--tp-text-md); letter
 .wa-alert__t { display: inline-flex; align-items: center; gap: 6px; color: var(--color-warning-text); font-size: var(--tp-text-base); }
 .wa-alert--compact { margin-bottom: var(--tp-space-3); padding: 12px 14px; }
 .wa-alert--compact .wa-eps li { padding: 6px 0; }
+/* R11: no painel Liberar, o aviso em duas linhas (título + causa mais comum) e o caso inteiro em "Ver o caso". */
+.wa-alert--compact { gap: 12px; padding: 12px 12px 12px 16px; }
+.wa-alert--compact .wa-alert__one { gap: 6px; }
+.wa-sum__top { display: flex; align-items: center; gap: 12px; }
+.wa-sum__top .wa-alert__t { margin-right: auto; font-weight: 700; }
+.wa-alert .wa-sum__btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 32px; padding: 0 10px 0 12px; }
+.wa-sum__btn svg { transition: transform 200ms ease; }
+.wa-sum__btn[aria-expanded='true'] svg { transform: rotate(180deg); }
+.wa-sum__p { margin: 0; padding-right: 8px; font-size: var(--tp-text-sm); line-height: 1.45; color: var(--color-text); }
+.wa-sum__p b { font-weight: 600; }
+.wa-alert--compact .wa-chain { margin-top: 6px; }
 
 .wa-summary { margin: 0; color: var(--color-text-secondary); font-size: var(--tp-text-sm); max-width: 90ch; }
 .wa-summary b { color: var(--color-text); }
@@ -10122,6 +10219,11 @@ input.tp-input.is-masked { -webkit-text-security: disc; text-security: disc; }
 .sq-nb { white-space: nowrap; }
 /* Só de 1440 px de janela em diante: antes disso a coluna de ação de 320 px deixa a Falha com menos de 150 px. */
 @media (min-width: 1440px) { .sq-card--field:not(.sq-card--tv) .sq-table--fixed th.fsq-c-ev { width: 184px; } }
+/* Tela larga: o despacho do PAM ("PAM · faltam 0 min · APOIO-07 · há 1h25") cabe numa linha; a Falha continua a coluna larga. */
+@media (min-width: 1760px) { .sq-card--field:not(.sq-card--tv) .sq-table--fixed th.fsq-c-ev { width: 300px; } }
+/* Botão cinza da fila: com o cursor no próprio botão ele escurece mais que o tom que ganha com o cursor na linha. */
+.sq-card:not(.sq-card--tv) .tp-btn--ghost.sq-btn:hover:not(:disabled),
+.sq-card:not(.sq-card--tv) tbody tr:hover td .tp-btn--ghost.sq-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 17%); color: var(--color-btn-text); }
 /* Socorro entre 1341 e 1400 px de janela: há largura para os dois botões lado a lado e a linha volta aos 64 px. */
 @media (min-width: 1341px) and (max-width: 1400px) {
   .sq-card--field:not(.sq-card--tv) .sq-table--fixed th.sq-c-act { width: 280px; }

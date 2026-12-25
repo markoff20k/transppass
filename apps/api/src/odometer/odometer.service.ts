@@ -259,16 +259,16 @@ export class OdometerService {
   private async notifyDegradation(vehicleId: string, lastReadingAt: Date): Promise<void> {
     const vehicle = await this.prisma.vehicle.findUnique({
       where: { id: vehicleId },
-      select: { code: true },
+      select: { code: true, ccoPrefix: true },
     });
 
     await this.prisma.notification.create({
       data: {
         role: UserRole.PCM,
-        title: `Projeção de km degradada — carro ${vehicle?.code ?? vehicleId}`,
+        title: `Km do carro ${vehicle?.ccoPrefix ?? vehicle?.code ?? vehicleId} sem leitura recente`,
         body:
           `Sem leitura de odômetro desde ${lastReadingAt.toLocaleDateString('pt-BR')}. ` +
-          `A projeção segue publicada em modo degradado até o próximo lançamento.`,
+          `A projeção de km segue publicada até o próximo lançamento.`,
         entity: 'Vehicle',
         entityId: vehicleId,
       },

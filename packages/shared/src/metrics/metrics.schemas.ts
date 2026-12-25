@@ -62,11 +62,11 @@ export const METRIC_KEY_LABELS: Record<MetricKey, string> = {
   MKBF: 'MKBF (km)',
   FLEET_AVAILABILITY: 'Disponibilidade da frota',
   DOWNTIME_BY_CAUSE: 'Indisponibilidade (min)',
-  FIELD_RESOLUTION: 'Resolução em campo',
+  FIELD_RESOLUTION: 'Resolução na rua',
   PREVENTIVE_ADHERENCE: 'Aderência à preventiva',
   INTERNAL_REWORK: 'Retrabalho interno',
   ADOPTION: 'Adoção do processo',
-  TRIAGE_SLA: 'SLA de triagem (mediana, s)',
+  TRIAGE_SLA: 'Prazo da triagem (mediana, s)',
 };
 
 export const metricsHistoryQuerySchema = z.object({

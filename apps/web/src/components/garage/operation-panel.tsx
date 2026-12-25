@@ -56,7 +56,7 @@ export function OperationOffPanel({ row, onClose }: { row: GarageSheetRow; onClo
             <p className="gp-row__v">{dayLabel(eta)}</p>
           </div>
           <Stepper
-            label="Previsão de saída, em passos de 30 minutos"
+            label="Previsão de saída, de 30 em 30 minutos"
             value={hm.format(eta)}
             onMinus={() => setEta((v) => Math.max(floor, v - STEP_MS))}
             onPlus={() => setEta((v) => v + STEP_MS)}

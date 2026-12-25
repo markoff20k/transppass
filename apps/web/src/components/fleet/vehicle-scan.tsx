@@ -111,7 +111,7 @@ export function VehicleScanTab({ vehicleId }: { vehicleId: string }) {
           <h3>Raio-x · {isDefault ? 'últimos 90 dias' : rangeLabel(used.from, used.to)}</h3>
           <span className="chart__hint">
             {fmtDay(used.from)} a {fullDay(used.to)} · comparado com o grupo {s.group.name} ({formatNumber(s.group.cars)} carros) e a frota
-            {s.fellBack && s.dataThrough ? ` · km recebido até ${fmtDay(s.dataThrough)}` : ''}
+            {s.fellBack && s.dataThrough ? ` · dados atualizados até ${fmtDay(s.dataThrough)}` : ''}
             {s.breakdownsThrough ? ` · quebras e MKBF até ${fmtDay(s.breakdownsThrough)}` : ''}
           </span>
         </div>
@@ -227,7 +227,7 @@ function Now({ s }: { s: VehicleScan }) {
   const firstSystem = s.reincidence.systems[0];
   const p = s.preventive;
   const next = n.bacalhau
-    ? 'Cobrar a peça com o Almoxarifado: o carro está parado aguardando peça.'
+    ? 'Cobrar a peça com o Almoxarifado: o carro está em Bacalhau.'
     : wo
       ? `${wo.owner ? `Com ${wo.owner}: ` : ''}${wo.action ?? wo.stage}${wo.action && !/[.!]$/.test(wo.action) ? '.' : ''}`
       : n.awaitingEntry.length
@@ -241,11 +241,11 @@ function Now({ s }: { s: VehicleScan }) {
               ? `Encaixar a preventiva ${p.name} na próxima parada.`
               : 'Nada pendente agora: acompanhar o carro.';
   return (
-    <CollapsibleCard id="carro.raiox.agora" className="tp-card vscan__card" label="Situação agora" head={<div><h3>Situação agora</h3><span className="chart__hint">OS, pedidos de material e o próximo passo</span></div>}>
+    <CollapsibleCard id="carro.raiox.agora" className="tp-card vscan__card" label="Situação agora" head={<div><h3>Situação agora</h3><span className="chart__hint">OS, solicitações de material e o próximo passo</span></div>}>
       <dl className="vscan__facts">
         <div>
           <dt>Estado</dt>
-          <dd>{inOffice ? <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} /> : <>{VEHICLE_STATUS_LABELS[n.status] ?? n.status}{n.bacalhau ? ' · aguardando peça' : ''}</>}</dd>
+          <dd>{inOffice ? <OfficeStatusBadge of={inOffice} title={inOffice.workOrderCode} /> : <>{VEHICLE_STATUS_LABELS[n.status] ?? n.status}{n.bacalhau ? ' · Bacalhau' : ''}</>}</dd>
         </div>
         <div>
           <dt>OS aberta</dt>
@@ -276,7 +276,7 @@ function Now({ s }: { s: VehicleScan }) {
           </dd>
         </div>
         <div>
-          <dt>Pedidos de material</dt>
+          <dt>Solicitações de material</dt>
           <dd>
             {n.requests.length ? (
               <ul className="vscan__reqs">
@@ -369,7 +369,7 @@ function CostAndPreventive({ s }: { s: VehicleScan }) {
           <dd>{s.components.length ? s.components.map((x) => `${x.label} ${x.lifePct}%`).join(' · ') : <span className="tp-muted">nenhum</span>}</dd>
         </div>
       </dl>
-      <p className="vscan__foot tp-muted">Só peças: mão de obra não entra.{c.fellBack && c.dataThrough ? ` Peças recebidas até ${fmtDay(c.dataThrough)}.` : ''}</p>
+      <p className="vscan__foot tp-muted">Só peças: mão de obra não entra.{c.fellBack && c.dataThrough ? ` Dados atualizados até ${fmtDay(c.dataThrough)}.` : ''}</p>
     </CollapsibleCard>
   );
 }

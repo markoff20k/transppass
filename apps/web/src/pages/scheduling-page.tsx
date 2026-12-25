@@ -74,7 +74,7 @@ export function SchedulingPage() {
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Preventiva',
-    description: 'Da quilometragem à janela: projeção diária, escopo somando pacote e backlog, kit em D-1 e equipe reservada.',
+    description: 'Da quilometragem à janela: projeção diária, escopo somando o pacote e as pendências do carro, kit na véspera e equipe reservada.',
     actions: (
       <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setPanel({ kind: 'create' })}>
         <Plus size={14} /> Programar parada
@@ -111,6 +111,8 @@ export function SchedulingPage() {
     .filter((d) => !!d && d.slice(0, 10) >= today)
     .sort()[0];
   const stopsNoKit = (schedules.data ?? []).filter((s) => !s.kitReady).length;
+  // O dia de cada parada, para a coluna Parada da linha do tempo (a linha traz só o id e o estado).
+  const stopById = new Map((schedules.data ?? []).map((s) => [s.id, s]));
 
   // Filtros por coluna, salvos na conta: os números do topo contam a frota inteira, a tabela só o que passa.
   const filters = useTableFilters('preventiva', rows, [
@@ -119,9 +121,9 @@ export function SchedulingPage() {
     { key: 'currentKm', kind: 'number', label: 'km atual', get: (r) => r.currentKm },
     { key: 'odometer', kind: 'select', label: 'leitura do odômetro', get: (r) => (r.isKmDegraded ? ODOMETER_LATE : ODOMETER_OK), options: [ODOMETER_LATE, ODOMETER_OK] },
     { key: 'window', kind: 'select', label: 'próxima janela', get: (r) => r.nextPackageName, all: 'Todas' },
-    { key: 'alert', kind: 'select', label: 'situação da janela', get: (r) => WINDOW_ALERT_LABELS[r.alert], options: Object.values(WINDOW_ALERT_LABELS), all: 'Todas' },
+    { key: 'alert', kind: 'select', label: 'situação da janela', get: (r) => WINDOW_ALERT_LABELS[r.alert], options: Object.values(WINDOW_ALERT_LABELS), all: 'Todas', renamed: { 'Vence em 1.000 km': 'Próximo ao prazo', 'No prazo': 'Dentro do prazo' } },
     { key: 'arrival', kind: 'select', label: 'chegada à janela', get: (r) => arrivalLabel(r), options: ARRIVAL_LABELS, all: 'Todas' },
-    { key: 'backlog', kind: 'number', label: 'backlog', get: (r) => r.backlogCount, placeholder: '>0' },
+    { key: 'backlog', kind: 'number', label: 'pendências', get: (r) => r.backlogCount, placeholder: '>0' },
     { key: 'schedule', kind: 'select', label: 'parada', get: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP), all: 'Todas' },
   ], { car: (r) => r.vehicleCode });
   const stopFilters = useTableFilters('preventiva.paradas', schedules.data ?? [], [
@@ -197,20 +199,20 @@ export function SchedulingPage() {
           status={overdue === 0 ? { label: 'Nenhuma vencida', good: true } : undefined}
           distribution={[
             { tone: 'pending', value: overdue, label: 'vencidas' },
-            { tone: 'warn', value: dueSoon, label: 'a vencer' },
-            { tone: 'good', value: onTime, label: 'no prazo' },
+            { tone: 'warn', value: dueSoon, label: 'próximo ao prazo' },
+            { tone: 'good', value: onTime, label: 'dentro do prazo' },
             { tone: 'neutral', value: noWindow, label: 'sem janela' },
           ]}
         />
         <Kpi
-          name="Vencem em 1.000 km"
+          name="Próximo ao prazo"
           value={dueSoon}
           tone="warn"
           reading="até 1.000 km ou na tolerância"
           readingExtra={dueSoon > 0 ? ` · ${dueSoonNoStop} sem parada` : undefined}
           action={dueSoon > 0 ? { label: `Ver ${cars(dueSoon)}`, short: 'Ver', onClick: () => toggleAlert('due-soon') } : undefined}
           selected={dueSoon > 0 ? alertFilter === WINDOW_ALERT_LABELS['due-soon'] : undefined}
-          status={dueSoon === 0 ? { label: 'Nenhuma a vencer', good: true } : undefined}
+          status={dueSoon === 0 ? { label: 'Nenhuma próxima', good: true } : undefined}
         />
         <Kpi
           name="Paradas programadas"
@@ -242,7 +244,7 @@ export function SchedulingPage() {
           name="Kits para hoje"
           value={kits.isSuccess ? kitsLate : null}
           tone="warn"
-          reading={kits.isSuccess ? 'separação em D-1' : 'não foi possível carregar'}
+          reading={kits.isSuccess ? 'separação na véspera' : 'não foi possível carregar'}
           action={
             kitsLate > 0
               ? {
@@ -303,7 +305,7 @@ export function SchedulingPage() {
                   <SortTh col="window" sort={sort} onSort={toggleSort}>Próxima janela</SortTh>
                   <SortTh col="kmToWindow" sort={sort} onSort={toggleSort} className="is-num">Faltam</SortTh>
                   <SortTh col="windowDate" sort={sort} onSort={toggleSort}>Chega em</SortTh>
-                  <SortTh col="backlog" sort={sort} onSort={toggleSort} className="is-num">Backlog</SortTh>
+                  <SortTh col="backlog" sort={sort} onSort={toggleSort} className="is-num">Pendências</SortTh>
                   <SortTh col="schedule" sort={sort} onSort={toggleSort}>Parada</SortTh>
                 </tr>
                 <FilterRow filters={filters} />
@@ -355,11 +357,32 @@ export function SchedulingPage() {
                       {arrived(r) ? 'já chegou' : r.projectedWindowDate ? `${formatDate(r.projectedWindowDate)} · ${r.daysToWindow}d` : '—'}
                     </td>
                     <td className="is-num">{r.backlogCount || '—'}</td>
-                    <td>
+                    {/* A coluna só fala quando há parada: o selo com o dia logo abaixo. Sem parada, o carro vencido
+                        ou a vencer ganha o próximo passo (Programar); os outros ficam com o traço. */}
+                    <td className="tl-stop-cell">
                       {r.scheduleStatus ? (
-                        <span className={`tp-badge tp-badge--status ${scheduleBadge(r.scheduleStatus)}`}>{SCHEDULE_STATUS_LABELS[r.scheduleStatus]}</span>
+                        <span className="tl-stop">
+                          <span className={`tp-badge tp-badge--status ${scheduleBadge(r.scheduleStatus)}`}>{SCHEDULE_STATUS_LABELS[r.scheduleStatus]}</span>
+                          {r.scheduleId && stopDay(stopById.get(r.scheduleId), r.scheduleStatus, today) && (
+                            <span className="tl-stop__when">{stopDay(stopById.get(r.scheduleId), r.scheduleStatus, today)}</span>
+                          )}
+                        </span>
+                      ) : r.alert === 'overdue' || r.alert === 'due-soon' ? (
+                        <span className="tl-stop">
+                          <button
+                            type="button"
+                            className="tp-btn tp-btn--secondary tp-btn--sm tl-stop__btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPanel({ kind: 'create', row: r });
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            Programar
+                          </button>
+                        </span>
                       ) : (
-                        <span className="tp-badge tp-badge--status">{NO_STOP}</span>
+                        <span className="tl-stop tl-stop--none" aria-label={NO_STOP}>—</span>
                       )}
                     </td>
                   </tr>
@@ -431,11 +454,11 @@ export function SchedulingPage() {
           id="preventiva.kits"
           className="tp-card kc-anchor"
           headClassName="tp-card__head"
-          label="Kits em D-1"
+          label="Kits da véspera"
           head={
             <div>
-              <h3>Kits em D-1</h3>
-              <span className="chart__hint">o que o Estoque separa na véspera</span>
+              <h3>Kits da véspera</h3>
+              <span className="chart__hint">o que o Almoxarifado separa na véspera</span>
             </div>
           }
         >
@@ -493,8 +516,8 @@ const ODOMETER_LATE = 'Odômetro atrasado';
 const ODOMETER_OK = 'Odômetro em dia';
 const WINDOW_ALERT_LABELS: Record<KmTimelineRow['alert'], string> = {
   overdue: 'Vencida',
-  'due-soon': 'Vence em 1.000 km',
-  ok: 'No prazo',
+  'due-soon': 'Próximo ao prazo',
+  ok: 'Dentro do prazo',
   unknown: 'Sem janela',
 };
 
@@ -510,6 +533,19 @@ function arrivalLabel(r: KmTimelineRow): string {
   if (days <= 15) return ARRIVAL_LABELS[2];
   if (days <= 30) return ARRIVAL_LABELS[3];
   return ARRIVAL_LABELS[4];
+}
+
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+/** O dia da parada embaixo do selo: "seg 28/12"; "hoje" no dia; em execução, "desde hoje" ou "desde 22/12". */
+function stopDay(s: ScheduleSummary | undefined, status: ScheduleStatus, today: string): string | null {
+  const iso = s ? s.plannedDate ?? s.projectedDate : null;
+  if (!iso) return null;
+  const day = new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const [, m, d] = day.split('-');
+  const dm = `${d}/${m}`;
+  const weekday = WEEKDAYS[new Date(`${day}T12:00:00`).getDay()];
+  if (status === ScheduleStatus.IN_EXECUTION) return day === today ? 'desde hoje' : `desde ${weekday} ${dm}`;
+  return day === today ? `hoje ${dm}` : `${weekday} ${dm}`;
 }
 
 function scheduleBadge(s: ScheduleStatus): string {
@@ -531,7 +567,7 @@ function scheduleBadge(s: ScheduleStatus): string {
 const gateText = (ok: boolean) => (ok ? 'Pronto' : 'Pendente');
 /** Como o kit, a equipe e a origem do escopo eram escritos antes: o filtro salvo na conta com esse texto segue valendo. */
 const GATE_RENAMED = { ok: 'Pronto', pendente: 'Pendente' };
-const SCOPE_RENAMED = { pacote: 'Pacote', backlog: 'Backlog' };
+const SCOPE_RENAMED = { pacote: 'Pacote', backlog: 'Pendência', Backlog: 'Pendência' };
 
 function Gate({ ok }: { ok: boolean }) {
   return <span className={`tp-gate${ok ? ' tp-gate--open' : ''}`} style={{ fontSize: 'var(--tp-text-sm)' }}>{gateText(ok)}</span>;
@@ -573,7 +609,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
       void detail.refetch();
       onChanged();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha na operação'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível atualizar a parada. Tente novamente.'),
   });
 
   const close = () => {
@@ -584,7 +620,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
 
   const scopeFilters = useTableFilters('preventiva.escopo', detail.data?.scope ?? [], [
     { key: 'item', kind: 'text', label: 'item', get: (s) => s.description, placeholder: 'Descrição' },
-    { key: 'kind', kind: 'select', label: 'origem', get: (s) => (s.kind === 'task' ? 'Pacote' : 'Backlog'), all: 'Todas', renamed: SCOPE_RENAMED },
+    { key: 'kind', kind: 'select', label: 'origem', get: (s) => (s.kind === 'task' ? 'Pacote' : 'Pendência'), all: 'Todas', renamed: SCOPE_RENAMED },
     { key: 'specialty', kind: 'select', label: 'especialidade', get: (s) => s.specialtyName, all: 'Todas' },
     { key: 'minutes', kind: 'number', label: 'minutos', get: (s) => s.estimatedMinutes },
   ]);
@@ -673,7 +709,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           <dl className="tp-facts">
             <div><dt>Data programada</dt><dd>{d.plannedDate ? formatDate(d.plannedDate) : <span className="tp-muted">a definir</span>}</dd></div>
             <div><dt>Chega à janela</dt><dd>prevista {formatDate(d.projectedDate)}</dd></div>
-            <div><dt>Kit</dt><dd>{d.kit ? <>{KIT_STATUS_LABELS[d.kit.status]}{d.kit.dueDate && <span className="tp-muted"> · D-1 {formatDate(d.kit.dueDate)}</span>}</> : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
+            <div><dt>Kit</dt><dd>{d.kit ? <>{KIT_STATUS_LABELS[d.kit.status]}{d.kit.dueDate && <span className="tp-muted"> · véspera {formatDate(d.kit.dueDate)}</span>}</> : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
             <div><dt>Equipe</dt><dd>{d.reservations.length === 0 ? <span className="tp-muted">não reservada</span> : d.reservations.map((r) => `${r.headcount}× ${r.specialtyName}`).join(', ')}</dd></div>
           </dl>
 
@@ -683,14 +719,14 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
                 <h3>Travas da saída da escala</h3>
                 <ul className="tp-gates">
                   <li className={`tp-gate${d.plannedDate ? ' tp-gate--open' : ''}`}>Data definida</li>
-                  <li className={`tp-gate${d.kitReady ? ' tp-gate--open' : ''}`}>Kit separado em D-1 pelo Estoque</li>
+                  <li className={`tp-gate${d.kitReady ? ' tp-gate--open' : ''}`}>Kit separado na véspera pelo Almoxarifado</li>
                   <li className={`tp-gate${d.teamReserved ? ' tp-gate--open' : ''}`}>Equipe reservada pela Manutenção</li>
                 </ul>
               </div>
 
               <div className="tp-stack tp-stack--tight">
                 <div className="tp-card__head">
-                  <h3>Escopo: pacote e backlog · {d.scope.length} {d.scope.length === 1 ? 'item' : 'itens'}</h3>
+                  <h3>Escopo: pacote e pendências · {d.scope.length} {d.scope.length === 1 ? 'item' : 'itens'}</h3>
                   <FilterTools filters={scopeFilters} />
                 </div>
                 <div className="tp-table-wrap">
@@ -704,7 +740,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
                       {scopeFilters.rows.map((s) => (
                         <tr key={s.id}>
                           <td className="is-wrap">{s.description}</td>
-                          <td className={s.kind === 'backlog' ? 'pvr-origin is-backlog' : 'pvr-origin'}>{s.kind === 'task' ? 'Pacote' : 'Backlog'}</td>
+                          <td className={s.kind === 'backlog' ? 'pvr-origin is-backlog' : 'pvr-origin'}>{s.kind === 'task' ? 'Pacote' : 'Pendência'}</td>
                           <td className="tp-muted">{s.specialtyName ?? '—'}</td>
                           <td className="is-num">{s.estimatedMinutes ?? '—'}</td>
                         </tr>
@@ -735,7 +771,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           {mode === 'reschedule' && (
             <div className="tp-stack">
               <h3>Reprogramar</h3>
-              <div className="tp-alert tp-alert--warning">Kit e equipe voltam a pendente: D-1 é da nova data. Estoque, Manutenção e Plantão são notificados.</div>
+              <div className="tp-alert tp-alert--warning">Kit e equipe voltam a pendente: a véspera passa a ser a da nova data. Almoxarifado, Manutenção e Plantão são notificados.</div>
               <div className="tp-field" {...rescheduleReq.mark('rs-date')}>
                 <label className="tp-label" htmlFor="rs-date">Nova data <span className="tp-label__required">obrigatório</span></label>
                 <input id="rs-date" className="tp-input" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />

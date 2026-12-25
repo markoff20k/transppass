@@ -22,7 +22,7 @@ const KIND_LABEL: Record<MaintenancePendingKind, string> = {
   close: 'Encerrar',
   material: 'Material',
   queue: 'Fila',
-  unassigned: 'Sem técnico',
+  unassigned: 'Sem mecânico',
   inspection: 'Inspeção',
   backlog: 'Preventiva',
 };

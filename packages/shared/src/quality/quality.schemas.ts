@@ -44,8 +44,8 @@ export type PartRejectionReason = keyof typeof PART_REJECTION_REASONS;
 
 export const WARRANTY_CLAIM_LABELS = {
   NONE: 'Sem reclamação',
-  OPENED: 'Reclamação aberta',
-  ACCEPTED: 'Aceita pelo fornecedor',
+  OPENED: 'Garantia aberta',
+  ACCEPTED: 'Aceita',
   DENIED: 'Negada',
 } as const;
 export type WarrantyClaimStatus = keyof typeof WARRANTY_CLAIM_LABELS;

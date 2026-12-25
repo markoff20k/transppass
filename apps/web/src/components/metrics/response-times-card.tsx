@@ -74,11 +74,11 @@ export function ResponseTimesCard({ month }: { month: ReferenceMonth }) {
       {q.isPending ? (
         <BrandLoader size={44} label="Calculando o tempo de resposta" />
       ) : q.isError || !q.data || !total ? (
-        <p className="tp-error">Falha ao carregar o tempo de resposta.</p>
+        <p className="tp-error">Não foi possível carregar o tempo de resposta. Tente novamente.</p>
       ) : (
         <RefreshVeil active={q.isPlaceholderData} label={`Calculando ${formatMonth(month)}`}>
           <div className="resp">
-            <KpiRow label="Tempo de resposta das equipes">
+            <KpiRow label="Tempo de resposta das equipes" stack>
               <Kpi name="Esperas resolvidas" value={total.resolved} reading={`${total.opened.toLocaleString('pt-BR')} abriram no mês`} />
               <Kpi
                 name="Mediana da espera"

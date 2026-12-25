@@ -81,7 +81,7 @@ export class TechniciansService {
 
   async addTraining(technicianId: string, input: CreateTrainingInput, actorId: string): Promise<TrainingRow[]> {
     const tech = await this.prisma.technician.findUnique({ where: { id: technicianId } });
-    if (!tech) throw new NotFoundException('Técnico não encontrado');
+    if (!tech) throw new NotFoundException('Mecânico não encontrado');
     await this.prisma.technicianTraining.create({ data: { technicianId, kind: input.kind, title: input.title, completedAt: input.completedAt, validUntil: input.validUntil ?? null, hours: input.hours ?? null, note: input.note ?? null } });
     await this.audit.write({ actorId, action: 'technician.training.add', entity: 'Technician', entityId: technicianId, after: { kind: input.kind, title: input.title } });
     return this.listTrainings(technicianId);
@@ -95,7 +95,7 @@ export class TechniciansService {
 
   async create(input: CreateTechnicianInput, actorId: string): Promise<TechnicianRow> {
     const clash = await this.prisma.technician.findUnique({ where: { registration: input.registration } });
-    if (clash) throw new ConflictException(`Já existe técnico com a matrícula ${input.registration}`);
+    if (clash) throw new ConflictException(`Já existe mecânico com a matrícula ${input.registration}`);
     const row = await this.prisma.technician.create({ data: input });
     await this.audit.write({ actorId, action: 'technician.create', entity: 'Technician', entityId: row.id, after: { registration: row.registration, level: row.level } });
     return (await this.list(false)).find((t) => t.id === row.id)!;
@@ -103,10 +103,10 @@ export class TechniciansService {
 
   async update(id: string, input: UpdateTechnicianInput, actorId: string): Promise<TechnicianRow> {
     const before = await this.prisma.technician.findUnique({ where: { id } });
-    if (!before) throw new NotFoundException('Técnico não encontrado');
+    if (!before) throw new NotFoundException('Mecânico não encontrado');
     if (input.registration && input.registration !== before.registration) {
       const clash = await this.prisma.technician.findUnique({ where: { registration: input.registration } });
-      if (clash) throw new ConflictException(`Já existe técnico com a matrícula ${input.registration}`);
+      if (clash) throw new ConflictException(`Já existe mecânico com a matrícula ${input.registration}`);
     }
     await this.prisma.technician.update({ where: { id }, data: input });
     await this.audit.write({ actorId, action: 'technician.update', entity: 'Technician', entityId: id, before: { level: before.level, isActive: before.isActive }, after: input });

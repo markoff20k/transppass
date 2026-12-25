@@ -130,7 +130,7 @@ export function EventViewModal({
         <div className="tp-alert tp-alert--danger" role="alert">
           {notFound
             ? 'Evento não encontrado. Ele pode ter sido removido ou o link está incompleto.'
-            : 'Não foi possível abrir o evento agora. Tente de novo em instantes.'}
+            : 'Não foi possível abrir o evento agora. Tente novamente em instantes.'}
         </div>
       ) : (
         <BrandLoader size={44} label="Carregando evento" />
@@ -199,8 +199,8 @@ function EventBody({
             )}
           </Fact>
         )}
-        <Fact label="Segurança">{event.flags.isSafety ? 'Sim — não volta à linha nem pode ser deferido' : 'Não'}</Fact>
-        <Fact label="Pode ser deferido">{event.flags.isDeferrable ? 'Sim' : 'Não'}</Fact>
+        <Fact label="Segurança">{event.flags.isSafety ? 'Sim — não volta à linha nem pode ser adiado' : 'Não'}</Fact>
+        <Fact label="Pode esperar">{event.flags.isDeferrable ? 'Sim' : 'Não'}</Fact>
       </Section>
 
       <Section title="Relato">
@@ -258,7 +258,7 @@ function EventBody({
       </Section>
 
       {(parts.data?.length ?? 0) > 0 && (
-        <Section title="Peças pedidas na triagem">
+        <Section title="Peças solicitadas na triagem">
           {parts.data!.map((r) => (
             <Fact key={r.id} label={`${formatNumber(r.quantity)} × ${r.materialCode}`} full>
               <span className="evview__part">

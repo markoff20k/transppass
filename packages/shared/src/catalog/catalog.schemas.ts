@@ -48,7 +48,7 @@ export const createFailureCatalogItemSchema = z
   })
   .refine((v) => !(v.isSafety && v.isDeferrable), {
     // RF-05: falha de segurança não pode ser deferida para a parada programada.
-    message: 'Falha de segurança não pode ser marcada como deferível',
+    message: 'Falha de segurança não pode ser marcada como "Pode esperar"',
     path: ['isDeferrable'],
   });
 
@@ -115,7 +115,7 @@ export const REASON_CODE_LIST_LABELS: Record<ReasonCodeList, string> = {
   SCHEDULE_RESCHEDULE: 'Reprogramação de janela',
   INSPECTION_REJECTION: 'Reprovação de inspeção',
   PART_WAITING: 'Aguardando peça',
-  EVENT_DEFERRAL: 'Deferimento de evento',
+  EVENT_DEFERRAL: 'Adiamento de evento',
 };
 
 export const createReasonCodeSchema = z.object({

@@ -32,7 +32,7 @@ export function SuppliersPage() {
   usePageHeader({
     eyebrow: 'Cadastros',
     title: 'Fornecedores',
-    description: 'Quem fornece as peças e o SLA de resposta à garantia. A reincidência vem do laboratório de inspeção.',
+    description: 'Quem fornece as peças e o prazo de resposta à garantia. A reincidência vem do laboratório de inspeção.',
     actions: (
       <button type="button" className="tp-btn tp-btn--primary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}>
         <Plus size={14} /> Novo fornecedor
@@ -51,7 +51,7 @@ export function SuppliersPage() {
   const filters = useTableFilters('fornecedores', rows, [
     { key: 'name', kind: 'text', label: 'fornecedor', get: (s) => `${s.name} ${s.cnpj ?? ''}`, placeholder: 'Nome, CNPJ' },
     { key: 'contact', kind: 'text', label: 'contato', get: (s) => s.contact },
-    { key: 'claimSlaDays', kind: 'number', label: 'SLA de garantia em dias', get: (s) => s.claimSlaDays },
+    { key: 'claimSlaDays', kind: 'number', label: 'prazo de resposta da garantia em dias', get: (s) => s.claimSlaDays },
     { key: 'materials', kind: 'number', label: 'materiais', get: (s) => s.materials },
     { key: 'rejections90d', kind: 'number', label: 'reprovações em 90 dias', get: (s) => s.rejections90d, placeholder: '>0' },
     { key: 'claimsOpen', kind: 'number', label: 'reclamações abertas', get: (s) => s.claimsOpen, placeholder: '>0' },
@@ -109,7 +109,7 @@ export function SuppliersPage() {
         ) : isPending ? <BrandLoader size={40} label="Carregando" /> : rows.length === 0 ? (
           <EmptyState
             title="Nenhum fornecedor cadastrado"
-            hint="Cadastre quem fornece as peças para acompanhar o SLA de garantia."
+            hint="Cadastre quem fornece as peças para acompanhar o prazo de resposta da garantia."
             action={<button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setMode({ kind: 'create' })}><Plus size={14} aria-hidden /> Novo fornecedor</button>}
           />
         ) : (
@@ -120,7 +120,7 @@ export function SuppliersPage() {
                 <tr>
                   <SortTh col="name" sort={sort} onSort={toggleSort}>Fornecedor</SortTh>
                   <th>Contato</th>
-                  <SortTh col="claimSlaDays" sort={sort} onSort={toggleSort} className="is-num">SLA (dias)</SortTh>
+                  <SortTh col="claimSlaDays" sort={sort} onSort={toggleSort} className="is-num">Prazo de resposta (dias)</SortTh>
                   <SortTh col="materials" sort={sort} onSort={toggleSort} className="is-num">Materiais</SortTh>
                   <SortTh col="rejections90d" sort={sort} onSort={toggleSort} className="is-num">Reprov. 90 d</SortTh>
                   <SortTh col="claimsOpen" sort={sort} onSort={toggleSort} className="is-num">Reclamações</SortTh>
@@ -189,7 +189,7 @@ function SupplierDrawer({ mode, onClose, onDone }: { mode: Mode; onClose: () => 
   };
   return (
     <Drawer open={mode.kind !== 'closed'} onClose={onClose} eyebrow={editing ? 'Fornecedor' : 'Novo fornecedor'} title={editing ? editing.name : 'Cadastrar fornecedor'}
-      description="O SLA é o prazo acordado para o fornecedor responder a uma reclamação de garantia."
+      description="O prazo de resposta é o tempo acordado para o fornecedor responder a uma reclamação de garantia."
       footer={<>
         {editing && <button type="button" className={`tp-btn ${editing.isActive ? 'tp-btn--ghost is-danger' : 'tp-btn--secondary'}`} disabled={toggle.isPending} onClick={() => toggle.mutate()}>{editing.isActive ? 'Desativar' : 'Reativar'}</button>}
         <MissingHint req={req} />
@@ -201,7 +201,7 @@ function SupplierDrawer({ mode, onClose, onDone }: { mode: Mode; onClose: () => 
         <label className="tp-field" {...req.mark('sup-name')}><span className="tp-label">Nome <span className="tp-label__required">obrigatório</span></span><input id="sup-name" className="tp-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></label>
         <div className="tp-grid-2">
           <label className="tp-field"><span className="tp-label">CNPJ</span><input className="tp-input tp-mono" value={form.cnpj} onChange={(e) => setForm((f) => ({ ...f, cnpj: e.target.value }))} placeholder="00.000.000/0000-00" /></label>
-          <label className="tp-field"><span className="tp-label">SLA de garantia (dias)</span><input className="tp-input tp-input--num" type="number" min={0} value={form.claimSlaDays} onChange={(e) => setForm((f) => ({ ...f, claimSlaDays: e.target.value }))} /></label>
+          <label className="tp-field"><span className="tp-label">Prazo de resposta da garantia (dias)</span><input className="tp-input tp-input--num" type="number" min={0} value={form.claimSlaDays} onChange={(e) => setForm((f) => ({ ...f, claimSlaDays: e.target.value }))} /></label>
         </div>
         <label className="tp-field"><span className="tp-label">Contato</span><input className="tp-input" value={form.contact} onChange={(e) => setForm((f) => ({ ...f, contact: e.target.value }))} placeholder="nome, telefone ou e-mail" /></label>
         {error && <p className="tp-error">{error}</p>}

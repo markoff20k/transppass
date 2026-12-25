@@ -261,7 +261,7 @@ describe('Garagem: iniciar serviço', () => {
     const token = await tokenOf();
     const inactive = build();
     inactive.prisma.technician.findMany.mockResolvedValue([]);
-    await expect(inactive.svc.startService(WO, { technicianId: TECH, confirmToken: token }, SESSION)).rejects.toThrow('Técnico inválido ou inativo');
+    await expect(inactive.svc.startService(WO, { technicianId: TECH, confirmToken: token }, SESSION)).rejects.toThrow('Mecânico inválido ou inativo');
 
     const blocked = build({ workOrder: { tasks: [task({ status: TaskStatus.BLOCKED_BY_MATERIAL })] } });
     await expect(blocked.svc.startService(WO, { technicianId: TECH, confirmToken: token }, SESSION)).rejects.toThrow(/esperando peça/);
@@ -391,14 +391,14 @@ describe('Garagem: caixinhas A e B (peça)', () => {
     // Sem serviço escolhido: o primeiro aberto (o concluído fica de fora).
     expect(b.materials.request).toHaveBeenCalledWith({ workOrderTaskId: T2, materialId: MATERIAL, quantity: 2 }, LEADER);
     expect(b.materials.waitForPart).not.toHaveBeenCalled();
-    expect(out).toEqual({ workOrderId: WO, requestId: REQUEST, blocksTask: false, stopped: false, message: 'Peça pedida. Há saldo: o serviço segue e a peça fica a retirar.' });
+    expect(out).toEqual({ workOrderId: WO, requestId: REQUEST, blocksTask: false, stopped: false, message: 'Peça solicitada. Há saldo: o serviço segue e a peça fica a retirar.' });
   });
 
   it('A sem saldo: o serviço fica aguardando a peça (regra do pedido)', async () => {
     const b = build();
     b.materials.request.mockResolvedValue({ id: REQUEST, blocksTask: true });
     const out = await b.svc.part(WO, { taskId: T1, materialId: MATERIAL, quantity: 1, stopCar: false, confirmToken: await tokenOf() }, SESSION);
-    expect(out).toMatchObject({ blocksTask: true, stopped: false, message: 'Peça pedida. Sem saldo: o serviço fica aguardando a peça.' });
+    expect(out).toMatchObject({ blocksTask: true, stopped: false, message: 'Peça solicitada. Sem saldo: o serviço fica parado esperando a peça.' });
   });
 
   it('B: o pedido trava o serviço e o carro é marcado como parado por peça, com o motivo padrão', async () => {
@@ -439,7 +439,7 @@ describe('Garagem: caixinhas A e B (peça)', () => {
 
   it('B sem peça pedida e sem peça escolhida: recusa', async () => {
     const b = build();
-    await expect(b.svc.part(WO, { stopCar: true, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Não há peça pedida nesta ficha. Escolha a peça que falta.');
+    await expect(b.svc.part(WO, { stopCar: true, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Não há peça solicitada nesta ficha. Escolha a peça que falta.');
   });
 
   it('B sem motivo de espera cadastrado: a peça fica pedida e travando, e a resposta diz o que faltou', async () => {
@@ -643,7 +643,7 @@ describe('Garagem: caixinha L (liberar)', () => {
     // Passo da preventiva em andamento segura o carro.
     const running = detail({}, [{}, { id: 't2', code: 'S02', status: TaskStatus.IN_PROGRESS, description: 'Passo' }, { id: 't3', code: 'S03', status: TaskStatus.IN_PROGRESS, description: 'Passo' }]);
     expect(blockersOf(running, correctiveOf('CORRECTIVE', ['Passo']))).toEqual([
-      { what: '2 tarefas da preventiva em andamento: S02, S03', who: 'Líder: marcar a tarefa como concluída na OS quando o mecânico avisar' },
+      { what: '2 serviços da preventiva em andamento: S02, S03', who: 'Líder: marcar o serviço como concluído na OS quando o mecânico avisar' },
     ]);
     // A corretiva em andamento não trava: é marcada como concluída no painel.
     expect(blockersOf(detail({}, [{}]), correctiveOf('CORRECTIVE', ['Passo']))).toEqual([]);
@@ -704,7 +704,7 @@ describe('Garagem: caixinha L (liberar)', () => {
       expect(b.workOrders.findOne).toHaveBeenCalledWith(LINKED);
       // Na ficha, os passos da ligada se chamam P01, P02: a S01 é sempre a corretiva.
       expect(out.blockers).toEqual([
-        { what: 'A tarefa da preventiva P01 está em andamento', who: 'Líder: marcar a tarefa como concluída na OS quando o mecânico avisar' },
+        { what: 'O serviço da preventiva P01 está em andamento', who: 'Líder: marcar o serviço como concluído na OS quando o mecânico avisar' },
       ]);
       expect(out.tasks.map((t) => [t.code, t.corrective, t.subsystemCode])).toEqual([
         ['S01', true, '032-001'],
@@ -764,9 +764,9 @@ describe('Garagem: caixinha L (liberar)', () => {
 
   it('erro de regra do serviço volta como veio', async () => {
     const b = build();
-    b.workOrders.finishTask.mockRejectedValue(new BadRequestException('Faltam 2 item(ns) do checklist'));
+    b.workOrders.finishTask.mockRejectedValue(new BadRequestException('Faltam 2 itens do checklist'));
     await expect(b.svc.release(WO, { causes: [{ taskId: T1, failureModeCode: 'QB' }], correctiveDone: [T1], inspection: { result: 'APPROVED' }, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow(
-      'Faltam 2 item(ns) do checklist',
+      'Faltam 2 itens do checklist',
     );
   });
 
@@ -786,13 +786,13 @@ describe('Garagem: caixinha L (liberar)', () => {
     const out = await b.svc.finishTask(WO, { taskId: T1, foundCode: '2102', confirmToken: await tokenOf() }, SESSION);
     // SP (alegado) não é modo do sistema 032: vale "inoperante".
     expect(b.workOrders.finishTask).toHaveBeenCalledWith(T1, { confirmedFailureModeCode: 'IN', confirmedSubsystemCode: '032-001', confirmedFoundCode: '2102' }, LEADER);
-    expect(out.message).toBe('Tarefa S01 concluída.');
+    expect(out.message).toBe('Serviço S01 concluído.');
     clearFoundDefectsCache();
   });
 
   it('concluir tarefa pela lista: só a que está em andamento', async () => {
     const b = build({ details: [detail({}, [{ status: TaskStatus.PENDING }])] });
-    await expect(b.svc.finishTask(WO, { taskId: T1, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Só a tarefa em andamento');
+    await expect(b.svc.finishTask(WO, { taskId: T1, confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Só o serviço em andamento');
   });
 
   it('defeito constatado da tabela da Transppass: minúsculas, acentos e A/C', () => {
@@ -1128,13 +1128,13 @@ describe('Garagem: mecânicos do serviço (adiciona, tira, substitui)', () => {
       { id: TECH, name: 'David Souza', userId: null, isActive: false },
       { id: TECH2, name: 'Bruno Lima', userId: null, isActive: true },
     ]);
-    await expect(other.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH2, TECH], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Técnico inválido ou inativo');
+    await expect(other.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: [TECH2, TECH], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Mecânico inválido ou inativo');
   });
 
   it('recusas: serviço de outra ficha e mecânico inativo', async () => {
     const b = build({ workOrder: { tasks: [task()] } });
     await expect(b.svc.setTaskMechanics(WO, { taskId: T2, technicianIds: [TECH], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('não é desta ficha');
-    await expect(b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: ['77777777-7777-4777-8777-777777777777'], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Técnico inválido ou inativo');
+    await expect(b.svc.setTaskMechanics(WO, { taskId: T1, technicianIds: ['77777777-7777-4777-8777-777777777777'], confirmToken: await tokenOf() }, SESSION)).rejects.toThrow('Mecânico inválido ou inativo');
     expect(b.workOrders.updateTask).not.toHaveBeenCalled();
   });
 });

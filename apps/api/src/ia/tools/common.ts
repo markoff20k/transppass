@@ -108,7 +108,7 @@ export function issueText(x: ZodIssue): string {
     case 'invalid_type':
       return x.received === 'undefined' ? `${where}campo obrigatório` : `${where}tipo inválido (esperado ${x.expected}, veio ${x.received})`;
     case 'unrecognized_keys':
-      return `${where}campo(s) que esta consulta não aceita: ${x.keys.join(', ')}`;
+      return `${where}${x.keys.length === 1 ? 'campo que esta consulta não aceita' : 'campos que esta consulta não aceita'}: ${x.keys.join(', ')}`;
     case 'too_small':
       return `${where}abaixo do mínimo (${String(x.minimum)})`;
     case 'too_big':

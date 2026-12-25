@@ -76,7 +76,7 @@ export function CompareBreakdownsDrawer({
       onClose={onClose}
       eyebrow={`${title} · ${pointText(from, to)}`}
       title={`Quebras · ${sides[0].label} × ${sides[1].label}`}
-      description="Os carros que quebraram em cada lado, com os defeitos. A mesma conta do cartão: quebra é o retorno não programado."
+      description="Os carros que quebraram em cada lado, com os defeitos. A mesma conta do cartão: quebra é a ficha A, S ou T."
       footer={
         <Link to={`/eventos?de=${from}&ate=${to}`} className="tp-btn tp-btn--ghost tp-btn--sm">
           Ver os eventos {from === to ? 'do dia' : 'do mês'}

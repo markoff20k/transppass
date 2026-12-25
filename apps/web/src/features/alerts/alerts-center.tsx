@@ -144,7 +144,11 @@ export function AlertsCenter() {
   const hot = fresh.some((p) => p.overdue || p.severity === 'critical') || news.some((n) => !n.read && n.severity === 'critical');
   // Vermelho só para o crítico (segurança, socorro, retrabalho); o resto que acende fica roxo: pede ação.
   const hotCritical = fresh.some((p) => pendingTone(p) === 'critical') || news.some((n) => !n.read && newsTone(n) === 'critical');
-  const overdue = pending.filter((p) => p.overdue).length;
+  // Cada grupo conta só as próprias atrasadas: o número fica no cabeçalho do grupo que ele conta.
+  const overdueFresh = shownFresh.filter((p) => p.overdue).length;
+  const overdueSeen = shownSeen.filter((p) => p.overdue).length;
+  // Com um time escolhido, o time já está no seletor: o grupo leva só o tipo.
+  const groupTeam = manyTeams && !team;
 
   const openNews = (n: NotificationItem) => {
     if (!n.read) markRead.mutate(n.id);
@@ -185,20 +189,30 @@ export function AlertsCenter() {
 
           {tab === 'waiting' ? (
             <>
-              {manyTeams && pending.length > 0 && (
-                <div className="tp-segmented alerts__teams" role="radiogroup" aria-label={h.alertsTeamsLabel}>
-                  <button type="button" role="radio" aria-checked={team === ''} className={`tp-segmented__item${team === '' ? ' is-active' : ''}`} onClick={() => setTeam('')}>
-                    {h.alertsAll} · {pending.length}
-                  </button>
-                  {teams
-                    .filter((t) => teamCounts.has(t))
-                    .map((t) => (
-                      <button key={t} type="button" role="radio" aria-checked={team === t} className={`tp-segmented__item${team === t ? ' is-active' : ''}`} onClick={() => setTeam(t)}>
-                        {roleName(t)} · {teamCounts.get(t)}
-                      </button>
-                    ))}
+              {(manyTeams && pending.length > 0) || (shown.length > 0 && fresh.length > 0) ? (
+                <div className="alerts__summary">
+                  {/* Os times numa lista de escolher: o topo fica numa linha só e sobra lugar para as pendências. */}
+                  {manyTeams && pending.length > 0 ? (
+                    <select className="tp-select alerts__team" aria-label={h.alertsTeamsLabel} value={team} onChange={(e) => setTeam(e.target.value)}>
+                      <option value="">{h.alertsAllTeams} · {pending.length}</option>
+                      {teams
+                        .filter((t) => teamCounts.has(t) || team === t)
+                        .map((t) => (
+                          <option key={t} value={t}>
+                            {roleName(t)} · {teamCounts.get(t) ?? 0}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <span />
+                  )}
+                  {shown.length > 0 && fresh.length > 0 && (
+                    <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => markAllSeen.mutate()} disabled={markAllSeen.isPending}>
+                      <CheckCheck size={14} /> {h.alertsMarkAllSeen}
+                    </button>
+                  )}
                 </div>
-              )}
+              ) : null}
               {waiting.isPending ? (
                 <div className="notif__empty">{h.alertsLoading}</div>
               ) : shown.length === 0 ? (
@@ -208,47 +222,28 @@ export function AlertsCenter() {
                   hint={h.alertsNoneHint}
                 />
               ) : (
-                <>
-                  <div className="alerts__summary">
-                    {overdue > 0 ? (
-                      <span className="alerts__summary-late">
-                        <i className="alerts__dot is-pending" /> {overdue === 1 ? h.alertsLateOne : fill(h.alertsLateMany, { n: overdue })}
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    {fresh.length > 0 && (
-                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => markAllSeen.mutate()} disabled={markAllSeen.isPending}>
-                        <CheckCheck size={14} /> {h.alertsMarkAllSeen}
-                      </button>
-                    )}
-                  </div>
-                  {/* Novas em cima, destacadas; as já vistas embaixo, apagadas, até se resolverem. */}
-                  <div className="alerts__scroll">
-                    {shownFresh.length > 0 && (
-                      <>
-                        <div className="alerts__group is-new">
-                          <i aria-hidden /> {h.alertsFresh} · {shownFresh.length}
-                        </div>
-                        <ul className="alerts__list">
-                          {shownFresh.map((p) => (
-                            <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                    {shownSeen.length > 0 && (
-                      <>
-                        <div className="alerts__group">{h.alertsSeen} · {shownSeen.length} <span>{h.alertsSeenHint}</span></div>
-                        <ul className="alerts__list">
-                          {shownSeen.map((p) => (
-                            <PendingRow key={p.id} item={p} now={now} showTeam={manyTeams} onOpen={() => openPending(p)} />
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                  </div>
-                </>
+                /* Novas em cima, destacadas; as já vistas embaixo, apagadas, até se resolverem. Dentro de cada uma, agrupadas por tipo. */
+                <div className="alerts__scroll">
+                  {shownFresh.length > 0 && (
+                    <>
+                      <div className="alerts__group is-new">
+                        <i aria-hidden /> {h.alertsFresh} · {shownFresh.length}{overdueFresh > 0 && ' ·'}
+                        {overdueFresh > 0 && <span className="alerts__group-late">{overdueFresh === 1 ? h.alertsLateOne : fill(h.alertsLateMany, { n: overdueFresh })}</span>}
+                      </div>
+                      <PendingGroups items={shownFresh} now={now} showTeam={groupTeam} onOpen={openPending} />
+                    </>
+                  )}
+                  {shownSeen.length > 0 && (
+                    <>
+                      <div className="alerts__group">
+                        {h.alertsSeen} · {shownSeen.length}{overdueSeen > 0 && ' ·'}
+                        {overdueSeen > 0 && <span className="alerts__group-late">{overdueSeen === 1 ? h.alertsLateOne : fill(h.alertsLateMany, { n: overdueSeen })}</span>}
+                        <span>{h.alertsSeenHint}</span>
+                      </div>
+                      <PendingGroups items={shownSeen} now={now} showTeam={groupTeam} onOpen={openPending} />
+                    </>
+                  )}
+                </div>
               )}
             </>
           ) : !enabled ? (
@@ -311,7 +306,44 @@ function newsTone(n: NotificationItem): 'critical' | 'pending' | NotificationIte
   return RED_KINDS.has(n.kind) ? 'critical' : 'pending';
 }
 
-function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: number; showTeam: boolean; onOpen: () => void }) {
+/**
+ * Pendências agrupadas por tipo (e time, quando a pessoa vê vários): o tipo vira o cabeçalho do grupo,
+ * com quantas há, e sai de cada linha. Os grupos seguem a ordem da primeira pendência de cada um,
+ * e dentro do grupo a ordem que veio do servidor.
+ */
+function PendingGroups({ items, now, showTeam, onOpen }: { items: PendingItem[]; now: number; showTeam: boolean; onOpen: (p: PendingItem) => void }) {
+  const h = useI18n().t.header;
+  const groups = useMemo(() => {
+    const m = new Map<string, PendingItem[]>();
+    for (const p of items) {
+      const kind = pendingKindLabel(p);
+      const label = (kind.charAt(0).toUpperCase() + kind.slice(1)) + (showTeam ? ` · ${roleLabel(h, p.teams[0]!)}` : '');
+      const list = m.get(label);
+      if (list) list.push(p);
+      else m.set(label, [p]);
+    }
+    return [...m.entries()];
+  }, [items, showTeam, h]);
+  return (
+    <ul className="alerts__list">
+      {groups.map(([label, list]) => (
+        <li key={label} className="alerts__type">
+          <div className="alerts__type-head">
+            <span>{label}</span>
+            <b>{list.length}</b>
+          </div>
+          <ul className="alerts__type-list">
+            {list.map((p) => (
+              <PendingRow key={p.id} item={p} now={now} onOpen={() => onOpen(p)} />
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PendingRow({ item, now, onOpen }: { item: PendingItem; now: number; onOpen: () => void }) {
   const waited = Math.max(0, Math.round((now - new Date(item.since).getTime()) / 60_000));
   const toDue = Math.round((new Date(item.dueAt).getTime() - now) / 60_000);
   const tone = pendingTone(item);
@@ -319,19 +351,16 @@ function PendingRow({ item, now, showTeam, onOpen }: { item: PendingItem; now: n
   const wait = (m: number) => waitLabel(m, h.alertsDays);
   const due = item.overdue ? fill(h.alertsLate, { t: wait(-toDue) }) : toDue <= 24 * 60 ? fill(h.alertsDueIn, { t: wait(toDue) }) : null;
   const prefixes = useCcoPrefixes();
+  const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const meta = [!item.seen ? h.alertsNew : null, item.escalatedAt ? upper(h.alertsEscalated) : null].filter((s): s is string => Boolean(s));
   const body = (
     <>
       <i className={`alerts__dot is-${tone}${item.seen ? ' is-read' : ''}`} aria-hidden />
       {item.vehicleCode ? <span className="alerts__car"><CarCode code={item.vehicleCode} /></span> : <span className="alerts__car is-empty" aria-hidden />}
       <span className="alerts__body">
-        <span className={`alerts__kind is-${tone}`}>
-          {!item.seen && <em className="alerts__new">{h.alertsNew}</em>}
-          {pendingKindLabel(item)}
-          {showTeam && ` · ${roleLabel(h, item.teams[0]!)}`}
-          {item.escalatedAt && ` · ${h.alertsEscalated}`}
-        </span>
         <b>{withCarPrefix(withoutCar(item.title, item.vehicleCode, prefixes.get(item.vehicleCode ?? '')), prefixes)}</b>
         {item.detail && <span className="alerts__detail">{withCarPrefix(item.detail, prefixes)}</span>}
+        {meta.length > 0 && <span className="alerts__meta">{meta.join(' · ')}</span>}
       </span>
       <span className="alerts__time">
         <b className={item.overdue ? 'is-pending' : undefined}>{fill(h.alertsAgo, { t: wait(waited) })}</b>

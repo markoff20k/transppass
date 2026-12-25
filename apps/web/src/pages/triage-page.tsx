@@ -44,7 +44,7 @@ export function TriagePage() {
   usePageHeader({
     eyebrow: 'Operação',
     title: 'Triagem',
-    description: 'Eventos esperando o destino: segurança primeiro, depois quem espera há mais tempo. O SLA de decisão é de 30 min.',
+    description: 'Eventos esperando o destino: segurança primeiro, depois quem espera há mais tempo. O prazo da triagem é de 30 min.',
     actions: (
       <Link to="/triagem/tv" className="tp-btn tp-btn--secondary tp-btn--sm clean-tv-link">
         <Tv size={14} aria-hidden /> Modo TV
@@ -151,7 +151,7 @@ function TriageDrawer({
     meta: {
       success: (_d: unknown, body: unknown) => {
         const n = (body as TriageInput | undefined)?.materials?.length ?? 0;
-        return n ? `Triagem decidida · ${n === 1 ? '1 peça pedida' : `${n} peças pedidas`} ao Almoxarifado` : 'Triagem decidida';
+        return n ? `Triagem decidida · ${n === 1 ? '1 peça solicitada' : `${n} peças solicitadas`} ao Almoxarifado` : 'Triagem decidida';
       },
     },
     mutationFn: (body: TriageInput) => api.post<FailureEventSummary>(`/events/${event?.id}/triage`, body),
@@ -159,12 +159,12 @@ function TriageDrawer({
       setError(null);
       onDone();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Falha ao registrar a triagem'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível registrar a triagem. Tente novamente.'),
   });
   // O código só conta ao reclassificar; o motivo, só ao deferir.
   const req = useRequired([
     { id: 'tr-search', label: 'O que aconteceu', ok: !reclassify || Boolean(code.subsystemCode && code.failureModeCode) },
-    { id: 'tr-reason', label: 'Motivo do deferimento', ok: destination !== TriageDestination.DEFER || Boolean(reasonCodeId) },
+    { id: 'tr-reason', label: 'Motivo do adiamento', ok: destination !== TriageDestination.DEFER || Boolean(reasonCodeId) },
     // Peça é opcional; a linha aberta precisa de material e quantidade, sem repetir a mesma peça.
     ...parts.map((r, i) => ({ id: `tr-mat-${i}`, label: 'Peça', ok: Boolean(r.materialId) && parts.findIndex((o) => o.materialId === r.materialId) === i })),
     ...parts.map((r, i) => ({ id: `tr-qty-${i}`, label: 'Quantidade da peça', ok: qtyOf(r.quantity) > 0 })),
@@ -227,7 +227,7 @@ function TriageDrawer({
               <dd className="field-strong">{event.catalog.estimatedRepairMinutes ? `${event.catalog.estimatedRepairMinutes} min` : '—'}</dd>
             </div>
             <div>
-              <dt>Resolve em campo</dt>
+              <dt>Resolve na rua</dt>
               <dd className="field-strong">
                 {event.catalog.fieldResolutionRate === null
                   ? 'sem histórico'
@@ -239,13 +239,13 @@ function TriageDrawer({
               <dd className="tp-row">
                 {event.catalog.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
                 {event.catalog.isFastTrack && <span className="tp-badge tp-badge--brand">Fast-track</span>}
-                {event.catalog.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
+                {event.catalog.isDeferrable ? <span className="tp-badge">Pode esperar</span> : <span className="tp-badge">Não pode esperar</span>}
               </dd>
             </div>
           </dl>
           {event.catalog.isSafety && (
             <div className="tp-alert tp-alert--danger">
-              Falha de segurança: não pode ser deferida nem voltar à linha.
+              Falha de segurança: não pode esperar nem voltar à linha.
             </div>
           )}
         </div>
@@ -329,7 +329,7 @@ function TriageDrawer({
       {destination === TriageDestination.DEFER && (
         <div className="tp-field" {...req.mark('tr-reason')}>
           <label className="tp-label" htmlFor="tr-reason">
-            Motivo do deferimento <span className="tp-label__required">obrigatório</span>
+            Motivo do adiamento <span className="tp-label__required">obrigatório</span>
           </label>
           <select id="tr-reason" className="tp-select" value={reasonCodeId} onChange={(e) => setReasonCodeId(e.target.value)}>
             <option value="">Selecione</option>
@@ -366,7 +366,7 @@ function TriageDrawer({
                 return [...kept, ...fresh];
               })}
             >
-              Pedir o kit
+              Solicitar o kit
             </button>
           </div>
         )}
@@ -434,7 +434,7 @@ function TriageDrawer({
           );
         })}
         <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" style={{ justifySelf: 'start' }} onClick={() => setParts((rows) => [...rows, { materialId: '', quantity: '1' }])}>
-          <Plus size={14} aria-hidden /> Pedir peça
+          <Plus size={14} aria-hidden /> Solicitar peça
         </button>
       </div>
 

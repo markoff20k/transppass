@@ -52,7 +52,7 @@ describe('Pendência do pedido feito na triagem (preso à falha, sem OS)', () =>
     expect(item).toMatchObject({
       kind: 'material',
       title: 'Carro 10002: separar Filtro de ar motor',
-      detail: 'FIL-AR-01 · 2 un · falha EV-2026-000310, OS ainda não aberta',
+      detail: 'FIL-AR-01 · 2 un · ficha EV-2026-000310, OS ainda não aberta',
       vehicleCode: '10002',
       href: '/estoque',
     });

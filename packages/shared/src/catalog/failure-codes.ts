@@ -341,7 +341,7 @@ export const createFailureCodeRuleSchema = z
     note: z.string().trim().max(255).optional(),
   })
   .refine((v) => v.failureModeCode || v.subsystemCode, { message: 'Informe o modo de falha, o subsistema ou os dois' })
-  .refine((v) => !(v.isSafety && v.isDeferrable), { message: 'Falha de segurança não pode ser deferível', path: ['isDeferrable'] });
+  .refine((v) => !(v.isSafety && v.isDeferrable), { message: 'Falha de segurança não pode esperar', path: ['isDeferrable'] });
 
 export const updateFailureCodeRuleSchema = z
   .object({

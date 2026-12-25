@@ -78,7 +78,7 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
   MANUTENCAO: 'Manutenção',
   MECANICO: 'Mecânico',
   INSPETOR: 'Inspetor',
-  ESTOQUE: 'Estoque',
+  ESTOQUE: 'Almoxarifado',
   LIMPEZA: 'Limpeza',
   GESTAO: 'Gestão',
   ABASTECEDOR: 'Abastecedor',

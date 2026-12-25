@@ -19,6 +19,7 @@ import { Drawer } from '@/components/ui/drawer';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { useFailureRules } from './failure-code.utils';
+import { FailureSituation, situationText } from './failure-situation';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
@@ -32,13 +33,9 @@ type RuleSort = 'appliesTo' | 'code';
 
 const POSITION_TYPE_LABELS = { NONE: 'nenhuma', AXLE: 'só eixo', SIDE: 'só lado', AXLE_SIDE: 'eixo × lado' } as const;
 
-/** Texto do selo de fast-track, com a inicial maiúscula como todo selo. */
-const FAST_TRACK_LABEL = FAST_TRACK_ENABLED ? 'Fast-track' : 'Fast-track pausado';
-
 const ruleCode = (r: FailureCodeRule) => [r.failureModeCode ?? '**', r.subsystemCode ?? '***-***'].join('-');
-/** Os selos da regra, como a coluna Flags mostra. */
-const ruleFlags = (r: FailureCodeRule) =>
-  [r.isSafety && 'segurança', r.isFastTrack && FAST_TRACK_LABEL, r.isDeferrable ? 'deferível' : 'não deferível'].filter(Boolean).join(' ');
+/** O texto da coluna Situação: é onde o filtro da coluna procura. */
+const ruleFlags = (r: FailureCodeRule) => situationText(r);
 
 /**
  * O que o PCM administra no padrão de codificação: as regras de criticidade
@@ -54,7 +51,7 @@ export function FailureCodeRules() {
   const toggle = useMutation({
     mutationFn: (r: FailureCodeRule) => api.patch(`/catalog/failure-rules/${r.id}`, { isActive: !r.isActive }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['catalog', 'failure-rules'] }),
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível salvar. Tente novamente.'),
   });
 
   const describe = (r: FailureCodeRule) => {
@@ -71,7 +68,7 @@ export function FailureCodeRules() {
   const filters = useTableFilters('regras-criticidade', rules.data ?? [], [
     { key: 'appliesTo', kind: 'text', label: 'modo ou subsistema', get: (r) => describe(r) },
     { key: 'code', kind: 'text', label: 'código', get: ruleCode },
-    { key: 'flags', kind: 'text', label: 'flags', get: ruleFlags },
+    { key: 'flags', kind: 'text', label: 'situação', get: ruleFlags },
     { key: 'note', kind: 'text', label: 'observação', get: (r) => r.note },
     { key: 'actions', kind: 'none' },
   ]);
@@ -126,13 +123,13 @@ export function FailureCodeRules() {
             </div>
             <FilterTools filters={filters} />
           </div>
-          <div className="tp-alert tp-alert--warning">Carga inicial proposta: o padrão define a codificação, não a criticidade. A criticidade de cada código deve ser validada pela Manutenção e pelo PCM.</div>
+          <div className="tp-alert tp-alert--warning">O padrão define a codificação, não a criticidade. A criticidade de cada código é validada pela Manutenção e pelo PCM.</div>
           {rules.isError ? (
             <QueryError onRetry={() => void rules.refetch()} busy={rules.isFetching} />
           ) : !rules.isPending && (rules.data ?? []).length === 0 ? (
             <EmptyState
               title="Nenhuma regra cadastrada"
-              hint="Sem regra, tudo resolve pelo item do catálogo ou pelo padrão (deferível)."
+              hint="Sem regra, vale o item do catálogo ou o padrão (pode esperar)."
               action={<button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => setOpen(true)}><Plus size={14} aria-hidden /> Nova regra</button>}
             />
           ) : (
@@ -142,7 +139,7 @@ export function FailureCodeRules() {
                 <tr>
                   <SortTh col="appliesTo" sort={sort} onSort={toggleSort}>Aplica-se a</SortTh>
                   <SortTh col="code" sort={sort} onSort={toggleSort}>Código</SortTh>
-                  <th>Regras</th>
+                  <th>Situação</th>
                   <th>Observação</th>
                   <th />
                 </tr>
@@ -155,11 +152,7 @@ export function FailureCodeRules() {
                     <td>{describe(r)}</td>
                     <td><code className="tp-code">{ruleCode(r)}</code></td>
                     <td>
-                      <span className="tp-row fcode-rules__flags">
-                        {r.isSafety && <span className="tp-badge tp-badge--danger">Segurança</span>}
-                        {r.isFastTrack && <span className={`tp-badge ${FAST_TRACK_ENABLED ? 'tp-badge--brand' : ''}`} title={FAST_TRACK_ENABLED ? undefined : 'Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado'}>{FAST_TRACK_LABEL}</span>}
-                        {r.isDeferrable ? <span className="tp-badge">Deferível</span> : <span className="tp-badge">Não deferível</span>}
-                      </span>
+                      <FailureSituation isSafety={r.isSafety} isFastTrack={r.isFastTrack} isDeferrable={r.isDeferrable} />
                     </td>
                     <td className="tp-muted">{r.note ?? '—'}</td>
                     <td className="is-num">
@@ -239,7 +232,7 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
   const mutation = useMutation({
     mutationFn: (input: CreateFailureCodeRuleInput) => api.post('/catalog/failure-rules', input),
     onSuccess: () => { setForm({ failureModeCode: '', systemCode: '', subsystemCode: '', isFastTrack: false, isSafety: false, isDeferrable: true, note: '' }); setError(null); onDone(); },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível criar a regra'),
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível criar a regra. Tente novamente.'),
   });
   const submit = () => {
     const parsed = createFailureCodeRuleSchema.safeParse({
@@ -250,7 +243,7 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
       isDeferrable: form.isSafety ? false : form.isDeferrable,
       note: form.note || undefined,
     });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Confira os campos e tente novamente.');
     setError(null);
     mutation.mutate(parsed.data);
   };
@@ -299,10 +292,10 @@ function RuleDrawer({ open, onClose, onDone }: { open: boolean; onClose: () => v
           </label>
         </div>
         <div className="tp-stack tp-stack--tight">
-          <label className="tp-check"><input type="checkbox" checked={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isSafety: e.target.checked, isDeferrable: e.target.checked ? false : f.isDeferrable }))} /> Falha de segurança — não volta à linha nem pode ser deferida</label>
+          <label className="tp-check"><input type="checkbox" checked={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isSafety: e.target.checked, isDeferrable: e.target.checked ? false : f.isDeferrable }))} /> Falha de segurança: não volta à linha nem pode esperar</label>
           <label className="tp-check"><input type="checkbox" checked={form.isFastTrack} onChange={(e) => setForm((f) => ({ ...f, isFastTrack: e.target.checked }))} /> Fast-track — ao recolher, OS e priorização nascem sozinhas</label>
           {!FAST_TRACK_ENABLED && <span className="tp-help">Fast-track pausado: a marcação fica guardada e volta a valer quando o fast-track for religado.</span>}
-          <label className="tp-check"><input type="checkbox" checked={form.isDeferrable} disabled={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isDeferrable: e.target.checked }))} /> Deferível: pode seguir na linha, com a manutenção à noite</label>
+          <label className="tp-check"><input type="checkbox" checked={form.isDeferrable} disabled={form.isSafety} onChange={(e) => setForm((f) => ({ ...f, isDeferrable: e.target.checked }))} /> Pode esperar: segue na linha, com a manutenção à noite</label>
         </div>
         <label className="tp-field"><span className="tp-label">Observação</span><input className="tp-input" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} maxLength={255} /></label>
         {error && <p className="tp-error">{error}</p>}

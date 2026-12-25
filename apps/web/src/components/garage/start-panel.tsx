@@ -90,7 +90,7 @@ export function StartPanel({ row, taskId, scope, onClose }: { row: GarageSheetRo
           {technicians.isLoading ? (
             <Loading text="Carregando os mecânicos" />
           ) : options.length === 0 ? (
-            <p className="gp-hint">Nenhum mecânico ativo no cadastro de técnicos.</p>
+            <p className="gp-hint">Nenhum mecânico ativo no cadastro de mecânicos.</p>
           ) : (
             <SegMulti id="gp-tech" label="Mecânicos" layout="grid" options={gridOptions} value={technicianIds} onChange={setPicked} />
           )}

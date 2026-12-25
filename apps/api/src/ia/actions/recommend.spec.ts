@@ -195,7 +195,7 @@ describe('preventiva: encaixar, antecipar e peça', () => {
       }),
     )[0]!;
     expect(p.kind).toBe('PARTS');
-    expect(p.title).toBe('Pedir 1 peça para as preventivas da semana');
+    expect(p.title).toBe('Solicitar 1 peça para as preventivas da semana');
     expect(p.reason).toBe('1 preventiva vence em até 7 dias e 1 item do kit está sem saldo no Almoxarifado.');
     expect(p.gain).toMatchObject({ breakdowns: 0, mkbfGain: 0, costMonth: 0, level: 1, note: 'Evita atrasar 1 preventiva por falta de peça' });
     expect(p.shares).toEqual([]);

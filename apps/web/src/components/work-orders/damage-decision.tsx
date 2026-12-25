@@ -49,7 +49,7 @@ export function DamageDecisionActions({
       </span>
       <div className={`tp-segmented damage-decision__pick${specialtyId ? '' : ' is-missing'}`} role="radiogroup" aria-label="Especialidade do conserto">
         {specialties.isPending ? (
-          <span className="tp-muted damage-decision__loading">Carregando especialidades…</span>
+          <span className="tp-muted damage-decision__loading">Carregando especialidades</span>
         ) : (
           (specialties.data ?? []).map((s) => (
             <button

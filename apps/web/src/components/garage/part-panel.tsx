@@ -79,9 +79,9 @@ export function PartInfoPanel({ row, onClose, onReceive }: { row: GarageSheetRow
       }
     >
       <div className="gp-block">
-        <p className="gp-label">Peças pedidas</p>
+        <p className="gp-label">Peças solicitadas</p>
         {requests.isLoading ? (
-          <Loading text="Carregando as peças pedidas" />
+          <Loading text="Carregando as peças solicitadas" />
         ) : requests.isError ? (
           <p className="gp-hint">Não foi possível carregar as peças. Feche o painel e tente novamente.</p>
         ) : open.length === 0 ? (
@@ -153,12 +153,12 @@ export function PartPanel({ row, stopCar, onClose }: { row: GarageSheetRow; stop
 
   const covers = !!part && part.available >= quantity;
   const title = stopCar ? 'Carro parado por falta de peça' : 'Falta peça';
-  const label = onlyConfirm ? 'Confirmar parada' : stopCar ? 'Pedir peça e parar o carro' : 'Pedir peça';
+  const label = onlyConfirm ? 'Confirmar parada' : stopCar ? 'Solicitar peça e parar o carro' : 'Solicitar peça';
 
   return (
     <PanelShell row={row} letter={stopCar ? 'B' : 'A'} title={title} onClose={onClose} footer={<ConfirmFooter c={c} label={label} onCancel={onClose} />}>
       {checking ? (
-        <Loading text="Abrindo as peças pedidas" />
+        <Loading text="Abrindo as peças solicitadas" />
       ) : onlyConfirm ? (
         <div className="gp-block">
           <p className="gp-label">Peças que o carro espera</p>

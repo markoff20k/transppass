@@ -803,7 +803,7 @@ export const BATTERY: Question[] = [
       expect(o.conta).toMatch(/^ESTIMADO/);
     },
     periodo: (o) => expect(o.periodo.usado).toBe('01/11/2026 a 30/11/2026'),
-    cobertura: (o) => expect(o.periodoAnterior.tamanhosDiferentes).toContain('30 dia(s) e o anterior 19'),
+    cobertura: (o) => expect(o.periodoAnterior.tamanhosDiferentes).toContain('30 dias e o anterior 19'),
     corte: null,
   },
   {
@@ -919,7 +919,7 @@ export const BATTERY: Question[] = [
       expect(o).toHaveProperty('falhasDeferidasNaTriagem');
     },
     periodo: (o) => expect(o.situacao).toContain('agora (22/12/2026'),
-    cobertura: (o) => expect(o.definicao).toContain('não vem das fichas importadas'),
+    cobertura: (o) => expect(o.definicao).toContain('não vem das fichas do sistema anterior'),
     corte: (o) => expect(o.itens.mostrando).toBe('0 de 0'),
   },
 ];
@@ -984,6 +984,7 @@ const SMOKE_INPUT: Record<string, Record<string, unknown>> = {
   indicador: { tipo: 'mkbf', ...PERIOD },
   diagnostico_falha: { falha: 'motor sem força' },
   dia_da_operacao: { data: '2026-12-08' },
+  simular_e_se: { acoes: [{ tipo: 'segurar', carros: ['81759'], horas: 7 }] },
 };
 
 describe('coerência entre ferramentas: a mesma pergunta, o mesmo número (ou a nota que explica a conta)', () => {
@@ -1159,14 +1160,14 @@ describe('coerência entre ferramentas: a mesma pergunta, o mesmo número (ou a 
       expect({ tool: d.name, jargon: jargonInToolResult(JSON.parse(r.content)) }).toEqual({ tool: d.name, jargon: null });
       if (/Entrada inválida|erro interno/.test(r.content)) failed.push(`${d.name}: ${r.content.slice(0, 200)}`);
     }
-    // Nenhuma entrada mínima é recusada. As doze abaixo dependem de serviços das telas que esta bateria
-    // não simula (ficha do carro, quadro do mês, Daily, auditorias, impacto, defeitos...): aqui só se
+    // Nenhuma entrada mínima é recusada. As treze abaixo dependem de serviços das telas que esta bateria
+    // não simula (ficha do carro, quadro do mês, Daily, auditorias, impacto, defeitos, simulador...): aqui só se
     // prova que o erro interno chega mascarado; a conta de cada uma está no spec da ferramenta e na
     // conferência com a base de QA (fase2/conferencia.md), que roda as 46 de verdade.
     expect(failed.filter((f) => /Entrada inválida/.test(f))).toEqual([]);
     expect(failed.map((f) => f.split(':')[0]).sort()).toEqual(
-      ['auditorias', 'carro', 'carros_criticos', 'defeitos_constatados', 'dia_da_operacao', 'impacto_disponibilidade', 'indicadores_oficina', 'preventiva_carro', 'preventivas_aderencia', 'quadro_daily', 'quadro_mes', 'raio_x_carro'].sort(),
+      ['auditorias', 'carro', 'carros_criticos', 'defeitos_constatados', 'dia_da_operacao', 'impacto_disponibilidade', 'indicadores_oficina', 'preventiva_carro', 'preventivas_aderencia', 'quadro_daily', 'quadro_mes', 'raio_x_carro', 'simular_e_se'].sort(),
     );
-    expect(svc.definitions.length).toBe(46);
+    expect(svc.definitions.length).toBe(47);
   });
 });

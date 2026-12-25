@@ -1,4 +1,4 @@
-import { brand, garageLabel } from '@/brand/brand';
+import { garageLabel } from '@/brand/brand';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -169,7 +169,7 @@ export function VehiclePage() {
   const eventFilters = useTableFilters('carro-eventos', periodEvents, [
     { key: 'reportedAt', kind: 'text', label: 'data', get: (e) => formatDateTime(e.reportedAt), placeholder: 'dd/mm' },
     // O código da falha fica embaixo da ocorrência (sem coluna própria): a busca acha pelos dois.
-    { key: 'description', kind: 'text', label: 'ocorrência', get: (e) => `${e.description}${e.isUnscheduledReturn ? ' retorno não programado' : ''} ${e.failureCode ?? ''}`, placeholder: 'Ocorrência ou código' },
+    { key: 'description', kind: 'text', label: 'ocorrência', get: (e) => `${e.description}${e.isUnscheduledReturn ? ' quebra' : ''} ${e.failureCode ?? ''}`, placeholder: 'Ocorrência ou código' },
     { key: 'status', kind: 'select', label: 'situação', get: eventLabel, all: 'Todas' },
   ]);
   const woFilters = useTableFilters('carro-os', o?.recentWorkOrders ?? [], [
@@ -303,7 +303,7 @@ export function VehiclePage() {
           readingExtra={o.avgDailyKm === null ? undefined : ', em média'}
         />
         <Kpi
-          name="Retornos não programados"
+          name="Quebras"
           value={s.returns}
           tone={s.returns === 0 ? 'good' : s.returns >= 3 ? 'danger' : 'warn'}
           // O dado (fichas e custo de peças) fica na leitura, que nunca some; o período é o complemento.
@@ -318,8 +318,7 @@ export function VehiclePage() {
           name="MKBF · 30 dias"
           value={s.mkbf === null ? null : formatNumber(s.mkbf)}
           unit="km"
-          reading={s.mkbf === null ? 'sem retorno não programado' : 'km rodados ÷ retornos'}
-          readingExtra=" não programados"
+          reading={s.mkbf === null ? 'sem quebra' : 'km rodados ÷ quebras'}
         />
       </KpiRow>
 
@@ -387,7 +386,7 @@ export function VehiclePage() {
             {v.bodyMaker && <div><dt>Carroceria</dt><dd>{v.bodyMaker}{v.bodyYear ? ` · ${v.bodyYear}` : ''}</dd></div>}
             {(v.seats || v.hasAc) && <div><dt>Lotação</dt><dd>{v.seats ? `${v.seats} passageiros` : '—'}{v.hasAc ? <> · <span className="vpage__nobr">ar-condicionado</span></> : ''}</dd></div>}
             {v.acquiredAt && <div><dt>Aquisição</dt><dd>{formatDate(v.acquiredAt)}</dd></div>}
-            <div><dt>Fonte de km</dt><dd>{KM_SOURCE_LABELS[v.kmSource]}{v.odometerOffset ? ` · offset ${formatNumber(v.odometerOffset)} km` : ''}</dd></div>
+            <div><dt>Fonte de km</dt><dd>{KM_SOURCE_LABELS[v.kmSource]}{v.odometerOffset ? ` · ajuste do odômetro ${formatNumber(v.odometerOffset)} km` : ''}</dd></div>
             <div><dt>Km projetado hoje</dt><dd>{o.projectedKm === null ? '—' : `${formatNumber(o.projectedKm)} km`}</dd></div>
           </dl>
           <div className="vpage__links">
@@ -411,7 +410,7 @@ export function VehiclePage() {
                     <span>As fichas dos tipos A, S e T são as quebras que entram na conta do MKBF.</span>
                   </InfoTip>
                 </h3>
-                <span className="chart__hint">{`as OS do sistema da ${brand.name}: o alegado, o constatado e a providência`}</span>
+                <span className="chart__hint">as OS do sistema anterior: o alegado, o constatado e a providência</span>
               </div>
               <FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando' : `${periodRecords.length} no período`}</span></FilterTools>
             </>
@@ -482,7 +481,7 @@ export function VehiclePage() {
                   {eventsPager.slice(events).map((e) => (
                     <tr key={e.id}>
                       <td className="tp-muted">{formatDateTime(e.reportedAt)}</td>
-                      <td className="is-wrap"><span className="mat-desc">{e.description}</span>{(e.failureCode || e.isUnscheduledReturn) && <span className="mat-sub">{[e.failureCode, e.isUnscheduledReturn ? 'retorno não programado' : null].filter(Boolean).join(' · ')}</span>}</td>
+                      <td className="is-wrap"><span className="mat-desc">{e.description}</span>{(e.failureCode || e.isUnscheduledReturn) && <span className="mat-sub">{[e.failureCode, e.isUnscheduledReturn ? 'quebra' : null].filter(Boolean).join(' · ')}</span>}</td>
                       <td>{eventOffice(e) ? <OfficeStatusBadge of={eventOffice(e)!} /> : <span className={`tp-badge tp-badge--status ${eventStatusTone(e.status as EventStatus)}`}>{EVENT_STATUS_LABELS[e.status as EventStatus] ?? e.status}</span>}</td>
                     </tr>
                   ))}

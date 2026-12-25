@@ -89,11 +89,11 @@ describe('prompt do chat: a regra das três situações', () => {
     expect(noTool).toContain('tela Plantão');
     expect(noTool).toContain('Cadastros › Planos preventivos');
     expect(noTool).toContain('tela Quilometragem');
-    expect(noTool).toContain('tela Garagem / Fila');
+    expect(noTool).toContain('tela Fila da garagem');
     expect(noTool).toContain('Cadastros › Materiais');
     expect(noTool).toContain('Cadastros › Frota');
     // Nomes que não existem no menu não podem voltar.
-    for (const gone of ['tela Hodômetro', 'tela Fila da garagem', 'tela Laboratório de peças', 'tela Componentes', 'Histórico de fichas']) expect(text).not.toContain(gone);
+    for (const gone of ['tela Hodômetro', 'tela Garagem / Fila', 'tela Laboratório de peças', 'tela Componentes', 'Histórico de fichas']) expect(text).not.toContain(gone);
     const notStored = text.slice(text.indexOf('O QUE O SISTEMA DE FATO NÃO GUARDA (pode dizer'), text.indexOf('A RUA: CHUVA, TRÂNSITO E CALENDÁRIO'));
     for (const item of ['Greve, paralisação, obra, bloqueio de via e manifestação', 'Pedido de compra ao fornecedor', 'Custo de mão de obra em reais', 'Preço do combustível']) expect(notStored).toContain(item);
     // Mão de obra: só o valor em reais não existe; horas e mecânicos existem e têm ferramenta.
@@ -195,7 +195,7 @@ describe('prompt do chat: até quando há dado, em uma frase só com a data', ()
   });
 
   it('o glossário guarda o corte do MKBF como conhecimento do modelo, não como fala', () => {
-    const line = /- MKBF: km rodados ÷ quebras\.[^\n]*/.exec(prompt())![0];
+    const line = /- MKBF: km entre quebras \(km rodados ÷ quebras\)\.[^\n]*/.exec(prompt())![0];
     expect(line).toMatch(/Para você saber \(ao usuário, só a data\): a conta dos cartões termina no último dia que tem km e fichas de quebra/);
   });
 

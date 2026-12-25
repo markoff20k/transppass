@@ -50,8 +50,8 @@ export const INDICATOR_NAMES = Object.keys(INDICATOR_KINDS) as [IndicatorName, .
 
 /** Como o cartão se chama na tela e o que ele mede, numa linha. */
 export const INDICATOR_LABEL: Record<IndicatorName, string> = {
-  mkbf: 'MKBF: km rodados ÷ quebras',
-  quebras: 'Quebras: retornos não programados (fichas A, S e T, mais o evento registrado no próprio sistema enquanto a triagem não deferir nem cancelar), só de carro da frota',
+  mkbf: 'MKBF: km entre quebras (km rodados ÷ quebras)',
+  quebras: 'Quebras: fichas A, S e T, mais o evento registrado no próprio sistema enquanto a triagem não adiar nem cancelar, só de carro da frota',
   km_rodados: 'Km rodados pela frota',
   disponibilidade: 'Disponibilidade operacional: horas disponíveis ÷ horas exigidas',
   frota_apta_na_saida: 'Frota apta na saída: carros aptos às 4h ÷ frota em operação (estimada pela operação e pelas fichas)',
@@ -62,11 +62,11 @@ export const INDICATOR_LABEL: Record<IndicatorName, string> = {
   os_abertas: 'OS abertas NO PERÍODO: quantas foram ABERTAS em cada dia do período (as do sistema somadas às fichas do histórico). Não é quantas estão abertas agora',
   socorros: 'Socorros: despachados no sistema + fichas de socorro e chamados SOS do histórico',
   resolvidos_na_rua: 'Resolvidos na rua: só os atendimentos despachados no sistema que têm desfecho',
-  sla_de_triagem: 'SLA de triagem: mediana do registro da falha à decisão',
+  sla_de_triagem: 'Prazo da triagem: mediana do registro da falha à decisão',
   retrabalho: 'Retrabalho: reprovações ÷ inspeções de serviço',
   consumo_diesel: 'Consumo diesel, em km/l (maior é melhor)',
   consumo_eletrico: 'Consumo dos elétricos, em kWh/km (menor é melhor)',
-  maiores_falhas: 'Maiores falhas: a falha que mais derrubou carro no período',
+  maiores_falhas: 'Maiores falhas: a falha que mais causou quebra no período',
 };
 
 /** A ferramenta que abre o detalhe de cada cartão (dia a dia, carros, linhas, causas). */
@@ -229,13 +229,13 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
     return {
       ...head,
       semDados: `${INDICATOR_NO_DATA}. Fichas de quebra atualizadas até ${br(fichas as string)}.`,
-      notaInterna: internalNote(`de ${span(w.used.from, w.used.to)} há km e nenhuma ficha importada: não é período sem quebra, e você não afirma que a frota rodou sem quebrar.`),
+      notaInterna: internalNote(`de ${span(w.used.from, w.used.to)} há km e nenhuma ficha de quebra: não é período sem quebra, e você não afirma que a frota rodou sem quebrar.`),
       oCartaoMostra: { nota: internalNote('o cartão conta nesses dias só o que foi registrado no próprio sistema; não leia como resultado do período.'), ...cardShows },
     };
   }
   const fichasAtrasadas = lateFichas
     ? {
-        fichasAtrasadas: internalNote(`as fichas de quebra vão até ${br(fichas as string)}. De ${span(nextDay(fichas as string), w.used.to)} há km e nenhuma ficha importada (no máximo eventos registrados no próprio sistema): não é período sem quebra. Quebras pode estar a menor e o MKBF a maior: não conclua que melhorou. A conta só nos dias com km e fichas está em mkbf_cartao. Ao usuário, só a frase de "fraseParaOUsuario".`),
+        fichasAtrasadas: internalNote(`as fichas de quebra vão até ${br(fichas as string)}. De ${span(nextDay(fichas as string), w.used.to)} há km e nenhuma ficha de quebra (no máximo eventos registrados no próprio sistema): não é período sem quebra. Quebras pode estar a menor e o MKBF a maior: não conclua que melhorou. A conta só nos dias com km e fichas está em mkbf_cartao. Ao usuário, só a frase de "fraseParaOUsuario".`),
         fraseParaOUsuario: lateFichasPhrase(w.used.to, fichas as string, kind === 'mkbf' ? 'mkbf' : 'quebras'),
       }
     : {};
@@ -273,7 +273,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
           periodo: span(w.previousRange.from, w.previousRange.to),
           valor: w.previous === null ? INDICATOR_NO_DATA : indicatorValueText(w.unit, w.previous),
           ...(delta !== null ? { variacaoPct: delta, leitura: lateFichas ? internalNote('não comparar: o período usado tem dias sem ficha de quebra.') : delta === 0 ? 'estável' : (delta > 0) === w.higherIsBetter ? 'melhorou' : 'piorou' } : {}),
-          ...(days(w.previousRange) !== days(w.used) ? { tamanhosDiferentes: `o período usado tem ${days(w.used)} dia(s) e o anterior ${days(w.previousRange)}: totais (quebras, km, viagens, OS) não se comparam direto; compare médias por dia ou percentuais` } : {}),
+          ...(days(w.previousRange) !== days(w.used) ? { tamanhosDiferentes: `o período usado tem ${days(w.used)} ${days(w.used) === 1 ? 'dia' : 'dias'} e o anterior ${days(w.previousRange)}: totais (quebras, km, viagens, OS) não se comparam direto; compare médias por dia ou percentuais` } : {}),
         }
       : 'sem período anterior para comparar',
     ...(w.notes?.length ? { avisosDeRegistro: w.notes } : {}),

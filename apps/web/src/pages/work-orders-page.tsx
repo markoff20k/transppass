@@ -47,7 +47,7 @@ const STATE_FILTERS = [
   { key: 'PENDENTE', label: 'Pendente' },
   { key: 'SERVICO', label: 'Serviço (todas as etapas)' },
   { key: 'LIBERACAO', label: 'Serviço · liberação (encerrar, inspeção, limpeza, liberar)' },
-  { key: 'AGUARDANDO', label: 'Aguardando (peça pedida)' },
+  { key: 'AGUARDANDO', label: 'Aguardando (peça solicitada)' },
   { key: 'BACALHAU', label: 'Bacalhau (parado por peça)' },
   { key: 'OPERACAO', label: 'Operação (aguarda atuação)' },
   { key: 'ENCERRADA', label: 'Encerrada' },
@@ -106,7 +106,7 @@ const COLUMNS: {
 }[] = [
   { key: 'pendente', title: 'Pendente', hint: 'ninguém começou o serviço', tone: 'waiting' },
   { key: 'servico', title: 'Serviço', hint: 'mecânico trabalhando no carro', tone: 'working' },
-  { key: 'peca', title: 'Aguardando · Bacalhau', hint: 'peça pedida ou carro parado por peça', tone: 'stopped' },
+  { key: 'peca', title: 'Aguardando · Bacalhau', hint: 'peça solicitada ou carro parado por peça', tone: 'stopped' },
   // Encerrar, inspeção, limpeza e liberar: ainda é Serviço na Garagem, então azul (10/12/2026).
   { key: 'liberacao', title: 'Serviço · liberação', hint: 'encerrar, inspeção, limpeza e liberar', tone: 'working' },
 ];
@@ -140,6 +140,21 @@ const OFFICE_ORDER = ['PENDENTE', 'SERVICO', 'OPERACAO', 'AGUARDANDO', 'BACALHAU
 /** Tipo da OS na lista: a corretiva que recebeu uma preventiva diz as duas (os itens dela são sub-OS). */
 const typeLabel = (row: WorkOrderSummary) => (row.withPreventive ? 'Corretiva + preventiva' : WORK_ORDER_TYPE_LABELS[row.type]);
 
+/**
+ * Próximo passo da OS na tabela, numa linha embaixo do selo: quem age e o quê ("Mecânico: concluir o
+ * serviço"; no Bacalhau, "Almoxarifado: entregar a peça"). O selo já diz a etapa, então a linha não a
+ * repete (R15, 24/12/2026). A lista não traz o nome da peça: a ficha da OS mostra qual é.
+ */
+function NextStep({ stage }: { stage: WorkOrderSummary['stage'] }) {
+  if (!stage) return null;
+  const [who, what] = stage.owner && stage.action ? [stage.owner, stage.action] : [null, stage.detail ?? stage.label];
+  return (
+    <span className="wo-table__next">
+      {who && <b>{who}:</b>} {what}
+    </span>
+  );
+}
+
 /** Atalhos de período da tabela de OS (o mesmo botão do Dashboard). */
 const OS_PRESETS: WidgetPeriodPreset[] = ['today', 'yesterday', 'last7', 'last30', 'last90', 'thisMonth', 'lastMonth', 'thisQuarter', 'thisYear'];
 /** Três anos: cobre todo o histórico importado numa consulta. */
@@ -159,16 +174,16 @@ function LegacyRow({ row }: { row: WorkOrderSummary }) {
         {l.ficha && <span className="tp-muted wo-table__sub">Ficha {l.ficha}</span>}
       </td>
       <td>
-        <CarCode code={row.vehicleCode} />
+        <span className="wo-table__car"><CarCode code={row.vehicleCode} /></span>
+        <span className="wo-table__type">{WORK_ORDER_TYPE_LABELS[row.type]}</span>
       </td>
-      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 260 }} title={done || undefined}>
+      <td className="tp-muted wo-table__reason" title={done || undefined}>
         {row.reason ?? '—'}
         {l.found && <span className="wo-table__sub">Constatado: {l.found}</span>}
       </td>
-      <td className="tp-muted">{WORK_ORDER_TYPE_LABELS[row.type]}</td>
       <td>
-        <span className="tp-badge tp-badge--status tp-badge--legacy" title="OS importada do sistema legado: só consulta">
-          Sistema legado
+        <span className="tp-badge tp-badge--status tp-badge--legacy" title="Esta OS veio do histórico e não pode ser alterada aqui.">
+          Sistema anterior
         </span>
         {l.kindLabel && <span className="wo-table__stage tp-muted">{l.kindLabel}</span>}
       </td>
@@ -283,7 +298,9 @@ export function WorkOrdersPage() {
   // O servidor entende o prefixo do CCO digitado ("81759" é só o 759 do lote E8): a busca vai como foi escrita.
   const term = typed;
   // Ordenação pelo cabeçalho da tabela, salva na conta; o servidor ordena antes de paginar.
-  const [sort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
+  const [savedSort, toggleSort] = useSortState<WorkOrderSort>('os.sort', { key: 'openedAt', dir: 'desc' }, { openedAt: 'desc', estimatedCompletionAt: 'asc' });
+  // A coluna Tipo saiu da tabela (R15): a ordem por tipo salva na conta volta à padrão, que o cabeçalho mostra.
+  const sort: typeof savedSort = savedSort.key === 'type' ? { key: 'openedAt', dir: 'desc' } : savedSort;
   const paging = usePagerState('work-orders', `${range.from}|${range.to}|${status}|${type}|${term}|${onlyOverdue}|${groupQs}|${sort.key}:${sort.dir}`);
   const listQuery = useQuery({
     queryKey: ['work-orders', 'list', paging.page, paging.pageSize, range.from, range.to, status, type, term, onlyOverdue, groupQs, sort.key, sort.dir],
@@ -335,8 +352,6 @@ export function WorkOrdersPage() {
               return sign * cmp(a.code, b.code);
             case 'vehicleCode':
               return sign * cmp(carLabel(a.vehicleCode), carLabel(b.vehicleCode));
-            case 'type':
-              return sign * cmp(typeLabel(a), typeLabel(b));
             case 'status':
               return sign * (cmp(OFFICE_ORDER.indexOf(officeOf(a).status ?? ''), OFFICE_ORDER.indexOf(officeOf(b).status ?? '')) || cmp(officeOf(a).label, officeOf(b).label));
             case 'estimatedCompletionAt':
@@ -405,14 +420,20 @@ export function WorkOrdersPage() {
       {/* Serviço, Bacalhau e Prazo vencido ligam o filtro que a barra do quadro já tem (estado e "só atrasadas"),
           salvo na conta; clicar de novo limpa. OS abertas e o relógio não têm lista própria: só informam. */}
       <KpiRow label="Indicadores das ordens de serviço" loading={openQuery.isPending}>
-        <Kpi name="OS abertas" value={openTotal} reading="carros presos na garagem" />
+        {/* Quatro indicadores, no mesmo arranjo de Eventos e Plantão: o relógio acumulado das OS abertas
+            vai na frase de OS abertas (R18, 24/12/2026). */}
+        <Kpi
+          name="OS abertas"
+          value={openTotal}
+          reading={clock ? `${formatMinutes(clock)} de relógio acumulado` : 'sem relógio acumulado'}
+        />
         <Kpi
           name="Serviço"
           value={inService}
           tone="info"
           reading={pending ? `${pending} pendente${pending === 1 ? '' : 's'}` : 'nenhuma pendente'}
           readingExtra={pending ? ', sem serviço iniciado' : undefined}
-          action={inService > 0 || status === 'SERVICO' ? { label: 'Ver as OS em serviço', short: 'Ver', onClick: () => setStatus(status === 'SERVICO' ? '' : 'SERVICO') } : undefined}
+          action={inService > 0 || status === 'SERVICO' ? { label: 'Ver', short: 'Ver', onClick: () => setStatus(status === 'SERVICO' ? '' : 'SERVICO') } : undefined}
           selected={inService > 0 || status === 'SERVICO' ? status === 'SERVICO' : undefined}
         />
         <Kpi
@@ -421,7 +442,7 @@ export function WorkOrdersPage() {
           tone="warn"
           reading="parado por peça"
           readingExtra={awaitingPart ? ` · ${awaitingPart} aguardando` : undefined}
-          action={bacalhau > 0 || status === 'BACALHAU' ? { label: 'Ver as OS paradas por peça', short: 'Ver', onClick: () => setStatus(status === 'BACALHAU' ? '' : 'BACALHAU') } : undefined}
+          action={bacalhau > 0 || status === 'BACALHAU' ? { label: 'Ver', short: 'Ver', onClick: () => setStatus(status === 'BACALHAU' ? '' : 'BACALHAU') } : undefined}
           selected={bacalhau > 0 || status === 'BACALHAU' ? status === 'BACALHAU' : undefined}
         />
         <Kpi
@@ -433,7 +454,6 @@ export function WorkOrdersPage() {
           selected={overdue > 0 || onlyOverdue ? onlyOverdue : undefined}
           status={overdue === 0 && !onlyOverdue ? { label: 'Nenhuma vencida', good: true } : undefined}
         />
-        <Kpi name="Relógio acumulado" value={formatMinutes(clock)} reading="indisponibilidade" readingExtra=" das OS abertas" />
       </KpiRow>
 
       <MaintenancePendingCard />
@@ -450,7 +470,7 @@ export function WorkOrdersPage() {
             <span className="chart__hint">
               {view === 'board'
                 ? 'cada OS anda da esquerda para a direita; as mais antigas e as atrasadas ficam no topo'
-                : 'as OS do sistema e as importadas do sistema legado no período; clique na OS do sistema para abrir as sub-OS, os portões e o relógio'}
+                : 'as OS deste sistema e as do sistema anterior no período; clique na OS deste sistema para abrir os serviços, as etapas e o relógio'}
             </span>
           </div>
         }
@@ -555,7 +575,7 @@ export function WorkOrdersPage() {
                     ? `${awaitingShown.length} de ${awaiting.length}`
                     : awaitingShown.length}
                 </b>
-                <span>a OS só sinaliza a necessidade; aberta à mão, ela nunca conta o carro como parado</span>
+                <span>a OS avulsa só sinaliza a necessidade e nunca conta o carro como parado</span>
               </div>
               <button
                 type="button"
@@ -563,7 +583,7 @@ export function WorkOrdersPage() {
                 aria-expanded={awaitingOpen}
                 aria-controls={awaitingOpen ? 'wob-await-list' : undefined}
                 title={awaitingOpen ? 'Recolher' : 'Expandir'}
-                aria-label={`${awaitingOpen ? 'Recolher' : 'Expandir'} as OS aguardando atuação`}
+                aria-label={`${awaitingOpen ? 'Recolher' : 'Expandir'} as OS que aguardam atuação`}
                 onClick={() => setAwaitingOpen(!awaitingOpen)}
               >
                 <ChevronDown size={16} aria-hidden />
@@ -636,7 +656,7 @@ export function WorkOrdersPage() {
                       </div>
                     )}
                     {list.map((r) => (
-                      <BoardCard key={r.id} row={r} office={officeOf(r)} />
+                      <BoardCard key={r.id} row={r} office={officeOf(r)} column={col.title} />
                     ))}
                   </div>
                 </section>
@@ -658,11 +678,10 @@ export function WorkOrdersPage() {
                   <SortTh col="code" sort={sort} onSort={toggleSort}>OS</SortTh>
                   <SortTh col="vehicleCode" sort={sort} onSort={toggleSort}>Carro</SortTh>
                   <th>Motivo</th>
-                  <SortTh col="type" sort={sort} onSort={toggleSort} className="wo-table__type">Tipo</SortTh>
                   <SortTh col="status" sort={sort} onSort={toggleSort}>Estado</SortTh>
                   <SortTh col="openedAt" sort={sort} onSort={toggleSort} className="is-num">Relógio</SortTh>
                   <SortTh col="estimatedCompletionAt" sort={sort} onSort={toggleSort}>Previsão</SortTh>
-                  <th>Sub-OS</th>
+                  <th>Serviços</th>
                 </tr>
               </thead>
               <tbody>
@@ -688,22 +707,23 @@ export function WorkOrdersPage() {
                           </span>
                         )}
                       </td>
+                      {/* O tipo vai embaixo do prefixo do carro e o motivo cabe numa linha (R15, 24/12/2026). */}
                       <td>
-                        <CarCode code={row.vehicleCode} />
+                        <span className="wo-table__car"><CarCode code={row.vehicleCode} /></span>
+                        <span className="wo-table__type">
+                          {row.withPreventive ? (
+                            <>
+                              Corretiva <span className="wo-table__plus">+ preventiva</span>
+                            </>
+                          ) : (
+                            typeLabel(row)
+                          )}
+                        </span>
                       </td>
-                      <td className="tp-muted" style={{ whiteSpace: 'normal', maxWidth: 260 }}>
+                      <td className="tp-muted wo-table__reason">
                         {shortFailure(row.reason)}
                       </td>
-                      <td className="tp-muted wo-table__type">
-                        {row.withPreventive ? (
-                          <>
-                            Corretiva <span className="wo-table__plus">+ preventiva</span>
-                          </>
-                        ) : (
-                          typeLabel(row)
-                        )}
-                      </td>
-                      <td>
+                      <td className="wo-table__state">
                         <OfficeStatusBadge of={officeOf(row)} />
                         {row.execution === WorkOrderExecution.THIRD_PARTY && (
                           <span
@@ -713,18 +733,14 @@ export function WorkOrdersPage() {
                             Terceiro
                           </span>
                         )}
-                        {/* O selo diz a situação; embaixo, a etapa e o que falta (a mesma das outras telas). */}
-                        {row.status !== WorkOrderStatus.AWAITING_ENTRY && (
-                          <span className="wo-table__stage">
-                            <StageLine stage={row.stage} />
-                          </span>
-                        )}
+                        {/* O selo diz a situação; embaixo, numa linha só, quem age e o quê. */}
+                        {row.status !== WorkOrderStatus.AWAITING_ENTRY && <NextStep stage={row.stage} />}
                       </td>
                       <td className={`is-num${late && !row.isManual ? ' tp-pending-text' : ''}`}>
                         <span
                           className="tp-muted"
                           style={{ display: 'block', fontSize: 'var(--tp-text-xs)' }}
-                          title={awaitingEntry ? 'Sinalizada nesta data: a oficina ainda não iniciou a atuação' : row.isManual ? 'Início da atuação: OS aberta à mão não conta o carro como parado' : 'Abertura da OS'}
+                          title={awaitingEntry ? 'Sinalizada nesta data: a oficina ainda não iniciou a atuação' : row.isManual ? 'Início da atuação: OS avulsa não conta o carro como parado' : 'Abertura da OS'}
                         >
                           {formatDateTime(row.openedAt)}
                         </span>
@@ -744,7 +760,7 @@ export function WorkOrdersPage() {
                         ) : (
                           <span
                             className="tp-progress"
-                            title={`${row.tasksDone} de ${row.taskCount} sub-OS ${row.taskCount === 1 ? 'concluída' : 'concluídas'}`}
+                            title={`${row.tasksDone} de ${row.taskCount} ${row.taskCount === 1 ? 'serviço concluído' : 'serviços concluídos'}`}
                           >
                             <i className="tp-progress__bar" aria-hidden>
                               <b style={{ width: `${pct}%` }} />
@@ -776,40 +792,55 @@ export function WorkOrdersPage() {
  * Com `awaiting` é o cartão compacto da faixa "Aguardando entrada": o carro segue rodando,
  * então saem o estado, o andamento, o relógio e a previsão, e fica só quando a OS foi sinalizada.
  */
-function BoardCard({ row, office, awaiting = false }: { row: WorkOrderSummary; office?: OfficeStatusOf; awaiting?: boolean }) {
+function BoardCard({
+  row,
+  office,
+  column,
+  awaiting = false,
+}: {
+  row: WorkOrderSummary;
+  office?: OfficeStatusOf;
+  /** Título da coluna: o selo que só repete o nome dela ("Pendente", "Bacalhau") sai do cartão. */
+  column?: string;
+  awaiting?: boolean;
+}) {
   // Sem relógio não há atraso: a OS que aguarda entrada nunca aparece como atrasada.
   const late = row.isOverdue && !awaiting;
   const carLabel = useCarLabel();
+  // O selo só entra quando diz algo além da coluna: "Serv. retrabalho", "Serv. liberar" (R16, 24/12/2026).
+  const sameAsColumn = Boolean(office && column?.split(/\s*·\s*/).some((part) => part.trim() === office.label));
+  const badge = !awaiting && office && !sameAsColumn ? office : null;
   return (
     <Link
       to={`/os/${row.id}`}
       className={`wob-card${awaiting ? ' wob-card--await' : ''}${late ? ' is-overdue' : ''}`}
     >
+      {/* O prefixo do carro é o título do cartão: é o que a oficina procura. O desenho fica no canto. */}
       <header className="wob-card__head">
-        <span className="wob-card__code">
-          {row.code}
-          {row.origin && <small className="wob-card__origin"> · ligada à {row.origin.code}</small>}
-        </span>
-        {!awaiting && office && <OfficeStatusBadge of={office} />}
-      </header>
-      <div className="wob-card__car">
+        <div className="wob-card__id">
+          <b className="wob-card__prefix"><CarCode code={row.vehicleCode} /></b>
+          <span className="wob-card__meta wob-card__os">{row.code}</span>
+          {row.origin && <span className="wob-card__meta wob-card__origin">ligada à {row.origin.code}</span>}
+          <span className="wob-card__meta">
+            {typeLabel(row)}
+            {row.execution === WorkOrderExecution.THIRD_PARTY && <span className="wob-card__third"> · terceiro</span>}
+          </span>
+        </div>
         <span className="wob-card__render">
           <BusRender
             vehicleClass={row.vehicleClass}
             technology={row.technology}
             code={row.vehicleCode}
-            width={96}
+            width={60}
             title={`Carro ${carLabel(row.vehicleCode)}`}
           />
         </span>
-        <div className="wob-card__vehicle">
-          <b><CarCode code={row.vehicleCode} /></b>
-          <span className="wob-card__type">
-            {typeLabel(row)}
-            {row.execution === WorkOrderExecution.THIRD_PARTY && <span className="wob-card__third"> · terceiro</span>}
-          </span>
+      </header>
+      {badge && (
+        <div className="wob-card__badge">
+          <OfficeStatusBadge of={badge} />
         </div>
-      </div>
+      )}
       <p className="wob-card__reason">{row.reason ? shortFailure(row.reason) : 'Sem motivo registrado'}</p>
       {/* Em que pé está a OS e o que falta: a mesma etapa da Fila, da TV e da página da OS. */}
       {!awaiting && (

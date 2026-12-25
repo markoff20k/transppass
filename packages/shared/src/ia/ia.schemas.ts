@@ -32,10 +32,13 @@ export type IaConversationCreateInput = z.infer<typeof iaConversationCreateSchem
 
 export type IaProviderKind = 'anthropic' | 'fake' | 'off';
 
+/** O que o navegador recebe: ligada, simulada ou desligada (nunca o nome do fornecedor). */
+export type IaStatusMode = 'on' | 'fake' | 'off';
+
 export interface IaStatus {
-  /** Há um provedor configurado (chave da Anthropic ou simulado). */
+  /** Há um provedor configurado (chave real ou simulado). */
   enabled: boolean;
-  provider: IaProviderKind;
+  provider: IaStatusMode;
   name: string;
 }
 

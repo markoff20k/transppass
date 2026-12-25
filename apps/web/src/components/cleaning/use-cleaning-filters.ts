@@ -21,7 +21,7 @@ export function useCleaningFilters(rows: readonly CleaningQueueRow[]): QueueFilt
       label: 'pedido',
       get: (r) =>
         r.request
-          ? `Pedido de limpeza ${USER_ROLE_LABELS[r.request.byRole as UserRole] ?? r.request.byRole} ${r.request.reason ?? ''}`
+          ? `Limpeza solicitada ${USER_ROLE_LABELS[r.request.byRole as UserRole] ?? r.request.byRole} ${r.request.reason ?? ''}`
           : `Fim da manutenção ${r.cleaningOrder?.code ?? ''} ${r.workOrderCode}`,
       placeholder: 'Pedido, motivo ou OS',
     },

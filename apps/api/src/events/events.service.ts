@@ -196,7 +196,7 @@ export class EventsService {
     });
     if (!event) throw new NotFoundException('Evento não encontrado');
     if (event.isImported) {
-      throw new ConflictException('Evento importado: a próxima remessa sobrescreve. Corrija no sistema de origem.');
+      throw new ConflictException('Esta ficha veio do histórico e não pode ser alterada aqui.');
     }
 
     // Só o que de fato mudou entra na conta; texto vazio vale como "sem valor".
@@ -319,12 +319,12 @@ export class EventsService {
       // RF-05 — falha de segurança não fica deferida: o evento deferido não aceita o código novo.
       if (event.status === EventStatus.DEFERRED && flags.isSafety) {
         throw new BadRequestException(
-          `Falha de segurança (${failureCode}) não pode ficar deferida. Registre um evento novo para o carro.`,
+          `Falha de segurança (${failureCode}) não pode ficar adiada. Registre um evento novo para o carro.`,
         );
       }
       // A mesma regra da triagem: o evento só segue deferido com um código deferível.
       if (event.status === EventStatus.DEFERRED && !flags.isDeferrable) {
-        throw new BadRequestException(`A falha ${failureCode} não é deferível segundo as regras do catálogo`);
+        throw new BadRequestException(`A falha ${failureCode} não pode esperar: as regras do catálogo não permitem.`);
       }
       becameSafety = !event.isSafety && flags.isSafety;
       for (const key of EVENT_EDIT_FIELDS.code) {
@@ -484,7 +484,7 @@ export class EventsService {
     if (input.destination === TriageDestination.DEFER) {
       if (!flags.isDeferrable) {
         throw new BadRequestException(
-          `A falha ${failureName} não é deferível segundo as regras do catálogo`,
+          `A falha ${failureName} não pode esperar: as regras do catálogo não permitem.`,
         );
       }
       await this.requireReasonCode(input.reasonCodeId, ReasonCodeList.EVENT_DEFERRAL);

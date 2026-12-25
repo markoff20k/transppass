@@ -539,7 +539,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
           triage: { create: { destination: TriageDestination.DEFER, decidedById: pcm.id, decidedAt, slaSeconds: sla, reasonCodeId: reason(ReasonCodeList.EVENT_DEFERRAL, rnd('def', t0) < 0.5 ? 'BAIXO' : 'JANELA').id } },
         },
       });
-      await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(h.vehicle.code), description: `${item.description} (deferido na triagem)`, source: BacklogSource.DEFERRED_EVENT, catalogItemId: item.id, createdAt: decidedAt, resolvedAt: t0 < NOW - 12 * D ? new Date(t0 + 9 * D) : null } });
+      await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(h.vehicle.code), description: `${item.description} (adiado na triagem)`, source: BacklogSource.DEFERRED_EVENT, catalogItemId: item.id, createdAt: decidedAt, resolvedAt: t0 < NOW - 12 * D ? new Date(t0 + 9 * D) : null } });
       continue;
     }
 
@@ -662,7 +662,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   const E = (k: string) => ev[k]!;
 
   // off — fora de operação: evento deferido (aguarda vistoria), vira backlog.
-  await prisma.failureEvent.update({ where: { id: E('off').id }, data: { status: EventStatus.DEFERRED, closedAt: ago(71), triage: { create: { destination: TriageDestination.DEFER, decidedById: pcm.id, decidedAt: ago(71), slaSeconds: 3600, reasonCodeId: reason(ReasonCodeList.EVENT_DEFERRAL, 'BAIXO').id, note: 'Carro fora de operação até a vistoria da seguradora' } } } });
+  await prisma.failureEvent.update({ where: { id: E('off').id }, data: { status: EventStatus.DEFERRED, closedAt: ago(71), triage: { create: { destination: TriageDestination.DEFER, decidedById: pcm.id, decidedAt: ago(71), slaSeconds: 3600, reasonCodeId: reason(ReasonCodeList.EVENT_DEFERRAL, 'BAIXO').id, note: 'Carro indisponível até a vistoria da seguradora' } } } });
   await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.off.code), description: 'Vistoria da seguradora e reparo de funilaria (lateral esquerda)', source: BacklogSource.MANUAL, createdAt: ago(71) } });
 
   // alt — socorro em campo: chegou, ainda não começou o reparo.
@@ -879,7 +879,7 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   if (torq) await prisma.toolLoan.create({ data: { toolId: torq.id, borrowerId: manut.id, workOrderTaskId: s01.id, loanedAt: ago(2) } });
 
   // ---- Preventiva: backlog e paradas com os planos reais ---------------------
-  const bl1 = await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.prev1.code), description: 'Ar-condicionado sem refrigeração (deferido na triagem)', source: BacklogSource.DEFERRED_EVENT, catalogItemId: cat('AC-CLI-01').id, createdAt: ago(5 * 24) } });
+  const bl1 = await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.prev1.code), description: 'Ar-condicionado sem refrigeração (adiado na triagem)', source: BacklogSource.DEFERRED_EVENT, catalogItemId: cat('AC-CLI-01').id, createdAt: ago(5 * 24) } });
   const bl2 = await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.prev1.code), description: 'Banco 7 com estofado rasgado (avaria da limpeza)', source: BacklogSource.CLEANING, createdAt: ago(9 * 24) } });
   await prisma.vehicleBacklogItem.create({ data: { vehicleId: vid(S.cuica.code), description: 'Espelho retrovisor direito trincado', source: BacklogSource.INSPECTION, createdAt: ago(12 * 24) } });
 
@@ -925,11 +925,11 @@ export async function buildDemoScenario(prisma: PrismaClient, log: Log = console
   // ---- Notificações -----------------------------------------------------
   await prisma.notification.createMany({ data: [
     { role: UserRole.PCM, title: 'Peça com prazo vencido escalonada', body: `Cuíca de freio dianteira (OS do carro ${S.cuica.code}) passou do prazo previsto e foi escalonada ao PCM.`, entity: 'MaterialRequest', createdAt: ago(2) },
-    { role: UserRole.PCM, title: 'Previsão de conclusão vencida', body: `A OS do carro ${S.cuica.code} passou da previsão de conclusão. Carro aguardando peça há mais de 24h.`, entity: 'WorkOrder', createdAt: ago(6) },
+    { role: UserRole.PCM, title: 'Previsão de conclusão vencida', body: `A OS do carro ${S.cuica.code} passou da previsão de conclusão. Carro em Bacalhau há mais de 24h.`, entity: 'WorkOrder', createdAt: ago(6) },
     { role: UserRole.CCO, title: 'Janela de reposição vencida', body: 'Linha 3720 ficou 12 minutos sem reserva designada na janela de 40 min.', entity: 'ReplacementDemand', createdAt: ago(25.3) },
     { role: UserRole.PCM, title: 'Odômetro atrasado', body: `Carro ${S.cuica.code} está sem leitura de km há 5 dias; a projeção da preventiva está desatualizada.`, entity: 'KmProjection', createdAt: ago(3 * 24) },
-    { role: UserRole.ESTOQUE, title: 'Kit para separar em D-1', body: `Kit da revisão A do carro ${S.prev1.code}: separar até amanhã para a parada programada.`, entity: 'KitSeparation', createdAt: ago(1) },
-    { role: UserRole.ADMIN, title: 'Inspeção reprovada e sub-OS reaberta', body: `S02 da OS do carro ${S.apu.code} reprovada (tensão de correia fora da faixa) e reaberta.`, entity: 'Inspection', createdAt: ago(2.6) },
+    { role: UserRole.ESTOQUE, title: 'Kit para separar na véspera', body: `Kit da revisão A do carro ${S.prev1.code}: separar até amanhã para a parada programada.`, entity: 'KitSeparation', createdAt: ago(1) },
+    { role: UserRole.ADMIN, title: 'Inspeção reprovada e serviço reaberto', body: `Serviço S02 da OS do carro ${S.apu.code} reprovado (tensão de correia fora da faixa) e reaberto.`, entity: 'Inspection', createdAt: ago(2.6) },
   ] });
 
   // ---- Auditorias 5S (mensal) e conformidade (trimestral) — exemplos dos últimos meses ----

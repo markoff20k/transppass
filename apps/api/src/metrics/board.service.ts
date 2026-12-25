@@ -470,7 +470,7 @@ export function buildInsights(
   const hist = history.map((h) => h.mkbf).filter((v): v is number => v !== null);
   const avgM = hist.length ? hist.reduce((s, v) => s + v, 0) / hist.length : null;
   if (mk !== null) {
-    out.push({ kind: 'mkbf', tone: dM !== null && dM > 2 ? 'good' : dM !== null && dM < -2 ? 'bad' : 'info', date: null, title: `MKBF ${fmtInt(mk)} km${dM !== null ? `, ${dM > 0 ? 'melhorou' : 'piorou'} ${fmtPct(Math.abs(dM))} vs ${prevName}` : ''}`, text: `${fmtInt(core.totals.km)} km rodados ÷ ${fmtInt(f)} quebras.${avgM !== null ? ` Média dos últimos ${hist.length} meses: ${fmtInt(avgM)} km, o mês está ${mk >= avgM ? 'acima' : 'abaixo'}.` : ''}` });
+    out.push({ kind: 'mkbf', tone: dM !== null && dM > 2 ? 'good' : dM !== null && dM < -2 ? 'bad' : 'info', date: null, title: `MKBF ${fmtInt(mk)} km${dM !== null ? `, ${dM > 0 ? 'melhorou' : 'piorou'} ${fmtPct(Math.abs(dM))} contra ${prevName}` : ''}`, text: `${fmtInt(core.totals.km)} km rodados ÷ ${fmtInt(f)} quebras.${avgM !== null ? ` Média dos últimos ${hist.length} meses: ${fmtInt(avgM)} km, o mês está ${mk >= avgM ? 'acima' : 'abaixo'}.` : ''}` });
   }
 
   // Viagens.
@@ -486,13 +486,13 @@ export function buildInsights(
   const dsl = consumption.diesel;
   if (dsl && dsl.ratio !== null) {
     const ch = changePct(dsl.ratio, dsl.previousRatio);
-    out.push({ kind: 'consumption', tone: ch !== null && ch > 1 ? 'good' : ch !== null && ch < -1 ? 'bad' : 'info', date: null, title: `Diesel ${fmtRatio(dsl.ratio)} km/l${ch !== null ? `, ${ch > 0 ? 'melhorou' : 'piorou'} ${fmtPct(Math.abs(ch))} vs ${prevName}` : ''}`, text: `${fmtInt(dsl.vehicles)} carros com registro; ${fmtInt(dsl.high)} acima do grupo e ${fmtInt(dsl.watch)} em atenção.` });
+    out.push({ kind: 'consumption', tone: ch !== null && ch > 1 ? 'good' : ch !== null && ch < -1 ? 'bad' : 'info', date: null, title: `Diesel ${fmtRatio(dsl.ratio)} km/l${ch !== null ? `, ${ch > 0 ? 'melhorou' : 'piorou'} ${fmtPct(Math.abs(ch))} contra ${prevName}` : ''}`, text: `${fmtInt(dsl.vehicles)} carros com registro; ${fmtInt(dsl.high)} acima do grupo e ${fmtInt(dsl.watch)} em atenção.` });
   }
   const eb = consumption.ebus;
   if (eb && eb.ratio !== null) {
     const ch = changePct(eb.ratio, eb.previousRatio);
     // kWh/km: menor é melhor.
-    out.push({ kind: 'consumption', tone: ch !== null && ch < -1 ? 'good' : ch !== null && ch > 1 ? 'bad' : 'info', date: null, title: `Elétricos ${fmtRatio(eb.ratio)} kWh/km${ch !== null ? `, ${ch < 0 ? 'melhorou' : 'piorou'} ${fmtPct(Math.abs(ch))} vs ${prevName}` : ''}`, text: `${fmtInt(eb.vehicles)} carros com registro; ${fmtInt(eb.high)} acima do grupo e ${fmtInt(eb.watch)} em atenção.` });
+    out.push({ kind: 'consumption', tone: ch !== null && ch < -1 ? 'good' : ch !== null && ch > 1 ? 'bad' : 'info', date: null, title: `Elétricos ${fmtRatio(eb.ratio)} kWh/km${ch !== null ? `, ${ch < 0 ? 'melhorou' : 'piorou'} ${fmtPct(Math.abs(ch))} contra ${prevName}` : ''}`, text: `${fmtInt(eb.vehicles)} carros com registro; ${fmtInt(eb.high)} acima do grupo e ${fmtInt(eb.watch)} em atenção.` });
   }
 
   void today;
