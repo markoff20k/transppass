@@ -9416,26 +9416,86 @@ a.sq-link { display: inline-block; padding: 5px; margin: -5px; }
   .is-unseen .fdf__bar i, .is-unseen .fdf__item-bar i { clip-path: none; }
 }
 
-/* A marca viva (IaOrb): a forma e a luz são do SVG; aqui ficam o giro e a luz. */
+/* Atalho da ia.Transppass: botão flutuante que muda de forma (21/12/2026, igual ao vídeo de
+   referência do cliente, na cor da marca). A forma e a luz são do SVG; aqui ficam a posição, o
+   recolhe na rolagem, o clarão da volta e o hover. O botão em si nunca muda de tamanho: o que se
+   move é o desenho de dentro, então o hover não liga e desliga. */
+.ia-edge {
+  position: fixed;
+  right: 22px;
+  top: 62vh;
+  z-index: 60;
+  width: 64px;
+  height: 64px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  transition: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ia-edge:hover, .ia-edge:focus-visible, .ia-edge:active { background: transparent; }
+.ia-edge__orb { display: block; width: 64px; height: 64px; filter: drop-shadow(0 8px 16px rgb(var(--tp-brand-rgb) / 0.38)) drop-shadow(0 2px 4px rgb(var(--tp-brand-deep-rgb) / 0.25)); transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease; will-change: transform; }
+/* A marca viva (IaOrb): botão flutuante, cabeçalho e todo lugar onde a ia.Transppass aparece. */
 .ia-orb { display: inline-block; flex: none; width: var(--ia-orb, 32px); height: var(--ia-orb, 32px); line-height: 0; }
 .ia-orb svg { display: block; width: 100%; height: 100%; max-width: none; overflow: visible; filter: drop-shadow(0 calc(var(--ia-orb, 32px) * 0.06) calc(var(--ia-orb, 32px) * 0.12) rgb(var(--tp-brand-rgb) / 0.32)); }
+.ia-edge__orb .ia-orb svg { filter: none; }
 .ia-orb.is-live .ia-orb__spin { animation-duration: 7s; }
 .ia-orb.is-live .ia-orb__light--a { animation-duration: 2.4s; }
 .ia-orb.is-live .ia-orb__light--b { animation-duration: 1.8s; }
+.ia-edge:hover .ia-edge__orb { transform: scale(1.08); filter: drop-shadow(0 10px 22px rgb(var(--tp-brand-rgb) / 0.5)) drop-shadow(0 2px 4px rgb(var(--tp-brand-deep-rgb) / 0.25)); }
+.ia-edge:active .ia-edge__orb { transform: scale(0.93); transition-duration: 0.12s; }
+/* Rolando a tela: metade escondida na borda; parou, volta com mola. */
+.ia-edge.is-docked .ia-edge__orb { transform: translateX(54px); transition: transform 0.32s cubic-bezier(0.4, 0, 0.6, 1); }
+.ia-edge.is-docked:hover .ia-edge__orb { transform: translateX(0) scale(1.08); }
+.ia-edge.is-back .ia-edge__orb { transition: transform 0.6s cubic-bezier(0.34, 1.45, 0.5, 1); }
 /* A forma gira devagar; a luz passeia por dentro. */
 .ia-orb__spin { transform-box: fill-box; transform-origin: center; animation: ia-orb-spin 22s linear infinite; }
 .ia-orb__light { transform-box: fill-box; transform-origin: center; mix-blend-mode: screen; }
 .ia-orb__light--a { animation: ia-orb-light-a 6.5s ease-in-out infinite; }
 .ia-orb__light--b { animation: ia-orb-light-b 4.8s ease-in-out infinite; }
 .ia-orb__flash { opacity: 0; }
+.ia-edge.is-back .ia-orb__flash { animation: ia-orb-flash 0.9s ease-out; }
 .ia-orb__star--sm { transform-box: fill-box; transform-origin: center; animation: ia-orb-twinkle 2.8s ease-in-out infinite; }
 @keyframes ia-orb-spin { to { transform: rotate(360deg); } }
 @keyframes ia-orb-light-a { 0%, 100% { transform: translate(-9px, -8px); } 35% { transform: translate(10px, -4px); } 70% { transform: translate(2px, 11px); } }
 @keyframes ia-orb-light-b { 0%, 100% { transform: translate(8px, 10px) scale(1); } 40% { transform: translate(-10px, 4px) scale(1.25); } 75% { transform: translate(4px, -10px) scale(0.9); } }
 @keyframes ia-orb-flash { 0% { opacity: 0; } 30% { opacity: 0.95; } 100% { opacity: 0; } }
 @keyframes ia-orb-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.75; } }
+/* Balão do hover: fora da área do botão, sem receber o mouse; só a opacidade muda. */
+.ia-edge__tip {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 10px 14px;
+  border-radius: var(--tp-radius-md);
+  background: var(--tp-graphite-900, #232423);
+  box-shadow: var(--shadow-overlay);
+  white-space: nowrap;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+}
+.ia-edge:hover .ia-edge__tip, .ia-edge:focus-visible .ia-edge__tip { opacity: 1; visibility: visible; transition: opacity 0.15s ease 0.08s, visibility 0s; }
+.ia-edge__title { font-size: 14px; font-weight: 600; color: #ffffff; }
+/* O nome sobre o balão escuro: o laranja de texto do tema escuro (400), para continuar laranja inteiro e legível. */
+.ia-edge__title .ia-name { color: var(--tp-orange-400); }
+.ia-edge__sub { font-size: 12px; font-weight: 400; color: var(--tp-graphite-300, #b5b8b4); }
+@media (max-width: 760px) { .ia-edge { display: none; } }
+@media print { .ia-edge { display: none; } }
 .ia-orb.is-still .ia-orb__spin, .ia-orb.is-still .ia-orb__light, .ia-orb.is-still .ia-orb__star--sm { animation: none; }
-@media (prefers-reduced-motion: reduce) { .ia-orb__spin, .ia-orb__light, .ia-orb__star--sm { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ia-edge__orb, .ia-edge__tip { transition: none; } .ia-orb__spin, .ia-orb__light, .ia-orb__star--sm, .ia-edge.is-back .ia-orb__flash { animation: none; } }
 
 /* Triagem: kit da falha e peças mais usadas, para pedir com um toque. */
 .tri-kit { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: var(--tp-border-thin) solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); font-size: var(--tp-text-sm); }
@@ -9704,6 +9764,15 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
 .ract-panel__car-text small { font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-muted); }
 .ract-panel__block[data-missing='true'] .ract-panel__car:not(.is-blocked) { border-color: var(--color-danger); }
 .ract-panel__day { max-width: 240px; }
+/* Dia e hora da parada lado a lado; o bloco "O que muda em dezembro" logo abaixo (simulador "e se", prévia C). */
+.ract-panel__when { display: grid; grid-template-columns: 240px 160px; gap: 12px; align-items: start; }
+.ract-panel__when .tp-field { margin: 0; min-width: 0; }
+.ract-sim { display: flex; flex-direction: column; gap: 10px; }
+.ract-sim__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.ract-panel__block .ract-sim__head h5 { margin: 0; }
+.ract-sim__head span { margin-left: auto; font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-muted); text-align: right; }
+.ract-panel__block p.wic-note { font-size: 13px; line-height: 1.45; color: var(--color-text); }
+.ract-panel__block p.wic-basis { font-size: var(--tp-text-xs); line-height: 1.5; color: var(--color-text-muted); }
 .ract-panel__steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .ract-panel__steps li { display: flex; gap: 12px; font-size: var(--tp-text-base); line-height: 1.45; color: var(--color-text); }
 .ract-panel__steps li > span:first-child { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--color-surface-sunken); font-size: var(--tp-text-sm); font-weight: 700; color: var(--color-text-secondary); }
