@@ -48,10 +48,10 @@ function situationOf(r: MaterialRequestRow): Situation {
       ? { kind: 'waiting', group: 'waiting', tone: 'late', label: 'Prazo vencido' }
       : { kind: 'waiting', group: 'waiting', tone: 'BACALHAU', label: 'Aguardando peça' };
   }
-  if (isAwaitingWithdrawal(r)) return { kind: 'withdraw', group: 'withdraw', tone: 'PENDENTE', label: 'A retirar' };
+  if (isAwaitingWithdrawal(r)) return { kind: 'withdraw', group: 'withdraw', tone: 'PENDENTE', label: 'Busca no balcão' };
   // Pedido da triagem já separado: a entrega espera a OS da falha abrir.
   if (r.status === MaterialRequestStatus.SEPARATED && !r.workOrderId) return { kind: 'awaitOs', group: 'awaitOs', tone: 'PENDENTE', label: 'Aguarda a OS' };
-  if (r.status === MaterialRequestStatus.SEPARATED) return { kind: 'deliver', group: 'deliver', tone: 'SERVICO', label: 'A entregar' };
+  if (r.status === MaterialRequestStatus.SEPARATED) return { kind: 'deliver', group: 'deliver', tone: 'SERVICO', label: 'Levar à valeta' };
   // Pedido que segura o serviço e o saldo livre não cobre: falta a peça, ainda sem prazo informado.
   if (r.availableQty < r.quantity) return { kind: 'noStock', group: 'waiting', tone: 'BACALHAU', label: 'Sem saldo' };
   return { kind: 'separate', group: 'separate', tone: 'PENDENTE', label: 'A separar' };
@@ -59,13 +59,13 @@ function situationOf(r: MaterialRequestRow): Situation {
 
 const STATS: { group: Group; tone: Tone; label: string; tip: string }[] = [
   { group: 'separate', tone: 'PENDENTE', label: 'A separar', tip: 'Pedidos com saldo, esperando a separação' },
-  { group: 'deliver', tone: 'SERVICO', label: 'A entregar', tip: 'Peças separadas, esperando a entrega' },
+  { group: 'deliver', tone: 'SERVICO', label: 'Levar à valeta', tip: 'Peças separadas: o Almoxarifado leva até a valeta do carro' },
   { group: 'waiting', tone: 'BACALHAU', label: 'Aguardando peça', tip: 'Pedidos sem saldo: o serviço fica parado até a peça chegar' },
-  { group: 'withdraw', tone: 'PENDENTE', label: 'A retirar', tip: 'Peças com saldo que o mecânico retira no balcão' },
+  { group: 'withdraw', tone: 'PENDENTE', label: 'Busca no balcão', tip: 'A peça tem saldo e o mecânico busca no balcão. Registre quando ele retirar.' },
 ];
 
 /** As placas na ordem do placar, para o filtro da coluna Situação. */
-const SITUATION_LABELS = ['A separar', 'Sem saldo', 'A entregar', 'Aguardando peça', 'Prazo vencido', 'A retirar', 'Aguarda a OS'];
+const SITUATION_LABELS = ['A separar', 'Sem saldo', 'Levar à valeta', 'Aguardando peça', 'Prazo vencido', 'Busca no balcão', 'Aguarda a OS'];
 
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -75,8 +75,8 @@ type Open = { id: string; mode: 'deliver' | 'wait' } | null;
 
 /**
  * Almoxarifado: a fila do balcão. Uma linha por pedido, o mais antigo em cima, com a situação
- * numa placa e um botão só, o do próximo passo (Separar, Entregar, Falta peça, Peça chegou).
- * Tudo se resolve na linha; "Entregar" e "Falta peça" abrem uma faixa logo abaixo, sem sair da
+ * numa placa e um botão só, o do próximo passo (Separar, Entregar na valeta, Registrar retirada,
+ * Falta peça, Peça chegou). Tudo se resolve na linha; a entrega, a retirada e "Falta peça" abrem uma faixa logo abaixo, sem sair da
  * tela. É a mesma leitura da Garagem, e é o que vai para a TV do Almoxarifado (`tv`).
  */
 export function RequestQueue({ tv = false }: { tv?: boolean }) {
@@ -101,14 +101,14 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
     meta: {
       success: (_d: unknown, v: unknown) => {
         const path = (v as { path?: string } | undefined)?.path;
-        if (path === 'deliver') return 'Peça entregue';
+        if (path === 'deliver') return (v as { withdrawal?: boolean }).withdrawal ? 'Retirada registrada' : 'Peça entregue na valeta';
         if (path === 'separate') return 'Peça separada: pronta para entregar';
         if (path === 'arrived') return 'Chegada registrada: a peça está pronta para entregar';
         if (path === 'wait-for-part') return 'Falta registrada: o serviço aguarda a peça';
         return 'Pedido atualizado';
       },
     },
-    mutationFn: ({ id, path, body }: { id: string; path: string; body?: unknown }) => api.post(`/materials/requests/${id}/${path}`, body ?? {}),
+    mutationFn: ({ id, path, body }: { id: string; path: string; body?: unknown; withdrawal?: boolean }) => api.post(`/materials/requests/${id}/${path}`, body ?? {}),
     onSuccess: () => {
       setOpen(null);
       setError(null);
@@ -183,14 +183,14 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         {openHere === 'wait' ? 'Fechar' : label}
       </button>
     );
-    const deliverBtn = (
+    const deliverBtn = (withdrawal: boolean) => (
       <button
         type="button"
         className={`tp-btn ${openHere === 'deliver' ? 'tp-btn--secondary' : 'tp-btn--primary'} sq-btn`}
         aria-expanded={openHere === 'deliver'}
         onClick={() => toggle(r.id, 'deliver')}
       >
-        {openHere === 'deliver' ? 'Fechar' : 'Entregar'}
+        {openHere === 'deliver' ? 'Fechar' : withdrawal ? 'Registrar retirada' : 'Entregar na valeta'}
       </button>
     );
     const arrivedBtn = (primary: boolean) => (
@@ -226,14 +226,14 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
       case 'waiting':
         return arrivedBtn(true);
       case 'deliver':
-        return deliverBtn;
+        return deliverBtn(false);
       case 'awaitOs':
         return <span className="sq-wait">Entrega quando a OS abrir</span>;
       case 'withdraw':
         return (
           <>
             {openHere !== 'deliver' && waitBtn('Falta peça')}
-            {openHere !== 'wait' && deliverBtn}
+            {openHere !== 'wait' && deliverBtn(true)}
           </>
         );
     }
@@ -284,7 +284,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
             </button>
           );
         })}
-        <div className="gs-stat" data-s="ENCERRADA" title="Peças entregues desde 0h">
+        <div className="gs-stat" data-s="ENCERRADA" title="Peças entregues na valeta ou retiradas no balcão desde 0h">
           <span className="gs-stat__cap">
             <i className="gs-dot" />
             Entregues hoje
@@ -386,8 +386,9 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                           {open.mode === 'deliver' ? (
                             <DeliverPanel
                               request={r}
+                              withdrawal={s.kind === 'withdraw'}
                               pending={busy(r.id)}
-                              onConfirm={(body) => call.mutate({ id: r.id, path: 'deliver', body })}
+                              onConfirm={(body) => call.mutate({ id: r.id, path: 'deliver', body, withdrawal: s.kind === 'withdraw' })}
                             />
                           ) : (
                             <WaitPanel
@@ -427,13 +428,18 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   );
 }
 
-/** Entrega: quem recebeu (o mecânico do serviço já vem marcado) e, na peça com série, o número. */
+/**
+ * Entrega na valeta ou retirada no balcão: quem recebeu (o mecânico do serviço já vem marcado) e,
+ * na peça com série, o número. A conta é a mesma; muda só o que o Almoxarifado registra.
+ */
 function DeliverPanel({
   request,
+  withdrawal,
   pending,
   onConfirm,
 }: {
   request: MaterialRequestRow;
+  withdrawal: boolean;
   pending: boolean;
   onConfirm: (body: { receivedByName: string; serialNumber?: string }) => void;
 }) {
@@ -445,15 +451,15 @@ function DeliverPanel({
   const needsSerial = request.isSerialized && !request.serialNumber;
   const receivedByName = picked ?? other.trim();
   const req = useRequired([
-    { id: `sq-name-${request.id}`, label: 'Quem recebeu', ok: receivedByName.length >= 2 },
+    { id: `sq-name-${request.id}`, label: withdrawal ? 'Quem retirou' : 'Quem recebeu', ok: receivedByName.length >= 2 },
     ...(needsSerial ? [{ id: `sq-serial-${request.id}`, label: 'Número de série', ok: serial.trim().length > 0 }] : []),
   ]);
   return (
     <div className="sq-panel__in">
       <div className="sq-panel__field">
-        <strong>Quem recebeu?</strong>
+        <strong>{withdrawal ? 'Quem retirou?' : 'Quem recebeu?'}</strong>
         {names.length > 0 && (
-          <div className="tp-segmented sq-seg" role="radiogroup" aria-label="Quem recebeu">
+          <div className="tp-segmented sq-seg" role="radiogroup" aria-label={withdrawal ? 'Quem retirou' : 'Quem recebeu'}>
             {names.map((n) => (
               <button key={n} type="button" role="radio" aria-checked={picked === n} className={`tp-segmented__item${picked === n ? ' is-active' : ''}`} onClick={() => setPicked(n)}>
                 {n}
@@ -471,8 +477,8 @@ function DeliverPanel({
               className="tp-input"
               value={other}
               onChange={(e) => setOther(e.target.value)}
-              placeholder="Nome de quem recebeu"
-              aria-label="Nome de quem recebeu"
+              placeholder={withdrawal ? 'Nome de quem retirou' : 'Nome de quem recebeu'}
+              aria-label={withdrawal ? 'Nome de quem retirou' : 'Nome de quem recebeu'}
               maxLength={120}
               autoFocus
             />
@@ -488,8 +494,8 @@ function DeliverPanel({
               className="tp-input"
               value={serial}
               onChange={(e) => setSerial(e.target.value)}
-              placeholder={request.serialNumber ?? 'Série da peça entregue'}
-              aria-label="Número de série entregue"
+              placeholder={request.serialNumber ?? (withdrawal ? 'Série da peça retirada' : 'Série da peça entregue')}
+              aria-label={withdrawal ? 'Número de série retirado' : 'Número de série entregue'}
               maxLength={64}
             />
           </span>
@@ -503,7 +509,7 @@ function DeliverPanel({
           disabled={!req.complete || pending}
           onClick={() => onConfirm({ receivedByName, serialNumber: serial.trim() || undefined })}
         >
-          {pending ? 'Entregando' : 'Confirmar entrega'}
+          {pending ? 'Registrando' : withdrawal ? 'Confirmar retirada' : 'Confirmar entrega'}
         </button>
       </div>
     </div>
