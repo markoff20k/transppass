@@ -1,0 +1,179 @@
+/* ==========================================================================
+   Console do simulador "e se" (components/simulations/what-if-console.tsx)
+
+   O antes × depois de uma decisão em quatro peças em relevo sobre uma
+   bandeja afundada: o mesmo material do console de indicadores (--kc-*, de
+   components/ui/kpi-console.css). Aprovado nas prévias C + A de 28/12/2026.
+   Cada peça: rótulo pequeno, valor grande nos números do sistema, "antes"
+   à esquerda e a diferença à direita na cor do tom.
+
+   Cabe na conversa da ia.Transppass (estreita) e na janela de confirmação
+   (larga): o texto quebra a linha e a peça cresce, nunca corta.
+   ========================================================================== */
+
+.wic {
+  container: wic / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  font-family: var(--tp-font-sans);
+}
+.wic *,
+.wic *::before,
+.wic *::after {
+  box-sizing: border-box;
+}
+
+.wic__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.wic__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-text);
+}
+.wic__legend {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--kc-muted);
+  text-align: right;
+}
+
+/* ---- bandeja afundada com as peças em relevo ----------------------------- */
+.wic__tray {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--kc-panel-2), var(--kc-panel));
+  box-shadow: var(--kc-tray);
+}
+@container wic (max-width: 320px) {
+  .wic__tray {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wic__tile {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  row-gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+  box-shadow: var(--kc-lift);
+}
+.wic__label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--kc-sec);
+  overflow-wrap: anywhere;
+}
+.wic__value {
+  align-self: end;
+  margin: 4px 0 2px;
+  font-family: var(--tp-font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.wic__unit {
+  margin-left: 4px;
+  font-family: var(--tp-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--kc-muted);
+}
+/* Sem número ("Sem dados para este período"): frase na letra do texto, sem destaque. */
+.wic__tile--empty .wic__value {
+  font-family: var(--tp-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--kc-sec);
+}
+/* Frase sem rodapé: ela ocupa o lugar do rodapé, logo abaixo do rótulo. Assim a frase em duas
+   linhas não estica a fileira e o número da peça vizinha não desce. */
+.wic__tile--empty:has(> .wic__foot[aria-hidden='true']) .wic__value {
+  align-self: start;
+}
+.wic__tile--empty > .wic__foot[aria-hidden='true'] {
+  display: none;
+}
+
+.wic__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 8px;
+  /* Uma linha de 12 px mesmo vazio (peça sem "antes"): os valores das peças vizinhas ficam na mesma altura. */
+  min-height: calc(12px * 1.35);
+}
+.wic__before {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--kc-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wic__delta {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  color: var(--kc-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wic__delta--bom {
+  color: var(--color-success-text);
+}
+.wic__delta--ruim {
+  color: var(--color-danger-text);
+}
+
+/* ---- véu do recálculo: o loader fica no meio da bandeja, não no alto da página */
+.wic .refresh-veil__overlay {
+  align-items: center;
+}
+.wic .refresh-veil__box {
+  position: static;
+  margin-top: 0;
+}
+
+/* ---- linha de aviso (relógio) e base da conta ----------------------------- */
+.wic-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--kc-sec);
+}
+.wic-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--kc-muted);
+}
+.wic-basis {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--kc-muted);
+}

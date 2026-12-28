@@ -1,0 +1,311 @@
+import type { WhatIfAction, WhatIfRequest, WhatIfResponse } from '@app/shared';
+import type { WhatIfTile, WhatIfTone } from './what-if-console';
+
+/**
+ * Textos do simulador "e se" a partir da resposta do motor (POST /api/simulations/what-if).
+ * Funções puras: o sistema calcula, aqui só se escreve no padrão brasileiro.
+ */
+
+export const MONTHS_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/** Meta de disponibilidade quando a resposta não traz o mês (93%). */
+const TARGET = 93;
+/** Hora da saída da garagem. */
+export const PULL_OUT_HOUR = 4;
+/** Começo sugerido depois da saída, para a comparação. */
+export const AFTER_PULL_OUT = '09:00';
+
+const MINUS = '−';
+
+/** "1.234", "91,5" (casas fixas). */
+export function num(n: number, digits = 0): string {
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** Sinal com o menos tipográfico: "+0,4", "−33,9". Zero na casa pedida sai sem sinal. */
+export function signed(n: number, digits = 0): string {
+  const r = Number(n.toFixed(digits));
+  if (r === 0) return num(0, digits);
+  return `${r > 0 ? '+' : MINUS}${num(Math.abs(r), digits)}`;
+}
+
+/** "1 carro", "5 carros" (plural pelo número). */
+export function cars(n: number): string {
+  return `${num(n)} ${Math.abs(n) === 1 ? 'carro' : 'carros'}`;
+}
+
+/** "2026-12" → "dezembro". */
+export function monthNamePt(month: string): string {
+  const m = Number(month.slice(5, 7));
+  return MONTHS_PT[m - 1] ?? month;
+}
+
+/** "O que muda em dezembro". */
+export function whatIfHeading(resp: Pick<WhatIfResponse, 'month'> | string): string {
+  return `O que muda em ${monthNamePt(typeof resp === 'string' ? resp : resp.month)}`;
+}
+
+/** "2026-12-26" → "26/12". */
+export function dayMonth(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+}
+
+/** "AAAA-MM-DD" + "HH:mm" → "AAAA-MM-DDTHH:mm:00-03:00" (horário de Brasília, como o motor pede). */
+export function brtIso(day: string, hhmm: string): string {
+  return `${day}T${hhmm}:00-03:00`;
+}
+
+/** Hora e minuto de um ISO com fuso de Brasília ("2026-12-26T09:30:00-03:00" → { h: 9, m: 30 }). */
+export function brtClock(iso: string): { h: number; m: number } | null {
+  const m = /T(\d{2}):(\d{2})/.exec(iso);
+  if (!m) return null;
+  // O motor e as janelas mandam -03:00; outro fuso é convertido para Brasília.
+  if (!/-03:00$/.test(iso)) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    const s = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false });
+    const [h = 0, mm = 0] = s.split(':').map(Number);
+    return { h: h % 24, m: mm };
+  }
+  return { h: Number(m[1]), m: Number(m[2]) };
+}
+
+/** "0h", "9h", "9h30". */
+export function hourLabel(iso: string): string {
+  const c = brtClock(iso);
+  if (!c) return '';
+  return c.m ? `${c.h}h${String(c.m).padStart(2, '0')}` : `${c.h}h`;
+}
+
+/** "à 0h", "à 1h", "às 9h" (crase pelo número da hora). */
+export function atHour(iso: string): string {
+  const c = brtClock(iso);
+  if (!c) return '';
+  return `${c.h <= 1 ? 'à' : 'às'} ${hourLabel(iso)}`;
+}
+
+type Ready = WhatIfResponse['availability']['readyAtPullOut'][number];
+
+/** O dia de saída que a resposta aponta: o do dia pedido ou, sem ele, o de mais carros a menos. */
+function pickReady(resp: WhatIfResponse | null | undefined, day?: string): Ready | null {
+  const list = resp?.availability.readyAtPullOut ?? [];
+  if (!list.length) return null;
+  if (day) return list.find((r) => r.day === day) ?? null;
+  return [...list].sort((a, b) => a.carsDelta - b.carsDelta)[0] ?? null;
+}
+
+export interface WhatIfTilesOptions {
+  /** true: "MKBF de dezembro" (janela de confirmação); false/omitido: "MKBF do mês" (conversa da IA). */
+  monthName?: boolean;
+  /**
+   * A outra simulação (a mesma ação em outra hora). O motor só lista a saída das 4h nos dias em que a
+   * ação muda quem sai; sem isso na resposta principal, a frota e o "antes" do tile vêm daqui.
+   */
+  reference?: WhatIfResponse | null;
+  /** Dia da saída a mostrar (AAAA-MM-DD), quando nenhuma das respostas tem a saída na lista. */
+  pullOutDay?: string;
+}
+
+/** Os quatro números do console a partir da resposta do motor. */
+export function toTiles(resp: WhatIfResponse, opts: WhatIfTilesOptions = {}): WhatIfTile[] {
+  return [availabilityTile(resp), hoursTile(resp), readyTile(resp, opts), mkbfTile(resp, opts)];
+}
+
+function toneOf(delta: number, digits: number): WhatIfTone {
+  const r = Number(delta.toFixed(digits));
+  return r > 0 ? 'bom' : r < 0 ? 'ruim' : 'neutro';
+}
+
+function availabilityTile(resp: WhatIfResponse): WhatIfTile {
+  const m = resp.availability.month;
+  const label = 'Disponibilidade do mês';
+  const target = m?.target ?? TARGET;
+  if (!m || m.after === null) return { label, value: 'Sem dados para este período', before: `meta ${num(target)}%`, tone: 'neutro', empty: true };
+  const delta = m.delta ?? (m.before !== null ? m.after - m.before : 0);
+  const same = Number(delta.toFixed(1)) === 0;
+  return {
+    label,
+    value: `${num(m.after, 1)}%`,
+    before: m.before !== null ? `antes ${num(m.before, 1)}% · meta ${num(target)}%` : `meta ${num(target)}%`,
+    delta: same ? 'igual' : `${signed(delta, 1)} pp`,
+    tone: same ? 'neutro' : toneOf(delta, 1),
+  };
+}
+
+function hoursTile(resp: WhatIfResponse): WhatIfTile {
+  const h = resp.availability.hours;
+  const label = 'Horas disponíveis no mês';
+  if (h.after === null) return { label, value: 'Sem dados para este período', tone: 'neutro', empty: true };
+  const same = Number(h.delta.toFixed(1)) === 0;
+  return {
+    label,
+    value: `${num(Math.round(h.after))} h`,
+    before: h.before !== null ? `antes ${num(Math.round(h.before))} h` : undefined,
+    delta: same ? 'igual' : `${signed(h.delta, 1)} h`,
+    // Hora a menos na preventiva é o custo esperado da parada: fica em cinza; ganho de hora, em verde.
+    tone: h.delta > 0 && !same ? 'bom' : 'neutro',
+  };
+}
+
+function readyTile(resp: WhatIfResponse, opts: WhatIfTilesOptions): WhatIfTile {
+  // Carro a menos na própria resposta vale mais que o dia pedido: é perda de verdade e aparece.
+  const own = pickReady(resp, opts.pullOutDay) ?? pickReady(resp);
+  const ref = own ? null : pickReady(opts.reference, opts.pullOutDay) ?? pickReady(opts.reference);
+  const base = own ?? ref;
+  const day = base?.day ?? opts.pullOutDay;
+  const label = day ? `Prontos na saída de ${dayMonth(day)}` : 'Prontos na saída das 4h';
+  const carsDelta = own ? own.carsDelta : 0;
+  const deltaText = carsDelta === 0 ? 'nenhum a menos' : `${signed(carsDelta)} ${Math.abs(carsDelta) === 1 ? 'carro' : 'carros'}`;
+  const tone: WhatIfTone = carsDelta < 0 ? 'ruim' : 'bom';
+  if (!base || base.before === null) {
+    // Sem a frota do dia nas respostas: a ação não muda quem sai, e é isso que o tile diz (sem
+    // repetir "nenhum a menos" embaixo de "Sem mudança").
+    if (carsDelta === 0) return { label, value: 'Sem mudança', tone: 'neutro', empty: true };
+    return { label, value: deltaText, tone, empty: true };
+  }
+  const before = Math.round((base.fleet * base.before) / 100);
+  return {
+    label,
+    value: num(before + carsDelta),
+    unit: `de ${num(base.fleet)}`,
+    before: `antes ${num(before)}`,
+    delta: deltaText,
+    tone,
+  };
+}
+
+function mkbfTile(resp: WhatIfResponse, opts: WhatIfTilesOptions): WhatIfTile {
+  const label = opts.monthName ? `MKBF de ${monthNamePt(resp.month)}` : 'MKBF do mês';
+  const k = resp.mkbf;
+  if (!k) return { label, value: 'Sem dados para este período', tone: 'neutro', empty: true };
+  const lo = k.afterLow - k.before;
+  const hi = k.afterHigh - k.before;
+  const value = k.afterLow === k.afterHigh ? `${num(k.afterLow)} km` : `${num(k.afterLow)} a ${num(k.afterHigh)} km`;
+  let delta: string;
+  if (lo === 0 && hi === 0) delta = 'igual';
+  else if (lo === hi) delta = `${signed(lo)} km`;
+  else delta = `${signed(lo)} a ${signed(hi)} km`;
+  const tone: WhatIfTone = lo > 0 || (lo === 0 && hi > 0) ? 'bom' : hi < 0 || (hi === 0 && lo < 0) ? 'ruim' : 'neutro';
+  return { label, value, before: `antes ${num(k.before)} km`, delta, tone };
+}
+
+/* ---- frase da saída das 4h ------------------------------------------------ */
+
+export interface WhatIfRun {
+  resp: WhatIfResponse;
+  /** Início da ação (ISO com -03:00). */
+  start: string;
+}
+
+/**
+ * A linha do relógio: quando uma das horas tira carros da saída, compara com a outra. Devolve
+ * nulo quando nenhuma das duas tira carro da saída (não há o que avisar).
+ *
+ *   "Começando à 0h, os 5 carros não ficam prontos para a saída de 26/12. Às 9h, depois da saída,
+ *    nenhum carro falta."
+ *
+ * `total`: quantos carros a ação segura (para "os 5 carros" × "3 dos 5 carros").
+ */
+export function pullOutNote(a: WhatIfRun, b: WhatIfRun | null | undefined, total: number): string | null {
+  const runs = [a, ...(b ? [b] : [])].sort((x, y) => minutesOf(x.start) - minutesOf(y.start));
+  const early = runs[0] ?? a;
+  const late = runs[1] ?? null;
+  const hit = pickReady(early.resp);
+  if (!hit || hit.carsDelta >= 0) {
+    // Só a hora mais tarde tira carro (ex.: liberar depois): diz sem comparar.
+    const lateHit = late ? pickReady(late.resp) : null;
+    if (!late || !lateHit || lateHit.carsDelta >= 0) return null;
+    return `Começando ${atHour(late.start)}, ${missing(-lateHit.carsDelta, total)} para a saída de ${dayMonth(lateHit.day)}.`;
+  }
+  const first = `Começando ${atHour(early.start)}, ${missing(-hit.carsDelta, total)} para a saída de ${dayMonth(hit.day)}.`;
+  if (!late) return first;
+  const lateHit = pickReady(late.resp, hit.day);
+  const n = lateHit ? -lateHit.carsDelta : 0;
+  const at = capitalize(atHour(late.start));
+  const after = isAfterPullOut(late.start) ? ', depois da saída' : '';
+  if (n <= 0) return `${first} ${at}${after}, ${total === 1 ? 'o carro fica pronto' : 'nenhum carro falta'}.`;
+  return `${first} ${at}${after}, ${n === 1 ? 'ainda falta 1 carro' : `ainda faltam ${num(n)} carros`}.`;
+}
+
+function missing(n: number, total: number): string {
+  if (total > 0 && n >= total) return total === 1 ? 'o carro não fica pronto' : `os ${num(total)} carros não ficam prontos`;
+  if (total > 0) return `${num(n)} dos ${num(total)} carros não ${n === 1 ? 'fica pronto' : 'ficam prontos'}`;
+  return n === 1 ? '1 carro não fica pronto' : `${num(n)} carros não ficam prontos`;
+}
+
+function capitalize(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function minutesOf(iso: string): number {
+  const d = Date.parse(iso);
+  return Number.isNaN(d) ? 0 : d;
+}
+
+/** A hora já passou da saída das 4h. */
+export function isAfterPullOut(iso: string): boolean {
+  const c = brtClock(iso);
+  return !!c && c.h * 60 + c.m > PULL_OUT_HOUR * 60;
+}
+
+/* ---- base da conta -------------------------------------------------------- */
+
+/**
+ * Premissas gerais do motor que a base curta deixa de fora (prévia C aprovada em 28/12/2026): a
+ * projeção do resto do mês, a premissa do MKBF e o "Sem dados" que o tile já mostra.
+ */
+const GENERAL_NOTES = [/^Projeção:/, /^Premissa do MKBF:/, /: Sem dados para este período\.$/];
+
+/**
+ * A base da conta em texto pequeno, curta como na prévia aprovada: o que a hora parada faz com a
+ * conta (preventiva ou não programada), os avisos de cada carro e a faixa de quebras com a origem
+ * da estimativa. A cobertura ("Dados atualizados até 20/12.") fica fora: vai no cabeçalho.
+ *
+ *   "Na preventiva a hora parada sai da base: a disponibilidade quase não muda, mas as horas disponíveis da
+ *    frota caem. Pode evitar de 3,1 a 4,7 quebras no mês, pelas quebras de cada carro nos últimos
+ *    90 dias e pelo km dele."
+ */
+export function whatIfBasis(resp: WhatIfResponse): string {
+  const parts = resp.notes.filter((n) => n && n !== resp.coverage && !GENERAL_NOTES.some((re) => re.test(n)));
+  const k = resp.mkbf;
+  if (k) {
+    const range = avoidedText(k.avoidedLow, k.avoidedHigh);
+    const who = resp.cars.length === 1 ? 'do carro' : 'de cada carro';
+    if (range) parts.push(range.replace(/\.$/, `, pelas quebras ${who} nos últimos 90 dias e pelo km dele.`));
+  }
+  return parts.join(' ');
+}
+
+/** "Pode evitar de 3,1 a 4,7 quebras no mês." / "Pode somar de 0,5 a 1,2 quebra no mês." */
+export function avoidedText(low: number, high: number): string | null {
+  const lo = Math.min(low, high);
+  const hi = Math.max(low, high);
+  if (Number(lo.toFixed(1)) === 0 && Number(hi.toFixed(1)) === 0) return null;
+  const more = hi <= 0;
+  const a = more ? -hi : lo;
+  const b = more ? -lo : hi;
+  const verb = more ? 'Pode somar' : 'Pode evitar';
+  const word = (n: number) => (n < 2 ? 'quebra' : 'quebras');
+  if (num(a, 1) === num(b, 1)) return `${verb} ${num(b, 1)} ${word(b)} no mês.`;
+  return `${verb} de ${num(a, 1)} a ${num(b, 1)} ${word(b)} no mês.`;
+}
+
+/* ---- pedidos ------------------------------------------------------------- */
+
+/** Troca a hora de início de toda ação HOLD com início, mantendo o dia. */
+export function withHoldStart(req: WhatIfRequest, hhmm: string): WhatIfRequest {
+  return {
+    ...req,
+    actions: req.actions.map((a): WhatIfAction => (a.kind === 'HOLD' && a.start ? { ...a, start: brtIso(a.start.slice(0, 10), hhmm) } : a)),
+  };
+}
+
+/**
+ * A comparação padrão para a linha do relógio: começando até a saída das 4h, a mesma ação às 9h
+ * (depois da saída); começando depois, a mesma ação à 0h. Nulo sem ação HOLD com início.
+ */
+export function pullOutAlternative(req: WhatIfRequest): WhatIfRequest | null {
+  const hold = req.actions.find((a): a is Extract<WhatIfAction, { kind: 'HOLD' }> => a.kind === 'HOLD' && !!a.start);
+  if (!hold?.start) return null;
+  return withHoldStart(req, isAfterPullOut(hold.start) ? '00:00' : AFTER_PULL_OUT);
+}

@@ -7,6 +7,7 @@ import { BAND_RANK, joinTimeText } from '@/lib/preventive-range';
 import { CarCode } from '@/components/ui/car-code';
 import { Modal } from '@/components/ui/modal';
 import { ActionTip } from '@/components/ui/info-tip';
+import { ScheduleWhatIf, stopHours } from '@/components/scheduling/schedule-what-if';
 
 /** "Revisão P1 · 10.000 km" vira "Revisão P1 (10.000 km)": o intervalo do pacote não se confunde com o km da janela, que vem depois. */
 const packageText = (name: string) => name.replace(/^(.*?)\s*[·-]\s*(\d[\d.]* km)$/, '$1 ($2)');
@@ -39,6 +40,7 @@ export function useJoinPreventive({ garage = false }: { garage?: boolean } = {})
     joining && target ? (
       <Modal
         open
+        width={680}
         onClose={() => !join.isPending && setJoining(null)}
         className={garage ? 'gp-modal' : undefined}
         lead={garage ? <span className="gp-tile" data-box="P" aria-hidden>P</span> : undefined}
@@ -75,6 +77,11 @@ export function useJoinPreventive({ garage = false }: { garage?: boolean } = {})
             </div>
           </div>
         )}
+        {/* O carro já está parado na oficina: a preventiva começa agora, pelo tempo que ela soma à previsão. */}
+        <ScheduleWhatIf
+          request={{ actions: [{ kind: 'HOLD', vehicleIds: [joining.vehicleId], stop: 'PREVENTIVE', durationHours: stopHours(joining.scope.minutes) }] }}
+          cars={1}
+        />
         <ul className="pvr__join">
           <li>
             {`Abre uma OS de preventiva com ${joining.scope.tasks} ${joining.scope.tasks === 1 ? 'tarefa' : 'tarefas'}, ligada à ${target.code}, sem abrir outra parada; a previsão do carro ganha ${joinTimeText(joining.scope.minutes)}.`}

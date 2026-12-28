@@ -468,7 +468,7 @@ export function summarizeWhatIf(input: WhatIfInput): WhatIfResponse {
     }
   }
   const holdsPreventive = input.actions.some((a) => (a.kind === 'HOLD' && a.stop === 'PREVENTIVE') || a.kind === 'MOVE_PREVENTIVE');
-  if (holdsPreventive) notes.push('Na preventiva a hora parada sai da base: o % quase não muda, mas as horas disponíveis da frota caem.');
+  if (holdsPreventive) notes.push('Na preventiva a hora parada sai da base: a disponibilidade quase não muda, mas as horas disponíveis da frota caem.');
 
   // MKBF do mês: o km não muda; as quebras do resto do mês seguem a taxa do mês.
   let mkbf: WhatIfResponse['mkbf'] = null;

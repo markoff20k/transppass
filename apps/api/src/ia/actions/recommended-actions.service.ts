@@ -520,6 +520,11 @@ Regras:
       const day = input.plannedDate ?? p.detail.plannedDate;
       if (!day) throw new BadRequestException('Escolha o dia da parada');
       if (day < brtDay(new Date())) throw new BadRequestException('O dia da parada não pode ser no passado');
+      // A hora de início escolhida na confirmação (Brasília); sem ela, 8h como antes. O schema só
+      // aceita até 20h59, para o instante cair no mesmo dia em UTC e toda tela mostrar o mesmo dia.
+      const time = input.startTime ?? '08:00';
+      const [hh = 8, mm = 0] = time.split(':').map(Number);
+      const from = input.startTime ? `, a partir ${hh <= 1 ? 'da' : 'das'} ${hh}h${mm ? String(mm).padStart(2, '0') : ''}` : '';
       for (const v of chosen) {
         const label = v.ccoPrefix ?? v.code;
         const t = p.targets?.find((x) => x.vehicleId === v.vehicleId);
@@ -528,8 +533,8 @@ Regras:
           continue;
         }
         try {
-          const s = await this.scheduling.create({ vehicleId: v.vehicleId, packageId: t.packageId, targetKm: t.targetKm, plannedDate: new Date(`${day}T08:00:00-03:00`), backlogItemIds: [] }, actorId);
-          results.push({ label: `${s.packageName} · carro ${label} · ${day.slice(8, 10)}/${day.slice(5, 7)}`, href: '/preventiva' });
+          const s = await this.scheduling.create({ vehicleId: v.vehicleId, packageId: t.packageId, targetKm: t.targetKm, plannedDate: new Date(`${day}T${time}:00-03:00`), backlogItemIds: [] }, actorId);
+          results.push({ label: `${s.packageName} · carro ${label} · ${day.slice(8, 10)}/${day.slice(5, 7)}${from}`, href: '/preventiva' });
         } catch (err) {
           failures.push(`${label}: ${messageOf(err)}`);
         }

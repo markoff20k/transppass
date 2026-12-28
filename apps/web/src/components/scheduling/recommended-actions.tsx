@@ -6,11 +6,17 @@ import {
   formatReaisShort,
   RECOMMENDATION_DISMISS_REASONS,
   RECOMMENDED_ACTION_KIND_LABELS,
+  RECOMMENDED_ACTION_LAST_START,
   type RecommendedAction,
   type RecommendedActionKind,
+  type RecommendedActionVehicle,
   type RecommendedActions,
+  type WhatIfAction,
+  type WhatIfRequest,
+  type WhatIfResponse,
+  WHAT_IF_MAX_CARS,
 } from '@app/shared';
-import { api } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { useUiState } from '@/features/auth/use-ui-pref';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
@@ -22,6 +28,22 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 import { useRequired } from '@/lib/required';
+import {
+  AFTER_PULL_OUT,
+  WhatIfBasis,
+  WhatIfConsole,
+  WhatIfNote,
+  brtIso,
+  dayMonth,
+  hourLabel,
+  pullOutAlternative,
+  pullOutNote,
+  toTiles,
+  useWhatIf,
+  whatIfBasis,
+  whatIfHeading,
+  type WhatIfTile,
+} from '@/components/simulations';
 
 /** As três formas de ver as ações (o cliente escolhe a definitiva depois). */
 type View = 'list' | 'feature' | 'cards';
@@ -300,7 +322,7 @@ function FeatureView({ items, onOpen }: { items: RecommendedAction[]; onOpen: Op
         {t.mkbf || t.cost ? (
           <div className="ract-hero__tiles">
             <div className="ract-hero__tile">
-              <span>MKBF da frota</span>
+              <span>Ganho no MKBF da frota</span>
               <strong>{t.mkbf ?? '—'}</strong>
               <small>{t.mkbfFull ?? 'sem mudança'}</small>
             </div>
@@ -477,6 +499,8 @@ function ActionPanel({
   const pickable = action.kind !== 'PARTS';
   const [picked, setPicked] = useState<Set<string>>(() => new Set(free.map((v) => v.vehicleId)));
   const [day, setDay] = useState(action.detail.plannedDate ?? '');
+  // A hora de início da parada: depois da saída das 4h por padrão, como na prévia aprovada.
+  const [from, setFrom] = useState(AFTER_PULL_OUT);
   const [reason, setReason] = useState('');
   const [done, setDone] = useState<RecommendedAction | null>(null);
   const t = gainTexts(action);
@@ -489,7 +513,7 @@ function ActionPanel({
     mutationFn: () =>
       api.post<RecommendedAction>(`/actions/${action.id}/confirm`, {
         ...(pickable ? { vehicleIds: [...picked] } : {}),
-        ...(action.kind === 'ADVANCE' && day ? { plannedDate: day } : {}),
+        ...(action.kind === 'ADVANCE' && day ? { plannedDate: day, startTime: from } : {}),
       }),
     onSuccess: (r) => {
       setDone(r);
@@ -506,11 +530,35 @@ function ActionPanel({
   });
   const busy = confirm.isPending || dismiss.isPending;
   const today = new Date().toLocaleDateString('sv-SE');
-  // Obrigatório à vista: o botão só acende com pelo menos um carro e, na parada, o dia (de hoje em diante).
+  const dayOk = !!day && day >= today;
+  // No dia de hoje, a parada começa dali em diante (o simulador não mexe no passado).
+  const nowHhmm = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const fromPast = dayOk && day === today && isStartTime(from) && from <= nowHhmm;
+  const fromOk = isStartTime(from) && !fromPast;
+  // Obrigatório à vista: o botão só acende com pelo menos um carro e, na parada, o dia (de hoje em diante) e a hora.
   const req = useRequired([
     ...(pickable ? [{ id: 'ract-cars', label: 'pelo menos um carro', ok: picked.size > 0 }] : []),
-    ...(action.kind === 'ADVANCE' ? [{ id: 'ract-day', label: 'dia da parada', ok: !!day && day >= today }] : []),
+    ...(action.kind === 'ADVANCE' ? [{ id: 'ract-day', label: 'dia da parada', ok: dayOk }] : []),
+    ...(action.kind === 'ADVANCE' ? [{ id: 'ract-from', label: fromPast ? 'hora de início depois de agora' : 'hora de início até 20h59', ok: fromOk }] : []),
   ]);
+  // O antes × depois do mês: só nas ações que param carro (preventiva antecipada e encaixe).
+  const simRequest = useMemo(
+    () => whatIfRequestFor(action.kind, free.filter((v) => picked.has(v.vehicleId)), day, from, dayOk && fromOk),
+    [action.kind, free, picked, day, from, dayOk, fromOk],
+  );
+  // Sem conta para mostrar: o bloco diz o que falta, no lugar dos números.
+  const simIdle =
+    picked.size === 0
+      ? 'Marque pelo menos um carro para ver o que muda no mês.'
+      : !dayOk
+        ? 'Escolha o dia da parada, de hoje em diante, para ver o que muda no mês.'
+        : fromPast
+          ? 'Escolha uma hora depois de agora para ver o que muda no mês.'
+          : 'Escolha a hora de início, até 20h59, para ver o que muda no mês.';
+  const steps = useMemo(
+    () => (action.kind === 'ADVANCE' ? action.steps.map((s, i) => (i === 0 ? advanceStep(dayOk ? day : null, fromOk ? from : null, picked.size) : s)) : action.steps),
+    [action.kind, action.steps, day, from, dayOk, fromOk, picked.size],
+  );
   const dismissReq = useRequired([{ id: 'ract-reason', label: 'motivo', ok: reason.trim().length >= 3 }]);
   const buttonText = action.kind === 'PARTS' ? action.button : buttonFor(action.kind, count, action.button);
 
@@ -648,7 +696,7 @@ function ActionPanel({
         {t.mkbf || t.cost ? (
           <div className="ract-panel__tiles">
             <div className="ract-panel__tile">
-              <span>MKBF da frota</span>
+              <span>Ganho no MKBF da frota</span>
               <strong>{t.mkbf ?? '—'}</strong>
               <small>{t.mkbfFull ?? 'sem mudança'}</small>
             </div>
@@ -731,18 +779,28 @@ function ActionPanel({
         )}
 
         {action.kind === 'ADVANCE' && (
-          <div className="tp-field ract-panel__day" {...req.mark('ract-day')}>
-            <label className="tp-label" htmlFor="ract-day">
-              Dia da parada <span className="tp-label__required">obrigatório</span>
-            </label>
-            <input id="ract-day" type="date" className="tp-input" value={day} min={today} onChange={(e) => setDay(e.target.value)} />
+          <div className="ract-panel__when">
+            <div className="tp-field" {...req.mark('ract-day')}>
+              <label className="tp-label" htmlFor="ract-day">
+                Dia da parada
+              </label>
+              <input id="ract-day" type="date" className="tp-input" value={day} min={today} disabled={busy} onChange={(e) => setDay(e.target.value)} />
+            </div>
+            <div className="tp-field" {...req.mark('ract-from')}>
+              <label className="tp-label" htmlFor="ract-from">
+                A partir de
+              </label>
+              <input id="ract-from" type="time" className="tp-input" value={from} max={RECOMMENDED_ACTION_LAST_START} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
+            </div>
           </div>
         )}
+
+        {simRequest !== undefined && <ActionWhatIf request={simRequest} day={action.kind === 'ADVANCE' ? day : undefined} idle={simIdle} />}
 
         <section className="ract-panel__block">
           <h5>O que acontece ao confirmar</h5>
           <ol className="ract-panel__steps">
-            {action.steps.map((s, i) => (
+            {steps.map((s, i) => (
               <li key={s}>
                 <span aria-hidden>{i + 1}</span>
                 <CarText text={s} />
@@ -763,4 +821,142 @@ function buttonFor(kind: RecommendedActionKind, n: number, fallback: string): st
   if (kind === 'ADVANCE') return n === 1 ? 'Programar preventiva' : `Programar ${n} preventivas`;
   if (kind === 'SEIZE') return n === 1 ? 'Encaixar preventiva' : `Encaixar ${n} preventivas`;
   return fallback;
+}
+
+/* ---- antes × depois do mês (simulador "e se") ------------------------------------------- */
+
+/** Duração da parada simulada quando a ação não traz a do pacote: 7 h, como no motor. */
+const SIM_HOURS = 7;
+const START_RE = /^([01]\d|20):[0-5]\d$/;
+/** A parada começa entre 0h e 20h59 (o mesmo limite da API). */
+const isStartTime = (hhmm: string) => START_RE.test(hhmm) && hhmm <= RECOMMENDED_ACTION_LAST_START;
+
+/**
+ * O pedido ao simulador para a ação: segurar os carros marcados para preventiva. Na preventiva
+ * antecipada, no dia e na hora escolhidos, pelo mês da parada, 7 h cada; no encaixe, a partir de
+ * agora (o carro já está na oficina: a hora parada vira preventiva), pela duração do pacote de cada
+ * carro (a mesma do passo "Cada previsão ganha o tempo da sua preventiva"). Carros com a mesma
+ * duração vão na mesma ação, no máximo 20 por ação. `undefined`: a ação não para carro e a janela
+ * não mostra o bloco; `null`: o bloco aparece, mas ainda falta carro, dia ou hora.
+ */
+function whatIfRequestFor(kind: RecommendedActionKind, vehicles: RecommendedActionVehicle[], day: string, from: string, ready: boolean): WhatIfRequest | null | undefined {
+  if (kind !== 'ADVANCE' && kind !== 'SEIZE') return undefined;
+  if (!vehicles.length) return null;
+  if (kind === 'ADVANCE' && !ready) return null;
+  const start = kind === 'ADVANCE' ? brtIso(day, from) : undefined;
+  const byHours = new Map<number, string[]>();
+  for (const v of vehicles) {
+    const h = kind === 'SEIZE' && v.hours && v.hours > 0 ? v.hours : SIM_HOURS;
+    byHours.set(h, [...(byHours.get(h) ?? []), v.vehicleId]);
+  }
+  const actions: WhatIfAction[] = [];
+  for (const [h, ids] of [...byHours].sort((a, b) => a[0] - b[0])) {
+    const sorted = [...ids].sort();
+    for (let i = 0; i < sorted.length; i += WHAT_IF_MAX_CARS)
+      actions.push({ kind: 'HOLD', vehicleIds: sorted.slice(i, i + WHAT_IF_MAX_CARS), stop: 'PREVENTIVE', ...(start ? { start } : {}), durationHours: h });
+  }
+  return start ? { month: day.slice(0, 7), actions } : { actions };
+}
+
+/** Quantos carros o pedido segura (todas as ações). */
+const heldCars = (r: WhatIfRequest | null) => (r?.actions ?? []).reduce((n, a) => n + (a.kind === 'HOLD' ? a.vehicleIds.length : 0), 0);
+
+/** Encaixe (começa agora, sem comparação): a frase da saída quando a parada tira carro dela. */
+function nowNote(resp: WhatIfResponse, total: number): string | null {
+  const hit = [...resp.availability.readyAtPullOut].sort((a, b) => a.carsDelta - b.carsDelta)[0];
+  if (!hit || hit.carsDelta >= 0) return null;
+  const n = -hit.carsDelta;
+  const who = n >= total ? (total === 1 ? 'o carro não fica pronto' : `os ${total} carros não ficam prontos`) : `${n} dos ${total} carros não ${n === 1 ? 'fica pronto' : 'ficam prontos'}`;
+  return `Com a preventiva, ${who} para a saída de ${dayMonth(hit.day)}.`;
+}
+
+/** "da 0h", "das 9h", "das 9h30". */
+const fromHour = (day: string, from: string) => {
+  const h = Number(from.slice(0, 2));
+  return `${h <= 1 ? 'da' : 'das'} ${hourLabel(brtIso(day, from))}`;
+};
+
+/** O primeiro passo da preventiva antecipada com o dia e a hora escolhidos (o texto guardado traz o dia sugerido). */
+function advanceStep(day: string | null, from: string | null, n: number): string {
+  const who = n === 1 ? 'do carro marcado' : 'de cada carro marcado';
+  if (!day) return `Programa a parada preventiva ${who} no dia e na hora escolhidos.`;
+  if (!from) return `Programa a parada preventiva ${who} para ${dayMonth(day)}, na hora escolhida.`;
+  return `Programa a parada preventiva ${who} para ${dayMonth(day)}, a partir ${fromHour(day, from)} (você pode trocar o dia e a hora).`;
+}
+
+/** As quatro peças com o rótulo e sem número, enquanto a primeira conta não volta. */
+function placeholderTiles(day: string | undefined): WhatIfTile[] {
+  const month = day ? whatIfHeading(day.slice(0, 7)).replace('O que muda em ', '') : null;
+  return [
+    { label: 'Disponibilidade do mês', value: '\u00a0', tone: 'neutro' },
+    { label: 'Horas disponíveis no mês', value: '\u00a0', tone: 'neutro' },
+    { label: day ? `Prontos na saída de ${dayMonth(day)}` : 'Prontos na saída das 4h', value: '\u00a0', tone: 'neutro' },
+    { label: month ? `MKBF de ${month}` : 'MKBF do mês', value: '\u00a0', tone: 'neutro' },
+  ];
+}
+
+/**
+ * "O que muda em dezembro" dentro da confirmação: o console antes × depois, que se recalcula a
+ * cada carro marcado e a cada troca de dia ou hora (com o véu), a linha do relógio quando a hora
+ * tira carros da saída das 4h (o sistema também calcula a mesma parada em outra hora) e a base da
+ * conta em texto pequeno. Só leitura: nada é gravado aqui.
+ */
+function ActionWhatIf({ request, day, idle }: { request: WhatIfRequest | null; day?: string; idle: string }) {
+  const sim = useWhatIf(request, { alternative: day ? pullOutAlternative : undefined });
+  const data = sim.data;
+  const busy = sim.busy || sim.loading;
+  const startOf = (r: WhatIfRequest | null) => {
+    const a = r?.actions[0];
+    return a && a.kind === 'HOLD' ? a.start : undefined;
+  };
+  const mainStart = startOf(sim.request);
+  // Quantos carros a conta na tela segura (não os marcados agora): a frase anda junto com os números.
+  const total = heldCars(sim.request);
+  const altStart = startOf(sim.alternativeRequest);
+  const note = data
+    ? mainStart
+      ? pullOutNote({ resp: data, start: mainStart }, sim.alternative && altStart ? { resp: sim.alternative, start: altStart } : null, total)
+      : nowNote(data, total)
+    : null;
+  const heading = data ? whatIfHeading(data) : day ? whatIfHeading(day.slice(0, 7)) : whatIfHeading(new Date().toLocaleDateString('sv-SE').slice(0, 7));
+  const legend = data ? `${data.coverage.replace(/\.$/, '')} · recalcula a cada carro marcado` : null;
+  const tiles = data ? toTiles(data, { monthName: true, reference: sim.alternative, pullOutDay: day }) : placeholderTiles(day);
+  const basis = data ? whatIfBasis(data) : '';
+  // Recusa do motor (400) vem com o motivo em português; falha de rede ou do servidor, a frase padrão.
+  const error =
+    request && sim.error && !busy
+      ? sim.error instanceof ApiError && sim.error.body.statusCode >= 400 && sim.error.body.statusCode < 500 && sim.error.body.statusCode !== 401 && sim.error.body.statusCode !== 403
+        ? sim.error.message
+        : 'Não foi possível simular. Tente novamente.'
+      : null;
+
+  return (
+    <section className={`ract-panel__block ract-sim${busy ? ' is-busy' : ''}`} aria-live="polite" aria-busy={busy}>
+      <div className="ract-sim__head">
+        <h5>{heading}</h5>
+        {legend && !error && <span>{legend}</span>}
+      </div>
+      {!request ? (
+        <WhatIfBasis>{idle}</WhatIfBasis>
+      ) : error ? (
+        // O corpo segue o pedido mais novo: com erro nele, os números anteriores saem da tela.
+        <div className="ract-sim__error">
+          <p>{error}</p>
+          <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={sim.retry}>
+            <RefreshCw size={14} aria-hidden /> Simular de novo
+          </button>
+        </div>
+      ) : (
+        <>
+          <WhatIfConsole tiles={tiles} busy={busy} />
+          {note && <WhatIfNote>{note}</WhatIfNote>}
+          {basis && (
+            <WhatIfBasis>
+              <CarText text={basis} />
+            </WhatIfBasis>
+          )}
+        </>
+      )}
+    </section>
+  );
 }

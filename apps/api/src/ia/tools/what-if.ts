@@ -3,6 +3,7 @@ import { whatIfRequestSchema, type WhatIfAction, type WhatIfRequest, type WhatIf
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, CAR_REF_DESCRIPTION } from './car-ref';
 import { IaToolReply, internalNote, issueText } from './common';
+import { afterPullOutSentence, pullOutAlternative, simulationBlock } from './what-if-block';
 
 /**
  * simular_e_se: o simulador "e se" (WhatIfService, POST /api/simulations/what-if) pela conversa.
@@ -110,9 +111,29 @@ export async function toWhatIfRequest(input: ToolInput, findVehicle: WhatIfToolD
 }
 
 /** Os fatos prontos, em português, para a ia.Transppass redigir. */
-export function whatIfOut(r: WhatIfResponse): Record<string, unknown> {
+export interface WhatIfOutContext {
+  /** O pedido feito ao motor: dá o título do bloco. */
+  request: WhatIfRequest;
+  /** A mesma ação em outra hora (comparação com a saída das 4h). */
+  alternative?: { request: WhatIfRequest; response: WhatIfResponse; afterPullOut: boolean } | null;
+}
+
+export function whatIfOut(r: WhatIfResponse, ctx?: WhatIfOutContext): Record<string, unknown> {
   const SEM_DADOS = 'Sem dados para este período';
   const m = r.availability.month;
+  const alt = ctx?.alternative ?? null;
+  const altStart = alt?.request.actions.find((a) => a.kind === 'HOLD' && a.start);
+  const sentence = alt?.afterPullOut && altStart?.kind === 'HOLD' && altStart.start ? afterPullOutSentence(r, alt.response, altStart.start) : null;
+  const comparison = sentence && alt && altStart?.kind === 'HOLD' && altStart.start
+    ? {
+        inicio: `${ddmm(altStart.start.slice(0, 10))} às ${Number(altStart.start.slice(11, 13))}h`,
+        frase: sentence,
+        horasDisponiveisDepois: alt.response.availability.hours.after,
+        mkbfDepoisDe: alt.response.mkbf?.afterLow ?? null,
+        mkbfDepoisAte: alt.response.mkbf?.afterHigh ?? null,
+        frotaAptaNaSaida: alt.response.availability.readyAtPullOut.map((d) => ({ dia: ddmm(d.day), frota: d.fleet, carrosAMais: d.carsDelta })),
+      }
+    : null;
   return {
     mes: r.month,
     cobertura: r.coverage,
@@ -142,8 +163,10 @@ export function whatIfOut(r: WhatIfResponse): Record<string, unknown> {
       : SEM_DADOS,
     carros: r.cars.map((c) => ({ carro: c.label, modelo: c.model, acao: c.action, horasNoMes: c.hoursDelta, efeito: c.effect, ...(c.inRiskTop ? { entreOsCarrosEmRisco: true } : {}) })),
     notas: r.notes,
+    ...(comparison ? { comparacaoDepoisDaSaida: comparison } : {}),
+    ...(ctx ? { blocoSimulacao: simulationBlock(ctx.request, r, alt?.response ?? null) } : {}),
     regra: internalNote(
-      'todos os números vêm da simulação: cite-os como estão, sem refazer conta. O MKBF depois é estimativa: diga sempre a faixa ("de X a Y") e a base, nunca um número só; quebra evitada é "pode evitar de A a B quebras", nunca promessa. Na preventiva o % quase não muda porque a hora sai da base: cite também as horas disponíveis e a frota apta na saída. É simulação: nada foi programado nem liberado; a ação se faz na Preventiva ou na Garagem.',
+      'todos os números vêm da simulação: cite-os como estão, sem refazer conta. O MKBF depois é estimativa: diga sempre a faixa ("de X a Y") e a base, nunca um número só; quebra evitada é "pode evitar de A a B quebras", nunca promessa. Na preventiva a disponibilidade quase não muda porque a hora sai da base: cite também as horas disponíveis e a frota apta na saída. É simulação: nada foi programado nem liberado; a ação se faz na Preventiva ou na Garagem. Copie blocoSimulacao inteiro, como veio, logo depois da primeira frase; quando vier comparacaoDepoisDaSaida, escreva a frase dela depois do bloco (com a hora em negrito) e use o horário dela no próximo passo.',
     ),
   };
 }
@@ -153,7 +176,7 @@ export function buildWhatIfTools(deps: WhatIfToolDeps): IaToolDef[] {
     {
       name: 'simular_e_se',
       description:
-        'Simulação "e se": o que acontece com a disponibilidade e o MKBF do mês se o PCM segurar carros (para preventiva ou serviço não programado), antecipar ou adiar a preventiva de um carro, ou liberar um carro em outra hora que a previsão. Devolve a disponibilidade do mês antes × depois (com o realizado até hoje e a meta de 93%), as horas disponíveis da frota, a frota apta na saída nos dias tocados, a disponibilidade de cada dia tocado, a faixa do MKBF do mês com as quebras que pode evitar (ou a mais, ao adiar) e a base da estimativa, o efeito por carro e as premissas. QUANDO USAR: "e se eu segurar estes 3 carros para preventiva hoje?", "se eu adiantar a preventiva do 81759 para amanhã?", "e se liberar o 80015 hoje às 15h em vez de amanhã?", "quanto cai a disponibilidade se eu parar 5 carros 2 dias?". O QUE NÃO COBRE: não programa nem libera nada (a ação se faz na Preventiva ou na Garagem); não mexe no passado (o realizado é o do cartão de Disponibilidade); não simula quebras na rua de outros carros; meses passados (indicador, serie_diaria).',
+        'Simulação "e se": o que acontece com a disponibilidade e o MKBF do mês se o PCM segurar carros (para preventiva ou serviço não programado), antecipar ou adiar a preventiva de um carro, ou liberar um carro em outra hora que a previsão. Devolve a disponibilidade do mês antes × depois (com o realizado até hoje e a meta de 93%), as horas disponíveis da frota, a frota apta na saída nos dias tocados, a disponibilidade de cada dia tocado, a faixa do MKBF do mês com as quebras que pode evitar (ou a mais, ao adiar) e a base da estimativa, o efeito por carro e as premissas. Devolve também o bloco simulacao pronto para copiar (blocoSimulacao) e, quando a parada começa até a saída das 4h e tira carros dela, a mesma parada começando às 9h, depois da saída (comparacaoDepoisDaSaida). QUANDO USAR: "e se eu segurar estes 3 carros para preventiva hoje?", "se eu adiantar a preventiva do 81759 para amanhã?", "e se liberar o 80015 hoje às 15h em vez de amanhã?", "quanto cai a disponibilidade se eu parar 5 carros 2 dias?". O QUE NÃO COBRE: não programa nem libera nada (a ação se faz na Preventiva ou na Garagem); não mexe no passado (o realizado é o do cartão de Disponibilidade); não simula quebras na rua de outros carros; meses passados (indicador, serie_diaria).',
       schema: whatIfToolInput,
       inputSchema: {
         type: 'object',
@@ -186,7 +209,13 @@ export function buildWhatIfTools(deps: WhatIfToolDeps): IaToolDef[] {
         additionalProperties: false,
       },
       label: whatIfLabel,
-      run: async (i) => whatIfOut(await deps.whatIf.simulate(await toWhatIfRequest(i as ToolInput, deps.findVehicle))),
+      run: async (i) => {
+        const request = await toWhatIfRequest(i as ToolInput, deps.findVehicle);
+        const other = pullOutAlternative(request);
+        // A comparação com a saída das 4h é a mesma conta em outra hora; se ela falhar, a resposta principal segue.
+        const [response, altResponse] = await Promise.all([deps.whatIf.simulate(request), other ? deps.whatIf.simulate(other.request).catch(() => null) : Promise.resolve(null)]);
+        return whatIfOut(response, { request, alternative: other && altResponse ? { request: other.request, response: altResponse, afterPullOut: other.afterPullOut } : null });
+      },
     },
   ];
 }

@@ -575,6 +575,13 @@ function Gate({ ok }: { ok: boolean }) {
 
 // ---------------------------------------------------------------------------
 
+/** Reprogramar troca o dia e mantém a hora de início (Brasília) que a parada já tinha; sem data, 8h. */
+function keptStartTime(plannedDate: string | null | undefined): string {
+  if (!plannedDate) return '08:00';
+  const t = new Date(plannedDate).toLocaleTimeString('sv-SE', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false });
+  return /^\d{2}:\d{2}$/.test(t) ? t : '08:00';
+}
+
 function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { user } = useAuth();
   const [mode, setMode] = useState<'view' | 'reschedule' | 'team'>('view');
@@ -657,7 +664,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           <>
             <button type="button" className="tp-btn tp-btn--ghost pvr-foot__start" onClick={close}>Fechar</button>
             {d.status !== ScheduleStatus.IN_EXECUTION && d.status !== ScheduleStatus.DONE && canPcm && (
-              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? d.plannedDate.slice(0, 10) : ''); enter('reschedule'); }}>
+              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? new Date(d.plannedDate).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }) : ''); enter('reschedule'); }}>
                 Reprogramar
               </button>
             )}
@@ -682,7 +689,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           <>
             <MissingHint req={rescheduleReq} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMode('view')}>Voltar</button>
-            <button type="button" className="tp-btn tp-btn--primary" disabled={!rescheduleReq.complete || call.isPending} onClick={() => call.mutate({ path: 'reschedule', body: { toDate: new Date(`${toDate}T08:00:00`).toISOString(), reasonCodeId, note: note || undefined } })}>
+            <button type="button" className="tp-btn tp-btn--primary" disabled={!rescheduleReq.complete || call.isPending} onClick={() => call.mutate({ path: 'reschedule', body: { toDate: new Date(`${toDate}T${keptStartTime(d?.plannedDate)}:00-03:00`).toISOString(), reasonCodeId, note: note || undefined } })}>
               Reprogramar
             </button>
           </>

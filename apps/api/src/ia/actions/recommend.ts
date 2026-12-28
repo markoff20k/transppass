@@ -314,7 +314,12 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
           ? `Já está na oficina pela ${one.r.seizeInto!.code}, e a preventiva ${one.r.packageName} ${dueText(one.r.kmToTrigger)}.`
           : `Estão parados na oficina e a preventiva de cada um já está na faixa: fazer agora evita uma parada só para ela.`,
       button: n === 1 ? 'Encaixar preventiva' : `Encaixar ${n} preventivas`,
-      vehicles: seizable.map((x) => ({ ...vehicleOf(x.car, `${x.r.seizeInto!.code} · ${x.r.packageName} ${dueText(x.r.kmToTrigger)}`), blocked: null })),
+      vehicles: seizable.map((x) => ({
+        ...vehicleOf(x.car, `${x.r.seizeInto!.code} · ${x.r.packageName} ${dueText(x.r.kmToTrigger)}`),
+        blocked: null,
+        // A duração do pacote em meia hora, para o simulador do mês na confirmação.
+        hours: x.r.minutes > 0 ? Math.max(0.5, Math.round((x.r.minutes / 60) * 2) / 2) : null,
+      })),
       steps: [
         n === 1
           ? `Abre uma OS de preventiva com ${one.r.tasks} ${plural(one.r.tasks, 'tarefa', 'tarefas')}, ligada à ${one.r.seizeInto!.code}.`
@@ -472,7 +477,7 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
         vehicleOf(x.car, `${x.car.breakdowns} quebras · ${x.t.packageName} ${windowText(x.t, 'vencida', 'na tolerância', 'em')}`),
       ),
       steps: [
-        `Programa a parada preventiva de cada carro marcado para ${dayBr(input.plannedDate)} (você pode trocar o dia).`,
+        `Programa a parada preventiva de cada carro marcado para ${dayBr(input.plannedDate)} (você pode trocar o dia e a hora).`,
         'O Almoxarifado vê o kit na véspera e a oficina reserva a equipe.',
         'Os carros só saem da escala com kit e equipe confirmados, como toda preventiva.',
       ],

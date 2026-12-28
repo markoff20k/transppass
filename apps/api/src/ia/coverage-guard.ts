@@ -95,8 +95,8 @@ const clausesOf = (text: string) => text.split(/(?<=[.!?])\s+|\n+/);
 
 /**
  * O que o usuário lê como texto: tudo o que está fora dos blocos (antes, entre e depois deles) e o
- * conteúdo do bloco passo, que o painel mostra como frase. Os blocos de dado (numeros, barras,
- * serie, perguntas) ficam de fora.
+ * conteúdo do bloco passo, que o painel mostra como frase, e o título e a base do bloco simulacao.
+ * Os blocos de dado (numeros, barras, serie, perguntas, as linhas da simulação) ficam de fora.
  */
 function proseOf(text: string): string {
   const parts = text.split('```');
@@ -105,7 +105,11 @@ function proseOf(text: string): string {
     .map((part, i) => {
       if (i % 2 === 0) return part;
       const [kind = '', ...body] = part.split('\n');
-      return kind.trim().toLowerCase() === 'passo' ? body.join('\n') : '';
+      const name = kind.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (name === 'passo') return body.join('\n');
+      // A simulação mostra o título e a base da conta como frase: também é texto lido.
+      if (name === 'simulacao') return body.filter((l) => /^\s*(?:t[ií]tulo|base)\s*:/i.test(l)).map((l) => l.replace(/^\s*[^:]+:\s*/, '')).join('\n');
+      return '';
     })
     .join('\n');
 }

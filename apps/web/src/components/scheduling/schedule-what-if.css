@@ -1,0 +1,35 @@
+/* Bloco "O que muda em <mês>" de Programar parada e Encaixar preventiva (schedule-what-if.tsx).
+   O console vem de components/simulations; aqui só o espaço entre console, relógio e base. */
+.swi {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.swi__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-text);
+  /* O h3 global vem em caixa alta; aqui o título é o mesmo do console (wic__title), sem caixa alta. */
+  text-transform: none;
+  letter-spacing: normal;
+}
+/* Programar parada: km da janela, dia e "A partir de" na mesma fileira. */
+.tp-facts.sc-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.7fr);
+}
+.swi__idle {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.swi .wic-note,
+.swi .wic-basis {
+  transition: opacity 0.2s ease;
+}
+.swi.is-busy .wic-note,
+.swi.is-busy .wic-basis {
+  opacity: 0.4;
+}

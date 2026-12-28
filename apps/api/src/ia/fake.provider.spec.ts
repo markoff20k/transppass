@@ -6,6 +6,7 @@ const tools: Anthropic.Tool[] = [
   'fichas_manutencao', 'tempo_parado', 'indicador', 'cobertura_dos_dados', 'serie_diaria', 'dia_da_operacao', 'mkbf_cartao', 'quadro_mes', 'indicadores_oficina', 'tempo_de_resposta',
   'preventivas_na_tolerancia', 'preventivas_aderencia', 'preventiva_carro', 'acoes_recomendadas', 'abastecimentos_app', 'consumo_por_dia', 'custo_pecas', 'viagens', 'viagens_perdidas',
   'almoxarifado', 'consumo_pecas', 'equipe_tecnica', 'checklist_diario', 'auditorias', 'componentes', 'laboratorio_pecas', 'pendencias_abertas', 'quadro_daily', 'retrabalho', 'contexto_da_rua',
+  'simular_e_se',
 ].map((name) => ({
   name,
   description: name,
@@ -45,11 +46,30 @@ describe('FakeProvider', () => {
     ['choveu forte no pico esta semana?', 'contexto_da_rua'],
     ['como estava o trânsito ontem?', 'contexto_da_rua'],
     ['o que aconteceu no dia 16/12?', 'contexto_da_rua'],
+    ['E se eu segurar o 81759 para preventiva amanhã?', 'simular_e_se'],
   ])('escolhe a ferramenta pela pergunta: %s → %s', async (q, expected) => {
     const r = await p.turn(ask(q));
     expect(r.stopReason).toBe('tool_use');
     const use = r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     expect(use?.name).toBe(expected);
+  });
+
+  it('depois de simular_e_se, a resposta simulada copia o bloco do sistema e a comparação, sem escrever número', async () => {
+    const block = '```simulacao\ntitulo: Simulação · 81759 · a partir de agora, por 7 h\nlegenda: antes → depois\nMKBF do mês | 3.646 a 3.651 km | antes 3.644 km | +2 a +7 km | bom\nbase: Dados atualizados até 20/12.\n```';
+    const content = JSON.stringify({ tool: 'simular_e_se', mes: '2026-12', blocoSimulacao: block, comparacaoDepoisDaSaida: { frase: 'Começando às 9h, depois da saída, nenhum carro falta na saída de 26/12.' } });
+    const r = await p.turn({
+      ...ask('x'),
+      messages: [
+        { role: 'user', content: 'e se eu segurar o 81759?' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'simular_e_se', input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content }] },
+      ],
+    });
+    const text = r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+    expect(text).toContain(block);
+    expect(text).toContain('Começando às 9h, depois da saída, nenhum carro falta na saída de 26/12.');
+    expect(text).toMatch(/```passo\n[^`]+\n```/);
+    expect(text).not.toContain('```numeros');
   });
 
   it('depois de contexto_da_rua, a resposta simulada diz o que foi medido e nunca nega chuva nem trânsito', async () => {
@@ -253,6 +273,7 @@ describe('pickTool contra as ferramentas registradas', () => {
     'viagens por linha', 'fichas do carro 81759', 'SLA de triagem', 'operação dia a dia', 'quadro do mês', 'disponibilidade', 'choveu em dezembro?', 'até que dia temos dados?',
     'Sobre o indicador MKBF (01/12 a 22/12, frota inteira)', 'abastecimentos na bomba', 'o que vai faltar de peça?', 'o que eu faço agora?', 'diagnóstico de motor sem força', 'defeitos constatados no mês',
     'quem mais tirou da disponibilidade? impacto', 'MKBF por lote', 'dia aberto de hoje', 'a frota em 2026 rodou 500 km',
+    'e se eu segurar o 81759 para preventiva?',
   ];
 
   it.each(QUESTIONS)('%s', (q) => {

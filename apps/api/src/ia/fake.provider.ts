@@ -335,6 +335,8 @@ export function pickTool(
   const period = { de: `${monthKey()}-01`, ate: today() };
   const pick = (name: string, input: Record<string, unknown> = {}) => (has(name) ? { name, input } : null);
   const rules: [RegExp, () => { name: string; input: Record<string, unknown> } | null][] = [
+    // "E se eu segurar o 81759...?": a simulação "e se", com o carro citado, por 7 h a partir de agora.
+    [/\be se\b|simula[cç][aã]o|simular/, () => (car ? pick('simular_e_se', { acoes: [{ tipo: 'segurar', carros: [car[1]], horas: 7 }] }) : null)],
     // "O que eu faço agora?": as ações recomendadas da Preventiva.
     [/recomend|o que (?:eu )?(?:fa[cç]o|fazer)|qual a[cç][aã]o|que a[cç][oõ]es/, () => pick('acoes_recomendadas')],
     // A rua: chuva, trânsito, feriado e "o que aconteceu" pedem o contexto do período antes de qualquer leitura.
@@ -455,6 +457,8 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 function chatAnswer(results: { name: string; content: string }[]): string {
   const street = results.find((r) => r.name === 'contexto_da_rua');
   if (street) return streetAnswer(parseObj(street.content));
+  const sim = results.map((r) => parseObj(r.content)).find((v) => typeof v?.blocoSimulacao === 'string');
+  if (sim) return simulationAnswer(sim);
   const parsed = results.map((r) => parseObj(r.content));
   const consulted = results.map((r) => `${r.name} (${describe(r.content)})`).join('; ');
   const intro = `Resposta simulada (modo de teste), montada a partir das consultas: ${clip(consulted, 220)}. Fora do modo de teste, a ${iaName()} redige a leitura destes mesmos números.`;
@@ -489,6 +493,29 @@ function chatAnswer(results: { name: string; content: string }[]): string {
     '```perguntas',
     'Quais carros mais quebraram?',
     'Comparar E8 e AR9',
+    '```',
+  ].join('\n');
+}
+
+/**
+ * A resposta simulada de simular_e_se: o bloco que o sistema montou, a comparação com a saída das
+ * 4h quando vier, o passo e as perguntas. Nenhum número é escrito aqui.
+ */
+function simulationAnswer(v: Record<string, unknown>): string {
+  const comparison = (v.comparacaoDepoisDaSaida ?? null) as { frase?: string } | null;
+  return [
+    `${SIM} O efeito no mês, pela simulação do sistema:`,
+    '',
+    String(v.blocoSimulacao),
+    '',
+    ...(comparison?.frase ? [comparison.frase, ''] : []),
+    '```passo',
+    'Programar a parada na Preventiva, se o efeito servir.',
+    '```',
+    '',
+    '```perguntas',
+    'E se for por 2 dias?',
+    'Quais carros estão em risco?',
     '```',
   ].join('\n');
 }

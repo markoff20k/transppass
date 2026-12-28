@@ -42,6 +42,11 @@ export interface RecommendedActionVehicle {
   note: string | null;
   /** O carro já tem OS aberta: fica fora da confirmação (o serviço entra por ela). */
   blocked: string | null;
+  /**
+   * Horas estimadas da preventiva do carro (Encaixar preventiva), para o simulador do mês usar a
+   * mesma duração do passo "Cada previsão ganha o tempo da sua preventiva". Sem estimativa: 7 h.
+   */
+  hours?: number | null;
 }
 
 /** Uma peça que falta para as preventivas da semana. */
@@ -151,12 +156,23 @@ export interface RecommendedActions {
   recent: RecommendedAction[];
 }
 
-/** Confirmação: os carros que seguem marcados e, na preventiva antecipada, o dia. */
+/**
+ * Até que hora a parada pode começar: até 20h59 de Brasília o instante gravado cai no mesmo dia
+ * em UTC, e toda tela que lê o dia da parada (pelo fuso ou pela data UTC) mostra o mesmo dia.
+ */
+export const RECOMMENDED_ACTION_LAST_START = '20:59';
+
+/** Confirmação: os carros que seguem marcados e, na preventiva antecipada, o dia e a hora de início. */
 export const confirmRecommendedActionSchema = z.object({
   vehicleIds: z.array(z.string().uuid()).max(40).optional(),
   plannedDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Escolha o dia')
+    .optional(),
+  /** Hora de início da parada (HH:mm, Brasília), de 00:00 a 20:59; sem ela, 08:00. */
+  startTime: z
+    .string()
+    .regex(/^([01]\d|20):[0-5]\d$/, 'A parada começa entre 0h e 20h59')
     .optional(),
 });
 export type ConfirmRecommendedActionInput = z.infer<typeof confirmRecommendedActionSchema>;

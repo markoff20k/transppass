@@ -2,11 +2,13 @@
  * Blocos da resposta da ia.Transppass.
  *
  * A resposta continua texto; trechos cercados por crases triplas com nome
- * (numeros, barras, serie, passo, perguntas) viram desenho. Durante a escrita
- * ao vivo, um bloco ainda aberto vira um esqueleto discreto, nunca o texto cru.
- * Referência visual: protótipo do painel aprovado em 14/12/2026.
+ * (numeros, barras, serie, simulacao, passo, perguntas) viram desenho. Durante a
+ * escrita ao vivo, um bloco ainda aberto vira um esqueleto discreto, nunca o texto cru.
+ * Referência visual: protótipo do painel aprovado em 14/12/2026; o bloco simulacao
+ * é o console antes × depois do simulador "e se" (prévia A, aprovada em 28/12/2026).
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { WhatIfBasis, WhatIfConsole, type WhatIfTile } from '@/components/simulations';
 import './ia-blocks.css';
 
 export type IaTone = 'bom' | 'ruim' | 'neutro';
@@ -33,22 +35,32 @@ export interface IaSeriesPoint {
   n: number;
 }
 
+/** Uma peça do console da simulação: "Prontos na saída de 26/12 | 285 de 300 | antes 288 | −3 carros | ruim". */
+export interface IaSimRow {
+  label: string;
+  value: string;
+  before?: string;
+  delta?: string;
+  tone: IaTone;
+}
+
 export type IaPart =
   | { kind: 'text'; text: string }
   | { kind: 'numeros'; rows: IaNumberRow[] }
   | { kind: 'barras'; title?: string; legend?: string; rows: IaBarRow[] }
   | { kind: 'serie'; title?: string; meta?: number; points: IaSeriesPoint[] }
+  | { kind: 'simulacao'; title?: string; legend?: string; base?: string; rows: IaSimRow[] }
   | { kind: 'passo'; text: string }
-  | { kind: 'pending' };
+  | { kind: 'pending'; block?: string };
 
 export interface IaParsedAnswer {
   parts: IaPart[];
   questions: string[];
 }
 
-type BlockName = 'numeros' | 'barras' | 'serie' | 'passo' | 'perguntas';
+type BlockName = 'numeros' | 'barras' | 'serie' | 'simulacao' | 'passo' | 'perguntas';
 
-const BLOCK_NAMES: readonly BlockName[] = ['numeros', 'barras', 'serie', 'passo', 'perguntas'];
+const BLOCK_NAMES: readonly BlockName[] = ['numeros', 'barras', 'serie', 'simulacao', 'passo', 'perguntas'];
 const FENCE = /^\s*```\s*([\p{L}]+)?\s*$/u;
 
 function fold(s: string): string {
@@ -168,6 +180,44 @@ function parseSerie(lines: string[]): IaPart | null {
   return points.length ? { kind: 'serie', title, meta, points: points.slice(-31) } : null;
 }
 
+/**
+ * ```simulacao: "titulo:", "legenda:", "base:" e até 4 linhas
+ * "rótulo | valor | antes X | variação | tom" (antes, variação e tom opcionais).
+ */
+function parseSimulacao(lines: string[]): IaPart | null {
+  let title: string | undefined;
+  let legend: string | undefined;
+  let base: string | undefined;
+  const rows: IaSimRow[] = [];
+  for (const line of lines) {
+    // A base é frase livre: pode ter qualquer pontuação, menos a barra das colunas.
+    const h = line.match(/^\s*(t[ií]tulo|legenda|base)\s*:\s*(.*)$/iu);
+    if (h && !(fold(h[1] as string) !== 'base' && line.includes('|'))) {
+      const key = fold(h[1] as string);
+      const value = (h[2] as string).trim() || undefined;
+      if (key === 'titulo') title = value;
+      else if (key === 'legenda') legend = value;
+      else base = base && value ? `${base} ${value}` : (value ?? base);
+      continue;
+    }
+    if (!line.includes('|')) continue;
+    const [label = '', value = '', ...rest] = cells(line);
+    if (!label || !value) continue;
+    let tone: IaTone | null = null;
+    let before: string | undefined;
+    let delta: string | undefined;
+    for (const c of rest) {
+      if (!c) continue;
+      const t = toneOf(c);
+      if (t) tone = t;
+      else if (before === undefined && delta === undefined && /^(antes|meta)\b/i.test(c)) before = c;
+      else if (delta === undefined) delta = c;
+    }
+    rows.push({ label, value, before, delta, tone: tone ?? 'neutro' });
+  }
+  return rows.length ? { kind: 'simulacao', title, legend, base, rows: rows.slice(0, 4) } : null;
+}
+
 function parsePasso(lines: string[]): IaPart | null {
   let text = lines
     .map((l) => l.trim())
@@ -197,6 +247,8 @@ function parseBlock(name: BlockName, lines: string[]): IaPart | null {
       return parseBarras(lines);
     case 'serie':
       return parseSerie(lines);
+    case 'simulacao':
+      return parseSimulacao(lines);
     case 'passo':
       return parsePasso(lines);
     default:
@@ -254,7 +306,7 @@ export function parseAnswer(text: string, { live }: { live: boolean }): IaParsed
       body.push(inner);
     }
     if (!closed && live) {
-      if (name !== 'perguntas') parts.push({ kind: 'pending' });
+      if (name !== 'perguntas') parts.push({ kind: 'pending', block: name });
       break;
     }
     if (name === 'perguntas') {
@@ -271,7 +323,9 @@ export function parseAnswer(text: string, { live }: { live: boolean }): IaParsed
 /** A resposta em texto corrido, para copiar: blocos viram linhas legíveis. */
 export function plainAnswer(text: string): string {
   const { parts } = parseAnswer(text, { live: false });
-  return parts
+  // A base da simulação fecha o texto, como na tela.
+  const bases = parts.flatMap((p) => (p.kind === 'simulacao' && p.base ? [p.base] : []));
+  return [...parts, ...bases.map((b): IaPart => ({ kind: 'text', text: b }))]
     .map((p) => {
       switch (p.kind) {
         case 'text':
@@ -286,6 +340,13 @@ export function plainAnswer(text: string): string {
           const range = first && last ? `${first.label}: ${first.value} → ${last.label}: ${last.value}` : '';
           return [p.title, range].filter(Boolean).join('\n');
         }
+        case 'simulacao':
+          return [
+            [p.title, p.legend ? `(${p.legend})` : ''].filter(Boolean).join(' '),
+            ...p.rows.map((r) => `- ${r.label}: ${r.value}${r.before || r.delta ? ` (${[r.before, r.delta].filter(Boolean).join('; ')})` : ''}`),
+          ]
+            .filter(Boolean)
+            .join('\n');
         case 'passo':
           return `Próximo passo: ${p.text}`;
         default:
@@ -473,6 +534,35 @@ function Serie({ part }: { part: Extract<IaPart, { kind: 'serie' }> }) {
   );
 }
 
+/** "285 de 300" → valor "285" e complemento "de 300", como no console das confirmações. */
+function splitUnit(value: string): { value: string; unit?: string } {
+  const m = value.match(/^(.*\d)\s+(de\s+\d[\d.]*)$/u);
+  return m ? { value: m[1] as string, unit: m[2] as string } : { value };
+}
+
+function Simulacao({ part }: { part: Extract<IaPart, { kind: 'simulacao' }> }) {
+  const tiles: WhatIfTile[] = part.rows.map((r) => {
+    const { value, unit } = splitUnit(r.value);
+    return { label: r.label, value, unit, before: r.before, delta: r.delta, tone: r.tone, empty: !/\d/.test(r.value) };
+  });
+  return <WhatIfConsole className="ia-b-sim" title={part.title} legend={part.legend} tiles={tiles} />;
+}
+
+/** O esqueleto do bloco ainda aberto: o console tem a forma dele (4 peças), os outros uma faixa. */
+function Pending({ block }: { block?: string }) {
+  if (block === 'simulacao') {
+    return (
+      <div className="ia-b-pending ia-b-pending--sim" aria-hidden>
+        <span />
+        <span />
+        <span />
+        <span />
+      </div>
+    );
+  }
+  return <div className="ia-b-pending" aria-hidden />;
+}
+
 function Passo({ part }: { part: Extract<IaPart, { kind: 'passo' }> }) {
   return (
     <div className="ia-b-step">
@@ -508,6 +598,8 @@ export interface AnswerBodyProps {
 /** O corpo da resposta: texto e blocos. As perguntas de continuação ficam fora (parseAnswer().questions). */
 export function AnswerBody({ text, live = false, renderText, animate = true }: AnswerBodyProps) {
   const { parts } = parseAnswer(text, { live });
+  // A base da simulação vai no fim da resposta, em letra pequena (depois do passo), como na prévia A.
+  const bases = parts.flatMap((p) => (p.kind === 'simulacao' && p.base ? [p.base] : []));
   return (
     <div className={`ia-b${animate ? '' : ' ia-b--still'}`}>
       {parts.map((part, i) => (
@@ -522,12 +614,19 @@ export function AnswerBody({ text, live = false, renderText, animate = true }: A
                 return <Barras part={part} />;
               case 'serie':
                 return <Serie part={part} />;
+              case 'simulacao':
+                return <Simulacao part={part} />;
               case 'passo':
                 return <Passo part={part} />;
               default:
-                return <div className="ia-b-pending" aria-hidden />;
+                return <Pending block={part.block} />;
             }
           }}
+        </Part>
+      ))}
+      {bases.map((b, i) => (
+        <Part key={`base-${i}`} index={parts.length + i} live={live} animate={animate}>
+          {() => <WhatIfBasis className="ia-b-sim-basis">{b}</WhatIfBasis>}
         </Part>
       ))}
     </div>

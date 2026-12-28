@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { BacklogItemRow, CreateScheduleInput, KmTimelineRow, PlanPackageRow, ScheduleDetail } from '@app/shared';
+import type { BacklogItemRow, CreateScheduleInput, KmTimelineRow, PlanPackageRow, ScheduleDetail, WhatIfRequest } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatNumber } from '@/lib/format';
 import { Drawer } from '@/components/ui/drawer';
@@ -8,6 +8,8 @@ import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { VehiclePicker, type PickerVehicle } from '@/components/ui/vehicle-picker';
 import { StepsTip } from '@/components/scheduling/steps-tip';
+import { ScheduleWhatIf, stopHours } from '@/components/scheduling/schedule-what-if';
+import { AFTER_PULL_OUT, brtIso } from '@/components/simulations';
 
 /**
  * Parada já escolhida por quem abre o painel de fora da Preventiva (a lista de
@@ -126,6 +128,8 @@ export function CreateScheduleDrawer({
   const [packageId, setPackageId] = useState(init?.packageId ?? '');
   const [targetKm, setTargetKm] = useState(init?.targetKm ? String(init.targetKm) : '');
   const [plannedDate, setPlannedDate] = useState(init?.plannedDate ? init.plannedDate.slice(0, 10) : '');
+  // Hora de início da parada (Brasília); vai junto com o dia em plannedDate.
+  const [startTime, setStartTime] = useState(AFTER_PULL_OUT);
   const [backlogIds, setBacklogIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,6 +141,7 @@ export function CreateScheduleDrawer({
     setPackageId(init.packageId ?? '');
     setTargetKm(init.targetKm ? String(init.targetKm) : '');
     setPlannedDate(init.plannedDate ? init.plannedDate.slice(0, 10) : '');
+    setStartTime(AFTER_PULL_OUT);
     setBacklogIds([]);
   }
 
@@ -161,7 +166,20 @@ export function CreateScheduleDrawer({
     { id: 'sc-vehicle', label: 'Carro', ok: Boolean(vehicleId) },
     { id: 'sc-pkg', label: 'Pacote do plano vigente', ok: Boolean(packageId) },
     { id: 'sc-km', label: 'Km da janela', ok: Boolean(targetKm) },
+    { id: 'sc-time', label: 'A partir de', ok: !plannedDate || Boolean(startTime) },
   ]);
+
+  // O que muda no mês da parada: o carro segurado para preventiva a partir do dia e da hora, pela duração do pacote.
+  const whatIf = useMemo<WhatIfRequest | null>(
+    () =>
+      vehicleId && plannedDate && startTime
+        ? {
+            month: plannedDate.slice(0, 7),
+            actions: [{ kind: 'HOLD', vehicleIds: [vehicleId], stop: 'PREVENTIVE', start: brtIso(plannedDate, startTime), durationHours: stopHours(pkg?.estimatedMinutes) }],
+          }
+        : null,
+    [vehicleId, plannedDate, startTime, pkg?.estimatedMinutes],
+  );
 
   const mutation = useMutation({
     meta: { success: 'Parada preventiva programada' },
@@ -194,7 +212,8 @@ export function CreateScheduleDrawer({
                 vehicleId,
                 packageId,
                 targetKm: Number(targetKm),
-                plannedDate: plannedDate ? new Date(`${plannedDate}T08:00:00`) : undefined,
+                // Dia e hora de Brasília: a parada começa "a partir de" (a hora vale para a Preventiva e para a simulação).
+                plannedDate: plannedDate ? new Date(brtIso(plannedDate, startTime || AFTER_PULL_OUT)) : undefined,
                 backlogItemIds: backlogIds,
               });
             }}
@@ -232,7 +251,7 @@ export function CreateScheduleDrawer({
         </dl>
       )}
 
-      <div className="tp-facts">
+      <div className="tp-facts sc-fields">
         <div className="tp-field is-full" {...req.mark('sc-pkg')}>
           <label className="tp-label" htmlFor="sc-pkg">Pacote do plano vigente <span className="tp-label__required">obrigatório</span></label>
           <select id="sc-pkg" className="tp-select" value={packageId} onChange={(e) => setPackageId(e.target.value)}>
@@ -256,7 +275,21 @@ export function CreateScheduleDrawer({
           <label className="tp-label" htmlFor="sc-date">Data da parada</label>
           <input id="sc-date" className="tp-input" type="date" value={plannedDate} onChange={(e) => setPlannedDate(e.target.value)} />
         </div>
+        <div className="tp-field" {...req.mark('sc-time')}>
+          <label className="tp-label" htmlFor="sc-time">A partir de</label>
+          <input id="sc-time" className="tp-input" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+        </div>
       </div>
+
+      {vehicleId && (
+        <ScheduleWhatIf
+          request={whatIf}
+          cars={1}
+          pullOutDay={plannedDate || undefined}
+          recalc="recalcula a cada troca de carro, dia ou hora"
+          idle="Escolha a data da parada para ver o que muda no mês."
+        />
+      )}
 
       {vehicleId && (
         <div className="tp-stack tp-stack--tight">

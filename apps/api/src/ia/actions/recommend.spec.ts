@@ -145,6 +145,8 @@ describe('preventiva: encaixar, antecipar e peça', () => {
       { vehicleId: 'b', packageId: 'p1', packageName: 'Revisão A', targetKm: 15_000, workOrderId: 'wb' },
     ]);
     expect(s.vehicles[1]!.note).toBe('OS-b · Revisão A venceu há 200 km');
+    // A duração do pacote vai para o simulador do mês na confirmação (240 min = 4 h).
+    expect(s.vehicles.map((v) => v.hours)).toEqual([4, 4]);
   });
   it('um carro só: o texto fala dele e da OS que o segura; sem excesso, diz o que evita', () => {
     const s = recommend(input({ cars: [car('a', { breakdowns: 0 })], range: [range('a', 400)] }))[0]!;

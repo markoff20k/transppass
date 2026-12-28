@@ -298,3 +298,13 @@ describe('frase do dia: fluxo da garagem, meta de 93% e OS aberta à mão', () =
     expect(system).not.toMatch(/diga "a remessa de dados"|"as planilhas"/);
   });
 });
+
+describe('prompt do chat: o bloco simulacao do simulador "e se"', () => {
+  it('ensina a copiar o bloco que o sistema monta e a ordem da resposta', () => {
+    const text = prompt();
+    expect(text).toMatch(/No máximo 3 blocos visuais \(numeros, barras, serie, simulacao\)/);
+    expect(text).toMatch(/```simulacao: só na resposta de simular_e_se, e sempre nela\. Copie o campo blocoSimulacao como veio/);
+    expect(text).toMatch(/o bloco simulacao, a frase de comparacaoDepoisDaSaida quando vier \(com a hora em negrito\), o passo e as perguntas/);
+    expect(text).not.toMatch(/…/);
+  });
+});

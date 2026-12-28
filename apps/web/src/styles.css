@@ -9773,6 +9773,12 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
 .ract-sim__head span { margin-left: auto; font-size: var(--tp-text-xs); line-height: 1.35; color: var(--color-text-muted); text-align: right; }
 .ract-panel__block p.wic-note { font-size: 13px; line-height: 1.45; color: var(--color-text); }
 .ract-panel__block p.wic-basis { font-size: var(--tp-text-xs); line-height: 1.5; color: var(--color-text-muted); }
+.ract-sim .wic-note, .ract-sim .wic-basis { transition: opacity 0.2s ease; }
+/* Enquanto recalcula, a frase do relógio e a base ainda são da conta anterior: apagam junto com o console. */
+.ract-sim.is-busy .wic-note, .ract-sim.is-busy .wic-basis { opacity: 0.4; }
+.ract-sim__error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ract-panel__block .ract-sim__error p { flex: 0 1 auto; font-size: 13px; line-height: 1.45; color: var(--color-text-secondary); }
+.ract-sim__error .tp-btn { flex: none; }
 .ract-panel__steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .ract-panel__steps li { display: flex; gap: 12px; font-size: var(--tp-text-base); line-height: 1.45; color: var(--color-text); }
 .ract-panel__steps li > span:first-child { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--color-surface-sunken); font-size: var(--tp-text-sm); font-weight: 700; color: var(--color-text-secondary); }

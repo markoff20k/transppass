@@ -70,7 +70,7 @@ function delta(i: WhatIfInput) {
 const hold = (ids: string[], stop: 'PREVENTIVE' | 'UNPLANNED', start: number, hours: number): ResolvedAction => ({ kind: 'HOLD', vehicleIds: ids, stop, start, end: start + hours * H });
 
 describe('simulador "e se": disponibilidade antes × depois', () => {
-  it('segurar 1 carro para preventiva por 7 h: a hora sai da base (ΔB = reserva − 420), sem perda; o % quase não muda', () => {
+  it('segurar 1 carro para preventiva por 7 h: a hora sai da base (ΔB = reserva − 420), sem perda; a disponibilidade quase não muda', () => {
     const i = input([hold(['c1'], 'PREVENTIVE', at('2026-12-26', 8), 7)], [car('c1')]);
     const { d } = delta(i);
     expect(d.base).toBeCloseTo(RESERVE - 420, 6);
