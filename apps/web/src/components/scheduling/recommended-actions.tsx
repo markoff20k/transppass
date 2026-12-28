@@ -663,6 +663,145 @@ function ActionPanel({
     );
   }
 
+  // A janela abre larga, em duas colunas, quando o conteúdo não cabe numa só: com o bloco do simulador
+  // (à esquerda o que se decide: por que, ganho, carros, dia e hora; à direita o efeito: o que muda no
+  // mês e o que acontece ao confirmar) e, sem simulador, com a tabela de peças ou mais de uma fileira
+  // de carros (à esquerda o porquê e a lista; à direita o ganho e o que acontece ao confirmar).
+  // Assim nada rola por dentro; quando a lista não cabe, só ela rola.
+  const split = simRequest !== undefined;
+  const wide = split || action.kind === 'PARTS' || action.vehicles.length > 3;
+  const why = (
+    <section className="ract-panel__block">
+      <h5>Por que agora</h5>
+      <p>
+        <CarText text={action.reason} />
+      </p>
+    </section>
+  );
+  const gains =
+    t.mkbf || t.cost ? (
+      <div className="ract-panel__tiles">
+        <div className="ract-panel__tile">
+          <span>Ganho no MKBF da frota</span>
+          <strong>{t.mkbf ?? '—'}</strong>
+          <small>{t.mkbfFull ?? 'sem mudança'}</small>
+        </div>
+        <div className="ract-panel__tile">
+          <span>Custo da corretiva</span>
+          <strong>{t.cost ?? '—'}</strong>
+          <small>por mês, em peças</small>
+        </div>
+      </div>
+    ) : (
+      <p className="ract-panel__note">{action.gain.note}</p>
+    );
+  const list = (
+    <>
+      {action.kind === 'PARTS' ? (
+        <section className="ract-panel__block">
+          <h5>Peças sem saldo ({action.detail.parts?.length ?? 0})</h5>
+          <div className="tp-table-wrap ract-panel__parts">
+            <table className="tp-table">
+              <thead>
+                <tr>
+                  <th>Peça</th>
+                  <th className="is-num">Precisa</th>
+                  <th className="is-num">Saldo</th>
+                  <th className="is-num">Falta</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(action.detail.parts ?? []).map((p) => (
+                  <tr key={p.materialId}>
+                    <td>
+                      {p.description}
+                      <span className="wo-table__sub">{p.code}</span>
+                    </td>
+                    <td className="is-num">
+                      {formatNumber(p.need)} {p.unit}
+                    </td>
+                    <td className="is-num">{formatNumber(p.stock)}</td>
+                    <td className="is-num is-strong">{formatNumber(p.missing)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        <section className="ract-panel__block tp-field" {...req.mark('ract-cars')}>
+          <h5>
+            Carros ({picked.size} {plural(picked.size, 'marcado', 'marcados')})
+          </h5>
+          <div className="ract-panel__cars" id="ract-cars" tabIndex={-1}>
+            {action.vehicles.map((v) => {
+              const on = picked.has(v.vehicleId);
+              const label = v.ccoPrefix ?? v.code;
+              return (
+                <label key={v.vehicleId} className={`ract-panel__car${on ? ' is-on' : ''}${v.blocked ? ' is-blocked' : ''}`} title={v.blocked ?? undefined}>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={!!v.blocked || busy}
+                    onChange={() =>
+                      setPicked((cur) => {
+                        const next = new Set(cur);
+                        if (next.has(v.vehicleId)) next.delete(v.vehicleId);
+                        else next.add(v.vehicleId);
+                        return next;
+                      })
+                    }
+                  />
+                  <span className="ract-panel__car-text">
+                    <strong>
+                      <CarText text={label} />
+                    </strong>
+                    <small>{v.blocked ? `Fica de fora: ${lowerFirst(v.blocked)}` : v.note}</small>
+                    {action.kind === 'ADVANCE' && !v.blocked && <small>{releaseLine(dayOk ? day : null, fromOk ? from : null, v.hours)}</small>}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {action.kind === 'ADVANCE' && (
+        <div className="ract-panel__when">
+          <div className="tp-field" {...req.mark('ract-day')}>
+            <label className="tp-label" htmlFor="ract-day">
+              Dia da parada
+            </label>
+            <input id="ract-day" type="date" className="tp-input" value={day} min={today} disabled={busy} onChange={(e) => setDay(e.target.value)} />
+          </div>
+          <div className="tp-field" {...req.mark('ract-from')}>
+            <label className="tp-label" htmlFor="ract-from">
+              A partir de
+            </label>
+            <input id="ract-from" type="time" className="tp-input" value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const effect = (
+    <>
+      <section className="ract-panel__block">
+        <h5>O que acontece ao confirmar</h5>
+        <ol className="ract-panel__steps">
+          {steps.map((s, i) => (
+            <li key={s}>
+              <span aria-hidden>{i + 1}</span>
+              <CarText text={s} />
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <p className="ract-panel__how">{HOW[action.kind]}</p>
+    </>
+  );
+
   return (
     <Modal
       open
@@ -674,8 +813,8 @@ function ActionPanel({
         </>
       }
       lead={<IaBot size={28} />}
-      className="ract-modal"
-      width={680}
+      className={wide ? 'ract-modal ract-modal--split' : 'ract-modal'}
+      width={wide ? 1232 : 680}
       footer={
         <>
           <MissingHint req={req} />
@@ -692,133 +831,26 @@ function ActionPanel({
         </>
       }
     >
-      <div className="ract-panel">
-        <section className="ract-panel__block">
-          <h5>Por que agora</h5>
-          <p>
-            <CarText text={action.reason} />
-          </p>
-        </section>
-
-        {t.mkbf || t.cost ? (
-          <div className="ract-panel__tiles">
-            <div className="ract-panel__tile">
-              <span>Ganho no MKBF da frota</span>
-              <strong>{t.mkbf ?? '—'}</strong>
-              <small>{t.mkbfFull ?? 'sem mudança'}</small>
-            </div>
-            <div className="ract-panel__tile">
-              <span>Custo da corretiva</span>
-              <strong>{t.cost ?? '—'}</strong>
-              <small>por mês, em peças</small>
-            </div>
+      {wide ? (
+        <div className="ract-panel ract-panel--split">
+          <div className="ract-panel__col">
+            {why}
+            {split && gains}
+            {list}
           </div>
-        ) : (
-          <p className="ract-panel__note">{action.gain.note}</p>
-        )}
-
-        {action.kind === 'PARTS' ? (
-          <section className="ract-panel__block">
-            <h5>Peças sem saldo ({action.detail.parts?.length ?? 0})</h5>
-            <div className="tp-table-wrap ract-panel__parts">
-              <table className="tp-table">
-                <thead>
-                  <tr>
-                    <th>Peça</th>
-                    <th className="is-num">Precisa</th>
-                    <th className="is-num">Saldo</th>
-                    <th className="is-num">Falta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(action.detail.parts ?? []).map((p) => (
-                    <tr key={p.materialId}>
-                      <td>
-                        {p.description}
-                        <span className="wo-table__sub">{p.code}</span>
-                      </td>
-                      <td className="is-num">
-                        {formatNumber(p.need)} {p.unit}
-                      </td>
-                      <td className="is-num">{formatNumber(p.stock)}</td>
-                      <td className="is-num is-strong">{formatNumber(p.missing)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ) : (
-          <section className="ract-panel__block tp-field" {...req.mark('ract-cars')}>
-            <h5>
-              Carros ({picked.size} {plural(picked.size, 'marcado', 'marcados')})
-            </h5>
-            <div className="ract-panel__cars" id="ract-cars" tabIndex={-1}>
-              {action.vehicles.map((v) => {
-                const on = picked.has(v.vehicleId);
-                const label = v.ccoPrefix ?? v.code;
-                return (
-                  <label key={v.vehicleId} className={`ract-panel__car${on ? ' is-on' : ''}${v.blocked ? ' is-blocked' : ''}`} title={v.blocked ?? undefined}>
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      disabled={!!v.blocked || busy}
-                      onChange={() =>
-                        setPicked((cur) => {
-                          const next = new Set(cur);
-                          if (next.has(v.vehicleId)) next.delete(v.vehicleId);
-                          else next.add(v.vehicleId);
-                          return next;
-                        })
-                      }
-                    />
-                    <span className="ract-panel__car-text">
-                      <strong>
-                        <CarText text={label} />
-                      </strong>
-                      <small>{v.blocked ? `Fica de fora: ${lowerFirst(v.blocked)}` : v.note}</small>
-                      {action.kind === 'ADVANCE' && !v.blocked && <small>{releaseLine(dayOk ? day : null, fromOk ? from : null, v.hours)}</small>}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {action.kind === 'ADVANCE' && (
-          <div className="ract-panel__when">
-            <div className="tp-field" {...req.mark('ract-day')}>
-              <label className="tp-label" htmlFor="ract-day">
-                Dia da parada
-              </label>
-              <input id="ract-day" type="date" className="tp-input" value={day} min={today} disabled={busy} onChange={(e) => setDay(e.target.value)} />
-            </div>
-            <div className="tp-field" {...req.mark('ract-from')}>
-              <label className="tp-label" htmlFor="ract-from">
-                A partir de
-              </label>
-              <input id="ract-from" type="time" className="tp-input" value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
-            </div>
+          <div className="ract-panel__col">
+            {split ? <ActionWhatIf request={simRequest} day={action.kind === 'ADVANCE' ? day : undefined} idle={simIdle} /> : gains}
+            {effect}
           </div>
-        )}
-
-        {simRequest !== undefined && <ActionWhatIf request={simRequest} day={action.kind === 'ADVANCE' ? day : undefined} idle={simIdle} />}
-
-        <section className="ract-panel__block">
-          <h5>O que acontece ao confirmar</h5>
-          <ol className="ract-panel__steps">
-            {steps.map((s, i) => (
-              <li key={s}>
-                <span aria-hidden>{i + 1}</span>
-                <CarText text={s} />
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <p className="ract-panel__how">{HOW[action.kind]}</p>
-      </div>
+        </div>
+      ) : (
+        <div className="ract-panel">
+          {why}
+          {gains}
+          {list}
+          {effect}
+        </div>
+      )}
     </Modal>
   );
 }

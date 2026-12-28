@@ -12,6 +12,8 @@ interface Props {
   description?: string;
   footer?: ReactNode;
   wide?: boolean;
+  /** Classe do painel, para a janela que precisa de largura ou colunas próprias. */
+  className?: string;
   children: ReactNode;
 }
 
@@ -23,7 +25,7 @@ interface Props {
  * é o padrão do sistema inteiro (07/12/2026), sem a opção de encostar à direita.
  * Fecha no Esc, no véu e no botão; o foco entra no painel e volta ao gatilho.
  */
-export function Drawer({ open, onClose, title, eyebrow, description, footer, wide, children }: Props) {
+export function Drawer({ open, onClose, title, eyebrow, description, footer, wide, className, children }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   // O pai costuma passar uma função nova a cada render; o efeito de abertura (foco no
@@ -60,7 +62,7 @@ export function Drawer({ open, onClose, title, eyebrow, description, footer, wid
       <div className="tp-drawer-scrim tp-drawer-scrim--center" onClick={onClose} aria-hidden />
       <div
         ref={panelRef}
-        className={`tp-drawer tp-drawer--center${wide ? ' tp-drawer--wide' : ''}`}
+        className={`tp-drawer tp-drawer--center${wide ? ' tp-drawer--wide' : ''}${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="tp-drawer-title"

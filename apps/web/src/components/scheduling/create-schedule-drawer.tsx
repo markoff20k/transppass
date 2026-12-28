@@ -215,6 +215,7 @@ export function CreateScheduleDrawer({
       onClose={onClose}
       eyebrow="Nova parada preventiva"
       title="Programar parada"
+      className="sc-drawer"
       description="A parada leva o pacote vigente e as pendências do carro. O carro só sai da escala com kit e equipe confirmados."
       footer={
         <>
@@ -241,102 +242,109 @@ export function CreateScheduleDrawer({
         </>
       }
     >
-      <div className="tp-field" {...req.mark('sc-vehicle')}>
-        <label className="tp-label" htmlFor="sc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
-        <VehiclePicker
-          id="sc-vehicle"
-          vehicles={pickable}
-          value={vehicleId}
-          onChange={(id) => {
-            setVehicleId(id);
-            setBacklogIds([]);
-            const r = (timeline.data ?? []).find((x) => x.vehicleId === id);
-            if (r) {
-              setPackageId(r.nextPackageId ?? '');
-              setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : '');
-              setPlannedDate(dayOf(suggestedDate(r)));
-            }
-          }}
-        />
-      </div>
-
-      {vehicle && (
-        <dl className="tp-facts">
-          <div><dt>Km atual</dt><dd>{formatNumber(vehicle.currentKm)}</dd></div>
-          <div><dt>Projetado hoje</dt><dd>{vehicle.projectedKm === null ? '—' : formatNumber(vehicle.projectedKm)}</dd></div>
-          <div><dt>Média diária</dt><dd>{vehicle.avgDailyKm === null ? '—' : `${formatNumber(vehicle.avgDailyKm)} km`}</dd></div>
-          <div><dt>Chega à janela</dt><dd>{arrivedRow(vehicle) ? 'já chegou' : vehicle.projectedWindowDate ? `${formatDate(vehicle.projectedWindowDate)} (${vehicle.daysToWindow}d)` : '—'}</dd></div>
-        </dl>
-      )}
-
-      <div className="tp-facts sc-fields">
-        <div className="tp-field is-full" {...req.mark('sc-pkg')}>
-          <label className="tp-label" htmlFor="sc-pkg">Pacote do plano vigente <span className="tp-label__required">obrigatório</span></label>
-          <select id="sc-pkg" className="tp-select" value={packageId} onChange={(e) => setPackageId(e.target.value)}>
-            <option value="">Selecione</option>
-            {pkgs.map((p) => (
-              <option key={p.id} value={p.id}>{p.name} · {p.planName} v{p.planVersion}{p.controlledDocument ? ` · ${p.controlledDocument}` : ''}</option>
-            ))}
-          </select>
-          {noPlan && (
-            <span className="tp-help">
-              Nenhum plano preventivo vigente para o modelo {vehicle?.vehicleModel ?? 'deste carro'}: escolha o pacote, ou cadastre o plano em Planos preventivos.
-            </span>
-          )}
-          {pkg && <span className="tp-help"><StepsTip packageId={pkg.id} tasks={pkg.taskCount} minutes={pkg.estimatedMinutes} suffix=" de execução" />{pkg.kitName ? ` · kit ${pkg.kitName}` : ''} · tolerância {pkg.toleranceBelowKm !== null && pkg.toleranceBelowKm !== pkg.toleranceKm ? `−${formatNumber(pkg.toleranceBelowKm)} / +${formatNumber(pkg.toleranceKm)}` : `±${formatNumber(pkg.toleranceKm)}`} km</span>}
-        </div>
-        <div className="tp-field" {...req.mark('sc-km')}>
-          <label className="tp-label" htmlFor="sc-km">Km da janela <span className="tp-label__required">obrigatório</span></label>
-          <KmInput id="sc-km" value={targetKm} onChange={setTargetKm} />
-        </div>
-        <div className="tp-field">
-          <label className="tp-label" htmlFor="sc-date">Data da parada</label>
-          <input id="sc-date" className="tp-input" type="date" value={plannedDate} onChange={(e) => setPlannedDate(e.target.value)} />
-        </div>
-        <div className="tp-field" {...req.mark('sc-time')}>
-          <label className="tp-label" htmlFor="sc-time">A partir de</label>
-          <input id="sc-time" className="tp-input" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-        </div>
-        {/* Quando o carro fica liberado da oficina: o início escolhido mais a duração do pacote (a mesma da simulação). */}
-        {pkg && plannedDate && startTime && (
-          <div className="is-full">
-            <span className="tp-help">{releaseLine(plannedDate, startTime, pkg.estimatedMinutes > 0 ? stopHours(pkg.estimatedMinutes) : null)}</span>
+      {/* Duas colunas: à esquerda o carro e a parada (pacote, km, dia e hora); à direita o que muda no mês e as
+          pendências que entram na parada. A janela cabe sem rolar; com muitas pendências, só a lista delas rola. */}
+      <div className="sc-split">
+        <div className="sc-col">
+          <div className="tp-field" {...req.mark('sc-vehicle')}>
+            <label className="tp-label" htmlFor="sc-vehicle">Carro <span className="tp-label__required">obrigatório</span></label>
+            <VehiclePicker
+              id="sc-vehicle"
+              vehicles={pickable}
+              value={vehicleId}
+              onChange={(id) => {
+                setVehicleId(id);
+                setBacklogIds([]);
+                const r = (timeline.data ?? []).find((x) => x.vehicleId === id);
+                if (r) {
+                  setPackageId(r.nextPackageId ?? '');
+                  setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : '');
+                  setPlannedDate(dayOf(suggestedDate(r)));
+                }
+              }}
+            />
           </div>
-        )}
-      </div>
 
-      {vehicleId && (
-        <ScheduleWhatIf
-          request={whatIf}
-          cars={1}
-          pullOutDay={plannedDate || undefined}
-          recalc="recalcula a cada troca de carro, dia ou hora"
-          idle="Escolha a data da parada para ver o que muda no mês."
-        />
-      )}
+          {vehicle && (
+            <dl className="tp-facts">
+              <div><dt>Km atual</dt><dd>{formatNumber(vehicle.currentKm)}</dd></div>
+              <div><dt>Projetado hoje</dt><dd>{vehicle.projectedKm === null ? '—' : formatNumber(vehicle.projectedKm)}</dd></div>
+              <div><dt>Média diária</dt><dd>{vehicle.avgDailyKm === null ? '—' : `${formatNumber(vehicle.avgDailyKm)} km`}</dd></div>
+              <div><dt>Chega à janela</dt><dd>{arrivedRow(vehicle) ? 'já chegou' : vehicle.projectedWindowDate ? `${formatDate(vehicle.projectedWindowDate)} (${vehicle.daysToWindow}d)` : '—'}</dd></div>
+            </dl>
+          )}
 
-      {vehicleId && (
-        <div className="tp-stack tp-stack--tight">
-          <h3>Pendências do carro: entram nesta parada?</h3>
-          {(backlog.data ?? []).length === 0 ? (
-            <p className="tp-muted">O carro não tem pendências.</p>
-          ) : (
-            (backlog.data ?? []).map((b) => (
-              <label key={b.id} className="tp-check">
-                <input
-                  type="checkbox"
-                  checked={backlogIds.includes(b.id)}
-                  onChange={(e) => setBacklogIds((prev) => (e.target.checked ? [...prev, b.id] : prev.filter((x) => x !== b.id)))}
-                />
-                <span>
-                  {b.description}
-                  <span className="tp-help" style={{ display: 'block' }}>{sourceLabel(b.source)} · {formatDate(b.createdAt)}</span>
+          <div className="tp-facts sc-fields">
+            <div className="tp-field is-full" {...req.mark('sc-pkg')}>
+              <label className="tp-label" htmlFor="sc-pkg">Pacote do plano vigente <span className="tp-label__required">obrigatório</span></label>
+              <select id="sc-pkg" className="tp-select" value={packageId} onChange={(e) => setPackageId(e.target.value)}>
+                <option value="">Selecione</option>
+                {pkgs.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} · {p.planName} v{p.planVersion}{p.controlledDocument ? ` · ${p.controlledDocument}` : ''}</option>
+                ))}
+              </select>
+              {noPlan && (
+                <span className="tp-help">
+                  Nenhum plano preventivo vigente para o modelo {vehicle?.vehicleModel ?? 'deste carro'}: escolha o pacote, ou cadastre o plano em Planos preventivos.
                 </span>
-              </label>
-            ))
+              )}
+              {pkg && <span className="tp-help"><StepsTip packageId={pkg.id} tasks={pkg.taskCount} minutes={pkg.estimatedMinutes} suffix=" de execução" />{pkg.kitName ? ` · kit ${pkg.kitName}` : ''} · tolerância {pkg.toleranceBelowKm !== null && pkg.toleranceBelowKm !== pkg.toleranceKm ? `−${formatNumber(pkg.toleranceBelowKm)} / +${formatNumber(pkg.toleranceKm)}` : `±${formatNumber(pkg.toleranceKm)}`} km</span>}
+            </div>
+            <div className="tp-field" {...req.mark('sc-km')}>
+              <label className="tp-label" htmlFor="sc-km">Km da janela <span className="tp-label__required">obrigatório</span></label>
+              <KmInput id="sc-km" value={targetKm} onChange={setTargetKm} />
+            </div>
+            <div className="tp-field">
+              <label className="tp-label" htmlFor="sc-date">Data da parada</label>
+              <input id="sc-date" className="tp-input" type="date" value={plannedDate} onChange={(e) => setPlannedDate(e.target.value)} />
+            </div>
+            <div className="tp-field" {...req.mark('sc-time')}>
+              <label className="tp-label" htmlFor="sc-time">A partir de</label>
+              <input id="sc-time" className="tp-input" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+            </div>
+            {/* Quando o carro fica liberado da oficina: o início escolhido mais a duração do pacote (a mesma da simulação). */}
+            {pkg && plannedDate && startTime && (
+              <div className="is-full">
+                <span className="tp-help">{releaseLine(plannedDate, startTime, pkg.estimatedMinutes > 0 ? stopHours(pkg.estimatedMinutes) : null)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="sc-col">
+          <ScheduleWhatIf
+            request={whatIf}
+            cars={1}
+            pullOutDay={plannedDate || undefined}
+            recalc="recalcula a cada troca de carro, dia ou hora"
+            idle={vehicleId ? 'Escolha a data da parada para ver o que muda no mês.' : 'Escolha o carro para ver o que muda no mês.'}
+          />
+
+          {vehicleId && (
+            <div className="tp-stack tp-stack--tight sc-backlog">
+              <h3>Pendências do carro: entram nesta parada?</h3>
+              {(backlog.data ?? []).length === 0 ? (
+                <p className="tp-muted">O carro não tem pendências.</p>
+              ) : (
+                <div className="tp-stack tp-stack--tight sc-backlog__list">
+                  {(backlog.data ?? []).map((b) => (
+                    <label key={b.id} className="tp-check">
+                      <input
+                        type="checkbox"
+                        checked={backlogIds.includes(b.id)}
+                        onChange={(e) => setBacklogIds((prev) => (e.target.checked ? [...prev, b.id] : prev.filter((x) => x !== b.id)))}
+                      />
+                      <span>
+                        {b.description}
+                        <span className="tp-help" style={{ display: 'block' }}>{sourceLabel(b.source)} · {formatDate(b.createdAt)}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
 
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}
     </Drawer>
