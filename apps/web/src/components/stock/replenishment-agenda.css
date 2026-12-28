@@ -1,0 +1,123 @@
+/* Agenda de reposição (Almoxarifado, aba Estoque). O que é comum às filas (gs-, sq-) mora em styles.css;
+   aqui fica só o que é da agenda, com o prefixo rp-. */
+
+/* O placar tem as quatro faixas, sempre lado a lado. */
+.rp.sq-card .gs-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rp .gs-stat__row { align-items: baseline; }
+
+/* Título com o "i" da ordem; o texto da dica não herda as maiúsculas do título. */
+.rp .gs-head h3 { display: flex; align-items: center; gap: 8px; }
+.rp .gs-head h3 .tp-tip { text-transform: none; letter-spacing: 0; font-family: var(--tp-font-sans); font-weight: var(--tp-weight-normal); }
+.rp .gs-head .tp-tip__panel { width: 340px; white-space: normal; }
+.rp .gs-head .tp-tip__panel ol { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.rp .gs-head .tp-tip__panel li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; }
+.rp .gs-head .tp-tip__panel li > i { font-style: normal; font-weight: var(--tp-weight-semibold); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.rp .gs-head .tp-tip__panel b { font-weight: var(--tp-weight-semibold); }
+.rp .gs-head .tp-tip__panel p { margin: 0; color: var(--color-text-secondary); }
+
+/* "Filtros" ao lado do botão de recolher, como nas filas. */
+.rp .gs-head .tp-filter-tools:empty { display: none; }
+.rp .gs-head .rp-filterbtn { gap: 6px; margin-left: 0; white-space: nowrap; }
+.rp .gs-head .tp-filter-tools + .rp-filterbtn { margin-left: 0; }
+.rp .gs-head > div:first-of-type + .rp-filterbtn, .rp .gs-head .tp-filter-tools:empty + .rp-filterbtn { margin-left: auto; }
+.rp .gs-head .rp-filterbtn.is-open { background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 12%); }
+
+/* A tabela: Material e "Faz falta para" dividem a largura; os números e os dois últimos têm largura própria. */
+.rp .sq-table--fixed.rp-table { min-width: 0; }
+.rp .rp-table th.rp-c-mat { width: 22%; }
+.rp .rp-table th.rp-c-num { width: 82px; text-align: right; white-space: normal; line-height: 1.25; }
+.rp .rp-table th.rp-c-dem { width: 92px; text-align: right; white-space: normal; line-height: 1.25; }
+.rp .rp-table th.rp-c-st { width: 168px; }
+.rp .rp-table th.rp-c-act { width: 164px; text-align: right; }
+@media (min-width: 1600px) {
+  .rp .rp-table th.rp-c-mat { width: 28%; }
+  .rp .rp-table th.rp-c-num { width: 104px; }
+  .rp .rp-table th.rp-c-dem { width: 112px; }
+  .rp .rp-table th.rp-c-st { width: 196px; }
+  .rp .rp-table th.rp-c-act { width: 180px; }
+}
+@media (max-width: 1365px) {
+  .rp .rp-table th.rp-c-mat { width: 22%; }
+  .rp .rp-table th.rp-c-num { width: 72px; }
+  .rp .rp-table th.rp-c-dem { width: 96px; }
+  /* No notebook "Faz falta para" quebra em mais uma linha: a linha já nasce com essa altura, para todas ficarem iguais. */
+  .rp.sq-card .rp-table tbody tr.rp-row > td { height: 78px; }
+  .rp .rp-table th.rp-c-st { width: 156px; }
+  .rp .rp-table th.rp-c-act { width: 152px; }
+}
+
+/* Toda linha de material tem a mesma altura: cabe o nome em duas linhas mais o código. */
+.rp .rp-table tbody tr.rp-row > td { height: 72px; }
+.rp .rp-table td.rp-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp .rp-table td.rp-num > b { font-weight: var(--tp-weight-semibold); }
+.rp .rp-table td.rp-num > b.rp-strong { font-weight: 700; }
+.rp .rp-table td.rp-num small { margin-left: 3px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
+.rp .rp-table td.rp-num .sq-sub { white-space: nowrap; }
+.rp .rp-why { white-space: normal; }
+.rp .rp-why > span:first-child { display: block; }
+.rp .rp-more { color: var(--color-text-secondary); }
+.rp .car-code__lot { font-weight: 700; }
+.rp .car-code__num { font-weight: var(--tp-weight-normal); }
+
+/* Selo e botão ocupam a coluna inteira: os selos ficam todos do mesmo tamanho, e os botões também. */
+.rp.sq-card .gs-status.sq-status { width: 100%; min-width: 0; max-width: 148px; height: 28px; padding: 0 6px; }
+.rp.sq-card.gs-card.tp-card .rp-table td .tp-btn.sq-btn { min-width: 0; width: 100%; max-width: 132px; min-height: 36px; padding: 0 10px; text-decoration: none; }
+.rp .rp-table td.sq-act .tp-btn.sq-btn { margin-left: auto; }
+.rp .rp-table td.sq-act { white-space: normal; }
+.rp .rp-table td.sq-act .sq-wait { display: block; text-align: right; font-size: var(--tp-text-xs); }
+@media (min-width: 1600px) {
+  .rp.sq-card .gs-status.sq-status { max-width: 168px; }
+  .rp.sq-card.gs-card.tp-card .rp-table td .tp-btn.sq-btn { max-width: 148px; }
+}
+
+/* Linha de filtros por coluna, embaixo dos títulos. */
+.rp .rp-table thead tr.gs-frow th { height: 44px; }
+.rp .rp-table thead tr.gs-frow th:nth-child(n + 3):nth-child(-n + 5) input { text-align: right; }
+
+/* Faixa da agenda: uma linha de grupo com a contagem, o resumo e o botão de recolher no canto direito. */
+.rp .rp-table tbody tr.rp-band { cursor: pointer; }
+.rp .rp-table tbody tr.rp-band td { height: 44px; padding-top: 0; padding-bottom: 0; background: var(--color-surface-sunken); border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); }
+.rp .rp-table tbody tr.rp-band:first-child td { border-top: 0; }
+.rp .rp-table tbody tr.rp-band.is-shut:last-child td { border-bottom: 0; }
+.rp .rp-band__in { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rp .rp-band__in > .gs-dot { flex: none; }
+.rp .rp-band__t { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text); white-space: nowrap; }
+.rp .rp-band__n { font-size: var(--tp-text-sm); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp .rp-band__s { min-width: 0; padding-left: 10px; border-left: 1px solid var(--color-border-strong); font-size: var(--tp-text-xs); line-height: 1.3; color: var(--color-text-muted); white-space: normal; }
+.rp .rp-band__s:empty { display: none; }
+.rp .rp-band__tg { margin-left: auto; flex: none; width: 32px; height: 28px; min-height: 28px; min-width: 0; padding: 0; display: grid; place-items: center; }
+.rp .rp-band__tg svg { transition: transform 200ms ease; }
+.rp .rp-band.is-shut .rp-band__tg svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .rp .rp-band__tg svg { transition: none; } }
+
+/* Linha aberta: a agenda do material, carro a carro. */
+.rp .rp-table tr.rp-panel td { padding-top: 0; }
+.rp .rp-table tr.rp-panel .tp-alert { margin-top: 10px; }
+.rp .sq-panel__in.rp-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.rp .rp-need { display: grid; grid-template-columns: 132px 104px minmax(0, 1fr) 96px 168px; gap: 0; font-size: var(--tp-text-sm); }
+.rp .rp-need > * { display: flex; align-items: center; min-height: 34px; padding: 4px 0; box-sizing: border-box; border-bottom: 1px solid var(--color-border-subtle); }
+.rp .rp-need > .rp-need__h { min-height: 26px; padding: 0; font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); border-bottom-color: var(--color-border); }
+.rp .rp-need > .rp-need__n { justify-content: flex-end; padding-right: 32px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp .rp-need > .is-last { border-bottom: 0; }
+.rp .rp-need__soft, .rp .rp-need__ok { color: var(--color-text-muted); }
+.rp .rp-need__no { color: var(--color-warning-text); font-weight: var(--tp-weight-semibold); }
+.rp .rp-mut { color: var(--color-text-muted); margin-left: 6px; }
+.rp .rp-need > span:nth-child(5n + 3) { display: block; align-content: center; }
+.rp .rp-foot { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-top: 14px; border-top: 1px solid var(--color-border-subtle); }
+.rp .rp-detail > .rp-foot:first-child { padding-top: 0; border-top: 0; }
+.rp .rp-foot p { min-width: 0; margin: 0; white-space: normal; font-size: var(--tp-text-sm); line-height: 1.5; color: var(--color-text-secondary); }
+.rp .rp-foot p b { color: var(--color-text); font-weight: var(--tp-weight-semibold); }
+.rp .rp-foot__go { display: flex; gap: 8px; flex: none; }
+.rp.sq-card.gs-card.tp-card .rp-table td .rp-foot__go .tp-btn.sq-btn { width: auto; max-width: none; min-height: 40px; padding: 0 16px; }
+
+/* "Informar compra" na própria linha. */
+.rp .rp-buy__qty { width: 96px; }
+.rp .rp-buy__qty input { text-align: right; font-variant-numeric: tabular-nums; }
+.rp .rp-buy__unit { font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.rp .rp-buy__note { width: 280px; }
+.rp.sq-card.gs-card.tp-card .rp-table td .sq-panel__go .tp-btn.sq-btn { width: auto; max-width: none; min-width: 148px; min-height: 40px; padding: 0 16px; }
+
+/* Rodapé: a paginação de toda tabela. */
+.rp .gs-foot.rp-foot-bar { border-top: 1px solid var(--color-border); }
+.rp .rp-allshut { display: block; padding: 6px 0; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.rp .sq-state { padding: 8px 0; }

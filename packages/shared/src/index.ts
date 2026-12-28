@@ -16,6 +16,7 @@ export * from './garage/advice.schemas.js';
 export * from './work-orders/work-order.schemas.js';
 export * from './work-orders/work-order-stage.js';
 export * from './materials/material.schemas.js';
+export * from './materials/replenishment.schemas.js';
 export * from './metrics/metrics.schemas.js';
 export * from './metrics/consumption.schemas.js';
 export * from './metrics/availability-rules.js';

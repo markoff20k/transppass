@@ -10,7 +10,6 @@ import {
   type MaterialRequestRow,
   type PoolComponentRow,
   type ReasonCode,
-  type KanbanRow,
   type ToolRow,
   isAwaitingWithdrawal,
   materialRequestLabel,
@@ -31,6 +30,7 @@ import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
 import { MissingMaterials, isMissing } from '@/components/stock/missing-materials';
 import { RequestQueue } from '@/components/stock/request-queue';
+import { ReplenishmentAgenda } from '@/components/stock/replenishment-agenda';
 import { MissingHint } from '@/components/ui/missing-hint';
 import { useRequired } from '@/lib/required';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
@@ -43,9 +43,6 @@ const TABS: { key: StockTab; label: string }[] = [
   { key: 'fila', label: 'Fila' },
   { key: 'estoque', label: 'Estoque' },
 ];
-/** Cartão "Kanban — repor" oculto a pedido do cliente (28/12/2026); o código fica para a visão de reposição que o substitui. */
-const SHOW_KANBAN = false;
-type KanbanSort = 'code' | 'description' | 'location' | 'stockQty' | 'reorderPoint' | 'reorderQty' | 'supplier' | 'pendingRequests';
 type PoolSort = 'serial' | 'component' | 'status' | 'vehicle';
 type ToolSort = 'code' | 'description' | 'availableQty' | 'calibrationDueAt' | 'loanedTo';
 
@@ -53,8 +50,8 @@ type ToolSort = 'code' | 'description' | 'availableQty' | 'calibrationDueAt' | '
  * Almoxarifado, em duas abas (a escolhida fica salva na conta):
  *  - Fila: os pedidos de peça em linhas, o mais antigo em cima, com o próximo passo na
  *    própria linha (RequestQueue). É a tela do balcão e a que vai para a TV (Modo TV).
- *  - Estoque: o que falta e segura carro, o Kanban de reposição, o pool rotativo e as
- *    ferramentas.
+ *  - Estoque: a Agenda de reposição (o que repor primeiro), os pedidos aguardando peça,
+ *    o pool rotativo e as ferramentas.
  */
 export function StockPage() {
   const queryClient = useQueryClient();
@@ -91,7 +88,7 @@ export function StockPage() {
     description:
       tab === 'fila'
         ? 'Os pedidos de peça da oficina, o mais antigo em cima. O botão de cada linha é o próximo passo.'
-        : 'O que falta e segura carro, reposição, pool rotativo e ferramentas.',
+        : 'O que repor primeiro, os pedidos aguardando peça, o pool rotativo e as ferramentas.',
     actions: (
       <>
         {tab === 'estoque' && (
@@ -145,33 +142,16 @@ export function StockPage() {
     queryFn: () => api.get<ToolRow[]>('/materials/tools'),
   });
 
-  const kanban = useQuery({
-    queryKey: ['materials', 'kanban'],
-    queryFn: () => api.get<KanbanRow[]>('/materials/kanban'),
-    enabled: SHOW_KANBAN,
-  });
-
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['materials'] });
     void queryClient.invalidateQueries({ queryKey: ['work-order'] });
   };
 
   const rows = useMemo(() => requests.data ?? [], [requests.data]);
-  const kanbanRows = useMemo(() => kanban.data ?? [], [kanban.data]);
   const poolRows = useMemo(() => pool.data ?? [], [pool.data]);
   const toolRows = useMemo(() => tools.data ?? [], [tools.data]);
 
   // Filtros por coluna, salvos na conta: as contagens do topo de cada cartão seguem a lista inteira, a tabela só o que passa.
-  const kanbanFilters = useTableFilters('estoque-kanban', kanbanRows, [
-    { key: 'code', kind: 'text', label: 'código', get: (k) => k.code, placeholder: 'Código' },
-    { key: 'description', kind: 'text', label: 'material', get: (k) => `${k.description} ${k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}${k.isPreventive ? ' · preventiva' : ''}` },
-    { key: 'location', kind: 'text', label: 'local', get: (k) => k.location, placeholder: 'Local' },
-    { key: 'stockQty', kind: 'number', label: 'saldo', get: (k) => k.stockQty },
-    { key: 'reorderPoint', kind: 'number', label: 'ponto de pedido', get: (k) => k.reorderPoint },
-    { key: 'reorderQty', kind: 'number', label: 'quantidade a repor', get: (k) => k.reorderQty },
-    { key: 'supplier', kind: 'text', label: 'fornecedor', get: (k) => `${k.supplierName ?? ''}${k.supplierSlaDays ? ` prazo de ${k.supplierSlaDays} ${k.supplierSlaDays === 1 ? 'dia' : 'dias'}` : ''}`, placeholder: 'Nome' },
-    { key: 'pendingRequests', kind: 'number', label: 'pedidos abertos', get: (k) => k.pendingRequests, placeholder: '>0' },
-  ]);
   const poolFilters = useTableFilters('estoque-pool', poolRows, [
     { key: 'serial', kind: 'text', label: 'série', get: (c) => c.serialNumber, placeholder: 'Nº de série' },
     { key: 'component', kind: 'select', label: 'componente', get: (c) => c.materialDescription },
@@ -188,17 +168,6 @@ export function StockPage() {
     { key: 'actions', kind: 'none' },
   ]);
 
-  const [kanbanSort, toggleKanbanSort] = useSortState<KanbanSort>('estoque.saldos.sort', { key: 'code', dir: 'desc' }, { stockQty: 'desc', reorderPoint: 'desc', reorderQty: 'desc', pendingRequests: 'desc' });
-  const sortedKanban = useSortedRows(kanbanFilters.rows, kanbanSort, {
-    code: (k) => k.code,
-    description: (k) => k.description,
-    location: (k) => k.location,
-    stockQty: (k) => k.stockQty,
-    reorderPoint: (k) => k.reorderPoint,
-    reorderQty: (k) => k.reorderQty,
-    supplier: (k) => k.supplierName,
-    pendingRequests: (k) => k.pendingRequests,
-  });
   const [poolSort, togglePoolSort] = useSortState<PoolSort>('estoque.series.sort', { key: 'serial', dir: 'desc' });
   const sortedPool = useSortedRows(poolFilters.rows, poolSort, {
     serial: (c) => c.serialNumber,
@@ -215,7 +184,6 @@ export function StockPage() {
     loanedTo: (t) => t.loanedToName ?? 'disponível',
   });
 
-  const kanbanPager = usePager('estoque-kanban', kanbanFilters.rows.length, `${kanbanFilters.resetKey}|${kanbanSort.key}:${kanbanSort.dir}`);
   const poolPager = usePager('estoque-pool', poolFilters.rows.length, `${poolFilters.resetKey}|${poolSort.key}:${poolSort.dir}`);
   const toolsPager = usePager('estoque-ferramentas', toolFilters.rows.length, `${toolFilters.resetKey}|${toolSort.key}:${toolSort.dir}`);
   if (tab === 'fila') return <RequestQueue />;
@@ -224,75 +192,13 @@ export function StockPage() {
     <>
       {notice && <div className="tp-alert tp-alert--info">{notice}</div>}
 
-      {/* O que falta e segura carro vem primeiro; a chegada solta a OS. */}
+      {/* O que repor primeiro: já falta, parada programada, preventiva sem parada e zerado e muito pedido. */}
+      <ReplenishmentAgenda />
+
+      {/* Os pedidos das OS sem a peça, um a um; a chegada solta a OS. */}
       <MissingMaterials rows={rows} onOpen={setSelected} loading={requests.isPending} error={requests.isError && !requests.data} onRetry={() => void requests.refetch()} />
 
       <PageReading page="stock" subject="o estoque" />
-
-      {SHOW_KANBAN && (
-      <CollapsibleCard
-        id="estoque.kanban"
-        className="tp-card stock-kanban"
-        headClassName="tp-card__head"
-        label="Kanban — repor"
-        head={
-          <>
-            <div>
-              <h3>Kanban — repor</h3>
-              <span className="chart__hint">
-                {kanbanRows.length > 0 ? `${kanbanRows.length === 1 ? '1 item' : `${formatNumber(kanbanRows.length)} itens`} no ponto de pedido ou abaixo` : 'materiais no ponto de pedido ou abaixo'}; o ponto e o lote ficam no cadastro do material
-              </span>
-            </div>
-            {kanbanRows.length > 0 && <FilterTools filters={kanbanFilters} />}
-          </>
-        }
-      >
-        {kanban.isPending ? (
-          <BrandLoader size={40} label="Carregando" />
-        ) : kanban.isError && !kanban.data ? (
-          <QueryError onRetry={() => void kanban.refetch()} busy={kanban.isFetching} />
-        ) : kanbanRows.length === 0 ? (
-          <EmptyState title="Nenhum material abaixo do ponto de pedido" hint="Quando o saldo de um material chegar ao ponto de pedido, ele aparece aqui para repor." />
-        ) : (
-          <div className="tp-table-wrap">
-            <table className="tp-table tp-table--compact tp-table--filters">
-              <thead>
-                <tr>
-                  <SortTh col="code" sort={kanbanSort} onSort={toggleKanbanSort}>Código</SortTh>
-                  <SortTh col="description" sort={kanbanSort} onSort={toggleKanbanSort}>Material</SortTh>
-                  <SortTh col="location" sort={kanbanSort} onSort={toggleKanbanSort}>Local</SortTh>
-                  <SortTh col="stockQty" sort={kanbanSort} onSort={toggleKanbanSort} className="is-num">Saldo</SortTh>
-                  <SortTh col="reorderPoint" sort={kanbanSort} onSort={toggleKanbanSort} className="is-num">Ponto</SortTh>
-                  <SortTh col="reorderQty" sort={kanbanSort} onSort={toggleKanbanSort} className="is-num">Repor</SortTh>
-                  <SortTh col="supplier" sort={kanbanSort} onSort={toggleKanbanSort}>Fornecedor</SortTh>
-                  <SortTh col="pendingRequests" sort={kanbanSort} onSort={toggleKanbanSort} className="is-num">Pedidos abertos</SortTh>
-                </tr>
-                <FilterRow filters={kanbanFilters} />
-              </thead>
-              <tbody>
-                <FilterEmpty filters={kanbanFilters} colSpan={8}>Nenhum material com esses filtros.</FilterEmpty>
-                {kanbanPager.slice(sortedKanban).map((k) => (
-                  <tr key={k.id} className={k.stockQty <= 0 ? 'is-pending' : undefined}>
-                    <td className="is-strong tp-mono">{k.code}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
-                      <span className="mat-desc">{k.description}</span>
-                      <span className="mat-sub">{k.abcClass ? `ABC ${k.abcClass}` : 'sem classe ABC'}{k.isPreventive ? ' · preventiva' : ''}</span>
-                    </td>
-                    <td className="tp-muted tp-mono">{k.location ?? '—'}</td>
-                    <td className={`is-num${k.stockQty <= 0 ? ' tp-warning-text' : ''}`}>{formatNumber(k.stockQty)} <small className="tp-muted">{k.unit}</small></td>
-                    <td className="is-num tp-muted">{formatNumber(k.reorderPoint)}</td>
-                    <td className="is-num is-strong">{k.reorderQty === null ? '—' : formatNumber(k.reorderQty)}</td>
-                    <td className="tp-muted">{k.supplierName ?? '—'}{k.supplierSlaDays ? <span className="mat-sub">prazo de {k.supplierSlaDays} {k.supplierSlaDays === 1 ? 'dia' : 'dias'}</span> : null}</td>
-                    <td className={`is-num${k.pendingRequests ? ' tp-warning-text' : ' tp-muted'}`}>{k.pendingRequests}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager pager={kanbanPager} label="itens" />
-          </div>
-        )}
-      </CollapsibleCard>
-      )}
 
       <div className="stock-split">
         <CollapsibleCard

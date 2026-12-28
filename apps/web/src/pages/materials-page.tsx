@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import {
@@ -62,6 +63,15 @@ export function MaterialsPage() {
     queryKey: ['plans', 'materials'],
     queryFn: () => api.get<MaterialRow[]>('/plans/materials'),
   });
+  // Vindo da Agenda de reposição ("Abrir cadastro"): o material já abre em edição, para acertar o ponto de pedido e o lote.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('material');
+  useEffect(() => {
+    if (!wanted || !data) return;
+    const material = data.find((m) => m.code === wanted);
+    if (material) setMode({ kind: 'edit', material });
+    setParams((p) => { p.delete('material'); return p; }, { replace: true });
+  }, [wanted, data, setParams]);
   // "Só lista preventiva" é o recorte do indicador do topo; os filtros por coluna valem sobre ele.
   const listed = (data ?? []).filter((m) => !onlyPreventive || m.isPreventive);
   const filters = useTableFilters('cad-materiais', listed, [

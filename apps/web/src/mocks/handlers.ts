@@ -22,6 +22,7 @@ import { r1Handlers } from './r1.mock';
 import { r2Handlers } from './r2.mock';
 import { consumptionHandlers } from './consumption.mock';
 import { iaHandlers } from './ia.mock';
+import { replenishmentHandlers } from './replenishment.mock';
 
 /**
  * Handlers do modo mock.
@@ -63,6 +64,8 @@ const delay = () => new Promise((r) => setTimeout(r, 120 + Math.random() * 180))
 
 export const handlers = [
   ...dashboardHandlers,
+  // Antes das rotas de materiais do r1: a agenda de reposição e as compras têm caminho próprio.
+  ...replenishmentHandlers,
   ...r1Handlers,
   ...r2Handlers,
   ...consumptionHandlers,
