@@ -693,7 +693,7 @@ function Planilha({ tv = false }: { tv?: boolean }) {
     { key: 'fail', kind: 'text', label: 'defeito alegado', get: (r) => `${r.failure.title} ${r.failure.detail ?? ''}`, placeholder: 'Buscar defeito' },
     { key: 'start', kind: 'date', label: 'início do serviço', get: (r) => r.startedAt },
     { key: 'eta', kind: 'select', label: 'previsão de saída', get: (r) => (r.lateMinutes !== null ? LATE_LABEL : null), options: [LATE_LABEL], all: 'Todas' },
-    { key: 'mech', kind: 'text', label: 'mecânico', get: (r) => r.mechanics.join(' '), placeholder: 'Apelido' },
+    { key: 'mech', kind: 'text', label: 'mecânico', get: (r) => r.mechanics.join(' '), placeholder: 'Nome' },
     { key: 'prog', kind: 'none' },
     {
       key: 'status',
