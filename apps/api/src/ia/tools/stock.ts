@@ -117,7 +117,8 @@ async function stockNow(deps: StockToolsDeps, foco: Foco) {
     deps.materials.listKanban() as Promise<KanbanRow[]>,
     deps.materials.listTools() as Promise<ToolRow[]>,
     deps.materials.listPool() as Promise<PoolComponentRow[]>,
-    deps.prisma.materialRequest.findMany({ where: { status: { in: [...OPEN_REQUEST] } }, select: requestSelect, orderBy: { requestedAt: 'asc' } }),
+    // O pedido de peça do kit da preventiva (sem OS e sem falha) fica de fora, como na fila do Almoxarifado: ele aparece dentro do kit, nunca como pedido sem carro.
+    deps.prisma.materialRequest.findMany({ where: { status: { in: [...OPEN_REQUEST] }, NOT: { workOrderId: null, eventId: null } }, select: requestSelect, orderBy: { requestedAt: 'asc' } }),
   ]);
 
   const rows = requests.map((r) => {

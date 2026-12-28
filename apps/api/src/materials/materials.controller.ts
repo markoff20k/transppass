@@ -3,7 +3,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   confirmReceiptSchema,
   createPoolComponentSchema,
+  deliverKitSchema,
   deliverMaterialSchema,
+  deliverPartialSchema,
   loanToolSchema,
   materialQuerySchema,
   poolMovementSchema,
@@ -13,7 +15,11 @@ import {
   waitForPartSchema,
   type ConfirmReceiptInput,
   type CreatePoolComponentInput,
+  type DeliverKitInput,
   type DeliverMaterialInput,
+  type DeliverPartialInput,
+  type KitDeliveryResult,
+  type KitQueueRow,
   type LoanToolInput,
   type MaterialOption,
   type MaterialQuery,
@@ -32,6 +38,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { MaterialsService } from './materials.service';
+import { KitQueueService } from './kit-queue.service';
 
 const STOCK = [UserRole.ADMIN, UserRole.ESTOQUE] as const;
 const SHOP_FLOOR = [UserRole.ADMIN, UserRole.MANUTENCAO, UserRole.MECANICO] as const;
@@ -43,7 +50,10 @@ const REQUESTERS = [UserRole.ADMIN, UserRole.PCM, UserRole.MANUTENCAO, UserRole.
 @Controller('materials')
 @UseGuards(RolesGuard)
 export class MaterialsController {
-  constructor(private readonly materials: MaterialsService) {}
+  constructor(
+    private readonly materials: MaterialsService,
+    private readonly kitQueue: KitQueueService,
+  ) {}
 
   @Get('catalog')
   listMaterials(): Promise<MaterialOption[]> {
@@ -58,10 +68,53 @@ export class MaterialsController {
     return this.materials.list(query);
   }
 
-  /** A fila do balcão (aba Fila e Modo TV do Almoxarifado): pedidos em aberto e entregas de hoje. */
+  /** A fila do balcão (aba Fila e Modo TV do Almoxarifado): pedidos em aberto, kits das paradas e entregas de hoje. */
   @Get('queue')
   queue(): Promise<MaterialQueue> {
-    return this.materials.queue();
+    return this.kitQueue.queue();
+  }
+
+  // --- Kit da preventiva na fila (:id = a separação do kit) -------------------
+
+  /** Separa o kit: não baixa saldo; a baixa é na entrega. */
+  @Post('kits/:id/separate')
+  @Roles(...STOCK)
+  separateKit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<KitQueueRow> {
+    return this.kitQueue.separate(id, actorId);
+  }
+
+  /** Entrega o kit na valeta: baixa o saldo de cada item e registra quem recebeu. */
+  @Post('kits/:id/deliver')
+  @Roles(...STOCK)
+  deliverKit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(deliverKitSchema)) body: DeliverKitInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<KitDeliveryResult> {
+    return this.kitQueue.deliver(id, body, actorId);
+  }
+
+  /** "Informar prazo" do item do kit sem saldo: o kit fica aguardando a peça. */
+  @Post('kits/:id/items/:materialId/wait')
+  @Roles(...STOCK)
+  waitForKitItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('materialId', ParseUUIDPipe) materialId: string,
+    @Body(new ZodValidationPipe(waitForPartSchema)) body: WaitForPartInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<KitQueueRow> {
+    return this.kitQueue.waitForItem(id, materialId, body, actorId);
+  }
+
+  /** "Peça chegou" do item do kit: entra no saldo e o kit volta a poder ser separado. */
+  @Post('kits/:id/items/:materialId/arrived')
+  @Roles(...STOCK)
+  kitItemArrived(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('materialId', ParseUUIDPipe) materialId: string,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<KitQueueRow> {
+    return this.kitQueue.itemArrived(id, materialId, actorId);
   }
 
   @Get('requests/:id')
@@ -103,6 +156,20 @@ export class MaterialsController {
     @CurrentUser('sub') actorId: string,
   ): Promise<MaterialRequestRow> {
     return this.materials.deliver(id, body, actorId);
+  }
+
+  /**
+   * Entrega parcial: o saldo livre cobre só uma parte do pedido. Sai o que há, e o restante vira
+   * um pedido novo para o mesmo serviço. Devolve o pedido do restante.
+   */
+  @Post('requests/:id/deliver-partial')
+  @Roles(...STOCK)
+  deliverPartial(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(deliverPartialSchema)) body: DeliverPartialInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<MaterialRequestRow> {
+    return this.materials.deliverPartial(id, body, actorId);
   }
 
   /** Peça "a retirar": quem pede é quem confirma o recebimento, na OS. */

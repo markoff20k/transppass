@@ -65,6 +65,8 @@ import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
 import { attachEventMaterials } from '../materials/material-request';
+import { closeKitRequestsInTx } from '../materials/kit-separation';
+import { partialLinks } from '../materials/partial-delivery';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
 import { loadTechnicianNames, taskTechnicianIds, technicianFields, technicianNamesOf } from '../common/task-technicians';
 
@@ -1682,6 +1684,8 @@ export class WorkOrdersService {
       await tx.workOrder.update({ where: { id: workOrderId }, data: { scheduledMaintenanceId: null } });
     } else {
       await tx.scheduledMaintenance.update({ where: { id: scheduledMaintenanceId }, data: { status: ScheduleStatus.DONE } });
+      // Parada encerrada: não sobra pedido de peça do kit aguardando.
+      await closeKitRequestsInTx(tx, scheduledMaintenanceId);
     }
   }
 
@@ -1875,6 +1879,11 @@ export class WorkOrdersService {
     const nameById = new Map(users.map((u) => [u.id, u.name]));
     // Serviço com vários mecânicos: os nomes de todos.
     const techName = await loadTechnicianNames(this.prisma, workOrder.tasks.flatMap((t) => taskTechnicianIds(t)));
+    // Pedido em aberto que é o restante de uma entrega parcial: a tela diz quanto do pedido inteiro já saiu.
+    const partials = await partialLinks(
+      this.prisma,
+      workOrder.tasks.flatMap((t) => t.materialRequests.filter((m) => MATERIAL_STATUSES_BLOCKING.includes(m.status)).map((m) => m.id)),
+    );
 
     // A OS aberta à mão não tem relógio: zero, mesmo com segmento de antes da regra.
     const manual = isManualWorkOrder(workOrder);
@@ -1983,6 +1992,7 @@ export class WorkOrdersService {
           status: m.status,
           blocksTask: m.blocksTask,
           isSerialized: m.material.isSerialized,
+          partial: partials.has(m.id) ? { totalQty: partials.get(m.id)!.totalQty, deliveredQty: partials.get(m.id)!.deliveredTotal } : null,
         })),
         checklist: t.checklistItems.map((c) => ({
           id: c.id,

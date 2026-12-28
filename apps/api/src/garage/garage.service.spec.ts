@@ -101,6 +101,7 @@ function build(opts: { workOrder?: Row; leader?: Row | null; details?: WorkOrder
       update: jest.fn().mockResolvedValue({}),
     },
     materialRequest: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+    kitSeparation: { findMany: jest.fn().mockResolvedValue([]) },
     material: { findMany: jest.fn().mockResolvedValue([]) },
     reasonCode: {
       findMany: jest.fn().mockResolvedValue([{ id: REASON, code: 'SEMEST', description: 'Sem estoque' }]),
@@ -472,6 +473,19 @@ describe('Garagem: caixinhas A e B (peça)', () => {
     expect(await b.svc.partSuggestions(WO)).toEqual([
       { materialId: MATERIAL, code: '010101', description: 'Motor de partida', unit: 'UN', stockQty: 3, availableQty: 2, timesUsed: 7 },
     ]);
+  });
+
+  it('sugestões: o kit de preventiva separado e ainda não entregue também desconta do saldo livre', async () => {
+    const b = build();
+    b.prisma.$queryRaw.mockResolvedValue([{ id: MATERIAL, fichas: 7 }]);
+    b.prisma.material.findMany.mockResolvedValue([{ id: MATERIAL, code: '010101', description: 'Motor de partida', unit: 'UN', stockQty: 3 }]);
+    b.prisma.materialRequest.groupBy.mockResolvedValue([{ materialId: MATERIAL, _sum: { quantity: 1 } }]);
+    b.prisma.kitSeparation.findMany.mockResolvedValue([{ id: 'sep-1', kit: { items: [{ materialId: MATERIAL, quantity: 2 }] } }]);
+    expect(await b.svc.partSuggestions(WO)).toEqual([
+      { materialId: MATERIAL, code: '010101', description: 'Motor de partida', unit: 'UN', stockQty: 3, availableQty: 0, timesUsed: 7 },
+    ]);
+    // Só o kit separado de parada em aberto segura saldo.
+    expect(b.prisma.kitSeparation.findMany.mock.calls[0][0].where).toEqual({ status: 'SEPARATED', scheduledMaintenance: { status: { in: ['PLANNED', 'CONFIRMED', 'IN_EXECUTION'] } } });
   });
 
   it('sugestões: ficha sem evento ou sem histórico devolve vazio', async () => {

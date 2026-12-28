@@ -5,10 +5,15 @@ import {
   MaterialRequestStatus,
   PoolComponentStatus,
   QueueStatus,
+  ScheduleStatus,
   TaskStatus,
   WorkOrderStatus,
   WorkOrderType,
+  scheduleDay,
   type FailureCodeRule,
+  type KitQueueItem,
+  type KitQueueRow,
+  type MaterialQueue,
   type MaterialRequestRow,
   type PoolComponentRow,
   type QueueChangeRow,
@@ -22,7 +27,7 @@ import {
   type WorkOrderOpeningCheck,
   type WorkOrderSummary,
 } from '@app/shared';
-import { catalogItems, vehicles } from './fixtures';
+import { catalogItems, reasonCodes, vehicles } from './fixtures';
 import { buildDashboard, mockDowntime, recentEvents } from './dashboard.mock';
 
 /**
@@ -320,6 +325,147 @@ const materialRequests: MaterialRequestRow[] = [
   { id: 'mr-3', status: MaterialRequestStatus.SEPARATED, materialId: 'm-3', materialCode: 'VAL-APU-01', materialDescription: 'Válvula APU', isSerialized: true, quantity: 1, blocksTask: true, stockQty: 1, availableQty: 1, serialNumber: 'APU-77812', workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderType: 'CORRECTIVE', workOrderTaskId: 'wo-1-t1', taskNumber: 'OS-2026-000041/01', taskDescription: 'Substituir válvula APU', vehicleCode: '10002', eventId: null, eventCode: null, requestedAt: ago(3.9), requestedByName: null, technicianName: null, separatedAt: ago(2.5), deliveredAt: null, receivedByName: null, partWaiting: null },
 ];
 
+/**
+ * Só na fila do balcão: um pedido de preventiva, um da triagem já separado (aguarda a OS), para a linha do tipo ter os
+ * quatro casos, e um com saldo parcial (pediu 5, há 4): "Entregar 4 agora" entrega o que tem e cria a linha do restante.
+ */
+const queueOnlyRequests: MaterialRequestRow[] = [
+  { id: 'mr-6', status: MaterialRequestStatus.REQUESTED, materialId: 'm-7', materialCode: 'LONA-TR', materialDescription: 'Lona de freio traseira', isSerialized: false, quantity: 5, blocksTask: true, stockQty: 4, availableQty: 4, serialNumber: null, workOrderId: 'wo-2', workOrderCode: 'OS-2026-000040', workOrderType: 'CORRECTIVE', workOrderTaskId: 'wo-2-t1', taskNumber: 'OS-2026-000040/01', taskDescription: 'Substituir lonas de freio traseiras', vehicleCode: '10003', eventId: null, eventCode: null, requestedAt: ago(2.2), requestedByName: 'Paula Reis', technicianName: 'Carlos Souza', separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: null, partial: null },
+  { id: 'mr-4', status: MaterialRequestStatus.REQUESTED, materialId: 'm-5', materialCode: 'PAL-LIM-01', materialDescription: 'Palheta do limpador', isSerialized: false, quantity: 2, blocksTask: true, stockQty: 14, availableQty: 14, serialNumber: null, workOrderId: 'wo-5', workOrderCode: 'OS-2026-000043', workOrderType: 'PREVENTIVE', workOrderTaskId: 'wo-5-t1', taskNumber: 'OS-2026-000043/01', taskDescription: 'Trocar palhetas do limpador', vehicleCode: '20002', eventId: null, eventCode: null, requestedAt: ago(0.4), requestedByName: null, technicianName: 'Bruno Lima', separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: null },
+  { id: 'mr-5', status: MaterialRequestStatus.SEPARATED, materialId: 'm-6', materialCode: 'LAMP-H7', materialDescription: 'Lâmpada do farol H7', isSerialized: false, quantity: 2, blocksTask: true, stockQty: 30, availableQty: 30, serialNumber: null, workOrderId: null, workOrderCode: null, workOrderType: null, workOrderTaskId: null, taskNumber: null, taskDescription: null, vehicleCode: '10001', eventId: 'ev-29', eventCode: 'EV-2026-000029', requestedAt: ago(1.1), requestedByName: 'Paula Reis', technicianName: null, separatedAt: ago(0.6), deliveredAt: null, receivedByName: null, partWaiting: null },
+];
+
+/** O dia de São Paulo de hoje mais `days`, como "só a data" (meia-noite UTC): é assim que a parada guarda o dia. */
+const stopDate = (days: number) => new Date(new Date(`${scheduleDay(new Date())}T00:00:00.000Z`).getTime() + days * 24 * H).toISOString();
+const kitItem = (n: number, materialCode: string, materialDescription: string, quantity: number, availableQty: number, unit = 'un'): KitQueueItem => ({
+  materialId: `km-${n}`, materialCode, materialDescription, unit, quantity, stockQty: availableQty, availableQty, covered: availableQty >= quantity, waiting: null,
+});
+
+/**
+ * Os kits das preventivas na fila do Almoxarifado: um separado (parada de hoje, falta entregar), um com
+ * saldo para todos os itens e um com item em falta. As rotas do kit mudam este estado, para a tela
+ * mostrar o caminho inteiro: informar prazo, peça chegou, separar e entregar.
+ */
+const queueKits: KitQueueRow[] = [
+  {
+    id: 'ks-q1', scheduleId: 'sch-q1', status: 'SEPARATED', situation: 'deliver', vehicleCode: '20001', packageName: 'Inspeção', targetKm: 10_000, kitName: 'Kit 10.000 km eBUS',
+    scheduleStatus: ScheduleStatus.CONFIRMED, plannedDate: stopDate(0), dueDate: stopDate(-1), stopInDays: 0, queuedAt: ago(26), missingCount: 0, separatedAt: ago(20), separatedByName: 'Rogério Lima',
+    items: [kitItem(1, 'FIL-SEC-01', 'Filtro do secador de ar', 1, 4), kitItem(2, 'PAL-LIM-01', 'Palheta do limpador', 2, 8), kitItem(3, 'GRX-CH-01', 'Graxa de chassi', 1, 20, 'kg'), kitItem(4, 'LAMP-H7', 'Lâmpada do farol H7', 2, 26), kitItem(5, 'FIL-CAB-01', 'Filtro da cabine', 1, 9)],
+  },
+  {
+    id: 'ks-q2', scheduleId: 'sch-q2', status: 'PENDING', situation: 'separate', vehicleCode: '10001', packageName: 'Revisão B', targetKm: 30_000, kitName: 'Kit 30.000 km diesel',
+    scheduleStatus: ScheduleStatus.CONFIRMED, plannedDate: stopDate(1), dueDate: stopDate(0), stopInDays: 1, queuedAt: ago(14), missingCount: 0, separatedAt: null, separatedByName: null,
+    items: [
+      kitItem(11, 'FIL-OL-01', 'Filtro de óleo do motor', 1, 5), kitItem(12, 'FIL-CB-01', 'Filtro de combustível', 1, 8), kitItem(13, 'FIL-AR-01', 'Filtro de ar do motor', 1, 4), kitItem(14, 'FIL-SEP-01', 'Filtro separador de água', 1, 5),
+      kitItem(15, 'OLEO-15W40', 'Óleo do motor 15W40', 28, 160, 'L'), kitItem(16, 'OLEO-CX', 'Óleo da caixa', 12, 60, 'L'), kitItem(17, 'CORR-ALT', 'Correia do alternador', 1, 3), kitItem(18, 'LONA-TR', 'Lona de freio traseira', 4, 16),
+      kitItem(19, 'GRX-CH-01', 'Graxa de chassi', 1, 22, 'kg'), kitItem(20, 'FIL-SEC-01', 'Filtro do secador de ar', 1, 6), kitItem(21, 'FLU-ARR', 'Fluido de arrefecimento', 5, 40, 'L'), kitItem(22, 'PAL-LIM-01', 'Palheta do limpador', 2, 12),
+      kitItem(23, 'ANEL-BUJ', 'Anel de vedação do bujão', 1, 30), kitItem(24, 'FIL-HID-01', 'Filtro do óleo hidráulico', 1, 4),
+    ],
+  },
+  {
+    id: 'ks-q3', scheduleId: 'sch-q3', status: 'PENDING', situation: 'noStock', vehicleCode: '10003', packageName: 'Revisão A', targetKm: 15_000, kitName: 'Kit 15.000 km diesel',
+    scheduleStatus: ScheduleStatus.PLANNED, plannedDate: stopDate(1), dueDate: stopDate(0), stopInDays: 1, queuedAt: ago(8), missingCount: 1, separatedAt: null, separatedByName: null,
+    items: [
+      kitItem(31, 'FIL-OL-01', 'Filtro de óleo do motor', 1, 4), kitItem(32, 'FIL-CB-01', 'Filtro de combustível', 1, 7), kitItem(33, 'FIL-AR-01', 'Filtro de ar do motor', 1, 0), kitItem(34, 'OLEO-15W40', 'Óleo do motor 15W40', 28, 132, 'L'),
+      kitItem(35, 'GRX-CH-01', 'Graxa de chassi', 1, 21, 'kg'), kitItem(36, 'FIL-SEC-01', 'Filtro do secador de ar', 1, 5), kitItem(37, 'FLU-ARR', 'Fluido de arrefecimento', 5, 35, 'L'), kitItem(38, 'PAL-LIM-01', 'Palheta do limpador', 2, 10),
+      kitItem(39, 'CORR-ALT', 'Correia do alternador', 1, 2),
+    ],
+  },
+];
+let kitsDeliveredToday = 1;
+/** Pedidos entregues nesta sessão (a entrega parcial conta uma entrega). */
+let requestsDeliveredToday = 0;
+
+/** A mesma conta do servidor: sem saldo e sem prazo, prazo vencido, aguardando, a separar; separado = levar à valeta. */
+function refreshKit(k: KitQueueRow): KitQueueRow {
+  const missing = k.items.filter((i) => !i.covered && !i.waiting).length;
+  const waits = k.items.filter((i) => i.waiting);
+  k.missingCount = k.status === 'SEPARATED' ? 0 : missing;
+  k.situation = k.status === 'SEPARATED' ? 'deliver' : missing > 0 ? 'noStock' : waits.some((i) => i.waiting!.isOverdue) ? 'overdue' : waits.length > 0 ? 'waiting' : 'separate';
+  return k;
+}
+const kitError = (message: string, status = 400) => HttpResponse.json({ statusCode: status, code: status === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message, timestamp: new Date().toISOString(), path: '/api/materials/kits' }, { status });
+
+/** A fila do balcão: os pedidos em aberto (com o tipo da OS em cada linha), os kits das paradas e o que saiu hoje. */
+function materialQueue(): MaterialQueue {
+  const open: string[] = [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED, MaterialRequestStatus.WAITING_PART];
+  return {
+    rows: [...materialRequests, ...queueOnlyRequests].filter((r) => open.includes(r.status)).sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)),
+    kits: queueKits.map(refreshKit).sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
+    deliveredToday: 3 + kitsDeliveredToday + requestsDeliveredToday,
+    deliveredKitsToday: kitsDeliveredToday,
+  };
+}
+
+const kitHandlers = [
+  http.get('*/api/materials/queue', () => HttpResponse.json(materialQueue())),
+  // Entrega parcial: o pedido passa a valer o que saiu e fica entregue; o que falta vira outro pedido, com a mesma data.
+  http.post('*/api/materials/requests/:id/deliver-partial', async ({ params, request }) => {
+    const body = (await request.json()) as { receivedByName?: string; serialNumber?: string; quantity?: number };
+    const all = [...materialRequests, ...queueOnlyRequests];
+    const r = all.find((x) => x.id === params.id);
+    if (!r) return kitError('Solicitação não encontrada', 404);
+    if (r.status === MaterialRequestStatus.DELIVERED) return kitError('Esta solicitação já foi entregue');
+    if (!r.workOrderId) return kitError('A peça é entregue quando a OS da falha abrir');
+    if (!r.blocksTask) return kitError('Este material está a retirar: registre a retirada inteira');
+    if (r.status !== MaterialRequestStatus.REQUESTED) return kitError('Este pedido já tem prazo informado: registre a chegada em "Peça chegou"');
+    if ((body.receivedByName ?? '').trim().length < 2) return kitError('Informe quem recebeu');
+    if (r.availableQty <= 0) return kitError('Sem saldo livre para entregar');
+    if (r.availableQty >= r.quantity) return kitError('O saldo cobre o pedido inteiro: use Separar');
+    const now = body.quantity ?? r.availableQty;
+    if (now > r.availableQty) return kitError(`O saldo livre é ${r.availableQty.toLocaleString('pt-BR')}: não dá para entregar ${now.toLocaleString('pt-BR')}`);
+    if (r.isSerialized && !body.serialNumber) return kitError('Este material é controlado por número de série — informe o número entregue');
+    const total = r.partial?.totalQty ?? r.quantity;
+    const already = r.partial?.deliveredQty ?? 0;
+    const rest: MaterialRequestRow = { ...r, id: `${r.id}-resto`, quantity: r.quantity - now, stockQty: r.stockQty - now, availableQty: r.availableQty - now, serialNumber: null, partial: { totalQty: total, deliveredQty: already + now } };
+    Object.assign(r, { status: MaterialRequestStatus.DELIVERED, quantity: now, stockQty: r.stockQty - now, availableQty: 0, deliveredAt: new Date().toISOString(), separatedAt: new Date().toISOString(), receivedByName: body.receivedByName!.trim(), serialNumber: body.serialNumber ?? null });
+    queueOnlyRequests.push(rest);
+    requestsDeliveredToday += 1;
+    return HttpResponse.json(rest, { status: 201 });
+  }),
+  http.post('*/api/materials/kits/:id/separate', ({ params }) => {
+    const k = queueKits.find((x) => x.id === params.id);
+    if (!k) return kitError('Kit não encontrado', 404);
+    if (k.status !== 'PENDING') return kitError('Este kit já foi separado');
+    if (k.items.some((i) => i.waiting)) return kitError('Registre a chegada da peça antes de separar o kit');
+    const missing = k.items.filter((i) => !i.covered).length;
+    if (missing > 0) return kitError(`Sem saldo para ${missing === 1 ? '1 item' : `${missing} itens`} do kit. O prazo da peça se informa na fila do Almoxarifado, onde o kit aparece 3 dias antes da parada.`);
+    k.status = 'SEPARATED'; k.separatedAt = new Date().toISOString(); k.separatedByName = 'Almoxarifado';
+    return HttpResponse.json(refreshKit(k), { status: 201 });
+  }),
+  http.post('*/api/materials/kits/:id/deliver', async ({ params, request }) => {
+    const body = (await request.json()) as { receivedByName?: string };
+    const at = queueKits.findIndex((x) => x.id === params.id);
+    const k = queueKits[at];
+    if (!k) return kitError('Kit não encontrado', 404);
+    if (k.status !== 'SEPARATED') return kitError('Separe o kit antes de entregar');
+    if ((body.receivedByName ?? '').trim().length < 2) return kitError('Informe quem recebeu');
+    queueKits.splice(at, 1);
+    kitsDeliveredToday += 1;
+    return HttpResponse.json({ id: k.id, scheduleId: k.scheduleId, status: 'CONFIRMED', deliveredAt: new Date().toISOString(), receivedByName: body.receivedByName!.trim() }, { status: 201 });
+  }),
+  http.post('*/api/materials/kits/:id/items/:materialId/wait', async ({ params, request }) => {
+    const body = (await request.json()) as { reasonCodeId?: string; expectedAt?: string };
+    const k = queueKits.find((x) => x.id === params.id);
+    const item = k?.items.find((i) => i.materialId === params.materialId);
+    if (!k) return kitError('Kit não encontrado', 404);
+    if (!item) return kitError('Este item não faz parte do kit');
+    if (item.covered) return kitError('Este item tem saldo: separe o kit');
+    if (item.waiting) return kitError('Este item já tem prazo informado');
+    if (!body.reasonCodeId || !body.expectedAt) return kitError('Selecione o motivo');
+    item.waiting = { requestId: `mr-kit-${item.materialId}`, reasonDescription: reasonCodes.find((r) => r.id === body.reasonCodeId)?.description ?? 'Aguardando compra', expectedAt: body.expectedAt, isOverdue: false };
+    return HttpResponse.json(refreshKit(k), { status: 201 });
+  }),
+  http.post('*/api/materials/kits/:id/items/:materialId/arrived', ({ params }) => {
+    const k = queueKits.find((x) => x.id === params.id);
+    const item = k?.items.find((i) => i.materialId === params.materialId);
+    if (!k) return kitError('Kit não encontrado', 404);
+    if (!item?.waiting) return kitError('Este item não está aguardando peça');
+    item.waiting = null; item.stockQty += item.quantity; item.availableQty += item.quantity; item.covered = item.availableQty >= item.quantity;
+    return HttpResponse.json(refreshKit(k), { status: 201 });
+  }),
+];
+
 const pool: PoolComponentRow[] = [
   { id: 'pc-1', serialNumber: 'ALT-20431', status: PoolComponentStatus.IN_STOCK, materialCode: 'ALT-24V', materialDescription: 'Alternador 24V 110A', currentVehicleCode: null },
   { id: 'pc-2', serialNumber: 'ALT-20432', status: PoolComponentStatus.IN_USE, materialCode: 'ALT-24V', materialDescription: 'Alternador 24V 110A', currentVehicleCode: '10001' },
@@ -463,6 +609,7 @@ export const r1Handlers = [
   http.post('*/api/work-orders/*', () => HttpResponse.json(workOrder('wo-1'), { status: 201 })),
   http.patch('*/api/work-orders/*', () => HttpResponse.json(workOrder('wo-1'))),
 
+  ...kitHandlers,
   http.get('*/api/materials/requests', () => HttpResponse.json(materialRequests)),
   http.get('*/api/materials/pool', () => HttpResponse.json(pool)),
   http.get('*/api/materials/tools', () => HttpResponse.json(tools)),

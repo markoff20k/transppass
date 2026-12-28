@@ -41,7 +41,7 @@ interface Raw {
   [tag: string]: unknown[] | ((args: unknown[]) => unknown[]);
 }
 
-function build(raw: Raw = {}, opts: { items?: unknown[]; vehicle?: { id: string; code: string; plate: string | null } | null; impact?: AvailabilityImpact; fleet?: FoundDefects } = {}) {
+function build(raw: Raw = {}, opts: { items?: unknown[]; vehicle?: { id: string; code: string; plate: string | null } | null; impact?: AvailabilityImpact; fleet?: FoundDefects; /** Quanto um kit de preventiva já separado segura de cada material. */ kitHeld?: Record<string, number> } = {}) {
   const queryRaw = jest.fn(async (...args: unknown[]) => {
     const r = raw[tagOf(args)];
     return typeof r === 'function' ? r(args) : (r ?? []);
@@ -58,6 +58,11 @@ function build(raw: Raw = {}, opts: { items?: unknown[]; vehicle?: { id: string;
       ]),
     },
     materialRequest: { groupBy: jest.fn().mockResolvedValue([{ materialId: 'm-gas', _sum: { quantity: 3 } }]) },
+    kitSeparation: {
+      findMany: jest.fn().mockResolvedValue(
+        opts.kitHeld ? [{ id: 'sep-1', kit: { items: Object.entries(opts.kitHeld).map(([materialId, quantity]) => ({ materialId, quantity })) } }] : [],
+      ),
+    },
     vehicle: {
       findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.map((id) => ({ id, code: id.replace('v-', ''), ccoPrefix: `81${id.replace('v-', '')}`, model: 'O500 U-AC', lot: id === 'v-100' ? 'AR9' : 'E8', technology: id === 'v-300' ? 'EBUS' : 'DIESEL' })),
@@ -232,6 +237,14 @@ describe('diagnostico_falha', () => {
     ]);
     expect(out.sugestoes.itens.join(' ')).toMatch(/Kit corretivo do catálogo \(KIT-AC-CLI-01\): sem saldo livre suficiente de MAGNETO EMBREAGEM/);
     expect(out.sugestoes.itens.join(' ')).toMatch(/Verificar primeiro: Manta do ar-condicionado/);
+  });
+
+  it('o kit de preventiva separado e ainda não entregue desconta do saldo livre', async () => {
+    let counts = 0;
+    const { run } = build({ count: () => [{ n: ++counts === 1 ? 3 : 40 }], stats: stats() }, { kitHeld: { 'm-gas': 1 } });
+    const out = await run('diagnostico_falha', { falha: 'ar-condicionado não refrigera' });
+    // 4 em estoque, 3 pedidas e 1 no kit separado: nada livre.
+    expect(out.catalogo.kitCorretivo.itens[0]).toMatchObject({ codigo: '122328', saldoLivre: 0, semSaldoSuficiente: true });
   });
 
   it('sem catálogo nem falha reconhecível: pede mais dados em vez de inventar', async () => {

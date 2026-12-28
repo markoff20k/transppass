@@ -8,6 +8,7 @@ import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { brtStart } from '../dashboard/preventive-burndown';
 import { PreventiveBurndownService } from '../dashboard/preventive-burndown.service';
 import { taskTechnicianIds } from '../common/task-technicians';
+import { openKitWaitStops, type KitWaitStop } from '../materials/kit-separation';
 
 /** Uma espera encontrada no estado atual, antes de virar linha da tabela. */
 export interface DerivedPending {
@@ -276,7 +277,7 @@ export class PendingRules {
       }),
       this.prisma.partWaiting.findMany({
         where: { resolvedAt: null, expectedAt: { lt: now } },
-        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } } }, event: { select: { code: true, vehicle: { select: { code: true } } } } } } },
+        select: { id: true, expectedAt: true, reasonCode: { select: { description: true } }, materialRequest: { select: { id: true, material: { select: { code: true, description: true } }, workOrder: { select: { id: true, code: true, status: true, signalledAt: true, eventId: true, vehicle: { select: { code: true } } } }, event: { select: { code: true, vehicle: { select: { code: true } } } } } } },
       }),
     ]);
     const out: DerivedPending[] = [];
@@ -300,15 +301,22 @@ export class PendingRules {
       }
       out.push(requestPending(r, separated));
     }
+    // Peça de kit da preventiva (sem OS e sem falha): o carro e a parada vêm do kit.
+    const kitStops: Map<string, KitWaitStop> = parts.some((p) => !p.materialRequest.workOrder && !p.materialRequest.event)
+      ? await openKitWaitStops(this.prisma)
+      : new Map();
     for (const p of parts) {
       const wo = p.materialRequest.workOrder;
       const ev = !wo ? p.materialRequest.event : null;
-      const vehicleCode = wo?.vehicle.code ?? ev?.vehicle.code ?? null;
+      const stop = !wo && !ev ? kitStops.get(p.materialRequest.id) : undefined;
+      // Pedido de kit sem parada em aberto: não é mais espera de ninguém.
+      if (!wo && !ev && !stop) continue;
+      const vehicleCode = wo?.vehicle.code ?? ev?.vehicle.code ?? stop?.vehicle.code ?? null;
       out.push({
         key: `part:${p.id}`,
         kind: 'part',
         title: `${vehicleCode ? `Carro ${vehicleCode}: ` : ''}peça com prazo vencido`,
-        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ev ? ` · ficha ${ev.code}, OS ainda não aberta` : ''}`,
+        detail: `${short(p.materialRequest.material.description, 60)} · prazo era ${fmtDay(p.expectedAt)} (${p.reasonCode.description.toLowerCase()})${wo ? ` · ${wo.code} ${wo.status === WorkOrderStatus.AWAITING_ENTRY ? 'aguarda atuação' : isManualWorkOrder(wo) ? 'em atuação' : 'parada'}` : ev ? ` · ficha ${ev.code}, OS ainda não aberta` : stop ? ` · kit da preventiva, ${stop.plannedDate && stop.scheduleStatus !== ScheduleStatus.IN_EXECUTION ? `parada em ${fmtScheduleDay(stop.plannedDate)}` : 'preventiva em execução na oficina'}` : ''}`,
         vehicleCode,
         href: '/estoque',
         entity: 'PartWaiting',
@@ -373,7 +381,7 @@ export class PendingRules {
           title: `Carro ${k.scheduledMaintenance.vehicle.code}: separar o kit da preventiva`,
           detail: `${k.kit.name} · preventiva em execução na oficina`,
           vehicleCode: k.scheduledMaintenance.vehicle.code,
-          href: '/preventiva',
+          href: '/estoque',
           entity: 'ScheduledMaintenance',
           entityId: k.scheduledMaintenance.id,
           since: k.scheduledMaintenance.updatedAt,
@@ -388,7 +396,7 @@ export class PendingRules {
         title: `Carro ${k.scheduledMaintenance.vehicle.code}: separar o kit da preventiva`,
         detail: `${k.kit.name} · parada em ${fmtScheduleDay(date)}`,
         vehicleCode: k.scheduledMaintenance.vehicle.code,
-        href: '/preventiva',
+        href: '/estoque',
         entity: 'ScheduledMaintenance',
         entityId: k.scheduledMaintenance.id,
         since: new Date(dayStart - 3 * DAY_MS),

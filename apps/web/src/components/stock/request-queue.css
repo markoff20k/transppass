@@ -1,0 +1,76 @@
+/* Fila do Almoxarifado: o tipo embaixo da OS, o kit da preventiva na fila e o painel dos itens.
+   O que é comum às filas (sq-) mora em styles.css; aqui fica só o que é do Almoxarifado. */
+
+/* A terceira linha da coluna "Carro · OS": Corretiva, Preventiva, Pedido na triagem, Kit da preventiva. */
+.sq-type { display: block; margin-top: 3px; font-family: var(--tp-font-sans); font-size: var(--tp-text-xs); line-height: 16px; font-weight: var(--tp-weight-semibold); letter-spacing: 0; color: var(--color-text-secondary); white-space: normal; }
+.sq-type:empty { display: none; }
+.sq-card--tv .sq-type { font-size: var(--tp-text-sm); color: var(--color-text); }
+@media (min-width: 1600px) { .garage-tv--station .sq-card--tv .sq-type { font-size: var(--tp-text-md); } }
+
+/* "N com prazo vencido" e "inclui N kits" no mesmo número: empilhadas ao lado dele, na altura do número. */
+.sq-stat__notes { display: grid; align-self: center; min-width: 0; }
+.sq-stat__notes > span { line-height: 15px; }
+
+/* Modo TV: só linhas inteiras; o que não cabe vai para a página seguinte (useTvRowPages), como Triagem e Socorro. */
+.garage-tv--station .sq-card--stock.sq-card--tv .sq-scroll { overflow: hidden; }
+
+/* Entrega parcial: antes de "Quem recebeu?", a faixa diz o que sai agora e o que fica aguardando a peça. */
+.sq-panel__sum { flex: 0 0 100%; margin: 0; font-size: var(--tp-text-sm); line-height: 1.4; color: var(--color-text-secondary); }
+.sq-panel__sum b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+
+/* Painéis do centro da tela: os itens do kit e, na TV, a entrega e a falta de peça. */
+.sq-modal .tp-modal__title .car-code__lot { font-weight: 700; }
+.sq-modal .tp-modal__title .car-code__num { font-weight: 400; }
+.sq-modal .tp-btn.sq-btn { min-width: 128px; min-height: 40px; padding: 0 16px; font-size: var(--tp-text-sm); justify-content: center; }
+.sq-modal .sq-panel__in { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.sq-modal .tp-alert { margin: 0; }
+
+.sq-kit-items { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 32px; align-items: baseline; width: 100%; font-size: var(--tp-text-sm); line-height: 1.35; }
+.sq-kit-items--act { grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-auto-rows: minmax(30px, auto); row-gap: 2px; align-items: center; }
+.sq-kit-items--cols { grid-template-columns: repeat(2, auto minmax(0, 1fr) auto auto); column-gap: 24px; }
+.sq-kit-items--cols.sq-kit-items--act { grid-template-columns: repeat(2, auto minmax(0, 1fr) auto auto auto); }
+.sq-kit-items__split { padding-left: 24px; }
+.sq-kit-items__gap { grid-column: span 4; }
+.sq-kit-items--act .sq-kit-items__gap { grid-column: span 5; }
+.sq-kit-items__h { font-size: var(--tp-text-2xs); font-weight: var(--tp-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); white-space: nowrap; }
+.sq-kit-items__n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sq-kit-items__code { color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sq-kit-items > b { min-width: 0; font-weight: var(--tp-weight-semibold); overflow-wrap: anywhere; }
+.sq-kit-items__act { display: flex; justify-content: flex-end; }
+.sq-kit-items__act .tp-btn { min-width: 108px; justify-content: center; }
+
+.sq-kit-waits { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
+.sq-kit-waits b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.sq-kit-alert { margin: 0; padding: 10px 12px; border-radius: var(--tp-radius-md); background: var(--color-warning-subtle, #fef3c7); color: var(--color-warning-text); font-size: var(--tp-text-sm); line-height: 1.4; }
+.sq-kit-alert b { font-weight: var(--tp-weight-semibold); }
+.sq-kit-target { display: grid; gap: 2px; margin: 0; }
+.sq-kit-target b { font-size: var(--tp-text-md); font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+.sq-kit-target span { font-size: var(--tp-text-sm); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+
+/* Os dois lugares de botão da linha têm largura própria: à esquerda o apoio (Ver itens, Falta peça,
+   Peça chegou), à direita o próximo passo. "Registrar retirada" cabe sem passar da coluna e os
+   botões ficam alinhados em coluna, linha após linha. */
+.sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .tp-btn.sq-btn { min-width: 140px; }
+.sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .tp-btn.sq-btn:first-child:not(:last-child) { min-width: 116px; }
+/* Saldo parcial: "Informar prazo" e "Entregar N agora" são os rótulos mais compridos da fila. O par ocupa os mesmos
+   dois lugares, com menos folga por dentro; se o número for grande, o par cresce para a esquerda e a borda direita
+   continua alinhada com as outras linhas. */
+.sq-act__pair { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.sq-act .sq-act__pair .tp-btn + .tp-btn { margin-left: 0; }
+.sq-card.sq-card--stock.gs-card.tp-card .sq-table .sq-act .sq-act__pair .tp-btn.sq-btn { padding: 0 10px; white-space: nowrap; }
+@media (max-width: 1400px) {
+  .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .tp-btn.sq-btn { min-width: 126px; padding: 0 10px; }
+  .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .tp-btn.sq-btn:first-child:not(:last-child) { min-width: 98px; }
+  .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .sq-act__pair .tp-btn.sq-btn { padding: 0 6px; }
+  /* No notebook a coluna Peça fica estreita e o nome quebra em duas linhas: a linha já nasce com essa altura, para todas ficarem iguais. */
+  .sq-card--stock:not(.sq-card--tv) .sq-table tbody td { height: 78px; }
+  .sq-card--stock:not(.sq-card--tv) .sq-table tbody tr.sq-panel td, .sq-card--stock:not(.sq-card--tv) .sq-table tbody td.sq-empty { height: auto; }
+}
+@media (max-width: 1599px) {
+  .garage-tv--station .sq-card.sq-card--stock.sq-card--tv .sq-table .sq-act .tp-btn.sq-btn { min-width: 140px; }
+  .garage-tv--station .sq-card.sq-card--stock.sq-card--tv .sq-table .sq-act .tp-btn.sq-btn:first-child:not(:last-child) { min-width: 116px; }
+}
+@media (min-width: 1600px) {
+  .garage-tv--station .sq-card.sq-card--stock.sq-card--tv .sq-table .sq-act .tp-btn.sq-btn { min-width: 164px; }
+  .garage-tv--station .sq-card.sq-card--stock.sq-card--tv .sq-table .sq-act .tp-btn.sq-btn:first-child:not(:last-child) { min-width: 148px; }
+}

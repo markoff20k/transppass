@@ -426,6 +426,8 @@ export interface TaskRow {
     blocksTask: boolean;
     /** Com número de série, quem recebe informa o número. */
     isSerialized: boolean;
+    /** O pedido é o que faltou de uma entrega parcial: o pedido inteiro e quanto já saiu. `quantity` é o que falta. */
+    partial?: { totalQty: number; deliveredQty: number } | null;
   }[];
   lastInspection: {
     result: InspectionResult;

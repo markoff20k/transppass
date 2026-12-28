@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { UserRole, WORK_ORDER_TYPE_LABELS, type MaterialRequestRow } from '@app/shared';
+import { UserRole, WORK_ORDER_TYPE_LABELS, canDeliverPartial, type MaterialRequestRow } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { usePager } from '@/lib/pager';
@@ -18,6 +18,8 @@ import { QueryError } from '@/components/ui/query-error';
 const TITLE = 'Pedidos aguardando peça';
 const NO_STOCK = 'Sem saldo';
 const WAITING = 'Aguardando peça';
+/** O saldo livre cobre só uma parte do pedido: a fila do balcão entrega o que tem. */
+const PARTIAL = 'Saldo parcial';
 const COLUMNS = 8;
 
 /**
@@ -27,7 +29,7 @@ const COLUMNS = 8;
 export const isMissing = (r: MaterialRequestRow) =>
   r.blocksTask && (r.status === 'WAITING_PART' || (r.status === 'REQUESTED' && r.availableQty < r.quantity));
 
-const situation = (r: MaterialRequestRow) => (r.status === 'WAITING_PART' ? WAITING : NO_STOCK);
+const situation = (r: MaterialRequestRow) => (r.status === 'WAITING_PART' ? WAITING : canDeliverPartial(r) ? PARTIAL : NO_STOCK);
 
 /**
  * Almoxarifado: o que falta para OS em atendimento (corretiva, socorro,
@@ -51,7 +53,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
     { key: 'workOrder', kind: 'text', label: 'ordem de serviço', get: (r) => `${r.taskNumber ?? r.workOrderCode ?? ''} ${r.workOrderType ? WORK_ORDER_TYPE_LABELS[r.workOrderType] : ''}`, placeholder: 'Código, tipo' },
     { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.materialCode} — ${r.materialDescription}` },
     { key: 'quantity', kind: 'number', label: 'quantidade', get: (r) => r.quantity },
-    { key: 'situation', kind: 'select', label: 'situação', get: situation, options: [NO_STOCK, WAITING], all: 'Todas' },
+    { key: 'situation', kind: 'select', label: 'situação', get: situation, options: [NO_STOCK, PARTIAL, WAITING], all: 'Todas' },
     { key: 'expected', kind: 'text', label: 'prazo', get: (r) => (r.partWaiting ? `${formatDate(r.partWaiting.expectedAt)}${r.partWaiting.isOverdue ? ' vencido' : ''}` : 'sem prazo'), placeholder: 'dd/mm' },
     { key: 'requestedAt', kind: 'text', label: 'pedido em', get: (r) => formatDateTime(r.requestedAt), placeholder: 'dd/mm' },
     { key: 'action', kind: 'none' },
@@ -135,7 +137,11 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
                   <td className="stock-mat">
                     <span className="stock-mat__code">{r.materialCode}</span>
                     <span className="stock-mat__name">{r.materialDescription}</span>
-                    <span className={`mat-sub${r.availableQty <= 0 ? ' tp-warning-text' : ''}`}>saldo livre {formatNumber(r.availableQty)}</span>
+                    <span className="mat-sub">
+                      <span className={r.availableQty <= 0 ? 'sq-warn' : undefined}>saldo livre {formatNumber(r.availableQty)}</span>
+                      {/* O que faltou de uma entrega parcial: quanto do pedido inteiro já saiu. */}
+                      {r.partial ? ` · ${formatNumber(r.partial.deliveredQty)} de ${formatNumber(r.partial.totalQty)} já ${r.partial.deliveredQty === 1 ? 'entregue' : 'entregues'}` : ''}
+                    </span>
                   </td>
                   <td className="is-num">{formatNumber(r.quantity)}</td>
                   <td>
@@ -153,7 +159,8 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
                   </td>
                   <td className="tp-muted stock-nowrap">{formatDateTime(r.requestedAt)}</td>
                   <td className="is-action" onClick={(e) => e.stopPropagation()}>
-                    {canAct && (
+                    {/* Com saldo parcial a chegada somaria o pedido inteiro ao saldo: lá na Fila, entrega-se o que tem e a chegada vale para o que falta. */}
+                    {canAct && !canDeliverPartial(r) && (
                       <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setArriving(r)}>
                         Material chegou
                       </button>

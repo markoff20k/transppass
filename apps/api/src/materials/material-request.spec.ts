@@ -10,6 +10,8 @@ const WO = '44444444-4444-4444-8444-444444444444';
 function tx(scene: {
   stock?: number;
   held?: number;
+  /** Quanto um kit de preventiva já separado (e ainda não entregue) segura do material. */
+  kitHeld?: number;
   workOrder?: { eventId: string | null; status: string; tasks: { id: string; code: string; status: string }[] } | null;
   pending?: { id: string; status: string; blocksTask: boolean }[];
 }) {
@@ -20,6 +22,9 @@ function tx(scene: {
       create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'mr-1', ...data })),
       findMany: jest.fn().mockResolvedValue(scene.pending ?? []),
       updateMany: jest.fn().mockResolvedValue({ count: (scene.pending ?? []).length }),
+    },
+    kitSeparation: {
+      findMany: jest.fn().mockResolvedValue(scene.kitHeld ? [{ id: 'sep-1', kit: { items: [{ materialId: MAT, quantity: scene.kitHeld }] } }] : []),
     },
     workOrder: { findUnique: jest.fn().mockResolvedValue(scene.workOrder ?? null) },
     workOrderTask: { update: jest.fn().mockResolvedValue({}) },
@@ -44,6 +49,17 @@ describe('Pedido na triagem: nasce preso à falha', () => {
     const r = await createMaterialRequestInTx(t as unknown as Tx, { materialId: MAT, quantity: 2, eventId: EV, actorId: 'u' });
     expect(r.blocksTask).toBe(true);
     expect(t.workOrderTask.update).not.toHaveBeenCalled();
+  });
+
+  it('o que um kit de preventiva já separado segura não é saldo livre: o pedido trava', async () => {
+    const t = tx({ stock: 5, kitHeld: 4 });
+    const r = await createMaterialRequestInTx(t as unknown as Tx, { materialId: MAT, quantity: 2, eventId: EV, actorId: 'u' });
+    expect(r.blocksTask).toBe(true);
+    // Só o kit separado de parada em aberto segura: entregue, cancelado ou de parada encerrada não.
+    expect(t.kitSeparation.findMany.mock.calls[0]![0].where).toEqual({
+      status: 'SEPARATED',
+      scheduledMaintenance: { status: { in: ['PLANNED', 'CONFIRMED', 'IN_EXECUTION'] } },
+    });
   });
 
   it('pela sub-OS, sem saldo: trava o serviço como antes', async () => {

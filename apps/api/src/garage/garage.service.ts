@@ -63,6 +63,7 @@ import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { LeaderConfirmService, type ConfirmedLeader } from '../auth/leader-confirm.service';
 import { QueueService } from '../queue/queue.service';
 import { MaterialsService } from '../materials/materials.service';
+import { kitHeldQty, kitHoldsByMaterial } from '../materials/kit-separation';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { loadFoundDefects } from '../catalog/found-defects';
 import { taskTechnicianIds } from '../common/task-technicians';
@@ -930,12 +931,18 @@ export class GarageService {
     const kit = event.catalogItem?.correctiveKits[0];
     if (!kit) return { suggestions, kit: null };
     const items = kit.items.filter((i) => i.material.isActive);
-    const held = await this.prisma.materialRequest.groupBy({
-      by: ['materialId'],
-      where: { materialId: { in: items.map((i) => i.materialId) }, status: { in: PART_REQUESTED } },
-      _sum: { quantity: true },
-    });
-    const heldBy = new Map(held.map((h) => [h.materialId, Number(h._sum.quantity ?? 0)]));
+    const itemIds = items.map((i) => i.materialId);
+    const [held, kitHolds] = await Promise.all([
+      this.prisma.materialRequest.groupBy({
+        by: ['materialId'],
+        where: { materialId: { in: itemIds }, status: { in: PART_REQUESTED } },
+        _sum: { quantity: true },
+      }),
+      // O kit de preventiva já separado e ainda não entregue também segura o saldo.
+      kitHoldsByMaterial(this.prisma, itemIds),
+    ]);
+    const heldBy = new Map(itemIds.map((id) => [id, kitHeldQty(kitHolds.get(id))]));
+    for (const h of held) heldBy.set(h.materialId, (heldBy.get(h.materialId) ?? 0) + Number(h._sum.quantity ?? 0));
     return {
       suggestions,
       kit: {
@@ -961,16 +968,19 @@ export class GarageService {
     if (!used.length) return [];
 
     const ids = used.map((u) => u.id);
-    const [materials, held] = await Promise.all([
+    const [materials, held, kitHolds] = await Promise.all([
       this.prisma.material.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true, code: true, description: true, unit: true, stockQty: true } }),
       this.prisma.materialRequest.groupBy({
         by: ['materialId'],
         where: { materialId: { in: ids }, status: { in: PART_REQUESTED } },
         _sum: { quantity: true },
       }),
+      // O kit de preventiva já separado e ainda não entregue também segura o saldo.
+      kitHoldsByMaterial(this.prisma, ids),
     ]);
     const byId = new Map(materials.map((m) => [m.id, m]));
-    const heldBy = new Map(held.map((h) => [h.materialId, Number(h._sum.quantity ?? 0)]));
+    const heldBy = new Map(ids.map((id) => [id, kitHeldQty(kitHolds.get(id))]));
+    for (const h of held) heldBy.set(h.materialId, (heldBy.get(h.materialId) ?? 0) + Number(h._sum.quantity ?? 0));
 
     return used.flatMap((u) => {
       const m = byId.get(u.id);

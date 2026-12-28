@@ -889,7 +889,13 @@ function TaskCard({
               <ul className="wo-sheet__mats">
                 {task.materials.map((m) => (
                   <li key={m.id}>
-                    <span><span className="tp-mono">{m.materialCode}</span> {m.materialDescription} × {m.quantity.toLocaleString('pt-BR')} {m.unit}</span>
+                    <span>
+                      <span className="tp-mono">{m.materialCode}</span> {m.materialDescription} × {m.quantity.toLocaleString('pt-BR')} {m.unit}
+                      {/* O que faltou de uma entrega parcial (só o pedido ainda em aberto traz): quanto do pedido inteiro já saiu. */}
+                      {m.partial && (
+                        <span className="tp-muted"> · {m.partial.deliveredQty.toLocaleString('pt-BR')} de {m.partial.totalQty.toLocaleString('pt-BR')} {m.partial.deliveredQty === 1 ? 'entregue' : 'entregues'}</span>
+                      )}
+                    </span>
                     <span className={`tp-badge tp-badge--status ${materialRequestTone(m)}`}>{materialRequestLabel(m)}</span>
                     {canReceive && isAwaitingWithdrawal(m) && (
                       <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => onReceive(m)}>

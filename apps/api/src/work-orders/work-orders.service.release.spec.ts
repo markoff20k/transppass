@@ -42,6 +42,8 @@ function build(
     vehicle: { update: jest.fn().mockResolvedValue({}) },
     failureEvent: { update: jest.fn().mockResolvedValue({}) },
     scheduledMaintenance: { update: jest.fn().mockResolvedValue({}) },
+    // A parada sem kit: nada de pedido de peça do kit a fechar.
+    kitSeparation: { findUnique: jest.fn().mockResolvedValue(null) },
     // O escopo da parada e os serviços concluídos da ficha: a liberação compara os dois.
     scheduleScopeItem: { findMany: jest.fn().mockResolvedValue(stop.scope ?? []), deleteMany: jest.fn().mockResolvedValue({}) },
     workOrderTask: {

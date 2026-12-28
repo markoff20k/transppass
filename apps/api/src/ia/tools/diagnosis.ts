@@ -25,6 +25,7 @@ import { classifyFoundDefect, computeFoundDefects, type FoundDefectRow } from '.
 import { brtDay, brtStart, dayNum, dayOf } from '../../dashboard/preventive-burndown';
 import { FLEET_UNIVERSE } from '../../dashboard/fleet-group';
 import { defectsFacts } from '../ia-indicators.service';
+import { kitHeldQty, kitHoldsByMaterial } from '../../materials/kit-separation';
 import type { IaToolDef } from '../ia-tools.service';
 
 /**
@@ -513,14 +514,17 @@ export function buildDiagnosisTools(deps: DiagnosisDeps): IaToolDef[] {
     }
     const kit = catalog?.item.correctiveKits[0] ?? null;
     const stockIds = [...new Set([...parts.map((p) => p.id), ...(kit?.items.map((k) => k.materialId) ?? [])])];
-    const [materials, held] = stockIds.length
+    const [materials, held, kitHolds] = stockIds.length
       ? await Promise.all([
           prisma.material.findMany({ where: { id: { in: stockIds } }, select: { id: true, code: true, description: true, unit: true, stockQty: true, reorderPoint: true, isActive: true } }),
           prisma.materialRequest.groupBy({ by: ['materialId'], where: { materialId: { in: stockIds }, status: { in: PART_REQUESTED } }, _sum: { quantity: true } }),
+          // O kit de preventiva já separado e ainda não entregue também segura o saldo.
+          kitHoldsByMaterial(prisma, stockIds),
         ])
-      : [[], []];
+      : [[], [], new Map<string, never[]>()];
     const matById = new Map(materials.map((m) => [m.id, m]));
-    const heldBy = new Map(held.map((h) => [h.materialId, Number(h._sum?.quantity ?? 0)]));
+    const heldBy = new Map(stockIds.map((id) => [id, kitHeldQty(kitHolds.get(id))]));
+    for (const h of held) heldBy.set(h.materialId, (heldBy.get(h.materialId) ?? 0) + Number(h._sum?.quantity ?? 0));
     const free = (id: string, stock: number) => round(Math.max(0, stock - (heldBy.get(id) ?? 0)), 2);
 
     const pecas = parts.flatMap((p) => {

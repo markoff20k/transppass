@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { MaterialRequestStatus, TaskStatus, WorkOrderStatus } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { MATERIAL_STATUSES_BLOCKING, TASK_STATUSES_SETTLED } from '@app/shared';
+import { kitHeldQty, kitHoldsByMaterial } from './kit-separation';
 
 /**
  * Pedido de material dentro de uma transação já aberta: a oficina pede pela sub-OS, e a
@@ -25,12 +26,13 @@ export async function createMaterialRequestInTx(
   if (!material?.isActive) throw new BadRequestException('Material inválido ou desativado');
 
   // Com saldo no almoxarifado o serviço não espera: a peça fica "a retirar".
-  // O saldo livre desconta o que outros pedidos em aberto já reservaram.
+  // O saldo livre desconta o que outros pedidos em aberto e os kits de preventiva já separados reservaram.
   const held = await tx.materialRequest.aggregate({
     where: { materialId: input.materialId, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
     _sum: { quantity: true },
   });
-  const available = Number(material.stockQty) - Number(held._sum.quantity ?? 0);
+  const kitHeld = kitHeldQty((await kitHoldsByMaterial(tx, [input.materialId])).get(input.materialId));
+  const available = Number(material.stockQty) - Number(held._sum.quantity ?? 0) - kitHeld;
   const blocksTask = input.blocksTask === true || available < input.quantity;
 
   const request = await tx.materialRequest.create({

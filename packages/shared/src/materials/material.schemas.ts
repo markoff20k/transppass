@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { WorkOrderType } from '../work-orders/work-order.schemas.js';
+import { WORK_ORDER_TYPE_LABELS, type WorkOrderType } from '../work-orders/work-order.schemas.js';
+import type { ScheduleStatus } from '../scheduling/scheduling.schemas.js';
 
 /**
  * E5 — Materiais, pool e ferramentas (RF-23 a RF-28).
@@ -63,6 +64,24 @@ export function materialRequestLabel(r: { status: MaterialRequestStatus; blocksT
   return isAwaitingWithdrawal(r) ? 'A retirar' : MATERIAL_REQUEST_STATUS_LABELS[r.status];
 }
 
+/**
+ * Pedido de peça do kit da preventiva: nasce de "Informar prazo" num item do kit sem saldo,
+ * antes de a parada ter OS. Não tem OS nem falha; aparece dentro da linha do kit, nunca solto.
+ */
+export function isKitRequest(r: { workOrderId?: string | null; eventId?: string | null }): boolean {
+  return !r.workOrderId && !r.eventId;
+}
+
+/** O tipo que a fila do Almoxarifado mostra embaixo da OS, na linha do kit. */
+export const KIT_TYPE_LABEL = 'Kit da preventiva';
+
+/** O tipo do pedido na fila do Almoxarifado: "Corretiva", "Preventiva", "Limpeza" ou "Pedido na triagem". */
+export function requestTypeLabel(r: { workOrderId?: string | null; eventId?: string | null; workOrderType?: WorkOrderType | null }): string {
+  if (isKitRequest(r)) return KIT_TYPE_LABEL;
+  if (!r.workOrderId) return 'Pedido na triagem';
+  return r.workOrderType ? WORK_ORDER_TYPE_LABELS[r.workOrderType] : '';
+}
+
 /** Quem pode pedir material: a oficina e o PCM (este também na triagem, antes de a OS abrir). */
 export const MATERIAL_REQUEST_ROLES = ['ADMIN', 'PCM', 'MANUTENCAO', 'MECANICO'] as const;
 
@@ -117,6 +136,33 @@ export const deliverMaterialSchema = z.object({
   serialNumber: z.string().trim().max(64).optional(),
 });
 
+/**
+ * Entrega parcial: o saldo livre não cobre o pedido inteiro. O Almoxarifado entrega o que tem,
+ * e o que falta vira um pedido novo para o mesmo serviço, que segue aguardando a peça.
+ */
+export const deliverPartialSchema = z.object({
+  receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120),
+  serialNumber: z.string().trim().max(64).optional(),
+  /** Quanto entregar agora. Sem ela, todo o saldo livre. Sempre menor que a quantidade pedida. */
+  quantity: z.coerce.number().positive('Quantidade deve ser maior que zero').optional(),
+});
+
+/** O pedido segura o serviço, ainda sem prazo, e o saldo livre cobre só uma parte: cabe a entrega parcial. */
+export function canDeliverPartial(r: {
+  status: MaterialRequestStatus;
+  blocksTask: boolean;
+  workOrderId?: string | null;
+  quantity: number;
+  availableQty: number;
+}): boolean {
+  return r.status === MaterialRequestStatus.REQUESTED && r.blocksTask && Boolean(r.workOrderId) && r.availableQty > 0 && r.availableQty < r.quantity;
+}
+
+/** Entrega do kit da preventiva na valeta: quem recebeu fica registrado, e o saldo de cada item baixa aqui. */
+export const deliverKitSchema = z.object({
+  receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120),
+});
+
 /** Peça "a retirar": quem pediu confirma o recebimento na OS. Sem nome, vale o de quem confirma. */
 export const confirmReceiptSchema = z.object({
   receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120).optional(),
@@ -163,6 +209,8 @@ export type TriageMaterialInput = z.infer<typeof triageMaterialSchema>;
 export type SeparateMaterialInput = z.infer<typeof separateMaterialSchema>;
 export type DeliverMaterialInput = z.infer<typeof deliverMaterialSchema>;
 export type ConfirmReceiptInput = z.infer<typeof confirmReceiptSchema>;
+export type DeliverPartialInput = z.infer<typeof deliverPartialSchema>;
+export type DeliverKitInput = z.infer<typeof deliverKitSchema>;
 export type WaitForPartInput = z.infer<typeof waitForPartSchema>;
 export type MaterialQuery = z.infer<typeof materialQuerySchema>;
 export type PoolMovementInput = z.infer<typeof poolMovementSchema>;
@@ -212,12 +260,80 @@ export interface MaterialRequestRow {
     /** Quando o Almoxarifado informou que a peça chegou ("Material chegou"). */
     arrivedAt: string | null;
   } | null;
+  /**
+   * O pedido é o que faltou de uma entrega parcial: quanto foi pedido ao todo e quanto já saiu.
+   * `quantity` é o que ainda falta. Null no pedido comum.
+   */
+  partial?: { totalQty: number; deliveredQty: number } | null;
 }
 
-/** A fila do balcão do Almoxarifado: os pedidos em aberto e quantos foram entregues hoje. */
+/**
+ * A situação do kit da preventiva na fila, já decidida no servidor:
+ * separate "A separar", noStock "Sem saldo", waiting "Aguardando peça", overdue "Prazo vencido",
+ * deliver "Levar à valeta" (kit separado, parada em aberto).
+ */
+export type KitQueueSituation = 'separate' | 'noStock' | 'waiting' | 'overdue' | 'deliver';
+
+/** Um item do kit, com o saldo de agora e a espera aberta (prazo informado), se houver. */
+export interface KitQueueItem {
+  materialId: string;
+  materialCode: string;
+  materialDescription: string;
+  unit: string;
+  quantity: number;
+  stockQty: number;
+  /** Saldo livre: o saldo menos o que os pedidos em aberto (solicitados e separados) já reservaram. */
+  availableQty: number;
+  /** O saldo livre cobre a quantidade do kit. */
+  covered: boolean;
+  /** Prazo informado para o item em falta: o pedido de peça do kit ainda em aberto. */
+  waiting: { requestId: string; reasonDescription: string; expectedAt: string; isOverdue: boolean } | null;
+}
+
+/** O kit da preventiva como linha da fila do Almoxarifado, na mesma ordem dos pedidos (mais antigo primeiro). */
+export interface KitQueueRow {
+  /** A separação do kit (KitSeparation): é o `:id` das rotas /materials/kits. */
+  id: string;
+  /** A parada programada. */
+  scheduleId: string;
+  status: 'PENDING' | 'SEPARATED';
+  situation: KitQueueSituation;
+  vehicleCode: string;
+  packageName: string;
+  targetKm: number;
+  kitName: string;
+  scheduleStatus: ScheduleStatus;
+  plannedDate: string | null;
+  /** A véspera da parada: até quando separar. */
+  dueDate: string | null;
+  /** Dias de São Paulo de hoje até a parada: 0 hoje, 1 amanhã, negativo já passou; null = em execução sem data. */
+  stopInDays: number | null;
+  /** A chave de ordem na fila, intercalada com o `requestedAt` dos pedidos. */
+  queuedAt: string;
+  items: KitQueueItem[];
+  /** Itens sem saldo livre e ainda sem prazo informado. */
+  missingCount: number;
+  separatedAt: string | null;
+  separatedByName: string | null;
+}
+
+/** A resposta da entrega do kit: ele sai da fila, com a baixa do saldo de cada item já feita. */
+export interface KitDeliveryResult {
+  id: string;
+  scheduleId: string;
+  status: 'CONFIRMED';
+  deliveredAt: string;
+  receivedByName: string;
+}
+
+/** A fila do balcão do Almoxarifado: os pedidos em aberto, os kits das paradas e quantos saíram hoje. */
 export interface MaterialQueue {
   rows: MaterialRequestRow[];
+  kits: KitQueueRow[];
+  /** Pedidos e kits entregues hoje. */
   deliveredToday: number;
+  /** Os kits dentro de `deliveredToday`. */
+  deliveredKitsToday: number;
 }
 
 export interface PoolComponentRow {

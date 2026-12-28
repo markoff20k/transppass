@@ -464,7 +464,8 @@ Regras:
       this.materials.listTools(),
       this.materials.listPool(),
       this.prisma.materialRequest.findMany({
-        where: { status: { in: ['REQUESTED', 'SEPARATED', 'WAITING_PART'] } },
+        // O pedido de peça do kit da preventiva (sem OS e sem falha) fica de fora, como na fila do Almoxarifado: não é pedido "sem carro".
+        where: { status: { in: ['REQUESTED', 'SEPARATED', 'WAITING_PART'] }, NOT: { workOrderId: null, eventId: null } },
         select: { status: true, requestedAt: true, quantity: true, material: { select: { code: true, description: true } }, workOrder: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } }, event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } } },
         orderBy: { requestedAt: 'asc' },
       }),

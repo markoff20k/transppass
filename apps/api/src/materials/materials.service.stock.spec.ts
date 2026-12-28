@@ -14,6 +14,8 @@ interface Scene {
   stock?: number;
   /** Quantidade já reservada por outros pedidos em aberto do mesmo material. */
   held?: number;
+  /** Quanto um kit de preventiva já separado (e ainda não entregue) segura do material. */
+  kitHeld?: number;
   isSerialized?: boolean;
   /** O pedido que se entrega ou se dá como em falta. */
   request?: Row;
@@ -76,6 +78,9 @@ function build(scene: Scene = {}) {
         return Promise.resolve({});
       }),
     },
+    kitSeparation: {
+      findMany: jest.fn().mockResolvedValue(scene.kitHeld ? [{ id: 'sep-1', kit: { items: [{ materialId: MAT_ID, quantity: scene.kitHeld }] } }] : []),
+    },
     materialRequest: {
       aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: scene.held ?? null } }),
       create: jest.fn().mockImplementation(({ data }: { data: Row }) => Promise.resolve({ id: REQ_ID, ...data })),
@@ -129,6 +134,13 @@ describe('Pedir material com saldo no almoxarifado', () => {
 
   it('o que outro pedido em aberto já reservou não conta como saldo', async () => {
     const { svc, prisma, task } = build({ stock: 3, held: 2 });
+    await svc.request(ask(2), ACTOR);
+    expect(prisma.materialRequest.create.mock.calls[0][0].data.blocksTask).toBe(true);
+    expect(task.status).toBe('BLOCKED_BY_MATERIAL');
+  });
+
+  it('o que um kit de preventiva já separado segura não conta como saldo', async () => {
+    const { svc, prisma, task } = build({ stock: 5, kitHeld: 4 });
     await svc.request(ask(2), ACTOR);
     expect(prisma.materialRequest.create.mock.calls[0][0].data.blocksTask).toBe(true);
     expect(task.status).toBe('BLOCKED_BY_MATERIAL');
@@ -411,6 +423,12 @@ describe('Separar não registra a chegada de peça em falta', () => {
   it('sem saldo livre (o resto reservado por outros pedidos) também é recusado', async () => {
     const { svc } = build({ stock: 3, held: 2, request: { status: 'REQUESTED', blocksTask: true } });
     await expect(svc.separate(REQ_ID, {}, ACTOR)).rejects.toThrow('Sem saldo livre');
+  });
+
+  it('o saldo que um kit de preventiva já separado segura não separa o pedido', async () => {
+    const { svc, request } = build({ stock: 5, kitHeld: 4, request: { status: 'REQUESTED', blocksTask: true } });
+    await expect(svc.separate(REQ_ID, {}, ACTOR)).rejects.toThrow('Sem saldo livre');
+    expect(request.status).toBe('REQUESTED');
   });
 
   it('com saldo livre, separa como antes', async () => {
