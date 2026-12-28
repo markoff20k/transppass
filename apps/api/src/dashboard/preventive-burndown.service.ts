@@ -12,6 +12,7 @@ import {
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { HOLDING_FIRST } from '../common/manual-work-order';
+import { scheduleSortKey } from '../common/schedule-day-range';
 import { LiveService } from '../live/live.service';
 import { packagesFor } from '../scheduling/plan-packages';
 import { fleetGroupOf, resolveFleetGroup } from './fleet-group';
@@ -373,9 +374,10 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       where: { status: { in: OPEN_SCHEDULE } },
       select: { id: true, vehicleId: true, status: true, plannedDate: true, projectedDate: true },
     });
-    const when = (r: (typeof rows)[number]) => (r.status === ScheduleStatus.IN_EXECUTION ? 0 : (r.plannedDate ?? r.projectedDate).getTime());
+    // Ordem pelo dia e pela hora de São Paulo: o instante cru põe o "só data" de 30/12 antes da parada às 22h de 29/12.
+    const when = (r: (typeof rows)[number]) => (r.status === ScheduleStatus.IN_EXECUTION ? '' : scheduleSortKey(r.plannedDate ?? r.projectedDate));
     const out = new Map<string, OpenSchedule>();
-    for (const r of [...rows].sort((a, b) => when(a) - when(b))) {
+    for (const r of [...rows].sort((a, b) => when(a).localeCompare(when(b)))) {
       if (!out.has(r.vehicleId)) out.set(r.vehicleId, { id: r.id, status: r.status });
     }
     return out;

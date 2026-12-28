@@ -27,6 +27,7 @@ export * from './actions/recommended-actions.schemas.js';
 export * from './simulations/what-if.schemas.js';
 export * from './demo/demo.schemas.js';
 export * from './scheduling/scheduling.schemas.js';
+export * from './scheduling/schedule-day.js';
 export * from './operations/operations.schemas.js';
 export * from './plans/plans.schemas.js';
 export * from './common/pagination.js';

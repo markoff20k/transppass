@@ -1,4 +1,4 @@
-import type { WhatIfRequest, WhatIfResponse } from '@app/shared';
+import { SCHEDULE_TZ, type WhatIfRequest, type WhatIfResponse } from '@app/shared';
 import {
   WhatIfBasis,
   WhatIfConsole,
@@ -18,7 +18,7 @@ import './schedule-what-if.css';
 
 /** Mês corrente em Brasília (AAAA-MM), para o título antes da primeira resposta. */
 function currentMonth(): string {
-  return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(0, 7);
+  return new Date().toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ }).slice(0, 7);
 }
 
 /** Duração da parada pelo pacote (minutos de execução), em meia hora; sem estimativa, 7 h. */

@@ -13,6 +13,7 @@ import type { Prisma } from '@prisma/client';
 import {
   KIT_LEAD_DAYS,
   WINDOW_ALERT_KM,
+  scheduleDay,
   type BacklogItemRow,
   type CreateScheduleInput,
   type KitSeparationRow,
@@ -35,11 +36,23 @@ import { NotificationsService } from '../common/notifications.service';
 import { QueueService } from '../queue/queue.service';
 import { nextSequentialCode } from '../common/sequence';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
+import { addDaysIso, dateOnly, scheduleSortKey, spDayOf } from '../common/schedule-day-range';
 import { packagesFor } from './plan-packages';
 import { planOnlySituation } from './preventive-situation';
 import { PreventiveSituationService } from './preventive-situation.service';
 
 const DAY_MS = 86_400_000;
+
+/** O dia do kit (D-1 da parada, no calendário de São Paulo), gravado como "só data". */
+function kitDueDate(planned: Date | null): Date | null {
+  return planned ? dateOnly(addDaysIso(scheduleDay(planned), -KIT_LEAD_DAYS)) : null;
+}
+
+/** DD/MM/AAAA do dia da parada em São Paulo (o "só data" é meia-noite UTC: o fuso do processo o leria no dia anterior). */
+function scheduleDayBr(value: Date): string {
+  const [y, m, d] = scheduleDay(value).split('-');
+  return `${d}/${m}/${y}`;
+}
 
 /** Parada que ainda não terminou: o carro não aceita outra. */
 const OPEN_SCHEDULE: ScheduleStatus[] = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
@@ -408,10 +421,11 @@ export class SchedulingService implements OnApplicationBootstrap {
         where: { scheduledMaintenanceId: id, status: { not: KitSeparationStatus.CANCELLED } },
         data: { status: KitSeparationStatus.PENDING, separatedAt: null, confirmedAt: null },
       });
+      const newDay = scheduleDayBr(input.toDate);
       await this.notifications.notifyMany(tx, [
-        { role: UserRole.ESTOQUE, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${input.toDate.toLocaleDateString('pt-BR')} — ${reason.description}. Kit volta a pendente.`, entity: 'ScheduledMaintenance', entityId: id },
-        { role: UserRole.MANUTENCAO, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${input.toDate.toLocaleDateString('pt-BR')} — ${reason.description}. Reserve a equipe de novo.`, entity: 'ScheduledMaintenance', entityId: id },
-        { role: UserRole.PLANTAO, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${input.toDate.toLocaleDateString('pt-BR')}.`, entity: 'ScheduledMaintenance', entityId: id },
+        { role: UserRole.ESTOQUE, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay} — ${reason.description}. Kit volta a pendente.`, entity: 'ScheduledMaintenance', entityId: id },
+        { role: UserRole.MANUTENCAO, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay} — ${reason.description}. Reserve a equipe de novo.`, entity: 'ScheduledMaintenance', entityId: id },
+        { role: UserRole.PLANTAO, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay}.`, entity: 'ScheduledMaintenance', entityId: id },
       ]);
     });
 
@@ -585,6 +599,9 @@ export class SchedulingService implements OnApplicationBootstrap {
         _count: { select: { scopeItems: true, reschedules: true } },
       },
     });
+    // Ordem pelo dia e pela hora de São Paulo (no banco o "só data" de 30/12 vem antes da parada às 22h de 29/12); sem data, no fim.
+    const key = (r: (typeof rows)[number]) => (r.plannedDate ? scheduleSortKey(r.plannedDate) : '~');
+    rows.sort((a, b) => key(a).localeCompare(key(b)));
     return rows.map((r) => ({
       id: r.id,
       status: r.status,
@@ -623,7 +640,7 @@ export class SchedulingService implements OnApplicationBootstrap {
       : [];
     const nameById = new Map(actors.map((a) => [a.id, a.name]));
     const gates = this.gates(s);
-    const dueDate = s.plannedDate ? new Date(s.plannedDate.getTime() - KIT_LEAD_DAYS * DAY_MS) : null;
+    const dueDate = kitDueDate(s.plannedDate);
 
     return {
       id: s.id,
@@ -770,12 +787,13 @@ export class SchedulingService implements OnApplicationBootstrap {
         scheduledMaintenance: { include: { vehicle: { select: { code: true } }, package: { select: { name: true } } } },
       },
     });
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // Hoje e o D-1 no calendário de São Paulo (o fuso do processo errava o dia do "só data").
+    const today = spDayOf(now);
     return rows
       .map((r) => {
         const planned = r.scheduledMaintenance.plannedDate;
-        const due = planned ? new Date(planned.getTime() - KIT_LEAD_DAYS * DAY_MS) : null;
-        const dueDay = due ? new Date(due.getFullYear(), due.getMonth(), due.getDate()) : null;
+        const due = kitDueDate(planned);
+        const dueDay = due ? scheduleDay(due) : null;
         return {
           id: r.id,
           scheduleId: r.scheduledMaintenanceId,
@@ -785,8 +803,8 @@ export class SchedulingService implements OnApplicationBootstrap {
           status: r.status,
           plannedDate: planned?.toISOString() ?? null,
           dueDate: due?.toISOString() ?? null,
-          isDueToday: dueDay !== null && dueDay.getTime() === today.getTime() && r.status === KitSeparationStatus.PENDING,
-          isLate: dueDay !== null && dueDay.getTime() < today.getTime() && r.status === KitSeparationStatus.PENDING,
+          isDueToday: dueDay !== null && dueDay === today && r.status === KitSeparationStatus.PENDING,
+          isLate: dueDay !== null && dueDay < today && r.status === KitSeparationStatus.PENDING,
           items: r.kit.items.map((i) => ({
             materialCode: i.material.code,
             materialDescription: i.material.description,

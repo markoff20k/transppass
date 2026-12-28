@@ -1,6 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { BacklogItemRow, CreateScheduleInput, KmTimelineRow, PlanPackageRow, ScheduleDetail, WhatIfRequest } from '@app/shared';
+import {
+  SCHEDULE_TZ,
+  scheduleDay,
+  scheduleStartInstant,
+  scheduleStartTime,
+  type BacklogItemRow,
+  type CreateScheduleInput,
+  type KmTimelineRow,
+  type PlanPackageRow,
+  type ScheduleDetail,
+  type WhatIfRequest,
+} from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
 import { formatDate, formatNumber } from '@/lib/format';
 import { Drawer } from '@/components/ui/drawer';
@@ -27,13 +38,19 @@ export interface ScheduleSeed {
 /** A janela já chegou (km no gatilho ou depois dele): não há data projetada. */
 const arrivedRow = (row: KmTimelineRow) => row.kmToWindow !== null && row.kmToWindow < 0;
 
-/** O próximo dia de trabalho (amanhã; domingo passa para segunda), "AAAA-MM-DD". */
+/** O próximo dia de trabalho no calendário de São Paulo (amanhã; domingo passa para segunda), "AAAA-MM-DD". */
 function nextWorkday(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  if (d.getDay() === 0) d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // Hoje em São Paulo, como data UTC pura: as contas de dia não dependem do fuso do aparelho.
+  const d = new Date(`${new Date().toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ })}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 }
+
+/** O dia (AAAA-MM-DD, São Paulo) de um valor "AAAA-MM-DD" ou ISO. */
+const dayOf = (value: string | null | undefined): string => (value ? scheduleDay(value) : '');
+/** A hora de início que o valor já traz (Brasília); só a data, a hora padrão depois da saída. */
+const timeOf = (value: string | null | undefined): string => (value ? scheduleStartTime(value) : null) ?? AFTER_PULL_OUT;
 
 /** O dia sugerido para a parada: o dia em que o carro chega à janela; com a janela já chegada, o próximo dia de trabalho. */
 const suggestedDate = (row: KmTimelineRow): string | null => row.projectedWindowDate ?? (arrivedRow(row) ? nextWorkday() : null);
@@ -42,7 +59,8 @@ const seedOfRow = (row: KmTimelineRow): ScheduleSeed => ({
   vehicleId: row.vehicleId,
   packageId: row.nextPackageId,
   targetKm: row.nextWindowKm,
-  plannedDate: suggestedDate(row),
+  // Só o dia: a data projetada é um instante (agora + dias), e a hora dela não é hora de início.
+  plannedDate: dayOf(suggestedDate(row)) || null,
 });
 
 /** Quantos dígitos existem em `text` antes da posição `pos`. */
@@ -127,9 +145,9 @@ export function CreateScheduleDrawer({
   const [vehicleId, setVehicleId] = useState(init?.vehicleId ?? '');
   const [packageId, setPackageId] = useState(init?.packageId ?? '');
   const [targetKm, setTargetKm] = useState(init?.targetKm ? String(init.targetKm) : '');
-  const [plannedDate, setPlannedDate] = useState(init?.plannedDate ? init.plannedDate.slice(0, 10) : '');
+  const [plannedDate, setPlannedDate] = useState(dayOf(init?.plannedDate));
   // Hora de início da parada (Brasília); vai junto com o dia em plannedDate.
-  const [startTime, setStartTime] = useState(AFTER_PULL_OUT);
+  const [startTime, setStartTime] = useState(timeOf(init?.plannedDate));
   const [backlogIds, setBacklogIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,8 +158,8 @@ export function CreateScheduleDrawer({
     setVehicleId(init.vehicleId);
     setPackageId(init.packageId ?? '');
     setTargetKm(init.targetKm ? String(init.targetKm) : '');
-    setPlannedDate(init.plannedDate ? init.plannedDate.slice(0, 10) : '');
-    setStartTime(AFTER_PULL_OUT);
+    setPlannedDate(dayOf(init.plannedDate));
+    setStartTime(timeOf(init.plannedDate));
     setBacklogIds([]);
   }
 
@@ -213,7 +231,7 @@ export function CreateScheduleDrawer({
                 packageId,
                 targetKm: Number(targetKm),
                 // Dia e hora de Brasília: a parada começa "a partir de" (a hora vale para a Preventiva e para a simulação).
-                plannedDate: plannedDate ? new Date(brtIso(plannedDate, startTime || AFTER_PULL_OUT)) : undefined,
+                plannedDate: plannedDate ? new Date(scheduleStartInstant(plannedDate, startTime || AFTER_PULL_OUT)) : undefined,
                 backlogItemIds: backlogIds,
               });
             }}
@@ -236,7 +254,7 @@ export function CreateScheduleDrawer({
             if (r) {
               setPackageId(r.nextPackageId ?? '');
               setTargetKm(r.nextWindowKm ? String(r.nextWindowKm) : '');
-              setPlannedDate(suggestedDate(r)?.slice(0, 10) ?? '');
+              setPlannedDate(dayOf(suggestedDate(r)));
             }
           }}
         />

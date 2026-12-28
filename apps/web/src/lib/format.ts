@@ -1,6 +1,8 @@
 /** Formatacao no padrao brasileiro, exigida na secao 8 do PRD. */
 
-const TZ = 'America/Sao_Paulo';
+import { SCHEDULE_TZ, scheduleDay } from '@app/shared';
+
+const TZ = SCHEDULE_TZ;
 
 const yearOf = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: TZ, year: 'numeric' });
 
@@ -22,6 +24,16 @@ export function formatDateTime(iso: string): string {
 
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('pt-BR', { timeZone: TZ });
+}
+
+/**
+ * O dia de uma parada programada (plannedDate, projectedDate, véspera do kit, reprogramações) em
+ * DD/MM/AAAA, no calendário de São Paulo: "só a data" (meia-noite UTC) é a própria data, e uma
+ * parada às 22h continua no seu dia.
+ */
+export function formatScheduleDay(value: string): string {
+  const [y, m, d] = scheduleDay(value).split('-');
+  return `${d}/${m}/${y}`;
 }
 
 /**

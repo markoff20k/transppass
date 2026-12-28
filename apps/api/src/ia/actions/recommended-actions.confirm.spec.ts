@@ -1,5 +1,5 @@
 import { UserRole, WorkOrderType } from '@prisma/client';
-import { confirmRecommendedActionSchema } from '@app/shared';
+import { confirmRecommendedActionSchema, scheduleDay, scheduleStartInstant, scheduleStartTime } from '@app/shared';
 import { RecommendedActionsService } from './recommended-actions.service';
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
@@ -104,13 +104,24 @@ describe('confirmar uma ação recomendada dispara o fluxo de sempre', () => {
     expect(out.result).toEqual([{ label: 'Revisão A · carro 81a · 05/01, a partir das 9h', href: '/preventiva' }]);
   });
 
-  it('Preventiva antecipada: hora até 20h59 cai no mesmo dia em UTC; depois disso o schema recusa', () => {
-    expect(confirmRecommendedActionSchema.safeParse({ startTime: '00:00' }).success).toBe(true);
-    expect(confirmRecommendedActionSchema.safeParse({ startTime: '20:59' }).success).toBe(true);
-    expect(new Date('2099-01-05T20:59:00-03:00').toISOString().slice(0, 10)).toBe('2099-01-05');
-    expect(new Date('2099-01-05T00:00:00-03:00').toISOString().slice(0, 10)).toBe('2099-01-05');
-    expect(confirmRecommendedActionSchema.safeParse({ startTime: '21:00' }).success).toBe(false);
-    expect(confirmRecommendedActionSchema.safeParse({ startTime: '9:00' }).success).toBe(false);
+  it('Preventiva antecipada: a hora vai de 0h a 23h59 e o dia de São Paulo não muda', () => {
+    for (const ok of ['00:00', '20:59', '21:00', '23:59']) expect(confirmRecommendedActionSchema.safeParse({ startTime: ok }).success).toBe(true);
+    for (const bad of ['24:00', '9:00', '23:60']) expect(confirmRecommendedActionSchema.safeParse({ startTime: bad }).success).toBe(false);
+    // 21h00 de Brasília é meia-noite UTC exata: o instante ganha 1 s para não virar "só data" do dia seguinte.
+    expect(scheduleStartInstant('2099-01-05', '21:00')).toBe('2099-01-06T00:00:01.000Z');
+    for (const t of ['00:00', '21:00', '22:00', '23:59']) {
+      expect(scheduleDay(scheduleStartInstant('2099-01-05', t))).toBe('2099-01-05');
+      expect(scheduleStartTime(scheduleStartInstant('2099-01-05', t))).toBe(t);
+    }
+  });
+
+  it('Preventiva antecipada: parada às 23h59 é gravada no dia escolhido', async () => {
+    const t = setup(row('ADVANCE', { vehicles: [veh('a')], detail: { plannedDate: '2099-01-04' }, targets: [{ vehicleId: 'a', packageId: 'p1', packageName: 'Revisão A', targetKm: 30000 }] }));
+    const out = await t.svc.confirm('act-1', { plannedDate: '2099-01-05', startTime: '23:59' }, ACTOR);
+    const planned = (t.scheduling.create.mock.calls[0] as unknown as [{ plannedDate: Date }])[0].plannedDate;
+    expect(planned.toISOString()).toBe('2099-01-06T02:59:00.000Z');
+    expect(scheduleDay(planned)).toBe('2099-01-05');
+    expect(out.result).toEqual([{ label: 'Revisão A · carro 81a · 05/01, a partir das 23h59', href: '/preventiva' }]);
   });
 
   it('Preventiva antecipada: dia no passado é recusado', async () => {

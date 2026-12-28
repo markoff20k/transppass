@@ -23,9 +23,12 @@ import {
   AVAILABILITY_RULES,
   AVAILABLE_STATUSES,
   describeFailureCode,
+  isDateOnly,
+  scheduleDay,
   type DailyBoard,
   type R1Metrics,
 } from '@app/shared';
+import { addDaysIso, daySpan, inDays, spDayStart } from '../common/schedule-day-range';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { byEventVehicle, byTaskVehicle, byVehicle, type VehicleScope } from '../common/vehicle-scope';
@@ -468,9 +471,12 @@ export class MetricsService {
    * OS liberadas, quantas tiveram toda sub-OS inspecionada e a limpeza feita.
    */
   private async adherence(from: Date, to: Date): Promise<ProcessAdherence> {
-    const [schedules, released] = await Promise.all([
+    // Paradas pelo dia de São Paulo: o banco busca o superconjunto dos dias e `inDays` corta as bordas.
+    const fromDay = scheduleDay(from);
+    const toDay = scheduleDay(to);
+    const [allSchedules, released] = await Promise.all([
       this.prisma.scheduledMaintenance.findMany({
-        where: { plannedDate: { gte: from, lte: to }, status: { not: ScheduleStatus.CANCELLED } },
+        where: { plannedDate: daySpan(fromDay, toDay), status: { not: ScheduleStatus.CANCELLED } },
         select: {
           id: true,
           plannedDate: true,
@@ -491,6 +497,7 @@ export class MetricsService {
         },
       }),
     ]);
+    const schedules = allSchedules.filter((s) => s.plannedDate && inDays(s.plannedDate, fromDay, toDay));
 
     // A preventiva incluída numa OS de evento ("Encaixar preventiva") começa quando entrou nela, não na abertura da OS.
     const joinedIds = schedules
@@ -509,8 +516,9 @@ export class MetricsService {
     const onTime = schedules.filter((s) => {
       const started = joinedAt.get(s.id) ?? s.workOrder?.openedAt;
       if (!started || !s.plannedDate) return false;
-      // Tolerância de um dia sobre a data planejada.
-      return started.getTime() <= s.plannedDate.getTime() + 24 * 60 * 60_000;
+      // Tolerância de um dia sobre a data planejada; a parada só com data vai até o fim do dia em São Paulo.
+      const deadline = isDateOnly(s.plannedDate) ? spDayStart(addDaysIso(scheduleDay(s.plannedDate), 1)).getTime() : s.plannedDate.getTime() + 24 * 60 * 60_000;
+      return started.getTime() <= deadline;
     }).length;
 
     const complete = released.filter((wo) => {

@@ -163,4 +163,15 @@ describe('WhatIfService', () => {
     expect(r.cars[0]!.action).toBe('Antecipar a preventiva de 31/12 para 26/12');
     expect(r.mkbf!.avoidedHigh).toBeGreaterThan(0);
   });
+
+  it('parada às 22h de 30/12 conta em 30/12 (fuso de São Paulo), antes do "só data" de 31/12', async () => {
+    const { svc } = build({
+      schedules: [
+        { id: 's2', vehicleId: A, plannedDate: new Date('2026-12-31T00:00:00Z'), projectedDate: new Date('2026-12-31T00:00:00Z') },
+        { id: 's1', vehicleId: A, plannedDate: new Date('2026-12-30T22:00:00-03:00'), projectedDate: new Date('2026-12-31T00:00:00Z') },
+      ],
+    });
+    const r = await run(svc, { actions: [{ kind: 'MOVE_PREVENTIVE', vehicleId: A, toDate: '2026-12-26' }] });
+    expect(r.cars[0]!.action).toBe('Antecipar a preventiva de 30/12 para 26/12');
+  });
 });

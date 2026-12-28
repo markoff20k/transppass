@@ -10,6 +10,7 @@ import {
   describeFailureCode,
   failureModeByCode,
   resolveFailureFlags,
+  scheduleDay,
   subsystemByCode,
   type EventsSummary,
   type FailureCodeRule,
@@ -856,7 +857,7 @@ async function vehicleBacklog(deps: EventsInsightDeps, input: PendenciasInput) {
       desde: br(isoDay(b.createdAt)),
       abertaHa: waitText(now.getTime() - b.createdAt.getTime()),
       ...(b.catalogItem ? { falhaDoCatalogo: b.catalogItem.code } : {}),
-      ...(stop ? { jaNoEscopoDaParadaDe: br(isoDay(stop.plannedDate ?? stop.projectedDate)) } : { foraDeEscopo: 'ainda não entrou no escopo de nenhuma parada preventiva aberta' }),
+      ...(stop ? { jaNoEscopoDaParadaDe: br(scheduleDay(stop.plannedDate ?? stop.projectedDate)) } : { foraDeEscopo: 'ainda não entrou no escopo de nenhuma parada preventiva aberta' }),
     };
   };
   const bySource = new Map<string, number>();

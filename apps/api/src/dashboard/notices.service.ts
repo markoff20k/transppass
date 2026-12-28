@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { EventStatus, InspectionResult, QueueStatus, ReplacementDemandStatus, ScheduleStatus, VehicleTechnology, WorkOrderStatus } from '@prisma/client';
-import { formatDuration, VehicleStatus, type DashboardNotice, type DashboardNotices, type NoticeSeverity } from '@app/shared';
+import { formatDuration, scheduleDay, VehicleStatus, type DashboardNotice, type DashboardNotices, type NoticeSeverity } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { beforeDay, spDayOf } from '../common/schedule-day-range';
 import { NOT_CLEANING, QUEUE_STOPS_VEHICLE, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { isoDay } from '../consumption/consumption.calc';
 import { RainService } from './rain.service';
@@ -462,12 +463,12 @@ export class NoticesService {
   // --- [PCM] preventiva vencida ---------------------------------------------------------
 
   private async preventive(now: Date): Promise<DashboardNotice[]> {
-    const today = new Date(now);
-    today.setHours(0, 0, 0, 0);
+    // Vencida = dia da parada (São Paulo) antes de hoje; `beforeDay` não pega o "só data" de hoje.
+    const before = beforeDay(spDayOf(now));
     const rows = await this.prisma.scheduledMaintenance.findMany({
       where: {
         status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] },
-        OR: [{ plannedDate: { lt: today } }, { plannedDate: null, projectedDate: { lt: today } }],
+        OR: [...before.map((f) => ({ plannedDate: f })), ...before.map((f) => ({ plannedDate: null, projectedDate: f }))],
       },
       orderBy: { projectedDate: 'asc' },
       take: PREVENTIVE_MAX,
@@ -480,7 +481,7 @@ export class NoticesService {
         severity: 'warning',
         kind: 'preventive',
         area: 'PCM',
-        title: `Preventiva ${s.package.name} do carro ${carLabel(s.vehicle)} vencida desde ${fmtDay(isoDay(date))}, carro rodando`,
+        title: `Preventiva ${s.package.name} do carro ${carLabel(s.vehicle)} vencida desde ${fmtDay(scheduleDay(date))}, carro rodando`,
         text: `Prevista para ${s.targetKm.toLocaleString('pt-BR')} km e ainda sem parada agendada na oficina.`,
         to: '/preventiva',
         at: date.toISOString(),

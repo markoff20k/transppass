@@ -12,6 +12,7 @@ import {
   type PreventiveBurndown,
   type PreventiveBurndownItem,
   type PreventiveBurndownStatus,
+  SCHEDULE_TZ,
 } from '@app/shared';
 import { formatNumber } from '@/lib/format';
 import { preventiveBurndownTone } from '@/lib/tones';
@@ -144,7 +145,7 @@ export function PreventiveBurndownDrawer({
     (button ?? row).focus({ preventScroll: true });
   }, [scheduling]);
 
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ });
   // "Próximos dias" só existe no mês em curso; num mês fechado a lista cai para a do mês.
   const current = data.month === today.slice(0, 7);
   const view: ListView = pickedView === 'upcoming' && !current ? 'month' : pickedView;

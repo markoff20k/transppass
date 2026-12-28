@@ -5,6 +5,8 @@ import { z } from 'zod';
 import {
   RECOMMENDATIONS_DISMISS_DAYS,
   RECOMMENDATIONS_REFRESH_HOURS,
+  scheduleDay,
+  scheduleStartInstant,
   type ConfirmRecommendedActionInput,
   type DismissRecommendedActionInput,
   type RecommendedAction,
@@ -25,6 +27,7 @@ import { PreventiveBurndownService } from '../../dashboard/preventive-burndown.s
 import { SchedulingService } from '../../scheduling/scheduling.service';
 import { WorkOrdersService } from '../../work-orders/work-orders.service';
 import { FLEET_UNIVERSE } from '../../dashboard/fleet-group';
+import { daySpan, inDays, spDayOf } from '../../common/schedule-day-range';
 import { classifyFoundDefect, FOUND_DEFECT_FAMILIES, type FoundDefectFamilyKey } from '../../dashboard/found-defects';
 import { STREET_RULE_SHORT } from '../street-guard';
 import { addDays, REINCIDENCE_WINDOW_DAYS, reincidenceByVehicle, type BreakdownRecord } from '../../dashboard/critical-cars';
@@ -373,24 +376,25 @@ export class RecommendedActionsService implements OnApplicationBootstrap {
   private async parts(now: Date, timeline: Awaited<ReturnType<SchedulingService['timeline']>>): Promise<EngineParts> {
     const today = brtDay(now);
     const until = addDays(today, PARTS_DAYS);
-    const schedules = await this.prisma.scheduledMaintenance.findMany({
-      where: {
-        status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] },
-        OR: [
-          { plannedDate: { gte: brtStart(today), lt: brtStart(addDays(until, 1)) } },
-          { plannedDate: null, projectedDate: { gte: brtStart(today), lt: brtStart(addDays(until, 1)) } },
-        ],
-        kitSeparation: { is: null },
-        vehicle: FLEET_UNIVERSE,
-      },
-      select: { vehicleId: true, packageId: true, plannedDate: true, projectedDate: true, package: { select: { name: true } } },
-    });
-    const preventives: EngineParts['preventives'] = schedules.map((s) => ({ vehicleId: s.vehicleId, packageName: s.package.name, day: brtDay(s.plannedDate ?? s.projectedDate) }));
+    // Superconjunto dos dias de São Paulo no banco; `inDays` corta as bordas (o "só data" de hoje e o de depois de `until`).
+    const span = daySpan(today, until);
+    const schedules = (
+      await this.prisma.scheduledMaintenance.findMany({
+        where: {
+          status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] },
+          OR: [{ plannedDate: span }, { plannedDate: null, projectedDate: span }],
+          kitSeparation: { is: null },
+          vehicle: FLEET_UNIVERSE,
+        },
+        select: { vehicleId: true, packageId: true, plannedDate: true, projectedDate: true, package: { select: { name: true } } },
+      })
+    ).filter((s) => inDays(s.plannedDate ?? s.projectedDate, today, until));
+    const preventives: EngineParts['preventives'] = schedules.map((s) => ({ vehicleId: s.vehicleId, packageName: s.package.name, day: scheduleDay(s.plannedDate ?? s.projectedDate) }));
     const pkgs: string[] = schedules.map((s) => s.packageId);
     for (const t of timeline) {
       if (t.scheduleId || !t.nextPackageId || !t.projectedWindowDate) continue;
       // Só as que vencem de hoje a 7 dias: a atrasada é outro problema (a lista da tolerância cuida dela).
-      const day = t.projectedWindowDate.slice(0, 10);
+      const day = spDayOf(new Date(t.projectedWindowDate));
       if (day > until || day < today) continue;
       preventives.push({ vehicleId: t.vehicleId, packageName: t.nextPackageName ?? 'Preventiva', day });
       pkgs.push(t.nextPackageId);
@@ -520,8 +524,8 @@ Regras:
       const day = input.plannedDate ?? p.detail.plannedDate;
       if (!day) throw new BadRequestException('Escolha o dia da parada');
       if (day < brtDay(new Date())) throw new BadRequestException('O dia da parada não pode ser no passado');
-      // A hora de início escolhida na confirmação (Brasília); sem ela, 8h como antes. O schema só
-      // aceita até 20h59, para o instante cair no mesmo dia em UTC e toda tela mostrar o mesmo dia.
+      // A hora de início escolhida na confirmação (Brasília, 0h a 23h59); sem ela, 8h como antes. O
+      // instante sai de scheduleStartInstant e toda tela lê o dia por scheduleDay (fuso de São Paulo).
       const time = input.startTime ?? '08:00';
       const [hh = 8, mm = 0] = time.split(':').map(Number);
       const from = input.startTime ? `, a partir ${hh <= 1 ? 'da' : 'das'} ${hh}h${mm ? String(mm).padStart(2, '0') : ''}` : '';
@@ -533,7 +537,7 @@ Regras:
           continue;
         }
         try {
-          const s = await this.scheduling.create({ vehicleId: v.vehicleId, packageId: t.packageId, targetKm: t.targetKm, plannedDate: new Date(`${day}T${time}:00-03:00`), backlogItemIds: [] }, actorId);
+          const s = await this.scheduling.create({ vehicleId: v.vehicleId, packageId: t.packageId, targetKm: t.targetKm, plannedDate: new Date(scheduleStartInstant(day, time)), backlogItemIds: [] }, actorId);
           results.push({ label: `${s.packageName} · carro ${label} · ${day.slice(8, 10)}/${day.slice(5, 7)}${from}`, href: '/preventiva' });
         } catch (err) {
           failures.push(`${label}: ${messageOf(err)}`);

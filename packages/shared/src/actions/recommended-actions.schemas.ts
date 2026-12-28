@@ -157,10 +157,11 @@ export interface RecommendedActions {
 }
 
 /**
- * Até que hora a parada pode começar: até 20h59 de Brasília o instante gravado cai no mesmo dia
- * em UTC, e toda tela que lê o dia da parada (pelo fuso ou pela data UTC) mostra o mesmo dia.
+ * Até que hora a parada pode começar: o dia todo de Brasília. O instante sai de
+ * `scheduleStartInstant` e toda tela lê o dia por `scheduleDay` (fuso de São Paulo), então uma
+ * parada às 23h59 continua no dia escolhido.
  */
-export const RECOMMENDED_ACTION_LAST_START = '20:59';
+export const RECOMMENDED_ACTION_LAST_START = '23:59';
 
 /** Confirmação: os carros que seguem marcados e, na preventiva antecipada, o dia e a hora de início. */
 export const confirmRecommendedActionSchema = z.object({
@@ -169,10 +170,10 @@ export const confirmRecommendedActionSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Escolha o dia')
     .optional(),
-  /** Hora de início da parada (HH:mm, Brasília), de 00:00 a 20:59; sem ela, 08:00. */
+  /** Hora de início da parada (HH:mm, Brasília), de 00:00 a 23:59; sem ela, 08:00. */
   startTime: z
     .string()
-    .regex(/^([01]\d|20):[0-5]\d$/, 'A parada começa entre 0h e 20h59')
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'A hora de início vai de 0h a 23h59')
     .optional(),
 });
 export type ConfirmRecommendedActionInput = z.infer<typeof confirmRecommendedActionSchema>;

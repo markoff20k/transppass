@@ -8,6 +8,7 @@ import {
   VEHICLE_CLASS_LABELS,
   VEHICLE_TECHNOLOGY_LABELS,
   preventiveAdherenceTone,
+  scheduleDay,
   type FleetGroupFilter,
   type FleetMakeModel,
   type PreventiveBurndown,
@@ -21,6 +22,7 @@ import {
   type VehicleClass,
 } from '@app/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
+import { scheduleSortKey } from '../../common/schedule-day-range';
 import { fleetFacets, resolveFleetGroup } from '../../dashboard/fleet-group';
 import {
   HISTORY_DAYS,
@@ -554,11 +556,12 @@ async function openSchedule(prisma: PrismaService, vehicleId: string): Promise<{
     where: { vehicleId, status: { in: OPEN_SCHEDULE } },
     select: { id: true, status: true, plannedDate: true, projectedDate: true, package: { select: { name: true } } },
   });
-  const when = (r: (typeof rows)[number]) => (r.status === 'IN_EXECUTION' ? 0 : (r.plannedDate ?? r.projectedDate).getTime());
-  const first = [...rows].sort((a, b) => when(a) - when(b))[0];
+  // Dia e hora de São Paulo (o "só data" é meia-noite UTC: o instante cru o leria no dia anterior).
+  const when = (r: (typeof rows)[number]) => (r.status === 'IN_EXECUTION' ? '' : scheduleSortKey(r.plannedDate ?? r.projectedDate));
+  const first = [...rows].sort((a, b) => when(a).localeCompare(when(b)))[0];
   if (!first) return null;
   const date = first.plannedDate ?? first.projectedDate;
-  return { id: first.id, status: first.status, quando: date ? brtDay(date) : null, pacote: first.package?.name ?? null };
+  return { id: first.id, status: first.status, quando: date ? scheduleDay(date) : null, pacote: first.package?.name ?? null };
 }
 
 /**

@@ -6,8 +6,12 @@ import {
   KIT_STATUS_LABELS,
   ReasonCodeList,
   SCHEDULE_STATUS_LABELS,
+  SCHEDULE_TZ,
   ScheduleStatus,
   VEHICLE_TECHNOLOGY_LABELS,
+  scheduleDay,
+  scheduleStartInstant,
+  scheduleStartTime,
   type KitSeparationRow,
   type KmTimelineRow,
   type ReasonCode,
@@ -15,7 +19,7 @@ import {
   type ScheduleSummary,
 } from '@app/shared';
 import { ApiError, api } from '@/lib/api-client';
-import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber, formatScheduleDay } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { usePageHeader } from '@/components/shell/page-header.context';
 import { Drawer } from '@/components/ui/drawer';
@@ -33,6 +37,7 @@ import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Kpi, KpiRow } from '@/components/ui/kpi-console';
+import { InfoTip } from '@/components/ui/info-tip';
 import { useUiPref } from '@/features/auth/use-ui-pref';
 import { PreventiveRangeList } from '@/components/events/preventive-range';
 import { RangeBandBadge } from '@/components/scheduling/range-band-tip';
@@ -97,6 +102,7 @@ export function SchedulingPage() {
   const dueSoon = rows.filter((r) => r.alert === 'due-soon').length;
   const scheduled = (schedules.data ?? []).length;
   const kitsLate = (kits.data ?? []).filter((k) => k.isLate || k.isDueToday).length;
+  const kitsOverdue = (kits.data ?? []).filter((k) => k.isLate).length;
   // A leitura de cada indicador sai do que a tela já carregou: quantos ainda sem parada, a próxima parada, kits pendentes.
   const overdueNoStop = rows.filter((r) => r.alert === 'overdue' && !r.scheduleStatus).length;
   const dueSoonNoStop = rows.filter((r) => r.alert === 'due-soon' && !r.scheduleStatus).length;
@@ -105,10 +111,13 @@ export function SchedulingPage() {
   // Carro que deixou uma janela sem serviço e já entrou na faixa da seguinte: a linha diz "pulou a janela".
   const skippedWindow = rows.filter((r) => r.preventive?.skipped).length;
   // "Próxima" é a primeira parada de hoje em diante; parada com a data já passada não é próxima.
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ });
+  // O dia de cada parada no calendário de São Paulo (AAAA-MM-DD), comparável com `today`.
   const nextStop = (schedules.data ?? [])
     .map((s) => s.plannedDate ?? s.projectedDate)
-    .filter((d) => !!d && d.slice(0, 10) >= today)
+    .filter((d): d is string => !!d)
+    .map(scheduleDay)
+    .filter((d) => d >= today)
     .sort()[0];
   const stopsNoKit = (schedules.data ?? []).filter((s) => !s.kitReady).length;
   // O dia de cada parada, para a coluna Parada da linha do tempo (a linha traz só o id e o estado).
@@ -129,7 +138,7 @@ export function SchedulingPage() {
   const stopFilters = useTableFilters('preventiva.paradas', schedules.data ?? [], [
     { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => `${s.vehicleCode} ${carLabel(s.vehicleCode)}`, placeholder: 'Carro' },
     { key: 'package', kind: 'select', label: 'pacote', get: (s) => s.packageName },
-    { key: 'date', kind: 'text', label: 'data', get: (s) => formatDate(s.plannedDate ?? s.projectedDate), placeholder: 'dd/mm' },
+    { key: 'date', kind: 'text', label: 'data', get: (s) => formatScheduleDay(s.plannedDate ?? s.projectedDate), placeholder: 'dd/mm' },
     { key: 'kit', kind: 'select', label: 'kit', get: (s) => gateText(s.kitReady), renamed: GATE_RENAMED },
     { key: 'team', kind: 'select', label: 'equipe', get: (s) => gateText(s.teamReserved), renamed: GATE_RENAMED },
     { key: 'status', kind: 'select', label: 'estado', get: (s) => SCHEDULE_STATUS_LABELS[s.status] },
@@ -150,7 +159,11 @@ export function SchedulingPage() {
   const sortedSchedules = useSortedRows(stopFilters.rows, stopSort, {
     vehicle: (s) => carLabel(s.vehicleCode),
     package: (s) => s.packageName,
-    date: (s) => s.plannedDate ?? s.projectedDate,
+    // Pelo dia de São Paulo e depois pela hora de início: uma parada às 22h fica no seu dia.
+    date: (s) => {
+      const v = s.plannedDate ?? s.projectedDate;
+      return `${scheduleDay(v)} ${scheduleStartTime(v) ?? ''}`;
+    },
     kit: (s) => gateText(s.kitReady),
     team: (s) => gateText(s.teamReserved),
     status: (s) => SCHEDULE_STATUS_LABELS[s.status],
@@ -221,7 +234,7 @@ export function SchedulingPage() {
             !schedules.isSuccess
               ? 'não foi possível carregar'
               : nextStop
-                ? `próxima em ${formatDate(nextStop).slice(0, 5)}`
+                ? `próxima em ${formatScheduleDay(nextStop).slice(0, 5)}`
                 : scheduled > 0
                   ? 'todas com a data vencida'
                   : 'nenhuma parada programada'
@@ -241,10 +254,18 @@ export function SchedulingPage() {
           }
         />
         <Kpi
-          name="Kits para hoje"
+          name="Kits a separar"
           value={kits.isSuccess ? kitsLate : null}
           tone="warn"
-          reading={kits.isSuccess ? 'separação na véspera' : 'não foi possível carregar'}
+          reading={kits.isSuccess ? 'peças da preventiva, na véspera da parada' : 'não foi possível carregar'}
+          readingExtra={kits.isSuccess && kitsOverdue > 0 ? ` · ${kitsOverdue} ${kitsOverdue === 1 ? 'atrasado' : 'atrasados'}` : undefined}
+          tip={
+            <InfoTip label="O que é kit a separar" align="end">
+              <b>Kits a separar</b>
+              <span>O kit é o conjunto de peças que o pacote da preventiva usa. O Almoxarifado separa o kit na véspera da parada, para a oficina começar com tudo na mão.</span>
+              <span>O número soma os kits das paradas de amanhã, que vencem hoje, e os que já deviam ter sido separados.</span>
+            </InfoTip>
+          }
           action={
             kitsLate > 0
               ? {
@@ -437,7 +458,7 @@ export function SchedulingPage() {
                     <tr key={s.id} className="is-clickable" onClick={() => setPanel({ kind: 'detail', id: s.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'detail', id: s.id })}>
                       <td className="is-strong"><CarCode code={s.vehicleCode} /></td>
                       <td className="is-wrap">{s.packageName}</td>
-                      <td className="tp-muted">{s.plannedDate ? formatDate(s.plannedDate) : `prevista ${formatDate(s.projectedDate)}`}</td>
+                      <td className="tp-muted">{s.plannedDate ? formatScheduleDay(s.plannedDate) : `prevista ${formatScheduleDay(s.projectedDate)}`}</td>
                       <td><Gate ok={s.kitReady} /></td>
                       <td><Gate ok={s.teamReserved} /></td>
                       <td><span className={`tp-badge tp-badge--status ${scheduleBadge(s.status)}`}>{SCHEDULE_STATUS_LABELS[s.status]}</span></td>
@@ -479,7 +500,7 @@ export function SchedulingPage() {
                         <CarCode code={k.vehicleCode} /> <span className="tp-muted">· {k.kitName}</span>
                       </span>
                       <span className="pvr-kits__meta">
-                        {k.dueDate ? `separar até ${formatDate(k.dueDate)}` : 'sem data'} · {k.items.length} {k.items.length === 1 ? 'item' : 'itens'}
+                        {k.dueDate ? `separar até ${formatScheduleDay(k.dueDate)}` : 'sem data'} · {k.items.length} {k.items.length === 1 ? 'item' : 'itens'}
                       </span>
                     </div>
                     <span className={`tp-badge tp-badge--status ${pending ? (k.isLate ? 'tp-badge--pending' : k.isDueToday ? 'tp-badge--warning' : '') : k.status === 'CANCELLED' ? '' : 'tp-badge--success'}`}>
@@ -540,10 +561,10 @@ const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 function stopDay(s: ScheduleSummary | undefined, status: ScheduleStatus, today: string): string | null {
   const iso = s ? s.plannedDate ?? s.projectedDate : null;
   if (!iso) return null;
-  const day = new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const day = scheduleDay(iso);
   const [, m, d] = day.split('-');
   const dm = `${d}/${m}`;
-  const weekday = WEEKDAYS[new Date(`${day}T12:00:00`).getDay()];
+  const weekday = WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
   if (status === ScheduleStatus.IN_EXECUTION) return day === today ? 'desde hoje' : `desde ${weekday} ${dm}`;
   return day === today ? `hoje ${dm}` : `${weekday} ${dm}`;
 }
@@ -578,8 +599,8 @@ function Gate({ ok }: { ok: boolean }) {
 /** Reprogramar troca o dia e mantém a hora de início (Brasília) que a parada já tinha; sem data, 8h. */
 function keptStartTime(plannedDate: string | null | undefined): string {
   if (!plannedDate) return '08:00';
-  const t = new Date(plannedDate).toLocaleTimeString('sv-SE', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false });
-  return /^\d{2}:\d{2}$/.test(t) ? t : '08:00';
+  // Só a data (meia-noite UTC): a parada não tinha hora gravada, vale 8h.
+  return scheduleStartTime(plannedDate) ?? '08:00';
 }
 
 function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
@@ -664,7 +685,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           <>
             <button type="button" className="tp-btn tp-btn--ghost pvr-foot__start" onClick={close}>Fechar</button>
             {d.status !== ScheduleStatus.IN_EXECUTION && d.status !== ScheduleStatus.DONE && canPcm && (
-              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? new Date(d.plannedDate).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }) : ''); enter('reschedule'); }}>
+              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? scheduleDay(d.plannedDate) : ''); enter('reschedule'); }}>
                 Reprogramar
               </button>
             )}
@@ -689,7 +710,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           <>
             <MissingHint req={rescheduleReq} />
             <button type="button" className="tp-btn tp-btn--ghost" onClick={() => setMode('view')}>Voltar</button>
-            <button type="button" className="tp-btn tp-btn--primary" disabled={!rescheduleReq.complete || call.isPending} onClick={() => call.mutate({ path: 'reschedule', body: { toDate: new Date(`${toDate}T${keptStartTime(d?.plannedDate)}:00-03:00`).toISOString(), reasonCodeId, note: note || undefined } })}>
+            <button type="button" className="tp-btn tp-btn--primary" disabled={!rescheduleReq.complete || call.isPending} onClick={() => call.mutate({ path: 'reschedule', body: { toDate: scheduleStartInstant(toDate, keptStartTime(d?.plannedDate)), reasonCodeId, note: note || undefined } })}>
               Reprogramar
             </button>
           </>
@@ -714,9 +735,9 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
           </div>
 
           <dl className="tp-facts">
-            <div><dt>Data programada</dt><dd>{d.plannedDate ? formatDate(d.plannedDate) : <span className="tp-muted">a definir</span>}</dd></div>
-            <div><dt>Chega à janela</dt><dd>prevista {formatDate(d.projectedDate)}</dd></div>
-            <div><dt>Kit</dt><dd>{d.kit ? <>{KIT_STATUS_LABELS[d.kit.status]}{d.kit.dueDate && <span className="tp-muted"> · véspera {formatDate(d.kit.dueDate)}</span>}</> : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
+            <div><dt>Data programada</dt><dd>{d.plannedDate ? formatScheduleDay(d.plannedDate) : <span className="tp-muted">a definir</span>}</dd></div>
+            <div><dt>Chega à janela</dt><dd>prevista {formatScheduleDay(d.projectedDate)}</dd></div>
+            <div><dt>Kit</dt><dd>{d.kit ? <>{KIT_STATUS_LABELS[d.kit.status]}{d.kit.dueDate && <span className="tp-muted"> · véspera {formatScheduleDay(d.kit.dueDate)}</span>}</> : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
             <div><dt>Equipe</dt><dd>{d.reservations.length === 0 ? <span className="tp-muted">não reservada</span> : d.reservations.map((r) => `${r.headcount}× ${r.specialtyName}`).join(', ')}</dd></div>
           </dl>
 
@@ -763,7 +784,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
                   <ol className="tp-timeline">
                     {d.reschedules.map((r) => (
                       <li key={r.id}>
-                        <strong>{r.fromDate ? formatDate(r.fromDate) : 'sem data'} → {formatDate(r.toDate)}</strong>
+                        <strong>{r.fromDate ? formatScheduleDay(r.fromDate) : 'sem data'} → {formatScheduleDay(r.toDate)}</strong>
                         <span>{r.reasonCode} — {r.reasonDescription}</span>
                         <span className="tp-timeline__meta">{r.actorName ?? 'usuário'} · {formatDateTime(r.createdAt)}</span>
                         {r.note && <em className="tp-muted">{r.note}</em>}

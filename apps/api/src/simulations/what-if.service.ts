@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ScheduleStatus, WorkOrderStatus, WorkOrderType } from '@prisma/client';
-import { DAY_PLAN_SLOTS, type DayPlanItem, type VehicleTechnology, type WhatIfRequest, type WhatIfResponse } from '@app/shared';
+import { DAY_PLAN_SLOTS, scheduleDay, type DayPlanItem, type VehicleTechnology, type WhatIfRequest, type WhatIfResponse } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AvailabilityService, localDay, localMidnight, toDay } from '../metrics/availability.service';
 import { dayNumber, isoOfDay } from '../metrics/availability-model';
@@ -17,10 +17,9 @@ const PAST_TOLERANCE_MS = 5 * MIN_MS;
 const PLAN_KIND = 'garage-plan';
 const PENDING_SCHEDULE = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.RESCHEDULED];
 
-/** O dia civil de uma data da programação: meia-noite UTC exata é coluna de data (sem hora). */
+/** O dia de uma data da programação no calendário de São Paulo (meia-noite UTC exata é só a data). */
 function civilDay(d: Date): number {
-  if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) return dayNumber(d.toISOString().slice(0, 10));
-  return localDay(d);
+  return dayNumber(scheduleDay(d));
 }
 
 /**
@@ -122,11 +121,11 @@ export class WhatIfService {
     }
 
     // A próxima preventiva programada de cada carro (a data planejada, ou a projetada pelo km).
-    const scheduleDay = (s: (typeof schedules)[number]) => civilDay(s.plannedDate ?? s.projectedDate);
+    const stopDay = (s: (typeof schedules)[number]) => civilDay(s.plannedDate ?? s.projectedDate);
     const nextOf = (id: string) =>
       schedules
         .filter((s) => s.vehicleId === id)
-        .sort((a, b) => scheduleDay(a) - scheduleDay(b))[0];
+        .sort((a, b) => stopDay(a) - stopDay(b))[0];
 
     // As ações, com as datas resolvidas e o que não dá para simular recusado.
     const startOf = (iso: string | undefined) => {
@@ -146,7 +145,7 @@ export class WhatIfService {
         const toDay = dayNumber(a.toDate);
         if (toDay < today) throw new BadRequestException('A nova data da preventiva já passou: a simulação não mexe no passado.');
         const minutes = (a.durationHours ?? 7) * 60;
-        actions.push({ kind: 'MOVE_PREVENTIVE', vehicleId: a.vehicleId, from: localMidnight(scheduleDay(s)), to: Math.max(localMidnight(toDay), toDay === today ? now : 0), minutes });
+        actions.push({ kind: 'MOVE_PREVENTIVE', vehicleId: a.vehicleId, from: localMidnight(stopDay(s)), to: Math.max(localMidnight(toDay), toDay === today ? now : 0), minutes });
       } else {
         const at = startOf(a.at);
         const o = openOf.get(a.vehicleId);
@@ -176,7 +175,7 @@ export class WhatIfService {
         model: [v.model, techName(v.technology as VehicleTechnology)].filter(Boolean).join(' · '),
         tech: v.technology as VehicleTechnology,
         open: openOf.get(id) ?? null,
-        nextPreventive: next ? localMidnight(scheduleDay(next)) : null,
+        nextPreventive: next ? localMidnight(stopDay(next)) : null,
         risk: risk.cars.get(id) ?? null,
       };
     });

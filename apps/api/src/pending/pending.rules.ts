@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CleaningStatus, EventStatus, KitSeparationStatus, MaterialRequestStatus, ReplacementDemandStatus, ScheduleStatus, TaskStatus, WorkOrderStatus } from '@prisma/client';
-import { subOsNumber, type AlertSeverity, type MaintenancePendingItem, type PendingKind } from '@app/shared';
+import { scheduleDay, subOsNumber, type AlertSeverity, type MaintenancePendingItem, type PendingKind } from '@app/shared';
+import { addDaysIso, beforeDay, fmtScheduleDay, spDayOf, spDayStart } from '../common/schedule-day-range';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder } from '../common/manual-work-order';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
@@ -349,14 +350,15 @@ export class PendingRules {
 
   /** Kit da parada preventiva ainda não separado, a partir de 3 dias antes da data. */
   private async kits(now: Date): Promise<DerivedPending[]> {
-    const horizon = new Date(now.getTime() + 3 * DAY_MS);
+    // Parada até 3 dias depois de hoje, contando o dia de São Paulo (antes do 4º dia).
+    const horizonDay = addDaysIso(spDayOf(now), 4);
     const rows = await this.prisma.kitSeparation.findMany({
       where: {
         status: KitSeparationStatus.PENDING,
         // A em execução sem kit é a preventiva incluída numa OS de evento ("Encaixar preventiva"): o kit já é para agora.
         scheduledMaintenance: {
           OR: [
-            { status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] }, plannedDate: { not: null, lte: horizon } },
+            ...beforeDay(horizonDay).map((f) => ({ status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] }, plannedDate: f })),
             { status: ScheduleStatus.IN_EXECUTION },
           ],
         },
@@ -379,26 +381,30 @@ export class PendingRules {
         } satisfies DerivedPending;
       }
       const date = k.scheduledMaintenance.plannedDate!;
+      const dayStart = spDayStart(scheduleDay(date)).getTime();
       return {
         key: `kit:${k.id}`,
         kind: 'kit',
         title: `Carro ${k.scheduledMaintenance.vehicle.code}: separar o kit da preventiva`,
-        detail: `${k.kit.name} · parada em ${fmtDay(date)}`,
+        detail: `${k.kit.name} · parada em ${fmtScheduleDay(date)}`,
         vehicleCode: k.scheduledMaintenance.vehicle.code,
         href: '/preventiva',
         entity: 'ScheduledMaintenance',
         entityId: k.scheduledMaintenance.id,
-        since: new Date(date.getTime() - 3 * DAY_MS),
-        dueAt: new Date(date.getTime() - DAY_MS),
+        since: new Date(dayStart - 3 * DAY_MS),
+        dueAt: new Date(dayStart - DAY_MS),
       } satisfies DerivedPending;
     });
   }
 
   private async preventive(now: Date): Promise<DerivedPending[]> {
-    const today = new Date(now);
-    today.setHours(0, 0, 0, 0);
+    // Vencida = dia da parada (São Paulo) antes de hoje; `beforeDay` não pega o "só data" de hoje.
+    const before = beforeDay(spDayOf(now));
     const rows = await this.prisma.scheduledMaintenance.findMany({
-      where: { status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] }, OR: [{ plannedDate: { lt: today } }, { plannedDate: null, projectedDate: { lt: today } }] },
+      where: {
+        status: { in: [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED] },
+        OR: [...before.map((f) => ({ plannedDate: f })), ...before.map((f) => ({ plannedDate: null, projectedDate: f }))],
+      },
       select: { id: true, plannedDate: true, projectedDate: true, targetKm: true, package: { select: { name: true } }, vehicle: { select: { code: true } } },
     });
     return rows.map((s) => {
@@ -407,7 +413,7 @@ export class PendingRules {
         key: `preventive:${s.id}`,
         kind: 'preventive',
         title: `Carro ${s.vehicle.code}: preventiva ${s.package.name} vencida`,
-        detail: `Vencida desde ${fmtDay(date)} (${s.targetKm.toLocaleString('pt-BR')} km), carro rodando sem parada agendada.`,
+        detail: `Vencida desde ${fmtScheduleDay(date)} (${s.targetKm.toLocaleString('pt-BR')} km), carro rodando sem parada agendada.`,
         vehicleCode: s.vehicle.code,
         href: '/preventiva',
         entity: 'ScheduledMaintenance',

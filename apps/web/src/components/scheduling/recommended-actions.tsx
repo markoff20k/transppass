@@ -7,6 +7,7 @@ import {
   RECOMMENDATION_DISMISS_REASONS,
   RECOMMENDED_ACTION_KIND_LABELS,
   RECOMMENDED_ACTION_LAST_START,
+  SCHEDULE_TZ,
   type RecommendedAction,
   type RecommendedActionKind,
   type RecommendedActionVehicle,
@@ -73,9 +74,9 @@ const HOW: Record<RecommendedActionKind, string> = {
   PARTS: 'A peça não evita quebra sozinha: ela garante que as preventivas da semana não atrasem.',
 };
 
-const hourOf = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+const hourOf = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { timeZone: SCHEDULE_TZ, hour: '2-digit', minute: '2-digit' }) : '');
 const dayHourOf = (iso: string | null) =>
-  iso ? `${new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${hourOf(iso)}` : '';
+  iso ? `${new Date(iso).toLocaleDateString('pt-BR', { timeZone: SCHEDULE_TZ, day: '2-digit', month: '2-digit' })} às ${hourOf(iso)}` : '';
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 /** Depois de "Fica de fora:" a frase segue em minúscula; sigla (OS) fica como veio. */
 const lowerFirst = (text: string) => (/^[A-ZÀ-Ý][a-zà-ÿ]/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text);
@@ -529,17 +530,18 @@ function ActionPanel({
     },
   });
   const busy = confirm.isPending || dismiss.isPending;
-  const today = new Date().toLocaleDateString('sv-SE');
+  // Hoje e agora sempre no fuso de São Paulo, qualquer que seja o fuso do aparelho.
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ });
   const dayOk = !!day && day >= today;
   // No dia de hoje, a parada começa dali em diante (o simulador não mexe no passado).
-  const nowHhmm = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const nowHhmm = new Date().toLocaleTimeString('en-GB', { timeZone: SCHEDULE_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const fromPast = dayOk && day === today && isStartTime(from) && from <= nowHhmm;
   const fromOk = isStartTime(from) && !fromPast;
   // Obrigatório à vista: o botão só acende com pelo menos um carro e, na parada, o dia (de hoje em diante) e a hora.
   const req = useRequired([
     ...(pickable ? [{ id: 'ract-cars', label: 'pelo menos um carro', ok: picked.size > 0 }] : []),
     ...(action.kind === 'ADVANCE' ? [{ id: 'ract-day', label: 'dia da parada', ok: dayOk }] : []),
-    ...(action.kind === 'ADVANCE' ? [{ id: 'ract-from', label: fromPast ? 'hora de início depois de agora' : 'hora de início até 20h59', ok: fromOk }] : []),
+    ...(action.kind === 'ADVANCE' ? [{ id: 'ract-from', label: fromPast ? 'hora de início depois de agora' : 'hora de início', ok: fromOk }] : []),
   ]);
   // O antes × depois do mês: só nas ações que param carro (preventiva antecipada e encaixe).
   const simRequest = useMemo(
@@ -554,7 +556,7 @@ function ActionPanel({
         ? 'Escolha o dia da parada, de hoje em diante, para ver o que muda no mês.'
         : fromPast
           ? 'Escolha uma hora depois de agora para ver o que muda no mês.'
-          : 'Escolha a hora de início, até 20h59, para ver o que muda no mês.';
+          : 'Escolha a hora de início para ver o que muda no mês.';
   const steps = useMemo(
     () => (action.kind === 'ADVANCE' ? action.steps.map((s, i) => (i === 0 ? advanceStep(dayOk ? day : null, fromOk ? from : null, picked.size) : s)) : action.steps),
     [action.kind, action.steps, day, from, dayOk, fromOk, picked.size],
@@ -790,7 +792,7 @@ function ActionPanel({
               <label className="tp-label" htmlFor="ract-from">
                 A partir de
               </label>
-              <input id="ract-from" type="time" className="tp-input" value={from} max={RECOMMENDED_ACTION_LAST_START} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
+              <input id="ract-from" type="time" className="tp-input" value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
             </div>
           </div>
         )}
@@ -827,8 +829,8 @@ function buttonFor(kind: RecommendedActionKind, n: number, fallback: string): st
 
 /** Duração da parada simulada quando a ação não traz a do pacote: 7 h, como no motor. */
 const SIM_HOURS = 7;
-const START_RE = /^([01]\d|20):[0-5]\d$/;
-/** A parada começa entre 0h e 20h59 (o mesmo limite da API). */
+const START_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Hora de início válida (HH:mm, de 0h a 23h59 de Brasília), com o mesmo limite da API. */
 const isStartTime = (hhmm: string) => START_RE.test(hhmm) && hhmm <= RECOMMENDED_ACTION_LAST_START;
 
 /**
@@ -918,7 +920,7 @@ function ActionWhatIf({ request, day, idle }: { request: WhatIfRequest | null; d
       ? pullOutNote({ resp: data, start: mainStart }, sim.alternative && altStart ? { resp: sim.alternative, start: altStart } : null, total)
       : nowNote(data, total)
     : null;
-  const heading = data ? whatIfHeading(data) : day ? whatIfHeading(day.slice(0, 7)) : whatIfHeading(new Date().toLocaleDateString('sv-SE').slice(0, 7));
+  const heading = data ? whatIfHeading(data) : day ? whatIfHeading(day.slice(0, 7)) : whatIfHeading(new Date().toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ }).slice(0, 7));
   const legend = data ? `${data.coverage.replace(/\.$/, '')} · recalcula a cada carro marcado` : null;
   const tiles = data ? toTiles(data, { monthName: true, reference: sim.alternative, pullOutDay: day }) : placeholderTiles(day);
   const basis = data ? whatIfBasis(data) : '';
