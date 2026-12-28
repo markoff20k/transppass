@@ -15,7 +15,7 @@ import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filte
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 
-const TITLE = 'Materiais em falta';
+const TITLE = 'Pedidos aguardando peça';
 const NO_STOCK = 'Sem saldo';
 const WAITING = 'Aguardando peça';
 const COLUMNS = 8;
@@ -83,7 +83,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
         <>
           <div>
             <h3>{TITLE}</h3>
-            <span className="chart__hint">peças solicitadas para OS que não há no almoxarifado; informe a chegada para liberar o serviço</span>
+            <span className="chart__hint">peças que as OS pediram e o Almoxarifado não tem; informe a chegada para liberar o serviço</span>
           </div>
           {missing.length > 0 && <FilterTools filters={filters} />}
         </>
@@ -94,7 +94,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
       ) : error ? (
         <QueryError onRetry={onRetry} />
       ) : missing.length === 0 ? (
-        <EmptyState title="Nenhum material em falta" hint="Tudo o que as OS solicitaram tem saldo." />
+        <EmptyState title="Nenhum pedido aguardando peça" hint="Toda peça pedida pelas OS tem saldo. Material com saldo baixo ou zerado, ainda sem pedido, aparece em Kanban — Repor." />
       ) : (
         <div className="tp-table-wrap">
           <table className="tp-table tp-table--filters">
