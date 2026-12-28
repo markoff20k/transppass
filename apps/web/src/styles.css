@@ -9751,7 +9751,7 @@ button.tri-sugg__opt:disabled { cursor: default; opacity: 0.6; }
 .ract-panel__tile span, .ract-panel__tile small { font-size: var(--tp-text-sm); color: var(--color-text-secondary); }
 .ract-panel__tile strong { font-size: var(--tp-text-xl); font-weight: 700; line-height: 1.15; color: var(--color-success-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ract-panel__note { margin: 0; padding: 12px 14px; border-radius: var(--tp-radius-md); background: var(--color-surface-sunken); font-size: var(--tp-text-base); color: var(--color-text); }
-.ract-panel__cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 8px; max-height: 300px; padding: 2px; overflow: auto; }
+.ract-panel__cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-auto-rows: minmax(max-content, 1fr); align-content: start; gap: 8px; max-height: 300px; padding: 2px; overflow: auto; }
 .ract-panel__cars:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: var(--tp-radius-md); }
 .ract-panel__car { display: flex; align-items: flex-start; gap: 10px; min-height: 48px; padding: 10px 12px; border: 1.5px solid var(--color-border); border-radius: var(--tp-radius-md); background: var(--color-surface); cursor: pointer; transition: border-color var(--tp-duration-fast) var(--tp-ease); }
 .ract-panel__car:hover { border-color: var(--color-border-strong); }

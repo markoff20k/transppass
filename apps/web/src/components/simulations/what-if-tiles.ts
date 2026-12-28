@@ -1,4 +1,4 @@
-import type { WhatIfAction, WhatIfRequest, WhatIfResponse } from '@app/shared';
+import { SCHEDULE_TZ, type WhatIfAction, type WhatIfRequest, type WhatIfResponse } from '@app/shared';
 import type { WhatIfTile, WhatIfTone } from './what-if-console';
 
 /**
@@ -83,6 +83,42 @@ export function atHour(iso: string): string {
   if (!c) return '';
   if (c.h === 0 && c.m === 0) return 'à meia-noite';
   return `${c.h <= 1 ? 'à' : 'às'} ${hourLabel(iso)}`;
+}
+
+/* ---- liberação prevista --------------------------------------------------- */
+
+/** Duração da preventiva quando o pacote não traz a dele: 7 h, como no motor. */
+export const DEFAULT_STOP_HOURS = 7;
+
+/** "~7h", "~7h30", "~30 min" (horas de meia em meia). */
+export function durationLabel(hours: number): string {
+  const half = Math.max(0.5, Math.round(hours * 2) / 2);
+  const h = Math.floor(half);
+  if (h === 0) return '~30 min';
+  return half % 1 ? `~${h}h30` : `~${h}h`;
+}
+
+/**
+ * A linha da liberação de um carro: quando ele fica liberado da oficina, pelo início escolhido (dia
+ * e hora de Brasília) mais a duração da preventiva dele. A data é a do dia em que termina. Sem dia
+ * ou hora, só a duração. `hours` nulo: o pacote não tem duração conhecida e a conta usa 7 h, dito
+ * como padrão.
+ *
+ *   "Liberação prevista: 30/12 às 16h30"        "Preventiva de ~7h30"
+ *   "Liberação prevista: 30/12 às 16h (padrão de ~7h)"   "Preventiva de ~7h (padrão)"
+ */
+export function releaseLine(day: string | null | undefined, hhmm: string | null | undefined, hours: number | null | undefined): string {
+  const known = typeof hours === 'number' && hours > 0;
+  const h = known ? hours : DEFAULT_STOP_HOURS;
+  const start = day && hhmm ? Date.parse(brtIso(day, hhmm)) : NaN;
+  if (Number.isNaN(start)) return known ? `Preventiva de ${durationLabel(h)}` : `Preventiva de ${durationLabel(h)} (padrão)`;
+  const end = new Date(start + h * 3_600_000);
+  // O dia e a hora do fim lidos no fuso de São Paulo, qualquer que seja o fuso do aparelho.
+  const endDay = end.toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ });
+  const endHhmm = end.toLocaleTimeString('en-GB', { timeZone: SCHEDULE_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  // Espaços que não quebram: a data e a hora ficam juntas na mesma linha.
+  const when = `${dayMonth(endDay)} ${atHour(brtIso(endDay, endHhmm))}`.replace(/ /g, '\u00a0');
+  return known ? `Liberação prevista: ${when}` : `Liberação prevista: ${when} (padrão de\u00a0${durationLabel(h)})`;
 }
 
 type Ready = WhatIfResponse['availability']['readyAtPullOut'][number];

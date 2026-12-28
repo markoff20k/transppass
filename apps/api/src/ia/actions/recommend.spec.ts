@@ -1,4 +1,4 @@
-import { excessOf, gainOf, mkbfWith, recommend, shareOf, summaryOf, type EngineCar, type EngineFamily, type EngineInput } from './recommend';
+import { excessOf, gainOf, mkbfWith, packageHours, recommend, shareOf, summaryOf, type EngineCar, type EngineFamily, type EngineInput } from './recommend';
 import { acceptWritten, nextRun, nextWorkday, numbersIn } from './recommended-actions.service';
 
 /** Frota de teste: 100.000 km e 20 quebras em 90 dias (MKBF 5.000), R$ 90.000 de corretiva. */
@@ -174,6 +174,27 @@ describe('preventiva: encaixar, antecipar e peça', () => {
     expect(a.targets).toEqual([{ vehicleId: 'a', packageId: 'p1', packageName: 'Revisão A', targetKm: 30_000 }]);
     // 6 quebras − 2 esperadas no km dele = 4 evitáveis.
     expect(a.gain.breakdowns).toBe(4);
+    // A linha do tempo não trouxe a duração do pacote: sem horas, a tela cai no padrão de 7 h.
+    expect(a.vehicles[0]!.hours).toBeNull();
+  });
+  it('preventiva antecipada leva a duração do pacote de cada carro, em meia hora; sem duração conhecida, null', () => {
+    const t = (id: string, minutes?: number | null) => ({ vehicleId: id, packageId: `p${id}`, packageName: 'Revisão A', windowKm: 30_000, kmToWindow: 800, scheduleId: null, ...(minutes === undefined ? {} : { minutes }) });
+    const cars = ['a', 'b', 'c', 'd', 'e'].map((id) => car(id, { breakdowns: 6, km: 10_000 }));
+    const a = recommend(input({ cars, timeline: [t('a', 450), t('b', 330), t('c', 0), t('d', null), t('e', 10)] })).find((x) => x.kind === 'ADVANCE')!;
+    // 450 min = 7h30; 330 min = 5h30; pacote sem tarefa (0) e sem conta (null) = desconhecida; 10 min sobe para o mínimo de meia hora.
+    expect(Object.fromEntries(a.vehicles.map((v) => [v.vehicleId, v.hours]))).toEqual({ a: 7.5, b: 5.5, c: null, d: null, e: 0.5 });
+    // O que a confirmação grava não muda: pacote e km de cada carro, sem a duração.
+    expect(a.targets![0]).toEqual({ vehicleId: 'a', packageId: 'pa', packageName: 'Revisão A', targetKm: 30_000 });
+  });
+  it('duração do pacote em horas: meia em meia, mínimo 0,5, null sem duração', () => {
+    expect(packageHours(240)).toBe(4);
+    expect(packageHours(325)).toBe(5.5);
+    expect(packageHours(340)).toBe(5.5);
+    expect(packageHours(350)).toBe(6);
+    expect(packageHours(5)).toBe(0.5);
+    expect(packageHours(0)).toBeNull();
+    expect(packageHours(null)).toBeNull();
+    expect(packageHours(undefined)).toBeNull();
   });
   it('preventiva já vencida ou na tolerância não é "antecipar": o título e a frase dizem a situação de cada grupo', () => {
     const t = (id: string, km: number, overdue: boolean) => ({ vehicleId: id, packageId: 'p1', packageName: 'Revisão A', windowKm: 30_000, kmToWindow: km, overdue, scheduleId: null });

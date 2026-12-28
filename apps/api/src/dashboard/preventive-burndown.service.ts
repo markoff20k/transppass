@@ -81,6 +81,15 @@ interface Loaded {
   memo: BurndownMemo;
 }
 
+/**
+ * O tamanho de uma preventiva pelas tarefas dela: quantas são e a soma das previsões de execução,
+ * 60 min por tarefa sem estimativa. A mesma conta vale para "13 tarefas · ~5h30" em Preventivas para
+ * encaixar e para a duração da parada nas ações recomendadas.
+ */
+export function scopeSum(list: { minutes: number | null }[]): { tasks: number; minutes: number } {
+  return { tasks: list.length, minutes: list.reduce((t, x) => t + (x.minutes ?? 60), 0) };
+}
+
 /** Preventivas planejadas x executadas no mês (card de burndown do Dashboard). */
 @Injectable()
 export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy {
@@ -321,7 +330,7 @@ export class PreventiveBurndownService implements OnModuleInit, OnModuleDestroy 
       }),
     ]);
     const packageOf = new Map(scheduled.map((s) => [s.id, s.packageId]));
-    const sum = (list: { minutes: number | null }[]) => ({ tasks: list.length, minutes: list.reduce((t, x) => t + (x.minutes ?? 60), 0) });
+    const sum = scopeSum;
     for (const it of items) {
       const own = it.schedule && packageOf.get(it.schedule.id) === it.packageId;
       if (it.schedule && !own) it.seizeInto = null;

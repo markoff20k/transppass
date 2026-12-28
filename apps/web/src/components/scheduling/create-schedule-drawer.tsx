@@ -20,7 +20,7 @@ import { useRequired } from '@/lib/required';
 import { VehiclePicker, type PickerVehicle } from '@/components/ui/vehicle-picker';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 import { ScheduleWhatIf, stopHours } from '@/components/scheduling/schedule-what-if';
-import { AFTER_PULL_OUT, brtIso } from '@/components/simulations';
+import { AFTER_PULL_OUT, brtIso, releaseLine } from '@/components/simulations';
 
 /**
  * Parada já escolhida por quem abre o painel de fora da Preventiva (a lista de
@@ -297,6 +297,12 @@ export function CreateScheduleDrawer({
           <label className="tp-label" htmlFor="sc-time">A partir de</label>
           <input id="sc-time" className="tp-input" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
         </div>
+        {/* Quando o carro fica liberado da oficina: o início escolhido mais a duração do pacote (a mesma da simulação). */}
+        {pkg && plannedDate && startTime && (
+          <div className="is-full">
+            <span className="tp-help">{releaseLine(plannedDate, startTime, pkg.estimatedMinutes > 0 ? stopHours(pkg.estimatedMinutes) : null)}</span>
+          </div>
+        )}
       </div>
 
       {vehicleId && (

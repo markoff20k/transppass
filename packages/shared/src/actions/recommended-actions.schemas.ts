@@ -43,8 +43,9 @@ export interface RecommendedActionVehicle {
   /** O carro já tem OS aberta: fica fora da confirmação (o serviço entra por ela). */
   blocked: string | null;
   /**
-   * Horas estimadas da preventiva do carro (Encaixar preventiva), para o simulador do mês usar a
-   * mesma duração do passo "Cada previsão ganha o tempo da sua preventiva". Sem estimativa: 7 h.
+   * Horas estimadas da preventiva do carro (Encaixar preventiva e Preventiva antecipada): a soma das
+   * tarefas do pacote, de meia em meia hora. O simulador do mês e a linha "Liberação prevista" da
+   * confirmação usam essa duração. Sem estimativa (null): 7 h, dita como padrão.
    */
   hours?: number | null;
 }

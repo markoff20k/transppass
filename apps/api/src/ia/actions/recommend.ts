@@ -134,6 +134,8 @@ export interface EngineTimelineRow {
   /** Vencida pela conta do cartão (passou do limite da tolerância sem serviço). Sem o campo, vale o km: gatilho já passado. */
   overdue?: boolean;
   scheduleId: string | null;
+  /** Minutos de execução do pacote que vence (soma das tarefas, a mesma conta do encaixe). Sem o campo ou zerado: duração desconhecida. */
+  minutes?: number | null;
 }
 
 /** Onde o carro está em relação à janela: vencida só com o limite da tolerância passado; depois do gatilho e antes dele, na tolerância. */
@@ -284,6 +286,11 @@ function timeText(minutes: number): string {
   return half % 1 ? `~${h}h30` : `~${h}h`;
 }
 
+/** A duração do pacote em horas, de meia em meia (mínimo 0,5); sem duração conhecida, null (a tela usa 7 h). */
+export function packageHours(minutes: number | null | undefined): number | null {
+  return minutes && minutes > 0 ? Math.max(0.5, Math.round((minutes / 60) * 2) / 2) : null;
+}
+
 /** Chave curta e estável de um conjunto (a ordem não importa). */
 export const keyHash = (ids: string[]) => createHash('sha1').update([...ids].sort().join(',')).digest('hex').slice(0, 16);
 
@@ -318,7 +325,7 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
         ...vehicleOf(x.car, `${x.r.seizeInto!.code} · ${x.r.packageName} ${dueText(x.r.kmToTrigger)}`),
         blocked: null,
         // A duração do pacote em meia hora, para o simulador do mês na confirmação.
-        hours: x.r.minutes > 0 ? Math.max(0.5, Math.round((x.r.minutes / 60) * 2) / 2) : null,
+        hours: packageHours(x.r.minutes),
       })),
       steps: [
         n === 1
@@ -473,9 +480,11 @@ export function recommend(input: EngineInput, max = RECOMMENDATIONS_MAX_OPEN): C
             ? `Somam ${int(breaks)} quebras em 90 dias, acima da frota no mesmo km, e a preventiva de cada um vence em até ${int(Math.max(...aheadKm))} km.`
             : `Somam ${int(breaks)} quebras em 90 dias, acima da frota no mesmo km: ${where.join(', ')}.`,
       button: n === 1 ? 'Programar preventiva' : `Programar ${n} preventivas`,
-      vehicles: advance.map((x) =>
-        vehicleOf(x.car, `${x.car.breakdowns} quebras · ${x.t.packageName} ${windowText(x.t, 'vencida', 'na tolerância', 'em')}`),
-      ),
+      vehicles: advance.map((x) => ({
+        ...vehicleOf(x.car, `${x.car.breakdowns} quebras · ${x.t.packageName} ${windowText(x.t, 'vencida', 'na tolerância', 'em')}`),
+        // A duração do pacote que vence, em meia hora: a liberação prevista de cada carro e o simulador do mês na confirmação.
+        hours: packageHours(x.t.minutes),
+      })),
       steps: [
         `Programa a parada preventiva de cada carro marcado para ${dayBr(input.plannedDate)} (você pode trocar o dia e a hora).`,
         'O Almoxarifado vê o kit na véspera e a oficina reserva a equipe.',

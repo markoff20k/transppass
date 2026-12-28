@@ -23,7 +23,7 @@ import { AuditService } from '../../common/audit.service';
 import { iaName } from '../../common/brand';
 import { NotificationsService } from '../../common/notifications.service';
 import { CriticalCarsService } from '../../dashboard/critical-cars.service';
-import { PreventiveBurndownService } from '../../dashboard/preventive-burndown.service';
+import { PreventiveBurndownService, scopeSum } from '../../dashboard/preventive-burndown.service';
 import { SchedulingService } from '../../scheduling/scheduling.service';
 import { WorkOrdersService } from '../../work-orders/work-orders.service';
 import { FLEET_UNIVERSE } from '../../dashboard/fleet-group';
@@ -296,6 +296,13 @@ export class RecommendedActionsService implements OnApplicationBootstrap {
     const ids = new Set(cars.map((c) => c.vehicleId));
     const families = await this.families(from, to, ids);
     const parts = await this.parts(now, timeline);
+    // A duração do pacote que vence em cada carro: a soma das tarefas dele, como em Preventivas para encaixar.
+    const packageIds = [...new Set(timeline.flatMap((t) => (t.nextPackageId && ids.has(t.vehicleId) ? [t.nextPackageId] : [])))];
+    const tasks = packageIds.length
+      ? await this.prisma.maintenanceTask.findMany({ where: { packageId: { in: packageIds } }, select: { packageId: true, estimatedMinutes: true } })
+      : [];
+    const minutesOf = (packageId: string | null) =>
+      packageId ? scopeSum(tasks.filter((t) => t.packageId === packageId).map((t) => ({ minutes: t.estimatedMinutes }))).minutes : null;
     const today = brtDay(now);
     return {
       baseline: { from, to, km: cc.km, breakdowns: cc.totals.breakdowns, correctiveCost: cc.totals.correctiveCost },
@@ -316,7 +323,7 @@ export class RecommendedActionsService implements OnApplicationBootstrap {
         })),
       timeline: timeline
         .filter((t) => ids.has(t.vehicleId))
-        .map((t) => ({ vehicleId: t.vehicleId, packageId: t.nextPackageId, packageName: t.nextPackageName, windowKm: t.nextWindowKm, kmToWindow: t.kmToWindow, overdue: t.alert === 'overdue', scheduleId: t.scheduleId })),
+        .map((t) => ({ vehicleId: t.vehicleId, packageId: t.nextPackageId, packageName: t.nextPackageName, windowKm: t.nextWindowKm, kmToWindow: t.kmToWindow, overdue: t.alert === 'overdue', scheduleId: t.scheduleId, minutes: minutesOf(t.nextPackageId) })),
       parts,
       today,
       plannedDate: nextWorkday(today),

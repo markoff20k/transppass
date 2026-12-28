@@ -16,6 +16,7 @@ import {
   type WhatIfRequest,
   type WhatIfResponse,
   WHAT_IF_MAX_CARS,
+  WHAT_IF_MAX_HOURS,
 } from '@app/shared';
 import { api, ApiError } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
@@ -41,6 +42,8 @@ import {
   inShop,
   PULL_OUT_HOUR,
   pullOutNote,
+  DEFAULT_STOP_HOURS,
+  releaseLine,
   toTiles,
   useWhatIf,
   whatIfBasis,
@@ -774,6 +777,7 @@ function ActionPanel({
                         <CarText text={label} />
                       </strong>
                       <small>{v.blocked ? `Fica de fora: ${lowerFirst(v.blocked)}` : v.note}</small>
+                      {action.kind === 'ADVANCE' && !v.blocked && <small>{releaseLine(dayOk ? day : null, fromOk ? from : null, v.hours)}</small>}
                     </span>
                   </label>
                 );
@@ -830,17 +834,18 @@ function buttonFor(kind: RecommendedActionKind, n: number, fallback: string): st
 /* ---- antes × depois do mês (simulador "e se") ------------------------------------------- */
 
 /** Duração da parada simulada quando a ação não traz a do pacote: 7 h, como no motor. */
-const SIM_HOURS = 7;
+const SIM_HOURS = DEFAULT_STOP_HOURS;
 const START_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Hora de início válida (HH:mm, de 0h a 23h59 de Brasília), com o mesmo limite da API. */
 const isStartTime = (hhmm: string) => START_RE.test(hhmm) && hhmm <= RECOMMENDED_ACTION_LAST_START;
 
 /**
  * O pedido ao simulador para a ação: segurar os carros marcados para preventiva. Na preventiva
- * antecipada, no dia e na hora escolhidos, pelo mês da parada, 7 h cada; no encaixe, a partir de
- * agora (o carro já está na oficina: a hora parada vira preventiva), pela duração do pacote de cada
- * carro (a mesma do passo "Cada previsão ganha o tempo da sua preventiva"). Carros com a mesma
- * duração vão na mesma ação, no máximo 20 por ação. `undefined`: a ação não para carro e a janela
+ * antecipada, no dia e na hora escolhidos, pelo mês da parada; no encaixe, a partir de agora (o
+ * carro já está na oficina: a hora parada vira preventiva). Nos dois, pela duração do pacote de cada
+ * carro (a mesma da linha "Liberação prevista" e do passo "Cada previsão ganha o tempo da sua
+ * preventiva"); sem duração conhecida, 7 h. Carros com a mesma duração vão na mesma ação, no máximo
+ * 20 por ação. `undefined`: a ação não para carro e a janela
  * não mostra o bloco; `null`: o bloco aparece, mas ainda falta carro, dia ou hora.
  */
 function whatIfRequestFor(kind: RecommendedActionKind, vehicles: RecommendedActionVehicle[], day: string, from: string, ready: boolean): WhatIfRequest | null | undefined {
@@ -850,7 +855,7 @@ function whatIfRequestFor(kind: RecommendedActionKind, vehicles: RecommendedActi
   const start = kind === 'ADVANCE' ? brtIso(day, from) : undefined;
   const byHours = new Map<number, string[]>();
   for (const v of vehicles) {
-    const h = kind === 'SEIZE' && v.hours && v.hours > 0 ? v.hours : SIM_HOURS;
+    const h = v.hours && v.hours > 0 ? Math.min(v.hours, WHAT_IF_MAX_HOURS) : SIM_HOURS;
     byHours.set(h, [...(byHours.get(h) ?? []), v.vehicleId]);
   }
   const actions: WhatIfAction[] = [];
