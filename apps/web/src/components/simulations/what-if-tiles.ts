@@ -77,10 +77,11 @@ export function hourLabel(iso: string): string {
   return c.m ? `${c.h}h${String(c.m).padStart(2, '0')}` : `${c.h}h`;
 }
 
-/** "à 0h", "à 1h", "às 9h" (crase pelo número da hora). */
+/** "à meia-noite", "à 0h30", "à 1h", "às 9h" (crase pelo número da hora). */
 export function atHour(iso: string): string {
   const c = brtClock(iso);
   if (!c) return '';
+  if (c.h === 0 && c.m === 0) return 'à meia-noite';
   return `${c.h <= 1 ? 'à' : 'às'} ${hourLabel(iso)}`;
 }
 
@@ -198,33 +199,40 @@ export interface WhatIfRun {
 }
 
 /**
- * A linha do relógio: quando uma das horas tira carros da saída, compara com a outra. Devolve
- * nulo quando nenhuma das duas tira carro da saída (não há o que avisar).
+ * A linha do relógio. A frase sempre parte da hora que a pessoa escolheu (`chosen`); a outra hora
+ * (`other`, a comparação do sistema) só entra como conselho. Nulo quando nenhuma das duas tira carro
+ * da saída das 4h (não há o que avisar).
  *
- *   "Começando à 0h, os 5 carros não ficam prontos para a saída de 26/12. Às 9h, depois da saída,
- *    nenhum carro falta."
+ *   escolheu 0h:   "Começando à meia-noite, os 5 carros não ficam prontos para a saída das 4h de
+ *                   29/12. Começando às 9h, depois da saída, todos ficam prontos."
+ *   escolheu 4h01: "Começando às 4h01, depois da saída das 4h, os 5 carros ficam prontos para a saída
+ *                   de 29/12. Antes das 4h, eles não ficariam prontos."
  *
  * `total`: quantos carros a ação segura (para "os 5 carros" × "3 dos 5 carros").
  */
-export function pullOutNote(a: WhatIfRun, b: WhatIfRun | null | undefined, total: number): string | null {
-  const runs = [a, ...(b ? [b] : [])].sort((x, y) => minutesOf(x.start) - minutesOf(y.start));
-  const early = runs[0] ?? a;
-  const late = runs[1] ?? null;
-  const hit = pickReady(early.resp);
-  if (!hit || hit.carsDelta >= 0) {
-    // Só a hora mais tarde tira carro (ex.: liberar depois): diz sem comparar.
-    const lateHit = late ? pickReady(late.resp) : null;
-    if (!late || !lateHit || lateHit.carsDelta >= 0) return null;
-    return `Começando ${atHour(late.start)}, ${missing(-lateHit.carsDelta, total)} para a saída de ${dayMonth(lateHit.day)}.`;
+export function pullOutNote(chosen: WhatIfRun, other: WhatIfRun | null | undefined, total: number): string | null {
+  const own = pickReady(chosen.resp);
+  const at = atHour(chosen.start);
+  if (own && own.carsDelta < 0) {
+    const first = `Começando ${at}, ${missing(-own.carsDelta, total)} para a saída das ${PULL_OUT_HOUR}h de ${dayMonth(own.day)}.`;
+    if (!other) return first;
+    // A outra hora tira carro de outra saída (ex.: parada à noite que invade a madrugada): não serve de conselho.
+    const altWorst = pickReady(other.resp);
+    if (altWorst && altWorst.carsDelta < 0 && altWorst.day !== own.day) return first;
+    const alt = pickReady(other.resp, own.day);
+    const n = alt ? -alt.carsDelta : 0;
+    const altAt = `Começando ${atHour(other.start)}${isAfterPullOut(other.start) ? ', depois da saída' : ''}`;
+    if (n <= 0) return `${first} ${altAt}, ${total === 1 ? 'o carro fica pronto' : 'todos ficam prontos'}.`;
+    if (n < -own.carsDelta) return `${first} ${altAt}, ${n === 1 ? 'só 1 carro não fica pronto' : `só ${num(n)} carros não ficam prontos`}.`;
+    return first;
   }
-  const first = `Começando ${atHour(early.start)}, ${missing(-hit.carsDelta, total)} para a saída de ${dayMonth(hit.day)}.`;
-  if (!late) return first;
-  const lateHit = pickReady(late.resp, hit.day);
-  const n = lateHit ? -lateHit.carsDelta : 0;
-  const at = capitalize(atHour(late.start));
-  const after = isAfterPullOut(late.start) ? ', depois da saída' : '';
-  if (n <= 0) return `${first} ${at}${after}, ${total === 1 ? 'o carro fica pronto' : 'nenhum carro falta'}.`;
-  return `${first} ${at}${after}, ${n === 1 ? 'ainda falta 1 carro' : `ainda faltam ${num(n)} carros`}.`;
+  // A hora escolhida não tira carro da saída: só vale avisar se a outra hora tiraria.
+  const alt = other ? pickReady(other.resp) : null;
+  if (!other || !alt || alt.carsDelta >= 0) return null;
+  const when = isAfterPullOut(chosen.start) ? `, depois da saída das ${PULL_OUT_HOUR}h,` : '';
+  const ok = `Começando ${at}${when} ${total === 1 ? 'o carro fica pronto' : total > 0 ? `os ${num(total)} carros ficam prontos` : 'todos os carros ficam prontos'} para a saída de ${dayMonth(alt.day)}.`;
+  const before = isAfterPullOut(other.start) ? `Depois das ${PULL_OUT_HOUR}h` : `Antes das ${PULL_OUT_HOUR}h`;
+  return `${ok} ${before}, ${wouldMiss(-alt.carsDelta, total)}.`;
 }
 
 function missing(n: number, total: number): string {
@@ -233,13 +241,11 @@ function missing(n: number, total: number): string {
   return n === 1 ? '1 carro não fica pronto' : `${num(n)} carros não ficam prontos`;
 }
 
-function capitalize(s: string): string {
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-}
-
-function minutesOf(iso: string): number {
-  const d = Date.parse(iso);
-  return Number.isNaN(d) ? 0 : d;
+/** O mesmo que `missing`, no condicional: a hora que a pessoa não escolheu. */
+function wouldMiss(n: number, total: number): string {
+  if (total > 0 && n >= total) return total === 1 ? 'ele não ficaria pronto' : 'eles não ficariam prontos';
+  if (total > 0) return `${num(n)} dos ${num(total)} carros não ${n === 1 ? 'ficaria pronto' : 'ficariam prontos'}`;
+  return n === 1 ? '1 carro não ficaria pronto' : `${num(n)} carros não ficariam prontos`;
 }
 
 /** A hora já passou da saída das 4h. */

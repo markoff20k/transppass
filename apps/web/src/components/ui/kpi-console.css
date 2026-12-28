@@ -62,6 +62,12 @@
   --k: 1;
   min-width: 0;
 }
+/* O container cria um contexto de empilhamento: com a dica de um indicador aberta, a fileira sobe
+   acima do cartão seguinte, senão o painel da dica fica por baixo dele. */
+.kc:has(.tp-tip:hover, .tp-tip:focus-within, .tp-tip.is-open) {
+  position: relative;
+  z-index: var(--tp-z-dropdown);
+}
 .kc *,
 .kc *::before,
 .kc *::after {

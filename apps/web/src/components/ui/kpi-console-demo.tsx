@@ -19,7 +19,7 @@ export function KpiConsoleDemo() {
           distribution={[{ tone: 'pending', value: 32, label: 'vencidas' }, { tone: 'warn', value: 66, label: 'a vencer' }, { tone: 'good', value: 340, label: 'no prazo' }, { tone: 'neutral', value: 18, label: 'sem janela' }]} />
         <Kpi name="Vencem em 1.000 km" value={66} tone="warn" reading="faltam até 1.000 km" readingExtra=" · 41 sem parada" {...act('b', 'Ver os 66 carros')} />
         <Kpi name="Paradas programadas" value={2} reading="próxima em 23/12" readingExtra=" · 1 sem kit" action={{ label: 'Ver as paradas', short: 'Ver', onClick: () => undefined }} />
-        <Kpi name="Kits para hoje" value={0} tone="warn" reading="separação em D-1" status={{ label: 'Nada a separar', good: true }} />
+        <Kpi name="Kits a separar" value={0} tone="warn" reading="peças da preventiva, na véspera da parada" status={{ label: 'Nada a separar', good: true }} />
       </KpiRow>
 
       <h3>Seis contagens</h3>
@@ -74,7 +74,7 @@ export function KpiConsoleDemo() {
         <Kpi name="Km rodados" value="0" unit="km" noData />
       </KpiRow>
       <KpiRow label="Exemplo: zero">
-        <Kpi name="Kits para hoje" value={0} tone="warn" reading="separação em D-1" status={{ label: 'Nada a separar', good: true }} />
+        <Kpi name="Kits a separar" value={0} tone="warn" reading="peças da preventiva, na véspera da parada" status={{ label: 'Nada a separar', good: true }} />
         <Kpi name="Falhas de segurança" value={0} tone="danger" reading="nenhuma em aberto" status={{ label: 'Tudo liberado', good: true }} />
         <Kpi name="Reservas na rua" value={0} reading="nenhuma reserva em linha" />
         <Kpi name="Relógio acumulado" value="0" unit="h" reading="nenhuma OS aberta" />
@@ -91,7 +91,7 @@ export function KpiConsoleDemo() {
           <Kpi name="Janelas vencidas" value={32} tone="pending" reading="passaram do km" {...act('n1', 'Ver os 32 carros')} />
           <Kpi name="Vencem em 1.000 km" value={66} tone="warn" reading="faltam até 1.000 km" />
           <Kpi name="Paradas" value={2} reading="próxima em 23/12" />
-          <Kpi name="Kits para hoje" value={0} tone="warn" reading="separação em D-1" />
+          <Kpi name="Kits a separar" value={0} tone="warn" reading="peças da preventiva, na véspera da parada" />
           <Kpi name="Custo" value="R$ 12.430" reading="no mês" />
         </KpiRow>
       </div>
