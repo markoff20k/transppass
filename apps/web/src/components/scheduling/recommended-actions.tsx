@@ -38,6 +38,8 @@ import {
   dayMonth,
   hourLabel,
   pullOutAlternative,
+  inShop,
+  PULL_OUT_HOUR,
   pullOutNote,
   toTiles,
   useWhatIf,
@@ -868,8 +870,7 @@ function nowNote(resp: WhatIfResponse, total: number): string | null {
   const hit = [...resp.availability.readyAtPullOut].sort((a, b) => a.carsDelta - b.carsDelta)[0];
   if (!hit || hit.carsDelta >= 0) return null;
   const n = -hit.carsDelta;
-  const who = n >= total ? (total === 1 ? 'o carro não fica pronto' : `os ${total} carros não ficam prontos`) : `${n} dos ${total} carros não ${n === 1 ? 'fica pronto' : 'ficam prontos'}`;
-  return `Com a preventiva, ${who} para a saída de ${dayMonth(hit.day)}.`;
+  return `A preventiva começa agora: às ${PULL_OUT_HOUR}h de ${dayMonth(hit.day)} ${inShop(n, total)}.`;
 }
 
 /** "da 0h", "das 9h", "das 9h30". */

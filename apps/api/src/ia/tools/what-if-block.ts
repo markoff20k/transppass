@@ -251,8 +251,10 @@ export function pullOutAlternative(req: WhatIfRequest): { request: WhatIfRequest
 }
 
 /**
- * "Começando às 9h, depois da saída, nenhum carro falta na saída de 26/12. As horas e o MKBF ficam
- * iguais." Só quando a parada pedida tira carro da saída e a comparação é depois dela.
+ * "Começando às 9h, às 4h de 26/12 os 3 carros ainda saem e só recolhem na hora da parada. As horas
+ * e o MKBF ficam iguais." Só quando a parada pedida segura carro às 4h e a comparação é depois da
+ * saída. Mesmo vocabulário da web (what-if-tiles.ts, pullOutNote): o motor conta o carro como
+ * pronto na saída quando a parada ainda não começou às 4h, e a frase diz isso com todas as letras.
  */
 export function afterPullOutSentence(resp: WhatIfResponse, alt: WhatIfResponse, altStart: string): string | null {
   const hit = pickReady(resp);
@@ -260,14 +262,14 @@ export function afterPullOutSentence(resp: WhatIfResponse, alt: WhatIfResponse, 
   const lateHit = pickReady(alt, hit.day);
   const n = lateHit ? -lateHit.carsDelta : 0;
   const c = brt(Date.parse(altStart));
-  const at = atHour(c);
-  const lead = `Começando ${at}, depois da saída,`;
-  const day = ddmm(hit.day);
+  const lead = `Começando ${atHour(c)}, às 4h de ${ddmm(hit.day)}`;
+  const total = resp.cars.length;
+  const held = (k: number) => (k === 1 ? '1 carro está na oficina e não sai' : `${num(k)} carros estão na oficina e não saem`);
   // Parada longa que, começando depois, alcança a saída de outro dia: o texto diz, nunca esconde.
   const other = (alt.availability.readyAtPullOut ?? []).filter((r) => r.day !== hit.day && r.carsDelta < 0).sort((a, b) => a.day.localeCompare(b.day))[0];
-  const otherText = other ? `, mas ${-other.carsDelta === 1 ? 'falta 1 carro' : `faltam ${num(-other.carsDelta)} carros`} na de ${ddmm(other.day)}` : '';
-  const none = resp.cars.length === 1 ? 'o carro fica pronto para a saída' : 'nenhum carro falta na saída';
-  const first = n <= 0 ? `${lead} ${none} de ${day}${otherText}.` : `${lead} ainda ${n === 1 ? 'falta 1 carro' : `faltam ${num(n)} carros`} na saída de ${day}${otherText}.`;
+  const otherText = other ? `; às 4h de ${ddmm(other.day)}, ${held(-other.carsDelta)}` : '';
+  const free = total === 1 ? 'o carro ainda sai e só recolhe na hora da parada' : `os ${num(total)} carros ainda saem e só recolhem na hora da parada`;
+  const first = n <= 0 ? `${lead} ${free}${otherText}.` : `${lead} ${held(n)}${otherText}.`;
   const sameHours = Number((alt.availability.hours.after ?? 0).toFixed(1)) === Number((resp.availability.hours.after ?? 0).toFixed(1));
   const sameMkbf = (!alt.mkbf && !resp.mkbf) || (!!alt.mkbf && !!resp.mkbf && alt.mkbf.afterLow === resp.mkbf.afterLow && alt.mkbf.afterHigh === resp.mkbf.afterHigh);
   const tail = sameHours && sameMkbf ? ' As horas e o MKBF ficam iguais.' : sameHours ? ' As horas ficam iguais.' : sameMkbf ? ' O MKBF fica igual.' : '';

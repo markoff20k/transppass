@@ -199,53 +199,52 @@ export interface WhatIfRun {
 }
 
 /**
- * A linha do relógio. A frase sempre parte da hora que a pessoa escolheu (`chosen`); a outra hora
- * (`other`, a comparação do sistema) só entra como conselho. Nulo quando nenhuma das duas tira carro
- * da saída das 4h (não há o que avisar).
+ * A linha do relógio: o que acontece às 4h, hora da saída, com a hora que a pessoa escolheu
+ * (`chosen`). O motor conta o carro como pronto na saída quando a parada ainda não começou às 4h:
+ * ele sai de manhã e recolhe na hora da parada. A frase diz isso com todas as letras, sem hipótese.
+ * A outra hora (`other`, a comparação do sistema) só serve para decidir se há o que avisar e, quando
+ * a escolhida segura carro às 4h, para dizer o que fazer. Nulo quando nenhuma das duas mexe na saída.
  *
- *   escolheu 0h:   "Começando à meia-noite, os 5 carros não ficam prontos para a saída das 4h de
- *                   29/12. Começando às 9h, depois da saída, todos ficam prontos."
- *   escolheu 4h01: "Começando às 4h01, depois da saída das 4h, os 5 carros ficam prontos para a saída
- *                   de 29/12. Antes das 4h, eles não ficariam prontos."
+ *   escolheu 9h:   "A parada começa às 9h: às 4h de 29/12 os 5 carros ainda saem e só recolhem na
+ *                   hora da parada."
+ *   escolheu 0h:   "A parada começa à meia-noite: às 4h de 29/12 os 5 carros estão na oficina e não
+ *                   saem. Para eles saírem às 4h, comece a parada depois desse horário."
+ *   escolheu 22h:  "A parada começa às 22h e segue pela madrugada: às 4h de 31/12 os 5 carros estão
+ *                   na oficina e não saem."
  *
  * `total`: quantos carros a ação segura (para "os 5 carros" × "3 dos 5 carros").
  */
 export function pullOutNote(chosen: WhatIfRun, other: WhatIfRun | null | undefined, total: number): string | null {
   const own = pickReady(chosen.resp);
-  const at = atHour(chosen.start);
+  const stop = `A parada começa ${atHour(chosen.start)}`;
+  const at4 = (day: string) => `às ${PULL_OUT_HOUR}h de ${dayMonth(day)}`;
   if (own && own.carsDelta < 0) {
-    const first = `Começando ${at}, ${missing(-own.carsDelta, total)} para a saída das ${PULL_OUT_HOUR}h de ${dayMonth(own.day)}.`;
-    if (!other) return first;
-    // A outra hora tira carro de outra saída (ex.: parada à noite que invade a madrugada): não serve de conselho.
+    const n = -own.carsDelta;
+    const held = `${at4(own.day)} ${inShop(n, total)}`;
+    // A saída atingida é a do dia seguinte: a parada começa à noite e segue pela madrugada.
+    if (own.day !== chosen.start.slice(0, 10) && isAfterPullOut(chosen.start)) return `${stop} e segue pela madrugada: ${held}.`;
+    const first = `${stop}: ${held}.`;
+    // Conselho só quando começar depois da saída resolve de verdade (e não segura carro em outro dia).
+    if (!other || !isAfterPullOut(other.start)) return first;
     const altWorst = pickReady(other.resp);
-    if (altWorst && altWorst.carsDelta < 0 && altWorst.day !== own.day) return first;
-    const alt = pickReady(other.resp, own.day);
-    const n = alt ? -alt.carsDelta : 0;
-    const altAt = `Começando ${atHour(other.start)}${isAfterPullOut(other.start) ? ', depois da saída' : ''}`;
-    if (n <= 0) return `${first} ${altAt}, ${total === 1 ? 'o carro fica pronto' : 'todos ficam prontos'}.`;
-    if (n < -own.carsDelta) return `${first} ${altAt}, ${n === 1 ? 'só 1 carro não fica pronto' : `só ${num(n)} carros não ficam prontos`}.`;
-    return first;
+    if (altWorst && altWorst.carsDelta < 0) return first;
+    const who = total === 1 ? 'ele sair' : n >= total || total <= 0 ? 'eles saírem' : 'todos saírem';
+    return `${first} Para ${who} às ${PULL_OUT_HOUR}h, comece a parada depois desse horário.`;
   }
-  // A hora escolhida não tira carro da saída: só vale avisar se a outra hora tiraria.
+  // A hora escolhida não segura carro às 4h: só vale dizer quando outra hora seguraria.
   const alt = other ? pickReady(other.resp) : null;
   if (!other || !alt || alt.carsDelta >= 0) return null;
-  const when = isAfterPullOut(chosen.start) ? `, depois da saída das ${PULL_OUT_HOUR}h,` : '';
-  const ok = `Começando ${at}${when} ${total === 1 ? 'o carro fica pronto' : total > 0 ? `os ${num(total)} carros ficam prontos` : 'todos os carros ficam prontos'} para a saída de ${dayMonth(alt.day)}.`;
-  const before = isAfterPullOut(other.start) ? `Depois das ${PULL_OUT_HOUR}h` : `Antes das ${PULL_OUT_HOUR}h`;
-  return `${ok} ${before}, ${wouldMiss(-alt.carsDelta, total)}.`;
+  const one = total === 1;
+  const who = one ? 'o carro' : total > 0 ? `os ${num(total)} carros` : 'os carros';
+  if (!isAfterPullOut(chosen.start)) return `${stop} e termina antes da saída: ${at4(alt.day)} ${who} ${one ? 'sai' : 'saem'} normalmente.`;
+  return `${stop}: ${at4(alt.day)} ${who} ainda ${one ? 'sai e só recolhe' : 'saem e só recolhem'} na hora da parada.`;
 }
 
-function missing(n: number, total: number): string {
-  if (total > 0 && n >= total) return total === 1 ? 'o carro não fica pronto' : `os ${num(total)} carros não ficam prontos`;
-  if (total > 0) return `${num(n)} dos ${num(total)} carros não ${n === 1 ? 'fica pronto' : 'ficam prontos'}`;
-  return n === 1 ? '1 carro não fica pronto' : `${num(n)} carros não ficam prontos`;
-}
-
-/** O mesmo que `missing`, no condicional: a hora que a pessoa não escolheu. */
-function wouldMiss(n: number, total: number): string {
-  if (total > 0 && n >= total) return total === 1 ? 'ele não ficaria pronto' : 'eles não ficariam prontos';
-  if (total > 0) return `${num(n)} dos ${num(total)} carros não ${n === 1 ? 'ficaria pronto' : 'ficariam prontos'}`;
-  return n === 1 ? '1 carro não ficaria pronto' : `${num(n)} carros não ficariam prontos`;
+/** "os 5 carros estão na oficina e não saem", "3 dos 5 carros estão…", "o carro está na oficina e não sai". */
+export function inShop(n: number, total: number): string {
+  if (total > 0 && n >= total) return total === 1 ? 'o carro está na oficina e não sai' : `os ${num(total)} carros estão na oficina e não saem`;
+  if (total > 0) return `${num(n)} dos ${num(total)} carros ${n === 1 ? 'está na oficina e não sai' : 'estão na oficina e não saem'}`;
+  return n === 1 ? '1 carro está na oficina e não sai' : `${num(n)} carros estão na oficina e não saem`;
 }
 
 /** A hora já passou da saída das 4h. */

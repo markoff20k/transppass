@@ -114,14 +114,14 @@ describe('bloco simulacao (simular_e_se)', () => {
   });
 
   it('a frase da comparação depois da saída', () => {
-    expect(afterPullOutSentence(AT_0H, AT_9H, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, depois da saída, o carro fica pronto para a saída de 26/12. As horas e o MKBF ficam iguais.');
+    expect(afterPullOutSentence(AT_0H, AT_9H, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, às 4h de 26/12 o carro ainda sai e só recolhe na hora da parada. As horas e o MKBF ficam iguais.');
     const still = { ...AT_9H, availability: { ...AT_9H.availability, readyAtPullOut: [{ day: '2026-12-26', fleet: 300, carsDelta: -1, before: 96, after: 95.7 }] } };
-    expect(afterPullOutSentence(AT_0H_3, AT_9H, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, depois da saída, nenhum carro falta na saída de 26/12. As horas e o MKBF ficam iguais.');
-    expect(afterPullOutSentence(AT_0H, still, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, depois da saída, ainda falta 1 carro na saída de 26/12. As horas e o MKBF ficam iguais.');
+    expect(afterPullOutSentence(AT_0H_3, AT_9H, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, às 4h de 26/12 os 3 carros ainda saem e só recolhem na hora da parada. As horas e o MKBF ficam iguais.');
+    expect(afterPullOutSentence(AT_0H, still, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, às 4h de 26/12 1 carro está na oficina e não sai. As horas e o MKBF ficam iguais.');
     expect(afterPullOutSentence(AT_9H, AT_0H, '2026-12-26T09:00:00-03:00')).toBeNull();
     // Parada longa: começando às 9h ela alcança a saída do dia seguinte, e a frase diz.
     const next = { ...AT_9H, availability: { ...AT_9H.availability, readyAtPullOut: [{ day: '2026-12-27', fleet: 300, carsDelta: -3, before: 96, after: 95 }] } };
-    expect(afterPullOutSentence(AT_0H, next, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, depois da saída, o carro fica pronto para a saída de 26/12, mas faltam 3 carros na de 27/12. As horas e o MKBF ficam iguais.');
+    expect(afterPullOutSentence(AT_0H, next, '2026-12-26T09:00:00-03:00')).toBe('Começando às 9h, às 4h de 26/12 o carro ainda sai e só recolhe na hora da parada; às 4h de 27/12, 3 carros estão na oficina e não saem. As horas e o MKBF ficam iguais.');
   });
 
   it('a ferramenta roda as duas horas e devolve o bloco e a comparação prontos', async () => {
@@ -131,7 +131,7 @@ describe('bloco simulacao (simular_e_se)', () => {
     expect(simulate).toHaveBeenCalledTimes(2);
     expect(out.blocoSimulacao).toContain('titulo: Simulação · 3 carros · 26/12, da 0h às 7h');
     expect(out.blocoSimulacao).toContain('Prontos na saída de 26/12 | 285 de 300 | antes 288 | −3 carros | ruim');
-    expect(out.comparacaoDepoisDaSaida).toMatchObject({ inicio: '26/12 às 9h', frase: 'Começando às 9h, depois da saída, nenhum carro falta na saída de 26/12. As horas e o MKBF ficam iguais.', frotaAptaNaSaida: [] });
+    expect(out.comparacaoDepoisDaSaida).toMatchObject({ inicio: '26/12 às 9h', frase: 'Começando às 9h, às 4h de 26/12 os 3 carros ainda saem e só recolhem na hora da parada. As horas e o MKBF ficam iguais.', frotaAptaNaSaida: [] });
     expect(String(out.regra)).toMatch(/Copie blocoSimulacao inteiro/);
   });
 

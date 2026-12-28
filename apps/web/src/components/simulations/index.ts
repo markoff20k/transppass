@@ -20,6 +20,7 @@ export {
   avoidedText,
   withHoldStart,
   pullOutAlternative,
+  inShop,
   type WhatIfTilesOptions,
   type WhatIfRun,
 } from './what-if-tiles';
