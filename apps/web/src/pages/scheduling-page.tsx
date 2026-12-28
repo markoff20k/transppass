@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import {
   KIT_STATUS_LABELS,
+  KitSeparationStatus,
   ReasonCodeList,
   SCHEDULE_STATUS_LABELS,
   SCHEDULE_TZ,
@@ -605,17 +606,21 @@ function keptStartTime(plannedDate: string | null | undefined): string {
 
 function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { user } = useAuth();
-  const [mode, setMode] = useState<'view' | 'reschedule' | 'team'>('view');
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<'view' | 'reschedule' | 'team' | 'cancel'>('view');
   const [toDate, setToDate] = useState('');
   const [reasonCodeId, setReasonCodeId] = useState('');
   const [note, setNote] = useState('');
+  // Cancelar o agendamento tem motivo e observação próprios: o que foi escolhido em Reprogramar não vaza para cá.
+  const [cancelReasonId, setCancelReasonId] = useState('');
+  const [cancelNote, setCancelNote] = useState('');
   const [specialtyId, setSpecialtyId] = useState('');
   const [headcount, setHeadcount] = useState('1');
   const [error, setError] = useState<string | null>(null);
   // Reprogramar e reservar equipe têm menos conteúdo que o detalhe: o corpo guarda a altura que tinha, e o painel não encolhe na troca.
   const bodyRef = useRef<HTMLDivElement>(null);
   const [heldHeight, setHeldHeight] = useState<number | undefined>();
-  const enter = (next: 'reschedule' | 'team') => {
+  const enter = (next: 'reschedule' | 'team' | 'cancel') => {
     const box = bodyRef.current?.parentElement;
     if (box) {
       const cs = getComputedStyle(box);
@@ -625,7 +630,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
   };
 
   const detail = useQuery({ queryKey: ['scheduling', 'detail', id], queryFn: () => api.get<ScheduleDetail>(`/scheduling/${id}`), enabled: Boolean(id) });
-  const reasons = useQuery({ queryKey: ['reason-codes', ReasonCodeList.SCHEDULE_RESCHEDULE], queryFn: () => api.get<ReasonCode[]>(`/catalog/reason-codes?list=${ReasonCodeList.SCHEDULE_RESCHEDULE}`), enabled: mode === 'reschedule' });
+  const reasons = useQuery({ queryKey: ['reason-codes', ReasonCodeList.SCHEDULE_RESCHEDULE], queryFn: () => api.get<ReasonCode[]>(`/catalog/reason-codes?list=${ReasonCodeList.SCHEDULE_RESCHEDULE}`), enabled: mode === 'reschedule' || mode === 'cancel' });
   const specialties = useQuery({ queryKey: ['specialties'], queryFn: () => api.get<{ id: string; name: string }[]>('/catalog/specialties'), enabled: mode === 'team' });
 
   const call = useMutation({
@@ -646,6 +651,18 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
     onClose();
   };
 
+  // Cancelado, o painel fecha: a parada sai da lista, o kit sai da fila e o carro volta às Preventivas na tolerância.
+  const cancel = useMutation({
+    meta: { success: 'Agendamento cancelado' },
+    mutationFn: () => api.post<ScheduleDetail>(`/scheduling/${id}/cancel`, { reasonCodeId: cancelReasonId, note: cancelNote.trim() || undefined }),
+    onSuccess: () => {
+      onChanged();
+      void queryClient.invalidateQueries({ queryKey: ['actions'] });
+      close();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Não foi possível cancelar o agendamento. Tente novamente.'),
+  });
+
   const scopeFilters = useTableFilters('preventiva.escopo', detail.data?.scope ?? [], [
     { key: 'item', kind: 'text', label: 'item', get: (s) => s.description, placeholder: 'Descrição' },
     { key: 'kind', kind: 'select', label: 'origem', get: (s) => (s.kind === 'task' ? 'Pacote' : 'Pendência'), all: 'Todas', renamed: SCOPE_RENAMED },
@@ -663,6 +680,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
     // Vazio iria como 0 e o servidor recusa: de 1 a 20 pessoas.
     { id: 'tm-n', label: 'Pessoas', ok: Number(headcount) >= 1 && Number(headcount) <= 20 },
   ]);
+  const cancelReq = useRequired([{ id: 'cn-reason', label: 'Motivo', ok: Boolean(cancelReasonId) }]);
   const carLabel = useCarLabel();
 
   if (!id) return null;
@@ -671,6 +689,11 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
   const canStock = role === 'ESTOQUE' || role === 'ADMIN';
   const canMaint = role === 'MANUTENCAO' || role === 'ADMIN';
   const canPcm = role === 'PCM' || role === 'ADMIN';
+  // Só a parada que ainda não virou OS: com a OS aberta, quem desiste é a OS.
+  const canCancel =
+    Boolean(d) && canPcm && !d!.workOrderId && (d!.status === ScheduleStatus.PLANNED || d!.status === ScheduleStatus.CONFIRMED || d!.status === ScheduleStatus.RESCHEDULED);
+  const plannedTime = d?.plannedDate ? scheduleStartTime(d.plannedDate) : null;
+  const kitToCancel = d?.kit?.status === KitSeparationStatus.PENDING || d?.kit?.status === KitSeparationStatus.SEPARATED;
 
   return (
     <Drawer
@@ -684,7 +707,12 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
         d && mode === 'view' ? (
           <>
             <button type="button" className="tp-btn tp-btn--ghost pvr-foot__start" onClick={close}>Fechar</button>
-            {d.status !== ScheduleStatus.IN_EXECUTION && d.status !== ScheduleStatus.DONE && canPcm && (
+            {canCancel && (
+              <button type="button" className="tp-btn tp-btn--ghost is-danger" onClick={() => { setCancelReasonId(''); setCancelNote(''); setError(null); enter('cancel'); }}>
+                Cancelar agendamento
+              </button>
+            )}
+            {d.status !== ScheduleStatus.IN_EXECUTION && d.status !== ScheduleStatus.DONE && d.status !== ScheduleStatus.CANCELLED && canPcm && (
               <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? scheduleDay(d.plannedDate) : ''); enter('reschedule'); }}>
                 Reprogramar
               </button>
@@ -714,6 +742,14 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
               Reprogramar
             </button>
           </>
+        ) : mode === 'cancel' ? (
+          <>
+            <MissingHint req={cancelReq} />
+            <button type="button" className="tp-btn tp-btn--ghost" disabled={cancel.isPending} onClick={() => { setError(null); setMode('view'); }}>Voltar</button>
+            <button type="button" className="tp-btn tp-btn--danger" disabled={!cancelReq.complete || cancel.isPending} onClick={() => cancel.mutate()}>
+              {cancel.isPending ? 'Cancelando' : 'Cancelar agendamento'}
+            </button>
+          </>
         ) : mode === 'team' ? (
           <>
             <MissingHint req={teamReq} />
@@ -734,12 +770,21 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
             {d.workOrderId && <Link to={`/os/${d.workOrderId}`} className="tp-btn tp-btn--ghost tp-btn--sm">Abrir {d.workOrderCode}</Link>}
           </div>
 
+          {mode === 'cancel' ? (
+            <dl className="tp-facts pvr-cancel__facts">
+              <div><dt>Carro</dt><dd><CarCode code={d.vehicleCode} /></dd></div>
+              <div><dt>Pacote</dt><dd>{d.packageName}</dd></div>
+              <div><dt>Dia e hora</dt><dd>{d.plannedDate ? <>{formatScheduleDay(d.plannedDate)}{plannedTime && ` às ${plannedTime}`}</> : <span className="tp-muted">a definir</span>}</dd></div>
+              <div><dt>Kit</dt><dd>{d.kit ? KIT_STATUS_LABELS[d.kit.status] : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
+            </dl>
+          ) : (
           <dl className="tp-facts">
             <div><dt>Data programada</dt><dd>{d.plannedDate ? formatScheduleDay(d.plannedDate) : <span className="tp-muted">a definir</span>}</dd></div>
             <div><dt>Chega à janela</dt><dd>prevista {formatScheduleDay(d.projectedDate)}</dd></div>
             <div><dt>Kit</dt><dd>{d.kit ? <>{KIT_STATUS_LABELS[d.kit.status]}{d.kit.dueDate && <span className="tp-muted"> · véspera {formatScheduleDay(d.kit.dueDate)}</span>}</> : <span className="tp-muted">sem kit no pacote</span>}</dd></div>
             <div><dt>Equipe</dt><dd>{d.reservations.length === 0 ? <span className="tp-muted">não reservada</span> : d.reservations.map((r) => `${r.headcount}× ${r.specialtyName}`).join(', ')}</dd></div>
           </dl>
+          )}
 
           {mode === 'view' && (
             <>
@@ -818,6 +863,35 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
             </div>
           )}
 
+          {mode === 'cancel' && (
+            <div className="tp-stack">
+              <h3>Cancelar agendamento</h3>
+              <div className="pvr-cancel">
+                <div className="tp-stack">
+                  <div className="tp-field" {...cancelReq.mark('cn-reason')}>
+                    <label className="tp-label" htmlFor="cn-reason">Motivo <span className="tp-label__required">obrigatório</span></label>
+                    <select id="cn-reason" className="tp-select" value={cancelReasonId} onChange={(e) => setCancelReasonId(e.target.value)}>
+                      <option value="">Selecione</option>
+                      {(reasons.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.code} — {r.description}</option>)}
+                    </select>
+                  </div>
+                  <div className="tp-field">
+                    <label className="tp-label" htmlFor="cn-note">Observação</label>
+                    <input id="cn-note" className="tp-input" maxLength={255} value={cancelNote} onChange={(e) => setCancelNote(e.target.value)} />
+                  </div>
+                </div>
+                <div className="tp-alert tp-alert--warning">
+                  <strong>O que acontece ao confirmar</strong>
+                  <ul>
+                    <li>A parada sai da programação.</li>
+                    {kitToCancel && <li>O kit desta parada é cancelado no Almoxarifado.</li>}
+                    <li>O carro volta a aparecer sem parada em Preventivas na tolerância.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+
           {mode === 'team' && (
             <div className="tp-stack">
               <h3>Reservar equipe</h3>
@@ -837,7 +911,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
             </div>
           )}
 
-          {error && <div className="tp-alert tp-alert--danger">{error}</div>}
+          {error && <div className="tp-alert tp-alert--danger" role="alert">{error}</div>}
         </div>
       )}
     </Drawer>

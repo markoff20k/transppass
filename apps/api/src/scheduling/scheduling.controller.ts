@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
+  cancelScheduleSchema,
   createScheduleSchema,
   rescheduleSchema,
   reserveTeamSchema,
@@ -9,6 +10,7 @@ import {
   preventiveStepsQuerySchema,
   UserRole,
   type BacklogItemRow,
+  type CancelScheduleInput,
   type CreateScheduleInput,
   type KitSeparationRow,
   type KmTimelineRow,
@@ -101,6 +103,17 @@ export class SchedulingController {
     @CurrentUser('sub') actorId: string,
   ): Promise<ScheduleDetail> {
     return this.scheduling.reschedule(id, body, actorId);
+  }
+
+  /** Cancelar o agendamento da parada que ainda não virou OS, sempre com motivo. */
+  @Post(':id/cancel')
+  @Roles(UserRole.ADMIN, UserRole.PCM)
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(cancelScheduleSchema)) body: CancelScheduleInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<ScheduleDetail> {
+    return this.scheduling.cancel(id, body, actorId);
   }
 
   @Post(':id/kit/separate')

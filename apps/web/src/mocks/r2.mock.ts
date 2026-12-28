@@ -60,7 +60,7 @@ function buildTimeline(): KmTimelineRow[] {
     const windowKm = v.code === '10001' ? nextWindow(v.currentKm, 7500) - 7500 + 300 : nextWindow(v.currentKm, pkg.intervalKm);
     const kmTo = windowKm - projected;
     const days = Math.round(kmTo / (avg[v.code] ?? 200));
-    const sched = schedules.find((s) => s.vehicleCode === v.code && s.status !== ScheduleStatus.DONE);
+    const sched = schedules.find((s) => s.vehicleCode === v.code && s.status !== ScheduleStatus.DONE && s.status !== ScheduleStatus.CANCELLED);
     return {
       vehicleId: v.id,
       vehicleCode: v.code,
@@ -123,7 +123,7 @@ function detail(id: string): ScheduleDetail {
       id: `ks-${s.id}`,
       kitId: isFirst ? 'kit-1' : 'kit-3',
       kitName: isFirst ? 'Kit 7.500 km diesel' : 'Kit 10.000 km eBUS',
-      status: s.kitReady ? KitSeparationStatus.SEPARATED : KitSeparationStatus.PENDING,
+      status: s.status === ScheduleStatus.CANCELLED ? KitSeparationStatus.CANCELLED : s.kitReady ? KitSeparationStatus.SEPARATED : KitSeparationStatus.PENDING,
       separatedAt: s.kitReady ? iso(-6 * H) : null,
       confirmedAt: null,
       dueDate: s.plannedDate ? new Date(new Date(s.plannedDate).getTime() - DAY).toISOString() : null,
@@ -164,7 +164,8 @@ const backlog: Record<string, BacklogItemRow[]> = {
 };
 
 function kits(): KitSeparationRow[] {
-  return schedules.map((s) => {
+  // A parada cancelada leva o kit junto: ele sai da fila do Almoxarifado.
+  return schedules.filter((s) => s.status !== ScheduleStatus.CANCELLED).map((s) => {
     const d = detail(s.id);
     const due = d.kit?.dueDate ? new Date(d.kit.dueDate) : null;
     const today = new Date();
@@ -455,7 +456,7 @@ export const r2Handlers = [
   http.get('*/api/scheduling/packages', () => HttpResponse.json(packages)),
   http.get('*/api/scheduling/kits', () => HttpResponse.json(kits())),
   http.get('*/api/scheduling/backlog/:vehicleId', ({ params }) => HttpResponse.json(backlog[String(params.vehicleId)] ?? [])),
-  http.get('*/api/scheduling', () => HttpResponse.json(schedules)),
+  http.get('*/api/scheduling', () => HttpResponse.json(schedules.filter((s) => s.status !== ScheduleStatus.DONE && s.status !== ScheduleStatus.CANCELLED))),
   http.get('*/api/scheduling/:id', ({ params }) => HttpResponse.json(detail(String(params.id)))),
   http.post('*/api/scheduling', async ({ request }) => {
     const body = (await request.json()) as { vehicleId: string; targetKm: number; plannedDate?: string; backlogItemIds?: string[] };
@@ -472,6 +473,17 @@ export const r2Handlers = [
     const body = (await request.json()) as { toDate: string };
     const s = schedules.find((x) => x.id === params.id);
     if (s) { s.plannedDate = body.toDate; s.kitReady = false; s.teamReserved = false; s.status = ScheduleStatus.PLANNED; s.rescheduleCount += 1; }
+    return HttpResponse.json(detail(String(params.id)), { status: 201 });
+  }),
+  http.post('*/api/scheduling/:id/cancel', async ({ params, request }) => {
+    const body = (await request.json()) as { reasonCodeId?: string; note?: string };
+    const s = schedules.find((x) => x.id === params.id);
+    if (!s) return HttpResponse.json({ message: 'Parada não encontrada' }, { status: 404 });
+    if (!body.reasonCodeId) return HttpResponse.json({ message: 'Selecione o motivo' }, { status: 400 });
+    if (s.status === ScheduleStatus.CANCELLED) return HttpResponse.json({ message: 'Este agendamento já foi cancelado' }, { status: 400 });
+    if (s.status === ScheduleStatus.DONE) return HttpResponse.json({ message: 'Esta parada já foi concluída: não dá mais para cancelar' }, { status: 400 });
+    if (s.status === ScheduleStatus.IN_EXECUTION) return HttpResponse.json({ message: 'Esta parada já virou a OS-2026-000101. Para desistir dela, cancele a OS.' }, { status: 400 });
+    s.status = ScheduleStatus.CANCELLED; s.kitReady = false; s.teamReserved = false;
     return HttpResponse.json(detail(String(params.id)), { status: 201 });
   }),
   http.post('*/api/scheduling/:id/kit/separate', ({ params }) => {

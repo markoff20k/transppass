@@ -42,7 +42,7 @@ export type KitSeparationStatus = (typeof KitSeparationStatus)[keyof typeof KitS
 export const KIT_STATUS_LABELS: Record<KitSeparationStatus, string> = {
   PENDING: 'Kit pendente',
   SEPARATED: 'Kit separado',
-  CONFIRMED: 'Kit confirmado',
+  CONFIRMED: 'Kit entregue',
   CANCELLED: 'Kit cancelado',
 };
 
@@ -89,6 +89,12 @@ export const rescheduleSchema = z.object({
   note: z.string().trim().max(255).optional(),
 });
 
+/** Cancelar o agendamento: mesmo motivo obrigatório da reprogramação (a mesma lista de códigos), sem data nova. */
+export const cancelScheduleSchema = z.object({
+  reasonCodeId: z.string({ message: 'Selecione o motivo' }).uuid({ message: 'Selecione o motivo' }),
+  note: z.string().trim().max(255).optional(),
+});
+
 export const reserveTeamSchema = z.object({
   specialtyId: z.string().uuid('Selecione a especialidade'),
   headcount: z.coerce.number().int().min(1).max(20).default(1),
@@ -116,6 +122,7 @@ export interface SeizeScheduleResult {
   tasks: number;
 }
 export type RescheduleInput = z.infer<typeof rescheduleSchema>;
+export type CancelScheduleInput = z.infer<typeof cancelScheduleSchema>;
 export type ReserveTeamInput = z.infer<typeof reserveTeamSchema>;
 export type ScheduleQuery = z.infer<typeof scheduleQuerySchema>;
 

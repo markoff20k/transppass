@@ -15,6 +15,7 @@ import {
   WINDOW_ALERT_KM,
   scheduleDay,
   type BacklogItemRow,
+  type CancelScheduleInput,
   type CreateScheduleInput,
   type KitSeparationRow,
   type KmTimelineRow,
@@ -38,6 +39,7 @@ import { nextSequentialCode } from '../common/sequence';
 import { STOPS_VEHICLE } from '../common/manual-work-order';
 import { addDaysIso, dateOnly, scheduleSortKey, spDayOf } from '../common/schedule-day-range';
 import { packagesFor } from './plan-packages';
+import { closeKitRequestsInTx, separateKitInTx } from '../materials/kit-separation';
 import { planOnlySituation } from './preventive-situation';
 import { PreventiveSituationService } from './preventive-situation.service';
 
@@ -412,18 +414,20 @@ export class SchedulingService implements OnApplicationBootstrap {
           note: input.note,
         },
       });
+      // Kit já entregue na valeta continua entregue: o saldo já baixou, e voltar a pendente baixaria de novo.
+      const kitDelivered = (await tx.kitSeparation.count({ where: { scheduledMaintenanceId: id, status: KitSeparationStatus.CONFIRMED } })) > 0;
       await tx.scheduledMaintenance.update({
         where: { id },
-        data: { plannedDate: input.toDate, status: ScheduleStatus.PLANNED, kitReady: false, teamReserved: false },
+        data: { plannedDate: input.toDate, status: ScheduleStatus.PLANNED, kitReady: kitDelivered, teamReserved: false },
       });
       // Kit separado para a data antiga volta a pendente: D-1 é da nova data.
       await tx.kitSeparation.updateMany({
-        where: { scheduledMaintenanceId: id, status: { not: KitSeparationStatus.CANCELLED } },
+        where: { scheduledMaintenanceId: id, status: { notIn: [KitSeparationStatus.CANCELLED, KitSeparationStatus.CONFIRMED] } },
         data: { status: KitSeparationStatus.PENDING, separatedAt: null, confirmedAt: null },
       });
       const newDay = scheduleDayBr(input.toDate);
       await this.notifications.notifyMany(tx, [
-        { role: UserRole.ESTOQUE, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay} — ${reason.description}. Kit volta a pendente.`, entity: 'ScheduledMaintenance', entityId: id },
+        { role: UserRole.ESTOQUE, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay} — ${reason.description}. ${kitDelivered ? 'O kit já foi entregue.' : 'Kit volta a pendente.'}`, entity: 'ScheduledMaintenance', entityId: id },
         { role: UserRole.MANUTENCAO, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay} — ${reason.description}. Reserve a equipe de novo.`, entity: 'ScheduledMaintenance', entityId: id },
         { role: UserRole.PLANTAO, title: `Parada do carro ${schedule.vehicle.code} reprogramada`, body: `Nova data ${newDay}.`, entity: 'ScheduledMaintenance', entityId: id },
       ]);
@@ -442,26 +446,104 @@ export class SchedulingService implements OnApplicationBootstrap {
     return this.findOne(id);
   }
 
+  // --- Cancelar o agendamento, com motivo ------------------------------------
+
+  /**
+   * Desiste da parada que ainda não virou OS: ela sai da programação, o kit que
+   * o Almoxarifado ainda não entregou é cancelado e o carro volta a aparecer sem
+   * parada nas Preventivas na tolerância. Com a OS aberta, quem desiste é a OS.
+   * O motivo (a mesma lista da reprogramação) e quem cancelou ficam na trilha de
+   * auditoria: o histórico de reprogramação exige a nova data e entraria na
+   * contagem de reprogramações.
+   */
+  async cancel(id: string, input: CancelScheduleInput, actorId: string): Promise<ScheduleDetail> {
+    const schedule = await this.prisma.scheduledMaintenance.findUnique({
+      where: { id },
+      include: {
+        vehicle: { select: { code: true } },
+        package: { select: { name: true } },
+        kitSeparation: { select: { status: true } },
+        workOrder: { select: { code: true, status: true } },
+      },
+    });
+    if (!schedule) throw new NotFoundException('Parada não encontrada');
+    if (schedule.status === ScheduleStatus.CANCELLED) throw new BadRequestException('Este agendamento já foi cancelado');
+    if (schedule.status === ScheduleStatus.DONE) throw new BadRequestException('Esta parada já foi concluída: não dá mais para cancelar');
+    const openWorkOrder =
+      schedule.workOrder && schedule.workOrder.status !== WorkOrderStatus.RELEASED && schedule.workOrder.status !== WorkOrderStatus.CANCELLED
+        ? schedule.workOrder
+        : null;
+    if (openWorkOrder) throw new BadRequestException(`Esta parada já virou a ${openWorkOrder.code}. Para desistir dela, cancele a OS.`);
+    if (schedule.status === ScheduleStatus.IN_EXECUTION) throw new BadRequestException('A parada já está em execução: não dá mais para cancelar');
+
+    const reason = await this.prisma.reasonCode.findUnique({ where: { id: input.reasonCodeId } });
+    if (!reason || reason.list !== ReasonCodeList.SCHEDULE_RESCHEDULE || !reason.isActive) {
+      throw new BadRequestException('Código de motivo inválido para cancelar o agendamento');
+    }
+
+    const kitCancelled = await this.prisma.$transaction(async (tx) => {
+      await tx.scheduledMaintenance.update({
+        where: { id },
+        data: { status: ScheduleStatus.CANCELLED, kitReady: false, teamReserved: false },
+      });
+      // Kit pendente ou separado deixa de ser devido; o já confirmado (entregue) fica como está.
+      const kits = await tx.kitSeparation.updateMany({
+        where: { scheduledMaintenanceId: id, status: { in: [KitSeparationStatus.PENDING, KitSeparationStatus.SEPARATED] } },
+        data: { status: KitSeparationStatus.CANCELLED },
+      });
+      // Item do kit com prazo informado: o pedido de peça não fica aguardando por uma parada que não existe mais.
+      await closeKitRequestsInTx(tx, id);
+      const title = `Parada do carro ${schedule.vehicle.code} cancelada`;
+      const what = `${schedule.package.name}${schedule.plannedDate ? ` de ${scheduleDayBr(schedule.plannedDate)}` : ''} — ${reason.description}.`;
+      const kitNote =
+        kits.count > 0
+          ? 'O kit desta parada foi cancelado.'
+          : schedule.kitSeparation?.status === KitSeparationStatus.CONFIRMED
+            ? 'O kit já foi entregue.'
+            : 'Não há kit a separar para ela.';
+      await this.notifications.notifyMany(tx, [
+        { role: UserRole.ESTOQUE, title, body: `${what} ${kitNote}`, entity: 'ScheduledMaintenance', entityId: id },
+        { role: UserRole.MANUTENCAO, title, body: `${what} A equipe reservada fica livre.`, entity: 'ScheduledMaintenance', entityId: id },
+        { role: UserRole.PLANTAO, title, body: `${what} O carro segue na escala.`, entity: 'ScheduledMaintenance', entityId: id },
+      ]);
+      return kits.count > 0;
+    });
+
+    await this.audit.write({
+      actorId,
+      action: 'schedule.cancel',
+      entity: 'ScheduledMaintenance',
+      entityId: id,
+      before: {
+        status: schedule.status,
+        plannedDate: schedule.plannedDate,
+        kitReady: schedule.kitReady,
+        teamReserved: schedule.teamReserved,
+        kitStatus: schedule.kitSeparation?.status ?? null,
+      },
+      after: {
+        status: ScheduleStatus.CANCELLED,
+        reasonCodeId: reason.id,
+        reasonCode: reason.code,
+        reasonDescription: reason.description,
+        note: input.note ?? null,
+        kitCancelled,
+      },
+      reason: `${reason.code} — ${reason.description}`,
+    });
+
+    return this.findOne(id);
+  }
+
   // --- RF-25: kit em D-1 ----------------------------------------------------
 
   async separateKit(id: string, actorId: string): Promise<ScheduleDetail> {
     const sep = await this.prisma.kitSeparation.findUnique({ where: { scheduledMaintenanceId: id } });
     if (!sep) throw new BadRequestException('Esta parada não tem kit associado');
+    if (sep.status === KitSeparationStatus.CANCELLED) throw new BadRequestException('O kit desta parada foi cancelado');
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.kitSeparation.update({
-        where: { id: sep.id },
-        data: { status: KitSeparationStatus.SEPARATED, separatedById: actorId, separatedAt: new Date() },
-      });
-      await tx.scheduledMaintenance.update({ where: { id }, data: { kitReady: true } });
-      await this.notifications.notify(tx, {
-        role: UserRole.PCM,
-        title: 'Kit separado',
-        body: 'O Almoxarifado separou o kit da parada preventiva. Falta a reserva de equipe para sair da escala.',
-        entity: 'ScheduledMaintenance',
-        entityId: id,
-      });
-    });
+    // A mesma regra da fila do Almoxarifado: saldo livre para todos os itens, sem baixa (a baixa é na entrega).
+    await this.prisma.$transaction((tx) => separateKitInTx(tx, sep.id, actorId, this.notifications));
 
     await this.audit.write({ actorId, action: 'kit.separate', entity: 'KitSeparation', entityId: sep.id });
     return this.findOne(id);
