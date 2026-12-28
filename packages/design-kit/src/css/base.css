@@ -91,6 +91,13 @@ a:hover {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 22%, transparent);
 }
 
+/* Botão do sistema com foco: o mesmo princípio do campo. O botão já tem borda e relevo; o anel
+   afastado em volta dele parece uma segunda borda. A borda acende e o halo fica colado a ela. */
+.tp-btn.tp-btn:focus-visible {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 22%, transparent);
+}
 
 hr {
   border: none;
