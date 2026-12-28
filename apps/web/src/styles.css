@@ -6916,7 +6916,9 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 /* --- Histórico: desce sobre a conversa ---------------------------------- */
 .ia-history { position: absolute; inset: 8px 0 auto; z-index: 2; max-height: 72%; display: flex; flex-direction: column; margin: 0 20px; border-radius: var(--tp-radius-lg); background: var(--ia-bg); border: var(--tp-border-thin) solid var(--ia-card-line); box-shadow: var(--shadow-overlay); overflow: hidden; animation: ia-drop 200ms var(--tp-ease) both; }
 @keyframes ia-drop { from { opacity: 0; transform: translateY(-6px); } }
-.ia-history__head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 16px; font-size: 13px; font-weight: 600; color: var(--ia-ink-2); }
+.ia-history__head { display: grid; gap: 2px; padding: 12px 16px 8px; font-size: 13px; font-weight: 600; color: var(--ia-ink-2); }
+.ia-history__hint { font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--ia-mute); overflow-wrap: anywhere; }
+.ia-history__hint-icon { display: inline-block; flex: none; max-width: none; margin: 0 1px; vertical-align: -2px; color: var(--ia-ink-2); }
 /* Apagou uma conversa: o aviso fica no pé da lista, com o Desfazer, até a conversa sair de vez. */
 .ia-history__undo { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; border-top: var(--tp-border-thin) solid var(--ia-line); font-size: 13px; line-height: 1.35; color: var(--ia-ink-2); }
 .ia-history__undo-btn { flex: none; width: auto; min-height: 28px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--ia-ink); font-size: 13px; font-weight: 600; }
@@ -6930,9 +6932,18 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .ia-history__item:hover { background: transparent; }
 .ia-history__title { max-width: 100%; font-size: 14px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .ia-history__meta { font-size: 12px; color: var(--ia-mute); }
-.ia-history__del { width: 28px; min-height: 28px; height: 28px; padding: 0; margin-right: 4px; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--color-text-muted); }
-.ia-history__del svg { flex: none; max-width: none; }
+/* Perguntar de novo e Apagar: dois botões iguais (28 px), lado a lado; o foco do teclado é um anel só, por dentro. */
+.ia-history__act { display: grid; place-items: center; flex: none; width: 28px; min-height: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--tp-radius-md); background: transparent; color: var(--color-text-muted); box-shadow: none; transition: background 0.15s ease, color 0.15s ease; }
+.ia-history__act:last-child { margin-right: 4px; }
+.ia-history__act svg { flex: none; max-width: none; }
+.ia-history__act:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; box-shadow: none; }
+.ia-history__again:hover:not(:disabled), .ia-history__again:focus-visible { color: var(--ia-ink); background: var(--color-surface-hover); }
+.ia-history__again:disabled { opacity: 0.45; cursor: default; }
 .ia-history__del:hover { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 10%, transparent); }
+/* Conversa anterior chegando, ou que não chegou: no meio do painel, nunca o início no lugar dela. */
+.ia-load { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; font-size: 14px; color: var(--ia-ink-2); }
+.ia-load .ia-steps__icon { flex: none; max-width: none; }
+.ia-load-error { flex: 1; justify-content: center; min-height: 160px; }
 
 /* --- Continuação e caixa de pergunta ------------------------------------- */
 /* As perguntas de continuação ficam dentro da rolagem, logo depois da resposta. */

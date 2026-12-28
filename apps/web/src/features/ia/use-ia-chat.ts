@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IaConversation, IaConversationDetail, IaMessage, IaMessageOrigin, IaRecentQuestion, IaStreamEvent, IaToolCall } from '@app/shared';
-import { api, apiEventStream } from '@/lib/api-client';
+import { ApiError, api, apiEventStream } from '@/lib/api-client';
 import { brandText } from '@/brand/brand';
 
 /** A resposta que está chegando: texto parcial e as consultas até agora. */
@@ -43,10 +43,12 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
     staleTime: 60_000,
   });
 
-  // Conversa apagada ou de outra conta: volta para "nova".
+  // Conversa apagada ou de outra conta (o servidor respondeu que ela não existe): volta para "nova".
+  // Qualquer outra falha (servidor fora, rede) fica na conversa: o painel mostra o erro com o botão de tentar de novo.
+  const gone = detail.isError && detail.error instanceof ApiError && detail.error.body.statusCode === 404;
   useEffect(() => {
-    if (detail.isError && conversationId) onConversationCreated('');
-  }, [detail.isError, conversationId, onConversationCreated]);
+    if (gone && conversationId) onConversationCreated('');
+  }, [gone, conversationId, onConversationCreated]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
@@ -126,5 +128,5 @@ export function useIaChat(conversationId: string | null, onConversationCreated: 
     [queryClient],
   );
 
-  return { conversations, detail, recent, live, sending, optimistic, send, stop, remove };
+  return { conversations, detail, detailGone: gone, recent, live, sending, optimistic, send, stop, remove };
 }

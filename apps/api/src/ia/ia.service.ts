@@ -74,7 +74,20 @@ export class IaService {
       take: 40,
       include: { _count: { select: { messages: true } } },
     });
-    return rows.map((r) => ({ id: r.id, title: r.title, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(), messageCount: r._count.messages }));
+    // A primeira pergunta de cada conversa, numa consulta só: é o que o "Perguntar de novo" da lista envia e,
+    // nas conversas antigas gravadas com o título cortado em reticências, o título volta a ser ela.
+    const firsts = rows.length
+      ? await this.prisma.aiMessage.findMany({ where: { conversationId: { in: rows.map((r) => r.id) }, role: 'user' }, orderBy: { createdAt: 'asc' }, distinct: ['conversationId'], select: { conversationId: true, text: true } })
+      : [];
+    const firstOf = new Map(firsts.map((m) => [m.conversationId, m.text.trim()]));
+    return rows.map((r) => ({
+      id: r.id,
+      title: fullTitle(r.title, firstOf.get(r.id)),
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+      messageCount: r._count.messages,
+      firstQuestion: firstOf.get(r.id) || null,
+    }));
   }
 
   async createConversation(userId: string, title?: string, context?: string): Promise<IaConversation> {
@@ -87,10 +100,11 @@ export class IaService {
     if (!r) throw new NotFoundException('Conversa não encontrada');
     return {
       id: r.id,
-      title: r.title,
+      title: fullTitle(r.title, r.messages.find((m) => m.role === 'user')?.text),
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
       messageCount: r.messages.length,
+      firstQuestion: r.messages.find((m) => m.role === 'user')?.text.trim() || null,
       messages: r.messages.map(toMessage),
     };
   }
@@ -561,6 +575,11 @@ const clipTitle = (s: string) => {
   const at = head.lastIndexOf(' ');
   return (at >= 70 ? head.slice(0, at) : one.slice(0, 140)).replace(/[\s,;:.–-]+$/, '');
 };
+
+/** Título gravado antes da regra "sem reticências": termina em "..." ou "…". */
+export const isClippedTitle = (title: string) => /(\.\.\.|…)\s*$/.test(title);
+/** O título mostrado: o gravado, ou a primeira pergunta quando o gravado ficou cortado. */
+export const fullTitle = (title: string, firstQuestion?: string | null) => (isClippedTitle(title) && firstQuestion?.trim() ? clipTitle(firstQuestion) : title);
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 

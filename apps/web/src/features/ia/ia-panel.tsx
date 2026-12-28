@@ -14,6 +14,7 @@ import { useCarLabel } from '@/components/ui/car-code';
 import { useIa } from './ia.context';
 import { useIaChat } from './use-ia-chat';
 import { screenOf, type IaScreen } from './ia-suggestions';
+import { QueryError } from '@/components/ui/query-error';
 import { IaBot, IaName } from './ia-mark';
 import { AnswerBody, parseAnswer, plainAnswer } from './ia-blocks';
 
@@ -88,6 +89,11 @@ export function IaPanel() {
   const last = messages[messages.length - 1];
   const optimistic = chat.optimistic && !(last?.role === 'user' && last.text === chat.optimistic.text) ? chat.optimistic : null;
   const empty = messages.length === 0 && !optimistic;
+  // Conversa antiga ainda sem as mensagens: ou está chegando (carregamento), ou a carga falhou (erro com "Tentar novamente").
+  // Nunca o início no lugar dela: quem clicou numa conversa precisa ver que o clique valeu.
+  const awaiting = conversationId !== null && !chat.detail.data && !chat.sending && !optimistic && !chat.detailGone;
+  const loadingConversation = awaiting && chat.detail.isFetching;
+  const conversationFailed = awaiting && chat.detail.isError && !chat.detail.isFetching;
 
   // Quando o texto ao vivo de cada resposta apareceu. A resposta gravada só
   // anima se o ao vivo passou rápido (modo de teste); a que já animou ao vivo
@@ -119,9 +125,9 @@ export function IaPanel() {
     setRecall(null);
     void chat.send(text, { route: location.pathname, label: screen.label }, origin);
   };
-  // Uma das últimas perguntas: sempre numa conversa nova.
+  // Uma das últimas perguntas, ou a primeira pergunta de uma conversa anterior: sempre numa conversa nova.
   const askAgain = (text: string) => {
-    if (chat.sending || !enabled) return;
+    if (!text.trim() || chat.sending || !enabled) return;
     setHistoryOpen(false);
     if (conversationId === null) submit(text);
     else ask(text, 'typed');
@@ -214,6 +220,8 @@ export function IaPanel() {
   if (!open) return null;
 
   const conversations = (chat.conversations.data ?? []).filter((c) => c.id !== pendingDelete?.id && !removing.includes(c.id));
+  // A dica do ↻ só aparece quando alguma linha tem o que perguntar de novo.
+  const canAskAgain = enabled && conversations.some((c) => c.firstQuestion?.trim());
   // "Perguntar de novo" no erro: a pergunta que ficou sem resposta volta como está.
   const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.text ?? null;
   const retry = lastQuestion && enabled && !chat.sending ? () => submit(lastQuestion, 'suggestion') : undefined;
@@ -255,7 +263,17 @@ export function IaPanel() {
         {historyOpen && (
           <div className="ia-history">
             <div className="ia-history__head">
-              <span>{t.ia.history}</span>
+              <span className="ia-history__heading">{t.ia.history}</span>
+              {canAskAgain && (
+                <span className="ia-history__hint">
+                  {t.ia.historyHint.split('{icon}').map((part, i) => (
+                    <span key={i}>
+                      {i > 0 && <AskAgainIcon size={12} className="ia-history__hint-icon" />}
+                      {part}
+                    </span>
+                  ))}
+                </span>
+              )}
             </div>
             {conversations.length === 0 && !pendingDelete && <p className="ia-history__empty">{t.ia.noHistory}</p>}
             <ul>
@@ -267,8 +285,20 @@ export function IaPanel() {
                       {formatDateTime(c.updatedAt)} · {c.messageCount} {c.messageCount === 1 ? t.ia.messageOne : t.ia.messages}
                     </span>
                   </button>
-                  <button type="button" className="ia-history__del" title={t.ia.delete} aria-label={t.ia.delete} onClick={() => askDelete(c.id)}>
-                    <Trash2 size={14} aria-hidden />
+                  {enabled && c.firstQuestion?.trim() && (
+                    <button
+                      type="button"
+                      className="ia-history__act ia-history__again"
+                      title={t.ia.start.askAgain}
+                      aria-label={`${t.ia.start.askAgain}: ${c.firstQuestion.trim()}`}
+                      disabled={chat.sending}
+                      onClick={() => askAgain(c.firstQuestion ?? '')}
+                    >
+                      <AskAgainIcon />
+                    </button>
+                  )}
+                  <button type="button" className="ia-history__act ia-history__del" title={t.ia.delete} aria-label={t.ia.delete} onClick={() => askDelete(c.id)}>
+                    <Trash2 size={15} strokeWidth={1.8} aria-hidden />
                   </button>
                 </li>
               ))}
@@ -284,10 +314,17 @@ export function IaPanel() {
           </div>
         )}
 
-        <div ref={bodyRef} className={`ia-panel__body${empty ? ' is-empty' : ''}`}>
+        <div ref={bodyRef} className={`ia-panel__body${empty && !awaiting ? ' is-empty' : ''}`}>
           {enabled && provider === 'fake' && <div className="ia-notice">{t.ia.simulatedHelp}</div>}
 
-          {empty ? (
+          {loadingConversation ? (
+            <div className="ia-load" role="status" aria-live="polite">
+              <StepIcon state="is-running" />
+              <span>{t.ia.loadingConversation}</span>
+            </div>
+          ) : conversationFailed ? (
+            <QueryError className="ia-load-error" message={t.ia.conversationFailed} onRetry={() => void chat.detail.refetch()} />
+          ) : awaiting ? null : empty ? (
             <Start screen={screen} enabled={enabled} off={!enabled && !!status} pathname={location.pathname} conversations={conversations} recentQuestions={recentQuestions} onAsk={(q) => submit(q, 'suggestion')} onAskAgain={askAgain} onResume={openConversation} />
           ) : (
             <div className="ia-thread">
@@ -584,9 +621,14 @@ function RecentQuestion({ question, onAsk }: { question: string; onAsk: (q: stri
       <span className="ia-recent__text">
         {question}
       </span>
-      <RotateCcw size={15} strokeWidth={1.8} className="ia-recent__again" aria-hidden />
+      <AskAgainIcon className="ia-recent__again" />
     </button>
   );
+}
+
+/** O ícone do "Perguntar de novo": o mesmo nas últimas perguntas e nas conversas anteriores. */
+function AskAgainIcon({ size = 15, className }: { size?: number; className?: string }) {
+  return <RotateCcw size={size} strokeWidth={1.8} className={className} aria-hidden />;
 }
 
 /** Miniatura animada do cartão de início (76 × 40). A pergunta sem número da tela não tem miniatura. */

@@ -33,9 +33,38 @@ const conversations = new Map<string, IaConversationDetail>([
       ],
     },
   ],
+  // Títulos longos (a primeira pergunta inteira): a linha da lista quebra em duas e três linhas, sem reticências.
+  [
+    'conv-2',
+    {
+      id: 'conv-2',
+      title: 'Quais três carros eu deveria tirar de operação para uma revisão geral antes do fim do mês?',
+      createdAt: '2026-11-20T14:20:00.000Z',
+      updatedAt: '2026-11-20T14:21:00.000Z',
+      messageCount: 2,
+      messages: [
+        { id: 'm3', role: 'user', text: 'Quais três carros eu deveria tirar de operação para uma revisão geral antes do fim do mês?', toolCalls: [], usage: null, error: null, createdAt: '2026-11-20T14:20:00.000Z' },
+        { id: 'm4', role: 'assistant', text: 'Os três carros com mais quebras em 30 dias são **81759**, **81412** e **80409**.', toolCalls: [], usage: null, error: null, createdAt: '2026-11-20T14:21:00.000Z' },
+      ],
+    },
+  ],
+  [
+    'conv-3',
+    {
+      id: 'conv-3',
+      title: 'Quais carros mais pesaram na disponibilidade do mês passado, quantas horas cada um ficou parado e o que a oficina deveria atacar primeiro',
+      createdAt: '2026-11-19T09:05:00.000Z',
+      updatedAt: '2026-11-19T09:06:00.000Z',
+      messageCount: 2,
+      messages: [
+        { id: 'm5', role: 'user', text: 'Quais carros mais pesaram na disponibilidade do mês passado, quantas horas cada um ficou parado e o que a oficina deveria atacar primeiro para recuperar a meta de 93%?', toolCalls: [], usage: null, error: null, createdAt: '2026-11-19T09:05:00.000Z' },
+        { id: 'm6', role: 'assistant', text: 'Cinco carros somam **212 h** paradas em outubro.', toolCalls: [], usage: null, error: null, createdAt: '2026-11-19T09:06:00.000Z' },
+      ],
+    },
+  ],
 ]);
 
-const summary = (c: IaConversationDetail): IaConversation => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, messageCount: c.messages.length });
+const summary = (c: IaConversationDetail): IaConversation => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, messageCount: c.messages.length, firstQuestion: c.messages.find((m) => m.role === 'user')?.text ?? null });
 
 const sse = (events: IaStreamEvent[], gap = 40) =>
   new ReadableStream<Uint8Array>({
@@ -80,7 +109,7 @@ export const iaHandlers = [
     const call = { id: `t-${Date.now()}`, name: 'frota_agora', label: 'A frota agora', input: {}, ok: true, ms: 380 };
     const messageId = `a-${Date.now()}`;
     const final: IaMessage = { id: messageId, role: 'assistant', text, toolCalls: [call], usage: { input: 1500, output: 90, cacheRead: 2400, cacheWrite: 0 }, error: null, createdAt: now() };
-    const title = c.messages.length === 0 ? body.text.slice(0, 60) : c.title;
+    const title = c.messages.length === 0 ? body.text.trim() : c.title;
     c.title = title;
     c.messages.push({ id: `u-${Date.now()}`, role: 'user', text: body.text, toolCalls: [], usage: null, error: null, createdAt: now() }, final);
     c.messageCount = c.messages.length;

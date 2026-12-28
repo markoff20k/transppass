@@ -76,6 +76,8 @@ export interface IaConversation {
   createdAt: string;
   updatedAt: string;
   messageCount: number;
+  /** A primeira pergunta da conversa, inteira: é o que o "Perguntar de novo" da lista envia. Sem pergunta, fica de fora. */
+  firstQuestion?: string | null;
 }
 
 export interface IaConversationDetail extends IaConversation {
