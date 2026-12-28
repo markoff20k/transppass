@@ -90,12 +90,14 @@ function buildTimeline(): KmTimelineRow[] {
 const schedules: ScheduleSummary[] = [
   { id: 'sch-1', status: ScheduleStatus.PLANNED, vehicleCode: '10001', vehiclePlate: 'ABC1D23', packageName: 'Revisão de 7.500 km', targetKm: 187_500, currentKm: 184_320, projectedDate: iso(4 * DAY), plannedDate: iso(3 * DAY), kitReady: false, teamReserved: false, scopeCount: 8, rescheduleCount: 1 },
   { id: 'sch-2', status: ScheduleStatus.CONFIRMED, vehicleCode: '20002', vehiclePlate: 'EBS1A02', packageName: 'Revisão de 10.000 km', targetKm: 40_000, currentKm: 38_902, projectedDate: iso(6 * DAY), plannedDate: iso(2 * DAY), kitReady: true, teamReserved: true, scopeCount: 5, rescheduleCount: 0 },
+  // Parada confirmada cuja data passou sem o carro entrar na oficina: aparece como "Não parou".
+  { id: 'sch-3', status: ScheduleStatus.CONFIRMED, vehicleCode: '10003', vehiclePlate: 'ABC1D25', packageName: 'Revisão de 7.500 km', targetKm: 312_300, currentKm: 312_045, projectedDate: iso(-3 * DAY), plannedDate: iso(-2 * DAY), kitReady: true, teamReserved: true, scopeCount: 8, rescheduleCount: 0 },
 ];
 
 function detail(id: string): ScheduleDetail {
   const s = schedules.find((x) => x.id === id) ?? schedules[0]!;
   const v = vehicles.find((x) => x.code === s.vehicleCode)!;
-  const isFirst = s.id === 'sch-1';
+  const isFirst = s.id !== 'sch-2';
   const blocking = [] as string[];
   if (!s.plannedDate) blocking.push('Defina a data da parada');
   if (!s.kitReady) blocking.push('Kit ainda não separado pelo Estoque (RF-25)');
@@ -147,7 +149,7 @@ function detail(id: string): ScheduleDetail {
           { id: 'sc-13', kind: 'task', description: 'Atualização de firmware', specialtyName: 'Elétrica', estimatedMinutes: 30 },
         ],
     reservations: s.teamReserved ? [{ id: 'tr-1', specialtyName: 'Elétrica', headcount: 2, reservedAt: iso(-5 * H) }] : [],
-    reschedules: isFirst
+    reschedules: s.id === 'sch-1'
       ? [{ id: 'rs-1', fromDate: iso(-1 * DAY), toDate: s.plannedDate!, reasonCode: 'MAT', reasonDescription: 'Falta de material', actorName: 'Analista PCM', note: 'Filtro de combustível em compra', createdAt: iso(-2 * DAY) }]
       : [],
     workOrderId: null,

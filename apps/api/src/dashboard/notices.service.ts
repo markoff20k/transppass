@@ -476,13 +476,22 @@ export class NoticesService {
     });
     return rows.map((s) => {
       const date = s.plannedDate ?? s.projectedDate;
+      // Com data de parada, o que aconteceu é que o carro não parou no dia; sem ela, só a previsão pelo km passou.
+      const said = s.plannedDate
+        ? {
+            title: `Parada de ${fmtDay(scheduleDay(s.plannedDate))} do carro ${carLabel(s.vehicle)} não aconteceu`,
+            text: `Preventiva ${s.package.name}: o carro seguiu rodando. Reprograme ou inicie a parada.`,
+          }
+        : {
+            title: `Preventiva ${s.package.name} do carro ${carLabel(s.vehicle)} vencida desde ${fmtDay(scheduleDay(date))}`,
+            text: `Prevista para ${s.targetKm.toLocaleString('pt-BR')} km e ainda sem data de parada.`,
+          };
       return {
         id: `preventive:${s.id}`,
         severity: 'warning',
         kind: 'preventive',
         area: 'PCM',
-        title: `Preventiva ${s.package.name} do carro ${carLabel(s.vehicle)} vencida desde ${fmtDay(scheduleDay(date))}, carro rodando`,
-        text: `Prevista para ${s.targetKm.toLocaleString('pt-BR')} km e ainda sem parada agendada na oficina.`,
+        ...said,
         to: '/preventiva',
         at: date.toISOString(),
         vehicleCode: s.vehicle.code,

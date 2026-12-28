@@ -75,7 +75,8 @@ export function SchedulingPage() {
     windowDate: 'desc',
     backlog: 'desc',
   });
-  const [stopSort, toggleStopSort] = useSortState<StopSortKey>('preventiva.paradas.sort', { key: 'date', dir: 'desc' }, { date: 'desc' });
+  // Ordem padrão das paradas: as que não pararam primeiro (da mais antiga para a mais recente), depois as próximas por data.
+  const [stopSort, toggleStopSort] = useSortState<StopSortKey>('preventiva.paradas.sort', { key: 'date', dir: 'asc' });
 
   usePageHeader({
     eyebrow: 'Operação',
@@ -121,8 +122,16 @@ export function SchedulingPage() {
     .filter((d) => d >= today)
     .sort()[0];
   const stopsNoKit = (schedules.data ?? []).filter((s) => !s.kitReady).length;
+  // Parada com data que passou sem o carro entrar: segue em aberto e pede reprogramar ou iniciar.
+  const stopsMissed = (schedules.data ?? []).filter((s) => missedStop(s, today)).length;
   // O dia de cada parada, para a coluna Parada da linha do tempo (a linha traz só o id e o estado).
   const stopById = new Map((schedules.data ?? []).map((s) => [s.id, s]));
+  // A coluna Parada da linha do tempo diz o mesmo que a lista das paradas: a que não aconteceu aparece como "Não parou".
+  const timelineMissed = (r: KmTimelineRow) => {
+    const s = r.scheduleId ? stopById.get(r.scheduleId) : undefined;
+    return !!s && missedStop(s, today);
+  };
+  const timelineStopLabel = (r: KmTimelineRow) => (!r.scheduleStatus ? NO_STOP : timelineMissed(r) ? MISSED_STOP : SCHEDULE_STATUS_LABELS[r.scheduleStatus]);
 
   // Filtros por coluna, salvos na conta: os números do topo contam a frota inteira, a tabela só o que passa.
   const filters = useTableFilters('preventiva', rows, [
@@ -134,7 +143,7 @@ export function SchedulingPage() {
     { key: 'alert', kind: 'select', label: 'situação da janela', get: (r) => WINDOW_ALERT_LABELS[r.alert], options: Object.values(WINDOW_ALERT_LABELS), all: 'Todas', renamed: { 'Vence em 1.000 km': 'Próximo ao prazo', 'No prazo': 'Dentro do prazo' } },
     { key: 'arrival', kind: 'select', label: 'chegada à janela', get: (r) => arrivalLabel(r), options: ARRIVAL_LABELS, all: 'Todas' },
     { key: 'backlog', kind: 'number', label: 'pendências', get: (r) => r.backlogCount, placeholder: '>0' },
-    { key: 'schedule', kind: 'select', label: 'parada', get: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP), all: 'Todas' },
+    { key: 'schedule', kind: 'select', label: 'parada', get: (r) => timelineStopLabel(r), all: 'Todas' },
   ], { car: (r) => r.vehicleCode });
   const stopFilters = useTableFilters('preventiva.paradas', schedules.data ?? [], [
     { key: 'vehicle', kind: 'text', label: 'carro', get: (s) => `${s.vehicleCode} ${carLabel(s.vehicleCode)}`, placeholder: 'Carro' },
@@ -142,7 +151,7 @@ export function SchedulingPage() {
     { key: 'date', kind: 'text', label: 'data', get: (s) => formatScheduleDay(s.plannedDate ?? s.projectedDate), placeholder: 'dd/mm' },
     { key: 'kit', kind: 'select', label: 'kit', get: (s) => gateText(s.kitReady), renamed: GATE_RENAMED },
     { key: 'team', kind: 'select', label: 'equipe', get: (s) => gateText(s.teamReserved), renamed: GATE_RENAMED },
-    { key: 'status', kind: 'select', label: 'estado', get: (s) => SCHEDULE_STATUS_LABELS[s.status] },
+    { key: 'status', kind: 'select', label: 'estado', get: (s) => stopStatusLabel(s, today) },
   ], { car: (s) => s.vehicleCode });
 
   const sortedRows = useSortedRows(filters.rows, sort, {
@@ -155,19 +164,20 @@ export function SchedulingPage() {
     // A janela que já chegou vem antes de toda data projetada.
     windowDate: (r) => (arrived(r) ? '0000' : r.projectedWindowDate),
     backlog: (r) => r.backlogCount,
-    schedule: (r) => (r.scheduleStatus ? SCHEDULE_STATUS_LABELS[r.scheduleStatus] : NO_STOP),
+    schedule: (r) => timelineStopLabel(r),
   });
   const sortedSchedules = useSortedRows(stopFilters.rows, stopSort, {
     vehicle: (s) => carLabel(s.vehicleCode),
     package: (s) => s.packageName,
     // Pelo dia de São Paulo e depois pela hora de início: uma parada às 22h fica no seu dia.
+    // A que não parou vem antes de todas (o "0" da frente), da mais antiga para a mais recente.
     date: (s) => {
       const v = s.plannedDate ?? s.projectedDate;
-      return `${scheduleDay(v)} ${scheduleStartTime(v) ?? ''}`;
+      return `${missedStop(s, today) ? 0 : 1} ${scheduleDay(v)} ${scheduleStartTime(v) ?? ''}`;
     },
     kit: (s) => gateText(s.kitReady),
     team: (s) => gateText(s.teamReserved),
-    status: (s) => SCHEDULE_STATUS_LABELS[s.status],
+    status: (s) => stopStatusLabel(s, today),
   });
 
   const pager = usePager('preventiva', filters.rows.length, `${filters.resetKey}|${sort.key}:${sort.dir}`);
@@ -237,10 +247,10 @@ export function SchedulingPage() {
               : nextStop
                 ? `próxima em ${formatScheduleDay(nextStop).slice(0, 5)}`
                 : scheduled > 0
-                  ? 'todas com a data vencida'
+                  ? 'nenhuma com data futura'
                   : 'nenhuma parada programada'
           }
-          readingExtra={stopsNoKit > 0 ? ` · ${stopsNoKit} sem kit` : undefined}
+          readingExtra={[stopsMissed > 0 ? ` · ${stopsMissed} ${stopsMissed === 1 ? 'não parou' : 'não pararam'}` : '', stopsNoKit > 0 ? ` · ${stopsNoKit} sem kit` : ''].join('') || undefined}
           action={
             scheduled > 0
               ? {
@@ -382,7 +392,12 @@ export function SchedulingPage() {
                     {/* A coluna só fala quando há parada: o selo com o dia logo abaixo. Sem parada, o carro vencido
                         ou a vencer ganha o próximo passo (Programar); os outros ficam com o traço. */}
                     <td className="tl-stop-cell">
-                      {r.scheduleStatus ? (
+                      {r.scheduleStatus && timelineMissed(r) ? (
+                        <span className="tl-stop">
+                          <span className="tp-badge tp-badge--status tp-badge--pending">{MISSED_STOP}</span>
+                          <span className="tl-stop__when tp-pending-text">{missedDay(stopById.get(r.scheduleId!)!)}</span>
+                        </span>
+                      ) : r.scheduleStatus ? (
                         <span className="tl-stop">
                           <span className={`tp-badge tp-badge--status ${scheduleBadge(r.scheduleStatus)}`}>{SCHEDULE_STATUS_LABELS[r.scheduleStatus]}</span>
                           {r.scheduleId && stopDay(stopById.get(r.scheduleId), r.scheduleStatus, today) && (
@@ -459,10 +474,21 @@ export function SchedulingPage() {
                     <tr key={s.id} className="is-clickable" onClick={() => setPanel({ kind: 'detail', id: s.id })} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPanel({ kind: 'detail', id: s.id })}>
                       <td className="is-strong"><CarCode code={s.vehicleCode} /></td>
                       <td className="is-wrap">{s.packageName}</td>
-                      <td className="tp-muted">{s.plannedDate ? formatScheduleDay(s.plannedDate) : `prevista ${formatScheduleDay(s.projectedDate)}`}</td>
+                      {missedStop(s, today) ? (
+                        <td className="tp-pending-text">{missedDay(s)}</td>
+                      ) : (
+                        <td className="tp-muted">{s.plannedDate ? formatScheduleDay(s.plannedDate) : `prevista ${formatScheduleDay(s.projectedDate)}`}</td>
+                      )}
                       <td><Gate ok={s.kitReady} /></td>
                       <td><Gate ok={s.teamReserved} /></td>
-                      <td><span className={`tp-badge tp-badge--status ${scheduleBadge(s.status)}`}>{SCHEDULE_STATUS_LABELS[s.status]}</span></td>
+                      {/* Um selo por situação: a parada que não aconteceu troca o selo do estado, não ganha outro. */}
+                      <td>
+                        {missedStop(s, today) ? (
+                          <span className="tp-badge tp-badge--status tp-badge--pending">{MISSED_STOP}</span>
+                        ) : (
+                          <span className={`tp-badge tp-badge--status ${scheduleBadge(s.status)}`}>{SCHEDULE_STATUS_LABELS[s.status]}</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -525,6 +551,7 @@ export function SchedulingPage() {
         }}
       />
       <ScheduleDrawer
+        today={today}
         id={panel.kind === 'detail' ? panel.id : null}
         onClose={() => setPanel({ kind: 'closed' })}
         onChanged={invalidate}
@@ -555,6 +582,22 @@ function arrivalLabel(r: KmTimelineRow): string {
   if (days <= 15) return ARRIVAL_LABELS[2];
   if (days <= 30) return ARRIVAL_LABELS[3];
   return ARRIVAL_LABELS[4];
+}
+
+/** Selo da parada em aberto cuja data passou sem o carro entrar na oficina. */
+const MISSED_STOP = 'Não parou';
+/**
+ * A parada tinha dia marcado, o dia (calendário de São Paulo) passou e ela segue em aberto: o carro não parou.
+ * Sem data marcada não há o que "não acontecer": só a previsão pelo km passou.
+ */
+function missedStop(s: Pick<ScheduleSummary, 'status' | 'plannedDate'>, today: string): boolean {
+  return (s.status === ScheduleStatus.PLANNED || s.status === ScheduleStatus.CONFIRMED) && !!s.plannedDate && scheduleDay(s.plannedDate) < today;
+}
+/** O texto do selo de estado da parada, o mesmo do filtro e da ordem da coluna. */
+const stopStatusLabel = (s: ScheduleSummary, today: string) => (missedStop(s, today) ? MISSED_STOP : SCHEDULE_STATUS_LABELS[s.status]);
+/** "era 26/12": o dia em que a parada devia ter acontecido. */
+function missedDay(s: Pick<ScheduleSummary, 'plannedDate'>): string {
+  return `era ${formatScheduleDay(s.plannedDate!).slice(0, 5)}`;
 }
 
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -604,7 +647,7 @@ function keptStartTime(plannedDate: string | null | undefined): string {
   return scheduleStartTime(plannedDate) ?? '08:00';
 }
 
-function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
+function ScheduleDrawer({ id, today, onClose, onChanged }: { id: string | null; today: string; onClose: () => void; onChanged: () => void }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<'view' | 'reschedule' | 'team' | 'cancel'>('view');
@@ -694,6 +737,16 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
     Boolean(d) && canPcm && !d!.workOrderId && (d!.status === ScheduleStatus.PLANNED || d!.status === ScheduleStatus.CONFIRMED || d!.status === ScheduleStatus.RESCHEDULED);
   const plannedTime = d?.plannedDate ? scheduleStartTime(d.plannedDate) : null;
   const kitToCancel = d?.kit?.status === KitSeparationStatus.PENDING || d?.kit?.status === KitSeparationStatus.SEPARATED;
+  // A data passou e o carro não entrou: o próximo passo do painel é reprogramar (iniciar a parada segue disponível).
+  const missed = Boolean(d) && missedStop(d!, today);
+  const canReschedule = Boolean(d) && d!.status !== ScheduleStatus.IN_EXECUTION && d!.status !== ScheduleStatus.DONE && d!.status !== ScheduleStatus.CANCELLED && canPcm;
+  const rescheduleButton = (primary: boolean) => (
+    <button type="button" className={`tp-btn ${primary ? 'tp-btn--primary' : 'tp-btn--secondary'}`} onClick={() => { setToDate(d?.plannedDate ? scheduleDay(d.plannedDate) : ''); enter('reschedule'); }}>
+      Reprogramar
+    </button>
+  );
+  // Um botão principal por painel: com a parada que não aconteceu, ele é o Reprogramar.
+  const mainAction = missed && canReschedule ? 'tp-btn--secondary' : 'tp-btn--primary';
 
   return (
     <Drawer
@@ -712,11 +765,7 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
                 Cancelar agendamento
               </button>
             )}
-            {d.status !== ScheduleStatus.IN_EXECUTION && d.status !== ScheduleStatus.DONE && d.status !== ScheduleStatus.CANCELLED && canPcm && (
-              <button type="button" className="tp-btn tp-btn--secondary" onClick={() => { setToDate(d.plannedDate ? scheduleDay(d.plannedDate) : ''); enter('reschedule'); }}>
-                Reprogramar
-              </button>
-            )}
+            {canReschedule && !missed && rescheduleButton(false)}
             {d.status === ScheduleStatus.PLANNED && d.kit && !d.kitReady && canStock && (
               <button type="button" className="tp-btn tp-btn--secondary" disabled={call.isPending} onClick={() => call.mutate({ path: 'kit/separate' })}>Kit separado</button>
             )}
@@ -724,15 +773,16 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
               <button type="button" className="tp-btn tp-btn--secondary" onClick={() => enter('team')}>Reservar equipe</button>
             )}
             {d.status === ScheduleStatus.PLANNED && canPcm && (
-              <button type="button" className="tp-btn tp-btn--primary" disabled={!d.canLeaveSchedule || call.isPending} title={d.canLeaveSchedule ? undefined : d.blockingReasons.join('; ')} onClick={() => call.mutate({ path: 'confirm' })}>
+              <button type="button" className={`tp-btn ${mainAction}`} disabled={!d.canLeaveSchedule || call.isPending} title={d.canLeaveSchedule ? undefined : d.blockingReasons.join('; ')} onClick={() => call.mutate({ path: 'confirm' })}>
                 Confirmar saída da escala
               </button>
             )}
             {d.status === ScheduleStatus.CONFIRMED && (canPcm || canMaint) && (
-              <button type="button" className="tp-btn tp-btn--primary" disabled={call.isPending} onClick={() => call.mutate({ path: 'start' })}>
+              <button type="button" className={`tp-btn ${mainAction}`} disabled={call.isPending} onClick={() => call.mutate({ path: 'start' })}>
                 Dar entrada na garagem
               </button>
             )}
+            {canReschedule && missed && rescheduleButton(true)}
           </>
         ) : mode === 'reschedule' ? (
           <>
@@ -765,8 +815,17 @@ function ScheduleDrawer({ id, onClose, onChanged }: { id: string | null; onClose
         <BrandLoader size={44} label="Carregando" />
       ) : (
         <div ref={bodyRef} className="pvr-stop" style={mode === 'view' ? undefined : { minHeight: heldHeight }}>
+          {missed && mode === 'view' && (
+            <div className="tp-alert tp-alert--pending" role="status">
+              A parada de {formatScheduleDay(d.plannedDate!).slice(0, 5)} não aconteceu: o carro seguiu rodando.
+            </div>
+          )}
           <div className="tp-row">
-            <span className={`tp-badge tp-badge--status ${scheduleBadge(d.status)}`}>{SCHEDULE_STATUS_LABELS[d.status]}</span>
+            {missed ? (
+              <span className="tp-badge tp-badge--status tp-badge--pending">{MISSED_STOP}</span>
+            ) : (
+              <span className={`tp-badge tp-badge--status ${scheduleBadge(d.status)}`}>{SCHEDULE_STATUS_LABELS[d.status]}</span>
+            )}
             {d.workOrderId && <Link to={`/os/${d.workOrderId}`} className="tp-btn tp-btn--ghost tp-btn--sm">Abrir {d.workOrderCode}</Link>}
           </div>
 

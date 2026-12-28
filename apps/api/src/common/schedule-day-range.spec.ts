@@ -78,6 +78,16 @@ describe('PendingRules: preventiva vencida pelo dia de São Paulo', () => {
     expect(await lateOf('2026-12-30T23:00:00-03:00')).toEqual([]);
     const on31 = await lateOf('2026-12-31T10:00:00-03:00');
     expect(on31.map((i) => i.key)).toEqual(['preventive:1']);
-    expect(on31[0]!.detail).toMatch(/^Vencida desde 30\/12 /);
+    // A parada tinha data: o aviso diz que ela não aconteceu, não que falta agendar.
+    expect(on31[0]!.title).toBe('Carro c1: a parada de 30/12 não aconteceu');
+    expect(on31[0]!.detail).toBe('Preventiva Revisão A programada para 30/12; o carro seguiu rodando. Reprograme ou inicie a parada.');
+  });
+
+  it('sem data de parada, só a previsão pelo km passou: segue como vencida, sem dizer que o carro não parou', async () => {
+    const rules = build([{ id: '3', plannedDate: null, projectedDate: ONLY_30 }]);
+    const late = (await rules.derive(new Date('2026-12-31T10:00:00-03:00'))).filter((i) => i.kind === 'preventive');
+    expect(late.map((i) => i.key)).toEqual(['preventive:3']);
+    expect(late[0]!.title).toBe('Carro c3: preventiva Revisão A vencida');
+    expect(late[0]!.detail).toBe('Venceu em 30/12 (30.000 km) e ainda não tem data de parada.');
   });
 });

@@ -417,11 +417,20 @@ export class PendingRules {
     });
     return rows.map((s) => {
       const date = s.plannedDate ?? s.projectedDate;
+      // Com data de parada, o que aconteceu é que o carro não parou no dia; sem ela, só a previsão pelo km passou.
+      const text = s.plannedDate
+        ? {
+            title: `Carro ${s.vehicle.code}: a parada de ${fmtScheduleDay(s.plannedDate)} não aconteceu`,
+            detail: `Preventiva ${s.package.name} programada para ${fmtScheduleDay(s.plannedDate)}; o carro seguiu rodando. Reprograme ou inicie a parada.`,
+          }
+        : {
+            title: `Carro ${s.vehicle.code}: preventiva ${s.package.name} vencida`,
+            detail: `Venceu em ${fmtScheduleDay(date)} (${s.targetKm.toLocaleString('pt-BR')} km) e ainda não tem data de parada.`,
+          };
       return {
         key: `preventive:${s.id}`,
         kind: 'preventive',
-        title: `Carro ${s.vehicle.code}: preventiva ${s.package.name} vencida`,
-        detail: `Vencida desde ${fmtScheduleDay(date)} (${s.targetKm.toLocaleString('pt-BR')} km), carro rodando sem parada agendada.`,
+        ...text,
         vehicleCode: s.vehicle.code,
         href: '/preventiva',
         entity: 'ScheduledMaintenance',
