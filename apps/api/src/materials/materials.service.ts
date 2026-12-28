@@ -41,8 +41,8 @@ import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { NotificationsService } from '../common/notifications.service';
 import { createEventTask } from '../work-orders/event-task';
 import { createMaterialRequestInTx } from './material-request';
-import { freeByMaterial, kitHeldQty, kitHoldsByMaterial, openKitWaitStops, type KitWaitStop } from './kit-separation';
-import { partialLinks, round, writePartialLink, type PartialLink } from './partial-delivery';
+import { kitHeldQty, kitHoldsByMaterial, openKitWaitStops, type KitWaitStop } from './kit-separation';
+import { heldAheadWhere, holdsAhead, partialLinks, round, writePartialLink, type PartialLink, type QueuePlace } from './partial-delivery';
 import { fmtScheduleDay } from '../common/schedule-day-range';
 import { loadTechnicianNames, taskTechnicianIds, technicianNamesOf } from '../common/task-technicians';
 
@@ -153,8 +153,9 @@ export class MaterialsService {
     }
     // A peça em falta chega pelo "Material chegou", que dá entrada no saldo; separar sem ela
     // baixaria na entrega o que outros pedidos reservaram.
+    // Entre pedidos que esperam saldo vale a fila: o mais novo não reserva à frente do mais antigo.
     const others = await this.prisma.materialRequest.aggregate({
-      where: { materialId: request.materialId, id: { not: id }, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
+      where: heldAheadWhere(request),
       _sum: { quantity: true },
     });
     // O kit de preventiva já separado também segura o saldo até a entrega dele.
@@ -314,10 +315,15 @@ export class MaterialsService {
         throw new BadRequestException('Este pedido já tem prazo informado: registre a chegada em "Peça chegou"');
       }
 
-      // O saldo livre da fila: o saldo menos o que os outros pedidos em aberto e os kits separados reservaram.
+      // O saldo livre da fila, lido com o material travado: o saldo menos o que os pedidos à frente deste
+      // (separados, a retirar e os mais antigos que também esperam saldo) e os kits separados reservaram.
       const requested = Number(request.quantity);
-      const balance = (await freeByMaterial(tx, [request.materialId])).get(request.materialId);
-      const free = balance ? round(Math.max(0, balance.stockQty - (balance.requestHeld - requested) - kitHeldQty(balance.kitHolds))) : 0;
+      const [stock, ahead, kitHolds] = await Promise.all([
+        tx.material.findUnique({ where: { id: request.materialId }, select: { stockQty: true } }),
+        tx.materialRequest.aggregate({ where: heldAheadWhere(request), _sum: { quantity: true } }),
+        kitHoldsByMaterial(tx, [request.materialId]),
+      ]);
+      const free = round(Math.max(0, Number(stock?.stockQty ?? 0) - Number(ahead._sum.quantity ?? 0) - kitHeldQty(kitHolds.get(request.materialId))));
       if (free <= 0) throw new BadRequestException('Sem saldo livre para entregar');
       if (free >= requested) throw new BadRequestException('O saldo cobre o pedido inteiro: use Separar');
       const deliveredQty = round(input.quantity ?? free);
@@ -879,17 +885,19 @@ export class MaterialsService {
    * O que cada material tem reservado por pedidos em aberto (a mesma conta do pedido), por pedido,
    * mais o que os kits de preventiva já separados seguram até a entrega.
    */
-  private async heldBy(materialIds: string[]): Promise<Map<string, { id: string; quantity: number }[]>> {
+  private async heldBy(materialIds: string[]): Promise<Map<string, Hold[]>> {
     const ids = [...new Set(materialIds)];
     const [open, kitHolds] = await Promise.all([
       this.prisma.materialRequest.findMany({
         where: { materialId: { in: ids }, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
-        select: { id: true, materialId: true, quantity: true },
+        select: { id: true, materialId: true, quantity: true, status: true, blocksTask: true, requestedAt: true },
       }),
       kitHoldsByMaterial(this.prisma, ids),
     ]);
-    const out = new Map<string, { id: string; quantity: number }[]>();
-    for (const r of open) out.set(r.materialId, [...(out.get(r.materialId) ?? []), { id: r.id, quantity: Number(r.quantity) }]);
+    const out = new Map<string, Hold[]>();
+    for (const r of open) {
+      out.set(r.materialId, [...(out.get(r.materialId) ?? []), { id: r.id, quantity: Number(r.quantity), status: r.status, blocksTask: r.blocksTask, requestedAt: r.requestedAt }]);
+    }
     for (const [materialId, holds] of kitHolds) {
       out.set(materialId, [...(out.get(materialId) ?? []), ...holds.map((h) => ({ id: h.kitSeparationId, quantity: h.quantity }))]);
     }
@@ -993,9 +1001,12 @@ const materialInclude = {
 
 type RequestWithRelations = Prisma.MaterialRequestGetPayload<{ include: typeof materialInclude }>;
 
+/** O que reserva saldo de um material: um pedido em aberto (com o lugar dele na fila) ou um kit separado. */
+type Hold = { id: string; quantity: number } & Partial<QueuePlace>;
+
 function toRequestRow(
   r: RequestWithRelations,
-  held: Map<string, { id: string; quantity: number }[]>,
+  held: Map<string, Hold[]>,
   names: Map<string, string> = new Map(),
   /** Os mecânicos do serviço (vários, no mesmo nível). */
   techName: Map<string, string> = new Map(),
@@ -1003,8 +1014,8 @@ function toRequestRow(
   partial?: PartialLink,
 ): MaterialRequestRow {
   const now = new Date();
-  // Livre para este pedido: o saldo menos o que os outros pedidos em aberto reservaram.
-  const others = (held.get(r.materialId) ?? []).filter((h) => h.id !== r.id).reduce((t, h) => t + h.quantity, 0);
+  // Livre para este pedido: o saldo menos o que os pedidos à frente dele e os kits separados reservaram.
+  const others = (held.get(r.materialId) ?? []).filter((h) => holdsAhead(h, r)).reduce((t, h) => t + h.quantity, 0);
   return {
     id: r.id,
     status: r.status,

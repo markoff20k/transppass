@@ -23,6 +23,17 @@ export const KIT_REQUEST_WHERE = { workOrderId: null, eventId: null, workOrderTa
 export const KIT_WAIT_ACTION = 'kit.waitForPart';
 export const KIT_ENTITY = 'KitSeparation';
 
+/**
+ * O que impede a liberação da OS da preventiva: o kit separado continua no almoxarifado, com o saldo
+ * reservado, e só baixa na entrega. Sem ponto final: entra na lista do que falta para liberar.
+ */
+export const KIT_NOT_DELIVERED =
+  'O kit desta preventiva está separado e ainda não foi entregue. O Almoxarifado precisa entregar o kit antes da liberação';
+
+/** As ações da trilha da devolução do kit entregue (parada cancelada depois da entrega). */
+export const KIT_DELIVER_ACTION = 'kit.deliver';
+export const KIT_RETURN_ACTION = 'kit.return';
+
 /** Parada que ainda não terminou. */
 export const OPEN_SCHEDULE_STATUSES: ScheduleStatus[] = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
 

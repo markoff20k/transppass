@@ -20,6 +20,7 @@ import {
   type DeliverPartialInput,
   type KitDeliveryResult,
   type KitQueueRow,
+  type KitReturnResult,
   type LoanToolInput,
   type MaterialOption,
   type MaterialQuery,
@@ -115,6 +116,13 @@ export class MaterialsController {
     @CurrentUser('sub') actorId: string,
   ): Promise<KitQueueRow> {
     return this.kitQueue.itemArrived(id, materialId, actorId);
+  }
+
+  /** "Devolver kit": o kit entregue de uma parada cancelada volta ao saldo, uma vez só. */
+  @Post('kits/:id/return')
+  @Roles(...STOCK)
+  returnKit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<KitReturnResult> {
+    return this.kitQueue.returnKit(id, actorId);
   }
 
   @Get('requests/:id')

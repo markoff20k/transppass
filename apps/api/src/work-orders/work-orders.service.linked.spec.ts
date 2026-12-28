@@ -191,6 +191,60 @@ describe('Portões com OS ligadas', () => {
   });
 });
 
+describe('Portões: o kit da preventiva separado e ainda não entregue', () => {
+  type Gates = { canTechClose: boolean; canRelease: boolean; blockingReasons: string[] };
+  const gatesOf = (svc: WorkOrdersService, id: string) => (svc as unknown as { evaluateGates: (id: string) => Promise<Gates> }).evaluateGates(id);
+  const KIT_REASON = 'O kit desta preventiva está separado e ainda não foi entregue. O Almoxarifado precisa entregar o kit antes da liberação';
+  /** A OS da preventiva pronta para liberar: encerrada, inspecionada e limpa. Só o kit muda. */
+  const ready = (kit: string | null, extra: Row = {}) => ({
+    type: 'PREVENTIVE',
+    status: WorkOrderStatus.TECH_CLOSED,
+    techClosedAt: new Date(),
+    tasks: [{ code: 'S01', status: 'APPROVED', inspections: [{ result: 'APPROVED' }] }],
+    cleaning: { status: 'DONE', damageReports: [] },
+    linked: [],
+    scheduledMaintenance: kit === null ? { kitSeparation: null } : { kitSeparation: { status: kit } },
+    ...extra,
+  });
+  const gates = async (origin: Row) => {
+    const { svc } = build({ origin });
+    jest.restoreAllMocks();
+    return gatesOf(svc, WO_ID);
+  };
+
+  it('kit separado e não entregue: a liberação é recusada com o motivo', async () => {
+    const g = await gates(ready('SEPARATED'));
+    expect(g.canRelease).toBe(false);
+    expect(g.blockingReasons).toEqual([KIT_REASON]);
+    // O encerramento técnico não depende do kit.
+    expect(g.canTechClose).toBe(true);
+  });
+
+  it('kit entregue: nada impede a liberação', async () => {
+    expect(await gates(ready('CONFIRMED'))).toMatchObject({ canRelease: true, blockingReasons: [] });
+  });
+
+  it('kit nunca separado, kit cancelado e parada sem kit não seguram a liberação', async () => {
+    for (const kit of ['PENDING', 'CANCELLED', null]) {
+      expect(await gates(ready(kit))).toMatchObject({ canRelease: true, blockingReasons: [] });
+    }
+  });
+
+  it('o kit separado da preventiva encaixada segura a liberação da OS que segura o carro', async () => {
+    const approved = { code: 'S01', status: 'APPROVED', inspections: [{ result: 'APPROVED' }] };
+    const g = await gates(ready(null, { type: 'CORRECTIVE', scheduledMaintenance: null, linked: [{ tasks: [approved], scheduledMaintenance: { kitSeparation: { status: 'SEPARATED' } } }] }));
+    expect(g.canRelease).toBe(false);
+    expect(g.blockingReasons).toEqual([KIT_REASON]);
+  });
+
+  it('a recusa chega a quem tenta liberar', async () => {
+    const { svc, prisma } = build({ origin: ready('SEPARATED') });
+    jest.restoreAllMocks();
+    await expect(svc.release(WO_ID, ACTOR, 'MANUTENCAO' as never)).rejects.toThrow(KIT_REASON);
+    expect(prisma.workOrder.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('Inspeção reprovada no serviço da preventiva encaixada', () => {
   it('a ligada e a OS que segura o carro voltam para execução, sem o encerramento técnico', async () => {
     const { svc, prisma } = build({

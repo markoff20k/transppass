@@ -238,6 +238,71 @@ describe('Liberação com OS ligadas (limpeza do encerramento técnico, preventi
   });
 });
 
+describe('Liberação da OS da preventiva: o kit da parada', () => {
+  const KIT = '99999999-9999-4999-8999-999999999999';
+  /** A OS da parada com o kit no estado pedido; a trilha e a trava do kit em memória. */
+  function withKit(status: string) {
+    const all = build({ scheduledMaintenanceId: STOP });
+    const kit = { id: KIT, status };
+    const audits: Row[] = [];
+    const db = all.prisma as unknown as Record<string, unknown>;
+    db.kitSeparation = {
+      findUnique: jest.fn().mockImplementation(() => Promise.resolve({ ...kit })),
+      updateMany: jest.fn(({ where, data }: { where: { status: string }; data: { status: string } }) => {
+        if (kit.status !== where.status) return Promise.resolve({ count: 0 });
+        kit.status = data.status;
+        return Promise.resolve({ count: 1 });
+      }),
+    };
+    db.auditLog = {
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(({ data }: { data: Row }) => {
+        audits.push(data);
+        return Promise.resolve(data);
+      }),
+    };
+    db.$queryRaw = jest.fn().mockResolvedValue([]);
+    return { ...all, kit, audits };
+  }
+
+  it('kit separado e não entregue: a liberação é recusada, mesmo se o kit foi separado depois da conferência', async () => {
+    const { svc, kit, prisma } = withKit('SEPARATED');
+    await expect(svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO)).rejects.toThrow(
+      'O kit desta preventiva está separado e ainda não foi entregue. O Almoxarifado precisa entregar o kit antes da liberação.',
+    );
+    expect(kit.status).toBe('SEPARATED');
+    expect(prisma.scheduledMaintenance.update).not.toHaveBeenCalled();
+  });
+
+  it('kit entregue: a OS libera, a parada se encerra e o kit segue entregue', async () => {
+    const { svc, kit, prisma, audits } = withKit('CONFIRMED');
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    expect(prisma.scheduledMaintenance.update).toHaveBeenCalledWith({ where: { id: STOP }, data: { status: ScheduleStatus.DONE } });
+    expect(kit.status).toBe('CONFIRMED');
+    expect(audits).toEqual([]);
+  });
+
+  it('kit nunca separado: a OS libera e o kit pendente vira cancelado, com a trilha, para sair da fila', async () => {
+    const { svc, kit, prisma, audits } = withKit('PENDING');
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    expect(prisma.scheduledMaintenance.update).toHaveBeenCalledWith({ where: { id: STOP }, data: { status: ScheduleStatus.DONE } });
+    expect(kit.status).toBe('CANCELLED');
+    expect(audits).toEqual([
+      { action: 'kit.cancel', entity: 'KitSeparation', entityId: KIT, after: { reason: 'OS liberada sem o kit', workOrderId: WO_ID, scheduledMaintenanceId: STOP } },
+    ]);
+  });
+
+  it('preventiva liberada pela metade: a parada reabre e o kit pendente continua a separar', async () => {
+    const step = (id: string, description: string) => ({ id, maintenanceTask: { description }, backlogItem: null });
+    const { svc, kit, prisma } = withKit('PENDING');
+    prisma.scheduleScopeItem.findMany.mockResolvedValue([step('s1', 'Trocar o óleo'), step('s2', 'Verificar freios')]);
+    prisma.workOrderTask.findMany.mockResolvedValue([{ description: 'Trocar o óleo' }]);
+    await svc.release(WO_ID, ACTOR, UserRole.MANUTENCAO);
+    expect(prisma.scheduledMaintenance.update).toHaveBeenCalledWith({ where: { id: STOP }, data: { status: ScheduleStatus.PLANNED } });
+    expect(kit.status).toBe('PENDING');
+  });
+});
+
 describe('Paradas que ficaram em execução com a OS liberada', () => {
   it('a subida da API encerra só essas', async () => {
     const prisma = { scheduledMaintenance: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) } };

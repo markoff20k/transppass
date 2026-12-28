@@ -54,7 +54,7 @@ function build(scene: Scene = {}) {
       serialNumber: null,
       ...scene.request,
     },
-    ...(scene.others ?? []).map((o, i) => ({ id: `${OTHER_ID.slice(0, -1)}${i}`, materialId: MAT_ID, workOrderId: WO_ID, workOrderTaskId: TASK_ID, status: 'REQUESTED', blocksTask: true, ...o })),
+    ...(scene.others ?? []).map((o, i) => ({ id: `${OTHER_ID.slice(0, -1)}${i}`, materialId: MAT_ID, workOrderId: WO_ID, workOrderTaskId: TASK_ID, status: 'REQUESTED', blocksTask: true, requestedAt: ASKED_AT, ...o })),
   ];
   const audits: Row[] = [...(scene.audits ?? [])];
   let seq = 0;
@@ -73,9 +73,11 @@ function build(scene: Scene = {}) {
         requests.push(row);
         return Promise.resolve(row);
       }),
-      groupBy: jest.fn(({ where }: { where: Row }) => {
-        const sum = requests.filter((r) => statusIn(r, where.status)).reduce((t, r) => t + Number(r.quantity), 0);
-        return Promise.resolve(sum ? [{ materialId: MAT_ID, _sum: { quantity: sum } }] : []);
+      // Os pedidos à frente (heldAheadWhere): os outros em aberto, menos os mais novos que também esperam saldo.
+      aggregate: jest.fn(({ where }: { where: Row }) => {
+        const younger = (r: Row) => where.NOT && r.status === where.NOT.status && r.blocksTask === where.NOT.blocksTask && r.requestedAt > where.NOT.requestedAt.gt;
+        const hit = requests.filter((r) => r.id !== where.id.not && statusIn(r, where.status) && !younger(r));
+        return Promise.resolve({ _sum: { quantity: hit.length ? hit.reduce((t, r) => t + Number(r.quantity), 0) : null } });
       }),
       count: jest.fn(({ where }: { where: Row }) =>
         Promise.resolve(
@@ -224,6 +226,27 @@ describe('Entrega parcial: o saldo livre cobre só uma parte do pedido', () => {
     expect(material.stockQty).toBe(3);
   });
 
+  it('dois pedidos sem saldo não se anulam: o saldo sai para o mais antigo, o mais novo espera', async () => {
+    const LATER = new Date(ASKED_AT.getTime() + 60_000);
+    const EARLIER = new Date(ASKED_AT.getTime() - 60_000);
+    // 4 no saldo, este pedido de 5 e outro de 5 feito depois: os 4 saem para este.
+    const older = build({ stock: 4, others: [{ quantity: 5, requestedAt: LATER }] });
+    await older.svc.deliverPartial(REQ_ID, BODY, ACTOR);
+    expect(older.requests.find((r) => r.id === REQ_ID)).toMatchObject({ status: 'DELIVERED', quantity: 4 });
+    expect(older.material.stockQty).toBe(0);
+
+    // O outro foi feito antes: o saldo é dele, este não leva nada.
+    const younger = build({ stock: 4, others: [{ quantity: 5, requestedAt: EARLIER }] });
+    await expect(younger.svc.deliverPartial(REQ_ID, BODY, ACTOR)).rejects.toThrow(new BadRequestException('Sem saldo livre para entregar'));
+    expect(younger.material.stockQty).toBe(4);
+
+    // A peça "a retirar" feita depois já tem o saldo dela: reserva sempre.
+    const withdrawal = build({ stock: 4, others: [{ quantity: 3, blocksTask: false, requestedAt: LATER }] });
+    await withdrawal.svc.deliverPartial(REQ_ID, BODY, ACTOR);
+    expect(withdrawal.requests.find((r) => r.id === REQ_ID)).toMatchObject({ status: 'DELIVERED', quantity: 1 });
+    expect(withdrawal.material.stockQty).toBe(3);
+  });
+
   it('o kit separado de outra parada reserva o saldo: o que é dele não é entregue', async () => {
     // 4 no saldo, 4 no kit já separado: nada livre.
     const all = build({ stock: 4, kitHeld: 4 });
@@ -311,12 +334,13 @@ describe('A linha da fila diz que o pedido é o restante de uma entrega parcial'
       deliveredAt: null,
       receivedByName: null,
       partWaiting: null,
-      material: { code: 'M-001', description: 'Lona de freio', isSerialized: false, stockQty: 0 },
+      material: { code: 'M-001', description: 'Lona de freio', isSerialized: false, stockQty: 4 },
       workOrder: { code: 'OS-2026-000042', type: 'CORRECTIVE', vehicle: { code: '759' } },
       workOrderTask: null,
       event: null,
     };
-    const plain = { ...row, id: 'comum' };
+    // Outro pedido do mesmo material, feito depois e também sem saldo: não reserva à frente do mais antigo.
+    const plain = { ...row, id: 'comum', quantity: 5, requestedAt: new Date(ASKED_AT.getTime() + 60_000) };
     const prisma = {
       materialRequest: { findMany: jest.fn().mockResolvedValue([row, plain]) },
       kitSeparation: { findMany: jest.fn().mockResolvedValue([]) },
@@ -330,5 +354,8 @@ describe('A linha da fila diz que o pedido é o restante de uma entrega parcial'
     expect(prisma.auditLog.findMany.mock.calls[0]![0].where).toEqual({ entity: 'MaterialRequest', entityId: { in: ['rest-1', 'comum'] }, action: PARTIAL_ACTION });
     expect(rows[0]!.partial).toEqual({ totalQty: 5, deliveredQty: 4 });
     expect(rows[1]!.partial).toBeNull();
+    // A fila mostra o saldo livre de cada um pela ordem: 4 para o mais antigo, 3 (4 - 1) para o mais novo.
+    expect(rows[0]!.availableQty).toBe(4);
+    expect(rows[1]!.availableQty).toBe(3);
   });
 });

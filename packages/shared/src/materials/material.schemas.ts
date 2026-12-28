@@ -270,9 +270,10 @@ export interface MaterialRequestRow {
 /**
  * A situação do kit da preventiva na fila, já decidida no servidor:
  * separate "A separar", noStock "Sem saldo", waiting "Aguardando peça", overdue "Prazo vencido",
- * deliver "Levar à valeta" (kit separado, parada em aberto).
+ * deliver "Levar à valeta" (kit separado, parada em aberto), return "A devolver" (kit entregue e a
+ * parada foi cancelada depois: os itens voltam ao saldo pela ação "Devolver kit").
  */
-export type KitQueueSituation = 'separate' | 'noStock' | 'waiting' | 'overdue' | 'deliver';
+export type KitQueueSituation = 'separate' | 'noStock' | 'waiting' | 'overdue' | 'deliver' | 'return';
 
 /** Um item do kit, com o saldo de agora e a espera aberta (prazo informado), se houver. */
 export interface KitQueueItem {
@@ -296,7 +297,8 @@ export interface KitQueueRow {
   id: string;
   /** A parada programada. */
   scheduleId: string;
-  status: 'PENDING' | 'SEPARATED';
+  /** CONFIRMED só na linha "A devolver": o kit entregue de uma parada cancelada. */
+  status: 'PENDING' | 'SEPARATED' | 'CONFIRMED';
   situation: KitQueueSituation;
   vehicleCode: string;
   packageName: string;
@@ -315,6 +317,18 @@ export interface KitQueueRow {
   missingCount: number;
   separatedAt: string | null;
   separatedByName: string | null;
+  /** Só na linha "A devolver": quando o kit foi entregue e quando a parada foi cancelada. Os itens são os que saíram na entrega. */
+  deliveredAt?: string | null;
+  cancelledAt?: string | null;
+}
+
+/** A resposta da devolução do kit: os itens voltaram ao saldo e a linha sai da fila. */
+export interface KitReturnResult {
+  id: string;
+  scheduleId: string;
+  status: 'RETURNED';
+  returnedAt: string;
+  items: { materialId: string; code: string; quantity: number }[];
 }
 
 /** A resposta da entrega do kit: ele sai da fila, com a baixa do saldo de cada item já feita. */

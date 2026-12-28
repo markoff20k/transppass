@@ -450,8 +450,8 @@ export class SchedulingService implements OnApplicationBootstrap {
 
   /**
    * Desiste da parada que ainda não virou OS: ela sai da programação, o kit que
-   * o Almoxarifado ainda não entregou é cancelado e o carro volta a aparecer sem
-   * parada nas Preventivas na tolerância. Com a OS aberta, quem desiste é a OS.
+   * o Almoxarifado ainda não entregou é cancelado (o já entregue passa a "A devolver"
+   * na fila dele) e o carro volta a aparecer sem parada nas Preventivas na tolerância. Com a OS aberta, quem desiste é a OS.
    * O motivo (a mesma lista da reprogramação) e quem cancelou ficam na trilha de
    * auditoria: o histórico de reprogramação exige a nova data e entraria na
    * contagem de reprogramações.
@@ -486,7 +486,9 @@ export class SchedulingService implements OnApplicationBootstrap {
         where: { id },
         data: { status: ScheduleStatus.CANCELLED, kitReady: false, teamReserved: false },
       });
-      // Kit pendente ou separado deixa de ser devido; o já confirmado (entregue) fica como está.
+      // Kit pendente ou separado deixa de ser devido. O já entregue não é estornado aqui: o saldo baixou na
+      // entrega e só volta quando o Almoxarifado confere as peças e usa "Devolver kit" na fila, onde o kit
+      // passa a aparecer como "A devolver" (KitQueueService.returnKit).
       const kits = await tx.kitSeparation.updateMany({
         where: { scheduledMaintenanceId: id, status: { in: [KitSeparationStatus.PENDING, KitSeparationStatus.SEPARATED] } },
         data: { status: KitSeparationStatus.CANCELLED },
@@ -499,7 +501,7 @@ export class SchedulingService implements OnApplicationBootstrap {
         kits.count > 0
           ? 'O kit desta parada foi cancelado.'
           : schedule.kitSeparation?.status === KitSeparationStatus.CONFIRMED
-            ? 'O kit já foi entregue.'
+            ? 'O kit já foi entregue: devolva os itens ao saldo em "Devolver kit", na fila do Almoxarifado.'
             : 'Não há kit a separar para ela.';
       await this.notifications.notifyMany(tx, [
         { role: UserRole.ESTOQUE, title, body: `${what} ${kitNote}`, entity: 'ScheduledMaintenance', entityId: id },
@@ -528,6 +530,8 @@ export class SchedulingService implements OnApplicationBootstrap {
         reasonDescription: reason.description,
         note: input.note ?? null,
         kitCancelled,
+        // O kit entregue fica na fila do Almoxarifado como "A devolver".
+        kitToReturn: schedule.kitSeparation?.status === KitSeparationStatus.CONFIRMED,
       },
       reason: `${reason.code} — ${reason.description}`,
     });

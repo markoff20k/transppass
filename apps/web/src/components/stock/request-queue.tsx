@@ -40,9 +40,9 @@ import './request-queue.css';
 
 
 /** Os grupos da fila: são os contadores do topo, a legenda das placas e o filtro. */
-type Group = 'separate' | 'deliver' | 'waiting' | 'withdraw' | 'awaitOs';
+type Group = 'separate' | 'deliver' | 'waiting' | 'withdraw' | 'awaitOs' | 'return';
 type Tone = 'PENDENTE' | 'SERVICO' | 'BACALHAU' | 'late';
-type Kind = 'separate' | 'deliver' | 'noStock' | 'partial' | 'waiting' | 'withdraw' | 'awaitOs';
+type Kind = 'separate' | 'deliver' | 'noStock' | 'partial' | 'waiting' | 'withdraw' | 'awaitOs' | 'return';
 
 interface Situation {
   kind: Kind;
@@ -69,13 +69,21 @@ function situationOf(r: MaterialRequestRow): Situation {
   return { kind: 'separate', group: 'separate', tone: 'PENDENTE', label: 'A separar' };
 }
 
-const STATS: { group: Group; tone: Tone; label: string; tip: string }[] = [
+interface Stat {
+  group: Group;
+  tone: Tone;
+  label: string;
+  tip: string;
+}
+const STATS: Stat[] = [
   { group: 'separate', tone: 'PENDENTE', label: 'A separar', tip: 'Pedidos com saldo, esperando a separação' },
   { group: 'deliver', tone: 'SERVICO', label: 'Levar à valeta', tip: 'Peças separadas: o Almoxarifado leva até a valeta do carro' },
   { group: 'waiting', tone: 'BACALHAU', label: 'Aguardando peça', tip: 'Pedidos sem saldo: o serviço fica parado até a peça chegar' },
   { group: 'withdraw', tone: 'PENDENTE', label: 'Busca no balcão', tip: 'A peça tem saldo e o mecânico busca no balcão. Registre quando ele retirar.' },
   { group: 'awaitOs', tone: 'PENDENTE', label: 'Aguarda a OS', tip: 'Peças da triagem já separadas, esperando a OS abrir' },
 ];
+/** Só entra no placar quando existe algum: o kit entregue de uma parada cancelada, com os itens fora do saldo. */
+const RETURN_STAT: Stat = { group: 'return', tone: 'PENDENTE', label: 'A devolver', tip: 'Kits entregues de paradas canceladas: confira as peças e devolva os itens ao saldo' };
 
 /** O kit da preventiva na fila: a situação vem decidida do servidor; aqui ela vira a placa e o grupo do placar. */
 const KIT_SITUATIONS: Record<KitQueueRow['situation'], Situation> = {
@@ -84,6 +92,7 @@ const KIT_SITUATIONS: Record<KitQueueRow['situation'], Situation> = {
   waiting: { kind: 'waiting', group: 'waiting', tone: 'BACALHAU', label: 'Aguardando peça' },
   overdue: { kind: 'waiting', group: 'waiting', tone: 'late', label: 'Prazo vencido' },
   deliver: { kind: 'deliver', group: 'deliver', tone: 'SERVICO', label: 'Levar à valeta' },
+  return: { kind: 'return', group: 'return', tone: 'PENDENTE', label: 'A devolver' },
 };
 
 /** Uma linha da fila: o pedido de peça ou o kit de uma parada, na mesma ordem (o mais antigo primeiro). */
@@ -101,6 +110,10 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const stopDay = (iso: string) => formatScheduleDay(iso).slice(0, 5);
 const kitsText = (n: number) => (n === 1 ? '1 kit' : `${formatNumber(n)} kits`);
 const itemsText = (n: number) => (n === 1 ? '1 item' : `${formatNumber(n)} itens`);
+/** O kit entregue de uma parada cancelada: os itens saíram do saldo e esperam a devolução. */
+const kitToReturn = (k: KitQueueRow) => k.situation === 'return';
+/** "O item volta ao saldo", "Os 3 itens voltam ao saldo". */
+const returnText = (n: number) => (n === 1 ? 'O item volta ao saldo' : `Os ${formatNumber(n)} itens voltam ao saldo`);
 /** O que a entrega parcial leva agora e o que fica: o saldo livre e o resto do pedido. */
 const partialOf = (r: MaterialRequestRow) => ({ now: r.availableQty, total: r.quantity, rest: Math.round((r.quantity - r.availableQty) * 1000) / 1000 });
 /** "1 fica aguardando peça", "2 ficam aguardando peça". */
@@ -129,6 +142,7 @@ const kitPackage = (k: KitQueueRow) => {
 const kitInShop = (k: KitQueueRow) => k.scheduleStatus === ScheduleStatus.IN_EXECUTION;
 /** Quando é a parada, do jeito que o balcão fala: hoje, amanhã ou o dia. */
 function kitStop(k: KitQueueRow): string {
+  if (kitToReturn(k)) return 'Kit entregue';
   if (kitInShop(k)) return 'Na oficina';
   if (k.stopInDays === 0) return 'Parada hoje';
   if (k.stopInDays === 1) return 'Parada amanhã';
@@ -152,6 +166,10 @@ function kitDeadline(k: KitQueueRow): { text: string; late: boolean } | null {
 /** A segunda linha da coluna Peça: quantos itens e como está o saldo deles. */
 function kitSummary(k: KitQueueRow): ReactNode {
   const n = itemsText(k.items.length);
+  if (kitToReturn(k)) {
+    const delivered = k.items.length === 1 ? '1 item entregue' : `${formatNumber(k.items.length)} itens entregues`;
+    return k.cancelledAt ? `parada cancelada em ${shortDay(k.cancelledAt)} · ${delivered}` : `parada cancelada · ${delivered}`;
+  }
   if (k.status === 'SEPARATED') return `${n} · separado em ${k.separatedAt ? `${shortDay(k.separatedAt)} às ${time(k.separatedAt)}` : '—'}`;
   const missing = kitMissing(k);
   if (missing.length > 0) {
@@ -167,11 +185,12 @@ function kitSummary(k: KitQueueRow): ReactNode {
 }
 /** O texto da linha do kit para a busca e os filtros por coluna. */
 const kitWhoText = (k: KitQueueRow) =>
-  `${kitStop(k)} ${k.plannedDate ? stopDay(k.plannedDate) : ''} ${kitDue(k)?.text ?? ''} ${kitDeadline(k)?.text ?? ''} ${k.separatedByName ?? ''}`;
+  `${kitToReturn(k) ? `parada cancelada ${k.deliveredAt ? shortDay(k.deliveredAt) : ''} ${k.cancelledAt ? shortDay(k.cancelledAt) : ''}` : ''} ${kitStop(k)} ${k.plannedDate ? stopDay(k.plannedDate) : ''} ${kitDue(k)?.text ?? ''} ${kitDeadline(k)?.text ?? ''} ${k.separatedByName ?? ''}`;
 
-type Open = { id: string; mode: 'deliver' | 'wait' } | null;
-type KitMode = 'items' | 'wait' | 'deliver';
-type KitAction = 'separate' | 'deliver' | 'wait' | 'arrived';
+type StripMode = 'deliver' | 'wait' | 'return';
+type Open = { id: string; mode: StripMode } | null;
+type KitMode = 'items' | 'wait' | 'deliver' | 'return';
+type KitAction = 'separate' | 'deliver' | 'wait' | 'arrived' | 'return';
 interface KitCall {
   id: string;
   action: KitAction;
@@ -183,6 +202,7 @@ const KIT_DONE: Record<KitAction, string> = {
   deliver: 'Kit entregue na valeta',
   wait: 'Prazo registrado: o kit aguarda a peça',
   arrived: 'Chegada registrada: o kit já pode ser separado',
+  return: 'Kit devolvido ao saldo',
 };
 
 /**
@@ -191,7 +211,8 @@ const KIT_DONE: Record<KitAction, string> = {
  * Falta peça, Peça chegou). Com saldo para uma parte do pedido ("Saldo parcial"), o próximo passo é
  * entregar o que tem: o que falta vira outra linha, no mesmo lugar da fila, e segue aguardando a peça. Tudo se resolve na linha; a entrega, a retirada e "Falta peça" abrem uma faixa logo abaixo, sem sair da
  * tela. Embaixo da OS, o tipo: Corretiva, Preventiva, Pedido na triagem ou Kit da preventiva. O kit
- * abre os itens no centro da tela ("Ver itens") e só baixa o saldo na entrega.
+ * abre os itens no centro da tela ("Ver itens") e só baixa o saldo na entrega. O kit entregue de uma parada
+ * cancelada depois volta para a fila como "A devolver": "Devolver kit" soma os itens de volta ao saldo.
  * É a mesma leitura da Garagem, e é o que vai para a TV do Almoxarifado (`tv`): lá a fila mostra só
  * linhas inteiras, em páginas que trocam sozinhas, e os painéis abrem no centro.
  */
@@ -258,7 +279,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
     onSuccess: (_d, v) => {
       setError(null);
       setOpen(null);
-      if (v.action === 'separate' || v.action === 'deliver') setKitOpen(null);
+      if (v.action === 'separate' || v.action === 'deliver' || v.action === 'return') setKitOpen(null);
       if (v.action === 'wait' && v.materialId) setKitDone((d) => [...d, v.materialId!]);
     },
     onError: (err, v) => setError({ id: v.id, text: err instanceof ApiError ? err.message : 'Não foi possível concluir. Tente novamente.' }),
@@ -276,8 +297,8 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   }, [query.data]);
   // Cada linha conta uma vez, o kit também (um kit, não um por item): o placar soma as linhas da fila.
   const { counts, kitCounts } = useMemo(() => {
-    const c: Record<Group, number> = { separate: 0, deliver: 0, waiting: 0, withdraw: 0, awaitOs: 0 };
-    const kc: Record<Group, number> = { separate: 0, deliver: 0, waiting: 0, withdraw: 0, awaitOs: 0 };
+    const c: Record<Group, number> = { separate: 0, deliver: 0, waiting: 0, withdraw: 0, awaitOs: 0, return: 0 };
+    const kc: Record<Group, number> = { separate: 0, deliver: 0, waiting: 0, withdraw: 0, awaitOs: 0, return: 0 };
     for (const x of all) {
       c[x.s.group] += 1;
       if (x.kind === 'kit') kc[x.s.group] += 1;
@@ -285,7 +306,9 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
     return { counts: c, kitCounts: kc };
   }, [all]);
   const late = all.filter((x) => x.s.tone === 'late').length;
-  const active = STATS.some((s) => s.group === filter) ? (filter as Group) : '';
+  // "A devolver" só aparece no placar (e no filtro) quando há kit a devolver: sem nenhum, o placar fica como sempre.
+  const stats = counts.return > 0 ? [...STATS, RETURN_STAT] : STATS;
+  const active = stats.some((s) => s.group === filter) ? (filter as Group) : '';
   const byStatus = active ? all.filter((x) => x.s.group === active) : all;
   // Busca e filtros por coluna, como na Planilha da Garagem; a TV segue o recorte salvo na conta.
   const car = (code: string | null) => (code ? `${carLabel(code)} ${code} ${carInfo(code)}` : '');
@@ -320,7 +343,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           : `${x.r.technicianName ?? ''} ${x.r.requestedByName ?? ''} ${shortDay(x.r.requestedAt)}${x.r.partWaiting ? ` ${shortDay(x.r.partWaiting.expectedAt)}` : ''}`,
       placeholder: 'Nome ou data',
     },
-    { key: 'sit', kind: 'select', label: 'situação', get: (x) => x.s.label, options: SITUATION_LABELS },
+    { key: 'sit', kind: 'select', label: 'situação', get: (x) => x.s.label, options: counts.return > 0 ? [...SITUATION_LABELS, RETURN_STAT.label] : SITUATION_LABELS },
     { key: 'act', kind: 'none' },
   ];
   const q = useQueueFilters('estoque.fila', byStatus, cols, (x) => (x.kind === 'kit' ? x.k.vehicleCode : x.r.vehicleCode));
@@ -347,7 +370,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   // Fila vazia fora da TV: só o aviso, sem cabeçalho nem linha de filtros.
   const bare = !tv && byStatus.length === 0;
 
-  const toggle = (id: string, mode: 'deliver' | 'wait') => {
+  const toggle = (id: string, mode: StripMode) => {
     setError(null);
     setOpen((o) => (o?.id === id && o.mode === mode ? null : { id, mode }));
   };
@@ -483,6 +506,22 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           </>
         );
       }
+      case 'return': {
+        const openHere = stripOf(k.id) === 'return';
+        return (
+          <>
+            {items}
+            <button
+              type="button"
+              className={`tp-btn ${openHere ? 'tp-btn--secondary' : 'tp-btn--primary'} sq-btn`}
+              aria-expanded={tv ? undefined : openHere}
+              onClick={() => (tv ? showKit(k.id, 'return') : toggle(k.id, 'return'))}
+            >
+              {openHere ? 'Fechar' : 'Devolver kit'}
+            </button>
+          </>
+        );
+      }
     }
   };
 
@@ -607,7 +646,9 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
           <td className="sq-qty">1</td>
           <td className="sq-who">
             <span className="sq-who__name">{kitStop(k)}</span>
-            {k.status === 'SEPARATED' ? (
+            {kitToReturn(k) ? (
+              <span className="sq-sub">{k.deliveredAt ? `em ${shortDay(k.deliveredAt)}` : 'parada cancelada'}</span>
+            ) : k.status === 'SEPARATED' ? (
               <span className="sq-sub">{k.separatedByName ? `${firstName(k.separatedByName)} separou` : 'kit separado'}</span>
             ) : deadline ? (
               <span className={`sq-sub${deadline.late ? ' sq-late' : ''}`}>{deadline.text}</span>
@@ -627,6 +668,13 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
             </td>
           </tr>
         )}
+        {strip === 'return' && (
+          <tr className="sq-panel">
+            <td colSpan={6}>
+              <KitReturnPanel kit={k} pending={busy(k.id)} onConfirm={() => kitCall.mutate({ id: k.id, action: 'return' })} />
+            </td>
+          </tr>
+        )}
         {errorRow(k.id)}
       </Fragment>
     );
@@ -643,10 +691,12 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   const tvErrorAlone = tv && error && !kitShown && !tvRequest;
 
   return (
-    <section className={`tp-card gs-card sq-card sq-card--stock${tv ? ' sq-card--tv' : ''}`} style={{ '--sq-n': STATS.length + 1 } as CSSProperties}>
+    <section className={`tp-card gs-card sq-card sq-card--stock${tv ? ' sq-card--tv' : ''}${stats.length > STATS.length ? ' sq-card--7' : ''}`} style={{ '--sq-n': stats.length + 1 } as CSSProperties}>
       <div className="gs-stats" role="group" aria-label="Filtrar pela situação">
-        {STATS.map((s) => {
+        {stats.map((s) => {
           const on = active === s.group;
+          // No "A devolver" todas as linhas são kits: a nota "inclui N kits" não diz nada.
+          const kitNote = s.group !== 'return' && kitCounts[s.group] > 0;
           return (
             <button
               key={s.group}
@@ -668,7 +718,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                     <X size={12} strokeWidth={2.6} aria-hidden />
                     Limpar filtro
                   </span>
-                ) : s.group === 'waiting' && late > 0 && kitCounts[s.group] > 0 ? (
+                ) : s.group === 'waiting' && late > 0 && kitNote ? (
                   // As duas notas juntas ficam empilhadas ao lado do número: nenhuma cai sozinha para a linha de baixo.
                   <span className="sq-stat__notes">
                     <span className="gs-stat__x">{late} com prazo vencido</span>
@@ -677,7 +727,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                 ) : (
                   <>
                     {s.group === 'waiting' && late > 0 && <span className="gs-stat__x">{late} com prazo vencido</span>}
-                    {kitCounts[s.group] > 0 && <span className="sq-stat__note">inclui {kitsText(kitCounts[s.group])}</span>}
+                    {kitNote && <span className="sq-stat__note">inclui {kitsText(kitCounts[s.group])}</span>}
                   </>
                 )}
               </span>
@@ -767,7 +817,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
                 <b>{shownKits}</b> {shownKits === 1 ? 'kit' : 'kits'}
               </>
             )}
-            {active ? ` · só ${STATS.find((s) => s.group === active)?.label.toLowerCase()}` : ''} · mais antigo primeiro
+            {active ? ` · só ${stats.find((s) => s.group === active)?.label.toLowerCase()}` : ''} · mais antigo primeiro
             {tvFilter && <span className="gs-foot__filters"> · filtrado na tela: {tvFilter}</span>}
           </span>
           {tvPager.pages > 1 && (
@@ -874,11 +924,15 @@ function KitModal({
   // O item da vez no "Informar prazo": o primeiro em falta que ainda não recebeu prazo nesta abertura.
   const todo = missing.filter((i) => !done.includes(i.materialId));
   const target = todo[0];
-  const view: KitMode = !canAct ? 'items' : mode === 'wait' && !target ? 'items' : mode === 'deliver' && kit.status !== 'SEPARATED' ? 'items' : mode;
+  const toReturn = kitToReturn(kit);
+  const view: KitMode =
+    !canAct ? 'items' : mode === 'wait' && !target ? 'items' : mode === 'deliver' && kit.status !== 'SEPARATED' ? 'items' : mode === 'return' && !toReturn ? 'items' : mode;
   const wide = kit.items.length > 12;
   const act = canAct && waits.length > 0;
   const due = kitDue(kit);
-  const stop = kitInShop(kit)
+  const stop = toReturn
+    ? kit.cancelledAt ? `parada cancelada em ${shortDay(kit.cancelledAt)}` : 'parada cancelada'
+    : kitInShop(kit)
     ? 'na oficina'
     : kit.plannedDate
       ? kit.stopInDays === 0
@@ -887,8 +941,9 @@ function KitModal({
           ? `parada amanhã, ${stopDay(kit.plannedDate)}`
           : `parada em ${stopDay(kit.plannedDate)}`
       : 'parada sem data';
-  const tail =
-    kit.status === 'SEPARATED'
+  const tail = toReturn
+    ? kit.deliveredAt ? `entregue em ${shortDay(kit.deliveredAt)} às ${time(kit.deliveredAt)}` : 'kit entregue'
+    : kit.status === 'SEPARATED'
       ? `separado em ${kit.separatedAt ? `${shortDay(kit.separatedAt)} às ${time(kit.separatedAt)}` : '—'}${kit.separatedByName ? ` por ${firstName(kit.separatedByName)}` : ''}`
       : due?.text;
 
@@ -928,7 +983,7 @@ function KitModal({
     <Fragment key={key}>
       <span className={`sq-kit-items__h${split ? ' sq-kit-items__split' : ''}`}>Código</span>
       <span className="sq-kit-items__h">Item</span>
-      <span className="sq-kit-items__h sq-kit-items__n">Qtd</span>
+      <span className="sq-kit-items__h sq-kit-items__n">{toReturn ? 'Entregue' : 'Qtd'}</span>
       <span className="sq-kit-items__h sq-kit-items__n">Saldo livre</span>
       {act && <span />}
     </Fragment>
@@ -968,6 +1023,10 @@ function KitModal({
     ) : kit.situation === 'deliver' ? (
       <button type="button" className="tp-btn tp-btn--primary sq-btn" onClick={() => onMode('deliver')}>
         Entregar kit
+      </button>
+    ) : toReturn ? (
+      <button type="button" className="tp-btn tp-btn--primary sq-btn" onClick={() => onMode('return')}>
+        Devolver kit
       </button>
     ) : undefined;
 
@@ -1028,6 +1087,7 @@ function KitModal({
         </>
       )}
       {view === 'deliver' && <KitDeliverPanel kit={kit} pending={pending} back={back} onConfirm={(body) => onCall('deliver', undefined, body)} />}
+      {view === 'return' && <KitReturnPanel kit={kit} pending={pending} back={back} onConfirm={() => onCall('return')} />}
       {error && <p className="tp-alert tp-alert--danger" role="alert">{error}</p>}
     </Modal>
   );
@@ -1070,6 +1130,26 @@ function KitDeliverPanel({
         <MissingHint req={req} />
         <button type="button" className="tp-btn tp-btn--primary sq-btn" disabled={!req.complete || pending} onClick={() => onConfirm({ receivedByName: name.trim() })}>
           {pending ? 'Registrando' : 'Confirmar entrega'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Devolução do kit entregue de uma parada cancelada: os itens voltam ao saldo, na quantidade que saiu
+ * na entrega. Não pede dado nenhum: a faixa diz o que acontece e confirma.
+ */
+function KitReturnPanel({ kit, pending, back, onConfirm }: { kit: KitQueueRow; pending: boolean; back?: ReactNode; onConfirm: () => void }) {
+  return (
+    <div className="sq-panel__in">
+      <p className="sq-panel__sum sq-panel__sum--only">
+        <b>{returnText(kit.items.length)}</b>; confira o material antes de confirmar
+      </p>
+      <div className="sq-panel__go">
+        {back}
+        <button type="button" className="tp-btn tp-btn--primary sq-btn" disabled={pending} onClick={onConfirm}>
+          {pending ? 'Registrando' : 'Confirmar devolução'}
         </button>
       </div>
     </div>

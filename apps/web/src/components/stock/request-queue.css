@@ -11,12 +11,24 @@
 .sq-stat__notes { display: grid; align-self: center; min-width: 0; }
 .sq-stat__notes > span { line-height: 15px; }
 
+/* Com kit a devolver o placar ganha o sétimo contador ("A devolver"). No notebook os sete não cabem em colunas
+   iguais sem quebrar o rótulo: cada coluna fica na medida do rótulo dela e a folga entre elas diminui. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .sq-card.sq-card--stock.sq-card--7:not(.sq-card--tv) .gs-stats { grid-template-columns: minmax(0, .86fr) minmax(0, 1fr) minmax(0, 1.14fr) minmax(0, 1.1fr) minmax(0, .95fr) minmax(0, .86fr) minmax(0, 1.09fr); }
+  .sq-card.sq-card--stock.sq-card--7:not(.sq-card--tv) .gs-stat + .gs-stat { padding-left: 12px; padding-right: 6px; }
+  .sq-card.sq-card--stock.sq-card--7:not(.sq-card--tv) .gs-stat__cap { gap: 6px; letter-spacing: .03em; }
+}
+
 /* Modo TV: só linhas inteiras; o que não cabe vai para a página seguinte (useTvRowPages), como Triagem e Socorro. */
 .garage-tv--station .sq-card--stock.sq-card--tv .sq-scroll { overflow: hidden; }
 
 /* Entrega parcial: antes de "Quem recebeu?", a faixa diz o que sai agora e o que fica aguardando a peça. */
 .sq-panel__sum { flex: 0 0 100%; margin: 0; font-size: var(--tp-text-sm); line-height: 1.4; color: var(--color-text-secondary); }
 .sq-panel__sum b { font-weight: var(--tp-weight-semibold); color: var(--color-text); }
+/* Devolução do kit: a faixa não pede dado nenhum, então a frase e o botão ficam na mesma linha. */
+.sq-panel__sum.sq-panel__sum--only { flex: 1 1 320px; }
+/* No painel do centro (Modo TV e "Ver itens") a frase fica inteira numa linha, e os botões embaixo, à direita. */
+.sq-modal .sq-panel__sum.sq-panel__sum--only { flex: 0 0 100%; }
 
 /* Painéis do centro da tela: os itens do kit e, na TV, a entrega e a falta de peça. */
 .sq-modal .tp-modal__title .car-code__lot { font-weight: 700; }

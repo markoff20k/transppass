@@ -128,12 +128,14 @@ describe('SchedulingService.cancel — cancelar o agendamento', () => {
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ after: expect.objectContaining({ kitCancelled: false, note: null }) }));
   });
 
-  it('o kit já entregue fica como está, e o aviso do Almoxarifado diz isso', async () => {
+  it('o kit já entregue não é estornado sozinho: fica entregue, e o aviso manda o Almoxarifado devolver pela fila', async () => {
     const { service, audit, notifications } = build({ status: 'CONFIRMED', kitSeparation: { status: 'CONFIRMED' } }, { kits: 0 });
     await service.cancel(SCHEDULE_ID, body, ACTOR);
     const sent = notifications.notifyMany.mock.calls[0]![1] as { body: string }[];
-    expect(sent[0]!.body).toBe('Revisão de 10.000 km de 30/12/2026 — Falta de material. O kit já foi entregue.');
-    expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ before: expect.objectContaining({ kitStatus: 'CONFIRMED' }), after: expect.objectContaining({ kitCancelled: false }) }));
+    expect(sent[0]!.body).toBe('Revisão de 10.000 km de 30/12/2026 — Falta de material. O kit já foi entregue: devolva os itens ao saldo em "Devolver kit", na fila do Almoxarifado.');
+    expect(audit.write).toHaveBeenCalledWith(
+      expect.objectContaining({ before: expect.objectContaining({ kitStatus: 'CONFIRMED' }), after: expect.objectContaining({ kitCancelled: false, kitToReturn: true }) }),
+    );
   });
 
   it('recusa sem motivo: o corpo não passa na validação', () => {

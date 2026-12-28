@@ -8,6 +8,7 @@ import {
   type KitDeliveryResult,
   type KitQueueItem,
   type KitQueueRow,
+  type KitReturnResult,
   type MaterialQueue,
   type WaitForPartInput,
 } from '@app/shared';
@@ -17,8 +18,10 @@ import { NotificationsService } from '../common/notifications.service';
 import { addDaysIso, beforeDay, dateOnly, fmtScheduleDay, spDayOf, spDayStart } from '../common/schedule-day-range';
 import { MaterialsService } from './materials.service';
 import {
+  KIT_DELIVER_ACTION,
   KIT_ENTITY,
   KIT_REQUEST_WHERE,
+  KIT_RETURN_ACTION,
   KIT_WAIT_ACTION,
   OPEN_SCHEDULE_STATUSES,
   assertKitPending,
@@ -46,6 +49,7 @@ const kitInclude = {
       targetKm: true,
       plannedDate: true,
       createdAt: true,
+      updatedAt: true,
       vehicle: { select: { code: true, ccoPrefix: true } },
       package: { select: { name: true } },
       workOrder: { select: { openedAt: true } },
@@ -78,7 +82,7 @@ export class KitQueueService {
     // Kit com prazo de peça informado continua na fila mesmo se a parada foi reprogramada para longe:
     // é pela linha dele que se registra a chegada da peça.
     const waitingKitIds = [...new Set([...(await openKitWaitStops(this.prisma)).values()].map((s) => s.kitSeparationId))];
-    const [base, seps, deliveredKitsToday] = await Promise.all([
+    const [base, seps, toReturn, deliveredKitsToday] = await Promise.all([
       this.materials.queue(now),
       this.prisma.kitSeparation.findMany({
         where: {
@@ -98,9 +102,16 @@ export class KitQueueService {
         },
         include: kitInclude,
       }),
+      // Kit entregue de parada cancelada depois: o saldo já baixou e só volta pela devolução.
+      this.prisma.kitSeparation.findMany({
+        where: { status: KitSeparationStatus.CONFIRMED, scheduledMaintenance: { status: ScheduleStatus.CANCELLED } },
+        include: kitInclude,
+      }),
       this.prisma.kitSeparation.count({ where: { status: KitSeparationStatus.CONFIRMED, confirmedAt: { gte: startOfToday } } }),
     ]);
-    const kits = await this.toRows(seps, now);
+    const kits = [...(await this.toRows(seps, now)), ...(await this.toReturnRows(toReturn))].sort(
+      (a, b) => a.queuedAt.localeCompare(b.queuedAt) || a.vehicleCode.localeCompare(b.vehicleCode),
+    );
     return { rows: base.rows, kits, deliveredToday: base.deliveredToday + deliveredKitsToday, deliveredKitsToday };
   }
 
@@ -152,7 +163,7 @@ export class KitQueueService {
 
     await this.audit.write({
       actorId,
-      action: 'kit.deliver',
+      action: KIT_DELIVER_ACTION,
       entity: KIT_ENTITY,
       entityId: kitSeparationId,
       after: {
@@ -163,6 +174,64 @@ export class KitQueueService {
     });
 
     return { id: kitSeparationId, scheduleId, status: 'CONFIRMED', deliveredAt: now.toISOString(), receivedByName: input.receivedByName };
+  }
+
+  /**
+   * "Devolver kit": o kit foi entregue (o saldo baixou) e a parada foi cancelada depois. Os itens
+   * voltam ao saldo, na mesma quantidade que saiu na entrega, uma vez só.
+   *
+   * Sem coluna nova: o kit devolvido passa de entregue (CONFIRMED) a cancelado (CANCELLED), que é o
+   * estado do kit que não é mais devido, e a trilha `kit.return`, gravada na mesma transação, diz
+   * que ele foi devolvido, por quem e com quais itens. A troca de estado é a trava: quem chega
+   * depois não encontra mais o kit entregue.
+   */
+  async returnKit(kitSeparationId: string, actorId: string): Promise<KitReturnResult> {
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      await lockKitSeparation(tx, kitSeparationId);
+      const sep = await tx.kitSeparation.findUnique({ where: { id: kitSeparationId }, include: kitInclude });
+      if (!sep) throw new NotFoundException('Kit não encontrado');
+      if (sep.status === KitSeparationStatus.CANCELLED) {
+        const returned = await tx.auditLog.findMany({
+          where: { entity: KIT_ENTITY, entityId: { in: [sep.id] }, action: KIT_RETURN_ACTION },
+          select: { id: true },
+        });
+        throw new BadRequestException(returned.length ? 'Este kit já foi devolvido ao saldo' : 'Este kit foi cancelado sem entrega: não há o que devolver');
+      }
+      if (sep.status !== KitSeparationStatus.CONFIRMED) throw new BadRequestException('Este kit ainda não foi entregue: não há o que devolver');
+      if (sep.scheduledMaintenance.status !== ScheduleStatus.CANCELLED) throw new BadRequestException('Só se devolve o kit de uma parada cancelada');
+
+      const items = (await deliveredItems(tx, [sep])).get(sep.id) ?? [];
+      // Só passa quem ainda vê o kit entregue: dois toques juntos não somam o saldo duas vezes.
+      const claimed = await tx.kitSeparation.updateMany({
+        where: { id: sep.id, status: KitSeparationStatus.CONFIRMED },
+        data: { status: KitSeparationStatus.CANCELLED },
+      });
+      if (claimed.count === 0) throw new BadRequestException('Este kit acabou de mudar: atualize a tela');
+      for (const item of items) {
+        await tx.material.update({ where: { id: item.materialId }, data: { stockQty: { increment: item.quantity } } });
+      }
+      // A marca da devolução, na mesma transação da soma do saldo: nunca uma sem a outra.
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: KIT_RETURN_ACTION,
+          entity: KIT_ENTITY,
+          entityId: sep.id,
+          before: { status: KitSeparationStatus.CONFIRMED },
+          after: { status: KitSeparationStatus.CANCELLED, scheduledMaintenanceId: sep.scheduledMaintenance.id, returnedAt: now.toISOString(), items: items.map((i) => ({ ...i })) },
+        },
+      });
+      const vehicle = sep.scheduledMaintenance.vehicle;
+      await this.notifications.notify(tx, {
+        role: UserRole.PCM,
+        title: `Kit devolvido ao saldo: carro ${vehicle.ccoPrefix ?? vehicle.code}`,
+        body: `${sep.kit.name} da parada cancelada: ${items.length === 1 ? '1 item voltou' : `${fmtQty(items.length)} itens voltaram`} ao saldo.`,
+        entity: 'ScheduledMaintenance',
+        entityId: sep.scheduledMaintenance.id,
+      });
+      return { id: sep.id, scheduleId: sep.scheduledMaintenance.id, status: 'RETURNED' as const, returnedAt: now.toISOString(), items };
+    });
   }
 
   /**
@@ -291,6 +360,74 @@ export class KitQueueService {
     return row!;
   }
 
+  /**
+   * As linhas "A devolver": o kit entregue de uma parada cancelada. Os itens são os que saíram na
+   * entrega; a linha entra na fila pela hora do cancelamento.
+   */
+  private async toReturnRows(seps: KitWithRelations[]): Promise<KitQueueRow[]> {
+    if (!seps.length) return [];
+    const [delivered, cancels] = await Promise.all([
+      deliveredItems(this.prisma, seps),
+      this.prisma.auditLog.findMany({
+        where: { entity: 'ScheduledMaintenance', entityId: { in: seps.map((s) => s.scheduledMaintenance.id) }, action: 'schedule.cancel' },
+        select: { entityId: true, createdAt: true },
+      }),
+    ]);
+    const materialIds = [...new Set([...delivered.values()].flatMap((items) => items.map((i) => i.materialId)))];
+    const [materials, free] = await Promise.all([
+      this.prisma.material.findMany({ where: { id: { in: materialIds } }, select: { id: true, code: true, description: true, unit: true, stockQty: true } }),
+      freeByMaterial(this.prisma, materialIds),
+    ]);
+    const materialById = new Map(materials.map((m) => [m.id, m]));
+    const cancelledAt = new Map<string, Date>();
+    for (const c of cancels) {
+      if (c.entityId && c.createdAt && (!cancelledAt.has(c.entityId) || cancelledAt.get(c.entityId)! < c.createdAt)) cancelledAt.set(c.entityId, c.createdAt);
+    }
+
+    return seps.map((s): KitQueueRow => {
+      const stop = s.scheduledMaintenance;
+      // Sem a trilha do cancelamento (dado antigo), vale a última mudança da parada.
+      const cancelled = cancelledAt.get(stop.id) ?? stop.updatedAt ?? stop.createdAt;
+      const items: KitQueueItem[] = (delivered.get(s.id) ?? [])
+        .map((i) => {
+          const m = materialById.get(i.materialId);
+          return {
+            materialId: i.materialId,
+            materialCode: m?.code ?? i.code,
+            materialDescription: m?.description ?? i.code,
+            unit: m?.unit ?? '',
+            quantity: i.quantity,
+            stockQty: Number(m?.stockQty ?? 0),
+            availableQty: free.get(i.materialId)?.free ?? 0,
+            covered: true,
+            waiting: null,
+          };
+        })
+        .sort((a, b) => a.materialCode.localeCompare(b.materialCode));
+      return {
+        id: s.id,
+        scheduleId: stop.id,
+        status: 'CONFIRMED',
+        situation: 'return',
+        vehicleCode: stop.vehicle.code,
+        packageName: stop.package.name,
+        targetKm: stop.targetKm,
+        kitName: s.kit.name,
+        scheduleStatus: stop.status,
+        plannedDate: stop.plannedDate?.toISOString() ?? null,
+        dueDate: null,
+        stopInDays: null,
+        queuedAt: cancelled.toISOString(),
+        items,
+        missingCount: 0,
+        separatedAt: null,
+        separatedByName: null,
+        deliveredAt: s.confirmedAt?.toISOString() ?? null,
+        cancelledAt: cancelled.toISOString(),
+      };
+    });
+  }
+
   private async toRows(seps: KitWithRelations[], now: Date): Promise<KitQueueRow[]> {
     if (!seps.length) return [];
     const separatorIds = [...new Set(seps.map((s) => s.separatedById).filter((id): id is string => Boolean(id)))];
@@ -352,6 +489,44 @@ export class KitQueueService {
       })
       .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt) || a.vehicleCode.localeCompare(b.vehicleCode));
   }
+}
+
+/** Um item que saiu na entrega do kit: é o que a devolução soma de volta. */
+interface DeliveredItem {
+  materialId: string;
+  code: string;
+  quantity: number;
+}
+
+/**
+ * O que saiu na entrega de cada kit: os itens gravados na trilha `kit.deliver` (a mesma quantidade
+ * baixada). Sem a trilha, os itens do kit, que são os que a entrega baixa.
+ */
+async function deliveredItems(
+  db: Prisma.TransactionClient,
+  seps: { id: string; kit: { items: { materialId: string; quantity: unknown; material: { code: string } }[] } }[],
+): Promise<Map<string, DeliveredItem[]>> {
+  const out = new Map<string, DeliveredItem[]>();
+  if (!seps.length) return out;
+  const trail = await db.auditLog.findMany({
+    where: { entity: KIT_ENTITY, entityId: { in: seps.map((s) => s.id) }, action: KIT_DELIVER_ACTION },
+    select: { entityId: true, after: true, createdAt: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  // A entrega mais recente vale (o kit só é entregue uma vez; a ordem cobre dado antigo repetido).
+  for (const row of trail) {
+    const raw = (row.after as { items?: unknown } | null)?.items;
+    if (!row.entityId || !Array.isArray(raw)) continue;
+    const items = raw
+      .map((i) => i as { materialId?: unknown; code?: unknown; quantity?: unknown })
+      .filter((i): i is DeliveredItem => typeof i.materialId === 'string' && typeof i.quantity === 'number' && Number.isFinite(i.quantity) && i.quantity > 0)
+      .map((i) => ({ materialId: i.materialId, code: typeof i.code === 'string' ? i.code : '', quantity: i.quantity }));
+    if (items.length) out.set(row.entityId, items);
+  }
+  for (const s of seps) {
+    if (!out.has(s.id)) out.set(s.id, s.kit.items.map((i) => ({ materialId: i.materialId, code: i.material.code, quantity: Number(i.quantity) })));
+  }
+  return out;
 }
 
 /** "Kit Revisão A" no meio da frase: "kit Revisão A". */

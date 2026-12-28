@@ -4,6 +4,7 @@ import {
   DowntimeCause,
   EventStatus,
   InspectionResult,
+  KitSeparationStatus,
   MaterialRequestStatus,
   QueueStatus,
   ReasonCodeList,
@@ -65,7 +66,7 @@ import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { HOLDING_FIRST, isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER } from '../common/manual-work-order';
 import { createEventTask } from './event-task';
 import { attachEventMaterials } from '../materials/material-request';
-import { closeKitRequestsInTx } from '../materials/kit-separation';
+import { KIT_ENTITY, KIT_NOT_DELIVERED, closeKitRequestsInTx, lockKitSeparation } from '../materials/kit-separation';
 import { partialLinks } from '../materials/partial-delivery';
 import { resolveFleetGroup } from '../dashboard/fleet-group';
 import { loadTechnicianNames, taskTechnicianIds, technicianFields, technicianNamesOf } from '../common/task-technicians';
@@ -1664,6 +1665,14 @@ export class WorkOrdersService {
    * para encaixar.
    */
   private async closeSchedule(tx: Prisma.TransactionClient, workOrderId: string, scheduledMaintenanceId: string): Promise<void> {
+    // O kit separado e não entregue segura a liberação (o portão já diz isso): aqui, com o kit travado,
+    // a regra vale também para o kit que o Almoxarifado separou enquanto a liberação era conferida.
+    const kit = await tx.kitSeparation.findUnique({ where: { scheduledMaintenanceId }, select: { id: true, status: true } });
+    if (kit) {
+      await lockKitSeparation(tx, kit.id);
+      const fresh = await tx.kitSeparation.findUnique({ where: { id: kit.id }, select: { status: true } });
+      if ((fresh ?? kit).status === KitSeparationStatus.SEPARATED) throw new BadRequestException(`${KIT_NOT_DELIVERED}.`);
+    }
     const [scope, done] = await Promise.all([
       tx.scheduleScopeItem.findMany({
         where: { scheduledMaintenanceId },
@@ -1686,6 +1695,18 @@ export class WorkOrdersService {
       await tx.scheduledMaintenance.update({ where: { id: scheduledMaintenanceId }, data: { status: ScheduleStatus.DONE } });
       // Parada encerrada: não sobra pedido de peça do kit aguardando.
       await closeKitRequestsInTx(tx, scheduledMaintenanceId);
+      // A preventiva foi feita sem o kit (nunca separado): ele deixa de ser devido e sai da fila do Almoxarifado.
+      if (kit) {
+        const cancelled = await tx.kitSeparation.updateMany({
+          where: { id: kit.id, status: KitSeparationStatus.PENDING },
+          data: { status: KitSeparationStatus.CANCELLED },
+        });
+        if (cancelled.count > 0) {
+          await tx.auditLog.create({
+            data: { action: 'kit.cancel', entity: KIT_ENTITY, entityId: kit.id, after: { reason: 'OS liberada sem o kit', workOrderId, scheduledMaintenanceId } },
+          });
+        }
+      }
     }
   }
 
@@ -1705,11 +1726,16 @@ export class WorkOrdersService {
         tasks: { include: { inspections: { orderBy: { inspectedAt: 'desc' }, take: 1 } } },
         cleaning: { include: { damageReports: { select: { backlogItem: { select: { id: true } } } } } },
         origin: { select: { code: true } },
+        // O kit da parada desta OS: separado e não entregue segura a liberação.
+        scheduledMaintenance: { select: { kitSeparation: { select: { status: true } } } },
         // Os serviços da preventiva encaixada (OS ligada) seguram a origem como seguravam quando
         // eram sub-OS dela: concluir, inspecionar e liberar valem para o grupo.
         linked: {
           where: { type: { not: 'CLEANING' }, status: { notIn: [WorkOrderStatus.RELEASED, WorkOrderStatus.CANCELLED] } },
-          select: { tasks: { include: { inspections: { orderBy: { inspectedAt: 'desc' }, take: 1 } } } },
+          select: {
+            tasks: { include: { inspections: { orderBy: { inspectedAt: 'desc' }, take: 1 } } },
+            scheduledMaintenance: { select: { kitSeparation: { select: { status: true } } } },
+          },
         },
       },
     });
@@ -1729,7 +1755,8 @@ export class WorkOrdersService {
       include: {
         tasks: { include: { inspections: true } };
         cleaning: { include: { damageReports: { select: { backlogItem: { select: { id: true } } } } } };
-        linked: { select: { tasks: { include: { inspections: true } } } };
+        scheduledMaintenance: { select: { kitSeparation: { select: { status: true } } } };
+        linked: { select: { tasks: { include: { inspections: true } }; scheduledMaintenance: { select: { kitSeparation: { select: { status: true } } } } } };
       };
     }>,
   ) {
@@ -1792,6 +1819,10 @@ export class WorkOrdersService {
     if (pendingDamages > 0) {
       releaseBlocking.push(pendingDamages === 1 ? '1 avaria vista na limpeza aguardando a decisão da Manutenção' : `${pendingDamages} avarias vistas na limpeza aguardando a decisão da Manutenção`);
     }
+    // Kit da preventiva (desta OS ou da preventiva encaixada) separado e ainda não entregue: o saldo só
+    // baixa na entrega, então a liberação espera por ela. O kit nunca separado não segura nada.
+    const stops = [workOrder.scheduledMaintenance, ...(workOrder.linked ?? []).map((l) => l.scheduledMaintenance)];
+    if (stops.some((s) => s?.kitSeparation?.status === KitSeparationStatus.SEPARATED)) releaseBlocking.push(KIT_NOT_DELIVERED);
 
     const canRelease =
       releaseBlocking.length === 0 && workOrder.status !== WorkOrderStatus.RELEASED;

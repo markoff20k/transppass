@@ -371,6 +371,13 @@ const queueKits: KitQueueRow[] = [
       kitItem(39, 'CORR-ALT', 'Correia do alternador', 1, 2),
     ],
   },
+  // Kit entregue anteontem e a parada cancelada ontem: o saldo baixou na entrega e só volta em "Devolver kit".
+  {
+    id: 'ks-q4', scheduleId: 'sch-q4', status: 'CONFIRMED', situation: 'return', vehicleCode: '10002', packageName: 'Inspeção', targetKm: 10_000, kitName: 'Kit 10.000 km diesel',
+    scheduleStatus: ScheduleStatus.CANCELLED, plannedDate: stopDate(0), dueDate: null, stopInDays: null, queuedAt: ago(19), missingCount: 0, separatedAt: null, separatedByName: null,
+    deliveredAt: ago(44), cancelledAt: ago(19),
+    items: [kitItem(41, 'FIL-SEC-01', 'Filtro do secador de ar', 1, 3), kitItem(42, 'PAL-LIM-01', 'Palheta do limpador', 2, 6), kitItem(43, 'GRX-CH-01', 'Graxa de chassi', 1, 19, 'kg')],
+  },
 ];
 let kitsDeliveredToday = 1;
 /** Pedidos entregues nesta sessão (a entrega parcial conta uma entrega). */
@@ -378,6 +385,8 @@ let requestsDeliveredToday = 0;
 
 /** A mesma conta do servidor: sem saldo e sem prazo, prazo vencido, aguardando, a separar; separado = levar à valeta. */
 function refreshKit(k: KitQueueRow): KitQueueRow {
+  // O kit a devolver não muda de situação: sai da fila na devolução.
+  if (k.situation === 'return') return k;
   const missing = k.items.filter((i) => !i.covered && !i.waiting).length;
   const waits = k.items.filter((i) => i.waiting);
   k.missingCount = k.status === 'SEPARATED' ? 0 : missing;
@@ -443,6 +452,19 @@ const kitHandlers = [
     queueKits.splice(at, 1);
     kitsDeliveredToday += 1;
     return HttpResponse.json({ id: k.id, scheduleId: k.scheduleId, status: 'CONFIRMED', deliveredAt: new Date().toISOString(), receivedByName: body.receivedByName!.trim() }, { status: 201 });
+  }),
+  // Devolver kit: os itens entregues voltam ao saldo e a linha sai da fila. Só o kit entregue de parada cancelada.
+  http.post('*/api/materials/kits/:id/return', ({ params }) => {
+    const at = queueKits.findIndex((x) => x.id === params.id);
+    const k = queueKits[at];
+    if (!k) return kitError('Kit não encontrado', 404);
+    if (k.status !== 'CONFIRMED') return kitError('Este kit ainda não foi entregue: não há o que devolver');
+    if (k.scheduleStatus !== ScheduleStatus.CANCELLED) return kitError('Só se devolve o kit de uma parada cancelada');
+    queueKits.splice(at, 1);
+    return HttpResponse.json(
+      { id: k.id, scheduleId: k.scheduleId, status: 'RETURNED', returnedAt: new Date().toISOString(), items: k.items.map((i) => ({ materialId: i.materialId, code: i.materialCode, quantity: i.quantity })) },
+      { status: 201 },
+    );
   }),
   http.post('*/api/materials/kits/:id/items/:materialId/wait', async ({ params, request }) => {
     const body = (await request.json()) as { reasonCodeId?: string; expectedAt?: string };
