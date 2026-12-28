@@ -94,7 +94,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
       ) : error ? (
         <QueryError onRetry={onRetry} />
       ) : missing.length === 0 ? (
-        <EmptyState title="Nenhum pedido aguardando peça" hint="Toda peça pedida pelas OS tem saldo. Material com saldo baixo ou zerado, ainda sem pedido, aparece em Kanban — Repor." />
+        <EmptyState title="Nenhum pedido aguardando peça" hint="Toda peça pedida pelas OS tem saldo. Material com saldo zerado, ainda sem pedido, aparece em Cadastros › Materiais, no cartão Sem saldo." />
       ) : (
         <div className="tp-table-wrap">
           <table className="tp-table tp-table--filters">

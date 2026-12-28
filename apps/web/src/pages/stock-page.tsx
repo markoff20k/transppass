@@ -43,6 +43,8 @@ const TABS: { key: StockTab; label: string }[] = [
   { key: 'fila', label: 'Fila' },
   { key: 'estoque', label: 'Estoque' },
 ];
+/** Cartão "Kanban — repor" oculto a pedido do cliente (28/12/2026); o código fica para a visão de reposição que o substitui. */
+const SHOW_KANBAN = false;
 type KanbanSort = 'code' | 'description' | 'location' | 'stockQty' | 'reorderPoint' | 'reorderQty' | 'supplier' | 'pendingRequests';
 type PoolSort = 'serial' | 'component' | 'status' | 'vehicle';
 type ToolSort = 'code' | 'description' | 'availableQty' | 'calibrationDueAt' | 'loanedTo';
@@ -146,6 +148,7 @@ export function StockPage() {
   const kanban = useQuery({
     queryKey: ['materials', 'kanban'],
     queryFn: () => api.get<KanbanRow[]>('/materials/kanban'),
+    enabled: SHOW_KANBAN,
   });
 
   const invalidate = () => {
@@ -226,6 +229,7 @@ export function StockPage() {
 
       <PageReading page="stock" subject="o estoque" />
 
+      {SHOW_KANBAN && (
       <CollapsibleCard
         id="estoque.kanban"
         className="tp-card stock-kanban"
@@ -288,6 +292,7 @@ export function StockPage() {
           </div>
         )}
       </CollapsibleCard>
+      )}
 
       <div className="stock-split">
         <CollapsibleCard
