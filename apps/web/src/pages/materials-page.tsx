@@ -30,8 +30,8 @@ type MaterialSort = 'code' | 'description' | 'group' | 'location' | 'stockQty' |
 type Mode = { kind: 'closed' } | { kind: 'create' } | { kind: 'edit'; material: MaterialRow };
 
 /**
- * Cadastro de materiais — o que kits, solicitações da valeta e o socorro
- * escolhem. Itens de pool rotativo (alternador, válvula APU, cuíca) são
+ * Cadastro de materiais: usados nos kits, nos pedidos da oficina e no
+ * socorro. Itens de pool rotativo (alternador, válvula APU, cuíca) são
  * serializados: cada unidade tem número de série e vida própria (RF-26).
  */
 export function MaterialsPage() {
@@ -115,7 +115,7 @@ export function MaterialsPage() {
           value={isError ? null : activeAll.length}
           reading={isError ? 'itens do cadastro' : inactiveCount > 0 ? `${inactiveCount} ${inactiveCount === 1 ? 'desativado' : 'desativados'}` : 'nenhum desativado'}
         />
-        <Kpi name="Em estoque" value={isError ? null : brl(stockValue)} reading="a custo médio" readingExtra=" do inventário (saldo × custo)" />
+        <Kpi name="Valor em estoque" value={isError ? null : brl(stockValue)} reading="saldo × custo médio de cada material" />
         <Kpi
           name="Lista preventiva"
           value={isError ? null : preventive}
@@ -123,7 +123,7 @@ export function MaterialsPage() {
           action={{ label: 'Ver a lista preventiva', short: 'Ver', onClick: () => setOnlyPreventive(!onlyPreventive) }}
           selected={onlyPreventive}
         />
-        <Kpi name="Sem saldo" value={isError ? null : noStock} tone={isError ? 'neutral' : noStock > 0 ? 'warn' : 'good'} reading="itens zerados no almoxarifado" />
+        <Kpi name="Sem saldo" value={isError ? null : noStock} tone={isError ? 'neutral' : noStock > 0 ? 'warn' : 'good'} reading="materiais com saldo zero" />
       </KpiRow>
 
       <CollapsibleCard
@@ -135,7 +135,7 @@ export function MaterialsPage() {
             <div>
               <h3>Materiais cadastrados</h3>
               <span className="chart__hint">
-                o que kits, solicitações da valeta e o socorro escolhem — clique na linha para editar
+                Usados nos kits, nos pedidos da oficina e no socorro. Clique na linha para editar.
               </span>
             </div>
             <FilterTools filters={filters}>
