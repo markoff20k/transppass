@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowUpRight, Clock, CloudRain, Database, Info, Minus, 
 import {
   INDICATOR_KINDS,
   INDICATOR_LARGE_KINDS,
+  MKBF_TECHNOLOGY_LABELS,
   isWidgetKind,
   type DashboardData,
   type DashboardDowntime,
@@ -30,7 +31,7 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { Modal } from '@/components/ui/modal';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { DowntimeDonut, EventsPerDayChart, WidgetSeriesChart } from '@/components/charts/charts';
-import { AvailabilityBody, ChartLoading, ChartLoadingOr, MKBF_TARGET, MkbfBody, NoSeries, useQueryFailed, availabilityDaysQuery, availabilityHoursQuery, downtimeQuery, mkbfSeriesQuery } from './chart-cards';
+import { AvailabilityBody, ChartLoading, ChartLoadingOr, MkbfBody, NoSeries, mkbfTargetHint, useQueryFailed, availabilityDaysQuery, availabilityHoursQuery, downtimeQuery, mkbfSeriesQuery } from './chart-cards';
 import { availabilityTargetPct, formatTargetPct } from './availability-goal';
 import { TopFailuresBody } from './top-failures';
 import { AvailabilityCarsFoot } from './availability-cars';
@@ -636,7 +637,11 @@ function IndicatorCard({
   const deltaFlat = delta !== null && Math.abs(delta) < 0.05;
   const deltaTone = delta === null || deltaFlat ? 'neutral' : delta > 0 === (w?.higherIsBetter ?? true) ? 'good' : 'danger';
   // Disponibilidade operacional: a meta vem da API (93% das horas exigidas, diesel e elétrico).
-  const target = pref.kind === 'mkbf' ? MKBF_TARGET : pref.kind === 'availability' ? availabilityTargetPct(w) : null;
+  // MKBF: a meta também vem da API, e só existe quando o recorte tem uma tecnologia só (5.000 km no
+  // diesel, 10.000 km no elétrico). Na frota com as duas não há meta única: o cartão mostra o MKBF
+  // de cada tecnologia contra a meta dela (`mkbfByTechnology`), sem selo no número e sem linha no gráfico.
+  const target = pref.kind === 'mkbf' ? (w?.mkbfTarget ?? null) : pref.kind === 'availability' ? availabilityTargetPct(w) : null;
+  const byTech = pref.kind === 'mkbf' && !comparing && w && !blank && w.value !== null && target === null ? (w.mkbfByTechnology ?? []) : [];
   const targetTone = target !== null && w?.value !== null && w?.value !== undefined ? (w.value >= target ? 'good' : 'danger') : 'neutral';
   // O corpo segue o período PEDIDO assim que a pessoa troca (para o véu aparecer na hora em todo
   // cartão); só depois de a resposta chegar, se a API recuou, ele passa para o período mostrado de fato.
@@ -693,6 +698,7 @@ function IndicatorCard({
             <span className="tp-tip__title"><i className="tp-tip__dot" aria-hidden />{meta.label}</span>
             <span className="tp-tip__body"><b>{t.dash.widgets.about.goal}:</b> {t.dash.widgets.about[pref.kind].goal}</span>
             <span className="tp-tip__body"><b>{t.dash.widgets.about.formula}:</b> {t.dash.widgets.about[pref.kind].formula}</span>
+            {pref.kind === 'mkbf' && <span className="tp-tip__body"><b>{t.dash.widgets.mkbfTargetWord}:</b> {mkbfTargetHint(t.dash.widgets.mkbfTargetAbout)}</span>}
           </InfoTip>
         </span>
         <span className="ind-card__range tp-muted" title={rangeLabel(usedFrom, usedTo)}>{rangeLabel(usedFrom, usedTo)}</span>
@@ -741,7 +747,7 @@ function IndicatorCard({
           </em>
         </span>}
         {target !== null && w && w.value !== null && (
-          <span className={`tp-badge ${targetTone === 'good' ? 'tp-badge--success' : targetTone === 'danger' ? 'tp-badge--danger' : ''}`} title={pref.kind === 'availability' ? t.dash.widgets.availTargetHint : t.dash.widgets.targetHint}>
+          <span className={`tp-badge ${targetTone === 'good' ? 'tp-badge--success' : targetTone === 'danger' ? 'tp-badge--danger' : ''}`} title={pref.kind === 'availability' ? t.dash.widgets.availTargetHint : mkbfTargetHint(t.dash.widgets.mkbfTargetHint)}>
             {t.dash.widgets.target.replace('{v}', (pref.kind === 'mkbf' ? formatValue(target, 'km') : formatTargetPct(target)) ?? '')}
           </span>
         )}
@@ -766,6 +772,33 @@ function IndicatorCard({
       <div className="ind-card__chart" ref={chartRef}>
         {impactOpen && impactKind && <ImpactModal kind={impactKind} label={meta.label} period={pref.period} onClose={() => setImpactOpen(false)} />}
         {iaOn && iaOpen && <CardReading pref={pref} label={meta.label} group={group} compare={comparing ? compareMode.pair : null} onClose={() => setIaOpen(false)} />}
+        {/* MKBF da frota com diesel e elétrico: sem meta única. Cada tecnologia com o seu MKBF e a sua meta,
+            na faixa acima do gráfico (a mesma da "Frota apta" no cartão da Disponibilidade). */}
+        {byTech.length > 0 && (
+          <div className="ind-card__foot ind-card__foot--top mkbf-tech" role="list" aria-label={t.dash.widgets.mkbfByTech}>
+            {byTech.map((r) => {
+              const name = MKBF_TECHNOLOGY_LABELS[r.technology];
+              const goal = formatValue(r.target, 'km') ?? '';
+              return (
+                <span key={r.technology} className="mkbf-tech__item" role="listitem">
+                  <b className="mkbf-tech__name">{name}</b>
+                  {r.mkbf !== null ? (
+                    <span className="mkbf-tech__value"><b>{formatValue(r.mkbf, 'km')}</b></span>
+                  ) : (
+                    // Sem quebra no período não há km ÷ quebras: o texto diz, sem número inventado.
+                    <span className="mkbf-tech__value">{r.breakdowns === 0 && r.kmTraveled > 0 ? t.dash.widgets.mkbfTechNoBreakdown : t.dash.widgets.mkbfTechNoData}</span>
+                  )}
+                  <span
+                    className={`tp-badge${r.onTarget === true ? ' tp-badge--success' : r.onTarget === false ? ' tp-badge--danger' : ''}`}
+                    title={r.onTarget === null ? mkbfTargetHint(t.dash.widgets.mkbfTargetHint) : (r.onTarget ? t.dash.widgets.mkbfTechOn : t.dash.widgets.mkbfTechBelow).replace('{t}', name).replace('{v}', goal)}
+                  >
+                    {t.dash.widgets.target.replace('{v}', goal)}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        )}
         {/* Todo gráfico tem loader: no primeiro carregamento (ChartLoading) e na troca de período ou
             escopo (o véu sobre o dado anterior). Os corpos com consulta própria já põem o seu véu. */}
         {comparing ? (
@@ -856,7 +889,7 @@ function Body({ pref, w, failed, onRetry, retrying, from, to, askedFrom, askedTo
     case 'mkbf':
       if (grouped) break;
       if (collapsed && vehicleId) break;
-      return <MkbfBody from={collapsed ? askedFrom : from} to={collapsed ? askedTo : to} through={to} vehicleId={vehicleId} series={w?.series ?? null} />;
+      return <MkbfBody from={collapsed ? askedFrom : from} to={collapsed ? askedTo : to} through={to} vehicleId={vehicleId} series={w?.series ?? null} target={w?.mkbfTarget ?? null} />;
     case 'availability':
       if (grouped) break;
       return <AvailabilityBody from={from} to={to} vehicleId={vehicleId} series={w?.series ?? null} targetPct={availabilityTargetPct(w)} />;
@@ -898,7 +931,8 @@ function Body({ pref, w, failed, onRetry, retrying, from, to, askedFrom, askedTo
   const single = askedFrom === askedTo && series.bucket === 'day';
   const context = single ? t.dash.widgets.seriesContext.replace('{d}', fmtDay(to)) : undefined;
   const contextLong = single ? t.dash.widgets.seriesContextLong.replace('{d}', fmtDay(to)) : undefined;
-  const target = grouped && pref.kind === 'mkbf' ? MKBF_TARGET : grouped && pref.kind === 'availability' ? availabilityTargetPct(w) : null;
+  // MKBF: a meta do recorte vem da API; recorte com diesel e elétrico não tem (gráfico sem a linha).
+  const target = pref.kind === 'mkbf' ? (w.mkbfTarget ?? null) : grouped && pref.kind === 'availability' ? availabilityTargetPct(w) : null;
   // OS abertas com o histórico cortado: o número soma as OS do sistema até o fim do período e o
   // gráfico vai até o corte. Quando as barras não fecham com o número, a legenda não dá outro total.
   const noTotal = !!w.systemThrough && !!w.series && w.series.points.reduce((s, p) => s + (p.value ?? 0), 0) !== w.value;

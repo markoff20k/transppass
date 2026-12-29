@@ -6,6 +6,7 @@ export const CRITICAL_MAX_LIST = 15;
 import {
   formatReaisPerKm,
   formatReaisShort,
+  mkbfTargetOfTechnology,
   VEHICLE_STATUS_LABELS,
   type CriticalCars,
   type CriticalCriterion,
@@ -258,14 +259,16 @@ export function scanOut(s: VehicleScan) {
     diasSemLeituraKm: n.daysSinceLastReading,
   };
   const m = s.mkbf;
+  // A meta de MKBF é a da tecnologia do carro (diesel 5.000 km, elétrico 10.000 km).
+  const mkbfTarget = mkbfTargetOfTechnology(s.vehicle.technology);
   const quebras = {
-    carro: { quebras: m.car.breakdowns, km: m.car.km, mkbfKm: m.car.mkbf },
+    carro: { quebras: m.car.breakdowns, km: m.car.km, mkbfKm: m.car.mkbf, ...(mkbfTarget !== null ? { metaKm: mkbfTarget, ...(m.car.mkbf !== null ? { atingiuAMeta: m.car.mkbf >= mkbfTarget } : {}) } : {}) },
     grupo: { carrosQueRodaram: s.group.running, quebrasPorCarro: m.group.breakdownsPerCar, mkbfKm: m.group.mkbf },
     frota: { carrosQueRodaram: s.fleet.running, quebrasPorCarro: m.fleet.breakdownsPerCar, mkbfKm: m.fleet.mkbf },
     porTipoDeFicha: s.breakdowns.byKind,
     ultimas: s.breakdowns.list.slice(0, 10).map((b) => ({ dia: b.day, ficha: b.kind, defeito: b.defect, ...(b.lostTrips ? { viagensPerdidas: b.lostTrips } : {}) })),
     ...(m.car.km === 0 && m.car.breakdowns === 0 ? { aviso: NO_DATA } : {}),
-    regra: 'Quebra = retorno não programado (fichas A recolhida anormal, S socorro, T troca); MKBF = km ÷ quebras.',
+    regra: 'Quebra = retorno não programado (fichas A recolhida anormal, S socorro, T troca); MKBF = km ÷ quebras. "metaKm" é a meta da tecnologia do carro; a frota inteira não tem meta única de MKBF.',
   };
   const r = s.reincidence;
   const reincidencia = {

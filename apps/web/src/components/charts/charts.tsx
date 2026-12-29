@@ -2274,7 +2274,8 @@ export function CompareSeriesChart({
       }
     : undefined;
   const hasTarget = a.target !== null || b.target !== null;
-  // Meta igual nos dois lados (MKBF, 4.000 km): uma linha só, cinza, com o valor na legenda.
+  // Meta igual nos dois lados: uma linha só, cinza, com o valor na legenda. Metas diferentes (MKBF:
+  // diesel 5.000 km, elétrico 10.000 km): cada uma tracejada na cor do lado. Lado sem meta: sem linha.
   const sharedTarget = a.target !== null && a.target === b.target ? a.target : null;
   const legend: { kind: 'line' | 'dash'; color: string; label: string }[] = [
     { kind: 'line', color: a.color, label: a.label },

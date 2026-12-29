@@ -113,7 +113,27 @@ function widgetOf(q: any) {
   const points = Array.from({ length: 19 }, (_, i) => ({ key: `2026-12-${day2(i + 1)}`, value: 15 + i, aux: { km: 80_000, failures: 15 + i } }));
   switch (q.kind) {
     case 'mkbf':
-      return { ...base, unit: 'km', value: 4359, previous: 3464, detail: '1.517.096 km ÷ 348 quebras', series: { bucket: 'day', points } };
+      // A meta é da tecnologia: o carro 759 é diesel; a frota inteira (as duas tecnologias) não tem meta
+      // única e abre o MKBF de cada uma (1.100.000 + 417.096 km; 300 + 48 quebras, os totais do cartão).
+      return {
+        ...base,
+        unit: 'km',
+        value: 4359,
+        previous: 3464,
+        detail: '1.517.096 km ÷ 348 quebras',
+        series: { bucket: 'day', points },
+        ...(q.vehicleId || q.technologies?.[0] === 'DIESEL'
+          ? { mkbfTarget: 5000 }
+          : q.technologies?.[0] === 'EBUS'
+            ? { mkbfTarget: 10_000 }
+            : {
+                mkbfTarget: null,
+                mkbfByTechnology: [
+                  { technology: 'DIESEL', vehicles: 345, kmTraveled: 1_100_000, breakdowns: 300, mkbf: 3667, target: 5000, onTarget: false },
+                  { technology: 'EBUS', vehicles: 111, kmTraveled: 417_096, breakdowns: 48, mkbf: 8690, target: 10_000, onTarget: false },
+                ],
+              }),
+      };
     case 'breakdowns':
       return { ...base, unit: 'count', value: 348, previous: 420, higherIsBetter: false, detail: 'fichas A, S e T', series: { bucket: 'day', points } };
     case 'rescues':
@@ -787,7 +807,8 @@ export const BATTERY: Question[] = [
     pergunta: 'Sobre o indicador MKBF (últimos 30 dias, um carro): o que explica esse número? (com o prefixo)',
     ferramenta: 'indicador',
     entrada: { tipo: 'mkbf', de: '2026-11-23', ate: '2026-12-22', carro: '81759' },
-    dado: (o) => expect(o).toMatchObject({ valor: '4.359 km', recorte: 'carro 81759', meta: '4.000 km', situacaoDaMeta: 'na meta ou acima' }),
+    // Um carro: a meta é a da tecnologia dele (diesel, 5.000 km).
+    dado: (o) => expect(o).toMatchObject({ valor: '4.359 km', recorte: 'carro 81759', meta: '5.000 km', situacaoDaMeta: 'abaixo da meta' }),
     periodo: (o) => expect(o.periodo.usado).toBe('23/11/2026 a 19/12/2026'),
     cobertura: (o) => expect(o.periodo.encurtado).toBe(true),
     corte: (o) => expect(o.grafico).toContain('mkbf_cartao'),
@@ -851,7 +872,22 @@ export const BATTERY: Question[] = [
     pergunta: 'O MKBF de dezembro bateu a meta?',
     ferramenta: 'mkbf_cartao',
     entrada: { de: '2026-12-01', ate: '2026-12-22' },
-    dado: (o) => expect(o).toMatchObject({ metaKm: 4000, atingiuAMeta: true, mkbfKm: 4359 }),
+    // Frota inteira: não há meta única a bater; a resposta sai do MKBF de cada tecnologia contra a meta dela.
+    dado: (o) => {
+      expect(o).toMatchObject({
+        metaKm: null,
+        mkbfKm: 4359,
+        metasPorTecnologiaKm: { diesel: 5000, eletrico: 10_000 },
+        mkbfPorTecnologia: [
+          { tecnologia: 'Diesel', km: 1_100_000, quebras: 300, mkbfKm: 3667, metaKm: 5000, atingiuAMeta: false },
+          { tecnologia: 'Elétrico', km: 417_096, quebras: 48, mkbfKm: 8690, metaKm: 10_000, atingiuAMeta: false },
+        ],
+      });
+      expect(o).not.toHaveProperty('atingiuAMeta');
+      expect(o.semMetaUnica).toContain('não tem meta única');
+      expect(o.mkbfPorTecnologia.reduce((s: number, t: any) => s + t.km, 0)).toBe(o.km);
+      expect(o.mkbfPorTecnologia.reduce((s: number, t: any) => s + t.quebras, 0)).toBe(o.quebras);
+    },
     periodo: (o) => expect(o.periodo.usado).toBe('01/12/2026 a 19/12/2026'),
     cobertura: (o) => expect(o.fichasAtrasadas.alerta).toContain('14/12/2026'),
     corte: null,

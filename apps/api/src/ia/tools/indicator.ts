@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { formatDuration, MKBF_TARGET_KM, type DashboardWidget, type FleetGroupFilter, type WidgetKind, type WidgetQuery } from '@app/shared';
+import { formatDuration, type DashboardWidget, type FleetGroupFilter, type WidgetKind, type WidgetQuery } from '@app/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, lookupVehicleRef } from './car-ref';
-import { AFTER_LAST_DAY_NOTE, fichaCoverage, internalNote, lateFichasPhrase, lotInput, lotJsonSchema, techJsonSchema, techUpperInput, updatedThrough } from './common';
+import { AFTER_LAST_DAY_NOTE, fichaCoverage, internalNote, lateFichasPhrase, lotInput, lotJsonSchema, mkbfByTechnologyFacts, techJsonSchema, techUpperInput, updatedThrough } from './common';
 
 /**
  * indicador: um cartão do Dashboard pelo nome, no período e no recorte pedidos.
@@ -245,7 +245,10 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
     return { ...head, ...fichasAtrasadas, ...(ranClean ? { valor: null, conta: w.detail, nota: lateFichas ? internalNote('nenhuma quebra registrada no período, mas parte dele está sem ficha de quebra: não afirme que rodou sem quebrar.') : 'Rodou sem quebrar no período: não há divisão a fazer.' } : { semDados: w.neverHadData ? `${INDICATOR_NO_DATA}: o indicador ainda não tem dado em data nenhuma.` : INDICATOR_NO_DATA, ...(w.detail ? { conta: w.detail } : {}) }) };
   }
 
-  const target = kind === 'mkbf' ? MKBF_TARGET_KM : (w.target ?? null);
+  // A meta do MKBF é a da tecnologia do recorte (diesel 5.000, elétrico 10.000); recorte com as duas
+  // não tem meta única: vai o resultado de cada tecnologia contra a meta dela.
+  const target = kind === 'mkbf' ? (w.mkbfTarget ?? null) : (w.target ?? null);
+  const byTechnology = kind === 'mkbf' ? mkbfByTechnologyFacts(w) : null;
   const delta = w.previous !== null && w.previous !== 0 ? Math.round(((w.value - w.previous) / Math.abs(w.previous)) * 1000) / 10 : null;
   const days = (r: { from: string; to: string }) => Math.round((Date.parse(`${r.to}T00:00:00Z`) - Date.parse(`${r.from}T00:00:00Z`)) / 86_400_000) + 1;
   // Os gráficos do MKBF e do tempo parado são acumulados na tela: a série crua por dia não é o que o cartão desenha.
@@ -267,6 +270,7 @@ export async function indicatorOut(deps: IndicatorDeps, i: IndicatorInput) {
     ...(target !== null
       ? { meta: indicatorValueText(w.unit, target), situacaoDaMeta: (w.higherIsBetter ? w.value >= target : w.value <= target) ? 'na meta ou acima' : 'abaixo da meta' }
       : {}),
+    ...(byTechnology ? { semMetaUnica: byTechnology.regra, mkbfPorTecnologia: byTechnology.tecnologias } : {}),
     ...(w.hoursPerCar != null ? { horasDisponiveisPorCarroPorDia: dec(w.hoursPerCar, 1), ...(w.targetHoursPerCar != null ? { metaHorasPorCarroPorDia: dec(w.targetHoursPerCar, 1) } : {}) } : {}),
     periodoAnterior: w.previousRange
       ? {
@@ -300,7 +304,7 @@ export function buildIndicatorTools(deps: IndicatorDeps): IaToolDef[] {
     {
       name: INDICATOR_TOOL_NAME,
       description:
-        'UM cartão do Dashboard pelo nome, com exatamente o número que a tela mostra: valor, a conta por trás, o período de fato usado (o cartão recua até o último dia com dado), o período anterior com a variação, a meta e a situação contra ela, desde quando o sistema mede (nos indicadores medidos pelo próprio sistema), os avisos do cartão e os pontos do gráfico. Tipos: mkbf, quebras, km_rodados, disponibilidade, frota_apta_na_saida, viagens_perdidas, viagens_cumpridas, tempo_parado, os_liberadas, os_abertas, socorros, resolvidos_na_rua, sla_de_triagem, retrabalho, consumo_diesel, consumo_eletrico, maiores_falhas. Recorte opcional: um carro, um lote ou uma tecnologia (viagens só existem para a frota inteira). QUANDO USAR: a pergunta cita um cartão ou indicador pelo nome ("Sobre o indicador X (período, escopo)", "quanto deu o cartão Y", "bateu a meta?"), ou você precisa do número oficial de um indicador num período. O QUE NÃO COBRE: o detalhe por trás do número (carros, linhas, falhas, dia a dia); o campo "detalheEm" diz qual ferramenta abre cada cartão. Também não cobre a situação de agora (frota_agora) nem os cartões das preventivas (preventivas_aderencia), do custo (custo_pecas), dos defeitos (defeitos_constatados) e dos carros críticos (carros_criticos).',
+        'UM cartão do Dashboard pelo nome, com exatamente o número que a tela mostra: valor, a conta por trás, o período de fato usado (o cartão recua até o último dia com dado), o período anterior com a variação, a meta e a situação contra ela (no MKBF a meta é da tecnologia: 5.000 km no diesel, 10.000 km no elétrico; frota inteira ou recorte com as duas não tem meta única e vem com "mkbfPorTecnologia", o resultado de cada tecnologia contra a meta dela), desde quando o sistema mede (nos indicadores medidos pelo próprio sistema), os avisos do cartão e os pontos do gráfico. Tipos: mkbf, quebras, km_rodados, disponibilidade, frota_apta_na_saida, viagens_perdidas, viagens_cumpridas, tempo_parado, os_liberadas, os_abertas, socorros, resolvidos_na_rua, sla_de_triagem, retrabalho, consumo_diesel, consumo_eletrico, maiores_falhas. Recorte opcional: um carro, um lote ou uma tecnologia (viagens só existem para a frota inteira). QUANDO USAR: a pergunta cita um cartão ou indicador pelo nome ("Sobre o indicador X (período, escopo)", "quanto deu o cartão Y", "bateu a meta?"), ou você precisa do número oficial de um indicador num período. O QUE NÃO COBRE: o detalhe por trás do número (carros, linhas, falhas, dia a dia); o campo "detalheEm" diz qual ferramenta abre cada cartão. Também não cobre a situação de agora (frota_agora) nem os cartões das preventivas (preventivas_aderencia), do custo (custo_pecas), dos defeitos (defeitos_constatados) e dos carros críticos (carros_criticos).',
       schema: indicatorSchema,
       inputSchema: {
         type: 'object',

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- os testes leem campos fundos da saída em JSON das ferramentas */
-import { MKBF_TARGET_KM } from '@app/shared';
+import { MKBF_TARGET_KM_BY_TECHNOLOGY, mkbfTargetOfScope } from '@app/shared';
 import {
   buildDataCoverageTools,
   cumulativeMkbf,
@@ -44,8 +44,24 @@ function world(opts: { widgets?: Record<string, WidgetOver | ((q: any) => Widget
   const build = jest.fn(async (q: any) => {
     const conf = opts.widgets?.[q.kind];
     const over = typeof conf === 'function' ? conf(q) : (conf ?? {});
-    return { kind: q.kind, from: q.from, to: q.to, value: null, previous: null, unit: 'km', detail: null, higherIsBetter: true, vehicleCode: null, used: { from: q.from, to: q.to }, fellBack: false, series: null, ...over };
+    const w = { kind: q.kind, from: q.from, to: q.to, value: null, previous: null, unit: 'km', detail: null, higherIsBetter: true, vehicleCode: null, used: { from: q.from, to: q.to }, fellBack: false, series: null, ...over };
+    return q.kind === 'mkbf' ? { ...mkbfTargetsOf(q, w.used), ...w } : w;
   });
+  // A meta do cartão MKBF como o WidgetsService a devolve: a da tecnologia do recorte, ou, com as
+  // duas tecnologias, o MKBF de cada uma no período usado (a mesma conta, nos carros de cada uma).
+  const mkbfTargetsOf = (q: any, used: { from: string; to: string }) => {
+    const cars = CARS.filter((c) => (q.vehicleId ? c.id === q.vehicleId : (!q.lots || q.lots.includes(c.lot)) && (!q.technologies || q.technologies.includes(c.technology))));
+    const mkbfTarget = mkbfTargetOfScope(cars.map((c) => c.technology));
+    if (mkbfTarget !== null || !cars.length) return { mkbfTarget };
+    const mkbfByTechnology = (['DIESEL', 'EBUS'] as const).map((technology) => {
+      const ids = cars.filter((c) => c.technology === technology).map((c) => c.id);
+      const r = opts.mkbf ? opts.mkbf(new Date(`${used.from}T00:00:00`), new Date(`${used.to}T23:59:59.999`), ids) : { kmTraveled: 0, unscheduledReturns: 0 };
+      const value = r.unscheduledReturns > 0 ? Math.round(r.kmTraveled / r.unscheduledReturns) : null;
+      const target = MKBF_TARGET_KM_BY_TECHNOLOGY[technology];
+      return { technology, vehicles: ids.length, kmTraveled: r.kmTraveled, breakdowns: r.unscheduledReturns, mkbf: value, target, onTarget: value === null ? null : value >= target };
+    });
+    return { mkbfTarget: null, mkbfByTechnology };
+  };
   const mkbf = jest.fn(async (from: Date, to: Date, scope?: unknown) => {
     const r = opts.mkbf ? opts.mkbf(from, to, scope) : { kmTraveled: 0, unscheduledReturns: 0 };
     return { ...r, mkbf: r.unscheduledReturns > 0 ? Math.round(r.kmTraveled / r.unscheduledReturns) : null, periodStart: from.toISOString(), periodEnd: to.toISOString() };
@@ -179,15 +195,53 @@ describe('mkbf_cartao', () => {
       periodo: { pedido: '01/12/2026 a 22/12/2026', usado: '01/12/2026 a 17/12/2026', encurtado: true },
       kmAte: '17/12/2026',
       fichasDeQuebraAte: '21/12/2026',
-      metaKm: MKBF_TARGET_KM,
       mkbfKm: 3791,
       km: 17 * 142_943,
       quebras: 17 * 30,
       conta: '2.430.031 km ÷ 641 quebras',
-      atingiuAMeta: false,
       periodoAnterior: { periodo: '14/11/2026 a 30/11/2026', mkbfKm: 3500, variacaoPct: 8.3 },
     });
     expect(out.periodo.motivo).toContain('17/12/2026');
+  });
+
+  // Km e quebras por carro e por dia: o diesel quebra mais, o elétrico roda mais entre quebras.
+  const PER_CAR: Record<string, { km: number; breakdowns: number }> = { 'v-759': { km: 240, breakdowns: 0.05 }, 'v-015': { km: 260, breakdowns: 0.05 }, 'v-760': { km: 220, breakdowns: 0.02 } };
+  const byCar = (from: Date, to: Date, scope?: unknown) => {
+    const ids = scope === undefined ? Object.keys(PER_CAR) : typeof scope === 'string' ? [scope] : (scope as string[]);
+    const days = daysOf(iso(from), iso(to)).length;
+    return { kmTraveled: ids.reduce((s, id) => s + PER_CAR[id]!.km, 0) * days, unscheduledReturns: Math.round(ids.reduce((s, id) => s + PER_CAR[id]!.breakdowns, 0) * days) };
+  };
+
+  it('frota inteira (diesel e elétrico): sem meta única; as duas metas e o MKBF de cada tecnologia, somando o km e as quebras do cartão', async () => {
+    // 100 dias: diesel 50.000 km ÷ 10 quebras = 5.000 (na meta); elétrico 22.000 km ÷ 2 = 11.000 (na meta de 10.000).
+    const { run } = world({ widgets: { mkbf: { value: 6000, detail: '72.000 km ÷ 12 quebras', used: { from: '2026-06-01', to: '2026-09-08' } } }, mkbf: byCar });
+    const out = await run('mkbf_cartao', { de: '2026-06-01', ate: '2026-09-08' });
+    expect(out).toMatchObject({ recorte: 'frota inteira', mkbfKm: 6000, km: 72_000, quebras: 12, metaKm: null, metasPorTecnologiaKm: { diesel: 5000, eletrico: 10_000 } });
+    expect(out.semMetaUnica).toContain('5.000 km no diesel e 10.000 km no elétrico');
+    // Nenhuma meta inventada para o conjunto.
+    expect(out).not.toHaveProperty('atingiuAMeta');
+    expect(out.mkbfPorTecnologia).toEqual([
+      { tecnologia: 'Diesel', carros: 2, km: 50_000, quebras: 10, mkbfKm: 5000, metaKm: 5000, atingiuAMeta: true },
+      { tecnologia: 'Elétrico', carros: 1, km: 22_000, quebras: 2, mkbfKm: 11_000, metaKm: 10_000, atingiuAMeta: true },
+    ]);
+    const sum = (k: 'km' | 'quebras') => out.mkbfPorTecnologia.reduce((s: number, t: any) => s + t[k], 0);
+    expect([sum('km'), sum('quebras')]).toEqual([out.km, out.quebras]);
+    expect(JSON.stringify(out)).not.toContain('4000');
+  });
+
+  it('recorte de uma tecnologia e carro: a meta é a da tecnologia (diesel 5.000, elétrico 10.000)', async () => {
+    const run = (input: Record<string, unknown>, value: number) => world({ widgets: { mkbf: { value, used: { from: '2026-06-01', to: '2026-09-08' } } }, mkbf: byCar }).run('mkbf_cartao', { de: '2026-06-01', ate: '2026-09-08', ...input });
+    const diesel = await run({ tecnologia: 'diesel' }, 5000);
+    expect(diesel).toMatchObject({ metaKm: 5000, atingiuAMeta: true });
+    const ebus = await run({ tecnologia: 'eletrico' }, 9000);
+    expect(ebus).toMatchObject({ metaKm: 10_000, atingiuAMeta: false });
+    // Um carro só: a meta da tecnologia dele, e 9.000 km bate a do diesel e não a do elétrico.
+    expect(await run({ carro: '81759' }, 9000)).toMatchObject({ recorte: 'carro 81759', metaKm: 5000, atingiuAMeta: true });
+    expect(await run({ carro: '81760' }, 9000)).toMatchObject({ recorte: 'carro 81760', metaKm: 10_000, atingiuAMeta: false });
+    for (const out of [diesel, ebus]) {
+      expect(out).not.toHaveProperty('mkbfPorTecnologia');
+      expect(out).not.toHaveProperty('semMetaUnica');
+    }
   });
 
   it('fichas de dias ainda sem km ficam fora da conta e a saída diz quantas são (a divergência da auditoria)', async () => {
@@ -311,12 +365,14 @@ describe('mkbf_cartao', () => {
       lastKm: '2026-12-17',
       mkbf: (from, to) => ({ kmTraveled: daysOf(iso(from), iso(to)).length * 80_000, unscheduledReturns: daysOf(iso(from), iso(to)).length * 20 }),
     });
-    const out = await run('mkbf_cartao', { de: '2026-10-01', ate: '2026-12-22', abrir: 'mes' });
+    // Só o diesel: a meta de cada mês é a da tecnologia (5.000 km), e 4.000 km não bate.
+    const out = await run('mkbf_cartao', { de: '2026-10-01', ate: '2026-12-22', abrir: 'mes', tecnologia: 'diesel' });
     expect(out.porMes.colunas).toEqual(['mes', 'km', 'quebras', 'mkbfKm', 'atingiuAMeta', 'obs']);
+    expect(out.porMes.metaKm).toBe(5000);
     expect(out.porMes.meses).toEqual([
-      ['2026-10', 31 * 80_000, 31 * 20, 4000, true, null],
-      ['2026-11', 30 * 80_000, 30 * 20, 4000, true, null],
-      ['2026-12', 17 * 80_000, 17 * 20, 4000, true, 'parcial: 01/12 a 17/12'],
+      ['2026-10', 31 * 80_000, 31 * 20, 4000, false, null],
+      ['2026-11', 30 * 80_000, 30 * 20, 4000, false, null],
+      ['2026-12', 17 * 80_000, 17 * 20, 4000, false, 'parcial: 01/12 a 17/12'],
     ]);
     // Dezembro: a consulta vai de 01/12 ao fim de 17/12, o último dia com km (a regra do cartão).
     const dec = mkbf.mock.calls.find(([from, to]) => iso(from) === '2026-12-01' && iso(to) === '2026-12-17');
@@ -326,7 +382,18 @@ describe('mkbf_cartao', () => {
 
     const w2 = world({ widgets: { mkbf: card({ used: { from: '2026-12-01', to: '2026-12-17' } }) }, lastKm: null, mkbf: () => ({ kmTraveled: 1, unscheduledReturns: 1 }) });
     const semKm = await w2.run('mkbf_cartao', { de: '2026-12-01', ate: '2026-12-22', abrir: 'mes' });
-    expect(semKm.porMes.meses).toEqual([['2026-12', null, null, null, null, NO_DATA]]);
+    // Frota inteira (as duas tecnologias): a linha sem dado tem as colunas de cada tecnologia, todas nulas.
+    expect(semKm.porMes.meses).toEqual([['2026-12', null, null, null, null, null, null, null, NO_DATA]]);
+  });
+
+  it('abrir por mês na frota inteira: sem coluna de meta única; cada mês traz o MKBF do diesel e do elétrico contra a meta de cada um', async () => {
+    const { run } = world({ widgets: { mkbf: { value: 6000, used: { from: '2026-06-01', to: '2026-07-31' } } }, mkbf: byCar });
+    const out = await run('mkbf_cartao', { de: '2026-06-01', ate: '2026-07-31', abrir: 'mes' });
+    expect(out.porMes.colunas).toEqual(['mes', 'km', 'quebras', 'mkbfKm', 'mkbfDieselKm', 'dieselAtingiuAMeta', 'mkbfEletricoKm', 'eletricoAtingiuAMeta', 'obs']);
+    expect(out.porMes.metasKm).toEqual({ diesel: 5000, eletrico: 10_000 });
+    expect(out.porMes).not.toHaveProperty('metaKm');
+    // Junho, 30 dias: diesel 15.000 km ÷ 3 = 5.000 (bate); elétrico 6.600 km ÷ 1 = 6.600 (não bate os 10.000).
+    expect(out.porMes.meses[0]).toEqual(['2026-06', 21_600, 4, 5400, 5000, true, 6600, false, null]);
   });
 
   it('abrir por mês: além do teto, corta os meses mais antigos e diz "mostrando N de M"', async () => {
@@ -345,7 +412,9 @@ describe('mkbf_cartao', () => {
     });
     const out = await run('mkbf_cartao', { de: '2026-12-01', ate: '2026-12-22', abrir: 'grupo', por: 'lote' });
     expect(build.mock.calls.map((c) => (c[0] as any).lots?.[0] ?? 'frota').sort()).toEqual(['AR9', 'E8', 'frota']);
-    expect(out.porGrupo.grupos).toEqual([['E8', 2, 794_779, 156, 5095, null], ['AR9', 1, 722_317, 192, 3762, null]]);
+    // E8 tem diesel e elétrico: sem meta única. AR9 é só diesel: meta de 5.000 km, que 3.762 km não bate.
+    expect(out.porGrupo.colunas).toEqual(['grupo', 'carros', 'km', 'quebras', 'mkbfKm', 'metaKm', 'atingiuAMeta', 'obs']);
+    expect(out.porGrupo.grupos).toEqual([['E8', 2, 794_779, 156, 5095, null, null, null], ['AR9', 1, 722_317, 192, 3762, 5000, false, null]]);
     expect(out.porGrupo.total).toBe(2);
     expect(out.porGrupo.nota).toContain('menos de 5 carros');
     expect(groupOf(CARS[1] as never, 'tecnologia')).toMatchObject({ label: 'Elétrico', filter: { technologies: ['EBUS'] } });
@@ -407,6 +476,17 @@ describe('serie_diaria', () => {
     expect(out.fraseParaOUsuario).toBe('Dados atualizados até 17/12.');
   });
 
+  it('meta do MKBF nos totais: a da tecnologia do recorte; frota inteira não tem meta única e a saída diz isso', async () => {
+    const totals = async (input: Record<string, unknown>) => (await world({ widgets: widgets(), availDays, mkbf }).run('serie_diaria', { de: '2026-12-01', ate: '2026-12-22', metricas: ['quebras'], ...input })).totais;
+    const fleet = await totals({});
+    expect(fleet.metaMkbfKm).toBeNull();
+    expect(fleet.metaMkbfNota).toContain('5.000 km no diesel e 10.000 km no elétrico');
+    expect(await totals({ tecnologia: 'diesel' })).toMatchObject({ metaMkbfKm: 5000 });
+    expect(await totals({ tecnologia: 'eletrico' })).toMatchObject({ metaMkbfKm: 10_000 });
+    expect(await totals({ carro: '81760' })).toMatchObject({ metaMkbfKm: 10_000 });
+    expect(await totals({ tecnologia: 'diesel' })).not.toHaveProperty('metaMkbfNota');
+  });
+
   it('totais = os números dos cartões (metrics.mkbf no período usado; valor e meta do cartão de disponibilidade)', async () => {
     const { run, mkbf: spy } = world({ widgets: widgets(), availDays, mkbf });
     const out = await run('serie_diaria', { de: '2026-12-01', ate: '2026-12-22' });
@@ -416,7 +496,8 @@ describe('serie_diaria', () => {
       km: 17 * 90_000,
       quebras: 510,
       mkbfKm: 3000,
-      metaMkbfKm: MKBF_TARGET_KM,
+      // Frota inteira: sem meta única de MKBF.
+      metaMkbfKm: null,
       viagensProgramadas: 20 * 4500,
       viagensPerdidas: 4000,
       disponibilidadePct: 91.3,

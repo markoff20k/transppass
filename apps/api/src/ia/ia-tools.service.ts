@@ -69,7 +69,7 @@ import { buildIndicatorTools, indicatorOut } from './tools/indicator';
 import { buildWhatIfTools } from './tools/what-if';
 import { WhatIfService } from '../simulations/what-if.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, lookupVehicleRef } from './tools/car-ref';
-import { AFTER_LAST_DAY_NOTE, fichaCoverage, fmtDateTimeSP, IaToolReply, internalNote, isoInstantToSP, issueText, looksLikeUtcInstant, lotInput, lateFichasPhrase, lotJsonSchema, noDataAfter, updatedThrough } from './tools/common';
+import { AFTER_LAST_DAY_NOTE, fichaCoverage, fmtDateTimeSP, IaToolReply, internalNote, isoInstantToSP, issueText, looksLikeUtcInstant, lotInput, lateFichasPhrase, lotJsonSchema, MKBF_TARGETS_TEXT, noDataAfter, updatedThrough } from './tools/common';
 import { STAGE_LABEL } from './tools/fleet-now';
 import { plainBoardInsights } from './board-reading';
 
@@ -197,6 +197,9 @@ const RANKING_TITLE: Record<RankingIndicator, string> = { disponibilidade: 'Disp
 export const RANKING_MAX_GROUPS = 25;
 export const RANKING_SMALL_GROUP = 5;
 type DashboardWidgetLike = { used: { from: string; to: string } };
+/** A meta de MKBF do grupo no ranking: a da tecnologia dele; grupo com diesel e elétrico não tem meta única. */
+const mkbfGroupTarget = (w: { value: number | null; mkbfTarget?: number | null }) =>
+  w.mkbfTarget != null ? { metaKm: w.mkbfTarget, ...(w.value !== null ? { atingiuAMeta: w.value >= w.mkbfTarget } : {}) } : { metaKm: null };
 const READING_KIND: Record<string, string> = { day: 'dia', fleet: 'frota', trips: 'viagens', consumption: 'consumo', data: 'dados' };
 const READING_TONE: Record<string, string> = { info: 'informativo', good: 'bom', warn: 'atenção', bad: 'ruim' };
 const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -756,7 +759,7 @@ export class IaToolsService {
             fichasDeManutencao: o.recordsLast30,
           }
         : null,
-      mkbf30DiasPelaContaDoCartao: mkbf ? { valor: mkbf.valor ?? null, conta: mkbf.conta ?? null, periodo: mkbf.periodo, ...(mkbf.semDados ? { semDados: mkbf.semDados } : {}), ...(mkbf.nota ? { nota: mkbf.nota } : {}), ...(mkbf.fichasAtrasadas ? { fichasAtrasadas: mkbf.fichasAtrasadas } : {}), ...(mkbf.fichasDeQuebraAte ? { fichasDeQuebraAte: mkbf.fichasDeQuebraAte } : {}) } : { aviso: 'Indisponível nesta consulta; use indicador com tipo mkbf e o carro.' },
+      mkbf30DiasPelaContaDoCartao: mkbf ? { valor: mkbf.valor ?? null, ...(mkbf.meta ? { meta: mkbf.meta, situacaoDaMeta: mkbf.situacaoDaMeta ?? null, metaNota: 'A meta é a da tecnologia do carro.' } : {}), conta: mkbf.conta ?? null, periodo: mkbf.periodo, ...(mkbf.semDados ? { semDados: mkbf.semDados } : {}), ...(mkbf.nota ? { nota: mkbf.nota } : {}), ...(mkbf.fichasAtrasadas ? { fichasAtrasadas: mkbf.fichasAtrasadas } : {}), ...(mkbf.fichasDeQuebraAte ? { fichasDeQuebraAte: mkbf.fichasDeQuebraAte } : {}) } : { aviso: 'Indisponível nesta consulta; use indicador com tipo mkbf e o carro.' },
       preventiva,
       eventosRecentes: {
         mostrando: `os ${Math.min(8, events.length)} mais recentes (todos, com filtro e total: eventos com carro)`,
@@ -824,7 +827,7 @@ export class IaToolsService {
           responsavel: t.responsible,
         };
       }),
-      metasNota: 'Metas da tela Indicadores, editáveis pela gestão. A meta do MKBF que o cartão do Dashboard mostra vem em mkbfKmEQuebrasPelaContaDoCartao.metaKm.',
+      metasNota: `Metas da tela Indicadores, editáveis pela gestão. A meta do MKBF que o cartão do Dashboard mostra é por tecnologia (${MKBF_TARGETS_TEXT}), sem meta única para a frota: o MKBF de cada tecnologia contra a meta dela vem em mkbfKmEQuebrasPelaContaDoCartao.mkbfPorTecnologia.`,
       dias: {
         colunas: ['dia', 'cumprimentoDeFrotaPct', 'tabelasCobertas', 'tabelasProgramadas', 'quebras', 'km', 'viagensPerdidas', 'feriado'],
         linhas: days.map((d) => [d.date, d.fleet?.pct ?? null, d.fleet?.covered ?? null, d.fleet?.programmed ?? null, d.mkbfPending ? null : (d.failures ?? null), d.km ?? null, d.trips?.lost ?? null, d.holiday ?? null]),
@@ -1076,7 +1079,7 @@ export class IaToolsService {
       if (indicador === 'mkbf') {
         // Sem quebra no período o cartão fica sem número: o grupo vai para o fim, mas marcado, para a IA não ler como pior.
         const semQuebra = w.value === null && !!r && r.kmTraveled > 0 && r.unscheduledReturns === 0;
-        return { w, base, sortValue: w.value, out: { ...base, mkbfKm: w.value === null ? null : Math.round(w.value), km: r ? Math.round(r.kmTraveled) : null, quebras: r?.unscheduledReturns ?? null, ...(semQuebra ? { semQuebra: true as const } : {}) } };
+        return { w, base, sortValue: w.value, out: { ...base, mkbfKm: w.value === null ? null : Math.round(w.value), ...mkbfGroupTarget(w), km: r ? Math.round(r.kmTraveled) : null, quebras: r?.unscheduledReturns ?? null, ...(semQuebra ? { semQuebra: true as const } : {}) } };
       }
       const perCar = w.value === null || carros === 0 ? null : round(w.value / carros, 2);
       // Menos quebra por carro é melhor: o sinal invertido põe o melhor em cima na mesma ordenação.
@@ -1129,6 +1132,7 @@ export class IaToolsService {
       ...(withoutValue ? { carrosSemCadastroNaDimensao: withoutValue } : {}),
       ...(small.length ? { nota: `Grupos com menos de ${RANKING_SMALL_GROUP} carros (${small.join(', ')}): número instável, não tire conclusão forte deles.` } : {}),
       ...(indicador === 'disponibilidade' ? { metaNota: 'A meta de cada grupo (metaPct e metaHorasDiaPorCarro) segue a tecnologia dos carros dele: compare o grupo com a própria meta, não só a % entre grupos.' } : {}),
+      ...(indicador === 'mkbf' ? { metaNota: `A meta do MKBF é da tecnologia do grupo: ${MKBF_TARGETS_TEXT}. Compare cada grupo com a própria meta ("metaKm"); grupo com as duas tecnologias vem com "metaKm" nulo: não tem meta única.` } : {}),
     };
   }
 }

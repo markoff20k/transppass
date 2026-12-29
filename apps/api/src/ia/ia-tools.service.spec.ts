@@ -43,6 +43,12 @@ const mkbfWidget = {
   higherIsBetter: true,
   vehicleCode: null,
   series: { bucket: 'day', points: [] },
+  // Frota inteira: sem meta única; o MKBF de cada tecnologia contra a meta dela.
+  mkbfTarget: null,
+  mkbfByTechnology: [
+    { technology: 'DIESEL', vehicles: 345, kmTraveled: 1_765_932, breakdowns: 556, mkbf: 3176, target: 5000, onTarget: false },
+    { technology: 'EBUS', vehicles: 111, kmTraveled: 600_000, breakdowns: 60, mkbf: 10_000, target: 10_000, onTarget: true },
+  ],
 };
 
 /** Serviços de apoio como dublês: só o que cada ferramenta testada chama. */
@@ -212,7 +218,15 @@ describe('quadro_mes: o MKBF do mês é o do cartão', () => {
     expect(body.tool).toBe('quadro_mes');
     // O número do cartão (3.841), não o do quadro (3.193, que soma quebras de dias sem km).
     expect(widgets.build).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mkbf', from: '2026-11-01', to: '2026-11-30' }));
-    expect(body.mkbfKmEQuebrasPelaContaDoCartao).toMatchObject({ mkbfKm: 3841, km: 2_365_932, quebras: 616, metaKm: 4000 });
+    expect(body.mkbfKmEQuebrasPelaContaDoCartao).toMatchObject({ mkbfKm: 3841, km: 2_365_932, quebras: 616, metaKm: null });
+    // Sem meta única para a frota: vai o MKBF de cada tecnologia contra a meta dela, e a nota das metas aponta para ele.
+    expect(body.mkbfKmEQuebrasPelaContaDoCartao).not.toHaveProperty('atingiuAMeta');
+    expect(body.mkbfKmEQuebrasPelaContaDoCartao.mkbfPorTecnologia).toEqual([
+      { tecnologia: 'Diesel', carros: 345, km: 1_765_932, quebras: 556, mkbfKm: 3176, metaKm: 5000, atingiuAMeta: false },
+      { tecnologia: 'Elétrico', carros: 111, km: 600_000, quebras: 60, mkbfKm: 10_000, metaKm: 10_000, atingiuAMeta: true },
+    ]);
+    expect(body.metasNota).toContain('5.000 km no diesel e 10.000 km no elétrico');
+    expect(body.metasNota).toContain('mkbfPorTecnologia');
     expect(body.mkbfKmEQuebrasPelaContaDoCartao.periodo.usado).toBe('01/11/2026 a 30/11/2026');
     expect(JSON.stringify(body.cumprimentoEViagens)).not.toContain('3193');
     expect(body.cumprimentoEViagens).not.toHaveProperty('mkbf');

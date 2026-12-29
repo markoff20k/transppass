@@ -139,3 +139,51 @@ describe('indicador: período deslocado e indicador medido pelo sistema', () => 
     expect(out.periodo.motivo).not.toMatch(/fichas do histórico/);
   });
 });
+
+describe('indicador: a meta do MKBF é da tecnologia', () => {
+  const emDia = { fichas: '2026-12-21' };
+
+  it('recorte de uma tecnologia e carro: a meta dela (diesel 5.000 km, elétrico 10.000 km)', async () => {
+    const diesel: any = await indicatorOut(deps(widget({ mkbfTarget: 5000 }), emDia), { tipo: 'mkbf', ...DEZ });
+    expect(diesel).toMatchObject({ valor: '4.359 km', meta: '5.000 km', situacaoDaMeta: 'abaixo da meta' });
+    const ebus: any = await indicatorOut(deps(widget({ value: 10_400, mkbfTarget: 10_000 }), emDia), { tipo: 'mkbf', ...DEZ });
+    expect(ebus).toMatchObject({ valor: '10.400 km', meta: '10.000 km', situacaoDaMeta: 'na meta ou acima' });
+    // 6.000 km bate a meta do diesel e não bate a do elétrico.
+    const a: any = await indicatorOut(deps(widget({ value: 6000, mkbfTarget: 5000 }), emDia), { tipo: 'mkbf', ...DEZ });
+    const b: any = await indicatorOut(deps(widget({ value: 6000, mkbfTarget: 10_000 }), emDia), { tipo: 'mkbf', ...DEZ });
+    expect([a.situacaoDaMeta, b.situacaoDaMeta]).toEqual(['na meta ou acima', 'abaixo da meta']);
+    for (const out of [diesel, ebus]) expect(out).not.toHaveProperty('mkbfPorTecnologia');
+  });
+
+  it('frota inteira (diesel e elétrico): nenhuma meta para o conjunto; as duas metas e o resultado de cada tecnologia', async () => {
+    const w = widget({
+      mkbfTarget: null,
+      mkbfByTechnology: [
+        { technology: 'DIESEL', vehicles: 345, kmTraveled: 1_100_000, breakdowns: 300, mkbf: 3667, target: 5000, onTarget: false },
+        { technology: 'EBUS', vehicles: 111, kmTraveled: 417_096, breakdowns: 40, mkbf: 10_427, target: 10_000, onTarget: true },
+      ],
+    });
+    const out: any = await indicatorOut(deps(w, emDia), { tipo: 'mkbf', ...DEZ });
+    expect(out.valor).toBe('4.359 km');
+    expect(out).not.toHaveProperty('meta');
+    expect(out).not.toHaveProperty('situacaoDaMeta');
+    expect(out.semMetaUnica).toContain('5.000 km no diesel e 10.000 km no elétrico');
+    expect(out.mkbfPorTecnologia).toEqual([
+      { tecnologia: 'Diesel', carros: 345, mkbf: '3.667 km', km: '1.100.000 km', quebras: 300, meta: '5.000 km', situacaoDaMeta: 'abaixo da meta' },
+      { tecnologia: 'Elétrico', carros: 111, mkbf: '10.427 km', km: '417.096 km', quebras: 40, meta: '10.000 km', situacaoDaMeta: 'na meta' },
+    ]);
+    expect(JSON.stringify(out)).not.toContain('4.000');
+  });
+
+  it('tecnologia que rodou sem quebrar: diz os km rodados, sem situação de meta', async () => {
+    const w = widget({
+      mkbfTarget: null,
+      mkbfByTechnology: [
+        { technology: 'DIESEL', vehicles: 345, kmTraveled: 1_517_096, breakdowns: 348, mkbf: 4359, target: 5000, onTarget: false },
+        { technology: 'EBUS', vehicles: 111, kmTraveled: 90_000, breakdowns: 0, mkbf: null, target: 10_000, onTarget: null },
+      ],
+    });
+    const out: any = await indicatorOut(deps(w, emDia), { tipo: 'mkbf', ...DEZ });
+    expect(out.mkbfPorTecnologia[1]).toMatchObject({ tecnologia: 'Elétrico', mkbf: 'sem quebra no período (90.000 km rodados)', situacaoDaMeta: null });
+  });
+});

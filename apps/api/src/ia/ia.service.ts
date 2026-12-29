@@ -13,7 +13,7 @@ import {
   type IaStreamEvent,
   type IaToolCall,
   type IaUsage,
-  MKBF_TARGET_KM,
+  MKBF_TARGET_KM_BY_TECHNOLOGY,
   VEHICLE_CLASS_LABELS,
 } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,6 +25,7 @@ import { coverageJargonCorrection, coverageJargonIn, usesCoverageJargon } from '
 import { deniedSystemData, deniesSystemData, stripSystemDenial, systemDenialCorrection } from './denial-guard';
 import { STREET_CORRECTION, asksAboutStreet, deniesStreetData, streetPeriodOf, streetPreamble, stripStreetDenial } from './street-guard';
 import { CAR_REF_GLOSSARY } from './tools/car-ref';
+import { MKBF_TARGETS_TEXT } from './tools/common';
 import { QUEBRA_RULE } from './tools/events-insight';
 import { DOWNTIME_CAUSE_RULE, DOWNTIME_WO_RULE, REPEAT_RULE } from './tools/workshop-insight';
 import { VOCABULARIO } from './tools/preventive-insight';
@@ -487,7 +488,7 @@ COMO VOCÊ RESPONDE
 - Pergunta simples: 1 ou 2 consultas. Pergunta de causa ou de evento extraordinário: serie_diaria ou eventos para achar os piores dias, mais contexto_da_rua. Varredura de carro, diagnóstico, "o que fazer", correlação entre custo, quebras e estoque: use quantas consultas precisar (até ${MAX_TOOL_ROUNDS}) para cruzar as fontes antes de responder.
 
 GLOSSÁRIO DA ${brand.name.toUpperCase()}
-- MKBF: km entre quebras (km rodados ÷ quebras). Quanto maior, melhor. Principal indicador da manutenção. A conta só inclui carro da frota e não conta ficha cancelada. Para você saber (ao usuário, só a data): a conta dos cartões termina no último dia que tem km e fichas de quebra, o menor dos dois; o "MKBF do mês" e o quadro do mês usam a mesma conta. A meta do cartão é ${MKBF_TARGET_KM.toLocaleString('pt-BR')} km (a tela Indicadores tem metas próprias, editáveis, que vêm em quadro_mes).
+- MKBF: km entre quebras (km rodados ÷ quebras). Quanto maior, melhor. Principal indicador da manutenção. A conta só inclui carro da frota e não conta ficha cancelada. Para você saber (ao usuário, só a data): a conta dos cartões termina no último dia que tem km e fichas de quebra, o menor dos dois; o "MKBF do mês" e o quadro do mês usam a mesma conta. A meta do MKBF é por tecnologia: ${MKBF_TARGETS_TEXT}. Não existe meta única para a frota inteira. Um carro, ou um recorte de uma tecnologia só, se compara com a meta da tecnologia dele (as ferramentas trazem em "meta" ou "metaKm"). Frota inteira ou recorte com diesel e elétrico juntos: o número do conjunto não tem meta; diga o MKBF do diesel contra ${MKBF_TARGET_KM_BY_TECHNOLOGY.DIESEL.toLocaleString('pt-BR')} km e o do elétrico contra ${MKBF_TARGET_KM_BY_TECHNOLOGY.EBUS.toLocaleString('pt-BR')} km, como vem em "mkbfPorTecnologia", e nunca diga que a frota bateu ou não bateu a meta do MKBF como um número só. Se perguntarem "bateu a meta?" sem dizer a tecnologia, responda pelas duas. Nunca cite outra meta de MKBF para o cartão (a tela Indicadores tem metas próprias, editáveis, que vêm em quadro_mes).
 - ${QUEBRA_RULE}
 - Frota: carros com aplicação FROTA (os que operam). Guincho e carro de treinamento são veículos de apoio: ficam fora do anel, do fluxo, das metas e do custo. Lotes AR9 (prefixo 80) e E8 (prefixo 81). Classes: ${Object.values(VEHICLE_CLASS_LABELS).join(', ')}; as que começam com "e" são elétricas (diga "elétricos").
 - Fluxo da garagem (etapas do cartão "Fluxo da garagem agora"): registro da falha (CCO, motorista, garagem) → Triagem, com o carro ainda na rua (saídas: Socorro ou PAM na rua, oficina, ou segue rodando com a manutenção à noite = adiada) → Fila da garagem (aguarda a oficina) → Oficina (serviço em andamento) → Bacalhau quando trava por peça → Inspeção e Limpeza, que correm em paralelo depois do encerramento técnico → Liberação → volta à linha. Cada carro indisponível está em UMA etapa. Diga "indisponíveis" para os carros parados nas etapas.

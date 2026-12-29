@@ -7471,6 +7471,14 @@ input.tp-input.avc__date { width: auto; min-width: 150px; height: 36px; }
 .recharts-reference-line.chart__avg line { stroke: var(--chart-2); stroke-dasharray: none; stroke-width: 1.5; }
 /* "Ver carros" e o que acompanha o número ficam acima do gráfico: embaixo dele nada desalinha o eixo X dos vizinhos. */
 .ind-card__chart .ind-card__foot--top { order: -1; margin: 0 0 8px; }
+/* MKBF da frota com diesel e elétrico (sem meta única): cada tecnologia com o seu MKBF e o selo da meta dela,
+   na mesma faixa acima do gráfico. Cabendo, as duas ficam lado a lado; sem espaço, uma embaixo da outra. */
+.ind-card__chart .mkbf-tech { gap: 6px 24px; font-size: var(--tp-text-sm); }
+.mkbf-tech__item { display: inline-grid; grid-template-columns: 4.5em minmax(5.5em, max-content) auto; align-items: center; column-gap: 8px; min-width: 0; }
+.mkbf-tech__name { color: var(--color-text); font-weight: var(--tp-weight-semibold); }
+.mkbf-tech__value { font-variant-numeric: tabular-nums; }
+.mkbf-tech__value b { color: var(--color-text); font-weight: var(--tp-weight-semibold); }
+.ind-card.is-stale .mkbf-tech { opacity: 0.4; filter: saturate(0.4); transition: opacity 160ms ease; }
 /* Faixa de atalhos sob o gráfico dos cartões grandes: a altura é igualada entre os cartões da linha (ChartSlot). */
 .ind-card__chart .ind-card__foot--slot { box-sizing: border-box; margin-top: 0; padding-top: 6px; align-content: flex-start; }
 .ind-card__chart .ind-card__foot--slot:empty { padding-top: 0; }

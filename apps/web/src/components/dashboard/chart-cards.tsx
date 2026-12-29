@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { DOWNTIME_CAUSE_LABELS, MKBF_TARGET_KM, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type DowntimeCause, type MkbfSeries, type MkbfSeriesPoint, type WidgetSeries } from '@app/shared';
+import { DOWNTIME_CAUSE_LABELS, MKBF_TARGET_KM_BY_TECHNOLOGY, type AvailabilityDays, type AvailabilityHours, type DashboardDowntime, type DashboardWidget, type DowntimeCause, type MkbfSeries, type MkbfSeriesPoint, type WidgetSeries } from '@app/shared';
 import { cumulativeMkbf } from '@/lib/mkbf-series';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
@@ -24,8 +24,15 @@ import { AvailabilityEvents } from './availability-events';
 import { DowntimeCarsDrawer } from './downtime-cars';
 import { MkbfEvents } from './mkbf-events';
 
-/** Meta de MKBF do cliente. A da Disponibilidade operacional vem da API (ver availability-goal.ts). */
-export const MKBF_TARGET = MKBF_TARGET_KM;
+/**
+ * A dica da meta do MKBF, com as duas metas do cliente (o texto vem do dicionário, com {d} e {e}).
+ * A meta de cada cartão vem sempre da API (`mkbfTarget`, `mkbfByTechnology`); aqui é só a explicação.
+ */
+export function mkbfTargetHint(template: string): string {
+  return template
+    .replace('{d}', formatValue(MKBF_TARGET_KM_BY_TECHNOLOGY.DIESEL, 'km') ?? '')
+    .replace('{e}', formatValue(MKBF_TARGET_KM_BY_TECHNOLOGY.EBUS, 'km') ?? '');
+}
 
 /** Primeiro carregamento, sem gráfico anterior para pôr sob o véu: o loader da marca no lugar do gráfico. */
 export const ChartLoading = () => (
@@ -148,8 +155,11 @@ export function availabilityDaysQuery(from: string, to: string) {
  * dia até três meses, por mês além) com o acumulado, e os piores dias do
  * período como atalhos para Eventos. Um carro só usa a série do próprio
  * widget, que já vem por carro.
+ *
+ * `target` é a meta do recorte do cartão (`mkbfTarget` da API): existe quando todos os carros são
+ * da mesma tecnologia. Na frota com diesel e elétrico não há meta única: o gráfico sai sem a linha.
  */
-export function MkbfBody({ from, to, through, vehicleId, series }: { from: string; to: string; through?: string; vehicleId: string | null; series: WidgetSeries | null }) {
+export function MkbfBody({ from, to, through, vehicleId, series, target = null }: { from: string; to: string; through?: string; vehicleId: string | null; series: WidgetSeries | null; target?: number | null }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const query = useQuery({
@@ -189,7 +199,7 @@ export function MkbfBody({ from, to, through, vehicleId, series }: { from: strin
       <NoSeries text={t.dash.widgets.noBreakdown} />
     ) : carSeries ? (
       // Um carro só: o eixo de km no mesmo formato do gráfico da frota ("2.000").
-      <WidgetSeriesChart series={carSeries} unit="km" target={MKBF_TARGET} label={carSeries.bucket === 'month' ? t.dash.mkbf : t.dash.widgets.mkbfCumulative} format={(v) => formatValue(v, 'km') ?? ''} kmFull />
+      <WidgetSeriesChart series={carSeries} unit="km" target={target} label={carSeries.bucket === 'month' ? t.dash.mkbf : t.dash.widgets.mkbfCumulative} format={(v) => formatValue(v, 'km') ?? ''} kmFull />
     ) : (
       <NoSeries />
     )
@@ -201,7 +211,7 @@ export function MkbfBody({ from, to, through, vehicleId, series }: { from: strin
             points={s.points}
             bucket={s.bucket}
             through={through}
-            target={MKBF_TARGET}
+            target={target ?? undefined}
             // A dica lista os carros que quebraram no ponto; o clique abre os eventos do dia ou do mês.
             events={canHover() ? (key, tip) => <MkbfEvents pointKey={key} pinned={tip.pinned} onOpenAll={() => openEvents(key)} /> : undefined}
             onPick={openEvents}

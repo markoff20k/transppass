@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EventStatus, FieldOutcome, InspectionResult, OdometerStatus, type Prisma, VehicleTechnology, WorkOrderStatus } from '@prisma/client';
-import { formatDuration, WIDGET_KINDS_WITHOUT_GROUP, type DashboardWidget, type WidgetBucket, type WidgetKind, type WidgetQuery, type WidgetSeries, type WidgetSeriesPoint } from '@app/shared';
+import { formatDuration, MKBF_TARGET_KM_BY_TECHNOLOGY, MKBF_TECHNOLOGIES, mkbfTargetOfScope, WIDGET_KINDS_WITHOUT_GROUP, type DashboardWidget, type MkbfByTechnology, type WidgetBucket, type WidgetKind, type WidgetQuery, type WidgetSeries, type WidgetSeriesPoint } from '@app/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { isManualWorkOrder, NOT_CLEANING, ROOT_WORK_ORDER, STOPS_VEHICLE } from '../common/manual-work-order';
 import { byEventVehicle, byTaskVehicle, byVehicle, isGroupScope, type VehicleScope } from '../common/vehicle-scope';
@@ -381,7 +381,7 @@ export class WidgetsService {
     // período. Período anterior ao começo dos dados (ex.: set/2025 com remessa a partir de 2026)
     // é "sem dados para este período", nunca "sem registro no sistema" (10/12/2026).
     const everHad = systemKind ? systemSince : (last ?? (current.value === null ? await this.lastDataDay(q.kind, addDaysIso(isoDay(new Date()), 1), v) : null));
-    const [vehicle, series, breaks, weatherNotes, trafficNotes] = await Promise.all([
+    const [vehicle, series, breaks, weatherNotes, trafficNotes, mkbfTargets] = await Promise.all([
       typeof v === 'string' ? this.prisma.vehicle.findUnique({ where: { id: v }, select: { code: true } }) : null,
       beforeSystem ? null : this.series(q.kind, used.from, used.to, v, current.method).catch(() => null),
       // MKBF e quebras contam as fichas A/S/T: quando o período toca a virada na forma de lançar, o cartão avisa.
@@ -391,6 +391,8 @@ export class WidgetsService {
       // Diesel da frota: dia útil com a Zona Oeste bem mais travada que o normal do mês rende menos = causa externa provável.
       // A comparação é feita com o rendimento da frota inteira: num carro ou num grupo, não vale.
       q.kind === 'consumptionDiesel' && v === undefined && current.value !== null ? this.trafficOnDiesel(used.from, used.to).catch(() => []) : [],
+      // MKBF: a meta é da tecnologia (diesel 5.000, elétrico 10.000); recorte com as duas abre o resultado de cada uma.
+      q.kind === 'mkbf' ? this.mkbfTargets(used, v) : {},
     ]);
     const notes = breakNotes(breaks, 'quebras', used, previousRange.from);
     return {
@@ -416,8 +418,50 @@ export class WidgetsService {
       ...(weatherNotes.length ? { weatherNotes } : {}),
       ...(trafficNotes.length ? { trafficNotes } : {}),
       ...(current.availability ?? {}),
+      ...mkbfTargets,
       series,
     };
+  }
+
+  /**
+   * A meta do cartão MKBF. Não há meta única da frota: cada tecnologia tem a sua (diesel 5.000 km,
+   * elétrico 10.000 km). Recorte de uma tecnologia só (inclusive um carro) leva a meta dela em
+   * `mkbfTarget`. Recorte com as duas não tem meta: leva `mkbfByTechnology`, o MKBF de cada
+   * tecnologia contra a meta dela.
+   *
+   * A abertura por tecnologia é a conta do próprio cartão (`metrics.mkbf`, o mesmo período `used`,
+   * as mesmas regras de km e de quebra), feita uma vez para os carros de cada tecnologia do
+   * recorte. Todo carro do recorte tem uma tecnologia e só uma: o km e as quebras das duas somam os
+   * do cartão.
+   */
+  private async mkbfTargets(used: { from: string; to: string }, v?: VehicleScope): Promise<Pick<DashboardWidget, 'mkbfTarget' | 'mkbfByTechnology'>> {
+    // O universo é o do cartão: o carro, os carros do grupo ou a frota dos indicadores.
+    const cars = await this.prisma.vehicle.findMany({
+      where: typeof v === 'string' ? { id: v } : v ? { id: { in: [...v] } } : FLEET_UNIVERSE,
+      select: { id: true, technology: true },
+    });
+    const mkbfTarget = mkbfTargetOfScope(cars.map((c) => c.technology));
+    // Uma tecnologia só (ou nenhum carro): não há o que abrir.
+    if (mkbfTarget !== null || new Set(cars.map((c) => c.technology)).size < 2) return { mkbfTarget };
+    const from = startOfDay(used.from);
+    const to = endOfDay(used.to);
+    const mkbfByTechnology: MkbfByTechnology[] = [];
+    for (const technology of MKBF_TECHNOLOGIES) {
+      const ids = cars.filter((c) => c.technology === technology).map((c) => c.id);
+      if (!ids.length) continue;
+      const r = await this.metrics.mkbf(from, to, ids);
+      const target = MKBF_TARGET_KM_BY_TECHNOLOGY[technology];
+      mkbfByTechnology.push({
+        technology,
+        vehicles: ids.length,
+        kmTraveled: r.kmTraveled,
+        breakdowns: r.unscheduledReturns,
+        mkbf: r.mkbf,
+        target,
+        onTarget: r.mkbf === null ? null : r.mkbf >= target,
+      });
+    }
+    return { mkbfTarget: null, mkbfByTechnology };
   }
 
   /**

@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import type { IaIndicatorsInput } from '@app/shared';
 import { FakeProvider } from './fake.provider';
-import { IaIndicatorsService, STREET_RULE } from './ia-indicators.service';
+import { IaIndicatorsService, mkbfCarTargetFacts, STREET_RULE } from './ia-indicators.service';
 import { COVERAGE_RULE_SHORT } from './coverage-guard';
 
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
@@ -183,5 +183,45 @@ describe('a rua nas leituras dos indicadores', () => {
     // Chuva no dia não isenta a manutenção.
     expect(STREET_RULE).toContain('não isentam a manutenção');
     expect(STREET_RULE).not.toMatch(/open-?meteo|waze/i);
+  });
+});
+
+describe('meta do MKBF por tecnologia nas leituras', () => {
+  const byTechnology = [
+    { technology: 'DIESEL' as const, vehicles: 345, kmTraveled: 1_200_000, breakdowns: 300, mkbf: 4000, target: 5000, onTarget: false },
+    { technology: 'EBUS' as const, vehicles: 111, kmTraveled: 480_000, breakdowns: 40, mkbf: 12_000, target: 10_000, onTarget: true },
+  ];
+
+  it('leitura da seção: frota inteira sem meta única; com uma tecnologia abaixo da meta dela o item não sai verde', async () => {
+    const prompts: string[] = [];
+    const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async (req: { prompt: string }) => (prompts.push(req.prompt), { text: JSON.stringify({ summary: 'O quadro geral dos indicadores.', items: [{ kind: 'mkbf', tone: 'good', title: 'MKBF em 4.800 km', text: 'Subiu.' }] }), usage })) };
+    const { svc, widgets } = build(provider);
+    widgets.build.mockResolvedValue({ ...widget, value: 4800, mkbfTarget: null, mkbfByTechnology: byTechnology });
+    const r = await svc.section(input());
+    const card = cardsOf(prompts[0]!)[0] as Record<string, any>;
+    expect(card).not.toHaveProperty('meta');
+    expect(card.metaPorTecnologia.tecnologias.map((t: any) => [t.tecnologia, t.mkbf, t.meta, t.situacaoDaMeta])).toEqual([['Diesel', '4.000 km', '5.000 km', 'abaixo da meta'], ['Elétrico', '12.000 km', '10.000 km', 'na meta']]);
+    expect(prompts[0]).toContain('Cartão com "metaPorTecnologia"');
+    expect(r.items[0]!.tone).toBe('warn');
+  });
+
+  it('leitura da seção: recorte de uma tecnologia usa a meta dela e, na meta, pode sair verde', async () => {
+    const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async () => ({ text: JSON.stringify({ summary: 'O quadro geral dos indicadores.', items: [{ kind: 'mkbf', tone: 'good', title: 'MKBF em 5.400 km', text: 'Na meta.' }] }), usage })) };
+    const { svc, widgets } = build(provider);
+    // 5.400 km: na meta do diesel (5.000) e abaixo da do elétrico (10.000).
+    widgets.build.mockResolvedValue({ ...widget, value: 5400, mkbfTarget: 5000 });
+    expect((await svc.section(input())).items[0]!.tone).toBe('good');
+    const other = build(provider);
+    other.widgets.build.mockResolvedValue({ ...widget, value: 5400, mkbfTarget: 10_000 });
+    expect((await other.svc.section(input())).items[0]!.tone).toBe('warn');
+  });
+
+  it('leitura de um carro: a meta é a da tecnologia dele, e o par da frota é o da mesma tecnologia', () => {
+    const fleet = { mkbfByTechnology: byTechnology };
+    expect(mkbfCarTargetFacts({ value: 6000, mkbfTarget: 5000 }, fleet, 'DIESEL')).toEqual({ meta: '5.000 km', situacaoDaMeta: 'na meta', frotaDaMesmaTecnologia: '4.000 km (diesel, 345 carros)' });
+    expect(mkbfCarTargetFacts({ value: 6000, mkbfTarget: 10_000 }, fleet, 'EBUS')).toEqual({ meta: '10.000 km', situacaoDaMeta: 'abaixo da meta', frotaDaMesmaTecnologia: '12.000 km (elétrico, 111 carros)' });
+    // Sem o cartão do carro, vale a tecnologia do cadastro; carro que rodou sem quebrar não tem situação.
+    expect(mkbfCarTargetFacts(null, null, 'EBUS')).toEqual({ meta: '10.000 km' });
+    expect(mkbfCarTargetFacts({ value: null, mkbfTarget: 5000 }, null, 'DIESEL')).toEqual({ meta: '5.000 km' });
   });
 });

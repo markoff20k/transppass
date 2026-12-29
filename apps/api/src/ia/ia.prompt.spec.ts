@@ -199,6 +199,18 @@ describe('prompt do chat: até quando há dado, em uma frase só com a data', ()
     expect(line).toMatch(/Para você saber \(ao usuário, só a data\): a conta dos cartões termina no último dia que tem km e fichas de quebra/);
   });
 
+  it('a meta do MKBF é por tecnologia, e a frota inteira não tem meta única', () => {
+    const line = /- MKBF: km entre quebras \(km rodados ÷ quebras\)\.[^\n]*/.exec(prompt())![0];
+    expect(line).toContain('A meta do MKBF é por tecnologia: 5.000 km no diesel e 10.000 km no elétrico.');
+    expect(line).toContain('Não existe meta única para a frota inteira.');
+    // O conjunto não tem meta: a resposta sai do resultado de cada tecnologia, que as ferramentas trazem.
+    expect(line).toContain('diga o MKBF do diesel contra 5.000 km e o do elétrico contra 10.000 km, como vem em "mkbfPorTecnologia"');
+    expect(line).toContain('nunca diga que a frota bateu ou não bateu a meta do MKBF como um número só');
+    // A meta antiga, única, saiu do prompt.
+    expect(prompt()).not.toMatch(/meta do cartão é/);
+    expect(prompt()).not.toContain('4.000 km');
+  });
+
   it('o prompt não manda mais narrar o que consultou nem citar a remessa de dados', () => {
     const text = prompt();
     expect(text).not.toMatch(/diga "a remessa de dados"/);

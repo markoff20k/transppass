@@ -168,7 +168,8 @@ describe('raio_x_carro', () => {
     expect(maintenanceCost.build).toHaveBeenCalledWith({ from: '2026-09-02', to: '2026-11-30', technologies: ['DIESEL'], classes: ['PADRON_13M'] });
     expect(maintenanceCost.build).toHaveBeenCalledWith({ from: '2026-09-02', to: '2026-11-30' });
     expect(metrics.mkbf).toHaveBeenCalledTimes(3);
-    expect(out.quebras.carro).toEqual({ quebras: 6, km: 9_000, mkbfKm: 1_500 });
+    // O carro é diesel: a meta de MKBF dele é a do diesel.
+    expect(out.quebras.carro).toEqual({ quebras: 6, km: 9_000, mkbfKm: 1_500, metaKm: 5000, atingiuAMeta: false });
     expect(out.quebras.ultimas[0].defeito).toBe('Arrefecimento: Radiador');
     expect(out.custoPecas.carro.corretiva).toBe('R$ 24 mil');
   });

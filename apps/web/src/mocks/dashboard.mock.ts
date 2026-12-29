@@ -3,10 +3,13 @@ import {
   DowntimeCause,
   EventOrigin,
   EventStatus,
+  MKBF_TARGET_KM_BY_TECHNOLOGY,
+  MKBF_TECHNOLOGIES,
   VehicleStatus,
   type DashboardData,
   type DashboardVehicle,
   type FailureEventSummary,
+  type MkbfTechnology,
   type PreventiveBurndown,
   type PreventiveBurndownItem,
   type PreventiveBurndownMonth,
@@ -818,6 +821,7 @@ export const dashboardHandlers = [
     const url = new URL(request.url);
     const kind = url.searchParams.get('kind') ?? 'mkbf';
     const s = WIDGET_SAMPLE[kind] ?? WIDGET_SAMPLE['mkbf']!;
+    if (kind === 'mkbf') return HttpResponse.json(mockMkbfWidget(url));
     return HttpResponse.json({
       kind,
       from: url.searchParams.get('from'),
@@ -861,6 +865,54 @@ export const dashboardHandlers = [
     return new HttpResponse(null, { status: 201 });
   }),
 ];
+
+/**
+ * MKBF do mock, com a meta por tecnologia (diesel 5.000 km, elétrico 10.000 km). Um carro ou um
+ * recorte de uma tecnologia só: `mkbfTarget`. A frota com as duas: sem meta única, e o MKBF de
+ * cada tecnologia em `mkbfByTechnology`. As duas partes somam o km e as quebras do cartão.
+ */
+const MKBF_BY_TECH: Record<MkbfTechnology, { vehicles: number; kmTraveled: number; breakdowns: number; previous: number }> = {
+  DIESEL: { vehicles: 345, kmTraveled: 309_100, breakdowns: 97, previous: 2_968 },
+  EBUS: { vehicles: 111, kmTraveled: 103_200, breakdowns: 9, previous: 10_480 },
+};
+function mockMkbfWidget(url: URL) {
+  const from = url.searchParams.get('from');
+  const to = url.searchParams.get('to');
+  const vehicleId = url.searchParams.get('vehicleId');
+  const car = vehicleId ? vehicles.find((v) => v.id === vehicleId) : undefined;
+  const asked = (url.searchParams.get('technologies') ?? '').split(',').filter(Boolean);
+  // Um carro: a tecnologia dele. Recorte: as tecnologias pedidas (sem filtro de tecnologia, as duas).
+  const techs = vehicleId ? MKBF_TECHNOLOGIES.filter((t) => t === (car?.technology ?? 'DIESEL')) : MKBF_TECHNOLOGIES.filter((t) => asked.length === 0 || asked.includes(t));
+  const parts = techs.map((technology) => {
+    const p = vehicleId ? { vehicles: 1, kmTraveled: 6_480, breakdowns: 1, previous: 5_900 } : MKBF_BY_TECH[technology];
+    const mkbf = p.breakdowns > 0 ? Math.round(p.kmTraveled / p.breakdowns) : null;
+    const target = MKBF_TARGET_KM_BY_TECHNOLOGY[technology];
+    return { technology, vehicles: p.vehicles, kmTraveled: p.kmTraveled, breakdowns: p.breakdowns, mkbf, target, onTarget: mkbf === null ? null : mkbf >= target, previous: p.previous };
+  });
+  const km = parts.reduce((a, p) => a + p.kmTraveled, 0);
+  const breakdowns = parts.reduce((a, p) => a + p.breakdowns, 0);
+  const value = breakdowns > 0 ? Math.round(km / breakdowns) : null;
+  const mixed = parts.length > 1;
+  const grouped = !vehicleId && ['technologies', 'lots', 'classes', 'makeModels'].some((k) => url.searchParams.has(k));
+  const fmt = (n: number) => n.toLocaleString('pt-BR');
+  return {
+    kind: 'mkbf',
+    from,
+    to,
+    value,
+    previous: mixed ? WIDGET_SAMPLE['mkbf']!.previous : (parts[0]?.previous ?? null),
+    unit: 'km',
+    detail: value === null ? null : `${fmt(km)} km ÷ ${fmt(breakdowns)} ${breakdowns === 1 ? 'quebra' : 'quebras'}`,
+    higherIsBetter: true,
+    vehicleCode: vehicleId ? (car?.code ?? '10001') : null,
+    ...(grouped ? { scope: { vehicles: parts.reduce((a, p) => a + p.vehicles, 0), fleet: 456 } } : {}),
+    used: { from, to },
+    fellBack: false,
+    mkbfTarget: mixed ? null : (parts[0]?.target ?? null),
+    ...(mixed ? { mkbfByTechnology: parts.map(({ previous: _previous, ...p }) => p) } : {}),
+    series: value === null ? null : mockSeries(from ?? '', to ?? '', value, 'km'),
+  };
+}
 
 /** Tempo parado por causa do mock (o Dashboard real busca na própria rota). */
 export function mockDowntime(): { downtimeByCause: { cause: DowntimeCause; minutes: number; share: number }[]; totalDowntimeMinutes: number } {

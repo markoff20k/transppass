@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MKBF_TARGET_KM, type DashboardDataThrough, type DashboardWidget, type FleetFacetVehicle, type FleetGroupFilter, type WidgetQuery } from '@app/shared';
+import { MKBF_TARGET_KM_BY_TECHNOLOGY, MKBF_TECHNOLOGIES, MKBF_TECHNOLOGY_LABELS, mkbfTargetOfScope, type DashboardDataThrough, type DashboardWidget, type FleetFacetVehicle, type FleetGroupFilter, type MkbfTechnology, type WidgetQuery } from '@app/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { WidgetsService } from '../../dashboard/widgets.service';
 import type { DashboardService } from '../../dashboard/dashboard.service';
@@ -13,7 +13,7 @@ import { addDays, daysBetween, isoDay } from '../../consumption/consumption.calc
 import type { VehicleScope } from '../../common/vehicle-scope';
 import type { IaToolDef } from '../ia-tools.service';
 import { carNotFound, carRefInput, carRefJsonSchema, formatCar, formatCars, lookupVehicleRef, type VehicleRef } from './car-ref';
-import { AFTER_LAST_DAY_NOTE, EMPTY_POINT_NOTE, fichaCoverage, internalNote, lateFichasPhrase, lotTextInput, noDataAfter, techJsonSchema, techLowerInput, updatedThrough, updatedThroughBoth } from './common';
+import { AFTER_LAST_DAY_NOTE, EMPTY_POINT_NOTE, fichaCoverage, internalNote, lateFichasPhrase, lotTextInput, MKBF_NO_SINGLE_TARGET, MKBF_TARGETS_TEXT, noDataAfter, techJsonSchema, techLowerInput, updatedThrough, updatedThroughBoth } from './common';
 
 /**
  * Cobertura e série diária da ia.Transppass: até que dia chegou cada fonte, a operação dia a dia
@@ -148,6 +148,45 @@ async function resolveScope(deps: DataCoverageDeps, i: ScopeInput): Promise<Scop
   const name = [i.lote ? `lote ${i.lote.toUpperCase()}` : null, i.tecnologia ? TECH_LABEL[TECH[i.tecnologia]]!.toLowerCase() : null].filter(Boolean).join(', ');
   if (group.ids.length === 0) return { erro: { erro: `Nenhum carro da frota no recorte pedido (${name}). Confira o lote (ex.: E8, AR9) e a tecnologia.` } };
   return { query: filter, ids: group.ids, vehicle: null, label: `${name} (${group.scope.vehicles} de ${group.scope.fleet} carros da frota)` };
+}
+
+/** As duas metas do MKBF, em km, com o nome que as ferramentas usam para a tecnologia. */
+const MKBF_TARGETS_KM = { diesel: MKBF_TARGET_KM_BY_TECHNOLOGY.DIESEL, eletrico: MKBF_TARGET_KM_BY_TECHNOLOGY.EBUS } as const;
+
+/**
+ * Os carros do recorte por tecnologia e a meta de MKBF dele: a da tecnologia quando o recorte tem
+ * uma só (inclusive um carro); nula quando tem as duas (não existe meta única da frota). O universo
+ * é a frota dos indicadores, o mesmo do cartão.
+ */
+async function scopeMkbfTarget(deps: DataCoverageDeps, scope: Scope): Promise<{ target: number | null; ids: Record<MkbfTechnology, string[]> }> {
+  const inScope = scope.ids === undefined ? null : new Set(typeof scope.ids === 'string' ? [scope.ids] : scope.ids);
+  const cars = (await fleetFacets(deps.prisma)).filter((v) => !inScope || inScope.has(v.id));
+  const ids: Record<MkbfTechnology, string[]> = { DIESEL: [], EBUS: [] };
+  for (const c of cars) ids[c.technology as MkbfTechnology]?.push(c.id);
+  return { target: mkbfTargetOfScope(cars.map((c) => c.technology)), ids };
+}
+
+/** A meta do cartão MKBF na saída da ferramenta: a do recorte ou, com as duas tecnologias, as duas metas e o aviso de que não há meta única. */
+function mkbfTargetHead(w: Pick<DashboardWidget, 'mkbfTarget' | 'mkbfByTechnology'>) {
+  if (w.mkbfTarget != null) return { metaKm: w.mkbfTarget };
+  return { metaKm: null, semMetaUnica: MKBF_NO_SINGLE_TARGET, metasPorTecnologiaKm: MKBF_TARGETS_KM };
+}
+
+/** O MKBF de cada tecnologia do cartão (recorte com as duas), em números: a mesma abertura que o cartão mostra. */
+function mkbfByTechnologyOut(w: Pick<DashboardWidget, 'mkbfByTechnology'>) {
+  if (!w.mkbfByTechnology?.length) return {};
+  return {
+    mkbfPorTecnologia: w.mkbfByTechnology.map((t) => ({
+      tecnologia: MKBF_TECHNOLOGY_LABELS[t.technology],
+      carros: t.vehicles,
+      km: int(t.kmTraveled),
+      quebras: t.breakdowns,
+      mkbfKm: t.mkbf,
+      metaKm: t.target,
+      ...(t.onTarget !== null ? { atingiuAMeta: t.onTarget } : {}),
+      ...(mkbfNote(t.kmTraveled, t.breakdowns) ? { nota: mkbfNote(t.kmTraveled, t.breakdowns) } : {}),
+    })),
+  };
 }
 
 const scopeProps = {
@@ -357,6 +396,8 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
   const kmOk = !!breakdowns && !movedBack(breakdowns, i.de);
   const mk = breakdowns && kmOk ? await deps.metrics.mkbf(startOf(breakdowns.used.from), endOf(breakdowns.used.to), scope.ids) : null;
   const kmHasData = !!breakdowns && !!mk && (mk.kmTraveled > 0 || mk.unscheduledReturns > 0) && breakdowns.value !== null;
+  // A meta do MKBF é a da tecnologia do recorte; nula no recorte com diesel e elétrico.
+  const mkbfTarget = kmHasData ? (await scopeMkbfTarget(deps, scope)).target : null;
   // Fichas de quebra que já chegaram em dias ainda sem km: ficam fora de Quebras e MKBF, e a saída diz quantas.
   const afterKm = breakdowns && kmOk && breakdowns.used.to < i.ate ? await deps.metrics.mkbf(startOf(addDays(breakdowns.used.to, 1)), endOf(i.ate), scope.ids) : null;
   // O contrário: km que chegou e ficha que não. Dia com km e depois da última ficha recebida não é "zero quebra".
@@ -499,7 +540,15 @@ async function dailySeries(deps: DataCoverageDeps, i: SeriesInput) {
       ...(!breakdowns
         ? {}
         : kmHasData
-          ? { km: int(mk!.kmTraveled), quebras: mk!.unscheduledReturns, mkbfKm: mk!.mkbf, metaMkbfKm: MKBF_TARGET_KM, ...(mk!.unscheduledReturns === 0 ? { mkbfNota: 'Sem quebra no período: não há divisão a fazer' } : {}) }
+          ? {
+              km: int(mk!.kmTraveled),
+              quebras: mk!.unscheduledReturns,
+              mkbfKm: mk!.mkbf,
+              // A meta é da tecnologia do recorte; com diesel e elétrico juntos não há meta única.
+              metaMkbfKm: mkbfTarget,
+              ...(mkbfTarget === null ? { metaMkbfNota: `${MKBF_NO_SINGLE_TARGET} O MKBF de cada tecnologia contra a meta dela vem em mkbf_cartao.` } : {}),
+              ...(mk!.unscheduledReturns === 0 ? { mkbfNota: 'Sem quebra no período: não há divisão a fazer' } : {}),
+            }
           : { km: null, quebras: null, mkbfKm: null }),
       ...(trips && tripsOk ? (fleetTrips ? { ...(planned ? { viagensProgramadas: planned } : {}), viagensPerdidas: trips.value, contaDasViagens: trips.detail } : { viagensPerdidasPelasFichas: trips.value }) : {}),
       ...(avail && availTotal
@@ -740,7 +789,7 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
     kmAte: through.km ? fmtDay(through.km) : null,
     fichasDeQuebraAte: through.failures ? fmtDay(through.failures) : null,
     ...(through.sistema ? { eventosRegistradosNoSistemaAte: fmtDay(through.sistema) } : {}),
-    metaKm: MKBF_TARGET_KM,
+    ...mkbfTargetHead(w),
   };
   if (moved) {
     return {
@@ -761,7 +810,9 @@ async function mkbfCard(deps: DataCoverageDeps, i: MkbfInput) {
     quebras: r.unscheduledReturns,
     conta: w.detail,
     ...(note ? { nota: note } : {}),
-    ...(w.value !== null ? { atingiuAMeta: w.value >= MKBF_TARGET_KM } : {}),
+    // Só o recorte de uma tecnologia tem meta a bater; com as duas, o resultado é o de cada tecnologia.
+    ...(w.value !== null && w.mkbfTarget != null ? { atingiuAMeta: w.value >= w.mkbfTarget } : {}),
+    ...mkbfByTechnologyOut(w),
     ...(w.previousRange ? { periodoAnterior: { periodo: fmtRange(w.previousRange.from, w.previousRange.to), mkbfKm: w.previous, variacaoPct: variation(w.value, w.previous) } } : {}),
     ...(w.fellBackBy === 'fichas'
       ? { diasSemFichas: { de: fmtDay(addDays(w.used.to, 1)), ate: fmtDay(i.ate), notaInterna: internalNote(`esses dias ainda não têm as fichas de quebra completas e não entram no km nem nas quebras do MKBF: não trate como zero quebra${afterKm && afterKm.unscheduledReturns > 0 ? ` e não some ${afterKm.unscheduledReturns === 1 ? 'o registro avulso' : `os ${afterKm.unscheduledReturns} registros avulsos`} deles` : ''}. Ao usuário, só a frase de "fraseParaOUsuario".`) } }
@@ -829,21 +880,34 @@ async function mkbfByMonth(deps: DataCoverageDeps, i: MkbfInput, scope: Scope) {
   const months: string[] = [];
   for (let m = i.de.slice(0, 7); m <= i.ate.slice(0, 7); m = nextMonth(m)) months.push(m);
   const picked = months.slice(-MKBF_MAX_MONTHS);
+  // A meta é a da tecnologia do recorte. Com as duas tecnologias não há meta única: cada mês abre o
+  // MKBF do diesel e o do elétrico (a mesma conta, nos carros de cada tecnologia) contra a meta de cada um.
+  const { target, ids } = await scopeMkbfTarget(deps, scope);
+  const mixed = target === null && MKBF_TECHNOLOGIES.every((t) => ids[t].length > 0);
   const rows = await mapLimited(picked, 4, async (m) => {
     const from = i.de > `${m}-01` ? i.de : `${m}-01`;
     const to = i.ate < monthEnd(m) ? i.ate : monthEnd(m);
     const last = (await mkbfThrough(deps.prisma, addDays(to, 1))).day;
-    if (!last || last < from) return [m, null, null, null, null, NO_DATA];
+    if (!last || last < from) return mixed ? [m, null, null, null, null, null, null, null, NO_DATA] : [m, null, null, null, null, NO_DATA];
     const end = last < to ? last : to;
     const r = await deps.metrics.mkbf(startOf(from), endOf(end), scope.ids);
     const whole = from === `${m}-01` && end === monthEnd(m);
     const obs = [whole ? null : `parcial: ${fmtShort(from)} a ${fmtShort(end)}`, mkbfNote(r.kmTraveled, r.unscheduledReturns) ? 'sem quebra' : null].filter(Boolean).join('; ');
-    return [m, int(r.kmTraveled), r.unscheduledReturns, r.mkbf, r.mkbf === null ? null : r.mkbf >= MKBF_TARGET_KM, obs || null];
+    if (!mixed) return [m, int(r.kmTraveled), r.unscheduledReturns, r.mkbf, r.mkbf === null || target === null ? null : r.mkbf >= target, obs || null];
+    const byTechnology: (number | boolean | null)[] = [];
+    for (const t of MKBF_TECHNOLOGIES) {
+      const rt = await deps.metrics.mkbf(startOf(from), endOf(end), ids[t]);
+      byTechnology.push(rt.mkbf, rt.mkbf === null ? null : rt.mkbf >= MKBF_TARGET_KM_BY_TECHNOLOGY[t]);
+    }
+    return [m, int(r.kmTraveled), r.unscheduledReturns, r.mkbf, ...byTechnology, obs || null];
   });
   return {
     porMes: {
       regra: `Cada mês é a conta do cartão "MKBF do mês". Mês sem km nenhum vem como "Sem dados para este período". ${internalNote('cada mês termina no último dia com km e fichas de quebra dentro dele; não explique isso, diga só a data se o mês em curso não vai até hoje.')}`,
-      colunas: ['mes', 'km', 'quebras', 'mkbfKm', 'atingiuAMeta', 'obs'],
+      ...(mixed
+        ? { metasKm: MKBF_TARGETS_KM, semMetaUnica: `${MKBF_NO_SINGLE_TARGET} "mkbfKm" é o do conjunto e não tem meta; as colunas do diesel e do elétrico trazem o MKBF de cada tecnologia no mês e se ela bateu a meta dela.` }
+        : { metaKm: target }),
+      colunas: mixed ? ['mes', 'km', 'quebras', 'mkbfKm', 'mkbfDieselKm', 'dieselAtingiuAMeta', 'mkbfEletricoKm', 'eletricoAtingiuAMeta', 'obs'] : ['mes', 'km', 'quebras', 'mkbfKm', 'atingiuAMeta', 'obs'],
       meses: rows,
       total: months.length,
       ...shown(picked.length, months.length),
@@ -882,8 +946,9 @@ async function mkbfByGroup(deps: DataCoverageDeps, i: MkbfInput, scope: Scope, p
     porGrupo: {
       por,
       ordem: 'maior MKBF primeiro (melhor para pior); grupo sem quebra vai ao fim, marcado',
-      colunas: ['grupo', 'carros', 'km', 'quebras', 'mkbfKm', 'obs'],
-      grupos: rows.map(({ g, w, r }) => [g.label, w.scope?.vehicles ?? g.ids.length, int(r.kmTraveled), r.unscheduledReturns, w.value, mkbfNote(r.kmTraveled, r.unscheduledReturns) ? 'sem quebra' : r.kmTraveled === 0 && r.unscheduledReturns === 0 ? NO_DATA : null]),
+      metas: `A meta é da tecnologia do grupo: ${MKBF_TARGETS_TEXT}. Grupo com as duas tecnologias vem com "metaKm" e "atingiuAMeta" nulos: não tem meta única.`,
+      colunas: ['grupo', 'carros', 'km', 'quebras', 'mkbfKm', 'metaKm', 'atingiuAMeta', 'obs'],
+      grupos: rows.map(({ g, w, r }) => [g.label, w.scope?.vehicles ?? g.ids.length, int(r.kmTraveled), r.unscheduledReturns, w.value, w.mkbfTarget ?? null, w.value !== null && w.mkbfTarget != null ? w.value >= w.mkbfTarget : null, mkbfNote(r.kmTraveled, r.unscheduledReturns) ? 'sem quebra' : r.kmTraveled === 0 && r.unscheduledReturns === 0 ? NO_DATA : null]),
       total: all.length,
       ...shown(picked.length, all.length),
       ...(without ? { carrosSemCadastroNaDimensao: without } : {}),
@@ -953,7 +1018,7 @@ export function buildDataCoverageTools(deps: DataCoverageDeps): IaToolDef[] {
     {
       name: 'mkbf_cartao',
       description:
-        `O MKBF com exatamente a conta dos cartões do Dashboard: km rodados ÷ quebras (fichas A, S e T, mais o evento registrado no próprio sistema), só de carro da frota, terminando no último dia com km e com fichas de quebra (quebra de dia sem km não entra, e dia com km e ainda sem as fichas também não). Devolve o MKBF, o km, as quebras, o período de fato usado e se foi encurtado, até que dia há km e fichas, a frase pronta de até quando os dados vão ("fraseParaOUsuario"), a meta de ${MKBF_TARGET_KM.toLocaleString('pt-BR')} km, a comparação com o período anterior e os avisos de mudança na forma de lançar fichas. "abrir": periodo (padrão; traz a série do gráfico do cartão, o MKBF acumulado dia a dia), mes (um MKBF por mês, cada mês com a regra do cartão) ou grupo (por lote, tecnologia, classe ou modelo, em "por"). Recorte opcional: um carro, um lote ou uma tecnologia. QUANDO USAR: SEMPRE, para qualquer pergunta de MKBF, quebras ou km rodado num período ("como está o MKBF de dezembro", "bateu a meta?", "MKBF mês a mês no ano", "MKBF por lote"): o número é o que a pessoa vê no cartão.`,
+        `O MKBF com exatamente a conta dos cartões do Dashboard: km rodados ÷ quebras (fichas A, S e T, mais o evento registrado no próprio sistema), só de carro da frota, terminando no último dia com km e com fichas de quebra (quebra de dia sem km não entra, e dia com km e ainda sem as fichas também não). Devolve o MKBF, o km, as quebras, o período de fato usado e se foi encurtado, até que dia há km e fichas, a frase pronta de até quando os dados vão ("fraseParaOUsuario"), a meta (é da tecnologia: ${MKBF_TARGETS_TEXT}; frota inteira ou recorte com as duas não tem meta única e vem com "mkbfPorTecnologia", o MKBF de cada tecnologia contra a meta dela, no lugar de "atingiuAMeta"), a comparação com o período anterior e os avisos de mudança na forma de lançar fichas. "abrir": periodo (padrão; traz a série do gráfico do cartão, o MKBF acumulado dia a dia), mes (um MKBF por mês, cada mês com a regra do cartão) ou grupo (por lote, tecnologia, classe ou modelo, em "por"). Recorte opcional: um carro, um lote ou uma tecnologia. QUANDO USAR: SEMPRE, para qualquer pergunta de MKBF, quebras ou km rodado num período ("como está o MKBF de dezembro", "bateu a meta?", "MKBF mês a mês no ano", "MKBF por lote"): o número é o que a pessoa vê no cartão.`,
       schema: mkbfSchema,
       inputSchema: {
         type: 'object',

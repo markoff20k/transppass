@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import type { WidgetQuery } from '@app/shared';
+import { mkbfTargetOfScope, type WidgetQuery } from '@app/shared';
 import { IaToolsService, RANKING_SMALL_GROUP } from './ia-tools.service';
 
 /** A frota do universo: 6 O500 diesel E8, 3 e-Bus elétricos AR9, 2 sem lote no cadastro. */
@@ -31,6 +31,8 @@ function widgetFor(values: Record<string, number | null>, used = { from: '2026-1
       target: 83.3,
       targetHoursPerCar: 20,
       series: null,
+      // A meta do MKBF como o cartão a devolve: a da tecnologia do grupo, nula com as duas.
+      ...(q.kind === 'mkbf' ? { mkbfTarget: mkbfTargetOfScope(ids.map((v) => v.technology)) } : {}),
     };
   });
 }
@@ -138,5 +140,32 @@ describe('ranking_grupos', () => {
       expect(r.ok).toBe(false);
     }
     expect(widget).not.toHaveBeenCalled();
+  });
+});
+
+describe('ranking_grupos: a meta do MKBF é da tecnologia do grupo', () => {
+  type Body = { metaNota: string; grupos: { grupo: string; mkbfKm: number; metaKm: number | null; atingiuAMeta?: boolean }[] };
+
+  it('por tecnologia: o diesel contra 5.000 km e o elétrico contra 10.000 km', async () => {
+    const { svc } = build(widgetFor({ DIESEL: 5200, EBUS: 9000 }));
+    const r = await svc.execute('ranking_grupos', { indicador: 'mkbf', por: 'tecnologia', de: '2026-11-01', ate: '2026-11-30' });
+    const body = JSON.parse(r.content) as Body;
+    // O elétrico roda mais entre quebras e, ainda assim, é ele que está abaixo da meta.
+    expect(body.grupos.map((g) => [g.grupo, g.mkbfKm, g.metaKm, g.atingiuAMeta])).toEqual([['Elétrico', 9000, 10_000, false], ['Diesel', 5200, 5000, true]]);
+    expect(body.metaNota).toContain('5.000 km no diesel e 10.000 km no elétrico');
+  });
+
+  it('grupo com as duas tecnologias: sem meta única, nunca uma meta inventada', async () => {
+    const { svc } = build(widgetFor({ PADRON_13M: 5200, EPADRON_13M: 9000 }));
+    const mixed = widgetFor({ E8: 7000 });
+    // Um lote com diesel e elétrico: o cartão devolve a meta nula.
+    const { svc: svcMixed } = build(jest.fn(async (q: WidgetQuery) => ({ ...(await mixed(q)), mkbfTarget: null })));
+    const r = await svcMixed.execute('ranking_grupos', { indicador: 'mkbf', por: 'lote', de: '2026-11-01', ate: '2026-11-30' });
+    const e8 = (JSON.parse(r.content) as Body).grupos.find((g) => g.grupo === 'E8')!;
+    expect(e8).toMatchObject({ mkbfKm: 7000, metaKm: null });
+    expect(e8).not.toHaveProperty('atingiuAMeta');
+    // Por classe, cada grupo é de uma tecnologia só e leva a meta dela.
+    const byClass = JSON.parse((await svc.execute('ranking_grupos', { indicador: 'mkbf', por: 'classe', de: '2026-11-01', ate: '2026-11-30' })).content) as Body;
+    expect(byClass.grupos.map((g) => g.metaKm).sort()).toEqual([10_000, 5000]);
   });
 });

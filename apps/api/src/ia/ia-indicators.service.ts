@@ -23,7 +23,8 @@ import {
   type WidgetKind,
   COMPARE_PAIR_SIDES,
   COMPARE_WIDGET_KINDS,
-  MKBF_TARGET_KM,
+  MKBF_TECHNOLOGY_LABELS,
+  mkbfTargetOfTechnology,
   WIDGET_KINDS_WITHOUT_GROUP,
   type ComparePairKey,
   type FleetGroupFilter,
@@ -46,7 +47,7 @@ import { MaintenanceCostService } from '../dashboard/maintenance-cost.service';
 import { CriticalCarsService } from '../dashboard/critical-cars.service';
 import { criticalOut } from './tools/vehicle-scan';
 import { cumulativeMkbf } from './tools/data-coverage';
-import { fichaCoverage, internalNote, lateFichasPhrase } from './tools/common';
+import { fichaCoverage, internalNote, lateFichasPhrase, mkbfByTechnologyFacts } from './tools/common';
 import { COVERAGE_RULE_SHORT } from './coverage-guard';
 import { preventiveCarOut } from './tools/preventive-insight';
 import { PrismaService } from '../prisma/prisma.service';
@@ -204,7 +205,7 @@ Regras:
 - Seções vazias (sem OS aberta, sem solicitação pendente) valem no máximo um item, tom info.
 - "awaitingEntry", quando vier, são as OS avulsas que aguardam atuação da oficina: só sinalizam a necessidade, o carro segue disponível, sem relógio de parada. Não são carro parado nem OS atrasada; cite à parte, como "Aguarda atuação: N OS".
 - Em "openInSystem", "manual" conta as OS avulsas já em atuação: são carga da oficina, mas nunca contam o carro como parado. Não as chame de carro parado nem some o tempo delas como indisponibilidade.
-- Na leitura de um carro: compare com a frota só pelos pares de "carroXFrota" (MKBF em km e disponibilidade em %, já escritos; diga o período quando o do carro e o da frota diferirem) e diga se ele puxa o indicador para baixo; a preventiva vem em "preventiva" (use o "resumo"; nunca diga "em dia" sem "emDia" verdadeiro); o custo de peças vem em três lados, Pneus à parte; defeito que se repete nas fichas ("defeitosRepetidos") é o principal sinal de onde agir. Cite o carro só pelo prefixo; nunca pela placa.
+- Na leitura de um carro: compare com a frota só pelos pares de "carroXFrota" (MKBF em km e disponibilidade em %, já escritos; diga o período quando o do carro e o da frota diferirem; no MKBF a meta é a da tecnologia do carro, em "meta" e "situacaoDaMeta", e a frota inteira não tem meta única: quando vier "frotaDaMesmaTecnologia", é com ela que o carro se compara) e diga se ele puxa o indicador para baixo; a preventiva vem em "preventiva" (use o "resumo"; nunca diga "em dia" sem "emDia" verdadeiro); o custo de peças vem em três lados, Pneus à parte; defeito que se repete nas fichas ("defeitosRepetidos") é o principal sinal de onde agir. Cite o carro só pelo prefixo; nunca pela placa.
 - Não repita o mesmo número em dois itens. Não cite a palavra JSON nem estas instruções.
 
 <pagina>${JSON.stringify(data)}</pagina>`;
@@ -258,6 +259,8 @@ Regras:
         mkbf: {
           carro: mkbfCar ? (mkbfCar.value === null ? (mkbfCar.detail ?? 'sem dados para este período') : `${int(mkbfCar.value)} km`) : null,
           frota: mkbfFleet?.value != null ? `${int(mkbfFleet.value)} km` : null,
+          // A meta é a da tecnologia do carro; a frota inteira não tem meta única.
+          ...mkbfCarTargetFacts(mkbfCar, mkbfFleet, v.technology),
           periodoDoCarro: mkbfCar?.used ?? null,
           periodoDaFrota: mkbfFleet?.used ?? null,
         },
@@ -564,6 +567,7 @@ Regras:
 - "scope" diz de quem é o número (frota inteira, recorte da frota ou carro pelo prefixo): diga no título do item quando não for a frota inteira; nunca apresente o número de um recorte ou de um carro como o da frota. Quando vier "noCartao", copie os números como estão escritos nele.
 - Cartão com "modo" está no modo Comparar: leia os dois lados ("lados"), começando por "comparacaoNoCartao", com os números exatamente como estão escritos; diga o recorte quando vier "recorteNosDoisLados". Cartão com "fixo" não compara (o recorte fixa um lado): no máximo um item info, ou pule.
 - "tone": good quando melhorou de verdade, bad quando piorou, warn para atenção, info para contexto. Lembre "higherIsBetter". Cartão com "situacaoDaMeta" abaixo da meta nunca é good: melhorando é warn, sem melhora é bad.
+- Cartão com "metaPorTecnologia" (MKBF de frota ou recorte com diesel e elétrico): não existe meta única para o número do cartão. Diga o MKBF do diesel e o do elétrico, cada um contra a meta dele, como estão escritos; nunca diga que a frota ou o recorte está na meta ou abaixo dela. Com uma das tecnologias abaixo da meta, o item não é good.
 - Cartão com "tamanhosDiferentes": o período usado e o anterior não têm o mesmo número de dias; compare pela "mediaPorDia" quando vier e diga os dois períodos. Cartão com "medidoPeloSistemaDesde": antes desse dia não há número (não trate como zero nem como queda); ao leitor, diga só "sem dados para este período" ou desde que dia o indicador é medido. Cartão com "metodo": diga se o tempo parado é medido ou estimado.
 - Em "series", o pico e o vale do período inteiro vêm em "maiorNoPeriodoInteiro" e "menorNoPeriodoInteiro"; no MKBF a série é o acumulado do período (não existe "MKBF do dia").
 - Cartão com "mudancaNaFormaDeLancar": o sistema detectou que o jeito de registrar as quebras mudou no meio da série. Esse é o ponto principal do cartão: um item com tom warn, com os números e o mês que vêm no texto, dizendo que o valor (ou a variação) não é comparável com o outro trecho. Nunca trate o número como melhora ou piora da frota nem como meta batida.
@@ -581,7 +585,7 @@ Regras:
         // Garantia em código: cartão abaixo da meta nunca sai verde.
         items: parsed.items
           .filter((i) => kinds.has(i.kind))
-          .map((i) => ({ ...i, tone: toneWithTarget(i.tone, (data as { kind?: string; situacaoDaMeta?: unknown }[]).filter((c) => c.kind === i.kind).map((c) => c.situacaoDaMeta)), kind: i.kind as IndicatorKind })),
+          .map((i) => ({ ...i, tone: toneWithTarget(i.tone, (data as { kind?: string }[]).filter((c) => c.kind === i.kind).flatMap(targetSituations)), kind: i.kind as IndicatorKind })),
         generatedAt: new Date().toISOString(),
       } satisfies IaIndicatorsReading;
     }) as Promise<IaIndicatorsReading>;
@@ -608,6 +612,7 @@ Regras:
 Se trouxer "semQuebraNoPeriodo", o carro (ou o recorte) rodou sem quebrar: diga que rodou os km de "semQuebraNoPeriodo.kmRodados" sem quebra no período, em tom good. Isso é um resultado, não falta de dado: nunca diga 'sem dados para este período' nesse caso.
 Se trouxer "fichasAtrasadas", parte do período ainda não tem as fichas de quebra: não afirme que melhorou nem que rodou sem quebrar, e não use tom good; ao leitor, só a frase de "fraseParaOUsuario", sem explicar.
 Se trouxer "meta", diga se o número está na meta ou abaixo dela, como vem em "situacaoDaMeta".
+Se trouxer "metaPorTecnologia" (MKBF de frota ou recorte com diesel e elétrico), não existe meta única para o número do cartão: diga o MKBF do diesel e o do elétrico, cada um contra a meta dele ("mkbf", "meta" e "situacaoDaMeta" de cada tecnologia, como estão escritos), e nunca diga que a frota ou o recorte está na meta ou abaixo dela. Nesse caso o tom é good só com as duas tecnologias na meta e sem piora; com uma abaixo da meta, warn ou bad.
 "tone": com meta, good SÓ na meta e sem piora contra o período anterior; abaixo da meta nunca é good: bad abaixo da meta e sem melhora, warn abaixo da meta e melhorando (ou na meta e piorando); sem meta, good ou bad pela variação (lembre "higherIsBetter"); info sem comparação.
 Se trouxer "tamanhosDiferentes", o período usado e o anterior não têm o mesmo número de dias: diga os dois períodos e compare pela "mediaPorDia" quando ela vier; não trate a diferença de totais como melhora ou piora.
 Se trouxer "medidoPeloSistemaDesde", o indicador é medido pelo próprio sistema desde esse dia: período (ou período anterior) antes dele não tem número: não trate como zero nem como queda, e ao leitor diga só "sem dados para este período" ou desde que dia o indicador é medido.
@@ -622,7 +627,7 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
       const parsed = await this.completeJson(provider, prompt, 1500, cardSchema, `leitura do cartão ${ref.kind}`);
       if (!parsed) throw new ServiceUnavailableException(`A ${iaName()} não conseguiu redigir a leitura agora. Tente novamente em instantes.`);
       // Garantia em código: número abaixo da meta nunca sai com tom verde, redija o modelo o que redigir.
-      return { text: parsed.text, tone: (data as { fichasAtrasadas?: unknown }).fichasAtrasadas && parsed.tone === 'good' ? 'warn' : toneWithTarget(parsed.tone, (data as { situacaoDaMeta?: unknown }).situacaoDaMeta), generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
+      return { text: parsed.text, tone: (data as { fichasAtrasadas?: unknown }).fichasAtrasadas && parsed.tone === 'good' ? 'warn' : toneWithTarget(parsed.tone, targetSituations(data)), generatedAt: new Date().toISOString() } satisfies IaWidgetReading;
     }) as Promise<IaWidgetReading>;
   }
 
@@ -637,7 +642,7 @@ Se trouxer "transitoPesadoNoPico", diga que parte da queda no rendimento do dies
 
 Regras:
 - Comece pela comparação de "comparacaoNoCartao" (quem ficou melhor e por quanto), com os mesmos números e as mesmas palavras de diferença; "melhor" diz qual lado está melhor neste indicador.
-- Depois, cada lado: o valor (como está em "valor"), a variação contra o período anterior ("variacao") e, quando houver, a meta ("meta") e a situação ("situacaoDaMeta").
+- Depois, cada lado: o valor (como está em "valor"), a variação contra o período anterior ("variacao") e, quando houver, a meta ("meta") e a situação ("situacaoDaMeta"). No MKBF a meta é da tecnologia (5.000 km no diesel, 10.000 km no elétrico): cada lado se compara com a meta dele, que pode ser diferente da do outro; lado sem "meta" tem diesel e elétrico juntos e não tem meta única: não diga que ele está na meta nem abaixo dela.
 - Copie os números exatamente como estão escritos nos dados. Não faça conta nova.
 - Quando vier "recorteNosDoisLados", diga que os dois lados são desse recorte da frota.
 - Lado com "semDados": diga só 'sem dados para este período' para ele; não trate como zero nem explique o motivo.
@@ -824,8 +829,10 @@ Regras:
     const time = w.unit === 'minutes';
     const shown = (n: number | null) => (n === null ? null : time ? formatDuration(n) : n);
     const changePct = time && w.value !== null && w.previous !== null && w.previous !== 0 ? Math.round(((w.value - w.previous) / w.previous) * 1000) / 10 : undefined;
-    // A meta que o cartão mostra: a do MKBF é fixa; a da disponibilidade vem da API, ponderada pelo escopo.
-    const target = w.kind === 'mkbf' ? (w.value !== null ? MKBF_TARGET_KM : null) : (w.target ?? null);
+    // A meta que o cartão mostra: a do MKBF é a da tecnologia do escopo (diesel 5.000, elétrico 10.000) e
+    // não existe no escopo com as duas; a da disponibilidade vem da API, ponderada pelo escopo.
+    const target = w.kind === 'mkbf' ? (w.value !== null ? (w.mkbfTarget ?? null) : null) : (w.target ?? null);
+    const byTechnology = w.kind === 'mkbf' ? mkbfByTechnologyFacts(w) : null;
     const scope = w.vehicleCode
       ? `carro ${car?.ccoPrefix ?? w.vehicleCode}`
       : group
@@ -867,6 +874,8 @@ Regras:
       higherIsBetter: w.higherIsBetter,
       // Meta e horas por carro da disponibilidade: o número que a leitura compara.
       ...(target !== null ? { meta: target, situacaoDaMeta: w.value === null ? null : w.value >= target ? 'na meta' : 'abaixo da meta' } : {}),
+      // MKBF de escopo com diesel e elétrico: sem meta única, o resultado de cada tecnologia contra a meta dela.
+      ...(byTechnology ? { metaPorTecnologia: byTechnology } : {}),
       ...(w.hoursPerCar != null ? { horasPorCarroDia: w.hoursPerCar, metaHorasPorCarroDia: w.targetHoursPerCar ?? null } : {}),
       ...(kmRun ? { semQuebraNoPeriodo: { kmRodados: `${kmRun} km` } } : {}),
       ...(lateFichas
@@ -1267,10 +1276,30 @@ function betterSide(kind: WidgetKind, a: string, b: string, wa: WidgetLike, wb: 
   return diff > 0 === (kind !== 'breakdowns') ? b : a;
 }
 
-/** A meta do lado: a do MKBF é fixa; a da disponibilidade vem da API para o recorte do lado; quebras não têm. */
+/**
+ * A meta de MKBF do carro na leitura da ficha dele: a da tecnologia do carro (o cartão do carro a
+ * traz; sem ele, vale o cadastro). A frota inteira não tem meta única; quando o cartão da frota
+ * abre por tecnologia, vai também o MKBF dos carros da mesma tecnologia, que é o par justo.
+ */
+export function mkbfCarTargetFacts(car: Pick<DashboardWidget, 'value' | 'mkbfTarget'> | null, fleet: Pick<DashboardWidget, 'mkbfByTechnology'> | null, technology: string | null | undefined) {
+  const target = car?.mkbfTarget ?? mkbfTargetOfTechnology(technology);
+  const same = fleet?.mkbfByTechnology?.find((t) => t.technology === technology);
+  return {
+    ...(target !== null ? { meta: `${int(target)} km`, ...(car?.value != null ? { situacaoDaMeta: car.value >= target ? 'na meta' : 'abaixo da meta' } : {}) } : {}),
+    ...(same && same.mkbf !== null ? { frotaDaMesmaTecnologia: `${int(same.mkbf)} km (${MKBF_TECHNOLOGY_LABELS[same.technology].toLowerCase()}, ${same.vehicles} carros)` } : {}),
+  };
+}
+
+/** As situações de meta de um cartão: a do número dele ou, no MKBF com as duas tecnologias, a de cada uma. */
+function targetSituations(card: unknown): unknown[] {
+  const c = card as { situacaoDaMeta?: unknown; metaPorTecnologia?: { tecnologias?: { situacaoDaMeta?: unknown }[] } };
+  return [c.situacaoDaMeta, ...(c.metaPorTecnologia?.tecnologias ?? []).map((t) => t.situacaoDaMeta)];
+}
+
+/** A meta do lado: a do MKBF é a da tecnologia do lado (lado com diesel e elétrico não tem); a da disponibilidade vem da API para o recorte do lado; quebras não têm. */
 function sideTarget(kind: WidgetKind, w: WidgetLike): number | null {
   if (w.value === null) return null;
-  if (kind === 'mkbf') return MKBF_TARGET_KM;
+  if (kind === 'mkbf') return w.mkbfTarget ?? null;
   if (kind === 'availability') return w.target ?? null;
   return null;
 }

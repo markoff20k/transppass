@@ -11,7 +11,7 @@ import { useI18n } from '@/i18n/i18n.context';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
 import { CompareSeriesChart } from '@/components/charts/charts';
 import { groupLabel, groupQuery, normalizeGroup, optionLabel, type FleetGroup } from '@/lib/fleet-group';
-import { CardError, ChartLoading, MKBF_TARGET, NoSeries, useQueryFailed } from './chart-cards';
+import { CardError, ChartLoading, NoSeries, mkbfTargetHint, useQueryFailed } from './chart-cards';
 import { availabilityHoursPerCar, availabilityTargetPct, formatTargetPct } from './availability-goal';
 import { AvailabilityCarsDrawer, type CompareDaySide } from './availability-cars';
 import { CompareBreakdownsDrawer } from './compare-day';
@@ -153,7 +153,8 @@ export function CompareControls({ mode, onChange }: { mode: CompareMode; onChang
 
 function targetOf(kind: WidgetKind, w: WidgetData | undefined): number | null {
   if (!w || w.value === null) return null;
-  if (kind === 'mkbf') return MKBF_TARGET;
+  // MKBF: a meta do lado vem da API e só existe quando o lado tem uma tecnologia só (5.000 km diesel, 10.000 km elétrico).
+  if (kind === 'mkbf') return w.mkbfTarget ?? null;
   if (kind === 'availability') return availabilityTargetPct(w);
   return null;
 }
@@ -266,7 +267,7 @@ export function CompareBlocks({ c }: { c: CompareData }) {
                   </span>
                 )}
                 {target !== null && (
-                  <span className={`tp-badge ${targetOk ? 'tp-badge--success' : 'tp-badge--danger'}`} title={c.kind === 'availability' ? t.dash.widgets.availTargetHint : t.dash.widgets.targetHint}>
+                  <span className={`tp-badge ${targetOk ? 'tp-badge--success' : 'tp-badge--danger'}`} title={c.kind === 'availability' ? t.dash.widgets.availTargetHint : mkbfTargetHint(t.dash.widgets.mkbfTargetHint)}>
                     {t.dash.widgets.target.replace('{v}', (c.kind === 'mkbf' ? formatValue(target, 'km') : formatTargetPct(target)) ?? '')}
                   </span>
                 )}

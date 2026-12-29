@@ -24,10 +24,22 @@ function sideWidget(q: Q) {
     if (lot === 'E8') return widgetOf({ kind: 'breakdowns', unit: 'count', higherIsBetter: false, value: 30, previous: 25, scope: { vehicles: 100, fleet: 456 } });
     if (lot === 'AR9') return widgetOf({ kind: 'breakdowns', unit: 'count', higherIsBetter: false, value: 20, previous: 20, scope: { vehicles: 40, fleet: 456 } });
   }
-  if (q.technologies || q.lots || q.classes) return widgetOf({ kind: q.kind, value: 3500, previous: 3600, scope: { vehicles: 40, fleet: 456 } });
-  if (q.vehicleId) return widgetOf({ kind: q.kind, value: 2100, previous: 5000, vehicleCode: '759' });
-  return widgetOf({ kind: q.kind });
+  // A meta do MKBF vem do cartão: a da tecnologia do recorte (diesel 5.000, elétrico 10.000) ou, com as
+  // duas tecnologias, o MKBF de cada uma no lugar da meta.
+  const mkbf = q.kind === 'mkbf';
+  if (q.technologies || q.lots || q.classes) return widgetOf({ kind: q.kind, value: 3500, previous: 3600, scope: { vehicles: 40, fleet: 456 }, ...(mkbf ? (tech === 'DIESEL' ? { mkbfTarget: 5000 } : tech === 'EBUS' ? { mkbfTarget: 10_000 } : MIXED) : {}) });
+  if (q.vehicleId) return widgetOf({ kind: q.kind, value: 2100, previous: 5000, vehicleCode: '759', ...(mkbf ? { mkbfTarget: 5000 } : {}) });
+  return widgetOf({ kind: q.kind, ...(mkbf ? MIXED : {}) });
 }
+
+/** Recorte com diesel e elétrico: 630.000 km ÷ 300 = 2.100 no diesel, 1.050.000 km ÷ 100 = 10.500 no elétrico (juntos, 4.200). */
+const MIXED = {
+  mkbfTarget: null,
+  mkbfByTechnology: [
+    { technology: 'DIESEL', vehicles: 345, kmTraveled: 630_000, breakdowns: 300, mkbf: 2100, target: 5000, onTarget: false },
+    { technology: 'EBUS', vehicles: 111, kmTraveled: 1_050_000, breakdowns: 100, mkbf: 10_500, target: 10_000, onTarget: true },
+  ],
+};
 
 /** O burndown como o serviço devolve, só com o que os fatos leem. */
 function burndownOf(over: Record<string, unknown> = {}) {
@@ -130,13 +142,47 @@ const tagged = (tag: string, prompt: string) => JSON.parse(new RegExp(`<${tag}>(
 const cardInput = (body: Record<string, unknown>) => iaWidgetReadingInputSchema.parse({ ...period, ...body });
 
 describe('IaIndicatorsService.card: o escopo que o cartão mostra', () => {
-  it('frota inteira: lê o número da frota, com a meta do MKBF', async () => {
+  it('frota inteira: lê o número da frota, sem meta única, com o MKBF de cada tecnologia contra a meta dela', async () => {
     const { provider, prompts } = scripted();
     const { svc, widgets } = build(provider);
     await svc.card(cardInput({ kind: 'mkbf' }));
     expect(widgets.build).toHaveBeenCalledWith({ kind: 'mkbf', ...period });
-    expect(tagged('cartao', prompts[0]!)).toMatchObject({ scope: 'frota inteira', value: 4200, meta: 4000, situacaoDaMeta: 'na meta' });
+    const card = tagged('cartao', prompts[0]!) as Record<string, any>;
+    expect(card).toMatchObject({ scope: 'frota inteira', value: 4200 });
+    // Nenhuma meta para o número do conjunto, nem no cartão escrito.
+    expect(card).not.toHaveProperty('meta');
+    expect(card).not.toHaveProperty('situacaoDaMeta');
+    expect(card.noCartao).not.toHaveProperty('meta');
+    expect(card.metaPorTecnologia.regra).toContain('5.000 km no diesel e 10.000 km no elétrico');
+    expect(card.metaPorTecnologia.tecnologias).toEqual([
+      { tecnologia: 'Diesel', carros: 345, mkbf: '2.100 km', km: '630.000 km', quebras: 300, meta: '5.000 km', situacaoDaMeta: 'abaixo da meta' },
+      { tecnologia: 'Elétrico', carros: 111, mkbf: '10.500 km', km: '1.050.000 km', quebras: 100, meta: '10.000 km', situacaoDaMeta: 'na meta' },
+    ]);
     expect(prompts[0]).toContain('Diga isso na primeira frase');
+    expect(prompts[0]).toContain('"metaPorTecnologia"');
+    expect(prompts[0]).not.toContain('4.000');
+  });
+
+  it('frota inteira com uma tecnologia abaixo da meta dela: a leitura nunca sai verde', async () => {
+    const provider = { kind: 'anthropic' as const, model: 'm', turn: jest.fn(), complete: jest.fn(async () => ({ text: JSON.stringify({ text: 'O MKBF da frota subiu no período.', tone: 'good' }), usage })) };
+    const r = await build(provider).svc.card(cardInput({ kind: 'mkbf' }));
+    expect(r.tone).toBe('warn');
+  });
+
+  it('um carro: a meta é a da tecnologia dele (diesel 5.000 km, elétrico 10.000 km)', async () => {
+    const vehicleId = '6c1b0b6e-2f43-4a59-9a43-0d6f4f2a7b11';
+    const read = async (mkbfTarget: number) => {
+      const { provider, prompts } = scripted();
+      const { svc, widgets } = build(provider);
+      widgets.build.mockResolvedValueOnce(widgetOf({ value: 9000, previous: 8000, vehicleCode: '759', mkbfTarget }) as never);
+      await svc.card(cardInput({ kind: 'mkbf', vehicleId }));
+      return tagged('cartao', prompts[0]!) as Record<string, any>;
+    };
+    const diesel = await read(5000);
+    expect(diesel).toMatchObject({ scope: 'carro 81759', meta: 5000, situacaoDaMeta: 'na meta', noCartao: { meta: '5.000 km' } });
+    const ebus = await read(10_000);
+    expect(ebus).toMatchObject({ meta: 10_000, situacaoDaMeta: 'abaixo da meta', noCartao: { meta: '10.000 km' } });
+    expect(diesel).not.toHaveProperty('metaPorTecnologia');
   });
 
   it('recorte da frota: consulta o cartão com o mesmo recorte e diz qual é, com quantos carros', async () => {
@@ -144,7 +190,7 @@ describe('IaIndicatorsService.card: o escopo que o cartão mostra', () => {
     const { svc, widgets } = build(provider);
     await svc.card(cardInput({ kind: 'mkbf', lots: 'E8', technologies: 'DIESEL' }));
     expect(widgets.build).toHaveBeenCalledWith({ kind: 'mkbf', ...period, lots: ['E8'], technologies: ['DIESEL'] });
-    expect(tagged('cartao', prompts[0]!)).toMatchObject({ scope: 'recorte da frota: E8 · Diesel (40 de 456 carros da frota)', value: 3500, situacaoDaMeta: 'abaixo da meta' });
+    expect(tagged('cartao', prompts[0]!)).toMatchObject({ scope: 'recorte da frota: E8 · Diesel (40 de 456 carros da frota)', value: 3500, meta: 5000, situacaoDaMeta: 'abaixo da meta' });
   });
 
   it('um carro: o carro vence o recorte e o Comparar e vai pelo prefixo do CCO', async () => {
@@ -180,6 +226,29 @@ describe('IaIndicatorsService.card: o escopo que o cartão mostra', () => {
 });
 
 describe('IaIndicatorsService.card no modo Comparar', () => {
+  it('MKBF Diesel × Elétrico: cada lado contra a meta da tecnologia dele', async () => {
+    const { provider, prompts } = scripted();
+    const { svc, widgets } = build(provider);
+    widgets.build.mockImplementation(async (q: Q) => widgetOf(q.technologies?.[0] === 'DIESEL' ? { value: 5200, previous: 5000, mkbfTarget: 5000, scope: { vehicles: 345, fleet: 456 } } : { value: 9000, previous: 9500, mkbfTarget: 10_000, scope: { vehicles: 111, fleet: 456 } }));
+    await svc.card(cardInput({ kind: 'mkbf', compare: 'tech' }));
+    const f = tagged('comparacao', prompts[0]!) as Record<string, any>;
+    // O elétrico roda mais entre quebras e, mesmo assim, é ele que está abaixo da meta (10.000 km).
+    expect(f.lados).toEqual([
+      expect.objectContaining({ lado: 'Diesel', valor: '5.200 km', meta: '5.000 km', situacaoDaMeta: 'na meta' }),
+      expect.objectContaining({ lado: 'Elétrico', valor: '9.000 km', meta: '10.000 km', situacaoDaMeta: 'abaixo da meta' }),
+    ]);
+    expect(f.comparacaoNoCartao).toContain('só o diesel acima da meta');
+  });
+
+  it('MKBF E8 × AR9 com lado de duas tecnologias: o lado não tem meta', async () => {
+    const { provider, prompts } = scripted();
+    const { svc } = build(provider);
+    await svc.card(cardInput({ kind: 'mkbf', compare: 'lot' }));
+    const f = tagged('comparacao', prompts[0]!) as Record<string, any>;
+    expect(f.lados).toEqual([expect.not.objectContaining({ meta: expect.anything() }), expect.not.objectContaining({ meta: expect.anything() })]);
+    expect(f.comparacaoNoCartao).not.toContain('meta');
+  });
+
   it('Disponibilidade Diesel × Elétrico: lê os dois lados com os números dos blocos e a mesma frase do cartão', async () => {
     const { provider, prompts } = scripted();
     const { svc, widgets } = build(provider);
@@ -414,7 +483,10 @@ describe('IaIndicatorsService.card com o provedor simulado', () => {
     const { svc } = build(new FakeProvider());
     const r = await svc.card(cardInput({ kind: 'mkbf' }));
     expect(r.text).toContain('MKBF em 4.200 km, +11% contra o período anterior (3.800 km).');
-    expect(r.text).toContain('Na meta (meta 4.000 km).');
+    // Frota inteira: sem meta única, cada tecnologia contra a meta dela; uma abaixo da meta tira o verde.
+    expect(r.text).toContain('Sem meta única: Diesel 2.100 km (meta 5.000 km, abaixo da meta); Elétrico 10.500 km (meta 10.000 km, na meta).');
+    expect(r.text).not.toContain('4.000');
+    expect(r.tone).toBe('warn');
   });
 
   it('disponibilidade: o número com %, as horas por carro por dia e a meta delas', async () => {
@@ -449,9 +521,12 @@ describe('IaIndicatorsService.card com o provedor simulado', () => {
 
   it('diz de quem é o número e a situação da meta', async () => {
     const { svc } = build(new FakeProvider());
-    const r = await svc.card(cardInput({ kind: 'mkbf', lots: 'E8' }));
-    expect(r.text).toMatch(/^Leitura simulada \(modo de teste\)\. Recorte da frota: E8 \(40 de 456 carros da frota\)\. MKBF em 3\.500/);
-    expect(r.text).toContain('MKBF em 3.500 km, −2,8% contra o período anterior (3.600 km). Abaixo da meta (meta 4.000 km).');
+    const r = await svc.card(cardInput({ kind: 'mkbf', lots: 'E8', technologies: 'DIESEL' }));
+    expect(r.text).toMatch(/^Leitura simulada \(modo de teste\)\. Recorte da frota: E8 · Diesel \(40 de 456 carros da frota\)\. MKBF em 3\.500/);
+    expect(r.text).toContain('MKBF em 3.500 km, −2,8% contra o período anterior (3.600 km). Abaixo da meta (meta 5.000 km).');
+    // O mesmo número no elétrico se compara com a meta do elétrico.
+    const ebus = await build(new FakeProvider()).svc.card(cardInput({ kind: 'mkbf', technologies: 'EBUS' }));
+    expect(ebus.text).toContain('Abaixo da meta (meta 10.000 km).');
   });
 });
 

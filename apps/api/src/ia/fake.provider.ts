@@ -223,7 +223,11 @@ export class FakeProvider implements IaProvider {
       // De quem é o número (frota inteira, recorte ou carro) abre a frase, como na leitura real.
       const who = c.scope ? `${cap(c.scope)}. ` : '';
       const meta = c.noCartao?.meta && c.situacaoDaMeta ? ` ${cap(c.situacaoDaMeta)} (meta ${c.noCartao.meta}).` : c.meta != null && c.situacaoDaMeta ? ` ${cap(c.situacaoDaMeta)} (meta ${fmt(c.meta)}).` : '';
-      const scopeNote = c.avisoDoEscopo ? ` ${c.avisoDoEscopo}` : '';
+      // MKBF com diesel e elétrico: sem meta única, cada tecnologia contra a meta dela.
+      const byTechnology = c.metaPorTecnologia?.tecnologias.length
+        ? ` Sem meta única: ${c.metaPorTecnologia.tecnologias.map((t) => `${t.tecnologia} ${t.mkbf} (meta ${t.meta}${t.situacaoDaMeta ? `, ${t.situacaoDaMeta}` : ''})`).join('; ')}.`
+        : '';
+      const scopeNote = `${byTechnology}${c.avisoDoEscopo ? ` ${c.avisoDoEscopo}` : ''}`;
       // "Sem registro" só para o indicador sem dado em data nenhuma; período vazio é "sem dados para este período".
       // Rodou sem quebrar não é período vazio: é o resultado, com os km rodados.
       const text = c.mudancaNaFormaDeLancar?.length
@@ -629,6 +633,8 @@ interface FakeCard {
   noCartao?: { valor: string; anterior: string | null; variacao: string; meta?: string; horasPorCarroDia?: string; metaHorasPorCarroDia?: string };
   /** MKBF de quem rodou sem quebrar: os km rodados, já escritos. */
   semQuebraNoPeriodo?: { kmRodados: string };
+  /** MKBF de escopo com diesel e elétrico: o resultado de cada tecnologia contra a meta dela. */
+  metaPorTecnologia?: { tecnologias: { tecnologia: string; mkbf: string; meta: string; situacaoDaMeta: string | null }[] };
 }
 const fmt = (v: number | null) =>
   v === null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -647,6 +653,8 @@ function fakeTone(c: FakeCard): 'good' | 'bad' | 'info' {
  */
 function cardTone(c: FakeCard): 'good' | 'bad' | 'warn' | 'info' {
   const trend = fakeTone(c);
+  // Sem meta única (MKBF com as duas tecnologias): com uma delas abaixo da meta, a leitura nunca é boa.
+  if (c.metaPorTecnologia?.tecnologias.some((t) => t.situacaoDaMeta === 'abaixo da meta')) return trend === 'bad' ? 'bad' : 'warn';
   if (!c.situacaoDaMeta) return trend;
   if (c.situacaoDaMeta === 'na meta') return trend === 'bad' ? 'warn' : 'good';
   return trend === 'good' ? 'warn' : 'bad';

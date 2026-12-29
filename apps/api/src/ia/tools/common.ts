@@ -1,4 +1,5 @@
 import { z, type ZodIssue } from 'zod';
+import { MKBF_TARGET_KM_BY_TECHNOLOGY, MKBF_TECHNOLOGY_LABELS, type DashboardWidget } from '@app/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { isoDay } from '../../consumption/consumption.calc';
 
@@ -190,6 +191,39 @@ export const lateFichasPhrase = (kmDay: string, fichasDay: string, about: 'mkbf'
 export const AFTER_LAST_DAY_NOTE = internalNote('depois do último dia atualizado não há número: não trate como zero e não afirme que nada aconteceu. Ao usuário diga só a data, em uma frase.');
 /** Ponto vazio em série ou tabela. */
 export const EMPTY_POINT_NOTE = internalNote('null é ponto sem número: não trate como zero.');
+
+// ---------------------------------------------------------------------------
+// Meta do MKBF: uma por tecnologia, nenhuma para a frota inteira
+// ---------------------------------------------------------------------------
+
+const kmText = (n: number) => `${Math.round(n).toLocaleString('pt-BR')} km`;
+
+/** As duas metas, escritas: "5.000 km no diesel e 10.000 km no elétrico". */
+export const MKBF_TARGETS_TEXT = `${kmText(MKBF_TARGET_KM_BY_TECHNOLOGY.DIESEL)} no diesel e ${kmText(MKBF_TARGET_KM_BY_TECHNOLOGY.EBUS)} no elétrico`;
+
+/** Sem meta única no MKBF: a regra que acompanha o resultado por tecnologia. */
+export const MKBF_NO_SINGLE_TARGET = `O MKBF não tem meta única para a frota: a meta é de ${MKBF_TARGETS_TEXT}. Compare cada tecnologia com a meta dela e não diga que o número do conjunto (frota inteira ou recorte com as duas tecnologias) está na meta ou abaixo dela.`;
+
+/**
+ * O MKBF de cada tecnologia do cartão (escopo com diesel e elétrico), como o cartão o abre: o
+ * número, o km, as quebras, a meta da tecnologia e a situação. Nulo quando o cartão tem uma
+ * tecnologia só (a meta dele vai em `mkbfTarget`) ou não trouxe a abertura.
+ */
+export function mkbfByTechnologyFacts(w: Pick<DashboardWidget, 'mkbfByTechnology'>) {
+  if (!w.mkbfByTechnology?.length) return null;
+  return {
+    regra: MKBF_NO_SINGLE_TARGET,
+    tecnologias: w.mkbfByTechnology.map((t) => ({
+      tecnologia: MKBF_TECHNOLOGY_LABELS[t.technology],
+      carros: t.vehicles,
+      mkbf: t.mkbf === null ? (t.kmTraveled > 0 && t.breakdowns === 0 ? `sem quebra no período (${kmText(t.kmTraveled)} rodados)` : 'sem dados para este período') : kmText(t.mkbf),
+      km: kmText(t.kmTraveled),
+      quebras: t.breakdowns,
+      meta: kmText(t.target),
+      situacaoDaMeta: t.onTarget === null ? null : t.onTarget ? 'na meta' : 'abaixo da meta',
+    })),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Resposta de negócio que interrompe a consulta

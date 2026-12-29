@@ -552,6 +552,17 @@ export interface DashboardWidget {
    * 86,6 = 86,6%), ponderada pelos carros de cada tecnologia do recorte. Nula sem dado.
    */
   target?: number | null;
+  /**
+   * Só no MKBF: a meta do recorte, em km. Existe quando todos os carros do recorte são da mesma
+   * tecnologia (5.000 diesel, 10.000 elétrico), inclusive no cartão de um carro só. Nula no recorte
+   * com as duas tecnologias (a frota inteira): aí vale `mkbfByTechnology`.
+   */
+  mkbfTarget?: number | null;
+  /**
+   * Só no MKBF de recorte com as duas tecnologias: o MKBF de cada uma no mesmo período do cartão
+   * (`used`), contra a meta dela. Na ordem Diesel, Elétrico; tecnologia sem carro no recorte não vem.
+   */
+  mkbfByTechnology?: MkbfByTechnology[];
   /** Só na disponibilidade operacional: horas disponíveis por carro por dia (20,4) e as que a meta pede. */
   hoursPerCar?: number | null;
   targetHoursPerCar?: number | null;
@@ -874,8 +885,49 @@ export type IaIndicatorsInput = z.infer<typeof iaIndicatorsInputSchema>;
 /** O corpo como a tela manda (o recorte da frota em texto, antes da validação). */
 export type IaIndicatorsBody = z.input<typeof iaIndicatorsInputSchema>;
 
-/** Meta do MKBF da frota, em km entre quebras (a linha de meta dos cartões e da leitura). */
-export const MKBF_TARGET_KM = 4000;
+/**
+ * Meta do MKBF por tecnologia, em km entre quebras (definição do cliente em 29/12/2026):
+ * diesel 5.000 km, elétrico 10.000 km. Não existe meta única para a frota inteira: recorte com as
+ * duas tecnologias não tem linha de meta, mostra as duas metas e o resultado de cada tecnologia.
+ */
+export const MKBF_TARGET_KM_BY_TECHNOLOGY = { DIESEL: 5000, EBUS: 10000 } as const;
+export type MkbfTechnology = keyof typeof MKBF_TARGET_KM_BY_TECHNOLOGY;
+export const MKBF_TECHNOLOGIES = ['DIESEL', 'EBUS'] as const satisfies readonly MkbfTechnology[];
+export const MKBF_TECHNOLOGY_LABELS: Record<MkbfTechnology, string> = { DIESEL: 'Diesel', EBUS: 'Elétrico' };
+
+/** A meta de MKBF de um carro, pela tecnologia do cadastro; nula quando a tecnologia não é conhecida. */
+export function mkbfTargetOfTechnology(technology: string | null | undefined): number | null {
+  return technology === 'DIESEL' || technology === 'EBUS' ? MKBF_TARGET_KM_BY_TECHNOLOGY[technology] : null;
+}
+
+/**
+ * A meta de MKBF de um recorte da frota, pelas tecnologias dos carros que ele tem: só existe
+ * quando todos são da mesma tecnologia. Recorte misto, vazio ou com tecnologia desconhecida: nula.
+ */
+export function mkbfTargetOfScope(technologies: Iterable<string | null | undefined>): number | null {
+  let only: number | null | undefined;
+  for (const t of technologies) {
+    const target = mkbfTargetOfTechnology(t);
+    if (target === null) return null;
+    if (only === undefined) only = target;
+    else if (only !== target) return null;
+  }
+  return only ?? null;
+}
+
+/** O MKBF de uma tecnologia dentro do recorte do cartão, contra a meta dela. */
+export interface MkbfByTechnology {
+  technology: MkbfTechnology;
+  /** Carros da tecnologia no recorte (mesmo universo de `scope`). */
+  vehicles: number;
+  kmTraveled: number;
+  breakdowns: number;
+  /** km ÷ quebras; nulo sem quebra (ou sem km) no período. */
+  mkbf: number | null;
+  target: number;
+  /** Bateu a meta? Nulo quando não há MKBF a comparar. */
+  onTarget: boolean | null;
+}
 
 /** Os cartões que têm o modo Comparar: dois lados da frota no lugar do número único. */
 export const COMPARE_WIDGET_KINDS: readonly WidgetKind[] = ['availability', 'mkbf', 'breakdowns'];
