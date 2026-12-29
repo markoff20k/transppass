@@ -22,29 +22,20 @@
 .rp .gs-head > div:first-of-type + .rp-filterbtn, .rp .gs-head .tp-filter-tools:empty + .rp-filterbtn { margin-left: auto; }
 .rp .gs-head .rp-filterbtn.is-open { background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 12%); }
 
-/* A tabela: Material e "Faz falta para" dividem a largura; os números e os dois últimos têm largura própria. */
+/* A tabela: as larguras seguem a área da seção (com o menu aberto ou recolhido), não a janela.
+   "Faz falta para" fica com o que sobra; os números e os dois últimos têm largura própria.
+   Área de 1040 a 1399 px (janela de 1440 com o menu aberto): a medida de base. */
+.rp .sq-scroll { container: rp / inline-size; }
 .rp .sq-table--fixed.rp-table { min-width: 0; }
-.rp .rp-table th.rp-c-mat { width: 22%; }
-.rp .rp-table th.rp-c-num { width: 82px; text-align: right; white-space: normal; line-height: 1.25; }
-.rp .rp-table th.rp-c-dem { width: 92px; text-align: right; white-space: normal; line-height: 1.25; }
-.rp .rp-table th.rp-c-st { width: 168px; }
+.rp .rp-table th.rp-c-mat { width: 224px; }
+.rp .rp-table th.rp-c-num, .rp .rp-table th.rp-c-dem { text-align: right; white-space: normal; line-height: 1.25; }
+.rp .rp-table th.rp-c-free { width: 74px; }
+.rp .rp-table th.rp-c-rep { width: 66px; }
+.rp .rp-table th.rp-c-dem { width: 86px; }
+.rp .rp-table th.rp-c-st { width: 172px; }
 .rp .rp-table th.rp-c-act { width: 164px; text-align: right; }
-@media (min-width: 1600px) {
-  .rp .rp-table th.rp-c-mat { width: 28%; }
-  .rp .rp-table th.rp-c-num { width: 104px; }
-  .rp .rp-table th.rp-c-dem { width: 112px; }
-  .rp .rp-table th.rp-c-st { width: 196px; }
-  .rp .rp-table th.rp-c-act { width: 180px; }
-}
-@media (max-width: 1365px) {
-  .rp .rp-table th.rp-c-mat { width: 22%; }
-  .rp .rp-table th.rp-c-num { width: 72px; }
-  .rp .rp-table th.rp-c-dem { width: 96px; }
-  /* No notebook "Faz falta para" quebra em mais uma linha: a linha já nasce com essa altura, para todas ficarem iguais. */
-  .rp.sq-card .rp-table tbody tr.rp-row > td { height: 78px; }
-  .rp .rp-table th.rp-c-st { width: 156px; }
-  .rp .rp-table th.rp-c-act { width: 152px; }
-}
+/* Coluna de número alinha à direita: o recuo da esquerda é só o mínimo, o número fica junto do título. */
+.rp .rp-table th.rp-c-num, .rp .rp-table th.rp-c-dem, .rp .rp-table td.rp-num, .rp .rp-table tr.gs-frow th:nth-child(n + 3):nth-child(-n + 5) { padding-left: 4px; }
 
 /* Toda linha de material tem a mesma altura: cabe o nome em duas linhas mais o código. */
 .rp .rp-table tbody tr.rp-row > td { height: 72px; }
@@ -53,8 +44,14 @@
 .rp .rp-table td.rp-num > b.rp-strong { font-weight: 700; }
 .rp .rp-table td.rp-num small { margin-left: 3px; font-size: var(--tp-text-xs); font-weight: var(--tp-weight-normal); color: var(--color-text-muted); }
 .rp .rp-table td.rp-num .sq-sub { white-space: nowrap; }
+/* Nome em duas linhas: a quebra divide o nome por igual, sem palavra sozinha na segunda. */
+.rp .rp-table td.sq-part > b { text-wrap: balance; }
 .rp .rp-why { white-space: normal; }
 .rp .rp-why > span:first-child { display: block; }
+/* "Faz falta para" em duas linhas planejadas: o carro em cima, o contexto embaixo. Cada trecho anda inteiro. */
+.rp .rp-seg { display: inline-block; max-width: 100%; }
+.rp .rp-narrow { display: none; }
+@container rp (max-width: 1399.98px) { .rp .rp-wider { display: none; } }
 .rp .rp-more { color: var(--color-text-secondary); }
 .rp .car-code__lot { font-weight: 700; }
 .rp .car-code__num { font-weight: var(--tp-weight-normal); }
@@ -65,9 +62,46 @@
 .rp .rp-table td.sq-act .tp-btn.sq-btn { margin-left: auto; }
 .rp .rp-table td.sq-act { white-space: normal; }
 .rp .rp-table td.sq-act .sq-wait { display: block; text-align: right; font-size: var(--tp-text-xs); }
-@media (min-width: 1600px) {
+
+/* Área abaixo de 1040 px (janela de 1280 com o menu aberto): colunas no mínimo, selo e botão mais justos,
+   e a linha fica com o essencial de cada trecho (o resto está na linha aberta). */
+@container rp (max-width: 1039.98px) {
+  .rp .rp-table th.rp-c-mat { width: 190px; }
+  .rp .rp-table th.rp-c-free { width: 72px; }
+  .rp .rp-table th.rp-c-rep { width: 64px; }
+  .rp .rp-table th.rp-c-dem { width: 84px; }
+  .rp .rp-table th.rp-c-st { width: 146px; }
+  .rp .rp-table th.rp-c-act { width: 142px; }
+  .rp .rp-table tbody tr.rp-row > td.rp-why { padding-right: 8px; }
+  .rp .rp-table th.rp-c-st, .rp .rp-table tbody tr.rp-row > td:nth-child(6) { padding-right: 6px; }
+  .rp .rp-table th.rp-c-act, .rp .rp-table td.sq-act { padding-left: 6px; }
+  .rp.sq-card .gs-status.sq-status { max-width: 128px; }
+  .rp.sq-card.gs-card.tp-card .rp-table td.sq-act .tp-btn.sq-btn { max-width: 116px; padding: 0 8px; }
+  .rp .rp-wide { display: none; }
+  .rp .rp-narrow { display: inline; }
+}
+/* Área de 1400 a 1899 px (janela de 1920): Material ganha largura e os números ganham respiro. */
+@container rp (min-width: 1400px) {
+  .rp .rp-table th.rp-c-mat { width: 28%; }
+  .rp .rp-table th.rp-c-free { width: 104px; }
+  .rp .rp-table th.rp-c-rep { width: 104px; }
+  .rp .rp-table th.rp-c-dem { width: 116px; }
+  .rp .rp-table th.rp-c-st { width: 208px; }
+  .rp .rp-table th.rp-c-act { width: 188px; }
+  .rp .rp-table th.rp-c-st, .rp .rp-table tbody tr.rp-row > td:nth-child(6) { padding-left: 28px; }
   .rp.sq-card .gs-status.sq-status { max-width: 168px; }
-  .rp.sq-card.gs-card.tp-card .rp-table td .tp-btn.sq-btn { max-width: 148px; }
+  .rp.sq-card.gs-card.tp-card .rp-table td.sq-act .tp-btn.sq-btn { max-width: 148px; }
+}
+/* Área de 1900 px em diante (janela de 2560): a sobra se divide entre todas as colunas, sem vão num lugar só. */
+@container rp (min-width: 1900px) {
+  .rp .rp-table th.rp-c-mat { width: 27%; }
+  .rp .rp-table th.rp-c-free { width: 8%; }
+  .rp .rp-table th.rp-c-rep { width: 8.5%; }
+  .rp .rp-table th.rp-c-dem { width: 8.5%; white-space: nowrap; }
+  .rp .rp-table th.rp-c-dem br { display: none; }
+  .rp .rp-table th.rp-c-st { width: 14.5%; }
+  .rp .rp-table th.rp-c-act { width: 12.5%; }
+  .rp .rp-table th.rp-c-st, .rp .rp-table tbody tr.rp-row > td:nth-child(6) { padding-left: 88px; }
 }
 
 /* Linha de filtros por coluna, embaixo dos títulos. */

@@ -95,6 +95,28 @@ function Cars({ codes }: { codes: (string | null)[] }) {
   );
 }
 
+/** Um trecho de linha; `wide` marca o que sai na área estreita e `wider` o que só cabe na larga (a linha aberta repete o dado). */
+type Seg = ReactNode | { wide: ReactNode; wider?: boolean };
+const isWide = (p: Seg): p is { wide: ReactNode; wider?: boolean } => typeof p === 'object' && p !== null && 'wide' in p;
+
+/** Trechos separados por " · ": a linha só quebra entre um trecho e outro, nunca no meio de um. */
+function Segs({ parts }: { parts: Seg[] }) {
+  const list = parts.filter((p) => p !== false && p !== null && p !== undefined && p !== '');
+  return (
+    <>
+      {list.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' '}
+          <span className={`rp-seg${isWide(p) ? (p.wider ? ' rp-wider' : ' rp-wide') : ''}`}>
+            {isWide(p) ? p.wide : p}
+            {i < list.length - 1 && ' ·'}
+          </span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /** A situação da preventiva sem parada, em palavras: para a agenda aberta e para a linha de um carro só. */
 function preventiveText(n: ReplenishmentNeed): string {
   const p = n.preventive!;
@@ -194,7 +216,7 @@ export function ReplenishmentAgenda() {
   const needsText = (r: ReplenishmentRow) =>
     r.needs.map((n) => `${n.vehicleCode ? `${carLabel(n.vehicleCode)} ${n.vehicleCode}` : ''} ${n.request?.reference ?? ''} ${n.stop?.packageName ?? ''} ${n.preventive?.packageName ?? ''} ${n.stop?.day ? dm(n.stop.day) : ''}`).join(' ');
   const filters = useTableFilters('estoque-agenda', byBand, [
-    { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.description} ${r.code} ${r.supplierName ?? 'sem fornecedor'}`, placeholder: 'Material, código ou fornecedor' },
+    { key: 'material', kind: 'text', label: 'material', get: (r) => `${r.description} ${r.code} ${r.supplierName ?? 'sem fornecedor'}`, placeholder: 'Material ou código' },
     { key: 'for', kind: 'text', label: 'carro ou preventiva', get: needsText, placeholder: 'Carro, preventiva ou OS' },
     { key: 'free', kind: 'number', label: 'saldo livre', get: (r) => r.freeQty, placeholder: '0' },
     { key: 'replenish', kind: 'number', label: 'quantidade a repor', get: (r) => r.replenishQty, placeholder: '>10' },
@@ -250,15 +272,18 @@ export function ReplenishmentAgenda() {
   };
 
   /** A compra em aberto na segunda linha de "Faz falta para": quanto e quando chega. */
-  const purchaseLine = (r: ReplenishmentRow) => {
+  const purchaseParts = (r: ReplenishmentRow): Seg[] => {
     const p = r.purchase!;
-    return (
-      <>
-        compra de {qty(p.quantity, r.unit)} registrada ·{' '}
-        {p.overdue ? <span className="sq-late">previsão venceu em {dm(p.expectedDay)}</span> : `chega ${p.expectedDay === today || p.expectedDay === addDays(today, 1) ? dayText(p.expectedDay, today) : `em ${dm(p.expectedDay)}`}`}
-      </>
-    );
+    return [
+      `compra de ${qty(p.quantity, r.unit)}`,
+      p.overdue ? (
+        <span className="sq-late">
+          <span className="rp-wide">previsão </span>venceu em {dm(p.expectedDay)}
+        </span>
+      ) : `chega ${p.expectedDay === today || p.expectedDay === addDays(today, 1) ? dayText(p.expectedDay, today) : `em ${dm(p.expectedDay)}`}`,
+    ];
   };
+  const purchaseLine = (r: ReplenishmentRow) => <Segs parts={purchaseParts(r)} />;
 
   /** Para quem a peça faz falta: a primeira linha diz o carro; a segunda, o contexto. */
   const forWhom = (r: ReplenishmentRow): { main: ReactNode; sub: ReactNode } => {
@@ -268,24 +293,21 @@ export function ReplenishmentAgenda() {
       const q = first.request;
       const others = short.length - 1;
       const main = (
-        <>
-          {first.vehicleCode ? <CarCode code={first.vehicleCode} /> : q.reference}{' '}
-          {q.partial ? `recebeu ${formatNumber(q.partial.deliveredQty)} de ${formatNumber(q.partial.totalQty)}` : q.stopped ? 'parado' : 'aguarda a peça'}
-          {others > 0 && <span className="rp-more"> · mais {plural(others, 'carro', 'carros')}</span>}
-        </>
+        <Segs
+          parts={[
+            <>
+              {first.vehicleCode ? <CarCode code={first.vehicleCode} /> : q.reference}{' '}
+              {q.partial ? `recebeu ${formatNumber(q.partial.deliveredQty)} de ${formatNumber(q.partial.totalQty)}` : q.stopped ? 'parado' : 'aguarda a peça'}
+            </>,
+            others > 0 && <span className="rp-more">mais {plural(others, 'carro', 'carros')}</span>,
+          ]}
+        />
       );
       const deadline = !q.expectedAt ? 'sem prazo' : q.overdue ? <span className="sq-late">prazo venceu em {isoDm(q.expectedAt)}</span> : `prazo ${isoDm(q.expectedAt)}`;
+      // Na área estreita a linha fica com a OS e o prazo (ou com a compra); o tempo do pedido segue na linha aberta.
       return {
         main,
-        sub: r.purchase ? (
-          <>
-            {q.reference} · {purchaseLine(r)}
-          </>
-        ) : (
-          <>
-            {q.reference} · {sinceText(q.requestedAt, now)} · {deadline}
-          </>
-        ),
+        sub: r.purchase ? <Segs parts={[{ wide: q.reference, wider: true }, ...purchaseParts(r)]} /> : <Segs parts={[q.reference, { wide: sinceText(q.requestedAt, now) }, deadline]} />,
       };
     }
     if (r.band === 'stop' && first?.stop) {
@@ -297,17 +319,54 @@ export function ReplenishmentAgenda() {
       const lastDay = moreStops.map((n) => n.stop?.day).filter((d): d is string => Boolean(d)).sort().pop();
       let sub: ReactNode;
       if (covered.length > 0) {
-        sub = (
+        const count = plural(covered.length, 'parada', 'paradas');
+        const named = (
           <>
-            saldo cobre {covered.length > 2 ? plural(covered.length, 'parada', 'paradas') : <Cars codes={covered.map((n) => n.vehicleCode)} />}
+            <Cars codes={covered.map((n) => n.vehicleCode)} />
             {covered.length === 1 && covered[0]!.stop?.day ? ` em ${dm(covered[0]!.stop.day)}` : ''}
-            {more.length > 0 ? ` · mais ${formatNumber(more.length)} sem peça` : ''}
           </>
+        );
+        sub = (
+          <Segs
+            parts={[
+              // Com mais carros sem peça, a área estreita conta as paradas cobertas; os carros estão na linha aberta.
+              <>
+                saldo cobre{' '}
+                {covered.length > 2 ? (
+                  count
+                ) : more.length === 0 ? (
+                  named
+                ) : (
+                  <>
+                    <span className="rp-wide">{named}</span>
+                    <span className="rp-narrow">{count}</span>
+                  </>
+                )}
+              </>,
+              more.length > 0 && `mais ${formatNumber(more.length)} sem peça`,
+            ]}
+          />
         );
       } else if (more.length > 0) {
         const stops = moreStops.length > 0 ? `mais ${plural(moreStops.length, 'parada', 'paradas')}${lastDay ? ` até ${dm(lastDay)}` : ''}` : '';
-        const prev = morePrev.length === 0 ? '' : overdue === morePrev.length ? plural(overdue, 'preventiva vencida', 'preventivas vencidas') : plural(morePrev.length, 'preventiva sem parada', 'preventivas sem parada');
-        sub = stops && prev ? `${stops} e ${prev}` : stops || `mais ${prev}`;
+        const allOverdue = overdue === morePrev.length;
+        const n = allOverdue ? overdue : morePrev.length;
+        // "1 preventiva vencida"; ao lado das paradas, a área estreita diz "1 vencida".
+        const prev =
+          morePrev.length === 0 ? null : (
+            <>
+              {formatNumber(n)} <span className={stops ? 'rp-wide' : undefined}>{n === 1 ? 'preventiva ' : 'preventivas '}</span>
+              {allOverdue ? (n === 1 ? 'vencida' : 'vencidas') : 'sem parada'}
+            </>
+          );
+        sub =
+          stops && prev ? (
+            <>
+              {stops} e {prev}
+            </>
+          ) : (
+            stops || <>mais {prev}</>
+          );
       } else sub = 'só esta parada usa a peça';
       return {
         main: (
@@ -335,9 +394,10 @@ export function ReplenishmentAgenda() {
         };
       }
       const lead = packages.length === 1 ? packages[0]! : each || plural(list.length, 'preventiva', 'preventivas');
+      const overdueCars = list.filter((n) => n.preventive!.band === 'overdue').length;
       const hint =
-        head.preventive!.band === 'overdue'
-          ? 'o primeiro com preventiva vencida'
+        overdueCars > 0
+          ? plural(overdueCars, 'preventiva vencida', 'preventivas vencidas')
           : head.preventive!.band === 'limit' && head.preventive!.kmToLimit !== null
             ? `o primeiro a ${formatNumber(head.preventive!.kmToLimit)} km do limite`
             : coveredCars > 0
@@ -345,7 +405,7 @@ export function ReplenishmentAgenda() {
               : packages.length === 1 && each
                 ? each
                 : '';
-      return { main: <Cars codes={list.map((n) => n.vehicleCode)} />, sub: r.purchase ? purchaseLine(r) : [lead, hint].filter(Boolean).join(' · ') };
+      return { main: <Cars codes={list.map((n) => n.vehicleCode)} />, sub: r.purchase ? purchaseLine(r) : <Segs parts={[lead, hint]} /> };
     }
     const coveredCars = new Set(r.needs.filter((n) => n.covered).map((n) => n.vehicleCode)).size;
     return {
@@ -622,10 +682,10 @@ export function ReplenishmentAgenda() {
                 <tr>
                   <th className="rp-c-mat">Material</th>
                   <th>Faz falta para</th>
-                  <th className="rp-c-num">Saldo livre</th>
-                  <th className="rp-c-num">Repor</th>
+                  <th className="rp-c-num rp-c-free">Saldo livre</th>
+                  <th className="rp-c-num rp-c-rep">Repor</th>
                   <th className="rp-c-dem">
-                    Pedidos em
+                    Pedidos em{' '}
                     <br />
                     {REPLENISHMENT_DEMAND_DAYS} dias
                   </th>
