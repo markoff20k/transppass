@@ -26,6 +26,12 @@ export interface KitScene {
   requests?: Row[];
   /** Outras separações de kit (outra parada), além da principal. */
   extraSeps?: Row[];
+  /** Compras de material (Agenda de reposição). */
+  purchases?: Row[];
+  /** OS dos pedidos avulsos (o pedido aponta para ela por `workOrderId`). */
+  workOrders?: Row[];
+  /** A tabela de compras ainda não existe no banco (erro P2021 do Prisma). */
+  noPurchaseTable?: boolean;
   reason?: Row | null;
 }
 
@@ -104,7 +110,30 @@ export function buildKitDb(scene: KitScene = {}) {
   const notes: Row[] = [];
   let seq = 0;
 
-  const withWaiting = (r: Row) => ({ ...r, partWaiting: waitings.find((w) => w.materialRequestId === r.id) ?? null });
+  const purchases: Row[] = [...(scene.purchases ?? [])];
+  const workOrders: Row[] = [...(scene.workOrders ?? [])];
+  const missingTable = () => Promise.reject(Object.assign(new Error('The table `public.material_purchases` does not exist in the current database.'), { code: 'P2021' }));
+  const withWaiting = (r: Row) => ({
+    ...r,
+    partWaiting: waitings.find((w) => w.materialRequestId === r.id) ?? null,
+    material: material(r.materialId),
+    workOrder: workOrders.find((w) => w.id === r.workOrderId) ?? null,
+    event: r.event ?? null,
+  });
+  /** `orderBy` do Prisma (um campo ou uma lista deles), para as consultas em que a ordem decide. */
+  const sorted = (rows: Row[], orderBy?: Row | Row[]) => {
+    const keys = (Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : []).flatMap((o) => Object.entries(o)) as [string, string][];
+    if (!keys.length) return rows;
+    const val = (v: unknown) => (v instanceof Date ? v.getTime() : (v as number | string));
+    return [...rows].sort((a, b) => {
+      for (const [key, dir] of keys) {
+        const x = val(a[key]);
+        const y = val(b[key]);
+        if (x !== y) return (x < y ? -1 : 1) * (dir === 'desc' ? -1 : 1);
+      }
+      return 0;
+    });
+  };
 
   const models = {
     kitSeparation: {
@@ -134,16 +163,46 @@ export function buildKitDb(scene: KitScene = {}) {
       update: jest.fn(({ where: w, data }: { where: Row; data: Row }) => {
         const m = material(w.id);
         m.stockQty = typeof data.stockQty === 'object' ? m.stockQty + Number(data.stockQty.increment) : data.stockQty;
+        return Promise.resolve(m);
+      }),
+    },
+    materialPurchase: scene.noPurchaseTable
+      ? { findMany: jest.fn(missingTable), findFirst: jest.fn(missingTable), findUnique: jest.fn(missingTable), updateMany: jest.fn(missingTable) }
+      : {
+          findMany: jest.fn(({ where: w, orderBy }: { where?: Row; orderBy?: Row }) => Promise.resolve(sorted(purchases.filter((p) => where(p, w)), orderBy))),
+          findFirst: jest.fn(({ where: w }: { where?: Row }) => Promise.resolve(purchases.find((p) => where(p, w)) ?? null)),
+          findUnique: jest.fn(({ where: w }: { where: Row }) => {
+            const p = purchases.find((x) => x.id === w.id);
+            return Promise.resolve(p ? { ...p, material: material(p.materialId) } : null);
+          }),
+          updateMany: jest.fn(({ where: w, data }: { where: Row; data: Row }) => {
+            const hit = purchases.filter((p) => where(p, w));
+            hit.forEach((p) => Object.assign(p, data));
+            return Promise.resolve({ count: hit.length });
+          }),
+        },
+    workOrder: {
+      findUnique: jest.fn(({ where: w }: { where: Row }) => Promise.resolve(workOrders.find((x) => x.id === w.id) ?? null)),
+      findMany: jest.fn(({ where: w }: { where?: Row }) => Promise.resolve(workOrders.filter((x) => where(x, w)))),
+      update: jest.fn(({ where: w, data }: { where: Row; data: Row }) => {
+        Object.assign(workOrders.find((x) => x.id === w.id) ?? {}, data);
         return Promise.resolve({});
       }),
     },
+    queueEntry: { findFirst: jest.fn().mockResolvedValue({ status: 'IN_SERVICE' }) },
+    vehicle: { update: jest.fn().mockResolvedValue({}) },
     materialRequest: {
       groupBy: jest.fn(({ where: w }: { where?: Row }) => {
         const sum = new Map<string, number>();
         for (const r of requests.filter((x) => where(x, w))) sum.set(r.materialId, (sum.get(r.materialId) ?? 0) + Number(r.quantity));
         return Promise.resolve([...sum].map(([materialId, quantity]) => ({ materialId, _sum: { quantity } })));
       }),
-      findMany: jest.fn(({ where: w }: { where?: Row }) => Promise.resolve(requests.filter((r) => where(r, w)).map(withWaiting))),
+      findMany: jest.fn(({ where: w, orderBy }: { where?: Row; orderBy?: Row | Row[] }) => Promise.resolve(sorted(requests.filter((r) => where(r, w)), orderBy).map(withWaiting))),
+      count: jest.fn(({ where: w }: { where?: Row }) => Promise.resolve(requests.filter((r) => where(r, w)).length)),
+      findUnique: jest.fn(({ where: w }: { where: Row }) => {
+        const r = requests.find((x) => x.id === w.id);
+        return Promise.resolve(r ? withWaiting(r) : null);
+      }),
       create: jest.fn(({ data }: { data: Row }) => {
         const row = { id: `req-${++seq}`, requestedAt: new Date(), ...data };
         requests.push(row);
@@ -160,6 +219,10 @@ export function buildKitDb(scene: KitScene = {}) {
         const row = { id: `pw-${++seq}`, resolvedAt: null, reasonCode: { description: 'Compra em andamento' }, ...data };
         waitings.push(row);
         return Promise.resolve(row);
+      }),
+      update: jest.fn(({ where: w, data }: { where: Row; data: Row }) => {
+        Object.assign(waitings.find((p) => p.id === w.id) ?? {}, data);
+        return Promise.resolve({});
       }),
       updateMany: jest.fn(({ where: w, data }: { where: Row; data: Row }) => {
         const hit = waitings.filter((p) => where(p, w));
@@ -196,5 +259,5 @@ export function buildKitDb(scene: KitScene = {}) {
       return Promise.resolve(undefined);
     }),
   };
-  return { prisma, models, notifications, audit, sep, stop, seps, materials, material, requests, waitings, audits, notes };
+  return { prisma, models, notifications, audit, sep, stop, seps, materials, material, requests, waitings, audits, notes, purchases, workOrders };
 }

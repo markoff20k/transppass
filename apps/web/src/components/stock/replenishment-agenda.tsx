@@ -36,6 +36,7 @@ import { Pager } from '@/components/ui/pager';
 import { QueryError } from '@/components/ui/query-error';
 import { QueueFilterRow } from '@/components/ui/queue-filters';
 import { FilterTools } from '@/components/ui/table-filters';
+import { PurchaseReceivedModal } from './purchase-received';
 import './replenishment-agenda.css';
 
 const TITLE = 'Agenda de reposição';
@@ -133,7 +134,9 @@ function preventiveText(n: ReplenishmentNeed): string {
  * quem a peça faz falta, o saldo livre, quanto repor e os pedidos em 90 dias; o selo carrega o
  * prazo ou a urgência e há um botão só, o do próximo passo. Clicar na linha abre a agenda do
  * material carro a carro. "Informar compra" registra na própria linha a quantidade e a previsão
- * de chegada; com a compra em aberto o próximo passo vira "Compra chegou".
+ * de chegada; com a compra em aberto o próximo passo vira "Compra chegou", em qualquer faixa: é o
+ * recebimento da compra que soma o saldo (uma vez) e libera os pedidos que aguardam a peça. Na faixa
+ * "Já falta" o botão da linha é o da OS (prazo ou chegada) e "Informar compra" fica na linha aberta.
  */
 export function ReplenishmentAgenda() {
   const { user } = useAuth();
@@ -180,13 +183,6 @@ export function ReplenishmentAgenda() {
     onError: (err, v) => fail(v.row.materialId)(err),
     onSettled: refresh,
   });
-  const receive = useMutation({
-    meta: { success: 'Compra recebida: saldo atualizado' },
-    mutationFn: (row: ReplenishmentRow) => api.post<PurchaseResult>(`/materials/purchases/${row.purchase?.id}/receive`),
-    onSuccess: done,
-    onError: (err, row) => fail(row.materialId)(err),
-    onSettled: refresh,
-  });
   const cancel = useMutation({
     meta: { success: 'Compra cancelada' },
     mutationFn: (row: ReplenishmentRow) => api.post<PurchaseResult>(`/materials/purchases/${row.purchase?.id}/cancel`),
@@ -209,7 +205,7 @@ export function ReplenishmentAgenda() {
     onError: (err, v) => fail(v.row.materialId)(err),
     onSettled: refresh,
   });
-  const busy = buy.isPending || receive.isPending || cancel.isPending || arrive.isPending || wait.isPending;
+  const busy = buy.isPending || cancel.isPending || arrive.isPending || wait.isPending;
 
   const band = REPLENISHMENT_BANDS.includes(savedBand as ReplenishmentBand) ? (savedBand as ReplenishmentBand) : '';
   const byBand = useMemo(() => (band ? all.filter((r) => r.band === band) : all), [all, band]);
@@ -531,6 +527,12 @@ export function ReplenishmentAgenda() {
                           Cancelar compra
                         </button>
                       )}
+                      {/* Com OS esperando, o botão laranja é o da OS; a compra se informa aqui, ao lado. */}
+                      {canAct && purchases && !r.purchase && (r.action.kind === 'arrived' || r.action.kind === 'deadline') && (
+                        <button type="button" className="tp-btn tp-btn--secondary sq-btn" disabled={busy} onClick={() => setOpen({ id: r.materialId, mode: 'purchase' })}>
+                          Informar compra
+                        </button>
+                      )}
                       {canAct && r.action.kind === 'arrived' && (
                         <button type="button" className="tp-btn tp-btn--primary sq-btn" disabled={busy} onClick={() => setArriving(r)}>
                           Material chegou
@@ -793,35 +795,11 @@ export function ReplenishmentAgenda() {
       )}
 
       {receiving?.purchase && (
-        <Modal
-          open
-          onClose={() => !receive.isPending && setReceiving(null)}
-          title="Compra chegou"
-          description={`${receiving.code} — ${receiving.description} · compra de ${qty(receiving.purchase.quantity, receiving.unit)}, prevista para ${dm(receiving.purchase.expectedDay)}`}
-          footer={
-            <>
-              <button type="button" className="tp-btn tp-btn--ghost" disabled={receive.isPending} onClick={() => setReceiving(null)}>
-                Cancelar
-              </button>
-              <button type="button" className="tp-btn tp-btn--primary" disabled={receive.isPending} onClick={() => receive.mutate(receiving)}>
-                {receive.isPending ? 'Registrando' : 'Registrar a chegada'}
-              </button>
-            </>
-          }
-        >
-          <ul className="pvr__join">
-            <li>
-              O saldo sobe {qty(receiving.purchase.quantity, receiving.unit)}: de {qty(receiving.stockQty, receiving.unit)} para {qty(receiving.stockQty + receiving.purchase.quantity, receiving.unit)}.
-            </li>
-            <li>A compra sai da agenda. O material continua nela só se o novo saldo ainda não cobrir quem precisa.</li>
-            <li>PCM e Manutenção são avisados.</li>
-          </ul>
-          {error?.id === receiving.materialId && (
-            <p className="tp-alert tp-alert--danger" role="alert">
-              {error.text}
-            </p>
-          )}
-        </Modal>
+        <PurchaseReceivedModal
+          arrival={{ purchaseId: receiving.purchase.id, code: receiving.code, description: receiving.description, unit: receiving.unit, stockQty: receiving.stockQty, quantity: receiving.purchase.quantity, expectedDay: receiving.purchase.expectedDay }}
+          onClose={() => setReceiving(null)}
+          onDone={done}
+        />
       )}
     </CollapsibleCard>
   );

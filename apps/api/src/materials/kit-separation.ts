@@ -33,6 +33,10 @@ export const KIT_NOT_DELIVERED =
 /** As ações da trilha da devolução do kit entregue (parada cancelada depois da entrega). */
 export const KIT_DELIVER_ACTION = 'kit.deliver';
 export const KIT_RETURN_ACTION = 'kit.return';
+/** O kit entregue foi consumido na oficina: sai da fila de devolução sem mexer no saldo. */
+export const KIT_USED_ACTION = 'kit.used';
+/** A chegada da peça de um item do kit (por "Peça chegou" ou pelo recebimento da compra). */
+export const KIT_PART_ARRIVED_ACTION = 'kit.partArrived';
 
 /** Parada que ainda não terminou. */
 export const OPEN_SCHEDULE_STATUSES: ScheduleStatus[] = [ScheduleStatus.PLANNED, ScheduleStatus.CONFIRMED, ScheduleStatus.IN_EXECUTION];
@@ -286,6 +290,35 @@ export async function separateKitInTx(
     entityId: sep.scheduledMaintenanceId,
   });
   return { scheduleId: sep.scheduledMaintenanceId };
+}
+
+/**
+ * A peça de um item do kit chegou com a compra ("Compra chegou"): o pedido de peça do kit se encerra
+ * como no "Peça chegou" do kit, mas SEM somar saldo (a compra já somou, uma vez). Devolve se o kit
+ * ficou pronto para separar: nenhuma outra espera em aberto e saldo livre para todos os itens.
+ * Só passa quem ainda vê o pedido aguardando.
+ */
+export async function closeKitWaitByPurchaseInTx(
+  tx: Db,
+  wait: { kitSeparationId: string; requestId: string },
+  actorId: string,
+  now = new Date(),
+): Promise<{ closed: boolean; ready: boolean }> {
+  const claimed = await tx.materialRequest.updateMany({
+    where: { id: wait.requestId, status: MaterialRequestStatus.WAITING_PART },
+    data: { status: MaterialRequestStatus.DELIVERED, deliveredById: actorId, deliveredAt: now, receivedByName: 'Kit da preventiva' },
+  });
+  if (claimed.count === 0) return { closed: false, ready: false };
+  await tx.partWaiting.updateMany({ where: { materialRequestId: wait.requestId, resolvedAt: null }, data: { resolvedAt: now, arrivalNotifiedAt: now } });
+
+  const sep = await tx.kitSeparation.findUnique({
+    where: { id: wait.kitSeparationId },
+    select: { id: true, kit: { select: { items: { select: { materialId: true, quantity: true } } } } },
+  });
+  if (!sep) return { closed: true, ready: false };
+  const [waits, free] = await Promise.all([kitWaits(tx, [sep.id]), freeByMaterial(tx, sep.kit.items.map((i) => i.materialId))]);
+  const ready = (waits.get(sep.id) ?? []).length === 0 && sep.kit.items.every((i) => (free.get(i.materialId)?.free ?? 0) >= Number(i.quantity));
+  return { closed: true, ready };
 }
 
 /**

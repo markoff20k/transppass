@@ -6,7 +6,9 @@ import { AuditService } from '../common/audit.service';
 import { NotificationsService } from '../common/notifications.service';
 import { dateOnly, spDayOf } from '../common/schedule-day-range';
 import { PreventiveSituationService } from '../scheduling/preventive-situation.service';
-import { OPEN_SCHEDULE_STATUSES, kitHeldQty, kitHoldsByMaterial } from './kit-separation';
+import { KIT_ENTITY, KIT_PART_ARRIVED_ACTION, OPEN_SCHEDULE_STATUSES, kitHeldQty, kitHoldsByMaterial } from './kit-separation';
+import { isMissingTable } from './material-purchase';
+import { MaterialsService } from './materials.service';
 import { partialLinks } from './partial-delivery';
 import { buildReplenishment, dayMonth, type DemandIn, type MaterialIn, type PreventiveIn, type PurchaseIn, type RequestIn, type StopIn } from './replenishment';
 
@@ -18,10 +20,7 @@ const WO_NOT_HOLDING: WorkOrderStatus[] = [WorkOrderStatus.RELEASED, WorkOrderSt
 
 const fmtQty = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
-/** A tabela de compras ainda não existe neste banco (o `db push` do modelo novo não rodou). */
-export function isMissingTable(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2021';
-}
+export { isMissingTable };
 
 /**
  * Agenda de reposição do Almoxarifado (aba Estoque): os materiais sem saldo para o que vem pela
@@ -37,6 +36,7 @@ export class ReplenishmentService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly situations: PreventiveSituationService,
+    private readonly materials: MaterialsService,
   ) {}
 
   async agenda(now = new Date()): Promise<Replenishment> {
@@ -300,10 +300,19 @@ export class ReplenishmentService {
     return { id: created.id, materialId, quantity: input.quantity, expectedDay: input.expectedAt, status: 'OPEN' };
   }
 
-  /** "Compra chegou": a quantidade entra no saldo e a compra se encerra. Não recebe duas vezes. */
+  /**
+   * "Compra chegou": numa transação só, com o material travado, a quantidade entra no saldo UMA vez,
+   * a compra se encerra e os pedidos que aguardavam esta peça deixam de aguardar sem nova entrada de
+   * saldo, do mais antigo para o mais novo, enquanto o saldo livre cobrir cada um
+   * (MaterialsService.releaseWaitingForPurchase). Não recebe duas vezes.
+   */
   async receivePurchase(id: string, actorId: string, now = new Date()): Promise<PurchaseResult> {
     const result = await this.guard(() =>
       this.prisma.$transaction(async (tx) => {
+        const head = await tx.materialPurchase.findUnique({ where: { id }, select: { materialId: true } });
+        if (!head) throw new NotFoundException('Compra não encontrada');
+        // Trava o material até o fim: a chegada e a liberação dos pedidos leem e gravam o mesmo saldo.
+        await tx.$queryRaw`SELECT id FROM materials WHERE id = ${head.materialId}::uuid FOR UPDATE`;
         const purchase = await tx.materialPurchase.findUnique({ where: { id }, include: { material: { select: { code: true, description: true, unit: true } } } });
         if (!purchase) throw new NotFoundException('Compra não encontrada');
         if (purchase.status === MaterialPurchaseStatus.RECEIVED) throw new BadRequestException('Esta compra já foi recebida');
@@ -316,22 +325,46 @@ export class ReplenishmentService {
         if (claimed.count === 0) throw new BadRequestException('Esta compra acabou de mudar: atualize a tela');
         const material = await tx.material.update({ where: { id: purchase.materialId }, data: { stockQty: { increment: purchase.quantity } }, select: { stockQty: true } });
 
+        // Os pedidos que aguardavam a peça: liberados sem somar saldo de novo.
+        const released = await this.materials.releaseWaitingForPurchase(tx, { materialId: purchase.materialId, actorId, now });
+
         const title = `Compra chegou: ${purchase.material.description}`;
-        const body = `${purchase.material.code} — entraram ${fmtQty(Number(purchase.quantity))} ${purchase.material.unit} no saldo, que passa a ${fmtQty(Number(material.stockQty))}.`;
+        const freed = released.length === 0 ? '' : released.length === 1 ? ' 1 pedido que aguardava a peça já pode ser separado.' : ` ${fmtQty(released.length)} pedidos que aguardavam a peça já podem ser separados.`;
+        const body = `${purchase.material.code} — entraram ${fmtQty(Number(purchase.quantity))} ${purchase.material.unit} no saldo, que passa a ${fmtQty(Number(material.stockQty))}.${freed}`;
         await this.notifications.notifyMany(tx, [
           { role: UserRole.PCM, title, body, entity: PURCHASE_ENTITY, entityId: id, href: '/estoque' },
           { role: UserRole.MANUTENCAO, title, body, entity: PURCHASE_ENTITY, entityId: id, href: '/estoque' },
         ]);
-        return { purchase, stockQty: Number(material.stockQty) };
+        return { purchase, stockQty: Number(material.stockQty), released };
       }),
     );
 
+    // A mesma trilha do "Peça chegou" em cada pedido liberado, marcada com a compra e sem entrada de saldo.
+    for (const r of result.released) {
+      if (r.kit) {
+        await this.audit.write({
+          actorId,
+          action: KIT_PART_ARRIVED_ACTION,
+          entity: KIT_ENTITY,
+          entityId: r.kit.kitSeparationId,
+          after: { materialRequestId: r.requestId, materialId: result.purchase.materialId, quantity: r.quantity, scheduledMaintenanceId: r.kit.scheduleId, purchaseId: id, stockAdded: false },
+        });
+      } else {
+        await this.audit.write({
+          actorId,
+          action: 'material.arrived',
+          entity: 'MaterialRequest',
+          entityId: r.requestId,
+          after: { quantity: r.quantity, workOrderId: r.workOrderId, eventId: r.eventId, purchaseId: id, stockAdded: false },
+        });
+      }
+    }
     await this.audit.write({
       actorId,
       action: 'materialPurchase.receive',
       entity: PURCHASE_ENTITY,
       entityId: id,
-      after: { materialId: result.purchase.materialId, quantity: Number(result.purchase.quantity), stockQty: result.stockQty },
+      after: { materialId: result.purchase.materialId, quantity: Number(result.purchase.quantity), stockQty: result.stockQty, releasedRequestIds: result.released.map((r) => r.requestId) },
     });
     return {
       id,
@@ -340,6 +373,7 @@ export class ReplenishmentService {
       expectedDay: scheduleDay(result.purchase.expectedAt),
       status: 'RECEIVED',
       stockQty: result.stockQty,
+      releasedRequests: result.released.length,
     };
   }
 

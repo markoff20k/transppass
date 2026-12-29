@@ -25,6 +25,10 @@ interface Scene {
   queueEntry?: Row | null;
   /** A preventiva encaixada (OS ligada à OS do pedido), quando o pedido é de um passo dela. */
   linked?: Row;
+  /** O material tem compra a caminho (Agenda de reposição). */
+  openPurchase?: boolean;
+  /** A tabela de compras ainda não existe no banco (erro P2021 do Prisma). */
+  noPurchaseTable?: boolean;
 }
 
 const LINKED_ID = '99999999-9999-4999-8999-999999999999';
@@ -80,6 +84,11 @@ function build(scene: Scene = {}) {
     },
     kitSeparation: {
       findMany: jest.fn().mockResolvedValue(scene.kitHeld ? [{ id: 'sep-1', kit: { items: [{ materialId: MAT_ID, quantity: scene.kitHeld }] } }] : []),
+    },
+    materialPurchase: {
+      findMany: scene.noPurchaseTable
+        ? jest.fn().mockRejectedValue(Object.assign(new Error('The table `public.material_purchases` does not exist in the current database.'), { code: 'P2021' }))
+        : jest.fn().mockResolvedValue(scene.openPurchase ? [{ id: 'compra-1', materialId: MAT_ID, quantity: 10, expectedAt: new Date('2026-12-30T00:00:00.000Z') }] : []),
     },
     materialRequest: {
       aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: scene.held ?? null } }),
@@ -345,6 +354,36 @@ describe('Material chegou: a peça em falta entra e solta a OS', () => {
     await svc.arrived(REQ_ID, ACTOR);
     expect(workOrder.status).toBe('OPEN');
     expect(downtime.switchCause).toHaveBeenCalledWith(expect.anything(), WO_ID, 'QUEUE');
+  });
+
+  it('com compra a caminho, "Peça chegou" é recusada: a chegada entra por "Compra chegou" e o saldo não soma por fora', async () => {
+    const { svc, prisma, request, workOrder } = build({
+      stock: 0,
+      openPurchase: true,
+      request: { status: 'WAITING_PART', blocksTask: true, partWaiting: waiting },
+      workOrder: { status: 'WAITING_PART' },
+    });
+    await expect(svc.arrived(REQ_ID, ACTOR)).rejects.toThrow('Este material tem uma compra a caminho: registre a chegada em Compra chegou, na Agenda de reposição.');
+    expect(prisma.material.update).not.toHaveBeenCalled();
+    expect(prisma.materialRequest.updateMany).not.toHaveBeenCalled();
+    expect(request.status).toBe('WAITING_PART');
+    expect(workOrder.status).toBe('WAITING_PART');
+    // A consulta olha só a compra em aberto deste material.
+    expect(prisma.materialPurchase.findMany.mock.calls[0][0].where).toEqual({ materialId: { in: [MAT_ID] }, status: 'OPEN' });
+  });
+
+  it('sem compra registrada, "Peça chegou" continua somando o saldo (também no pedido sem prazo)', async () => {
+    const { svc, prisma, request } = build({ stock: 1, request: { status: 'REQUESTED', blocksTask: true } });
+    await svc.arrived(REQ_ID, ACTOR);
+    expect(prisma.material.update).toHaveBeenCalledWith({ where: { id: MAT_ID }, data: { stockQty: { increment: 2 } } });
+    expect(request.status).toBe('SEPARATED');
+  });
+
+  it('banco ainda sem a tabela de compras (P2021): "Peça chegou" funciona como sempre', async () => {
+    const { svc, prisma, request } = build({ noPurchaseTable: true, request: { status: 'WAITING_PART', blocksTask: true, partWaiting: waiting }, workOrder: { status: 'WAITING_PART' } });
+    await svc.arrived(REQ_ID, ACTOR);
+    expect(prisma.material.update).toHaveBeenCalledWith({ where: { id: MAT_ID }, data: { stockQty: { increment: 2 } } });
+    expect(request.status).toBe('SEPARATED');
   });
 
   it('a peça a retirar não falta no almoxarifado', async () => {

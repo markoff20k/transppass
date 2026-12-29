@@ -15,6 +15,8 @@ interface Scene {
   purchase?: Row | null;
   stock?: number;
   material?: Row | null;
+  /** Pedidos que a chegada da compra liberou. */
+  released?: Row[];
 }
 
 const missingTable = () => Object.assign(new Error('The table `public.material_purchases` does not exist in the current database.'), { code: 'P2021' });
@@ -72,8 +74,10 @@ function build(scene: Scene = {}) {
   const audit = { write: jest.fn().mockResolvedValue(undefined) };
   const notifications = { notify: jest.fn().mockResolvedValue(undefined), notifyMany: jest.fn().mockResolvedValue([]) };
   const situations = { fleet: jest.fn().mockResolvedValue(new Map()) };
-  const service = new ReplenishmentService(prisma as never, audit as never, notifications as never, situations as never);
-  return { service, prisma, audit, notifications, material, purchase, created };
+  // A liberação dos pedidos que aguardam a peça é do serviço dos pedidos (testada em purchase-arrival.spec.ts).
+  const materials = { releaseWaitingForPurchase: jest.fn().mockResolvedValue(scene.released ?? []) };
+  const service = new ReplenishmentService(prisma as never, audit as never, notifications as never, situations as never, materials as never);
+  return { service, prisma, audit, notifications, material, purchase, created, materials };
 }
 
 describe('agenda de reposição: carga', () => {
@@ -179,6 +183,46 @@ describe('registro da compra', () => {
     expect(out).toMatchObject({ status: 'RECEIVED', stockQty: 22, quantity: 20, expectedDay: '2026-12-30' });
     expect(notifications.notifyMany.mock.calls[0]![1].map((n: { role: string }) => n.role)).toEqual(['PCM', 'MANUTENCAO']);
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'materialPurchase.receive', after: expect.objectContaining({ quantity: 20, stockQty: 22 }) }));
+  });
+
+  it('"Compra chegou" trava o material, libera os pedidos que aguardavam e diz quantos na resposta, no aviso e na trilha', async () => {
+    const released = [
+      { requestId: 'mr-1', quantity: 2, workOrderId: 'wo-1', eventId: null, kit: null },
+      { requestId: 'mr-kit', quantity: 1, workOrderId: null, eventId: null, kit: { kitSeparationId: 'sep-1', scheduleId: 'stop-1' } },
+    ];
+    const { service, prisma, materials, notifications, audit, material } = build({ purchase: {}, stock: 0, released });
+    const out = await service.receivePurchase(PURCHASE, ACTOR, NOW);
+    expect(out).toMatchObject({ status: 'RECEIVED', stockQty: 20, releasedRequests: 2 });
+    // O saldo sobe uma vez só, com o material travado, e a liberação roda na mesma transação.
+    expect(material!.stockQty).toBe(20);
+    expect(prisma.material.update).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(materials.releaseWaitingForPurchase).toHaveBeenCalledWith(expect.anything(), { materialId: MAT, actorId: ACTOR, now: NOW });
+    expect(notifications.notifyMany.mock.calls[0]![1][0].body).toBe('002260 — entraram 20 un no saldo, que passa a 20. 2 pedidos que aguardavam a peça já podem ser separados.');
+    // A trilha do "Peça chegou" em cada pedido, marcada com a compra e sem entrada de saldo.
+    expect(audit.write).toHaveBeenCalledWith({ actorId: ACTOR, action: 'material.arrived', entity: 'MaterialRequest', entityId: 'mr-1', after: { quantity: 2, workOrderId: 'wo-1', eventId: null, purchaseId: PURCHASE, stockAdded: false } });
+    expect(audit.write).toHaveBeenCalledWith({
+      actorId: ACTOR,
+      action: 'kit.partArrived',
+      entity: 'KitSeparation',
+      entityId: 'sep-1',
+      after: { materialRequestId: 'mr-kit', materialId: MAT, quantity: 1, scheduledMaintenanceId: 'stop-1', purchaseId: PURCHASE, stockAdded: false },
+    });
+    expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'materialPurchase.receive', after: expect.objectContaining({ releasedRequestIds: ['mr-1', 'mr-kit'] }) }));
+  });
+
+  it('sem pedido aguardando, a resposta diz zero e o aviso fala só do saldo', async () => {
+    const { service, notifications } = build({ purchase: {}, stock: 2 });
+    const out = await service.receivePurchase(PURCHASE, ACTOR, NOW);
+    expect(out.releasedRequests).toBe(0);
+    expect(notifications.notifyMany.mock.calls[0]![1][0].body).toBe('002260 — entraram 20 un no saldo, que passa a 22.');
+  });
+
+  it('quem perde a corrida não libera pedido nenhum', async () => {
+    const { service, prisma, materials } = build({ purchase: {}, stock: 2, released: [{ requestId: 'mr-1', quantity: 2, workOrderId: 'wo-1', eventId: null, kit: null }] });
+    prisma.materialPurchase.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.receivePurchase(PURCHASE, ACTOR, NOW)).rejects.toThrow('Esta compra acabou de mudar: atualize a tela');
+    expect(materials.releaseWaitingForPurchase).not.toHaveBeenCalled();
   });
 
   it('não recebe duas vezes: a segunda chegada é recusada e o saldo não sobe de novo', async () => {

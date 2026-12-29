@@ -83,7 +83,8 @@ export type ReplenishmentSituationKind =
 
 /**
  * O próximo passo da linha: arrived "Material chegou" e deadline "Informar prazo" (pedido de OS
- * esperando); purchase "Informar compra"; received "Compra chegou"; catalog "Abrir cadastro".
+ * esperando); purchase "Informar compra"; received "Compra chegou" (em qualquer faixa, com a compra
+ * em aberto: a chegada entra pelo recebimento da compra); catalog "Abrir cadastro".
  */
 export type ReplenishmentAction =
   | { kind: 'arrived'; requestId: string }
@@ -155,4 +156,6 @@ export interface PurchaseResult {
   status: 'OPEN' | 'RECEIVED' | 'CANCELLED';
   /** O saldo do material depois da chegada. */
   stockQty?: number;
+  /** Na chegada: quantos pedidos que aguardavam esta peça foram liberados para separar (sem nova entrada de saldo). */
+  releasedRequests?: number;
 }

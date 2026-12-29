@@ -328,11 +328,19 @@ const materialRequests: MaterialRequestRow[] = [
 /**
  * Só na fila do balcão: um pedido de preventiva, um da triagem já separado (aguarda a OS), para a linha do tipo ter os
  * quatro casos, e um com saldo parcial (pediu 5, há 4): "Entregar 4 agora" entrega o que tem e cria a linha do restante.
+ * O último aguarda uma peça que tem compra a caminho: o próximo passo dele é "Compra chegou", não "Peça chegou".
  */
 const queueOnlyRequests: MaterialRequestRow[] = [
   { id: 'mr-6', status: MaterialRequestStatus.REQUESTED, materialId: 'm-7', materialCode: 'LONA-TR', materialDescription: 'Lona de freio traseira', isSerialized: false, quantity: 5, blocksTask: true, stockQty: 4, availableQty: 4, serialNumber: null, workOrderId: 'wo-2', workOrderCode: 'OS-2026-000040', workOrderType: 'CORRECTIVE', workOrderTaskId: 'wo-2-t1', taskNumber: 'OS-2026-000040/01', taskDescription: 'Substituir lonas de freio traseiras', vehicleCode: '10003', eventId: null, eventCode: null, requestedAt: ago(2.2), requestedByName: 'Paula Reis', technicianName: 'Carlos Souza', separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: null, partial: null },
   { id: 'mr-4', status: MaterialRequestStatus.REQUESTED, materialId: 'm-5', materialCode: 'PAL-LIM-01', materialDescription: 'Palheta do limpador', isSerialized: false, quantity: 2, blocksTask: true, stockQty: 14, availableQty: 14, serialNumber: null, workOrderId: 'wo-5', workOrderCode: 'OS-2026-000043', workOrderType: 'PREVENTIVE', workOrderTaskId: 'wo-5-t1', taskNumber: 'OS-2026-000043/01', taskDescription: 'Trocar palhetas do limpador', vehicleCode: '20002', eventId: null, eventCode: null, requestedAt: ago(0.4), requestedByName: null, technicianName: 'Bruno Lima', separatedAt: null, deliveredAt: null, receivedByName: null, partWaiting: null },
   { id: 'mr-5', status: MaterialRequestStatus.SEPARATED, materialId: 'm-6', materialCode: 'LAMP-H7', materialDescription: 'Lâmpada do farol H7', isSerialized: false, quantity: 2, blocksTask: true, stockQty: 30, availableQty: 30, serialNumber: null, workOrderId: null, workOrderCode: null, workOrderType: null, workOrderTaskId: null, taskNumber: null, taskDescription: null, vehicleCode: '10001', eventId: 'ev-29', eventCode: 'EV-2026-000029', requestedAt: ago(1.1), requestedByName: 'Paula Reis', technicianName: null, separatedAt: ago(0.6), deliveredAt: null, receivedByName: null, partWaiting: null },
+  {
+    id: 'mr-7', status: MaterialRequestStatus.WAITING_PART, materialId: 'm-8', materialCode: 'SENS-TEMP', materialDescription: 'Sensor de temperatura do motor', isSerialized: false, quantity: 1, blocksTask: true, stockQty: 0, availableQty: 0, serialNumber: null,
+    workOrderId: 'wo-1', workOrderCode: 'OS-2026-000041', workOrderType: 'CORRECTIVE', workOrderTaskId: 'wo-1-t2', taskNumber: 'OS-2026-000041/02', taskDescription: 'Substituir sensor de temperatura', vehicleCode: '10002', eventId: null, eventCode: null,
+    requestedAt: ago(5), requestedByName: 'Paula Reis', technicianName: 'Bruno Lima', separatedAt: null, deliveredAt: null, receivedByName: null,
+    partWaiting: { reasonDescription: 'Aguardando compra', expectedAt: new Date(Date.now() + 2 * 24 * H).toISOString(), isOverdue: false, escalatedAt: null, arrivedAt: null },
+    openPurchase: { id: 'pur-q1', quantity: 4, expectedAt: scheduleDay(new Date(Date.now() + 2 * 24 * H)) },
+  },
 ];
 
 /** O dia de São Paulo de hoje mais `days`, como "só a data" (meia-noite UTC): é assim que a parada guarda o dia. */
@@ -453,16 +461,61 @@ const kitHandlers = [
     kitsDeliveredToday += 1;
     return HttpResponse.json({ id: k.id, scheduleId: k.scheduleId, status: 'CONFIRMED', deliveredAt: new Date().toISOString(), receivedByName: body.receivedByName!.trim() }, { status: 201 });
   }),
-  // Devolver kit: os itens entregues voltam ao saldo e a linha sai da fila. Só o kit entregue de parada cancelada.
-  http.post('*/api/materials/kits/:id/return', ({ params }) => {
+  // "Compra chegou" pela fila: o saldo sobe uma vez e os pedidos que aguardavam a peça voltam para "A separar", sem nova entrada.
+  http.post('*/api/materials/purchases/:id/receive', ({ params }) => {
+    const all = [...materialRequests, ...queueOnlyRequests];
+    const waiting = all.filter((r) => r.openPurchase?.id === params.id);
+    const purchase = waiting[0]?.openPurchase;
+    if (!purchase) return kitError('Compra não encontrada', 404);
+    const materialId = waiting[0]!.materialId;
+    const stockQty = waiting[0]!.stockQty + purchase.quantity;
+    let free = stockQty;
+    let released = 0;
+    for (const r of waiting.sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))) {
+      r.openPurchase = null;
+      r.stockQty = stockQty;
+      r.availableQty = Math.max(0, free);
+      if (r.status !== MaterialRequestStatus.WAITING_PART || free < r.quantity) continue;
+      r.status = MaterialRequestStatus.REQUESTED;
+      if (r.partWaiting) r.partWaiting.arrivedAt = new Date().toISOString();
+      free -= r.quantity;
+      released += 1;
+    }
+    return HttpResponse.json({ id: purchase.id, materialId, quantity: purchase.quantity, expectedDay: purchase.expectedAt, status: 'RECEIVED', stockQty, releasedRequests: released }, { status: 201 });
+  }),
+  // "Peça chegou" com compra a caminho é recusada: a chegada entra pelo recebimento da compra.
+  http.post('*/api/materials/requests/:id/arrived', ({ params }) => {
+    const r = [...materialRequests, ...queueOnlyRequests].find((x) => x.id === params.id);
+    if (r?.openPurchase) return kitError('Este material tem uma compra a caminho: registre a chegada em Compra chegou, na Agenda de reposição.');
+    return undefined;
+  }),
+  // Devolver kit: os itens entregues voltam ao saldo (na quantidade informada para cada um; sem lista, tudo) e a linha
+  // sai da fila. O que não volta fica como usado; se nada volta, vale como "Kit foi usado". Só o kit entregue de parada cancelada.
+  http.post('*/api/materials/kits/:id/return', async ({ params, request }) => {
+    const body = ((await request.json().catch(() => ({}))) ?? {}) as { items?: { materialId: string; quantity: number }[]; note?: string };
     const at = queueKits.findIndex((x) => x.id === params.id);
     const k = queueKits[at];
     if (!k) return kitError('Kit não encontrado', 404);
     if (k.status !== 'CONFIRMED') return kitError('Este kit ainda não foi entregue: não há o que devolver');
     if (k.scheduleStatus !== ScheduleStatus.CANCELLED) return kitError('Só se devolve o kit de uma parada cancelada');
+    const asked = new Map((body.items ?? []).map((i) => [i.materialId, Number(i.quantity)]));
+    const over = k.items.find((i) => (asked.get(i.materialId) ?? 0) > i.quantity);
+    if (over) return kitError(`Não dá para devolver mais do que saiu na entrega: ${over.materialCode} saiu com ${over.quantity.toLocaleString('pt-BR')}`);
+    const back = k.items.map((i) => ({ materialId: i.materialId, code: i.materialCode, quantity: asked.get(i.materialId) ?? i.quantity })).filter((i) => i.quantity > 0);
+    const used = k.items.map((i) => ({ materialId: i.materialId, code: i.materialCode, quantity: Math.round((i.quantity - (asked.get(i.materialId) ?? i.quantity)) * 1000) / 1000 })).filter((i) => i.quantity > 0);
+    queueKits.splice(at, 1);
+    return HttpResponse.json({ id: k.id, scheduleId: k.scheduleId, status: back.length ? 'RETURNED' : 'USED', returnedAt: new Date().toISOString(), items: back, usedItems: used }, { status: 201 });
+  }),
+  // Kit foi usado: o kit entregue foi consumido na oficina; sai da fila sem mexer no saldo.
+  http.post('*/api/materials/kits/:id/used', ({ params }) => {
+    const at = queueKits.findIndex((x) => x.id === params.id);
+    const k = queueKits[at];
+    if (!k) return kitError('Kit não encontrado', 404);
+    if (k.status !== 'CONFIRMED') return kitError('Este kit ainda não foi entregue: não há o que baixar');
+    if (k.scheduleStatus !== ScheduleStatus.CANCELLED) return kitError('Só se baixa como usado o kit de uma parada cancelada');
     queueKits.splice(at, 1);
     return HttpResponse.json(
-      { id: k.id, scheduleId: k.scheduleId, status: 'RETURNED', returnedAt: new Date().toISOString(), items: k.items.map((i) => ({ materialId: i.materialId, code: i.materialCode, quantity: i.quantity })) },
+      { id: k.id, scheduleId: k.scheduleId, status: 'USED', returnedAt: new Date().toISOString(), items: [], usedItems: k.items.map((i) => ({ materialId: i.materialId, code: i.materialCode, quantity: i.quantity })) },
       { status: 201 },
     );
   }),

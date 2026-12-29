@@ -155,8 +155,10 @@ const seeds: Seed[] = [
   },
 ];
 
-/** Compras em aberto, por material. */
-const purchases = new Map<string, ReplenishmentPurchase>();
+/** Compras em aberto, por material. O compressor (faixa "Já falta") já tem uma a caminho: o próximo passo dele é "Compra chegou". */
+const purchases = new Map<string, ReplenishmentPurchase>([
+  [uuid(1), { id: uuid(900), quantity: 2, expectedDay: day(2), overdue: false, note: 'Pedido 4502 na Climabus', createdAt: ago(26 * 60), createdByName: 'Paula Reis' }],
+]);
 let purchaseSeq = 0;
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -216,16 +218,16 @@ function rowOf(s: Seed, today: string): ReplenishmentRow {
   else situation = s.stockQty === s.reorderPoint ? { kind: 'at-point', label: 'Ponto de pedido', tone: 'neutral' } : { kind: 'below-point', label: 'Abaixo do ponto', tone: 'neutral' };
   if (purchase && band !== 'now') situation = { kind: 'purchase', label: 'Compra a caminho', tone: 'info' };
 
-  const action: ReplenishmentRow['action'] =
-    band === 'now'
+  // Com compra a caminho o próximo passo é o recebimento dela, também na faixa "Já falta".
+  const action: ReplenishmentRow['action'] = purchase
+    ? { kind: 'received', purchaseId: purchase.id }
+    : band === 'now'
       ? firstRequest!.request!.expectedAt
         ? { kind: 'arrived', requestId: firstRequest!.request!.id }
         : { kind: 'deadline', requestId: firstRequest!.request!.id }
-      : purchase
-        ? { kind: 'received', purchaseId: purchase.id }
-        : band === 'demand' && s.reorderPoint === null
-          ? { kind: 'catalog' }
-          : { kind: 'purchase' };
+      : band === 'demand' && s.reorderPoint === null
+        ? { kind: 'catalog' }
+        : { kind: 'purchase' };
 
   return {
     materialId: s.id,
@@ -262,7 +264,7 @@ export function replenishmentAgenda(tableMissing = false): Replenishment {
     .map((s) => rowOf(s, today))
     // Só fica na agenda quem falta, está zerado ou no ponto de pedido ou abaixo.
     .filter((r) => r.band !== 'demand' || r.stockQty <= 0 || (r.reorderPoint !== null && r.stockQty <= r.reorderPoint))
-    .map((r): ReplenishmentRow => (tableMissing ? { ...r, purchase: null, situation: r.situation.kind === 'purchase' ? rowWithoutPurchase(r, today).situation : r.situation, action: r.action.kind === 'received' ? { kind: 'purchase' } : r.action } : r));
+    .map((r): ReplenishmentRow => (tableMissing ? { ...r, purchase: null, situation: r.situation.kind === 'purchase' ? rowWithoutPurchase(r, today).situation : r.situation, action: r.action.kind === 'received' ? rowWithoutPurchase(r, today).action : r.action } : r));
   const key = (r: ReplenishmentRow) => {
     const short = r.needs.filter((n) => !n.covered);
     const reqs = short.filter((n) => n.kind === 'request');
@@ -324,12 +326,21 @@ export const replenishmentHandlers = [
 
   http.post('*/api/materials/purchases/:id/receive', ({ params }) => {
     const entry = [...purchases.entries()].find(([, p]) => p.id === params.id);
-    if (!entry) return error('Compra não encontrada', 404);
+    // Compra que não é da agenda: pode ser a de um pedido da fila do balcão (r1.mock responde por ela).
+    if (!entry) return undefined;
     const [materialId, purchase] = entry;
     const seed = seeds.find((s) => s.id === materialId)!;
     seed.stockQty = round3(seed.stockQty + purchase.quantity);
     purchases.delete(materialId);
-    return HttpResponse.json({ id: purchase.id, materialId, quantity: purchase.quantity, expectedDay: purchase.expectedDay, status: 'RECEIVED', stockQty: seed.stockQty }, { status: 201 });
+    // Os pedidos de OS que aguardavam a peça e o novo saldo cobre: liberados sem nova entrada de saldo.
+    let free = seed.stockQty;
+    let released = 0;
+    for (const [w, quantity] of [...(seed.waits ?? [])].sort((a, b) => a[0].requestedAt.localeCompare(b[0].requestedAt))) {
+      if (!w.expectedAt || free < quantity) continue;
+      free = round3(free - quantity);
+      released += 1;
+    }
+    return HttpResponse.json({ id: purchase.id, materialId, quantity: purchase.quantity, expectedDay: purchase.expectedDay, status: 'RECEIVED', stockQty: seed.stockQty, releasedRequests: released }, { status: 201 });
   }),
 
   http.post('*/api/materials/purchases/:id/cancel', ({ params }) => {

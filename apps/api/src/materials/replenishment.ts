@@ -391,11 +391,13 @@ function actionOf(
   purchase: ReplenishmentPurchase | null,
   reorderPoint: number | null,
 ): ReplenishmentAction {
+  // Com compra a caminho, a chegada entra pelo recebimento da compra, também na faixa "Já falta":
+  // é ele que soma o saldo (uma vez) e libera os pedidos que aguardam a peça.
+  if (purchase) return { kind: 'received', purchaseId: purchase.id };
   if (band === 'now' && firstRequest?.request) {
     // Com prazo informado, o próximo passo é a chegada; sem prazo, informar o prazo.
     return firstRequest.request.expectedAt ? { kind: 'arrived', requestId: firstRequest.request.id } : { kind: 'deadline', requestId: firstRequest.request.id };
   }
-  if (purchase) return { kind: 'received', purchaseId: purchase.id };
   // Sem carro esperando e sem ponto de pedido: antes de comprar, o cadastro precisa dizer quanto repor.
   if (band === 'demand' && reorderPoint === null) return { kind: 'catalog' };
   return { kind: 'purchase' };

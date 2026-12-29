@@ -399,7 +399,7 @@ export function ConsumptionPage() {
               onClick={() => void refetch()}
               disabled={isFetching}
             >
-              <RefreshCw size={14} /> Tentar de novo
+              <RefreshCw size={14} /> Tente novamente
             </button>
           </div>
         )}

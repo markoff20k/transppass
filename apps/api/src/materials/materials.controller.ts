@@ -6,10 +6,12 @@ import {
   deliverKitSchema,
   deliverMaterialSchema,
   deliverPartialSchema,
+  kitUsedSchema,
   loanToolSchema,
   materialQuerySchema,
   poolMovementSchema,
   requestMaterialSchema,
+  returnKitSchema,
   separateMaterialSchema,
   UserRole,
   waitForPartSchema,
@@ -21,6 +23,7 @@ import {
   type KitDeliveryResult,
   type KitQueueRow,
   type KitReturnResult,
+  type KitUsedInput,
   type LoanToolInput,
   type MaterialOption,
   type MaterialQuery,
@@ -29,6 +32,7 @@ import {
   type PoolComponentRow,
   type PoolMovementInput,
   type RequestMaterialInput,
+  type ReturnKitInput,
   type SeparateMaterialInput,
   type KanbanRow,
   type ToolRow,
@@ -118,11 +122,29 @@ export class MaterialsController {
     return this.kitQueue.itemArrived(id, materialId, actorId);
   }
 
-  /** "Devolver kit": o kit entregue de uma parada cancelada volta ao saldo, uma vez só. */
+  /**
+   * "Devolver kit": o kit entregue de uma parada cancelada volta ao saldo, uma vez só. Com `items`,
+   * volta a quantidade informada de cada item; o resto fica registrado como usado.
+   */
   @Post('kits/:id/return')
   @Roles(...STOCK)
-  returnKit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') actorId: string): Promise<KitReturnResult> {
-    return this.kitQueue.returnKit(id, actorId);
+  returnKit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(returnKitSchema)) body: ReturnKitInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<KitReturnResult> {
+    return this.kitQueue.returnKit(id, actorId, body);
+  }
+
+  /** "Kit foi usado": o kit entregue foi consumido na oficina; sai da fila de devolução sem mexer no saldo. */
+  @Post('kits/:id/used')
+  @Roles(...STOCK)
+  kitUsed(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(kitUsedSchema)) body: KitUsedInput,
+    @CurrentUser('sub') actorId: string,
+  ): Promise<KitReturnResult> {
+    return this.kitQueue.markUsed(id, actorId, body);
   }
 
   @Get('requests/:id')

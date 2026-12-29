@@ -14,6 +14,7 @@ import { Pager } from '@/components/ui/pager';
 import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filters';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
+import { PurchaseReceivedModal, purchaseArrivalOf, type PurchaseArrival } from './purchase-received';
 
 const TITLE = 'Pedidos aguardando peça';
 const NO_STOCK = 'Sem saldo';
@@ -37,6 +38,8 @@ const situation = (r: MaterialRequestRow) => (r.status === 'WAITING_PART' ? WAIT
  * o saldo sobe, o pedido sai separado, a espera termina e a OS deixa de
  * aguardar peça; Manutenção e PCM são avisados. A entrega na valeta, que solta
  * a sub-OS, segue no painel do pedido. Clicar na linha abre esse painel.
+ * Quando o material tem compra a caminho, o botão da linha é "Compra chegou": a
+ * chegada entra pelo recebimento da compra, que soma o saldo uma vez só.
  */
 export function MissingMaterials({ rows, onOpen, loading = false, error = false, onRetry }: { rows: MaterialRequestRow[]; onOpen: (row: MaterialRequestRow) => void; /** Pedidos ainda chegando: o cartão fica no lugar com o próprio loader. */ loading?: boolean; /** A carga dos pedidos falhou: erro no cartão, nunca "nenhum material em falta". */ error?: boolean; onRetry?: () => void }) {
   const { user } = useAuth();
@@ -45,6 +48,8 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
   // A API só deixa o Almoxarifado (e o ADMIN) registrar a chegada.
   const canAct = user?.role === UserRole.ADMIN || user?.role === UserRole.ESTOQUE;
   const [arriving, setArriving] = useState<MaterialRequestRow | null>(null);
+  // A compra a caminho cuja chegada está sendo confirmada ("Compra chegou").
+  const [receiving, setReceiving] = useState<PurchaseArrival | null>(null);
 
   // A espera mais antiga primeiro: é a que segura carro há mais tempo.
   const missing = useMemo(() => rows.filter(isMissing).sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)), [rows]);
@@ -160,10 +165,18 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
                   <td className="tp-muted stock-nowrap">{formatDateTime(r.requestedAt)}</td>
                   <td className="is-action" onClick={(e) => e.stopPropagation()}>
                     {/* Com saldo parcial a chegada somaria o pedido inteiro ao saldo: lá na Fila, entrega-se o que tem e a chegada vale para o que falta. */}
-                    {canAct && !canDeliverPartial(r) && (
-                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setArriving(r)}>
-                        Material chegou
+                    {/* Com compra a caminho, a chegada entra pelo recebimento da compra: soma o saldo uma vez e libera os pedidos. */}
+                    {canAct && r.openPurchase ? (
+                      <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setReceiving(purchaseArrivalOf(r, r.openPurchase!))}>
+                        Compra chegou
                       </button>
+                    ) : (
+                      canAct &&
+                      !canDeliverPartial(r) && (
+                        <button type="button" className="tp-btn tp-btn--ghost tp-btn--sm" onClick={() => setArriving(r)}>
+                          Material chegou
+                        </button>
+                      )
                     )}
                   </td>
                 </tr>
@@ -198,6 +211,7 @@ export function MissingMaterials({ rows, onOpen, loading = false, error = false,
           </ul>
         </Modal>
       )}
+      {receiving && <PurchaseReceivedModal arrival={receiving} onClose={() => setReceiving(null)} />}
     </CollapsibleCard>
   );
 }

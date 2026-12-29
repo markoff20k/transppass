@@ -260,11 +260,18 @@ describe('compra registrada', () => {
     expect(out.rows[0]!.purchase!.overdue).toBe(true);
   });
 
-  it('com OS esperando, a linha segue pedindo a chegada do material e o selo do carro parado', () => {
+  it('com OS esperando e compra a caminho, o selo segue o da OS e o próximo passo é o recebimento da compra', () => {
     const out = run({ materials: [mat('a')], requests: [req('r1', 'a')], purchases: new Map([['a', purchase('a')]]) });
+    expect(out.rows[0]!.band).toBe('now');
     expect(out.rows[0]!.situation.label).toBe('Carro parado');
-    expect(out.rows[0]!.action).toEqual({ kind: 'deadline', requestId: 'r1' });
+    // "Material chegou" somaria o saldo por fora da compra: a chegada entra por "Compra chegou".
+    expect(out.rows[0]!.action).toEqual({ kind: 'received', purchaseId: 'p-a' });
     expect(out.rows[0]!.purchase).not.toBeNull();
+  });
+
+  it('com OS esperando e sem compra, o próximo passo continua sendo o da OS (prazo ou chegada)', () => {
+    const out = run({ materials: [mat('a')], requests: [req('r1', 'a')], purchases: new Map() });
+    expect(out.rows[0]!.action).toEqual({ kind: 'deadline', requestId: 'r1' });
   });
 
   it('sem a tabela de compras, a agenda sai inteira e avisa a tela', () => {

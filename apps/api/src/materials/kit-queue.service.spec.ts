@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { BadRequestException, ForbiddenException, NotFoundException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { UserRole, deliverKitSchema } from '@app/shared';
+import { UserRole, deliverKitSchema, kitUsedSchema, returnKitSchema } from '@app/shared';
 import { KitQueueService } from './kit-queue.service';
 import { MaterialsController } from './materials.controller';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -497,6 +497,170 @@ describe('KitQueueService.returnKit — devolver o kit entregue de parada cancel
     );
     await expect(build().svc.returnKit('00000000-0000-4000-8000-000000000000', ACTOR)).rejects.toThrow(new NotFoundException('Kit não encontrado'));
   });
+
+  it('devolução inteira: a resposta diz que nada ficou como usado e a trilha não ganha campo a mais', async () => {
+    const { svc, audits } = delivered();
+    const result = await svc.returnKit(SEP_ID, ACTOR, {});
+    expect(result.status).toBe('RETURNED');
+    expect(result.usedItems).toEqual([]);
+    const trail = audits.find((a) => a.action === 'kit.return')!;
+    expect(Object.keys(trail.after).sort()).toEqual(['items', 'returnedAt', 'scheduledMaintenanceId', 'status']);
+  });
+
+  describe('devolução parcial: parte volta ao saldo, parte foi usada', () => {
+    it('soma só o informado, grava o que voltou e o que foi usado na trilha e avisa o PCM', async () => {
+      const { svc, material, sep, audits, notes } = delivered();
+      // Saíram 4 de óleo e 1 filtro: voltam 1,5 de óleo e nenhum filtro.
+      const result = await svc.returnKit(SEP_ID, ACTOR, { items: [{ materialId: OIL, quantity: 1.5 }, { materialId: FILTER, quantity: 0 }], note: 'Troca de óleo feita antes do cancelamento' });
+      expect(material(OIL).stockQty).toBe(7.5);
+      expect(material(FILTER).stockQty).toBe(9);
+      expect(sep.status).toBe('CANCELLED');
+      expect(result).toMatchObject({ status: 'RETURNED', items: [{ materialId: OIL, code: 'OLE-15W40', quantity: 1.5 }] });
+      expect(result.usedItems).toEqual([
+        { materialId: OIL, code: 'OLE-15W40', quantity: 2.5 },
+        { materialId: FILTER, code: 'FIL-OLEO-01', quantity: 1 },
+      ]);
+      expect(audits.find((a) => a.action === 'kit.return')).toMatchObject({
+        actorId: ACTOR,
+        entity: 'KitSeparation',
+        entityId: SEP_ID,
+        before: { status: 'CONFIRMED' },
+        after: { status: 'CANCELLED', scheduledMaintenanceId: STOP_ID, items: result.items, usedItems: result.usedItems, note: 'Troca de óleo feita antes do cancelamento' },
+      });
+      expect(audits.some((a) => a.action === 'kit.used')).toBe(false);
+      expect(notes[0]).toMatchObject({
+        role: 'PCM',
+        title: 'Kit devolvido em parte: carro 81759',
+        body: 'Kit Revisão A da parada cancelada: 1 item voltou ao saldo e 2 foram baixados como usados. Observação: Troca de óleo feita antes do cancelamento.',
+      });
+      expect((await svc.queue(NOW)).kits).toEqual([]);
+    });
+
+    it('o item que não vem na lista volta inteiro', async () => {
+      const { svc, material } = delivered();
+      const result = await svc.returnKit(SEP_ID, ACTOR, { items: [{ materialId: FILTER, quantity: 0 }] });
+      expect(material(OIL).stockQty).toBe(10);
+      expect(material(FILTER).stockQty).toBe(9);
+      expect(result.usedItems).toEqual([{ materialId: FILTER, code: 'FIL-OLEO-01', quantity: 1 }]);
+    });
+
+    it('não devolve mais do que saiu na entrega, nem item que não saiu nela', async () => {
+      const { svc, material, sep } = delivered();
+      await expect(svc.returnKit(SEP_ID, ACTOR, { items: [{ materialId: OIL, quantity: 5 }] })).rejects.toThrow(
+        new BadRequestException('Não dá para devolver mais do que saiu na entrega: OLE-15W40 saiu com 4'),
+      );
+      await expect(svc.returnKit(SEP_ID, ACTOR, { items: [{ materialId: '33333333-3333-4333-8333-333333333333', quantity: 1 }] })).rejects.toThrow(
+        new BadRequestException('Este item não saiu na entrega do kit'),
+      );
+      expect(material(OIL).stockQty).toBe(6);
+      expect(sep.status).toBe('CONFIRMED');
+    });
+
+    it('todas as quantidades em zero valem como "Kit foi usado": nada soma e a trilha é kit.used', async () => {
+      const { svc, material, audits } = delivered();
+      const result = await svc.returnKit(SEP_ID, ACTOR, { items: [{ materialId: OIL, quantity: 0 }, { materialId: FILTER, quantity: 0 }] });
+      expect(result.status).toBe('USED');
+      expect(material(OIL).stockQty).toBe(6);
+      expect(material(FILTER).stockQty).toBe(9);
+      expect(audits.some((a) => a.action === 'kit.return')).toBe(false);
+      expect(audits.some((a) => a.action === 'kit.used')).toBe(true);
+    });
+
+    it('a quantidade a devolver não pode ser negativa, e a lista é opcional', () => {
+      expect(returnKitSchema.safeParse({ items: [{ materialId: OIL, quantity: -1 }] }).success).toBe(false);
+      expect(returnKitSchema.parse({})).toEqual({});
+      expect(returnKitSchema.parse({ items: [{ materialId: OIL, quantity: '2' }], note: '  ok ' })).toEqual({ items: [{ materialId: OIL, quantity: 2 }], note: 'ok' });
+      expect(kitUsedSchema.parse({ note: ' consumido ' })).toEqual({ note: 'consumido' });
+    });
+  });
+});
+
+describe('KitQueueService.markUsed — kit entregue que foi consumido na oficina', () => {
+  const DELIVERED_AT = new Date('2026-12-26T14:00:00.000Z');
+  const CANCELLED_AT = new Date('2026-12-27T18:30:00.000Z');
+  function delivered(scene: KitScene = {}) {
+    const all = build({ status: 'CONFIRMED', stock: { [OIL]: 6, [FILTER]: 9 }, ...scene, stop: { status: 'CANCELLED', updatedAt: CANCELLED_AT, ...scene.stop } });
+    all.sep.confirmedAt = DELIVERED_AT;
+    all.audits.push(
+      { action: 'kit.deliver', entity: 'KitSeparation', entityId: SEP_ID, createdAt: DELIVERED_AT, after: { receivedByName: 'João Líder', items: [{ materialId: OIL, code: 'OLE-15W40', quantity: 4 }, { materialId: FILTER, code: 'FIL-OLEO-01', quantity: 1 }] } },
+      { action: 'schedule.cancel', entity: 'ScheduledMaintenance', entityId: STOP_ID, createdAt: CANCELLED_AT },
+    );
+    return all;
+  }
+
+  it('não soma saldo, sai da fila de devolução e grava quem, quando, os itens e a observação na trilha kit.used', async () => {
+    const { svc, material, models, sep, audits, notes } = delivered();
+    expect((await svc.queue(NOW)).kits.map((k) => k.situation)).toEqual(['return']);
+    const result = await svc.markUsed(SEP_ID, ACTOR, { note: 'Kit aplicado no carro 81759 antes do cancelamento' });
+
+    expect(material(OIL).stockQty).toBe(6);
+    expect(material(FILTER).stockQty).toBe(9);
+    expect(models.material.update).not.toHaveBeenCalled();
+    // Sem coluna nova: o mesmo estado final do devolvido; quem distingue é a trilha.
+    expect(sep.status).toBe('CANCELLED');
+    expect(result).toMatchObject({ id: SEP_ID, scheduleId: STOP_ID, status: 'USED', items: [] });
+    expect(result.usedItems).toEqual([
+      { materialId: OIL, code: 'OLE-15W40', quantity: 4 },
+      { materialId: FILTER, code: 'FIL-OLEO-01', quantity: 1 },
+    ]);
+    expect(audits.find((a) => a.action === 'kit.used')).toEqual({
+      actorId: ACTOR,
+      action: 'kit.used',
+      entity: 'KitSeparation',
+      entityId: SEP_ID,
+      before: { status: 'CONFIRMED' },
+      after: { status: 'CANCELLED', scheduledMaintenanceId: STOP_ID, usedAt: result.returnedAt, items: result.usedItems, note: 'Kit aplicado no carro 81759 antes do cancelamento' },
+    });
+    expect(audits.some((a) => a.action === 'kit.return')).toBe(false);
+    expect(notes[0]).toMatchObject({
+      role: 'PCM',
+      title: 'Kit baixado como usado: carro 81759',
+      body: 'Kit Revisão A da parada cancelada: consumido na oficina, nenhum item voltou ao saldo. Observação: Kit aplicado no carro 81759 antes do cancelamento.',
+      entity: 'ScheduledMaintenance',
+      entityId: STOP_ID,
+    });
+    expect((await svc.queue(NOW)).kits).toEqual([]);
+  });
+
+  it('não repete: a segunda baixa diz que o kit já foi baixado como usado', async () => {
+    const { svc, audits, material } = delivered();
+    await svc.markUsed(SEP_ID, ACTOR);
+    await expect(svc.markUsed(SEP_ID, ACTOR)).rejects.toThrow(new BadRequestException('Este kit já foi baixado como usado'));
+    expect(audits.filter((a) => a.action === 'kit.used')).toHaveLength(1);
+    expect(material(OIL).stockQty).toBe(6);
+  });
+
+  it('não devolve depois: o kit baixado como usado não volta ao saldo', async () => {
+    const { svc, material } = delivered();
+    await svc.markUsed(SEP_ID, ACTOR);
+    await expect(svc.returnKit(SEP_ID, ACTOR)).rejects.toThrow(new BadRequestException('Este kit já foi baixado como usado'));
+    expect(material(OIL).stockQty).toBe(6);
+    expect(material(FILTER).stockQty).toBe(9);
+  });
+
+  it('o kit já devolvido não pode ser baixado como usado', async () => {
+    const { svc, material } = delivered();
+    await svc.returnKit(SEP_ID, ACTOR);
+    await expect(svc.markUsed(SEP_ID, ACTOR)).rejects.toThrow(new BadRequestException('Este kit já foi devolvido ao saldo'));
+    expect(material(OIL).stockQty).toBe(10);
+  });
+
+  it('dois toques juntos: só um passa, com o kit travado', async () => {
+    const { svc, models, audits } = delivered();
+    models.kitSeparation.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(svc.markUsed(SEP_ID, ACTOR)).rejects.toThrow(new BadRequestException('Este kit acabou de mudar: atualize a tela'));
+    expect(audits.some((a) => a.action === 'kit.used')).toBe(false);
+    expect(models.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('só o kit entregue de parada cancelada', async () => {
+    await expect(build({ status: 'SEPARATED' }).svc.markUsed(SEP_ID, ACTOR)).rejects.toThrow(new BadRequestException('Este kit ainda não foi entregue: não há o que baixar'));
+    await expect(build({ status: 'CANCELLED', stop: { status: 'CANCELLED' } }).svc.markUsed(SEP_ID, ACTOR)).rejects.toThrow(
+      new BadRequestException('Este kit foi cancelado sem entrega: não há o que baixar'),
+    );
+    await expect(delivered({ stop: { status: 'DONE' } }).svc.markUsed(SEP_ID, ACTOR)).rejects.toThrow(new BadRequestException('Só se baixa como usado o kit de uma parada cancelada'));
+    await expect(build().svc.markUsed('00000000-0000-4000-8000-000000000000', ACTOR)).rejects.toThrow(new NotFoundException('Kit não encontrado'));
+  });
 });
 
 describe('Rotas do kit na fila — perfil', () => {
@@ -513,6 +677,7 @@ describe('Rotas do kit na fila — perfil', () => {
     ['informar prazo', MaterialsController.prototype.waitForKitItem],
     ['peça chegou', MaterialsController.prototype.kitItemArrived],
     ['devolver kit', MaterialsController.prototype.returnKit],
+    ['kit foi usado', MaterialsController.prototype.kitUsed],
   ] as const;
 
   it.each(routes)('%s: só Almoxarifado e Administrador', (_name, handler) => {
@@ -522,6 +687,15 @@ describe('Rotas do kit na fila — perfil', () => {
     for (const role of [UserRole.PCM, UserRole.MANUTENCAO, UserRole.MECANICO, UserRole.PLANTAO]) {
       expect(() => guard.canActivate(as(role, handler))).toThrow(ForbiddenException);
     }
+  });
+
+  it('as rotas passam a observação e as quantidades ao serviço', async () => {
+    const kitQueue = { returnKit: jest.fn().mockResolvedValue({}), markUsed: jest.fn().mockResolvedValue({}) };
+    const controller = new MaterialsController({} as never, kitQueue as never);
+    await controller.returnKit(SEP_ID, { items: [{ materialId: OIL, quantity: 2 }], note: 'obs' }, ACTOR);
+    expect(kitQueue.returnKit).toHaveBeenCalledWith(SEP_ID, ACTOR, { items: [{ materialId: OIL, quantity: 2 }], note: 'obs' });
+    await controller.kitUsed(SEP_ID, { note: 'consumido' }, ACTOR);
+    expect(kitQueue.markUsed).toHaveBeenCalledWith(SEP_ID, ACTOR, { note: 'consumido' });
   });
 
   it('a fila é leitura de qualquer perfil logado e sai do serviço do kit', async () => {

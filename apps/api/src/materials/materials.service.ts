@@ -24,6 +24,7 @@ import {
   type MaterialQuery,
   type MaterialQueue,
   type MaterialRequestRow,
+  type OpenPurchaseRef,
   type PoolComponentRow,
   type PoolMovementInput,
   type RequestMaterialInput,
@@ -41,8 +42,9 @@ import { syncVehicleWithWorkOrder } from '../common/vehicle-status';
 import { NotificationsService } from '../common/notifications.service';
 import { createEventTask } from '../work-orders/event-task';
 import { createMaterialRequestInTx } from './material-request';
-import { kitHeldQty, kitHoldsByMaterial, openKitWaitStops, type KitWaitStop } from './kit-separation';
+import { closeKitWaitByPurchaseInTx, kitHeldQty, kitHoldsByMaterial, openKitWaitStops, type KitWaitStop } from './kit-separation';
 import { heldAheadWhere, holdsAhead, partialLinks, round, writePartialLink, type PartialLink, type QueuePlace } from './partial-delivery';
+import { PURCHASE_ON_THE_WAY, openPurchasesByMaterial } from './material-purchase';
 import { fmtScheduleDay } from '../common/schedule-day-range';
 import { loadTechnicianNames, taskTechnicianIds, technicianNamesOf } from '../common/task-technicians';
 
@@ -202,6 +204,12 @@ export class MaterialsService {
     if (request.status !== MaterialRequestStatus.REQUESTED && request.status !== MaterialRequestStatus.WAITING_PART) {
       throw new BadRequestException('A chegada vale para o material em falta, ainda não separado');
     }
+    // Com compra a caminho, a peça entra pelo recebimento da compra ("Compra chegou"), que soma o saldo
+    // uma vez e libera os pedidos que aguardam. Somar por aqui também daria entrada em dobro.
+    // Lido fora da transação (ver openPurchasesByMaterial).
+    if ((await openPurchasesByMaterial(this.prisma, [request.materialId])).has(request.materialId)) {
+      throw new BadRequestException(PURCHASE_ON_THE_WAY);
+    }
 
     await this.prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -217,21 +225,7 @@ export class MaterialsService {
         await tx.partWaiting.update({ where: { id: request.partWaiting.id }, data: { resolvedAt: now, arrivalNotifiedAt: now } });
       }
       await this.restoreExecutionClock(tx, request.workOrderId);
-
-      // O carro pelo prefixo do CCO, como no resto da tela.
-      const vehicle = request.workOrder?.vehicle ?? request.event?.vehicle;
-      const car = vehicle?.ccoPrefix ?? vehicle?.code ?? '—';
-      const part = `${request.material.code} — ${request.material.description} (${Number(request.quantity)}).`;
-      const title = request.workOrder
-        ? `Peça chegou para a ${request.workOrder.code} do carro ${car}`
-        : `Peça chegou para a falha ${request.event?.code ?? ''} do carro ${car}`;
-      const body = request.workOrder
-        ? `${part} O Almoxarifado entrega na valeta; o serviço pode seguir.`
-        : `${part} Fica separada até a OS da falha abrir.`;
-      await this.notifications.notifyMany(tx, [
-        { role: UserRole.MANUTENCAO, title, body, entity: 'MaterialRequest', entityId: id },
-        { role: UserRole.PCM, title, body, entity: 'MaterialRequest', entityId: id },
-      ]);
+      await this.notifyArrival(tx, request, false);
     });
 
     await this.audit.write({
@@ -243,6 +237,113 @@ export class MaterialsService {
     });
 
     return this.findOne(id);
+  }
+
+  /** O aviso da chegada da peça para Manutenção e PCM: o mesmo no "Peça chegou" e na chegada pela compra. */
+  private async notifyArrival(tx: Prisma.TransactionClient, request: ArrivalRequest, viaPurchase: boolean): Promise<void> {
+    // O carro pelo prefixo do CCO, como no resto da tela.
+    const vehicle = request.workOrder?.vehicle ?? request.event?.vehicle;
+    const car = vehicle?.ccoPrefix ?? vehicle?.code ?? '—';
+    const part = `${request.material.code} — ${request.material.description} (${Number(request.quantity)}).`;
+    const title = request.workOrder
+      ? `Peça chegou para a ${request.workOrder.code} do carro ${car}`
+      : `Peça chegou para a falha ${request.event?.code ?? ''} do carro ${car}`;
+    const body = viaPurchase
+      ? request.workOrder
+        ? `${part} Chegou com a compra: o Almoxarifado separa e entrega na valeta.`
+        : `${part} Chegou com a compra: o Almoxarifado separa e a peça fica reservada até a OS da falha abrir.`
+      : request.workOrder
+        ? `${part} O Almoxarifado entrega na valeta; o serviço pode seguir.`
+        : `${part} Fica separada até a OS da falha abrir.`;
+    await this.notifications.notifyMany(tx, [
+      { role: UserRole.MANUTENCAO, title, body, entity: 'MaterialRequest', entityId: request.id },
+      { role: UserRole.PCM, title, body, entity: 'MaterialRequest', entityId: request.id },
+    ]);
+  }
+
+  /**
+   * "Compra chegou" (Agenda de reposição): com o saldo da compra já somado, UMA vez, os pedidos que
+   * aguardavam esta peça deixam de aguardar SEM nova entrada de saldo. Vale a fila: do mais antigo
+   * para o mais novo, cada um é liberado se o saldo livre (o saldo menos os pedidos solicitados e
+   * separados à frente dele, os kits separados e o que esta mesma chegada já liberou) cobre a
+   * quantidade dele. O que o saldo não cobre continua aguardando, e a fila segue para o próximo.
+   *
+   * O pedido de OS ou da triagem volta a "solicitado" com saldo: aparece como "A separar" no balcão,
+   * a espera termina e a OS deixa "aguardando peça". O pedido de peça de um item de kit se encerra,
+   * como no "Peça chegou" do kit, para o kit poder ser separado.
+   *
+   * Roda dentro da transação do recebimento, com o material travado por quem chama.
+   */
+  async releaseWaitingForPurchase(
+    tx: Prisma.TransactionClient,
+    input: { materialId: string; actorId: string; now: Date },
+  ): Promise<PurchaseRelease[]> {
+    const { materialId, actorId, now } = input;
+    const waiting = await tx.materialRequest.findMany({
+      where: { materialId, status: MaterialRequestStatus.WAITING_PART },
+      orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+      include: arrivalInclude,
+    });
+    if (!waiting.length) return [];
+
+    const isKit = (r: { workOrderId: string | null; eventId: string | null }) => !r.workOrderId && !r.eventId;
+    const [material, open, kitHolds, kitStops] = await Promise.all([
+      tx.material.findUnique({ where: { id: materialId }, select: { stockQty: true } }),
+      tx.materialRequest.findMany({
+        where: { materialId, status: { in: [MaterialRequestStatus.REQUESTED, MaterialRequestStatus.SEPARATED] } },
+        select: { id: true, quantity: true, status: true, blocksTask: true, requestedAt: true },
+      }),
+      kitHoldsByMaterial(tx, [materialId]),
+      waiting.some(isKit) ? openKitWaitStops(tx) : Promise.resolve(new Map<string, KitWaitStop>()),
+    ]);
+    const stock = Number(material?.stockQty ?? 0);
+    const kitHeld = kitHeldQty(kitHolds.get(materialId));
+    const holds: (QueuePlace & { quantity: number })[] = open.map((h) => ({ id: h.id, quantity: Number(h.quantity), status: h.status, blocksTask: h.blocksTask, requestedAt: h.requestedAt }));
+    // O que os kits liberados nesta chegada vão usar: o kit ainda não está separado, mas a peça é dele.
+    let forKits = 0;
+
+    const released: PurchaseRelease[] = [];
+    for (const w of waiting) {
+      const quantity = Number(w.quantity);
+      // O lugar do pedido na fila depois de liberado: solicitado, segurando o serviço, na data em que foi pedido.
+      const place: QueuePlace = { id: w.id, status: MaterialRequestStatus.REQUESTED, blocksTask: true, requestedAt: w.requestedAt };
+      const ahead = holds.filter((h) => holdsAhead(h, place)).reduce((t, h) => t + h.quantity, 0);
+      const free = round(stock - ahead - kitHeld - forKits);
+      if (free < quantity) continue;
+
+      if (isKit(w)) {
+        const stop = kitStops.get(w.id);
+        // Pedido de kit sem parada em aberto: não há kit para liberar.
+        if (!stop) continue;
+        const done = await closeKitWaitByPurchaseInTx(tx, { kitSeparationId: stop.kitSeparationId, requestId: w.id }, actorId, now);
+        if (!done.closed) continue;
+        forKits = round(forKits + quantity);
+        await this.notifications.notify(tx, {
+          role: UserRole.PCM,
+          title: `Peça do kit chegou: carro ${stop.vehicle.ccoPrefix ?? stop.vehicle.code}`,
+          body: `${w.material.code} — ${w.material.description} (${qtyText(quantity)}). Chegou com a compra. ${done.ready ? `O ${lowerKit(stop.kitName)} já pode ser separado.` : 'O kit ainda aguarda outro item.'}`,
+          entity: 'ScheduledMaintenance',
+          entityId: stop.scheduleId,
+        });
+        released.push({ requestId: w.id, quantity, workOrderId: null, eventId: null, kit: { kitSeparationId: stop.kitSeparationId, scheduleId: stop.scheduleId } });
+        continue;
+      }
+
+      // Só passa quem ainda vê o pedido aguardando.
+      const claimed = await tx.materialRequest.updateMany({
+        where: { id: w.id, status: MaterialRequestStatus.WAITING_PART },
+        data: { status: MaterialRequestStatus.REQUESTED },
+      });
+      if (claimed.count === 0) continue;
+      if (w.partWaiting && !w.partWaiting.resolvedAt) {
+        await tx.partWaiting.update({ where: { id: w.partWaiting.id }, data: { resolvedAt: now, arrivalNotifiedAt: now } });
+      }
+      await this.restoreExecutionClock(tx, w.workOrderId);
+      await this.notifyArrival(tx, w, true);
+      holds.push({ ...place, quantity });
+      released.push({ requestId: w.id, quantity, workOrderId: w.workOrderId, eventId: w.eventId, kit: null });
+    }
+    return released;
   }
 
   /**
@@ -840,14 +941,16 @@ export class MaterialsService {
       include: materialInclude,
     });
 
-    const [held, names, techName, partials] = await Promise.all([
+    const [held, names, techName, partials, purchases] = await Promise.all([
       this.heldBy(rows.map((r) => r.materialId)),
       this.requesterNames(rows.map((r) => r.requestedById)),
       loadTechnicianNames(this.prisma, rows.flatMap((r) => (r.workOrderTask ? taskTechnicianIds(r.workOrderTask) : []))),
       // O pedido que é o restante de uma entrega parcial: o vínculo está na trilha.
       partialLinks(this.prisma, rows.map((r) => r.id)),
+      // A compra a caminho só importa para quem ainda espera a peça: é a linha que troca "Peça chegou" por "Compra chegou".
+      openPurchasesByMaterial(this.prisma, rows.filter(awaitsArrival).map((r) => r.materialId)),
     ]);
-    return rows.map((r) => toRequestRow(r, held, names, techName, partials.get(r.id)));
+    return rows.map((r) => toRequestRow(r, held, names, techName, partials.get(r.id), awaitsArrival(r) ? purchases.get(r.materialId) : undefined));
   }
 
   /** A fila do balcão: os pedidos em aberto, o mais antigo primeiro, e quantos saíram hoje. */
@@ -878,7 +981,8 @@ export class MaterialsService {
     if (!row) throw new NotFoundException('Solicitação não encontrada');
     const techName = await loadTechnicianNames(this.prisma, row.workOrderTask ? taskTechnicianIds(row.workOrderTask) : []);
     const partial = (await partialLinks(this.prisma, [row.id])).get(row.id);
-    return toRequestRow(row, await this.heldBy([row.materialId]), await this.requesterNames([row.requestedById]), techName, partial);
+    const purchase = awaitsArrival(row) ? (await openPurchasesByMaterial(this.prisma, [row.materialId])).get(row.materialId) : undefined;
+    return toRequestRow(row, await this.heldBy([row.materialId]), await this.requesterNames([row.requestedById]), techName, partial, purchase);
   }
 
   /**
@@ -907,12 +1011,7 @@ export class MaterialsService {
   private async requirePending(id: string, db: Prisma.TransactionClient = this.prisma) {
     const request = await db.materialRequest.findUnique({
       where: { id },
-      include: {
-        material: true,
-        partWaiting: true,
-        workOrder: { include: { vehicle: { select: { code: true, ccoPrefix: true } } } },
-        event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
-      },
+      include: arrivalInclude,
     });
     if (!request) throw new NotFoundException('Solicitação não encontrada');
     if (request.status === MaterialRequestStatus.DELIVERED) {
@@ -1001,6 +1100,26 @@ const materialInclude = {
 
 type RequestWithRelations = Prisma.MaterialRequestGetPayload<{ include: typeof materialInclude }>;
 
+/** O que a chegada da peça precisa do pedido: o material, a espera, a OS e a falha, com o carro. */
+const arrivalInclude = {
+  material: true,
+  partWaiting: true,
+  workOrder: { include: { vehicle: { select: { code: true, ccoPrefix: true } } } },
+  event: { select: { code: true, vehicle: { select: { code: true, ccoPrefix: true } } } },
+} satisfies Prisma.MaterialRequestInclude;
+
+type ArrivalRequest = Prisma.MaterialRequestGetPayload<{ include: typeof arrivalInclude }>;
+
+/** Um pedido que deixou de aguardar a peça com a chegada da compra. */
+export interface PurchaseRelease {
+  requestId: string;
+  quantity: number;
+  workOrderId: string | null;
+  eventId: string | null;
+  /** O pedido era de um item de kit da preventiva: a separação do kit e a parada. */
+  kit: { kitSeparationId: string; scheduleId: string } | null;
+}
+
 /** O que reserva saldo de um material: um pedido em aberto (com o lugar dele na fila) ou um kit separado. */
 type Hold = { id: string; quantity: number } & Partial<QueuePlace>;
 
@@ -1012,6 +1131,8 @@ function toRequestRow(
   techName: Map<string, string> = new Map(),
   /** A entrega parcial que criou este pedido, se ele é o restante de uma. */
   partial?: PartialLink,
+  /** A compra a caminho do material, no pedido que ainda espera a peça. */
+  openPurchase?: OpenPurchaseRef,
 ): MaterialRequestRow {
   const now = new Date();
   // Livre para este pedido: o saldo menos o que os pedidos à frente dele e os kits separados reservaram.
@@ -1053,7 +1174,18 @@ function toRequestRow(
         }
       : null,
     partial: partial ? { totalQty: partial.totalQty, deliveredQty: partial.deliveredTotal } : null,
+    openPurchase: openPurchase ?? null,
   };
+}
+
+/** O pedido ainda espera a peça entrar no almoxarifado: segura o serviço e não foi separado nem entregue. */
+function awaitsArrival(r: { status: MaterialRequestStatus; blocksTask: boolean }): boolean {
+  return r.blocksTask && (r.status === MaterialRequestStatus.REQUESTED || r.status === MaterialRequestStatus.WAITING_PART);
+}
+
+/** "Kit Revisão A" no meio da frase: "kit Revisão A". */
+function lowerKit(name: string): string {
+  return /^Kit\b/.test(name) ? `k${name.slice(1)}` : `kit ${name}`;
 }
 
 /** A quantidade nas mensagens: "4" ou "2,5". */

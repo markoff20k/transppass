@@ -163,6 +163,23 @@ export const deliverKitSchema = z.object({
   receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120),
 });
 
+/**
+ * "Devolver kit": quanto de cada item volta ao saldo (de 0 até o que saiu na entrega). O item que
+ * não vem na lista volta inteiro; o que não volta fica registrado como usado. Observação opcional.
+ */
+export const returnKitSchema = z.object({
+  items: z
+    .array(z.object({ materialId: z.string().min(1), quantity: z.coerce.number().min(0, 'A quantidade não pode ser negativa') }))
+    .max(200)
+    .optional(),
+  note: z.string().trim().max(255).optional(),
+});
+
+/** "Kit foi usado": o kit entregue foi consumido na oficina; nada volta ao saldo. Observação opcional. */
+export const kitUsedSchema = z.object({
+  note: z.string().trim().max(255).optional(),
+});
+
 /** Peça "a retirar": quem pediu confirma o recebimento na OS. Sem nome, vale o de quem confirma. */
 export const confirmReceiptSchema = z.object({
   receivedByName: z.string().trim().min(2, 'Informe quem recebeu').max(120).optional(),
@@ -211,6 +228,19 @@ export type DeliverMaterialInput = z.infer<typeof deliverMaterialSchema>;
 export type ConfirmReceiptInput = z.infer<typeof confirmReceiptSchema>;
 export type DeliverPartialInput = z.infer<typeof deliverPartialSchema>;
 export type DeliverKitInput = z.infer<typeof deliverKitSchema>;
+export type ReturnKitInput = z.infer<typeof returnKitSchema>;
+export type KitUsedInput = z.infer<typeof kitUsedSchema>;
+
+/**
+ * Compra em aberto do material (registrada na Agenda de reposição e ainda não recebida). Com ela,
+ * a chegada da peça se registra em "Compra chegou": "Peça chegou" somaria o saldo uma segunda vez.
+ */
+export interface OpenPurchaseRef {
+  id: string;
+  quantity: number;
+  /** Previsão de chegada: o dia (AAAA-MM-DD, São Paulo). */
+  expectedAt: string;
+}
 export type WaitForPartInput = z.infer<typeof waitForPartSchema>;
 export type MaterialQuery = z.infer<typeof materialQuerySchema>;
 export type PoolMovementInput = z.infer<typeof poolMovementSchema>;
@@ -265,6 +295,8 @@ export interface MaterialRequestRow {
    * `quantity` é o que ainda falta. Null no pedido comum.
    */
   partial?: { totalQty: number; deliveredQty: number } | null;
+  /** O material tem compra a caminho: a chegada se registra em "Compra chegou", não em "Peça chegou". */
+  openPurchase?: OpenPurchaseRef | null;
 }
 
 /**
@@ -289,6 +321,8 @@ export interface KitQueueItem {
   covered: boolean;
   /** Prazo informado para o item em falta: o pedido de peça do kit ainda em aberto. */
   waiting: { requestId: string; reasonDescription: string; expectedAt: string; isOverdue: boolean } | null;
+  /** O material tem compra a caminho: a chegada do item se registra em "Compra chegou". */
+  openPurchase?: OpenPurchaseRef | null;
 }
 
 /** O kit da preventiva como linha da fila do Almoxarifado, na mesma ordem dos pedidos (mais antigo primeiro). */
@@ -322,13 +356,19 @@ export interface KitQueueRow {
   cancelledAt?: string | null;
 }
 
-/** A resposta da devolução do kit: os itens voltaram ao saldo e a linha sai da fila. */
+/**
+ * A resposta da devolução do kit: a linha sai da fila. RETURNED = algum item voltou ao saldo (`items`);
+ * USED = o kit foi baixado como usado e nada voltou. O que não voltou está em `usedItems`.
+ */
 export interface KitReturnResult {
   id: string;
   scheduleId: string;
-  status: 'RETURNED';
+  status: 'RETURNED' | 'USED';
   returnedAt: string;
+  /** O que voltou ao saldo. */
   items: { materialId: string; code: string; quantity: number }[];
+  /** O que foi consumido na oficina e não voltou. */
+  usedItems: { materialId: string; code: string; quantity: number }[];
 }
 
 /** A resposta da entrega do kit: ele sai da fila, com a baixa do saldo de cada item já feita. */

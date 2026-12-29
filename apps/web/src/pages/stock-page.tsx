@@ -29,6 +29,7 @@ import { FilterEmpty, FilterRow, FilterTools } from '@/components/ui/table-filte
 import { useTableFilters } from '@/lib/table-filters';
 import { PageReading } from '@/features/ia/page-reading';
 import { MissingMaterials, isMissing } from '@/components/stock/missing-materials';
+import { PurchaseReceivedModal, purchaseArrivalOf, type PurchaseArrival } from '@/components/stock/purchase-received';
 import { RequestQueue } from '@/components/stock/request-queue';
 import { ReplenishmentAgenda } from '@/components/stock/replenishment-agenda';
 import { MissingHint } from '@/components/ui/missing-hint';
@@ -471,6 +472,8 @@ function RequestDrawer({
   const [reasonCodeId, setReasonCodeId] = useState('');
   const [expectedAt, setExpectedAt] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // A compra a caminho cuja chegada está sendo confirmada ("Compra chegou").
+  const [receiving, setReceiving] = useState<PurchaseArrival | null>(null);
 
   // Pedido com saldo: quem pediu confirma o recebimento na OS; aqui o almoxarifado só acompanha.
   const withdrawal = request ? isAwaitingWithdrawal(request) : false;
@@ -563,10 +566,17 @@ function RequestDrawer({
                 Separar
               </button>
             )}
-            {missing && (
-              <button type="button" className="tp-btn tp-btn--primary" disabled={call.isPending} onClick={() => call.mutate({ path: 'arrived' })}>
-                Material chegou
+            {/* Com compra a caminho, a chegada entra pelo recebimento da compra, que soma o saldo uma vez só. */}
+            {missing && request.openPurchase ? (
+              <button type="button" className="tp-btn tp-btn--primary" onClick={() => setReceiving(purchaseArrivalOf(request, request.openPurchase!))}>
+                Compra chegou
               </button>
+            ) : (
+              missing && (
+                <button type="button" className="tp-btn tp-btn--primary" disabled={call.isPending} onClick={() => call.mutate({ path: 'arrived' })}>
+                  Material chegou
+                </button>
+              )
             )}
             {canDeliver && (
               <button type="button" className="tp-btn tp-btn--primary" onClick={() => setMode('deliver')}>
@@ -735,6 +745,7 @@ function RequestDrawer({
       )}
 
       {error && <div className="tp-alert tp-alert--danger">{error}</div>}
+      {receiving && <PurchaseReceivedModal arrival={receiving} onClose={() => setReceiving(null)} onDone={onChanged} />}
     </Drawer>
   );
 }

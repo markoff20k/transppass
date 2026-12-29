@@ -232,7 +232,7 @@ export function NewWorkOrderDrawer({
             <span className="tp-error">Não foi possível conferir o carro nem carregar as tarefas do cadastro.</span>
             <div className="tp-row">
               <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" onClick={() => void check.refetch()}>
-                Tentar novamente
+                Tente novamente
               </button>
             </div>
           </>

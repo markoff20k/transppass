@@ -32,7 +32,7 @@ const ptBR = {
   },
   states: {
     loadError: 'Não foi possível carregar. Tente novamente.',
-    retry: 'Tentar novamente',
+    retry: 'Tente novamente',
   },
   errorScreen: {
     title: 'Algo deu errado nesta tela',
@@ -323,7 +323,7 @@ const ptBR = {
     simulatorCleared: 'Simulação removida: só dados reais',
     simulatorPhaseFailed: 'A simulação não terminou',
     simulatorFailed: 'Simulação não montada',
-    simulatorFailedHint: 'A última montagem não terminou e foi desfeita; o sistema voltou aos dados reais. Ligue de novo para tentar outra vez.',
+    simulatorFailedHint: 'A última montagem não terminou e foi desfeita; o sistema voltou aos dados reais. Ligue a simulação e tente novamente.',
     simulatorToastHint: 'A garagem está sendo preparada em segundo plano.',
     simulatorSwitchHint: 'vale para todos os usuários e continua como está quando o sistema reinicia',
     simulatorAdvance: 'Avançar a garagem agora',
@@ -1264,7 +1264,7 @@ const ptBR = {
     staleError: 'Não foi possível atualizar; os números abaixo são da última leitura.',
     errorRate: 'Muitas atualizações seguidas. Aguarde alguns segundos e tente novamente.',
     errorServer: 'O sistema não respondeu. Tente novamente em instantes.',
-    retry: 'Tentar novamente',
+    retry: 'Tente novamente',
   },
 };
 

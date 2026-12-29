@@ -123,6 +123,7 @@ function build(scene: Scene = {}) {
       update: jest.fn().mockResolvedValue({}),
     },
     queueEntry: { findFirst: jest.fn().mockResolvedValue({ status: 'IN_SERVICE' }) },
+    materialPurchase: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
   const prisma = { ...models, $transaction: (fn: (tx: unknown) => unknown) => fn(prisma) } as Row;
@@ -345,6 +346,7 @@ describe('A linha da fila diz que o pedido é o restante de uma entrega parcial'
       materialRequest: { findMany: jest.fn().mockResolvedValue([row, plain]) },
       kitSeparation: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findMany: jest.fn().mockResolvedValue([]) },
+      materialPurchase: { findMany: jest.fn().mockResolvedValue([]) },
       auditLog: {
         findMany: jest.fn().mockResolvedValue([{ entityId: 'rest-1', after: { originalId: REQ_ID, deliveredQty: 4, remainingQty: 1, totalQty: 5, deliveredTotal: 4 } }]),
       },

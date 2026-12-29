@@ -30,6 +30,22 @@
 /* No painel do centro (Modo TV e "Ver itens") a frase fica inteira numa linha, e os botões embaixo, à direita. */
 .sq-modal .sq-panel__sum.sq-panel__sum--only { flex: 0 0 100%; }
 
+/* Devolução do kit: a frase do que acontece, a lista dos itens entregues com a quantidade que volta ao saldo
+   (um campo por item), a observação e os botões. A lista fica na largura de leitura; acima de 6 itens, duas colunas. */
+.sq-ret .sq-panel__sum { flex: 0 0 100%; }
+.sq-ret__row { flex: 0 0 100%; min-width: 0; }
+.sq-kit-items.sq-ret__items { flex: 0 0 100%; max-width: 640px; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 28px; }
+.sq-kit-items.sq-ret__items.sq-ret__items--cols { max-width: none; grid-template-columns: repeat(2, auto minmax(0, 1fr) auto auto); column-gap: 20px; }
+.sq-ret__items .sq-kit-items__h { align-self: end; }
+.sq-ret__q { display: flex; align-items: center; gap: 6px; }
+.sq-ret__field { margin: 0; width: 72px; }
+.sq-ret__field input.tp-input { min-height: 36px; padding-left: 8px; padding-right: 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.sq-ret__unit { min-width: 20px; font-size: var(--tp-text-sm); color: var(--color-text-muted); }
+.sq-ret .sq-ret__note { flex: 1 1 360px; flex-wrap: nowrap; min-width: 0; }
+.sq-ret .sq-ret__note .sq-panel__input { flex: 1 1 auto; width: auto; max-width: 440px; min-width: 0; }
+.sq-card.sq-card--stock.gs-card.tp-card .sq-table .sq-panel .tp-btn.sq-btn.sq-ret__ok, .sq-modal .tp-btn.sq-btn.sq-ret__ok { min-width: 204px; }
+.sq-modal .sq-ret .sq-panel__go { flex: 0 0 100%; justify-content: flex-end; margin-left: 0; }
+
 /* Painéis do centro da tela: os itens do kit e, na TV, a entrega e a falta de peça. */
 .sq-modal .tp-modal__title .car-code__lot { font-weight: 700; }
 .sq-modal .tp-modal__title .car-code__num { font-weight: 400; }
@@ -74,6 +90,8 @@
   .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .tp-btn.sq-btn { min-width: 126px; padding: 0 10px; }
   .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .tp-btn.sq-btn:first-child:not(:last-child) { min-width: 98px; }
   .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .sq-act__pair .tp-btn.sq-btn { padding: 0 6px; }
+  /* "Compra chegou" ao lado de "Informar prazo": o apoio mantém a folga do rótulo e o par cresce um pouco para a esquerda. */
+  .sq-card.sq-card--stock.gs-card.tp-card:not(.sq-card--tv) .sq-table .sq-act .sq-act__pair.sq-act__pair--buy .tp-btn.sq-btn { padding: 0 10px; }
   /* No notebook a coluna Peça fica estreita e o nome quebra em duas linhas: a linha já nasce com essa altura, para todas ficarem iguais. */
   .sq-card--stock:not(.sq-card--tv) .sq-table tbody td { height: 78px; }
   .sq-card--stock:not(.sq-card--tv) .sq-table tbody tr.sq-panel td, .sq-card--stock:not(.sq-card--tv) .sq-table tbody td.sq-empty { height: auto; }

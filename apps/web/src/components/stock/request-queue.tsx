@@ -12,6 +12,7 @@ import {
   scheduleDay,
   type KitQueueItem,
   type KitQueueRow,
+  type KitReturnResult,
   type MaterialQueue,
   type MaterialRequestRow,
   type ReasonCode,
@@ -36,6 +37,7 @@ import { QueueFilterBar, QueueFilterEmpty, QueueFilterRow } from '@/components/u
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 import { MATERIAL_QUEUE_KEY } from './material-queue-key';
+import { PurchaseReceivedModal, purchaseArrivalOf, type PurchaseArrival } from './purchase-received';
 import './request-queue.css';
 
 
@@ -114,6 +116,22 @@ const itemsText = (n: number) => (n === 1 ? '1 item' : `${formatNumber(n)} itens
 const kitToReturn = (k: KitQueueRow) => k.situation === 'return';
 /** "O item volta ao saldo", "Os 3 itens voltam ao saldo". */
 const returnText = (n: number) => (n === 1 ? 'O item volta ao saldo' : `Os ${formatNumber(n)} itens voltam ao saldo`);
+/** A quantidade no campo: "28", "2,5". */
+const qtyField = (n: number) => String(n).replace('.', ',');
+/** O que foi digitado no campo de quantidade: "2,5" vale 2,5; vazio ou texto não vale. */
+const parseQty = (text: string) => {
+  const t = text.trim();
+  if (!/^\d+(?:[.,]\d{1,3})?$/.test(t)) return NaN;
+  return Number(t.replace(',', '.'));
+};
+/** O toast da devolução: inteira, em parte (o que voltou e o que ficou como usado) ou nenhuma (kit usado). */
+function returnToast(result: KitReturnResult | undefined): string {
+  if (result?.status === 'USED') return 'Kit baixado como usado';
+  const back = result?.items.length ?? 0;
+  const used = result?.usedItems?.length ?? 0;
+  if (used === 0) return 'Kit devolvido ao saldo';
+  return `${back === 1 ? '1 item devolvido' : `${formatNumber(back)} itens devolvidos`}; ${used === 1 ? '1 baixado como usado' : `${formatNumber(used)} baixados como usados`}`;
+}
 /** O que a entrega parcial leva agora e o que fica: o saldo livre e o resto do pedido. */
 const partialOf = (r: MaterialRequestRow) => ({ now: r.availableQty, total: r.quantity, rest: Math.round((r.quantity - r.availableQty) * 1000) / 1000 });
 /** "1 fica aguardando peça", "2 ficam aguardando peça". */
@@ -190,7 +208,7 @@ const kitWhoText = (k: KitQueueRow) =>
 type StripMode = 'deliver' | 'wait' | 'return';
 type Open = { id: string; mode: StripMode } | null;
 type KitMode = 'items' | 'wait' | 'deliver' | 'return';
-type KitAction = 'separate' | 'deliver' | 'wait' | 'arrived' | 'return';
+type KitAction = 'separate' | 'deliver' | 'wait' | 'arrived' | 'return' | 'used';
 interface KitCall {
   id: string;
   action: KitAction;
@@ -203,6 +221,7 @@ const KIT_DONE: Record<KitAction, string> = {
   wait: 'Prazo registrado: o kit aguarda a peça',
   arrived: 'Chegada registrada: o kit já pode ser separado',
   return: 'Kit devolvido ao saldo',
+  used: 'Kit baixado como usado',
 };
 
 /**
@@ -212,7 +231,10 @@ const KIT_DONE: Record<KitAction, string> = {
  * entregar o que tem: o que falta vira outra linha, no mesmo lugar da fila, e segue aguardando a peça. Tudo se resolve na linha; a entrega, a retirada e "Falta peça" abrem uma faixa logo abaixo, sem sair da
  * tela. Embaixo da OS, o tipo: Corretiva, Preventiva, Pedido na triagem ou Kit da preventiva. O kit
  * abre os itens no centro da tela ("Ver itens") e só baixa o saldo na entrega. O kit entregue de uma parada
- * cancelada depois volta para a fila como "A devolver": "Devolver kit" soma os itens de volta ao saldo.
+ * cancelada depois volta para a fila como "A devolver": "Devolver kit" soma os itens de volta ao saldo, na
+ * quantidade informada para cada um, e "Kit foi usado" tira o kit da fila sem mexer no saldo. Quando a peça
+ * que falta tem compra a caminho, "Peça chegou" dá lugar a "Compra chegou": a chegada entra pelo recebimento
+ * da compra, que soma o saldo uma vez só.
  * É a mesma leitura da Garagem, e é o que vai para a TV do Almoxarifado (`tv`): lá a fila mostra só
  * linhas inteiras, em páginas que trocam sozinhas, e os painéis abrem no centro.
  */
@@ -230,6 +252,8 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
   // Itens do kit com o prazo recém-informado: o painel passa ao próximo sem esperar a fila recarregar.
   const [kitDone, setKitDone] = useState<string[]>([]);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
+  // A compra a caminho cuja chegada está sendo confirmada ("Compra chegou").
+  const [receiving, setReceiving] = useState<PurchaseArrival | null>(null);
 
   const query = useQuery({
     queryKey: MATERIAL_QUEUE_KEY,
@@ -271,6 +295,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         const action = (v as KitCall).action;
         // Chegou um item e outro segue sem saldo ou com prazo: o kit ainda não pode ser separado.
         if (action === 'arrived' && (d as KitQueueRow | undefined)?.situation && (d as KitQueueRow).situation !== 'separate') return 'Chegada registrada: o kit ainda aguarda peça';
+        if (action === 'return' || action === 'used') return returnToast(d as KitReturnResult | undefined);
         return KIT_DONE[action];
       },
     },
@@ -279,7 +304,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
     onSuccess: (_d, v) => {
       setError(null);
       setOpen(null);
-      if (v.action === 'separate' || v.action === 'deliver' || v.action === 'return') setKitOpen(null);
+      if (v.action === 'separate' || v.action === 'deliver' || v.action === 'return' || v.action === 'used') setKitOpen(null);
       if (v.action === 'wait' && v.materialId) setKitDone((d) => [...d, v.materialId!]);
     },
     onError: (err, v) => setError({ id: v.id, text: err instanceof ApiError ? err.message : 'Não foi possível concluir. Tente novamente.' }),
@@ -383,6 +408,13 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
     setKitDone([]);
     setKitOpen({ id, mode });
   };
+  // "Compra chegou": a confirmação abre no centro; a faixa e o painel do kit fecham para dar lugar a ela.
+  const receivePurchase = (arrival: PurchaseArrival) => {
+    setError(null);
+    setOpen(null);
+    setKitOpen(null);
+    setReceiving(arrival);
+  };
 
   const actions = (r: MaterialRequestRow, s: Situation) => {
     if (!canAct) return <span className="sq-wait">Almoxarifado resolve</span>;
@@ -407,14 +439,16 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         {openHere === 'deliver' ? 'Fechar' : label}
       </button>
     );
+    // Com compra a caminho, a chegada entra pelo recebimento da compra: "Peça chegou" somaria o saldo outra vez.
+    const purchase = r.openPurchase;
     const arrivedBtn = (primary: boolean) => (
       <button
         type="button"
         className={`tp-btn ${primary ? 'tp-btn--primary' : 'tp-btn--secondary'} sq-btn`}
         disabled={busy(r.id)}
-        onClick={() => call.mutate({ id: r.id, path: 'arrived' })}
+        onClick={() => (purchase ? receivePurchase(purchaseArrivalOf(r, purchase)) : call.mutate({ id: r.id, path: 'arrived' }))}
       >
-        Peça chegou
+        {purchase ? 'Compra chegou' : 'Peça chegou'}
       </button>
     );
     switch (s.kind) {
@@ -431,7 +465,13 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         );
       case 'noStock':
         // Sem saldo e sem prazo, o próximo passo é informar o prazo: ele é o botão laranja, à direita.
-        return (
+        // Com compra a caminho o apoio diz "Compra chegou", mais comprido que "Peça chegou": o par se alinha pela direita.
+        return purchase ? (
+          <span className="sq-act__pair sq-act__pair--buy">
+            {openHere !== 'wait' && arrivedBtn(false)}
+            {waitBtn('Informar prazo', true)}
+          </span>
+        ) : (
           <>
             {openHere !== 'wait' && arrivedBtn(false)}
             {waitBtn('Informar prazo', true)}
@@ -483,11 +523,24 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         return <>{items}{next('Informar prazo', () => showKit(k.id, 'wait'))}</>;
       case 'waiting':
       case 'overdue':
-        // Um item só aguardando: a chegada se registra na linha. Mais de um: o painel mostra qual chegou.
+        // Um item só aguardando: a chegada se registra na linha (pela compra, se ele tem compra a caminho).
+        // Mais de um: o painel mostra qual chegou.
+        if (waits.length === 1) {
+          const one = waits[0]!;
+          const purchase = one.openPurchase;
+          return (
+            <>
+              {items}
+              {purchase
+                ? next('Compra chegou', () => receivePurchase(purchaseArrivalOf(one, purchase)))
+                : next('Peça chegou', () => kitCall.mutate({ id: k.id, action: 'arrived', materialId: one.materialId }))}
+            </>
+          );
+        }
         return (
           <>
             {items}
-            {next('Peça chegou', () => (waits.length === 1 ? kitCall.mutate({ id: k.id, action: 'arrived', materialId: waits[0]!.materialId }) : showKit(k.id, 'items')))}
+            {next(waits.every((i) => i.openPurchase) ? 'Compra chegou' : 'Peça chegou', () => showKit(k.id, 'items'))}
           </>
         );
       case 'deliver': {
@@ -671,7 +724,7 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
         {strip === 'return' && (
           <tr className="sq-panel">
             <td colSpan={6}>
-              <KitReturnPanel kit={k} pending={busy(k.id)} onConfirm={() => kitCall.mutate({ id: k.id, action: 'return' })} />
+              <KitReturnPanel kit={k} pending={busy(k.id)} onReturn={(body) => kitCall.mutate({ id: k.id, action: 'return', body })} onUsed={(body) => kitCall.mutate({ id: k.id, action: 'used', body })} />
             </td>
           </tr>
         )}
@@ -843,9 +896,11 @@ export function RequestQueue({ tv = false }: { tv?: boolean }) {
             setKitOpen({ id: kitShown.id, mode });
           }}
           onCall={(action, materialId, body) => kitCall.mutate({ id: kitShown.id, action, materialId, body })}
+          onReceive={receivePurchase}
           onClose={closeDialog}
         />
       )}
+      {receiving && <PurchaseReceivedModal arrival={receiving} onClose={() => setReceiving(null)} />}
       {tvRequest && open && (
         <Modal
           open
@@ -907,6 +962,7 @@ function KitModal({
   error,
   onMode,
   onCall,
+  onReceive,
   onClose,
 }: {
   kit: KitQueueRow;
@@ -917,6 +973,8 @@ function KitModal({
   error: string | null;
   onMode: (mode: KitMode) => void;
   onCall: (action: KitAction, materialId?: string, body?: unknown) => void;
+  /** "Compra chegou" do item com compra a caminho: a confirmação do recebimento da compra. */
+  onReceive: (arrival: PurchaseArrival) => void;
   onClose: () => void;
 }) {
   const missing = kitMissing(kit);
@@ -927,7 +985,8 @@ function KitModal({
   const toReturn = kitToReturn(kit);
   const view: KitMode =
     !canAct ? 'items' : mode === 'wait' && !target ? 'items' : mode === 'deliver' && kit.status !== 'SEPARATED' ? 'items' : mode === 'return' && !toReturn ? 'items' : mode;
-  const wide = kit.items.length > 12;
+  // Na devolução cada item ganha um campo: a lista vai para duas colunas mais cedo, para o painel não crescer para baixo.
+  const wide = kit.items.length > 12 || (view === 'return' && kit.items.length > RETURN_COLS_FROM);
   const act = canAct && waits.length > 0;
   const due = kitDue(kit);
   const stop = toReturn
@@ -971,8 +1030,13 @@ function KitModal({
       {act && (
         <span className="sq-kit-items__act">
           {i.waiting && (
-            <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm" disabled={pending} onClick={() => onCall('arrived', i.materialId)}>
-              Peça chegou
+            <button
+              type="button"
+              className="tp-btn tp-btn--secondary tp-btn--sm"
+              disabled={pending}
+              onClick={() => (i.openPurchase ? onReceive(purchaseArrivalOf(i, i.openPurchase)) : onCall('arrived', i.materialId))}
+            >
+              {i.openPurchase ? 'Compra chegou' : 'Peça chegou'}
             </button>
           )}
         </span>
@@ -1087,7 +1151,7 @@ function KitModal({
         </>
       )}
       {view === 'deliver' && <KitDeliverPanel kit={kit} pending={pending} back={back} onConfirm={(body) => onCall('deliver', undefined, body)} />}
-      {view === 'return' && <KitReturnPanel kit={kit} pending={pending} back={back} onConfirm={() => onCall('return')} />}
+      {view === 'return' && <KitReturnPanel kit={kit} pending={pending} back={back} onReturn={(body) => onCall('return', undefined, body)} onUsed={(body) => onCall('used', undefined, body)} />}
       {error && <p className="tp-alert tp-alert--danger" role="alert">{error}</p>}
     </Modal>
   );
@@ -1136,20 +1200,165 @@ function KitDeliverPanel({
   );
 }
 
+/** A partir de quantos itens a lista da devolução se divide em duas colunas. */
+const RETURN_COLS_FROM = 6;
+
 /**
- * Devolução do kit entregue de uma parada cancelada: os itens voltam ao saldo, na quantidade que saiu
- * na entrega. Não pede dado nenhum: a faixa diz o que acontece e confirma.
+ * Devolução do kit entregue de uma parada cancelada. Cada item tem a quantidade que volta ao saldo: já
+ * vem a que saiu na entrega, e aceita de 0 até ela; o que não volta fica registrado como usado. Com
+ * todos em 0, o botão vira "Confirmar: kit foi usado". "Kit foi usado" é a saída direta para o kit
+ * consumido na oficina: pede a confirmação e não mexe no saldo. A observação é opcional.
+ * Acima de 6 itens a lista se divide em duas colunas, para a faixa não crescer para baixo.
  */
-function KitReturnPanel({ kit, pending, back, onConfirm }: { kit: KitQueueRow; pending: boolean; back?: ReactNode; onConfirm: () => void }) {
+function KitReturnPanel({
+  kit,
+  pending,
+  back,
+  onReturn,
+  onUsed,
+}: {
+  kit: KitQueueRow;
+  pending: boolean;
+  back?: ReactNode;
+  onReturn: (body: { items: { materialId: string; quantity: number }[]; note?: string }) => void;
+  onUsed: (body: { note?: string }) => void;
+}) {
+  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(kit.items.map((i) => [i.materialId, qtyField(i.quantity)])));
+  const [note, setNote] = useState('');
+  const [confirmUsed, setConfirmUsed] = useState(false);
+  const fieldId = (i: KitQueueItem) => `sq-ret-${kit.id}-${i.materialId}`;
+  const amounts = kit.items.map((i) => ({ item: i, n: parseQty(qty[i.materialId] ?? '') }));
+  const valid = (a: { item: KitQueueItem; n: number }) => Number.isFinite(a.n) && a.n >= 0 && a.n <= a.item.quantity;
+  const req = useRequired(amounts.map((a) => ({ id: fieldId(a.item), label: startSentence(a.item.materialDescription), ok: valid(a) })));
+  const returning = amounts.filter((a) => valid(a) && a.n > 0).length;
+  const used = amounts.filter((a) => valid(a) && a.n < a.item.quantity).length;
+  // Todos em zero: nada volta, é a baixa do kit como usado.
+  const none = req.complete && returning === 0;
+  const noteBody = note.trim() ? { note: note.trim() } : {};
+  const over = amounts.find((a) => Number.isFinite(a.n) && a.n > a.item.quantity);
+
+  const noteField = (
+    <div className="sq-panel__field sq-ret__note">
+      <strong>Observação</strong>
+      <span className="tp-field sq-panel__input">
+        <input className="tp-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Opcional: o que aconteceu com o kit" aria-label="Observação da devolução" maxLength={255} />
+      </span>
+    </div>
+  );
+
+  if (confirmUsed) {
+    return (
+      <div className="sq-panel__in sq-ret">
+        <p className="sq-panel__sum">
+          <b>Kit foi usado.</b> Nenhum item volta ao saldo. Use quando o kit foi consumido na oficina.
+        </p>
+        {noteField}
+        <div className="sq-panel__go">
+          <button type="button" className="tp-btn tp-btn--secondary sq-btn" disabled={pending} onClick={() => setConfirmUsed(false)}>
+            Voltar
+          </button>
+          <button type="button" className="tp-btn tp-btn--primary sq-btn sq-ret__ok" disabled={pending} onClick={() => onUsed(noteBody)}>
+            {pending ? 'Registrando' : 'Confirmar: kit foi usado'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const cols = kit.items.length > RETURN_COLS_FROM;
+  const half = Math.ceil(kit.items.length / 2);
+  const head = (key: string, split = false) => (
+    <Fragment key={key}>
+      <span className={`sq-kit-items__h${split ? ' sq-kit-items__split' : ''}`}>Código</span>
+      <span className="sq-kit-items__h">Item</span>
+      <span className="sq-kit-items__h sq-kit-items__n">Entregue</span>
+      <span className="sq-kit-items__h sq-ret__qh">Devolver</span>
+    </Fragment>
+  );
+  const cells = (i: KitQueueItem, split = false) => (
+    <Fragment key={i.materialId}>
+      <span className={`sq-kit-items__code${split ? ' sq-kit-items__split' : ''}`}>{i.materialCode}</span>
+      <b>{i.materialDescription}</b>
+      <span className="sq-kit-items__n">
+        {formatNumber(i.quantity)} {i.unit}
+      </span>
+      <span className="sq-ret__q">
+        <span className="tp-field sq-ret__field" {...req.mark(fieldId(i))}>
+          <input
+            id={fieldId(i)}
+            className="tp-input"
+            inputMode="decimal"
+            value={qty[i.materialId] ?? ''}
+            onChange={(e) => setQty((q) => ({ ...q, [i.materialId]: e.target.value }))}
+            aria-label={`Quantidade de ${i.materialDescription} que volta ao saldo, de 0 a ${formatNumber(i.quantity)}`}
+            maxLength={7}
+          />
+        </span>
+        <span className="sq-ret__unit">{i.unit}</span>
+      </span>
+    </Fragment>
+  );
+
   return (
-    <div className="sq-panel__in">
-      <p className="sq-panel__sum sq-panel__sum--only">
-        <b>{returnText(kit.items.length)}</b>; confira o material antes de confirmar
+    <div className="sq-panel__in sq-ret">
+      <p className="sq-panel__sum">
+        {none ? (
+          <>
+            <b>Nenhum item volta ao saldo</b>; o kit sai da fila como usado
+          </>
+        ) : !req.complete ? (
+          <>
+            <b>Quanto volta ao saldo?</b> {over ? `De 0 até a quantidade entregue (${formatNumber(over.item.quantity)} ${over.item.unit}).` : 'Informe de 0 até a quantidade entregue de cada item.'}
+          </>
+        ) : used === 0 ? (
+          <>
+            <b>{returnText(kit.items.length)}</b>; confira o material e ajuste a quantidade do que foi usado
+          </>
+        ) : (
+          <>
+            <b>{returning === 1 ? '1 item volta ao saldo' : `${formatNumber(returning)} itens voltam ao saldo`}</b>; {used === 1 ? '1 fica registrado como usado' : `${formatNumber(used)} ficam registrados como usados`}
+          </>
+        )}
       </p>
+      {cols ? (
+        <div className="sq-kit-items sq-ret__items sq-ret__items--cols">
+          {head('h1')}
+          {head('h2', true)}
+          {kit.items.slice(0, half).map((i, n) => {
+            const right = kit.items[n + half];
+            return (
+              <Fragment key={i.materialId}>
+                {cells(i)}
+                {right ? cells(right, true) : <span className="sq-kit-items__gap" />}
+              </Fragment>
+            );
+          })}
+        </div>
+      ) : (
+        // A lista curta fica na largura de leitura, sozinha na linha: a observação e os botões vêm embaixo.
+        <div className="sq-ret__row">
+          <div className="sq-kit-items sq-ret__items">
+            {head('h')}
+            {kit.items.map((i) => cells(i))}
+          </div>
+        </div>
+      )}
+      {noteField}
       <div className="sq-panel__go">
         {back}
-        <button type="button" className="tp-btn tp-btn--primary sq-btn" disabled={pending} onClick={onConfirm}>
-          {pending ? 'Registrando' : 'Confirmar devolução'}
+        <MissingHint req={req} />
+        {!none && (
+          <button type="button" className="tp-btn tp-btn--secondary sq-btn" disabled={pending} onClick={() => setConfirmUsed(true)}>
+            Kit foi usado
+          </button>
+        )}
+        <button
+          type="button"
+          className="tp-btn tp-btn--primary sq-btn sq-ret__ok"
+          disabled={!req.complete || pending}
+          onClick={() => (none ? onUsed(noteBody) : onReturn({ items: amounts.map((a) => ({ materialId: a.item.materialId, quantity: a.n })), ...noteBody }))}
+        >
+          {pending ? 'Registrando' : none ? 'Confirmar: kit foi usado' : 'Confirmar devolução'}
         </button>
       </div>
     </div>
