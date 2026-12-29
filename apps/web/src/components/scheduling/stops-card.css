@@ -1,0 +1,534 @@
+/* Cartão "Paradas programadas" da tela Preventiva: Agenda (pva-) e Semana (pvw-). */
+.pvs {
+  container-type: inline-size;
+}
+.pvs.ccard:not(.is-collapsed) {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+}
+/* Título à esquerda (a legenda quebra se precisar), seletor e "Ver todas" à direita, na mesma linha. */
+.pvs > .ccard__head {
+  flex-wrap: nowrap;
+}
+.pvs > .ccard__head > div:first-of-type {
+  flex: 1 1 0;
+}
+.pvs-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.pvs-tools .tp-btn {
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- Agenda */
+.pva {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.pva-group {
+  display: grid;
+}
+.pva-g {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: var(--tp-text-2xs);
+  line-height: 16px;
+}
+.pva-g b {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text);
+}
+.pva-g.is-late b {
+  color: var(--color-pending-text);
+}
+.pva-g span {
+  font-size: var(--tp-text-xs);
+  color: var(--color-text-muted);
+}
+.pva-none {
+  margin: 0;
+  padding: 10px 0 2px;
+  font-size: var(--tp-text-sm);
+  color: var(--color-text-muted);
+}
+.pva-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 132px;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 48px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.pva-row:hover {
+  background: var(--color-surface-hover);
+}
+.pva-row:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+  border-radius: var(--tp-radius-sm);
+}
+.pva-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pva-l1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: var(--tp-text-base);
+  line-height: 20px;
+  color: var(--color-text);
+}
+.pva-l1 .car-code {
+  font-size: var(--tp-text-base);
+}
+.pva-pk {
+  font-weight: 600;
+}
+.pva-l2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  font-size: var(--tp-text-xs);
+  line-height: 18px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pva-when {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+.pva-m {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.pva-m svg {
+  flex: none;
+  max-width: none;
+}
+.pva-m.is-ok {
+  color: var(--color-success-text);
+}
+.pva-m.is-miss {
+  font-weight: 600;
+  color: var(--color-warning-text);
+}
+.pva-row > .tp-badge {
+  justify-self: end;
+}
+.pva-row > .tp-btn {
+  width: 100%;
+  justify-content: center;
+  white-space: nowrap;
+}
+.pva-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 0;
+  font-size: var(--tp-text-xs);
+  color: var(--color-text-secondary);
+}
+.pva-week {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 50px;
+  padding: 8px 0 0;
+}
+.pva-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pva-day {
+  display: grid;
+  min-width: 96px;
+  padding: 5px 12px;
+  border-radius: var(--tp-radius-sm);
+  background: var(--color-surface-sunken);
+}
+.pva-day b {
+  font-size: var(--tp-text-xs);
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-text-secondary);
+}
+.pva-day span {
+  font-size: var(--tp-text-sm);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-text);
+}
+.pva-week > .tp-btn {
+  width: 100%;
+  justify-content: center;
+  white-space: nowrap;
+}
+/* Cartão estreito (1280): o botão de próximo passo cede largura e os ícones dos sinais saem. */
+@container (max-width: 560px) {
+  .pva-row {
+    grid-template-columns: minmax(0, 1fr) auto 116px;
+    column-gap: 10px;
+  }
+  .pva-week {
+    grid-template-columns: minmax(0, 1fr) 116px;
+  }
+  .pva-m svg {
+    display: none;
+  }
+  .pva-day {
+    min-width: 84px;
+    padding: 5px 10px;
+  }
+}
+
+/* ---------------------------------------------------------------- Semana */
+.pvw {
+  display: grid;
+  gap: 12px;
+  animation: pvw-in 220ms ease both;
+}
+@keyframes pvw-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pvw {
+    animation: none;
+  }
+}
+.pvw-board {
+  display: grid;
+  gap: 8px;
+  align-items: stretch;
+}
+.pvw-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 268px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--kc-well);
+  box-shadow: inset 0 0 0 1px var(--kc-hair), inset 0 2px 4px rgb(20 30 40 / 0.07);
+}
+.pvw-col.is-late {
+  background: color-mix(in srgb, var(--color-pending-soft) 82%, var(--kc-well));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-pending) 20%, transparent), inset 0 2px 4px rgb(60 30 120 / 0.08);
+}
+.pvw-hd {
+  display: grid;
+  gap: 1px;
+  padding: 6px 8px 7px;
+  border-radius: 8px;
+}
+.pvw-hd span {
+  font-size: var(--tp-text-2xs);
+  font-weight: var(--tp-weight-semibold);
+  letter-spacing: 0.07em;
+  line-height: 14px;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.pvw-hd b {
+  font-family: var(--tp-font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+.pvw-col.is-late .pvw-hd span,
+.pvw-col.is-late .pvw-hd b {
+  color: var(--color-pending-text);
+}
+.pvw-col.is-today .pvw-hd {
+  background: linear-gradient(180deg, #3a3b3a, #262726);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.14) inset, 0 1px 2px rgb(20 30 40 / 0.3), 0 8px 14px -10px rgb(20 30 40 / 0.5);
+}
+.pvw-col.is-today .pvw-hd span {
+  color: rgb(255 255 255 / 0.72);
+}
+.pvw-col.is-today .pvw-hd b {
+  color: #fff;
+}
+.pvw-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  font-size: var(--tp-text-xs);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+.pvw button.pvw-stop {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: 16px 22px minmax(34px, 1fr) 1px 17px 17px;
+  row-gap: 4px;
+  min-width: 0;
+  min-height: var(--pvw-card-h, 0);
+  padding: 9px 8px 10px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--kc-tile-a), var(--kc-tile-b));
+  box-shadow: var(--kc-lift);
+  font-family: var(--tp-font-sans);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.2, 0.7, 0.3, 1), box-shadow 0.16s ease;
+}
+.pvw button.pvw-stop:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--kc-lift-h);
+}
+.pvw button.pvw-stop:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+.pvw button.pvw-stop.is-running {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-info-soft) 70%, var(--kc-tile-a)), var(--color-info-soft));
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 0 0 1px color-mix(in srgb, var(--color-info) 30%, transparent), 0 1px 2px rgb(20 30 40 / 0.06), 0 10px 20px -12px rgb(30 70 160 / 0.4);
+}
+.pvw-st {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: var(--tp-weight-semibold);
+  line-height: 16px;
+  color: var(--tone-text, var(--kc-sec));
+  white-space: nowrap;
+}
+.pvw-st::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone, var(--color-border-strong));
+}
+.pvw-stop.is-missed .pvw-st {
+  --tone: var(--color-pending);
+  --tone-text: var(--color-pending-text);
+}
+.pvw-stop.is-running .pvw-st {
+  --tone: var(--color-info);
+  --tone-text: var(--color-info-text);
+}
+.pvw-stop.is-confirmed .pvw-st {
+  --tone: var(--color-success);
+}
+.pvw-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.pvw-top .car-code {
+  font-size: 17px;
+  line-height: 22px;
+}
+.pvw-top time {
+  font-size: var(--tp-text-sm);
+  font-weight: var(--tp-weight-semibold);
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pvw-stop.is-missed .pvw-top time {
+  color: var(--color-pending-text);
+}
+.pvw-forecast {
+  font-size: var(--tp-text-xs);
+  line-height: 22px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.pvw-gap {
+  width: 0;
+}
+.pvw-pkg {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+}
+.pvw-pkg b {
+  font-size: var(--tp-text-sm);
+  font-weight: var(--tp-weight-semibold);
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.pvw-pkg span {
+  font-size: var(--tp-text-xs);
+  line-height: 16px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pvw-hr {
+  margin: 0 -1px;
+  background: var(--kc-hair);
+}
+.pvw-stop.is-running .pvw-hr {
+  background: color-mix(in srgb, var(--color-info) 22%, transparent);
+}
+.pvw-sig {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--tp-text-xs);
+  line-height: 17px;
+  color: var(--kc-sec);
+  white-space: nowrap;
+}
+.pvw-sig.is-miss {
+  font-weight: var(--tp-weight-semibold);
+  color: var(--color-text);
+}
+.pvw-ic {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  max-width: none;
+}
+.pvw button.pvw-more {
+  all: unset;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-family: var(--tp-font-sans);
+  font-size: var(--tp-text-xs);
+  font-weight: var(--tp-weight-semibold);
+  color: var(--color-text);
+  text-align: center;
+  cursor: pointer;
+}
+.pvw button.pvw-more:hover {
+  background: color-mix(in srgb, var(--kc-tile-a) 70%, transparent);
+}
+.pvw button.pvw-more:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+}
+.pvw-beyond {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--tp-text-sm);
+  color: var(--color-text-secondary);
+}
+/* Sem data: os carros que ainda não têm parada. */
+.pvw-nodate {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 12px;
+  background: var(--kc-well);
+  box-shadow: inset 0 0 0 1px var(--kc-hair), inset 0 2px 4px rgb(20 30 40 / 0.07);
+}
+.pvw-nodate__hd {
+  flex: none;
+  display: grid;
+  gap: 1px;
+}
+.pvw-nodate__hd span {
+  font-size: var(--tp-text-2xs);
+  font-weight: var(--tp-weight-semibold);
+  letter-spacing: 0.07em;
+  line-height: 14px;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.pvw-nodate__hd b {
+  font-family: var(--tp-font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pvw-nodate__tx {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-left: 18px;
+  box-shadow: -1px 0 0 var(--kc-hair);
+  font-size: var(--tp-text-sm);
+  line-height: 1.4;
+  color: var(--kc-sec);
+}
+.pvw-nodate__l1 {
+  color: var(--color-text);
+}
+.pvw-nodate__l2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: var(--tp-text-xs);
+}
+.pvw-nodate__l2 > span {
+  white-space: nowrap;
+}
+.pvw-nodate__tx b {
+  font-weight: var(--tp-weight-semibold);
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.pvw-nodate__tx i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+  vertical-align: 1px;
+}
+.pvw-nodate__tx i[data-tone='pending'] {
+  background: var(--color-pending);
+}
+.pvw-nodate__tx i[data-tone='warn'] {
+  background: var(--color-warning);
+}
+.pvw-nodate__act {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pvw-nodate__act .tp-btn {
+  white-space: nowrap;
+}

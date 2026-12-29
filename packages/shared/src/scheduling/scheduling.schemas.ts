@@ -23,7 +23,7 @@ export const ScheduleStatus = {
 export type ScheduleStatus = (typeof ScheduleStatus)[keyof typeof ScheduleStatus];
 
 export const SCHEDULE_STATUS_LABELS: Record<ScheduleStatus, string> = {
-  PLANNED: 'Planejada',
+  PLANNED: 'Programada',
   CONFIRMED: 'Confirmada',
   IN_EXECUTION: 'Em execução',
   DONE: 'Concluída',

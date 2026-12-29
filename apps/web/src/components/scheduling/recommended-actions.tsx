@@ -21,7 +21,7 @@ import {
 import { api, ApiError } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { useUiState } from '@/features/auth/use-ui-pref';
-import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { CardSummary, CollapsibleCard } from '@/components/ui/collapsible-card';
 import { Modal } from '@/components/ui/modal';
 import { BrandLoader } from '@/components/brand/brand-loader';
 import { RefreshVeil } from '@/components/ui/refresh-veil';
@@ -120,7 +120,7 @@ function gainTexts(a: RecommendedAction) {
  * A confirmação dispara o fluxo de sempre (encaixe, OS, parada, aviso ao Almoxarifado). Três
  * formas de ver, escolhidas no seletor e salvas na conta.
  */
-export function RecommendedActionsCard() {
+export function RecommendedActionsCard({ detail = false }: { /** Bloco de detalhe da tela: começa recolhido e mostra o resumo de uma linha no cabeçalho. */ detail?: boolean } = {}) {
   const qc = useQueryClient();
   const [view, setView] = useUiState<View>(VIEW_PREF, 'list');
   const [open, setOpen] = useState<{ action: RecommendedAction; mode: 'confirm' | 'dismiss' } | null>(null);
@@ -143,6 +143,7 @@ export function RecommendedActionsCard() {
         className="tp-card ract"
         headClassName="tp-card__head ract__head"
         label="Ações recomendadas"
+        defaultCollapsed={detail}
         head={
           <>
             <div className="ract__title">
@@ -154,6 +155,18 @@ export function RecommendedActionsCard() {
                 <span className="chart__hint">
                   A <IaName /> analisou os últimos 90 dias de quebras, peças e preventivas.
                 </span>
+                {detail && d && (
+                  <CardSummary>
+                    {items.length === 0 ? (
+                      'nenhuma ação recomendada agora'
+                    ) : (
+                      <>
+                        <b>{items.length} {plural(items.length, 'ação', 'ações')}</b>
+                        {d.summary && d.summary.mkbfGain > 0 ? ` · +${formatNumber(d.summary.mkbfGain)} km de MKBF` : ''}
+                      </>
+                    )}
+                  </CardSummary>
+                )}
               </div>
             </div>
             <div className="ract__tools">

@@ -23,7 +23,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
 import { BusRender } from '@/components/bus/bus-render';
-import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { CardSummary, CollapsibleCard } from '@/components/ui/collapsible-card';
 import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 import { RangeBandBadge, RangeBandLegend, RangeBandTip } from '@/components/scheduling/range-band-tip';
@@ -56,7 +56,7 @@ const STEP_OPTIONS = ['A encaixar', 'Encaixada, não iniciada', 'Encaixada, em a
 const FILTER_MIN = 2;
 const nf = (n: number) => n.toLocaleString('pt-BR');
 
-export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fila' | 'preventiva'; hideEmpty?: boolean }) {
+export function PreventiveJoinSection({ place, hideEmpty = false, detail = false }: { place: 'fila' | 'preventiva'; hideEmpty?: boolean; /** Bloco de detalhe da tela: começa recolhido e mostra o resumo de uma linha no cabeçalho. */ detail?: boolean }) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
   // A fila diz onde o carro está (valeta, posição); é a mesma consulta da Garagem, dividida no cache.
@@ -138,6 +138,7 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
       className="tp-card"
       headClassName="tp-card__head"
       label={TITLE}
+      defaultCollapsed={detail}
       head={
         <div>
           <h3 className="pjoin-title">
@@ -145,6 +146,17 @@ export function PreventiveJoinSection({ place, hideEmpty = false }: { place: 'fi
             <RangeBandLegend />
           </h3>
           <span className="chart__hint">carros na oficina com a preventiva na tolerância</span>
+          {detail && range.data && (
+            <CardSummary>
+              {items.length === 0 ? (
+                'nenhum carro na oficina com a preventiva na tolerância'
+              ) : (
+                <>
+                  <b>{nf(items.length)} {items.length === 1 ? 'carro na oficina' : 'carros na oficina'}</b> com a preventiva na tolerância
+                </>
+              )}
+            </CardSummary>
+          )}
         </div>
       }
     >

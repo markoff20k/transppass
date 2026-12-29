@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +15,7 @@ import {
   type PreventiveRange,
   type PreventiveRangeBand,
   type PreventiveRangeItem,
+  type ScheduleSummary,
 } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
@@ -38,15 +40,17 @@ import { FleetGroupFilter } from '@/components/ui/fleet-group-filter';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryError } from '@/components/ui/query-error';
 import { CarCode, useCarLabel } from '@/components/ui/car-code';
-import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import { CardSummary, CollapsibleCard } from '@/components/ui/collapsible-card';
 import { JoinPreventiveButton, mostUrgentJoin, useJoinPreventive } from '@/components/scheduling/join-preventive';
 import { StepsTip } from '@/components/scheduling/steps-tip';
 import { RangeBandBadge } from '@/components/scheduling/range-band-tip';
 import { CreateScheduleDrawer } from '@/components/scheduling/create-schedule-drawer';
 import { PackageName } from '@/components/scheduling/package-name';
+import { dayMonth as stopDayMonth, missedStop, stopDayOf, stopTimeOf, todayInSaoPaulo } from '@/components/scheduling/stops';
+import './preventive-range.css';
 
 type RangeSort = 'car' | 'package' | 'band' | 'km' | 'gap' | 'state';
-type Show = 'all' | 'seize' | 'week';
+type Show = 'all' | 'seize' | 'week' | 'nostop';
 /** Onde a lista aparece: em Eventos, para o CCO; na Preventiva, para quem programa a parada. */
 type Place = 'eventos' | 'preventiva';
 
@@ -74,8 +78,39 @@ const limitText = (r: PreventiveRangeItem) =>
 /** O carro agora: na oficina, o nome que a Garagem dá ("Serviço", "Bacalhau"); fora dela, o estado do carro. */
 type VehicleOffice = ReturnType<typeof useVehicleOfficeStatus>;
 const stateText = (r: PreventiveRangeItem, office: VehicleOffice) => office(r.vehicleId, r.vehicleStatus)?.label ?? (r.vehicleStatus ? VEHICLE_STATUS_LABELS[r.vehicleStatus] : null);
-/** Parada preventiva em aberto do carro, com o estado dela: "Parada planejada". */
-const stopText = (r: PreventiveRangeItem) => (r.schedule ? `Parada ${SCHEDULE_STATUS_LABELS[r.schedule.status].toLowerCase()}` : null);
+/** "Sem parada": vencida ou próxima do limite e ainda sem parada programada (a linha "Sem data" da visão Semana). */
+export const rangeNoStop = (r: PreventiveRangeItem) => (r.band === 'overdue' || r.band === 'limit') && !r.schedule;
+
+/** A parada do carro como a lista das paradas a conhece (dia, hora, kit, equipe); a linha traz só o id e o estado. */
+type StopOf = (r: PreventiveRangeItem) => ScheduleSummary | undefined;
+interface StopLines {
+  /** "Parada em 31/12 às 08:00" ou "Não parou em 26/12". */
+  first: string;
+  /** A primeira linha em trechos que não se partem: em coluna estreita a quebra cai no separador. */
+  parts: string[];
+  /** O estado da parada e o que falta: "Programada · sem kit". */
+  second: string;
+  tone: 'late' | 'run' | null;
+}
+/** As duas linhas da parada em aberto do carro; sem a lista das paradas (Eventos), só o estado dela. */
+function stopLines(r: PreventiveRangeItem, stopOf: StopOf, today: string): StopLines | null {
+  if (!r.schedule) return null;
+  const s = stopOf(r);
+  const state = SCHEDULE_STATUS_LABELS[r.schedule.status];
+  const line = (parts: string[], second: string, tone: StopLines['tone']): StopLines => ({ first: parts.join(' '), parts, second, tone });
+  if (!s) return line(['Parada preventiva'], state, r.schedule.status === ScheduleStatus.IN_EXECUTION ? 'run' : null);
+  const day = stopDayMonth(stopDayOf(s));
+  if (missedStop(s, today)) return line(['Não parou', `em ${day}`], 'reprograme ou inicie a parada', 'late');
+  const time = stopTimeOf(s);
+  const first = s.plannedDate ? [`Parada em ${day}`, ...(time ? [`às ${time}`] : [])] : ['Parada prevista', `para ${day}`];
+  if (s.status === ScheduleStatus.IN_EXECUTION) return line(first, state, 'run');
+  const missing = s.kitReady && s.teamReserved ? 'kit e equipe prontos' : !s.kitReady && !s.teamReserved ? 'sem kit e sem equipe' : !s.kitReady ? 'sem kit' : 'sem equipe';
+  return line(first, `${state} · ${missing}`, null);
+}
+const stopText = (r: PreventiveRangeItem, stopOf: StopOf, today: string) => {
+  const l = stopLines(r, stopOf, today);
+  return l ? `${l.first} · ${l.second}` : null;
+};
 /** O estado da OS com os nomes da Garagem ("Serviço", "Bacalhau"), o mesmo de toda tela. */
 type OfficeLabel = (r: PreventiveRangeItem) => string;
 const orderText = (r: PreventiveRangeItem, state: OfficeLabel) =>
@@ -84,7 +119,7 @@ const orderText = (r: PreventiveRangeItem, state: OfficeLabel) =>
 const eventState = (r: PreventiveRangeItem, office: VehicleOffice) =>
   r.event ? ((r.event.status === 'IN_MAINTENANCE' ? office(r.vehicleId, r.vehicleStatus)?.label : null) ?? EVENT_STATUS_LABELS[r.event.status]) : null;
 const eventText = (r: PreventiveRangeItem, office: VehicleOffice) => (r.event ? `${r.event.code} · ${eventState(r, office)}` : null);
-const openText = (r: PreventiveRangeItem, state: OfficeLabel, office: VehicleOffice) => [orderText(r, state), eventText(r, office), stopText(r)].filter(Boolean).join(' / ');
+const openText = (r: PreventiveRangeItem, state: OfficeLabel, office: VehicleOffice, stopOf: StopOf, today: string) => [orderText(r, state), eventText(r, office), stopText(r, stopOf, today)].filter(Boolean).join(' / ');
 
 /**
  * Preventivas na tolerância: quem já entrou na tolerância do plano (a de baixo
@@ -95,7 +130,19 @@ const openText = (r: PreventiveRangeItem, state: OfficeLabel, office: VehicleOff
  * leva a preventiva para a OS que já segura o carro; "Programar" abre a parada
  * já preenchida.
  */
-export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onViewEvent?: (id: string) => void; place?: Place }) {
+export function PreventiveRangeList({
+  onViewEvent,
+  place = 'eventos',
+  detail = false,
+  onOpenStop,
+}: {
+  onViewEvent?: (id: string) => void;
+  place?: Place;
+  /** Bloco de detalhe da tela Preventiva: começa recolhido e mostra o resumo de uma linha no cabeçalho. */
+  detail?: boolean;
+  /** Abre o detalhe da parada do carro (o painel da lista de paradas); sem ele, a parada é só leitura. */
+  onOpenStop?: (scheduleId: string) => void;
+}) {
   const { user } = useAuth();
   const carLabel = useCarLabel();
   const office = useOfficeStatus();
@@ -119,18 +166,23 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
   });
   const data = query.data;
   const items = data?.items ?? NONE;
+  // A parada de cada carro, da lista das paradas (a mesma consulta da tela Preventiva, dividida no cache).
+  const stops = useQuery({ queryKey: ['scheduling', 'list'], queryFn: () => api.get<ScheduleSummary[]>('/scheduling?upcoming=true'), refetchInterval: 60_000, enabled: place === 'preventiva' });
+  const stopById = useMemo(() => new Map((stops.data ?? []).map((s) => [s.id, s])), [stops.data]);
+  const stopOf: StopOf = (r) => (r.schedule ? stopById.get(r.schedule.id) : undefined);
+  const today = todayInSaoPaulo();
   // A ordem da API é a de prioridade: os carros parados primeiro, depois quem está mais perto (ou além) do limite.
   const priority = useMemo(() => new Map(items.map((r, i) => [r.vehicleId, i])), [items]);
   const end = data ? weekEnd(data.asOf) : '';
   const viewRows = useMemo(
-    () => (show === 'seize' ? items.filter((r) => r.seize) : show === 'week' ? items.filter((r) => inWeek(r, end)) : items),
+    () => (show === 'seize' ? items.filter((r) => r.seize) : show === 'week' ? items.filter((r) => inWeek(r, end)) : show === 'nostop' ? items.filter(rangeNoStop) : items),
     [items, show, end],
   );
   const seizeOption = { key: 'seize' as const, label: STOPPED, title: STOPPED_HINT };
   const allOption = { key: 'all' as const, label: 'Todas' };
   const shows: { key: Show; label: string; title?: string }[] =
     place === 'preventiva'
-      ? [{ key: 'week', label: 'Esta semana', title: 'Vencidas e próximas do limite com a tolerância acabando até domingo' }, seizeOption, allOption]
+      ? [{ key: 'week', label: 'Esta semana', title: 'Vencidas e próximas do limite com a tolerância acabando até domingo' }, seizeOption, { key: 'nostop', label: 'Sem parada', title: 'Vencidas e próximas do limite ainda sem parada programada' }, allOption]
       : [allOption, seizeOption];
 
   const carText = (r: PreventiveRangeItem) => r.ccoPrefix ?? carLabel(r.vehicleCode);
@@ -144,7 +196,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
       { key: 'km', kind: 'number', label: 'km atual', get: (r) => r.kmNow, placeholder: '>100000' },
       { key: 'gap', kind: 'number', label: 'km até a preventiva', get: (r) => r.kmToTrigger, placeholder: '<500' },
       { key: 'state', kind: 'select', label: 'carro agora', get: stateOf, all: 'Todos' },
-      { key: 'open', kind: 'text', label: 'em aberto', get: (r) => openText(r, officeLabel, vehicleOffice), placeholder: 'OS ou evento' },
+      { key: 'open', kind: 'text', label: 'em aberto', get: (r) => openText(r, officeLabel, vehicleOffice, stopOf, today), placeholder: 'OS ou evento' },
       ...(canAct ? [{ key: 'action', kind: 'none' as const }] : []),
     ],
     { car: (r) => r.vehicleCode },
@@ -168,7 +220,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
     title: TITLE,
     description: 'Carros que já entraram na tolerância da preventiva por km, e o que está aberto para cada um.',
     author: user?.name,
-    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e próximas do limite até ${dayMonth(end)}`] : []), ...(filters.fleet?.label ? [`frota: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
+    scope: [...(show === 'seize' ? ['só os carros parados'] : show === 'week' ? [`vencidas e próximas do limite até ${dayMonth(end)}`] : show === 'nostop' ? ['vencidas e próximas do limite sem parada programada'] : []), ...(filters.fleet?.label ? [`frota: ${filters.fleet.label}`] : []), ...describeFilters(filters)],
     kpis: [
       { label: STOPPED, value: formatNumber(counts?.seize ?? 0), note: 'na tolerância e já parados ou com OS/evento aberto' },
       { label: 'Próximo ao prazo', value: formatNumber(counts?.opportunity ?? 0), note: 'entraram na tolerância, antes do km da preventiva' },
@@ -196,7 +248,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
       km: r.kmNow,
       gap: gapText(r),
       state: stateOf(r),
-      open: openText(r, officeLabel, vehicleOffice),
+      open: openText(r, officeLabel, vehicleOffice, stopOf, today),
     })),
     unit: ['carro', 'carros'],
     fileName: 'preventivas-na-tolerancia',
@@ -231,6 +283,13 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
         <span className="chart__hint">
           pela tolerância de cada plano; os carros parados vêm primeiro
         </span>
+        {detail && counts && (
+          <CardSummary>
+            <b>{formatNumber(counts.total)} {counts.total === 1 ? 'carro' : 'carros'}</b>
+            {counts.overdue > 0 && <> · <em>{formatNumber(counts.overdue)} {counts.overdue === 1 ? 'vencida' : 'vencidas'}</em></>}
+            {counts.limit > 0 && ` · ${formatNumber(counts.limit)} próximo do limite`}
+          </CardSummary>
+        )}
       </div>
       {/* A contagem e o "Limpar filtros" ficam na faixa acima da tabela: o cabeçalho não muda de altura quando um filtro liga. */}
       {filters.fleet && (
@@ -346,9 +405,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
                     </span>
                   )}
                   {r.schedule && (
-                    <span className="pvr__open pvr__open--stop" title="O carro já tem parada preventiva em aberto">
-                      {stopText(r)}
-                    </span>
+                    <StopCell lines={stopLines(r, stopOf, today)!} onOpen={onOpenStop ? () => onOpenStop(r.schedule!.id) : undefined} />
                   )}
                   {!r.workOrder && !r.event && !r.schedule && <span className="tp-muted">—</span>}
                 </td>
@@ -453,7 +510,7 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
 
       {place === 'preventiva' ? (
         // Na Preventiva a lista divide a tela com a linha do tempo: recolhe pelo canto, com o estado salvo na conta.
-        <CollapsibleCard id="preventiva.faixa" className="tp-card" headClassName="tp-card__head" label={TITLE} head={head}>
+        <CollapsibleCard id="preventiva.faixa" className="tp-card" headClassName="tp-card__head" label={TITLE} head={head} defaultCollapsed={detail}>
           {body}
         </CollapsibleCard>
       ) : (
@@ -477,5 +534,40 @@ export function PreventiveRangeList({ onViewEvent, place = 'eventos' }: { onView
         />
       )}
     </>
+  );
+}
+
+/**
+ * A parada em aberto do carro, na coluna "Em aberto": duas linhas com o ícone de parada, sem selo (a
+ * linha já tem o da Situação). Com `onOpen`, é um botão que abre o detalhe da parada.
+ */
+function StopCell({ lines, onOpen }: { lines: StopLines; onOpen?: () => void }) {
+  const body = (
+    <>
+      <CalendarClock size={16} aria-hidden />
+      <span className="pvr-stopcell__text">
+        <b>
+          {/* Trechos que não se partem e se leem inteiros juntos ou em duas linhas ("Parada em 29/12" / "às 13:30"), sem separador solto no fim da linha. */}
+          {lines.parts.map((part, i) => (
+            <span key={i}>{part}</span>
+          ))}
+        </b>
+        <small>
+          {lines.second.split(' · ').map((part, i, all) => (
+            <span key={i}>{i < all.length - 1 ? `${part} · ` : part}</span>
+          ))}
+        </small>
+      </span>
+    </>
+  );
+  const cls = `pvr__open pvr-stopcell${lines.tone ? ` is-${lines.tone}` : ''}`;
+  return onOpen ? (
+    <button type="button" className={cls} onClick={onOpen} title="Abrir o detalhe da parada">
+      {body}
+    </button>
+  ) : (
+    <span className={cls} title="O carro já tem parada preventiva em aberto">
+      {body}
+    </span>
   );
 }

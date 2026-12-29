@@ -94,6 +94,7 @@ export function PreventiveBurndownDrawer({
   stale,
   monthLabel,
   initialView = 'all',
+  initialStatus,
   onClose,
 }: {
   data: PreventiveBurndown;
@@ -101,6 +102,8 @@ export function PreventiveBurndownDrawer({
   monthLabel: string;
   /** Lista em que o painel abre (todas, próximos dias ou herdadas). */
   initialView?: PreventiveBurndownDrawerView;
+  /** Abre a lista do mês já nesta situação, só nesta abertura: nada é gravado na conta (o filtro salvo segue como estava). */
+  initialStatus?: PreventiveBurndownStatus;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -111,7 +114,10 @@ export function PreventiveBurndownDrawer({
   // Programar parada: só quem a API deixa (POST /scheduling). A tela de Preventiva segue o menu do perfil.
   const canSchedule = user?.role === UserRole.ADMIN || user?.role === UserRole.PCM;
   const canOpenStops = navItemsFor(user?.role).some((i) => i.to === '/preventiva');
-  const [statusFilter, setStatusFilter] = useUiState<StatusChip>('dash.burndownCars.status', 'ALL');
+  const [savedStatus, setSavedStatus] = useUiState<StatusChip>('dash.burndownCars.status', 'ALL');
+  const [openStatus, setOpenStatus] = useState<StatusChip | null>(initialStatus ?? null);
+  const statusFilter = openStatus ?? savedStatus;
+  const setStatusFilter = openStatus === null ? setSavedStatus : setOpenStatus;
   const [savedSort, setSortBy] = useUiState<SortKey>('dash.burndownCars.sort', 'priority');
   const sortBy: SortKey = SORTS.includes(savedSort) ? savedSort : 'priority';
   // A lista aberta vem do botão do cartão e não fica salva: "Ver carros" abre sempre no mês.

@@ -2,7 +2,9 @@ import { http, HttpResponse } from 'msw';
 import {
   KitSeparationStatus,
   ReplacementDemandStatus,
+  SCHEDULE_TZ,
   ScheduleStatus,
+  scheduleStartInstant,
   VehicleStatus,
   type BacklogItemRow,
   type DemandRow,
@@ -87,17 +89,35 @@ function buildTimeline(): KmTimelineRow[] {
   });
 }
 
+/** Dia civil de São Paulo, a tantos dias de hoje, e o instante de uma parada nesse dia à hora marcada (Brasília). */
+const spDay = (offset: number) => new Date(Date.now() + offset * DAY).toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ });
+const at = (offset: number, time: string) => scheduleStartInstant(spDay(offset), time);
+
+// A agenda de exemplo: duas paradas que não aconteceram, uma em execução hoje, duas amanhã (uma sem kit) e quatro nos próximos dias.
 const schedules: ScheduleSummary[] = [
-  { id: 'sch-1', status: ScheduleStatus.PLANNED, vehicleCode: '10001', vehiclePlate: 'ABC1D23', packageName: 'Revisão de 7.500 km', targetKm: 187_500, currentKm: 184_320, projectedDate: iso(4 * DAY), plannedDate: iso(3 * DAY), kitReady: false, teamReserved: false, scopeCount: 8, rescheduleCount: 1 },
-  { id: 'sch-2', status: ScheduleStatus.CONFIRMED, vehicleCode: '20002', vehiclePlate: 'EBS1A02', packageName: 'Revisão de 10.000 km', targetKm: 40_000, currentKm: 38_902, projectedDate: iso(6 * DAY), plannedDate: iso(2 * DAY), kitReady: true, teamReserved: true, scopeCount: 5, rescheduleCount: 0 },
-  // Parada confirmada cuja data passou sem o carro entrar na oficina: aparece como "Não parou".
-  { id: 'sch-3', status: ScheduleStatus.CONFIRMED, vehicleCode: '10003', vehiclePlate: 'ABC1D25', packageName: 'Revisão de 7.500 km', targetKm: 312_300, currentKm: 312_045, projectedDate: iso(-3 * DAY), plannedDate: iso(-2 * DAY), kitReady: true, teamReserved: true, scopeCount: 8, rescheduleCount: 0 },
+  // Paradas cuja data passou sem o carro entrar na oficina: aparecem como "Não parou".
+  { id: 'sch-3', status: ScheduleStatus.CONFIRMED, vehicleCode: '10003', vehiclePlate: 'ABC1D25', packageName: 'Revisão A — 15.000 km', targetKm: 312_300, currentKm: 312_845, projectedDate: at(-3, '08:00'), plannedDate: at(-2, '08:00'), kitReady: true, teamReserved: true, scopeCount: 8, rescheduleCount: 0 },
+  { id: 'sch-4', status: ScheduleStatus.PLANNED, vehicleCode: '10004', vehiclePlate: 'ABC1D26', packageName: 'Inspeção I — 7.500 km', targetKm: 97_500, currentKm: 97_810, projectedDate: at(-2, '13:30'), plannedDate: at(-1, '13:30'), kitReady: false, teamReserved: true, scopeCount: 6, rescheduleCount: 0 },
+  // Em execução hoje: já virou OS.
+  { id: 'sch-5', status: ScheduleStatus.IN_EXECUTION, vehicleCode: '10002', vehiclePlate: 'ABC1D24', packageName: 'Revisão C — 60.000 km', targetKm: 240_000, currentKm: 240_120, projectedDate: at(0, '07:40'), plannedDate: at(0, '07:40'), kitReady: true, teamReserved: true, scopeCount: 19, rescheduleCount: 0 },
+  // Amanhã: uma pronta e uma ainda sem o kit (a véspera é hoje).
+  { id: 'sch-2', status: ScheduleStatus.CONFIRMED, vehicleCode: '20002', vehiclePlate: 'EBS1A02', packageName: 'Revisão de 10.000 km', targetKm: 40_000, currentKm: 38_902, projectedDate: at(2, '08:00'), plannedDate: at(1, '08:00'), kitReady: true, teamReserved: true, scopeCount: 5, rescheduleCount: 0 },
+  { id: 'sch-6', status: ScheduleStatus.PLANNED, vehicleCode: '10005', vehiclePlate: 'ABC1D27', packageName: 'Revisão A — 15.000 km', targetKm: 150_000, currentKm: 149_640, projectedDate: at(1, '13:30'), plannedDate: at(1, '13:30'), kitReady: false, teamReserved: true, scopeCount: 8, rescheduleCount: 0 },
+  // Nos próximos dias.
+  { id: 'sch-1', status: ScheduleStatus.PLANNED, vehicleCode: '10001', vehiclePlate: 'ABC1D23', packageName: 'Inspeção I — 7.500 km', targetKm: 187_500, currentKm: 184_320, projectedDate: at(3, '08:00'), plannedDate: at(2, '08:00'), kitReady: false, teamReserved: true, scopeCount: 8, rescheduleCount: 1 },
+  { id: 'sch-7', status: ScheduleStatus.PLANNED, vehicleCode: '10006', vehiclePlate: 'ABC1D28', packageName: 'Revisão A — 15.000 km', targetKm: 285_000, currentKm: 284_410, projectedDate: at(2, '13:30'), plannedDate: at(2, '13:30'), kitReady: false, teamReserved: true, scopeCount: 8, rescheduleCount: 0 },
+  { id: 'sch-8', status: ScheduleStatus.PLANNED, vehicleCode: '20001', vehiclePlate: 'EBS1A01', packageName: 'Revisão de 10.000 km', targetKm: 60_000, currentKm: 58_730, projectedDate: at(5, '08:00'), plannedDate: at(5, '08:00'), kitReady: false, teamReserved: false, scopeCount: 5, rescheduleCount: 0 },
+  { id: 'sch-9', status: ScheduleStatus.CONFIRMED, vehicleCode: '10007', vehiclePlate: 'ABC1D29', packageName: 'Inspeção I — 7.500 km', targetKm: 127_500, currentKm: 126_980, projectedDate: at(6, '08:00'), plannedDate: at(6, '08:00'), kitReady: true, teamReserved: true, scopeCount: 6, rescheduleCount: 0 },
 ];
+
+/** O carro da parada: o da frota de exemplo ou, para as paradas além dela, um carro a diesel com o mesmo número. */
+const carOf = (code: string) => vehicles.find((x) => x.code === code) ?? { id: `v-${code}`, code, plate: schedules.find((s) => s.vehicleCode === code)?.vehiclePlate ?? '', technology: 'DIESEL' as const };
 
 function detail(id: string): ScheduleDetail {
   const s = schedules.find((x) => x.id === id) ?? schedules[0]!;
-  const v = vehicles.find((x) => x.code === s.vehicleCode)!;
-  const isFirst = s.id !== 'sch-2';
+  const v = carOf(s.vehicleCode);
+  const isFirst = v.technology !== 'EBUS';
+  const running = s.status === ScheduleStatus.IN_EXECUTION;
   const blocking = [] as string[];
   if (!s.plannedDate) blocking.push('Defina a data da parada');
   if (!s.kitReady) blocking.push('Kit ainda não separado pelo Estoque (RF-25)');
@@ -125,7 +145,7 @@ function detail(id: string): ScheduleDetail {
       id: `ks-${s.id}`,
       kitId: isFirst ? 'kit-1' : 'kit-3',
       kitName: isFirst ? 'Kit 7.500 km diesel' : 'Kit 10.000 km eBUS',
-      status: s.status === ScheduleStatus.CANCELLED ? KitSeparationStatus.CANCELLED : s.kitReady ? KitSeparationStatus.SEPARATED : KitSeparationStatus.PENDING,
+      status: s.status === ScheduleStatus.CANCELLED ? KitSeparationStatus.CANCELLED : running ? KitSeparationStatus.CONFIRMED : s.kitReady ? KitSeparationStatus.SEPARATED : KitSeparationStatus.PENDING,
       separatedAt: s.kitReady ? iso(-6 * H) : null,
       confirmedAt: null,
       dueDate: s.plannedDate ? new Date(new Date(s.plannedDate).getTime() - DAY).toISOString() : null,
@@ -152,8 +172,8 @@ function detail(id: string): ScheduleDetail {
     reschedules: s.id === 'sch-1'
       ? [{ id: 'rs-1', fromDate: iso(-1 * DAY), toDate: s.plannedDate!, reasonCode: 'MAT', reasonDescription: 'Falta de material', actorName: 'Analista PCM', note: 'Filtro de combustível em compra', createdAt: iso(-2 * DAY) }]
       : [],
-    workOrderId: null,
-    workOrderCode: null,
+    workOrderId: running ? 'wo-1' : null,
+    workOrderCode: running ? 'OS-2026-000101' : null,
   };
 }
 
@@ -171,7 +191,8 @@ function kits(): KitSeparationRow[] {
     const d = detail(s.id);
     const due = d.kit?.dueDate ? new Date(d.kit.dueDate) : null;
     const today = new Date();
-    const same = due && due.toDateString() === today.toDateString();
+    const sp = (x: Date) => x.toLocaleDateString('sv-SE', { timeZone: SCHEDULE_TZ });
+    const same = due && sp(due) === sp(today);
     return {
       id: d.kit!.id,
       scheduleId: s.id,
@@ -182,9 +203,9 @@ function kits(): KitSeparationRow[] {
       plannedDate: s.plannedDate,
       dueDate: d.kit!.dueDate,
       isDueToday: Boolean(same) && d.kit!.status === KitSeparationStatus.PENDING,
-      isLate: Boolean(due && due < today && !same) && d.kit!.status === KitSeparationStatus.PENDING,
+      isLate: Boolean(due && sp(due) < sp(today)) && d.kit!.status === KitSeparationStatus.PENDING,
       items:
-        s.id === 'sch-1'
+        carOf(s.vehicleCode).technology !== 'EBUS'
           ? [
               { materialCode: 'OLEO-15W40', materialDescription: 'Óleo motor 15W40', quantity: 28, unit: 'L' },
               { materialCode: 'FIL-OL-01', materialDescription: 'Filtro de óleo', quantity: 1, unit: 'un' },

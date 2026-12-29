@@ -1643,8 +1643,11 @@ export function AdherenceHistory({
 export function PreventiveMonthsChart({
   months,
   labels,
+  noLabels = false,
 }: {
   months: PreventiveBurndownMonth[];
+  /** Sem o percentual sobre as barras (gráfico baixo, em que o rótulo cairia sobre a barra vizinha): fica no balão. */
+  noLabels?: boolean;
   /** `overdueInMonth` e `executedAfterMonth`: as atrasadas como o cartão do mês mostra e as feitas depois de o mês fechar. */
   labels: { months: readonly string[]; planned: string; executed: string; executedInMonth: string; overdue: string; overdueInMonth: string; executedAfterMonth: string; adherence: string; toDate: string };
 }) {
@@ -1658,12 +1661,12 @@ export function PreventiveMonthsChart({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const check = () => setRoomy((el.clientWidth - 48) / Math.max(1, rows.length) >= 38);
+    const check = () => setRoomy(!noLabels && (el.clientWidth - 48) / Math.max(1, rows.length) >= 38);
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [rows.length]);
+  }, [rows.length, noLabels]);
   return (
     <div className="chart chart--fill" ref={box}>
       <Legend

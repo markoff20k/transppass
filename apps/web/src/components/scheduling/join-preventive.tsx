@@ -128,8 +128,9 @@ export function JoinPreventiveButton({ r, onClick, urgent = false }: { r: Preven
         </>
       }
     >
-      <button type="button" className={`tp-btn ${urgent ? 'tp-btn--attention' : 'tp-btn--ghost'} tp-btn--sm`} onClick={onClick}>
-        Encaixar preventiva
+      <button type="button" className={`tp-btn ${urgent ? 'tp-btn--attention' : 'tp-btn--ghost'} tp-btn--sm`} onClick={onClick} aria-label="Encaixar preventiva">
+        {/* Em tabela estreita o rótulo encurta para "Encaixar" (a dica e o leitor de tela seguem com o nome inteiro). */}
+        <span>Encaixar<span className="jp-long"> preventiva</span></span>
       </button>
     </ActionTip>
   );

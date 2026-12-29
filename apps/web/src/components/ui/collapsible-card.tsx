@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useI18n } from '@/i18n/i18n.context';
 import { useUiPref } from '@/features/auth/use-ui-pref';
+import './collapsible-card.css';
 
 /**
  * Cartão que recolhe e expande pelo botão no canto do cabeçalho. O estado
@@ -10,6 +11,16 @@ import { useUiPref } from '@/features/auth/use-ui-pref';
  * o que ele carrega (título, legenda, filtros); o corpo some com animação de
  * altura e sai da ordem de tabulação.
  */
+/**
+ * Resumo de uma linha do cartão, para o cabeçalho: só aparece com o cartão recolhido, no lugar da
+ * legenda, e diz o que há dentro ("9 paradas · 2 não pararam"). Vai dentro do primeiro bloco do `head`,
+ * logo depois do título. Com ele, as ferramentas do cabeçalho (filtros, seletor) somem enquanto o
+ * cartão está recolhido: recolhido, o cabeçalho é título, resumo e o botão de abrir.
+ */
+export function CardSummary({ children }: { children: ReactNode }) {
+  return <span className="ccard__sum">{children}</span>;
+}
+
 export function CollapsibleCard({
   id,
   className,

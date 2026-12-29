@@ -9471,7 +9471,8 @@ a.sq-link { display: inline-block; padding: 5px; margin: -5px; }
 .ia-edge.is-back .ia-edge__orb { transition: transform 0.6s cubic-bezier(0.34, 1.45, 0.5, 1); }
 /* Telas de fila (Almoxarifado, Limpeza, Triagem, Socorro): a coluna "Próximo passo" vai até a borda e a esfera
    cobria o botão da linha. Nelas a esfera fica recolhida na borda, como na rolagem, e sai inteira no hover ou no foco. */
-body:has(.sq-card:not(.sq-card--tv)) .ia-edge:not(:hover):not(:focus-visible) .ia-edge__orb { transform: translateX(54px); transition: transform 0.32s cubic-bezier(0.4, 0, 0.6, 1); }
+body:has(.sq-card:not(.sq-card--tv)) .ia-edge:not(:hover):not(:focus-visible) .ia-edge__orb,
+body:has(.pv-l2) .ia-edge:not(:hover):not(:focus-visible) .ia-edge__orb { transform: translateX(54px); transition: transform 0.32s cubic-bezier(0.4, 0, 0.6, 1); }
 /* A forma gira devagar; a luz passeia por dentro. */
 .ia-orb__spin { transform-box: fill-box; transform-origin: center; animation: ia-orb-spin 22s linear infinite; }
 .ia-orb__light { transform-box: fill-box; transform-origin: center; mix-blend-mode: screen; }

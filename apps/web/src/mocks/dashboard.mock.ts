@@ -7,6 +7,10 @@ import {
   type DashboardData,
   type DashboardVehicle,
   type FailureEventSummary,
+  type PreventiveBurndown,
+  type PreventiveBurndownItem,
+  type PreventiveBurndownMonth,
+  type PreventiveBurndownPoint,
 } from '@app/shared';
 import { catalogItems, users, vehicles } from './fixtures';
 import { composeFailureCode, describeFailureCode } from '@app/shared';
@@ -578,7 +582,146 @@ const WIDGET_SAMPLE: Record<
   },
 };
 
+/**
+ * Burndown das preventivas do mês (cartão do Dashboard e da tela Preventiva): 64 planejadas, com a
+ * série dia a dia até hoje. Num período de vários meses, os números somam os meses e a série vem vazia.
+ */
+function preventiveBurndown(month: string, fromMonth: string): PreventiveBurndown {
+  const today = now().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const thisMonth = today.slice(0, 7);
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const closed = month < thisMonth;
+  const asOfDay = closed ? lastDay : month === thisMonth ? Number(today.slice(8, 10)) : 0;
+  const planned = 64;
+  const dayIso = (d: number) => `${month}-${String(d).padStart(2, '0')}`;
+  // Vencem ao longo do mês em ritmo constante; a execução acompanha de perto e perde o passo na reta final.
+  const dueAt = (d: number) => Math.round((planned * d) / lastDay);
+  const doneAt = (d: number) => Math.min(dueAt(d), Math.round(dueAt(d) * (d <= lastDay * 0.6 ? 0.94 : 0.94 - 0.2 * ((d - lastDay * 0.6) / (lastDay * 0.4)))));
+  const series: PreventiveBurndownPoint[] = Array.from({ length: lastDay }, (_, i) => {
+    const d = i + 1;
+    return {
+      day: dayIso(d),
+      idealRemaining: Math.round((planned * (lastDay - d)) / (lastDay - 1) * 10) / 10,
+      remaining: d <= asOfDay ? planned - doneAt(d) : null,
+      dueCumulative: dueAt(d),
+      executedDay: d <= asOfDay ? Math.max(0, doneAt(d) - (d > 1 ? doneAt(d - 1) : 0)) : 0,
+    };
+  });
+  const dueToDate = asOfDay ? dueAt(asOfDay) : 0;
+  const executed = asOfDay ? doneAt(asOfDay) : 0;
+  const overdue = dueToDate - executed;
+  const adherenceToDate = dueToDate ? Math.round((executed / dueToDate) * 1000) / 10 : null;
+  const pkgNames = ['Inspeção I — 7.500 km', 'Revisão A — 15.000 km', 'Revisão C — 60.000 km'];
+  // Os itens seguem a série: a janela i vence no primeiro dia em que o acumulado a alcança; das que já
+  // venceram, as primeiras (tantas quantas a série dá como executadas) têm serviço e as outras estão atrasadas.
+  const monthItems: PreventiveBurndownItem[] = Array.from({ length: planned }, (_, i) => {
+    const dueDay = Array.from({ length: lastDay }, (_, d) => d + 1).find((d) => dueAt(d) >= i + 1) ?? lastDay;
+    const status = dueDay > asOfDay ? 'pending' : i < executed ? (i % 7 === 3 ? 'late' : 'done') : 'overdue';
+    const v = vehicles[i % vehicles.length]!;
+    const triggerKm = 15_000 * (4 + (i % 9));
+    return {
+      vehicleId: v.id,
+      vehicleCode: v.code,
+      ccoPrefix: null,
+      vehicleStatus: VehicleStatus.IN_LINE,
+      packageId: `pkg-${(i % 3) + 1}`,
+      packageName: pkgNames[i % 3]!,
+      triggerKm,
+      limitKm: triggerKm + 500,
+      dueDate: dayIso(dueDay),
+      status,
+      executedAt: status === 'done' || status === 'late' ? `${dayIso(dueDay)}T14:00:00.000Z` : null,
+      executedKm: status === 'done' || status === 'late' ? triggerKm + (status === 'late' ? 780 : 120) : null,
+      source: status === 'done' || status === 'late' ? 'os' : null,
+      carried: false,
+      executedAfterClose: false,
+      kmPastLimit: status === 'overdue' ? 140 + i * 37 : status === 'pending' ? -(300 + i * 11) : null,
+      superseded: false,
+      scheduleId: null,
+      scheduleStatus: null,
+    };
+  });
+  // Herdadas: venceram em meses anteriores e chegaram a este sem serviço; 7 já feitas neste mês, 5 em aberto.
+  const carriedItems: PreventiveBurndownItem[] = monthItems.slice(0, 12).map((it, i) => ({
+    ...it,
+    vehicleId: vehicles[(i + 2) % vehicles.length]!.id,
+    vehicleCode: vehicles[(i + 2) % vehicles.length]!.code,
+    dueDate: `${new Date(Date.UTC(y, m - 2, 20 + (i % 8))).toISOString().slice(0, 10)}`,
+    status: i < 7 ? 'late' : 'overdue',
+    executedAt: i < 7 ? `${dayIso(Math.min(lastDay, 2 + i))}T14:00:00.000Z` : null,
+    executedKm: i < 7 ? it.triggerKm + 900 + i * 40 : null,
+    source: i < 7 ? 'os' : null,
+    carried: true,
+    kmPastLimit: i < 7 ? null : 600 + i * 90,
+  }));
+  const items = [...monthItems, ...carriedItems];
+  const count = (st: PreventiveBurndownItem['status']) => monthItems.filter((x) => x.status === st).length;
+  const range = fromMonth !== month;
+  const monthsBack = range ? Math.max(1, (y - Number(fromMonth.slice(0, 4))) * 12 + m - Number(fromMonth.slice(5, 7))) : 5;
+  const history: PreventiveBurndownMonth[] = Array.from({ length: monthsBack + 1 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - (monthsBack - i), 1));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const last = i === monthsBack;
+    const p = last ? planned : 58 + ((i * 7) % 11);
+    const e = last ? executed : Math.round(p * (0.8 + ((i * 3) % 4) / 25));
+    return { month: key, planned: p, executed: e, executedInMonth: e, overdue: last ? overdue : p - e, overdueInMonth: last ? overdue : p - e, adherence: last ? adherenceToDate : Math.round((e / p) * 1000) / 10, partial: last && !closed };
+  });
+  const sum = (pick: (h: PreventiveBurndownMonth) => number) => history.reduce((acc, h) => acc + pick(h), 0);
+  // Os números do mês saem dos itens: o cartão e o painel de carros dizem o mesmo.
+  const total = range ? { planned: sum((h) => h.planned), executed: sum((h) => h.executed), overdue: sum((h) => h.overdue) } : { planned, executed: count('done') + count('late'), overdue: count('overdue') };
+  const lateDone = range ? Math.round(total.executed / 7) : count('late');
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null);
+  return {
+    month,
+    fromMonth,
+    range,
+    from: `${fromMonth}-01`,
+    to: dayIso(lastDay),
+    asOf: closed ? dayIso(lastDay) : today,
+    closed,
+    filter: { lot: null, package: null, group: null },
+    goal: 90,
+    kpis: {
+      planned: total.planned,
+      executed: total.executed,
+      executedOnTime: total.executed - lateDone,
+      executedLate: lateDone,
+      overdue: total.overdue,
+      pending: total.planned - total.executed - total.overdue,
+      adherence: pct(total.executed, total.planned),
+      onTimeRate: pct(total.executed - lateDone, total.planned),
+      dueToDate: range ? total.executed + total.overdue : dueToDate,
+      executedToDate: total.executed,
+      adherenceToDate: range ? pct(total.executed, total.executed + total.overdue) : adherenceToDate,
+      onTimeRateToDate: pct(total.executed - lateDone, range ? total.executed + total.overdue : dueToDate),
+      carried: carriedItems.length,
+      carriedExecuted: carriedItems.filter((x) => x.executedAt).length,
+      carriedOpen: carriedItems.filter((x) => !x.executedAt).length,
+      upcoming: closed ? 0 : Math.min(6, count('pending')),
+    },
+    series: range ? [] : series,
+    items,
+    upcoming: closed ? [] : monthItems.filter((x) => x.status === 'pending').slice(0, 6),
+    packages: pkgNames,
+    breakdown: {
+      lots: [
+        { key: 'E8', planned: 38, executed: Math.round(executed * 0.62), overdue: Math.round(overdue * 0.4), dueToDate: Math.round(dueToDate * 0.6), executedToDate: Math.round(executed * 0.62), adherence: pct(Math.round(executed * 0.62), Math.round(dueToDate * 0.6)) },
+        { key: 'AR9', planned: 26, executed: executed - Math.round(executed * 0.62), overdue: overdue - Math.round(overdue * 0.4), dueToDate: dueToDate - Math.round(dueToDate * 0.6), executedToDate: executed - Math.round(executed * 0.62), adherence: pct(executed - Math.round(executed * 0.62), dueToDate - Math.round(dueToDate * 0.6)) },
+      ],
+      packages: pkgNames.map((key, i) => ({ key, planned: [30, 24, 10][i]!, executed: Math.round(executed * [0.5, 0.36, 0.14][i]!), overdue: Math.round(overdue * [0.4, 0.4, 0.2][i]!), dueToDate: Math.round(dueToDate * [0.47, 0.38, 0.15][i]!), executedToDate: Math.round(executed * [0.5, 0.36, 0.14][i]!), adherence: pct(Math.round(executed * [0.5, 0.36, 0.14][i]!), Math.round(dueToDate * [0.47, 0.38, 0.15][i]!)) })),
+    },
+    history,
+  };
+}
+
 export const dashboardHandlers = [
+  http.get('*/api/dashboard/preventive-burndown', async ({ request }) => {
+    await delay();
+    const url = new URL(request.url);
+    const month = url.searchParams.get('month') ?? now().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(0, 7);
+    return HttpResponse.json(preventiveBurndown(month, url.searchParams.get('fromMonth') ?? month));
+  }),
   http.get('*/api/dashboard/mkbf-series', async ({ request }) => {
     await delay();
     const url = new URL(request.url);

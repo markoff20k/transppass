@@ -1,0 +1,76 @@
+/* Tela Preventiva, do geral ao detalhe: rótulos de nível e a frase de leitura do mês. */
+.pv-lv {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 0 0 -8px;
+  padding: 0 2px;
+}
+.pv-lv h2 {
+  margin: 0;
+  font-family: var(--tp-font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 22px;
+  letter-spacing: 0.01em;
+  color: var(--color-text);
+}
+.pv-lv span {
+  font-size: var(--tp-text-xs);
+  line-height: 22px;
+  color: var(--color-text-muted);
+}
+
+/* "N não pararam", "N atrasado": o atraso na cor de atraso, dentro da leitura do indicador. */
+.kc-me .pv-late {
+  font-weight: 700;
+  color: var(--color-pending-text);
+}
+
+.pv-read {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: -8px 0 0;
+  padding: 10px 16px;
+  border-radius: var(--tp-radius-md);
+  background: var(--color-surface-sunken);
+  font-size: var(--tp-text-base);
+  line-height: 20px;
+  color: var(--color-text);
+}
+.pv-read > i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+.pv-read b {
+  font-weight: 700;
+}
+.pv-read em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--color-pending-text);
+}
+.pv-read[data-tone='pending'] {
+  background: var(--color-pending-soft);
+}
+.pv-read[data-tone='pending'] > i {
+  background: var(--color-pending-solid);
+}
+.pv-read[data-tone='warn'] {
+  background: var(--color-warning-soft);
+}
+.pv-read[data-tone='warn'] > i {
+  background: var(--color-warning);
+}
+.pv-read[data-tone='good'] {
+  background: var(--color-success-soft);
+}
+.pv-read[data-tone='good'] > i {
+  background: var(--color-success);
+}

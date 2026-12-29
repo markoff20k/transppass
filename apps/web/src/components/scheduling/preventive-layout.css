@@ -1,0 +1,28 @@
+/* Tela Preventiva, nível Controle: o burndown e as paradas lado a lado (5:7), da mesma altura. Com as
+   paradas na visão Semana, elas ocupam a linha inteira e o burndown desce para a linha de baixo. */
+.pv-l2 {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--tp-space-4);
+  align-items: stretch;
+}
+@media (max-width: 1340px) {
+  .pv-l2 {
+    grid-template-columns: minmax(0, 4.5fr) minmax(0, 7.5fr);
+  }
+}
+.pv-l2--week {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pv-l2 > *,
+.pv-l2__stops {
+  min-width: 0;
+}
+.pv-l2__stops {
+  display: grid;
+}
+/* Recolhido, o cartão não estica até a altura do vizinho. */
+.pv-l2 .ccard.is-collapsed {
+  align-self: start;
+  min-height: 0;
+}

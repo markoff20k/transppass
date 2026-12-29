@@ -1,0 +1,26 @@
+/* Resumo de uma linha do cartão recolhido (CardSummary): entra no lugar da legenda e as ferramentas do
+   cabeçalho saem; recolhido, o cabeçalho é título, resumo e o botão de abrir. */
+.ccard__sum {
+  display: none;
+  font-size: var(--tp-text-sm);
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ccard__sum b {
+  font-weight: 700;
+  color: var(--color-text);
+}
+.ccard__sum em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--color-pending-text);
+}
+.ccard.is-collapsed .ccard__sum {
+  display: block;
+}
+.ccard.is-collapsed > .ccard__head:has(.ccard__sum) .chart__hint,
+.ccard.is-collapsed > .ccard__head:has(.ccard__sum) .tp-tip,
+.ccard.is-collapsed > .ccard__head:has(.ccard__sum) > :not(:first-child):not(.ccard__toggle) {
+  display: none;
+}
