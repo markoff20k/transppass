@@ -12,6 +12,8 @@
  * original fica (feia, mas verdadeira).
  */
 
+import { isDataBlock, readLinesOfDataBlock } from './answer-blocks';
+
 /** Quem ou o quê "chega": só o dado, nunca o carro ou a peça. */
 const DATA_NOUN = '(?:dados?|fichas?|km|quilometragem|viagens|consumo|medi[çc][ãa]o|medi[çc][õo]es|lan[çc]amentos?|registros?|informa[çc][ãa]o|informa[çc][õo]es|n[úu]meros?)';
 const ARRIVED = '(?:cheg(?:ou|aram|a|am|ar|arem|ado|ados|ada|adas)|foi recebid[oa]|foram recebid[oa]s)';
@@ -95,8 +97,9 @@ const clausesOf = (text: string) => text.split(/(?<=[.!?])\s+|\n+/);
 
 /**
  * O que o usuário lê como texto: tudo o que está fora dos blocos (antes, entre e depois deles) e o
- * conteúdo do bloco passo, que o painel mostra como frase, e o título e a base do bloco simulacao.
- * Os blocos de dado (numeros, barras, serie, perguntas, as linhas da simulação) ficam de fora.
+ * conteúdo do bloco passo, que o painel mostra como frase, o título e a base do bloco simulacao e o
+ * título e a nota dos blocos tabela e grafico. Os blocos de dado (numeros, barras, serie, perguntas,
+ * as linhas da simulação, as colunas e as linhas da tabela, os pontos do gráfico) ficam de fora.
  */
 function proseOf(text: string): string {
   const parts = text.split('```');
@@ -109,6 +112,8 @@ function proseOf(text: string): string {
       if (name === 'passo') return body.join('\n');
       // A simulação mostra o título e a base da conta como frase: também é texto lido.
       if (name === 'simulacao') return body.filter((l) => /^\s*(?:t[ií]tulo|base)\s*:/i.test(l)).map((l) => l.replace(/^\s*[^:]+:\s*/, '')).join('\n');
+      // A tabela e o gráfico mostram o título (nome da aba) e a nota do rodapé como frase.
+      if (isDataBlock(name)) return readLinesOfDataBlock(body);
       return '';
     })
     .join('\n');

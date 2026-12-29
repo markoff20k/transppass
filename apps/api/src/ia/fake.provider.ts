@@ -58,7 +58,9 @@ export class FakeProvider implements IaProvider {
         usage: { input: 1200, output: 60, cacheRead: 900, cacheWrite: 0 },
       };
     }
-    const text = chatAnswer(results);
+    // A pergunta que abriu a rodada (a última mensagem da pessoa com texto): desempata tabela e gráfico.
+    const question = [...req.messages].reverse().map((m) => (m.role === 'user' ? textOf(m) : '')).find((t) => t !== '') ?? '';
+    const text = chatAnswer(results, question);
     await stream(text, req.onText, req.signal);
     return {
       content: [{ type: 'text', text, citations: null }],
@@ -390,6 +392,8 @@ export function pickTool(
     [/\bfila\b|valeta|esperando/, () => pick('fila')],
     [/\bos\b|ordens? de servi[cç]o|atrasad/, () => pick('os_lista', /atrasad/.test(s) ? { soAtrasadas: true, ...carro } : carro)],
     [/triagem|sla|processo da oficina/, () => pick('indicadores_oficina', period)],
+    // "Como ficou a disponibilidade ao longo do mês?": a operação dia a dia, que a resposta simulada desenha em gráfico.
+    [/ao longo d|evolu[cç][aã]o|tend[êe]ncia/, () => pick('serie_diaria', { de: daysAgo(29), ate: today() })],
     [/quebra|evento|falha|defeito/, () => pick('eventos', { de: daysAgo(7), ate: today(), ...carro })],
     [/mkbf/, () => pick('mkbf_cartao', period)],
     [/dia a dia|por dia/, () => pick('serie_diaria', period)],
@@ -457,8 +461,10 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
  * um parágrafo curto, um bloco de números, um de barras ou de série, o próximo
  * passo e as perguntas de continuação. Os números saem do que as consultas
  * devolveram; quando o resultado não tem o bastante, a resposta diz isso, sem número de exemplo.
+ * Lista com 4 ou mais registros vira o bloco tabela e série no tempo com 6 ou mais pontos vira o
+ * bloco grafico (os dois blocos da Mesa de análise), no lugar das barras.
  */
-function chatAnswer(results: { name: string; content: string }[]): string {
+function chatAnswer(results: { name: string; content: string }[], question = ''): string {
   const street = results.find((r) => r.name === 'contexto_da_rua');
   if (street) return streetAnswer(parseObj(street.content));
   const sim = results.map((r) => parseObj(r.content)).find((v) => typeof v?.blocoSimulacao === 'string');
@@ -476,11 +482,13 @@ function chatAnswer(results: { name: string; content: string }[]): string {
       ? nums.map((n) => `${cell(n.label)} | ${fmtBr(n.value)}`)
       : null;
 
-  const bars = parsed.flatMap(categoryBars).slice(0, 6);
+  const big = bigBlock(results, question);
+  const bars = big ? [] : parsed.flatMap(categoryBars).slice(0, 6);
   const visual =
-    bars.length >= 2
+    big ??
+    (bars.length >= 2
       ? ['```barras', 'titulo: O que as consultas devolveram', ...bars.map((b) => `${cell(b.label)} | ${fmtBr(b.value)}`), '```']
-      : [];
+      : []);
 
   return [
     through ? `${intro} ${through}` : intro,
@@ -496,9 +504,206 @@ function chatAnswer(results: { name: string; content: string }[]): string {
     '',
     '```perguntas',
     'Quais carros mais quebraram?',
-    'Comparar E8 e AR9',
+    'Como ficou a operação ao longo do mês?',
     '```',
   ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Os blocos tabela e grafico da resposta simulada: só o que as consultas devolveram.
+
+type FakeRecord = Record<string, unknown>;
+interface FakeList {
+  /** O nome da lista no resultado (a chave mais próxima que não é genérica). */
+  name: string;
+  tool: string;
+  rows: FakeRecord[];
+}
+
+const GENERIC_KEYS = new Set(['itens', 'linhas', 'lista', 'colunas', 'rows']);
+const isRecord = (x: unknown): x is FakeRecord => !!x && typeof x === 'object' && !Array.isArray(x);
+const isPrimitive = (x: unknown) => x === null || x === undefined || typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean';
+
+/** As listas de registros de um resultado, até três níveis: lista de objetos ou o par "colunas" + "linhas". */
+function recordLists(v: unknown, tool: string, name: string, depth = 0): FakeList[] {
+  if (!isRecord(v) || depth > 3) return [];
+  const out: FakeList[] = [];
+  const cols = v.colunas;
+  const lines = v.linhas;
+  if (Array.isArray(cols) && cols.every((c) => typeof c === 'string') && Array.isArray(lines) && lines.every(Array.isArray)) {
+    out.push({ name, tool, rows: (lines as unknown[][]).map((l) => Object.fromEntries((cols as string[]).map((c, i) => [c, l[i] ?? null]))) });
+  }
+  for (const [k, x] of Object.entries(v)) {
+    const label = GENERIC_KEYS.has(k) ? name : k;
+    if (Array.isArray(x)) {
+      if (k !== 'linhas' && x.length > 0 && x.every(isRecord)) out.push({ name: label, tool, rows: x as FakeRecord[] });
+    } else if (isRecord(x)) out.push(...recordLists(x, tool, label, depth + 1));
+  }
+  return out;
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_MONTH = /^\d{4}-\d{2}$/;
+const BR_DAY = /^\d{2}\/\d{2}\/\d{4}$/;
+const TIME_KEYS = ['dia', 'data', 'semana', 'mes', 'mês'];
+/** A coluna do tempo de uma lista: pelo nome ou por todas as células serem dia ou mês. */
+function timeKeyOf(rows: FakeRecord[]): string | null {
+  const keys = Object.keys(rows[0] ?? {});
+  const isDate = (x: unknown) => typeof x === 'string' && (ISO_DAY.test(x) || ISO_MONTH.test(x) || BR_DAY.test(x));
+  const dated = keys.find((k) => rows.every((r) => isDate(r[k])));
+  return dated ?? keys.find((k) => TIME_KEYS.includes(k.toLowerCase()) && rows.every((r) => typeof r[k] === 'string' || typeof r[k] === 'number')) ?? null;
+}
+
+const WORDS: Record<string, string> = { mkbf: 'MKBF', os: 'OS', pam: 'PAM', cco: 'CCO' };
+/** "horasIndisponiveis" → "Horas indisponiveis"; "disponibilidadePct" → "Disponibilidade". */
+function humanize(key: string): string {
+  const words = key
+    .replace(/_/g, ' ')
+    .replace(/([a-zà-ú0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w && w !== 'pct')
+    .map((w) => WORDS[w] ?? w);
+  const s = words.join(' ').replace(/[|:~]/g, ' ').trim() || 'Valor';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+/** O título do bloco: até 32 letras, terminando no fim de uma palavra. */
+function blockTitle(s: string): string {
+  if (s.length <= 32) return s;
+  const head = s.slice(0, 33);
+  const at = head.lastIndexOf(' ');
+  return (at >= 12 ? head.slice(0, at) : s.slice(0, 32)).trim();
+}
+/** Célula da tabela: sem barra vertical, sem til e sem quebra de linha; vazia vira travessão. */
+const tableCell = (s: string) => s.replace(/[|~\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || '—';
+const unitOf = (key: string) => (/pct$/i.test(key) ? '%' : /(^|[a-z])km$/i.test(key) || /^km(?!Por)/.test(key) ? 'km' : null);
+const fmtCell = (v: number, key: string) => {
+  const unit = unitOf(key);
+  return `${fmtBr(v)}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`;
+};
+
+/** O tom do selo pelas cores de estado do sistema; sem pista, espera. */
+function sealTone(text: string): string {
+  const s = text.toLowerCase();
+  if (/cr[íi]tic|seguran[çc]a/.test(s)) return 'ruim';
+  if (/vencid|atras/.test(s)) return 'atraso';
+  if (/pe[çc]a|bacalhau|estoque/.test(s)) return 'peca';
+  if (/servi[çc]o|execu|andamento/.test(s)) return 'execucao';
+  if (/conclu|liberad|em dia|na meta|encerrad|pront|no prazo/.test(s)) return 'bom';
+  return 'espera';
+}
+
+const TABLE_MAX_ROWS = 60;
+const CAR_KEY = /^(?:carro|prefixo)$/i;
+const SEAL_KEY = /situa[çc][aã]o|status|faixa|estado/i;
+
+/** O bloco tabela de uma lista: de 2 a 8 colunas de valor simples, uma célula por coluna em toda linha. */
+function tableBlock(list: FakeList): string[] | null {
+  if (list.rows.length < 4) return null;
+  const keys = [...new Set(list.rows.slice(0, 20).flatMap((r) => Object.keys(r)))].filter(
+    (k) => list.rows.every((r) => isPrimitive(r[k])) && list.rows.some((r) => r[k] !== null && r[k] !== undefined && r[k] !== ''),
+  );
+  const values = (k: string) => list.rows.map((r) => r[k]).filter((x) => x !== null && x !== undefined && x !== '');
+  const carKey = keys.find((k) => CAR_KEY.test(k) && values(k).every((x) => /^\d{2,5}$/.test(String(x))));
+  // Modelo e tecnologia viram a linha de apoio do carro, não colunas.
+  const support = carKey ? keys.filter((k) => /^(?:modelo|tecnologia)$/i.test(k) && values(k).every((x) => typeof x === 'string')) : [];
+  const cols = [...(carKey ? [carKey] : []), ...keys.filter((k) => k !== carKey && !support.includes(k))].slice(0, 8);
+  if (cols.length < 2) return null;
+  const typeOf = (k: string): 'carro' | 'num' | 'selo' | null => {
+    if (k === carKey) return 'carro';
+    const vals = values(k);
+    if (vals.every((x) => typeof x === 'number')) return 'num';
+    // Selo só quando todo texto cabe num selo (até 15 letras).
+    if (SEAL_KEY.test(k) && vals.every((x) => typeof x === 'string' && x.trim().length <= 15)) return 'selo';
+    return null;
+  };
+  const types = new Map(cols.map((k) => [k, typeOf(k)]));
+  const cellOf = (r: FakeRecord, k: string): string => {
+    const x = r[k];
+    if (x === null || x === undefined || x === '') return '—';
+    if (typeof x === 'boolean') return x ? 'Sim' : 'Não';
+    const type = types.get(k);
+    if (type === 'carro') {
+      const under = support.map((s) => (typeof r[s] === 'string' ? tableCell(r[s] as string) : '')).filter((s) => s && s !== '—').join(' · ');
+      return under ? `${tableCell(String(x))} ~ ${under}` : tableCell(String(x));
+    }
+    if (typeof x === 'number') return Number.isFinite(x) ? fmtCell(x, k) : '—';
+    const text = tableCell(ISO_DAY.test(String(x)) ? brDay(String(x)) : String(x));
+    return type === 'selo' && text !== '—' ? `${text} ~ ${sealTone(text)}` : text;
+  };
+  const shown = list.rows.slice(0, TABLE_MAX_ROWS);
+  const note = list.rows.length > shown.length ? `Mostrando ${shown.length} de ${list.rows.length}.` : `Modo de teste: lista da consulta ${list.tool}.`;
+  return [
+    '```tabela',
+    `titulo: ${blockTitle(humanize(list.name))}`,
+    `colunas: ${cols.map((k) => `${humanize(k)}${types.get(k) ? `:${types.get(k)}` : ''}`).join(' | ')}`,
+    ...shown.map((r) => cols.map((k) => cellOf(r, k)).join(' | ')),
+    `nota: ${note}`,
+    '```',
+  ];
+}
+
+/** O rótulo do ponto: "2026-12-01" e "01/12/2026" → "01/12"; "2026-12" → "12/2026". */
+const brDay = (s: string) => (ISO_DAY.test(s) ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : ISO_MONTH.test(s) ? `${s.slice(5, 7)}/${s.slice(0, 4)}` : BR_DAY.test(s) ? s.slice(0, 5) : s);
+const CHART_MIN_POINTS = 6;
+const CHART_MAX_POINTS = 120;
+/** O que a pergunta cita escolhe a coluna do gráfico; sem citação, a primeira coluna de número. */
+const CHART_SUBJECTS: [RegExp, RegExp][] = [
+  [/disponibilidade/, /disponibilidade/i],
+  [/frota apta/, /frotaapta/i],
+  [/quebra/, /^quebras$/i],
+  [/mkbf/, /mkbf/i],
+  [/perdid/, /perdidas/i],
+  [/\bkm\b|quilometr/, /^km$/i],
+  [/diesel|km\/l/, /diesel/i],
+  [/el[ée]tric|kwh/, /eletrico/i],
+];
+const COUNT_KEY = /quebras|eventos|viagens|socorros|fichas|retidos|carros|^os/i;
+
+/** O bloco grafico de uma lista com coluna de tempo: um valor por ponto, dia sem dado fica sem ponto. */
+function chartBlock(list: FakeList, question: string): string[] | null {
+  const timeKey = timeKeyOf(list.rows);
+  if (!timeKey) return null;
+  const numeric = Object.keys(list.rows[0] ?? {}).filter((k) => k !== timeKey && list.rows.some((r) => typeof r[k] === 'number') && list.rows.every((r) => r[k] === null || r[k] === undefined || typeof r[k] === 'number'));
+  const q = question.toLowerCase();
+  const asked = CHART_SUBJECTS.filter(([re]) => re.test(q)).map(([, key]) => numeric.find((k) => key.test(k))).find((k) => k !== undefined);
+  const key = asked ?? numeric[0];
+  if (!key) return null;
+  const points = list.rows.filter((r) => typeof r[key] === 'number' && Number.isFinite(r[key] as number)).slice(-CHART_MAX_POINTS);
+  if (points.length < CHART_MIN_POINTS) return null;
+  const unit = unitOf(key);
+  return [
+    '```grafico',
+    `titulo: ${blockTitle(`${humanize(key)} por ${humanize(timeKey).toLowerCase()}`)}`,
+    `tipo: ${COUNT_KEY.test(key) && !unit ? 'barras' : 'linha'}`,
+    ...(unit ? [`unidade: ${unit}`] : []),
+    `serie: ${humanize(key)}`,
+    ...points.map((r) => `${tableCell(brDay(String(r[timeKey])))} | ${(r[key] as number).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`),
+    `nota: Modo de teste: pontos da consulta ${list.tool}.`,
+    '```',
+  ];
+}
+
+const ASKS_CHART = /ao longo d|evolu[cç][aã]o|tend[êe]ncia|dia a dia|por dia|por semana|m[êe]s a m[êe]s|gr[áa]fico/;
+const ASKS_TABLE = /\bquais\b|\bque carros\b|\blista|\btabela\b|\bquem\b/;
+
+/**
+ * O bloco grande da resposta simulada. Lista com coluna de tempo é gráfico; as outras são tabela.
+ * A pergunta só desempata: "quais carros" pede a tabela, "ao longo do mês" pede o gráfico.
+ */
+function bigBlock(results: { name: string; content: string }[], question: string): string[] | null {
+  const lists = results.flatMap((r) => recordLists(parseObj(r.content), r.name, r.name));
+  const q = question.toLowerCase();
+  const first = (make: (l: FakeList) => string[] | null, from: FakeList[]) => from.map(make).find((b): b is string[] => b !== null) ?? null;
+  // Série no tempo é a lista que dá gráfico e não é carro a carro; o resto é lista de registros.
+  const isSeries = (l: FakeList) => !Object.keys(l.rows[0] ?? {}).some((k) => CAR_KEY.test(k)) && chartBlock(l, q) !== null;
+  const timed = lists.filter(isSeries);
+  const plain = lists.filter((l) => !isSeries(l));
+  const chart = () => first((l) => chartBlock(l, q), timed);
+  const table = () => first(tableBlock, plain) ?? (ASKS_TABLE.test(q) && !ASKS_CHART.test(q) ? first(tableBlock, timed) : null);
+  if (ASKS_CHART.test(q)) return chart() ?? table();
+  if (ASKS_TABLE.test(q)) return table() ?? chart();
+  return table() ?? chart();
 }
 
 /**

@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { IaToolsService } from './ia-tools.service';
 import { EMPTY_USAGE, IA_PROVIDER, addUsage, describeProviderError, type IaProvider } from './ia-provider';
 import { sanitizeHistory, trimToolResults } from './ia-history';
+import { closeCutAnswer, dataBlockCount } from './answer-blocks';
 import { RECENT_QUESTIONS_MAX_PAGES, RECENT_QUESTIONS_SCAN, type AnswerRow, type RecentQuestionRow, legacyCandidates, recentQuestionsOf } from './recent-questions';
 import { coverageJargonCorrection, coverageJargonIn, usesCoverageJargon } from './coverage-guard';
 import { deniedSystemData, deniesSystemData, stripSystemDenial, systemDenialCorrection } from './denial-guard';
@@ -33,7 +34,14 @@ import { DUAS_CONTAS } from './tools/fuel-and-trips';
 
 /** Quantas idas às ferramentas uma resposta pode ter antes de o agente ser obrigado a concluir. */
 const MAX_TOOL_ROUNDS = 8;
+/**
+ * O teto de cada rodada do modelo, raciocínio e texto juntos. Uma tabela de 60 linhas e 8 colunas
+ * gasta cerca de 5 mil; o prompt limita a tabela a 60 linhas e o gráfico a 120 pontos para caber
+ * com folga. Resposta que mesmo assim para no teto é fechada com aviso (closeCutAnswer).
+ */
 const MAX_TOKENS = 16000;
+/** O tamanho máximo do termo da busca de conversas. */
+const CONVERSATION_SEARCH_MAX = 120;
 /** Quantas mensagens anteriores voltam para o modelo (as mais recentes). */
 const HISTORY_LIMIT = 24;
 
@@ -68,9 +76,18 @@ export class IaService {
 
   // --- Conversas -------------------------------------------------------------
 
-  async listConversations(userId: string): Promise<IaConversation[]> {
+  /**
+   * As conversas da própria pessoa, da mais recente para a mais antiga, até 40. Com `q` (a busca da
+   * Mesa de análise), só as que têm o termo no título ou em alguma pergunta que a pessoa fez nelas,
+   * sem diferenciar maiúsculas: a busca roda aqui porque a lista é limitada e filtrar só as 40 da
+   * tela esconderia as conversas antigas.
+   */
+  async listConversations(userId: string, q?: string): Promise<IaConversation[]> {
+    const term = q?.trim().slice(0, CONVERSATION_SEARCH_MAX);
     const rows = await this.prisma.aiConversation.findMany({
-      where: { userId },
+      where: term
+        ? { userId, OR: [{ title: { contains: term, mode: 'insensitive' } }, { messages: { some: { role: 'user', text: { contains: term, mode: 'insensitive' } } } }] }
+        : { userId },
       orderBy: { updatedAt: 'desc' },
       take: 40,
       include: { _count: { select: { messages: true } } },
@@ -192,6 +209,7 @@ export class IaService {
     let usage: IaUsage = EMPTY_USAGE;
     let text = '';
     let error: string | null = null;
+    let cut = false;
 
     try {
       for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
@@ -219,6 +237,7 @@ export class IaService {
           emit({ type: 'text', delta: text ? '' : note });
           break;
         }
+        cut = result.stopReason === 'max_tokens';
         const toolUses = result.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
         if (toolUses.length === 0 || result.stopReason !== 'tool_use') break;
         if (result.stopReason === 'tool_use' && toolUses.length > 0 && result.content.some((b) => b.type === 'text')) {
@@ -251,6 +270,13 @@ export class IaService {
         error = describeProviderError(err);
         this.log.warn(`resposta falhou (${this.provider.kind}): ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`);
       }
+    }
+
+    // A resposta parou no teto de tamanho: o bloco que ficou aberto (uma tabela longa, por exemplo) é
+    // fechado na última linha inteira e a pessoa é avisada. Nunca fica bloco cortado no meio.
+    if (!error && cut && text.trim()) {
+      this.log.warn(`resposta parou no teto de ${MAX_TOKENS} tokens (${text.length} caracteres de texto); bloco aberto fechado`);
+      text = closeCutAnswer(text);
     }
 
     const beforeGuards = turns.length;
@@ -348,6 +374,7 @@ export class IaService {
     this.log.warn(`resposta ${rule.why}; refazendo`);
     let rewritten = '';
     let usage: IaUsage = EMPTY_USAGE;
+    let complete = true;
     try {
       const last = messages[messages.length - 1];
       // A correção entra depois da resposta dada; se a conversa parou num resultado de consulta, vai junto dele.
@@ -363,10 +390,13 @@ export class IaService {
         signal,
       });
       usage = result.usage;
+      complete = result.stopReason !== 'max_tokens';
     } catch (err) {
       this.log.warn(`a correção da resposta falhou: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
     }
-    const ok = rewritten.trim().length > 0 && !rule.wrong(rewritten);
+    // A reescrita só vale inteira e sem perder dado: se parou no teto de tamanho ou voltou com menos
+    // tabelas e gráficos do que a resposta tinha, fica a original (com a frase tirada, quando é o caso).
+    const ok = rewritten.trim().length > 0 && complete && dataBlockCount(rewritten) >= dataBlockCount(text) && !rule.wrong(rewritten);
     return { text: ok ? rewritten.trim() : rule.strip(text), usage };
   }
 
@@ -474,10 +504,45 @@ COMO VOCÊ RESPONDE
 - Comece pela resposta. Depois o porquê, em até 3 pontos. Cite sempre o período e de onde vem o número, pelo nome do cartão ou da tela (ex.: "cartão MKBF, 01/12 a 19/12").
 - ${CAR_REF_GLOSSARY} Ao chamar uma ferramenta, passe o carro como a pessoa escreveu (prefixo, número ou placa): a ferramenta resolve. "Carro não encontrado" é resposta, nunca zero quebras.
 - Números no padrão brasileiro: 1.366.513 km, 3,2%, 1,70 km/l. Datas como 18/11. Use **negrito** só no número principal. Listas curtas com "-". Sem títulos e sem tabelas em markdown: comparações vão nos blocos abaixo.
-- O texto antes dos blocos tem no máximo 2 frases. Depois vêm os blocos, cada um cercado por três crases com o nome do bloco na primeira linha (ex.: \`\`\`numeros ... \`\`\`). Os blocos usam SÓ números que as ferramentas devolveram (nunca estime, arredonde para outra ordem de grandeza ou complete com exemplo). No máximo 3 blocos visuais (numeros, barras, serie, simulacao) por resposta; passo e perguntas não contam nesse limite. Números dentro dos blocos no padrão brasileiro (1.234,5). Separe as colunas com " | ". Não escreva nada fora do formato dentro de um bloco.
+- O texto antes dos blocos tem no máximo 2 frases. Depois vêm os blocos, cada um cercado por três crases com o nome do bloco na primeira linha (ex.: \`\`\`numeros ... \`\`\`). Os blocos usam SÓ números que as ferramentas devolveram (nunca estime, arredonde para outra ordem de grandeza ou complete com exemplo). No máximo 3 blocos visuais (numeros, barras, serie, simulacao, tabela, grafico) por resposta; passo e perguntas não contam nesse limite. Números dentro dos blocos no padrão brasileiro (1.234,5). Separe as colunas com " | ". Não escreva nada fora do formato dentro de um bloco.
 - \`\`\`numeros: quando houver de 2 a 4 números principais, de preferência com comparação. Uma linha por número: "rótulo | valor | variação | tom", tom = bom, ruim ou neutro (variação e tom são opcionais). Ex.: "Quebras | 275 | +61% | ruim".
 - \`\`\`barras: ranking ou comparação por categoria (carros, sistemas, linhas, lotes). Primeira linha "titulo: ...", opcional "legenda: ..."; depois até 6 linhas "rótulo | valor atual | valor anterior | variação | tom" (anterior, variação e tom opcionais). Ex.: "Ar-condicionado | 58 | 21 | +176% | ruim".
-- \`\`\`serie: evolução no tempo (por dia, semana ou mês). Primeira linha "titulo: ...", opcional "meta: número"; depois até 31 linhas "rótulo do ponto | valor". Ex.: "01/12 | 3.900".
+- \`\`\`serie: tendência curta no tempo (por dia, semana ou mês), com menos de 6 pontos; com 6 pontos ou mais, use grafico. Primeira linha "titulo: ...", opcional "meta: número"; depois até 5 linhas "rótulo do ponto | valor". Ex.: "01/12 | 3.900".
+- \`\`\`tabela: lista de carros, itens, peças, OS ou linhas com 4 ou mais linhas e 2 ou mais atributos por linha. Essa lista vai SEMPRE em tabela, nunca em tópicos com "-" nem em tabela de markdown. Com menos de 4 linhas ou um atributo só, fique com texto, numeros ou barras. O formato, nesta ordem:
+  - "titulo: ..." obrigatório, curto (até 32 letras), sem ponto final: é o nome da aba quando a tabela abre no quadro.
+  - "colunas: ..." obrigatória, de 2 a 8 colunas separadas por " | ", cada uma "Nome" ou "Nome:tipo". Sem tipo é texto. Tipo "num": número (quantidade, km, horas, R$, %), no padrão brasileiro, com a unidade na própria célula. Tipo "carro": o prefixo do CCO como a ferramenta devolveu (81759) e só ele na linha principal, nunca a placa; modelo e tecnologia vão na linha de apoio. Tipo "selo": a situação do item, escrita "Texto ~ tom".
+  - Uma linha por item, com uma célula para cada coluna, na mesma ordem, separadas por " | ". Toda linha tem o mesmo número de células que "colunas"; linha com célula a mais ou a menos é descartada pela tela. Célula sem valor é "—". Nenhuma célula contém "|".
+  - Em qualquer célula, " ~ " separa a linha principal de uma linha de apoio menor (ex.: "81759 ~ Millennium V · Diesel", "491 km ~ meta 5.000 km"). Na coluna "selo", o que vem depois de " ~ " é o tom. Fora desses dois usos, não escreva "~" na célula (para valor aproximado, "cerca de 3 h").
+  - Tom do selo, pelas cores de estado do sistema: atraso (atrasada, vencida, prazo vencido), espera (aguardando, na fila, pendente, na tolerância), peca (aguardando peça, Bacalhau, estoque), execucao (em serviço, em andamento), bom (concluída, liberada, em dia, na meta), ruim (só o que é crítico: segurança, carro crítico). Sem tom vale espera. Texto do selo com até 15 letras.
+  - "nota: ..." opcional, por último, uma frase só. Lista parcial diz aqui "Mostrando N de M.".
+  - Até 60 linhas por tabela. Havendo mais, entram as 60 mais relevantes para a pergunta e a nota diz "Mostrando 60 de M."; ofereça o restante por lote, tecnologia ou faixa.
+  Ex. (encurtado, só para mostrar o formato):
+\`\`\`tabela
+titulo: Carros que derrubaram o MKBF
+colunas: Carro:carro | Quebras:num | MKBF do carro:num | Falha mais repetida | Preventiva:selo
+81759 ~ Millennium V · Diesel | 9 | 491 km ~ meta 5.000 km | Sistema de arrefecimento | Vencida ~ atraso
+81318 ~ eMillennium · Elétrico | 6 | 913 km ~ meta 10.000 km | Carregador de bordo | Na tolerância ~ espera
+nota: Mostrando 15 de 42.
+\`\`\`
+- \`\`\`grafico: um valor ao longo de dias, semanas ou meses com 6 pontos ou mais; é o gráfico com eixos que abre no quadro. O formato, nesta ordem:
+  - "titulo: ..." obrigatório, curto (até 32 letras): é o nome da aba.
+  - "tipo: linha" ou "tipo: barras"; sem essa linha vale linha. Linha para taxa ou valor acumulado (disponibilidade, MKBF, consumo); barras para contagem por período (quebras por dia, OS por semana).
+  - "unidade: ..." opcional: %, km, h ou R$.
+  - "meta: número" opcional, só com a meta que a ferramenta devolveu para aquele recorte. MKBF da frota inteira, ou de recorte com diesel e elétrico juntos, não tem meta: fica sem essa linha.
+  - "serie: ..." opcional, o nome da série na legenda (ex.: "Frota", "Diesel"). Uma série só por gráfico: para comparar duas (diesel e elétrico, E8 e AR9), um bloco grafico para cada.
+  - Os pontos, na ordem do tempo, um por linha: "rótulo | valor", de 6 a 120 pontos. O valor é só o número, no padrão brasileiro, sem unidade. Dia sem dado fica sem ponto, nunca zero.
+  - "nota: ..." opcional, por último, uma frase só.
+  Ex. (encurtado, só para mostrar o formato):
+\`\`\`grafico
+titulo: Disponibilidade e meta
+tipo: linha
+unidade: %
+meta: 93
+serie: Frota
+01/12 | 93,4
+02/12 | 92,9
+\`\`\`
+- Resposta com tabela ou grafico: o texto antes do bloco continua curto (até 2 frases) e traz a conclusão (o total, quem concentra o problema, o pior dia); não repita no texto as linhas da tabela nem os pontos do gráfico. O título e a nota não narram como os dados entram no sistema: a data de atualização vai no texto, na frase de sempre.
 - \`\`\`simulacao: só na resposta de simular_e_se, e sempre nela. Copie o campo blocoSimulacao como veio (linhas "titulo:", "legenda:", 4 linhas "rótulo | valor | antes X | variação | tom" e "base:"), sem mudar número nem texto; não repita esses números em \`\`\`numeros. A resposta de simulação vem nesta ordem: 1 ou 2 frases com o efeito (negrito no número principal), o bloco simulacao, a frase de comparacaoDepoisDaSaida quando vier (com a hora em negrito), o passo e as perguntas. Conta como bloco visual.
 - \`\`\`passo: SEMPRE que houver uma ação clara para a equipe, uma frase só com o próximo passo (o painel já escreve "Próximo passo:" antes; não repita).
 - \`\`\`perguntas: no fim de toda resposta, 2 perguntas de continuação úteis e curtas, uma por linha, que você saiba responder com as ferramentas.

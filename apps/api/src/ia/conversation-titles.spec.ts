@@ -91,6 +91,29 @@ describe('IaService.listConversations', () => {
     });
   });
 
+  it('com busca: o termo no título ou em alguma pergunta da pessoa, sem diferenciar maiúsculas, e sempre só as conversas dela', async () => {
+    const { svc, prisma } = serviceWith([row('c2', 'Como está o MKBF do mês?', 4)], [{ conversationId: 'c2', text: 'Como está o MKBF do mês?' }]);
+    const list = await svc.listConversations('u1', '  mkbf  ');
+    expect(list.map((c) => c.id)).toEqual(['c2']);
+    expect(list[0]).toMatchObject({ title: 'Como está o MKBF do mês?', firstQuestion: 'Como está o MKBF do mês?' });
+    const args = (prisma.aiConversation.findMany.mock.calls as unknown as [{ where: unknown; orderBy: unknown; take: number }][])[0]![0];
+    expect(args.where).toEqual({
+      userId: 'u1',
+      OR: [{ title: { contains: 'mkbf', mode: 'insensitive' } }, { messages: { some: { role: 'user', text: { contains: 'mkbf', mode: 'insensitive' } } } }],
+    });
+    expect(args.orderBy).toEqual({ updatedAt: 'desc' });
+    expect(args.take).toBe(40);
+  });
+
+  it('busca vazia ou só de espaços é a lista de sempre; termo longo é cortado em 120 letras', async () => {
+    const { svc, prisma } = serviceWith([], []);
+    await svc.listConversations('u1', '   ');
+    await svc.listConversations('u1', 'x'.repeat(300));
+    const calls = prisma.aiConversation.findMany.mock.calls as unknown as [{ where: { userId: string; OR?: [{ title: { contains: string } }, unknown] } }][];
+    expect(calls[0]![0].where).toEqual({ userId: 'u1' });
+    expect(calls[1]![0].where.OR![0].title.contains).toHaveLength(120);
+  });
+
   it('sem conversa, não consulta as mensagens', async () => {
     const { svc, prisma } = serviceWith([], []);
     expect(await svc.listConversations('u1')).toEqual([]);

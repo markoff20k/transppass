@@ -5,6 +5,7 @@ import { PAUSED_PATHS } from '@/components/shell/nav';
 import { ProtectedRoute } from '@/features/auth/protected-route';
 import { AppShell } from '@/components/shell/app-shell';
 import { DashboardPage } from '@/pages/dashboard-page';
+import { AnalysisDeskPage } from '@/pages/analysis-desk-page';
 import { LoginPage } from '@/pages/login-page';
 import { FleetPanelPage } from '@/pages/fleet-panel-page';
 import { OdometerEntryPage } from '@/pages/odometer-entry-page';
@@ -76,6 +77,8 @@ const routes: RouteObject[] = [
         children: [
           // R0 — Fundacoes
           { path: '/', element: <DashboardPage /> },
+          // Mesa de análise: a ia.Transppass em tela cheia (conversa + quadro)
+          { path: '/mesa-de-analise', element: <AnalysisDeskPage /> },
           { path: '/frota', element: <FleetPanelPage /> },
           { path: '/frota/:id', element: <VehiclePage /> },
           screen('/daily', <DailyPage />),

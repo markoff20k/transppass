@@ -8,6 +8,8 @@ import { Header } from './header';
 import { ScreenPalette } from './screen-palette';
 import { IaProvider, useIa } from '@/features/ia/ia.context';
 import { IaPanel } from '@/features/ia/ia-panel';
+import { IaChatProvider } from '@/features/ia/ia-chat.context';
+import { MESA_PATH } from '@/features/ia/mesa-state';
 import { IaEdgeTab } from '@/features/ia/ia-edge-tab';
 import { PageHeaderContext, createPageHeaderActionsStore, usePageHeaderActions, type PageHeaderSpec } from './page-header.context';
 import { Toaster } from '@/components/ui/toaster';
@@ -69,7 +71,9 @@ const hasLayerOpen = () => Boolean(document.querySelector('.tp-modal-layer, .tp-
 export function AppShell() {
   return (
     <IaProvider>
-      <ShellInner />
+      <IaChatProvider>
+        <ShellInner />
+      </IaChatProvider>
     </IaProvider>
   );
 }
@@ -196,7 +200,10 @@ function ShellInner() {
   const classes = ['shell'];
   if (collapsed && !isNarrow) classes.push('shell--collapsed');
   if (drawer) classes.push('shell--drawer');
-  if (ia.open) classes.push('shell--ia');
+  // Na Mesa de análise a conversa é a própria tela: o painel lateral e o botão flutuante não aparecem.
+  const onMesa = location.pathname === MESA_PATH;
+  if (ia.open && !onMesa) classes.push('shell--ia');
+  if (onMesa) classes.push('shell--mesa');
 
   return (
     <PageHeaderContext.Provider value={headerCtx}>
@@ -242,7 +249,7 @@ function ShellInner() {
           </main>
         </div>
         <IaPanel />
-        <IaEdgeTab />
+        {!onMesa && <IaEdgeTab />}
         <Toaster />
         {palette && <ScreenPalette onClose={() => setPalette(false)} counts={counts} />}
       </div>

@@ -2583,3 +2583,148 @@ export function WidgetSeriesChart({
     </div>
   );
 }
+
+// --- Gráfico de uma resposta da ia.Transppass (Mesa de análise) ---------------
+
+export interface AnswerChartPoint {
+  label: string;
+  value: number;
+}
+
+/**
+ * O gráfico do bloco `grafico` de uma resposta: uma série só, em linha (com a área leve) ou em
+ * barras, com eixos, grade, a meta tracejada e a dica do ponto. Os rótulos do eixo X são os que a
+ * resposta trouxe, na ordem dela. `fontSize` acompanha o tamanho do quadro (12 px na conversa
+ * normal, maior na TV e no modo apresentação); a legenda fica com quem desenha o cartão.
+ */
+export function AnswerSeriesChart({
+  points,
+  kind = 'line',
+  seriesName,
+  target = null,
+  format,
+  decimals = 0,
+  percent = false,
+  fontSize = 12,
+  color = 'var(--chart-1)',
+}: {
+  points: AnswerChartPoint[];
+  kind?: 'line' | 'bar';
+  /** Nome da série na dica do ponto. */
+  seriesName: string;
+  target?: number | null;
+  /** Valor por extenso, com a unidade ("93,0%", "4.180 km"). */
+  format: (v: number) => string;
+  /** Casas decimais dos valores: o eixo nunca mostra mais do que isso. */
+  decimals?: number;
+  /** Percentual: o eixo não passa de 100%. */
+  percent?: boolean;
+  fontSize?: number;
+  color?: string;
+}) {
+  const fillId = `answer-fill-${useId().replace(/:/g, '')}`;
+  const isBar = kind === 'bar';
+  const rows = useMemo(() => points.map((p, i) => ({ key: String(i), label: p.label, value: p.value })), [points]);
+  const values = rows.map((r) => r.value);
+  const shown = target !== null ? [...values, target] : values;
+  const lowest = Math.min(...shown);
+  const highest = Math.max(...shown);
+  // Valor negativo (variação, saldo): o eixo redondo do sistema não desce de zero; aí vale o do próprio gráfico.
+  const free = lowest < 0;
+  const axis = isBar
+    ? niceAxis(0, Math.max(highest, 10 ** -decimals), { fromZero: true, decimals })
+    : niceAxis(lowest, highest, { cap: percent && highest <= 100 ? 100 : Infinity, decimals });
+  const ticks = axis.ticks;
+  const unitOf = format(0).replace(/\d[\d.,]*/, '§');
+  const tickText = (v: number) => unitOf.replace('§', v.toLocaleString('pt-BR', { minimumFractionDigits: axis.decimals, maximumFractionDigits: Math.max(axis.decimals, free ? decimals : 0) }));
+  const charW = fontSize * 0.56;
+  const yWidth = Math.max(34, ...(free ? [lowest, highest] : ticks).map((v) => Math.ceil(tickText(v).length * charW) + 14));
+  const lastIdx = rows.length - 1;
+  const minIdx = values.indexOf(Math.min(...values));
+  const endText = format(rows[lastIdx]?.value ?? 0);
+  // O valor do último ponto fica à direita dele: a margem guarda o lugar, para o número nunca ser cortado.
+  const right = isBar ? CHART_RIGHT : Math.ceil(endText.length * fontSize * 0.6) + 16;
+  const [boxRef, tickMax] = useXTickMax(yWidth + right - CHART_RIGHT);
+  const longest = Math.max(1, ...rows.map((r) => r.label.length));
+  const room = Math.max(2, Math.floor((tickMax * X_TICK_WIDTH) / Math.max(X_TICK_WIDTH * (fontSize / 12), longest * charW + 14)));
+  const byKey = new Map(rows.map((r) => [r.key, r.label]));
+  const xKeys = xTicks(rows.map((r) => r.key), room);
+  const dot = Math.max(4, Math.round(fontSize / 3));
+  const mark = ({ x, y, index, value }: { x?: number | string; y?: number | string; index?: number; value?: unknown }) => {
+    if (x === undefined || y === undefined || value === undefined || value === null) return null;
+    const cx = Number(x);
+    const cy = Number(y);
+    if (index === lastIdx) {
+      return (
+        <g>
+          <circle cx={cx} cy={cy} r={dot} fill="var(--color-surface)" stroke={color} strokeWidth={2} />
+          <text x={cx + dot + 6} y={cy + fontSize * 0.35} className="chart__endlabel">
+            {format(Number(value))}
+          </text>
+        </g>
+      );
+    }
+    if (index === minIdx) {
+      return (
+        <g>
+          <circle cx={cx} cy={cy} r={dot} fill="var(--color-surface)" stroke={color} strokeWidth={2} />
+          <text x={cx} y={cy + dot + fontSize * 1.25} textAnchor="middle" className="chart__endlabel">
+            {format(Number(value))}
+          </text>
+        </g>
+      );
+    }
+    return null;
+  };
+  return (
+    <div className="chart chart--fill chart--answer" ref={boxRef} style={{ '--answer-fs': `${fontSize}px` } as CSSProperties}>
+      <ResponsiveContainer>
+        <ComposedChart data={rows} margin={{ top: Math.round(fontSize * 1.4), right, left: 0, bottom: isBar ? 0 : Math.round(fontSize * 0.6) }} barCategoryGap="35%">
+          <defs>
+            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.14} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="key" axisLine={false} tickLine={false} ticks={xKeys} interval={0} height={Math.round(fontSize * 2.4)} tickMargin={Math.round(fontSize * 0.6)} tickFormatter={(k: string) => byKey.get(String(k)) ?? ''} />
+          {free ? (
+            <YAxis axisLine={false} tickLine={false} width={yWidth} tickFormatter={(v: number) => tickText(v)} />
+          ) : (
+            <YAxis axisLine={false} tickLine={false} width={yWidth} tickFormatter={(v: number) => tickText(v)} domain={[ticks[0]!, ticks[ticks.length - 1]!]} ticks={ticks} />
+          )}
+          <Tooltip
+            cursor={isBar ? { fill: 'var(--color-surface-hover)' } : { stroke: 'var(--color-border-strong)' }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]!.payload as (typeof rows)[number];
+              return <Tip title={p.label} rows={[{ label: seriesName, value: format(p.value), color }, ...(target !== null ? [{ label: 'Meta', value: format(target) }] : [])]} />;
+            }}
+          />
+          {target !== null && <ReferenceLine y={target} className="chart__goal" />}
+          {isBar ? (
+            <Bar dataKey="value" fill={color} radius={[4, 4, 0, 0]} maxBarSize={72} {...CHART_ANIM}>
+              {rows.length <= 16 && (
+                <LabelList
+                  dataKey="value"
+                  content={({ x, y, width, value }) => {
+                    if (value === null || value === undefined || x === undefined || y === undefined || width === undefined) return null;
+                    return (
+                      <text x={Number(x) + Number(width) / 2} y={Number(y) - 6} textAnchor="middle" className="chart__endlabel">
+                        {format(Number(value))}
+                      </text>
+                    );
+                  }}
+                />
+              )}
+            </Bar>
+          ) : (
+            <Area type="linear" dataKey="value" stroke={color} strokeWidth={2.25} fill={`url(#${fillId})`} dot={false} activeDot={{ r: dot, fill: color, stroke: 'var(--color-surface)', strokeWidth: 2 }} {...CHART_ANIM}>
+              <LabelList dataKey="value" content={mark} />
+            </Area>
+          )}
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

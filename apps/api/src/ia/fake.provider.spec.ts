@@ -189,6 +189,191 @@ describe('FakeProvider', () => {
     expect(text).not.toMatch(/644 mil|2\.342 km|exemplo\)/);
   });
 
+  describe('os blocos tabela e grafico da Mesa de análise', () => {
+    const TONES = ['bom', 'ruim', 'atraso', 'espera', 'peca', 'execucao'];
+    /** Primeiro número da célula no padrão brasileiro, como a tela lê. */
+    const brNumber = (cell: string) => {
+      const m = cell.match(/[-−+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|[-−+]?\d+(?:,\d+)?/);
+      return m ? Number(m[0].replace(/\./g, '').replace(',', '.').replace('−', '-')) : Number.NaN;
+    };
+    const blocks = (text: string, name: string) => [...text.matchAll(new RegExp('```' + name + '\\n([\\s\\S]*?)\\n```', 'g'))].map((m) => (m[1] as string).split('\n'));
+    const header = (lines: string[], key: string) => lines.find((l) => !l.includes('|') && l.startsWith(`${key}: `))?.slice(key.length + 2);
+
+    /** O leitor da tabela pelo contrato: título, colunas "Nome" ou "Nome:tipo", linhas com células separadas por "|", nota. */
+    function readTable(lines: string[]) {
+      const columns = (lines.find((l) => l.startsWith('colunas: ')) ?? '').slice('colunas: '.length).split('|').map((c) => {
+        const [name = '', type = ''] = c.trim().split(':');
+        return { name: name.trim(), type: type.trim() };
+      });
+      const rows = lines.filter((l) => l.includes('|') && !l.startsWith('colunas: ')).map((l) => l.split('|').map((c) => c.trim()));
+      return { title: header(lines, 'titulo'), note: header(lines, 'nota'), columns, rows };
+    }
+
+    /** O leitor do gráfico pelo contrato: cabeçalhos sem barra vertical e pontos "rótulo | valor". */
+    function readChart(lines: string[]) {
+      const points = lines.filter((l) => l.includes('|')).map((l) => l.split('|').map((c) => c.trim()));
+      return { title: header(lines, 'titulo'), type: header(lines, 'tipo'), unit: header(lines, 'unidade'), goal: header(lines, 'meta'), series: header(lines, 'serie'), note: header(lines, 'nota'), points };
+    }
+
+    /** A regra de toda tabela do contrato. */
+    function expectTable(t: ReturnType<typeof readTable>) {
+      expect(t.title).toBeTruthy();
+      expect((t.title as string).length).toBeLessThanOrEqual(32);
+      expect(t.columns.length).toBeGreaterThanOrEqual(2);
+      expect(t.columns.length).toBeLessThanOrEqual(8);
+      for (const c of t.columns) {
+        expect(c.name).not.toBe('');
+        expect(['', 'num', 'carro', 'selo']).toContain(c.type);
+      }
+      expect(t.rows.length).toBeLessThanOrEqual(200);
+      for (const row of t.rows) {
+        // Linha com número de células diferente do de colunas é descartada pela tela.
+        expect(row).toHaveLength(t.columns.length);
+        row.forEach((cell, i) => {
+          expect(cell).not.toBe('');
+          const type = t.columns[i]!.type;
+          const [main = '', under] = cell.split(' ~ ');
+          if (main === '—') return;
+          if (type === 'num') expect(Number.isFinite(brNumber(main))).toBe(true);
+          if (type === 'carro') expect(main).toMatch(/^\d{2,5}$/);
+          if (type === 'selo') {
+            expect(main.length).toBeLessThanOrEqual(15);
+            expect(TONES).toContain(under);
+          }
+        });
+      }
+    }
+
+    const answer = async (question: string, tool: string, payload: Record<string, unknown>) => {
+      const r = await p.turn({
+        ...ask('x'),
+        // Sem esperar o texto sair aos pedaços: a resposta inteira vem no conteúdo.
+        signal: AbortSignal.abort(),
+        messages: [
+          { role: 'user', content: question },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: tool, input: {} }] },
+          { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: JSON.stringify({ tool, ...payload }) }] },
+        ],
+      });
+      return r.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+    };
+
+    const cars = [
+      { carro: '81759', modelo: 'Millennium V', tecnologia: 'Diesel', quebras: 9, mkbfKm: 491, falhaMaisRepetida: 'Sistema de arrefecimento', situacao: 'Vencida' },
+      { carro: '80412', modelo: 'Torino', tecnologia: 'Diesel', quebras: 8, mkbfKm: 623.4, falhaMaisRepetida: 'Compressor de ar | válvula ~ dreno', situacao: 'Aguardando peça' },
+      { carro: '81318', modelo: 'eMillennium', tecnologia: 'Elétrico', quebras: 6, mkbfKm: 913, falhaMaisRepetida: 'Carregador de bordo', situacao: 'Na tolerância' },
+      { carro: '80015', modelo: 'Torino', tecnologia: 'Diesel', quebras: 5, mkbfKm: 1234.5, falhaMaisRepetida: null, situacao: 'Em serviço' },
+      { carro: '81760', modelo: 'Millennium V', tecnologia: 'Diesel', quebras: 4, mkbfKm: 2101, falhaMaisRepetida: 'Porta', situacao: 'Em dia' },
+    ];
+
+    it.each([
+      ['Como ficou a disponibilidade ao longo do mês?', 'serie_diaria'],
+      ['Como ficou a operação ao longo do mês?', 'serie_diaria'],
+      ['Quais carros mais quebraram?', 'eventos'],
+    ])('as perguntas da Mesa escolhem a consulta: %s → %s', async (q, expected) => {
+      const r = await p.turn(ask(q));
+      expect(r.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')?.name).toBe(expected);
+    });
+
+    it('"quais carros": a lista da consulta vira o bloco tabela do contrato, no lugar das barras', async () => {
+      const text = await answer('Quais carros mais quebraram?', 'eventos', { total: 32, quebras: 30, carros: { itens: cars } });
+      expect(blocks(text, 'tabela')).toHaveLength(1);
+      expect(text).not.toContain('```barras');
+      expect(text).not.toContain('```grafico');
+      const t = readTable(blocks(text, 'tabela')[0]!);
+      expectTable(t);
+      expect(t.title).toBe('Carros');
+      expect(t.columns).toEqual([
+        { name: 'Carro', type: 'carro' },
+        { name: 'Quebras', type: 'num' },
+        { name: 'MKBF km', type: 'num' },
+        { name: 'Falha mais repetida', type: '' },
+        { name: 'Situacao', type: 'selo' },
+      ]);
+      // Os números são os da consulta, no padrão brasileiro; modelo e tecnologia vão na linha de apoio do carro.
+      expect(t.rows).toEqual([
+        ['81759 ~ Millennium V · Diesel', '9', '491 km', 'Sistema de arrefecimento', 'Vencida ~ atraso'],
+        ['80412 ~ Torino · Diesel', '8', '623,4 km', 'Compressor de ar válvula dreno', 'Aguardando peça ~ peca'],
+        ['81318 ~ eMillennium · Elétrico', '6', '913 km', 'Carregador de bordo', 'Na tolerância ~ espera'],
+        ['80015 ~ Torino · Diesel', '5', '1.234,5 km', '—', 'Em serviço ~ execucao'],
+        ['81760 ~ Millennium V · Diesel', '4', '2.101 km', 'Porta', 'Em dia ~ bom'],
+      ]);
+      expect(t.rows.map((r) => brNumber(r[2]!))).toEqual([491, 623.4, 913, 1234.5, 2101]);
+      expect(t.note).toBeTruthy();
+      // O resto da resposta segue o contrato de sempre.
+      expect(text).toContain('```numeros\ntotal | 32\nquebras | 30\n```');
+      expect(text).toMatch(/```perguntas\n[^\n]+\n[^\n]+\n```$/);
+    });
+
+    it('tabela longa: 60 linhas, todas inteiras, e a nota diz quantas ficaram de fora', async () => {
+      const many = Array.from({ length: 70 }, (_, i) => ({ carro: String(81100 + i), pacote: 'Revisão 20.000 km', kmAlemDoLimite: 1200 + i * 37, faixa: 'Vencida' }));
+      const text = await answer('Quais preventivas estão vencidas?', 'preventivas_na_tolerancia', { total: 70, carros: many });
+      const t = readTable(blocks(text, 'tabela')[0]!);
+      expectTable(t);
+      expect(t.rows).toHaveLength(60);
+      expect(t.rows[0]).toEqual(['81100', 'Revisão 20.000 km', '1.200 km', 'Vencida ~ atraso']);
+      expect(t.rows[59]![0]).toBe('81159');
+      expect(t.note).toBe('Mostrando 60 de 70.');
+    });
+
+    it('lista com menos de 4 registros não vira tabela', async () => {
+      const text = await answer('Quais carros mais quebraram?', 'eventos', { total: 3, quebras: 3, carros: cars.slice(0, 3) });
+      expect(text).not.toContain('```tabela');
+    });
+
+    const days = Array.from({ length: 20 }, (_, i) => [`2026-12-${String(i + 1).padStart(2, '0')}`, 'seg', 10 + i, 90_000 + i * 1000, i === 7 ? null : 92.5 + i / 10]);
+    const daily = { colunas: ['dia', 'diaDaSemana', 'quebras', 'km', 'disponibilidadePct'], linhas: days };
+
+    it('"ao longo do mês": a série da consulta vira o bloco grafico do contrato, com a coluna que a pergunta cita', async () => {
+      const text = await answer('Como ficou a disponibilidade ao longo do mês?', 'serie_diaria', daily);
+      expect(blocks(text, 'grafico')).toHaveLength(1);
+      expect(text).not.toContain('```tabela');
+      expect(text).not.toContain('```barras');
+      const lines = blocks(text, 'grafico')[0]!;
+      const c = readChart(lines);
+      expect(c.title).toBe('Disponibilidade por dia');
+      expect((c.title as string).length).toBeLessThanOrEqual(32);
+      expect(c.type).toBe('linha');
+      expect(c.unit).toBe('%');
+      expect(c.series).toBe('Disponibilidade');
+      // Meta só quando a consulta devolve: a resposta simulada não inventa.
+      expect(c.goal).toBeUndefined();
+      // Dia sem dado fica sem ponto, nunca zero.
+      expect(c.points).toHaveLength(19);
+      expect(c.points.some(([label]) => label === '08/12')).toBe(false);
+      expect(c.points[0]).toEqual(['01/12', '92,5']);
+      expect(c.points[18]).toEqual(['20/12', '94,4']);
+      for (const point of c.points) {
+        expect(point).toHaveLength(2);
+        expect(point[0]).toMatch(/^\d{2}\/\d{2}$/);
+        expect(Number.isFinite(brNumber(point[1]!))).toBe(true);
+      }
+      // Só cabeçalhos do contrato e pontos: nada fora do formato.
+      for (const l of lines) expect(l).toMatch(/^(?:titulo|tipo|unidade|meta|serie|nota): .+$|^[^|]+ \| [^|]+$/);
+    });
+
+    it('contagem por dia sai em barras, sem unidade', async () => {
+      const c = readChart(blocks(await answer('Como ficou a operação ao longo do mês?', 'serie_diaria', daily), 'grafico')[0]!);
+      expect(c.title).toBe('Quebras por dia');
+      expect(c.type).toBe('barras');
+      expect(c.unit).toBeUndefined();
+      expect(c.points).toHaveLength(20);
+      expect(c.points[19]).toEqual(['20/12', '29']);
+    });
+
+    it('série com menos de 6 pontos não vira gráfico', async () => {
+      const text = await answer('Como ficou a disponibilidade ao longo do mês?', 'serie_diaria', { ...daily, linhas: days.slice(0, 5) });
+      expect(text).not.toContain('```grafico');
+    });
+
+    it('no máximo 120 pontos, os mais recentes', async () => {
+      const long = Array.from({ length: 150 }, (_, i) => ({ dia: new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10), quebras: i }));
+      const c = readChart(blocks(await answer('Evolução das quebras', 'serie_diaria', { dias: long }), 'grafico')[0]!);
+      expect(c.points).toHaveLength(120);
+      expect(c.points[119]![1]).toBe('149');
+    });
+  });
+
   it('a leitura do mês devolve JSON com resumo e os itens de regra do prompt', async () => {
     const insights = [{ kind: 'mkbf', tone: 'info', date: null, title: 'MKBF 3.000 km', text: 'ok' }];
     const r = await p.complete({ system: 's', maxTokens: 100, prompt: `antes <dados>${JSON.stringify({ month: '2026-11', insights })}</dados> depois` });

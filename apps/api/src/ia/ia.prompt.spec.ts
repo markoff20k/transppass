@@ -314,9 +314,109 @@ describe('frase do dia: fluxo da garagem, meta de 93% e OS aberta à mão', () =
 describe('prompt do chat: o bloco simulacao do simulador "e se"', () => {
   it('ensina a copiar o bloco que o sistema monta e a ordem da resposta', () => {
     const text = prompt();
-    expect(text).toMatch(/No máximo 3 blocos visuais \(numeros, barras, serie, simulacao\)/);
+    expect(text).toMatch(/No máximo 3 blocos visuais \(numeros, barras, serie, simulacao, tabela, grafico\)/);
     expect(text).toMatch(/```simulacao: só na resposta de simular_e_se, e sempre nela\. Copie o campo blocoSimulacao como veio/);
     expect(text).toMatch(/o bloco simulacao, a frase de comparacaoDepoisDaSaida quando vier \(com a hora em negrito\), o passo e as perguntas/);
     expect(text).not.toMatch(/…/);
+  });
+});
+
+/**
+ * Os dois blocos da Mesa de análise. O formato é o contrato com a tela (o quadro lê exatamente
+ * isto): os exemplos do prompt são conferidos linha a linha, com um leitor que segue o contrato.
+ */
+describe('prompt do chat: os blocos tabela e grafico da Mesa de análise', () => {
+  const blockIn = (text: string, name: string) => {
+    const m = new RegExp('\\n```' + name + '\\n([\\s\\S]*?)\\n```\\n').exec(text);
+    return m ? (m[1] as string).split('\n') : null;
+  };
+  const TONES = ['bom', 'ruim', 'atraso', 'espera', 'peca', 'execucao'];
+
+  it('o exemplo da tabela está no formato exato do contrato', () => {
+    const lines = blockIn(prompt(), 'tabela');
+    expect(lines).toEqual([
+      'titulo: Carros que derrubaram o MKBF',
+      'colunas: Carro:carro | Quebras:num | MKBF do carro:num | Falha mais repetida | Preventiva:selo',
+      '81759 ~ Millennium V · Diesel | 9 | 491 km ~ meta 5.000 km | Sistema de arrefecimento | Vencida ~ atraso',
+      '81318 ~ eMillennium · Elétrico | 6 | 913 km ~ meta 10.000 km | Carregador de bordo | Na tolerância ~ espera',
+      'nota: Mostrando 15 de 42.',
+    ]);
+    const cols = (lines as string[])[1]!.replace('colunas: ', '').split(' | ');
+    expect(cols.length).toBeGreaterThanOrEqual(2);
+    expect(cols.length).toBeLessThanOrEqual(8);
+    // Toda coluna é "Nome" ou "Nome:tipo", com tipo do contrato.
+    for (const c of cols) expect(c).toMatch(/^[^:|]+(?::(?:num|carro|selo))?$/);
+    const rows = (lines as string[]).slice(2, -1);
+    for (const r of rows) {
+      const cells = r.split(' | ');
+      // Uma célula por coluna, o carro pelo prefixo do CCO e o selo com tom do contrato.
+      expect(cells).toHaveLength(cols.length);
+      expect(cells[0]!.split(' ~ ')[0]).toMatch(/^8[01]\d{3}$/);
+      const [seal, tone] = cells[4]!.split(' ~ ');
+      expect(seal!.length).toBeLessThanOrEqual(15);
+      expect(TONES).toContain(tone);
+    }
+    // As metas do exemplo são as do MKBF por tecnologia.
+    expect(rows[0]).toContain('Diesel | 9 | 491 km ~ meta 5.000 km');
+    expect(rows[1]).toContain('Elétrico | 6 | 913 km ~ meta 10.000 km');
+  });
+
+  it('o exemplo do gráfico está no formato exato do contrato', () => {
+    const lines = blockIn(prompt(), 'grafico');
+    expect(lines).toEqual(['titulo: Disponibilidade e meta', 'tipo: linha', 'unidade: %', 'meta: 93', 'serie: Frota', '01/12 | 93,4', '02/12 | 92,9']);
+  });
+
+  it('diz quando usar cada bloco e mantém os pequenos para o que é pequeno', () => {
+    const text = prompt();
+    expect(text).toMatch(/```tabela: lista de carros, itens, peças, OS ou linhas com 4 ou mais linhas e 2 ou mais atributos por linha\. Essa lista vai SEMPRE em tabela, nunca em tópicos com "-" nem em tabela de markdown\./);
+    expect(text).toMatch(/Com menos de 4 linhas ou um atributo só, fique com texto, numeros ou barras\./);
+    expect(text).toMatch(/```grafico: um valor ao longo de dias, semanas ou meses com 6 pontos ou mais/);
+    expect(text).toMatch(/```serie: tendência curta no tempo \(por dia, semana ou mês\), com menos de 6 pontos; com 6 pontos ou mais, use grafico\./);
+    expect(text).toMatch(/Resposta com tabela ou grafico: o texto antes do bloco continua curto \(até 2 frases\) e traz a conclusão/);
+  });
+
+  it('o título é obrigatório e curto nos dois blocos', () => {
+    const text = prompt();
+    expect(text).toMatch(/"titulo: \.\.\." obrigatório, curto \(até 32 letras\), sem ponto final: é o nome da aba quando a tabela abre no quadro\./);
+    expect(text).toMatch(/"titulo: \.\.\." obrigatório, curto \(até 32 letras\): é o nome da aba\./);
+  });
+
+  it('ensina os tipos de coluna carro, num e selo, a linha de apoio e a célula vazia', () => {
+    const text = prompt();
+    expect(text).toMatch(/"colunas: \.\.\." obrigatória, de 2 a 8 colunas separadas por " \| ", cada uma "Nome" ou "Nome:tipo"\./);
+    expect(text).toMatch(/Tipo "num": número \(quantidade, km, horas, R\$, %\), no padrão brasileiro, com a unidade na própria célula\./);
+    expect(text).toMatch(/Tipo "carro": o prefixo do CCO como a ferramenta devolveu \(81759\) e só ele na linha principal, nunca a placa/);
+    expect(text).toMatch(/Tipo "selo": a situação do item, escrita "Texto ~ tom"\./);
+    expect(text).toMatch(/" ~ " separa a linha principal de uma linha de apoio menor/);
+    expect(text).toMatch(/Toda linha tem o mesmo número de células que "colunas"/);
+    expect(text).toMatch(/Célula sem valor é "—"\./);
+  });
+
+  it('os tons do selo são as cores de estado do sistema, com ruim só para o crítico', () => {
+    const text = prompt();
+    expect(text).toMatch(/Tom do selo, pelas cores de estado do sistema: atraso \(atrasada, vencida, prazo vencido\), espera \(aguardando, na fila, pendente, na tolerância\), peca \(aguardando peça, Bacalhau, estoque\), execucao \(em serviço, em andamento\), bom \(concluída, liberada, em dia, na meta\), ruim \(só o que é crítico: segurança, carro crítico\)\. Sem tom vale espera\. Texto do selo com até 15 letras\./);
+  });
+
+  it('a tabela cabe na resposta: até 60 linhas, com "Mostrando N de M" na nota', () => {
+    const text = prompt();
+    expect(text).toMatch(/Até 60 linhas por tabela\. Havendo mais, entram as 60 mais relevantes para a pergunta e a nota diz "Mostrando 60 de M\."/);
+    expect(text).toMatch(/"rótulo \| valor", de 6 a 120 pontos\. O valor é só o número, no padrão brasileiro, sem unidade\. Dia sem dado fica sem ponto, nunca zero\./);
+  });
+
+  it('o gráfico tem uma série só e nunca meta única para o MKBF da frota inteira', () => {
+    const text = prompt();
+    expect(text).toMatch(/"tipo: linha" ou "tipo: barras"; sem essa linha vale linha\./);
+    expect(text).toMatch(/"meta: número" opcional, só com a meta que a ferramenta devolveu para aquele recorte\. MKBF da frota inteira, ou de recorte com diesel e elétrico juntos, não tem meta: fica sem essa linha\./);
+    expect(text).toMatch(/Uma série só por gráfico: para comparar duas \(diesel e elétrico, E8 e AR9\), um bloco grafico para cada\./);
+    // A regra das metas por tecnologia segue no glossário.
+    expect(text).toContain('Não existe meta única para a frota inteira.');
+  });
+
+  it('os blocos novos não trazem palavra proibida', () => {
+    const text = prompt();
+    const added = text.slice(text.indexOf('- ```serie:'), text.indexOf('- ```simulacao:'));
+    expect(added).toContain('```tabela');
+    expect(added).toContain('```grafico');
+    expect(added).not.toMatch(/estourad|fora da rua|\bJB\b|\bERP\b|\bplaca [A-Z]{3}/);
   });
 });

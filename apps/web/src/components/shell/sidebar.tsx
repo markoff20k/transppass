@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n/i18n.context';
 import { brand } from '@/brand/brand';
 import { BrandLogo } from '@/brand/brand-logo';
 import { navGroupsFor, type NavGroup, type NavItem, type NavKey } from './nav';
+import { IaOrb } from '@/features/ia/ia-orb';
 
 interface Props {
   collapsed: boolean;
@@ -163,7 +164,13 @@ export function Sidebar({ collapsed, onNavigate, drawer, onClose, onSearch, sear
         data-tip-tone={isLate ? 'late' : undefined}
         className={({ isActive }) => `sidebar__link${child ? ' sidebar__link--child' : ''}${isActive ? ' is-active' : ''}`}
       >
-        <Icon className="sidebar__icon" strokeWidth={1.75} aria-hidden />
+        {it.mark === 'ia' ? (
+          <span className="sidebar__icon sidebar__mark" aria-hidden>
+            <IaOrb size={18} />
+          </span>
+        ) : (
+          <Icon className="sidebar__icon" strokeWidth={1.75} aria-hidden />
+        )}
         <span className="sidebar__label">{label}</span>
         {count ? <span className="sidebar__count" data-tone={isLate ? 'late' : undefined} data-wide={count > 9 ? 'true' : undefined}>{shown(count)}</span> : null}
       </NavLink>

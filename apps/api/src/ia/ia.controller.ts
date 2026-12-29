@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { UserRole } from '@prisma/client';
@@ -68,8 +68,9 @@ export class IaController {
   }
 
   @Get('conversations')
-  list(@CurrentUser('sub') userId: string): Promise<IaConversation[]> {
-    return this.ia.listConversations(userId);
+  @ApiOperation({ summary: 'As conversas da própria pessoa, a mais recente primeiro (até 40); com ?q=, só as que têm o termo no título ou em alguma pergunta dela' })
+  list(@CurrentUser('sub') userId: string, @Query('q') q?: string): Promise<IaConversation[]> {
+    return this.ia.listConversations(userId, typeof q === 'string' ? q : undefined);
   }
 
   @Get('recent-questions')

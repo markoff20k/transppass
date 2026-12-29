@@ -19,6 +19,7 @@ import {
   Droplets,
   Palette,
   Siren,
+  Sparkles,
   Stethoscope,
   Sunrise,
   Truck,
@@ -36,12 +37,14 @@ const {
 export type NavKey =
   | 'dashboard' | 'fleet' | 'events' | 'triage' | 'queue' | 'field' | 'scheduling' | 'operations'
   | 'workOrders' | 'cleaning' | 'stock' | 'metrics' | 'consumption' | 'km' | 'vehicles' | 'catalog' | 'users' | 'plans' | 'materials'
-  | 'designKit' | 'technicians' | 'daily' | 'dailyCheck' | 'partsLab' | 'suppliers' | 'audits' | 'components';
+  | 'designKit' | 'technicians' | 'daily' | 'dailyCheck' | 'partsLab' | 'suppliers' | 'audits' | 'components' | 'analysisDesk';
 
 export interface NavItem {
   to: string;
   key: NavKey;
   icon: LucideIcon;
+  /** No menu e na busca de telas, a marca viva da ia.Transppass no lugar do ícone (Mesa de análise). */
+  mark?: 'ia';
   roles?: UserRole[];
   /** Subitens: o detalhe de um indicador mora embaixo de Indicadores, não solto no menu. */
   children?: NavItem[];
@@ -69,6 +72,8 @@ export const NAV_GROUPS: NavGroup[] = [
     key: 'home',
     items: [
       { to: '/', key: 'dashboard', icon: LayoutDashboard },
+      // Mesa de análise: a tela cheia da ia.Transppass, para todo perfil que fala com ela (todos os do navegador).
+      { to: '/mesa-de-analise', key: 'analysisDesk', icon: Sparkles, mark: 'ia' },
       { to: '/daily', key: 'daily', icon: Sunrise, roles: [ADMIN, PCM, MANUTENCAO, CCO, PLANTAO, GESTAO], paused: 'Ajuste 6 do cliente' },
       { to: '/checklist', key: 'dailyCheck', icon: ListChecks, roles: [ADMIN, PCM, MANUTENCAO, MECANICO, INSPETOR, CCO, PLANTAO], paused: 'Oculto a pedido do cliente (21/12/2026)' },
     ],

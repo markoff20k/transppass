@@ -9,6 +9,8 @@
  *    é refeita e, se ainda negar, a frase sai e entra o fato.
  */
 
+import { withoutDataRows } from './answer-blocks';
+
 const MONTHS = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DAY_MS = 86_400_000;
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -123,10 +125,11 @@ function clauseDenies(clause: string): boolean {
 
 /**
  * O texto nega que o sistema registra chuva ou trânsito? Frase de cobertura ("a chuva está
- * gravada até 13/12; depois disso ainda não há medição") não conta: ela fala de um dia.
+ * gravada até 13/12; depois disso ainda não há medição") não conta: ela fala de um dia. As linhas
+ * dos blocos tabela e grafico são dado, não afirmação: delas só o título e a nota são lidos.
  */
 export function deniesStreetData(text: string): boolean {
-  return clausesOf(text).some(clauseDenies);
+  return clausesOf(withoutDataRows(text)).some(clauseDenies);
 }
 
 /**

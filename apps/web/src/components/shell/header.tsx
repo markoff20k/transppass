@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, FastForward, FlaskConical, GripVertical, Loader2, Menu, Minus, Moon, PanelLeft, Plus, Sun } from 'lucide-react';
 import { MAX_SHORTCUTS, type DemoPulseResult, type DemoStatus, type PublicUser } from '@app/shared';
@@ -7,6 +7,7 @@ import { Theme } from '@app/design-kit';
 import { useAuth } from '@/features/auth/use-auth';
 import { useIa } from '@/features/ia/ia.context';
 import { IaBot, IaName } from '@/features/ia/ia-mark';
+import { MESA_FOCUS_EVENT, MESA_PATH } from '@/features/ia/mesa-state';
 import { brand } from '@/brand/brand';
 import { useTheme } from '@/features/theme/use-theme';
 import { useI18n } from '@/i18n/i18n.context';
@@ -505,12 +506,15 @@ function Dropdown({
 function IaButton() {
   const { t } = useI18n();
   const { open, toggle, status } = useIa();
+  // Na Mesa de análise a conversa já é a tela: o botão leva o cursor ao campo da pergunta.
+  const onMesa = useLocation().pathname === MESA_PATH;
+  const on = open && !onMesa;
   return (
     <button
       type="button"
-      className={`header__btn header__ia${open ? ' is-on' : ''}${status && !status.enabled ? ' is-off' : ''}`}
-      onClick={toggle}
-      aria-pressed={open}
+      className={`header__btn header__ia${on ? ' is-on' : ''}${status && !status.enabled ? ' is-off' : ''}`}
+      onClick={onMesa ? () => window.dispatchEvent(new Event(MESA_FOCUS_EVENT)) : toggle}
+      aria-pressed={on}
       aria-label={`${t.ia.askIn} ${brand.ia}`}
     >
       <IaBot size={24} />

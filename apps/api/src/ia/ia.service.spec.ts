@@ -341,6 +341,94 @@ describe('IaService.send', () => {
     });
   });
 
+  describe('os blocos tabela e grafico da Mesa de análise', () => {
+    const TABLE = [
+      '```tabela',
+      'titulo: Carros que derrubaram o MKBF',
+      'colunas: Carro:carro | Quebras:num | MKBF do carro:num | Falha mais repetida | Preventiva:selo',
+      '81759 ~ Millennium V · Diesel | 9 | 491 km ~ meta 5.000 km | Sistema de arrefecimento | Vencida ~ atraso',
+      '80412 ~ Torino · Diesel | 8 | 623 km ~ meta 5.000 km | Compressor de ar | Vencida ~ atraso',
+      '81318 ~ eMillennium · Elétrico | 6 | 913 km ~ meta 10.000 km | Carregador de bordo | Na tolerância ~ espera',
+      '80015 ~ Torino · Diesel | 5 | 1.234 km ~ meta 5.000 km | — | Em dia ~ bom',
+      'nota: Mostrando 4 de 15.',
+      '```',
+    ].join('\n');
+    const CHART = ['```grafico', 'titulo: Disponibilidade e meta', 'tipo: linha', 'unidade: %', 'meta: 93', 'serie: Frota', '01/12 | 93,4', '02/12 | 92,9', '03/12 | 91,8', '04/12 | 93,1', '05/12 | 94,0', '06/12 | 93,6', '```'].join('\n');
+    const TAIL = '```perguntas\nQuais estão com a preventiva vencida?\nComo ficou o MKBF do diesel?\n```';
+    const last = (events: IaStreamEvent[]) => (events[events.length - 1] as Extract<IaStreamEvent, { type: 'done' }>).message.text;
+    const run = async (turns: IaTurnResult[], question = 'quais carros derrubaram o MKBF?') => {
+      const prisma = memoryPrisma();
+      const provider = scripted(turns);
+      const events: IaStreamEvent[] = [];
+      await new IaService(prisma as never, tools as never, provider).send('u1', 'c1', { text: question }, (e) => events.push(e));
+      return { provider, text: last(events), prisma };
+    };
+
+    it('resposta com tabela e gráfico é gravada como veio, sem segunda rodada', async () => {
+      const whole = `Quatro carros concentram as quebras de dezembro. Dados atualizados até 20/12.\n\n${TABLE}\n\n${CHART}\n\n${TAIL}`;
+      const { provider, text } = await run([{ content: [textBlock(whole)], stopReason: 'end_turn', usage }]);
+      expect(provider.calls).toHaveLength(1);
+      expect(text).toBe(whole);
+    });
+
+    it('tabela de 60 linhas passa inteira pelas travas', async () => {
+      const rows = Array.from({ length: 60 }, (_, i) => `81${100 + i} ~ Millennium V · Diesel | Revisão 20.000 km | ${(1200 + i * 37).toLocaleString('pt-BR')} km | Vencida ~ atraso | Sem parada programada`);
+      const big = ['```tabela', 'titulo: Preventivas vencidas', 'colunas: Carro:carro | Pacote | Km além do limite:num | Situação:selo | Parada', ...rows, 'nota: Mostrando 60 de 84.', '```'].join('\n');
+      const whole = `São **84 preventivas vencidas**; a tabela traz as 60 mais além do limite.\n\n${big}\n\n${TAIL}`;
+      const { provider, text } = await run([{ content: [textBlock(whole)], stopReason: 'end_turn', usage }], 'quais preventivas estão vencidas?');
+      expect(provider.calls).toHaveLength(1);
+      expect(text).toBe(whole);
+      expect(text.split('\n').filter((l) => /^81\d{3} ~ /.test(l))).toHaveLength(60);
+    });
+
+    it('resposta que parou no teto de tamanho no meio da tabela: fecha na última linha inteira e avisa', async () => {
+      const cutText = `Quatro carros concentram as quebras de dezembro.\n\n${TABLE.slice(0, TABLE.indexOf('81318') + 12)}`;
+      const { provider, text } = await run([{ content: [textBlock(cutText)], stopReason: 'max_tokens', usage }]);
+      expect(provider.calls).toHaveLength(1);
+      expect(text).toContain('80412 ~ Torino · Diesel | 8 | 623 km ~ meta 5.000 km | Compressor de ar | Vencida ~ atraso\n```');
+      expect(text).not.toContain('81318');
+      expect(text.endsWith('A resposta ficou longa e parou aqui. Peça a lista em partes (por lote, por tecnologia ou por faixa) para ver o restante.')).toBe(true);
+      // Nenhum bloco fica aberto.
+      expect(text.split('```').length % 2).toBe(1);
+    });
+
+    it('correção que devolve a resposta sem a tabela não vale: a frase sai e a tabela fica', async () => {
+      const denial = `O carro 81759 lidera as quebras. O sistema não registra viagens por carro.\n\n${TABLE}\n\n${TAIL}`;
+      const { provider, text } = await run([
+        { content: [textBlock(denial)], stopReason: 'end_turn', usage },
+        { content: [textBlock('O carro 81759 lidera as quebras. Não tenho consulta para o total de viagens por carro aqui no chat.')], stopReason: 'end_turn', usage },
+      ]);
+      expect(provider.calls).toHaveLength(2);
+      expect(text).toContain(TABLE);
+      expect(text).toContain(TAIL);
+      expect(text).not.toMatch(/não registra viagens/);
+      expect(text).toContain('Não tenho consulta para isso aqui no chat; isso não quer dizer que o sistema não guarde o dado.');
+    });
+
+    it('correção que mantém a tabela é a que fica gravada', async () => {
+      const denial = `O carro 81759 lidera as quebras. O sistema não registra viagens por carro.\n\n${TABLE}\n\n${TAIL}`;
+      const fixed = `O carro 81759 lidera as quebras. Não tenho consulta para o total de viagens por carro aqui no chat.\n\n${TABLE}\n\n${TAIL}`;
+      const { text } = await run([
+        { content: [textBlock(denial)], stopReason: 'end_turn', usage },
+        { content: [textBlock(fixed)], stopReason: 'end_turn', usage },
+      ]);
+      expect(text).toBe(fixed);
+    });
+
+    it('correção que parou no teto de tamanho não vale: fica a resposta original', async () => {
+      const jargon = `MKBF de dezembro: 3.888 km. A remessa de km ainda não entrou.\n\n${CHART}\n\n${TAIL}`;
+      const { provider, text } = await run(
+        [
+          { content: [textBlock(jargon)], stopReason: 'end_turn', usage },
+          { content: [textBlock(`MKBF de dezembro: 3.888 km. Dados atualizados até 20/12.\n\n${CHART}`)], stopReason: 'max_tokens', usage },
+        ],
+        'como está o MKBF de dezembro?',
+      );
+      expect(provider.calls).toHaveLength(2);
+      expect(text).toBe(jargon);
+    });
+  });
+
   it('modelo que não para de consultar é obrigado a concluir', async () => {
     const prisma = memoryPrisma();
     let n = 0;

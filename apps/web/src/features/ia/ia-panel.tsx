@@ -1,25 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUp, Check, ChevronRight, Copy, History, PenLine, RotateCcw, Square, Trash2, TriangleAlert, X } from 'lucide-react';
-import { iaRecallStep, type DashboardData, type IaConversation, type IaMessage, type IaMessageOrigin, type IaRecallKey, type IaToolCall, type PreventiveBurndown } from '@app/shared';
+import { ArrowRight, ArrowUp, ChartLine, ChevronRight, History, Maximize2, PenLine, Square, Table2, Trash2, X } from 'lucide-react';
+import { type DashboardData, type IaConversation, type IaMessage, type IaMessageOrigin, type PreventiveBurndown } from '@app/shared';
 import { useI18n } from '@/i18n/i18n.context';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api-client';
-import { toast } from '@/lib/toast';
 import { formatDateTime, formatNumber, todayLocalIso } from '@/lib/format';
 import { formatHours } from '@/lib/figures';
 import { monthName } from '@/lib/period';
 import { useCarLabel } from '@/components/ui/car-code';
+import { ActionTip } from '@/components/ui/info-tip';
 import { useIa } from './ia.context';
-import { useIaChat } from './use-ia-chat';
+import { useSharedIaChat } from './ia-chat.context';
 import { screenOf, type IaScreen } from './ia-suggestions';
 import { QueryError } from '@/components/ui/query-error';
 import { IaBot, IaName } from './ia-mark';
-import { AnswerBody, parseAnswer, plainAnswer } from './ia-blocks';
-
-/** Prazo do Desfazer depois de apagar uma conversa. */
-const UNDO_MS = 6000;
+import { AnswerBody, parseAnswer, type IaBoardPart } from './ia-blocks';
+import { AnswerFoot, AskAgainIcon, ErrorNote, IaNote, LiveSteps, StepIcon, greetingOf, renderText, useAskDraft, useConversationDelete } from './ia-chat-parts';
+import { MESA_PATH, boardItemId, useOpenInMesa } from './mesa-state';
 
 /**
  * O painel da ia.Transppass: encosta à direita, abaixo do cabeçalho. Onde sobra
@@ -38,11 +37,11 @@ export function IaPanel() {
   const { status, open, setOpen, conversationId, setConversationId, ask, pendingQuestion, pendingOrigin, clearPendingQuestion } = useIa();
   const location = useLocation();
   const screen = useMemo(() => screenOf(location.pathname), [location.pathname]);
-  const onCreated = useCallback((id: string) => setConversationId(id || null), [setConversationId]);
-  const chat = useIaChat(conversationId, onCreated);
-  const [draft, setDraft] = useState('');
-  // Posição nas últimas perguntas enquanto a pessoa navega pela seta; null = fora do histórico.
-  const [recall, setRecall] = useState<number | null>(null);
+  // A conversa é uma só para o sistema: a Mesa de análise lê a mesma (ia-chat.context).
+  const chat = useSharedIaChat();
+  const openInMesa = useOpenInMesa();
+  // Na Mesa de análise a conversa é a própria tela: o painel não abre por cima dela.
+  const onMesa = location.pathname === MESA_PATH;
   const [historyOpen, setHistoryOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -121,10 +120,11 @@ export function IaPanel() {
   // `origin`: só a pergunta digitada (ou repetida das últimas) entra nas últimas perguntas; sugestão e botão ficam de fora.
   const submit = (text: string, origin: IaMessageOrigin = 'typed') => {
     if (!text.trim() || chat.sending || !enabled) return;
-    setDraft('');
-    setRecall(null);
+    askDraft.clear();
     void chat.send(text, { route: location.pathname, label: screen.label }, origin);
   };
+  const askDraft = useAskDraft(recentQuestions, (text) => submit(text));
+  const { draft, setDraft } = askDraft;
   // Uma das últimas perguntas, ou a primeira pergunta de uma conversa anterior: sempre numa conversa nova.
   const askAgain = (text: string) => {
     if (!text.trim() || chat.sending || !enabled) return;
@@ -144,25 +144,7 @@ export function IaPanel() {
     e.preventDefault();
     submit(draft);
   };
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      submit(draft);
-      return;
-    }
-    // Histórico pela seta: só com o campo vazio ou enquanto se navega; texto digitado segue com as setas normais.
-    const key: IaRecallKey | null = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : e.key === 'Escape' ? 'escape' : null;
-    if (!key || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
-    // Cursor fora do fim da pergunta trazida = a pessoa foi editar: as setas voltam a ser do campo.
-    const field = e.currentTarget;
-    const caretAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
-    const step = iaRecallStep({ key, draft, index: recall, questions: recentQuestions, caretAtEnd });
-    if (!step) return;
-    // O Esc aqui só esvazia o campo: não fecha o painel sobreposto.
-    e.preventDefault();
-    setRecall(step.index);
-    setDraft(step.draft);
-  };
+  const onKey = askDraft.onKeyDown;
   const newChat = () => {
     setConversationId(null);
     setHistoryOpen(false);
@@ -173,43 +155,8 @@ export function IaPanel() {
     setHistoryOpen(false);
   };
 
-  // Apagar conversa: ela sai da lista na hora, com o aviso e o Desfazer; só é apagada de vez depois do prazo
-  // (ou quando outra é apagada, ou o painel sai da tela). Enquanto o pedido está no ar ela segue fora da lista;
-  // se o servidor recusar, volta com o aviso.
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; wasCurrent: boolean } | null>(null);
-  const [removing, setRemoving] = useState<string[]>([]);
-  const deleteFailedRef = useRef(t.ia.deleteFailed);
-  deleteFailedRef.current = t.ia.deleteFailed;
-  const pendingRef = useRef<{ id: string; timer: number } | null>(null);
-  const removeRef = useRef(chat.remove);
-  removeRef.current = chat.remove;
-  const commitDelete = useCallback(() => {
-    const p = pendingRef.current;
-    if (!p) return;
-    window.clearTimeout(p.timer);
-    pendingRef.current = null;
-    setRemoving((ids) => [...ids, p.id]);
-    setPendingDelete(null);
-    void removeRef.current(p.id)
-      .catch(() => toast.error(deleteFailedRef.current))
-      .finally(() => setRemoving((ids) => ids.filter((id) => id !== p.id)));
-  }, []);
-  const askDelete = (id: string) => {
-    commitDelete();
-    const wasCurrent = id === conversationId;
-    pendingRef.current = { id, timer: window.setTimeout(commitDelete, UNDO_MS) };
-    setPendingDelete({ id, wasCurrent });
-    if (wasCurrent) setConversationId(null);
-  };
-  const undoDelete = () => {
-    const p = pendingRef.current;
-    if (!p) return;
-    window.clearTimeout(p.timer);
-    pendingRef.current = null;
-    if (pendingDelete?.wasCurrent && conversationId === null) setConversationId(p.id);
-    setPendingDelete(null);
-  };
-  useEffect(() => commitDelete, [commitDelete]);
+  // Apagar conversa: sai da lista na hora, com o aviso e o Desfazer (ia-chat-parts).
+  const { conversations, pendingDelete, askDelete, undoDelete } = useConversationDelete(chat, conversationId, setConversationId);
 
   // Perguntas de continuação: as da última resposta, como botões acima do campo.
   const followUps = useMemo(() => {
@@ -217,9 +164,24 @@ export function IaPanel() {
     return parseAnswer(last.text, { live: false }).questions.slice(0, 3);
   }, [chat.sending, last]);
 
-  if (!open) return null;
+  if (!open || onMesa) return null;
 
-  const conversations = (chat.conversations.data ?? []).filter((c) => c.id !== pendingDelete?.id && !removing.includes(c.id));
+  // A tabela e o gráfico da resposta: no painel, o cartão que abre a mesma conversa na Mesa de análise.
+  const boardCard = (messageId: string | undefined) => (part: IaBoardPart, ordinal: number, total: number) => {
+    const title = part.kind === 'grafico' ? part.title : part.rows.length === 1 ? t.mesa.panelTableOne : (part.columns[0]?.type === 'carro' ? t.mesa.panelTableCars : t.mesa.panelTableRows).replace('{n}', String(part.rows.length));
+    return (
+      <button type="button" className="mesa-art mesa-art--panel" onClick={() => openInMesa(messageId ? boardItemId(messageId, ordinal, total) : undefined)}>
+        <span className="mesa-art__icon">{part.kind === 'grafico' ? <ChartLine size={18} strokeWidth={1.75} aria-hidden /> : <Table2 size={18} strokeWidth={1.75} aria-hidden />}</span>
+        <span className="mesa-art__text">
+          <span className="mesa-art__title">{title}</span>
+          <span className="mesa-art__sub">{part.kind === 'grafico' ? t.mesa.panelChartSub : t.mesa.panelTableSub}</span>
+        </span>
+        <span className="mesa-art__go">
+          <ArrowRight size={15} aria-hidden />
+        </span>
+      </button>
+    );
+  };
   // A dica do ↻ só aparece quando alguma linha tem o que perguntar de novo.
   const canAskAgain = enabled && conversations.some((c) => c.firstQuestion?.trim());
   // "Perguntar de novo" no erro: a pergunta que ficou sem resposta volta como está.
@@ -243,6 +205,11 @@ export function IaPanel() {
             {flag && <span className={`ia-panel__flag${!enabled ? ' is-off' : ''}`}>{flag}</span>}
           </span>
         </div>
+        <ActionTip className="mesa-tip" tip={t.mesa.openHere}>
+          <button type="button" className="ia-panel__tool" aria-label={t.mesa.openHere} onClick={() => openInMesa()}>
+            <Maximize2 size={18} strokeWidth={1.7} aria-hidden />
+          </button>
+        </ActionTip>
         <button type="button" className={`ia-panel__tool ia-panel__tool--history${historyOpen ? ' is-active' : ''}`} title={t.ia.history} aria-label={t.ia.history} aria-expanded={historyOpen} onClick={() => setHistoryOpen((v) => !v)}>
           <History size={18} strokeWidth={1.7} aria-hidden />
         </button>
@@ -329,25 +296,18 @@ export function IaPanel() {
           ) : (
             <div className="ia-thread">
               {messages.map((m) => (
-                <Message key={m.id} message={m} animate={animateOf(m)} onRetry={m === last ? retry : undefined} />
+                <Message key={m.id} message={m} animate={animateOf(m)} onRetry={m === last ? retry : undefined} renderBoard={boardCard(m.id)} />
               ))}
               {optimistic && <Message message={optimistic} />}
               {chat.sending && (
                 <article className="ia-msg ia-msg--assistant is-live" aria-live="polite">
                   {chat.live.text ? (
                     <div className="ia-msg__text">
-                      <AnswerBody text={chat.live.text} live renderText={renderText} />
+                      <AnswerBody text={chat.live.text} live renderText={renderText} renderBoard={boardCard(chat.live.messageId ?? undefined)} />
                       <span className="ia-msg__caret" aria-hidden />
                     </div>
-                  ) : chat.live.tools.length > 0 ? (
-                    <StepList tools={chat.live.tools} live />
                   ) : (
-                    <ol className="ia-steps is-live" aria-label={t.ia.consulted}>
-                      <li className="is-running">
-                        <StepIcon state="is-running" />
-                        <span className="ia-steps__label">{t.ia.thinking}</span>
-                      </li>
-                    </ol>
+                    <LiveSteps tools={chat.live.tools} />
                   )}
                   {chat.live.error && <ErrorNote text={chat.live.error} />}
                 </article>
@@ -389,14 +349,7 @@ export function IaPanel() {
             </button>
           )}
         </div>
-        <p className="ia-panel__note">
-          {t.ia.note.split('{ia}').map((part, i) => (
-            <span key={i}>
-              {i > 0 && <IaName />}
-              {part}
-            </span>
-          ))}
-        </p>
+        <IaNote className="ia-panel__note" />
       </form>
     </aside>
     </>
@@ -416,8 +369,6 @@ interface StartCard {
   sub?: string;
   thumb: Thumb;
 }
-
-const greetingOf = (t: Dictionary, hour: number) => (hour >= 5 && hour < 12 ? t.ia.start.morning : hour >= 12 && hour < 18 ? t.ia.start.afternoon : t.ia.start.evening);
 
 /** "hoje, 09:12", "ontem, 17:40" ou a data com a hora. */
 function whenOf(t: Dictionary, iso: string): string {
@@ -626,11 +577,6 @@ function RecentQuestion({ question, onAsk }: { question: string; onAsk: (q: stri
   );
 }
 
-/** O ícone do "Perguntar de novo": o mesmo nas últimas perguntas e nas conversas anteriores. */
-function AskAgainIcon({ size = 15, className }: { size?: number; className?: string }) {
-  return <RotateCcw size={size} strokeWidth={1.8} className={className} aria-hidden />;
-}
-
 /** Miniatura animada do cartão de início (76 × 40). A pergunta sem número da tela não tem miniatura. */
 function CardThumb({ thumb }: { thumb: Exclude<Thumb, { kind: 'generic' }> }) {
   if (thumb.kind === 'trend') {
@@ -671,28 +617,9 @@ function CardThumb({ thumb }: { thumb: Exclude<Thumb, { kind: 'generic' }> }) {
 
 // --- Conversa ----------------------------------------------------------------
 
-/** O erro de uma resposta: a frase com o ícone de aviso e, na última, o botão que pergunta de novo. */
-function ErrorNote({ text, onRetry }: { text: string; onRetry?: () => void }) {
-  const { t } = useI18n();
-  return (
-    <p className="ia-msg__error" role="alert">
-      <TriangleAlert size={16} aria-hidden />
-      <span>{text}</span>
-      {onRetry && (
-        <button type="button" className="tp-btn tp-btn--secondary tp-btn--sm ia-msg__retry" onClick={onRetry}>
-          <RotateCcw size={14} aria-hidden /> {t.ia.start.askAgain}
-        </button>
-      )}
-    </p>
-  );
-}
-
-function Message({ message, animate = false, onRetry }: { message: IaMessage; animate?: boolean; onRetry?: () => void }) {
-  const { t } = useI18n();
+function Message({ message, animate = false, onRetry, renderBoard }: { message: IaMessage; animate?: boolean; onRetry?: () => void; renderBoard?: (part: IaBoardPart, ordinal: number, total: number) => ReactNode }) {
   // Fixado na entrada: a animação não é cortada quando o envio termina.
   const [anim] = useState(animate);
-  const [copied, setCopied] = useState(false);
-  const [stepsOpen, setStepsOpen] = useState(false);
   if (message.role === 'user') {
     return (
       <article className="ia-msg ia-msg--user">
@@ -700,134 +627,15 @@ function Message({ message, animate = false, onRetry }: { message: IaMessage; an
       </article>
     );
   }
-  const copy = () => {
-    void navigator.clipboard
-      ?.writeText(plainAnswer(message.text))
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1600);
-      })
-      .catch(() => undefined);
-  };
-  const tools = message.toolCalls;
-  const total = tools.reduce((s, c) => s + Math.max(c.ms, 0), 0);
-  const source = [tools.length === 0 ? null : (tools.length === 1 ? t.ia.consultedOne : t.ia.consultedMany.replace('{n}', String(tools.length))) + ` · ${duration(total)}`, formatDateTime(message.createdAt)]
-    .filter(Boolean)
-    .join(' · ');
   return (
     <article className={`ia-msg ia-msg--assistant${anim ? '' : ' is-still'}`}>
       {message.text && (
         <div className="ia-msg__text">
-          <AnswerBody text={message.text} renderText={renderText} animate={anim} />
+          <AnswerBody text={message.text} renderText={renderText} animate={anim} renderBoard={renderBoard} />
         </div>
       )}
       {message.error && <ErrorNote text={message.error} onRetry={onRetry} />}
-      <div className="ia-msg__foot">
-        <span className="ia-msg__source">{source}</span>
-        {message.text && (
-          <button type="button" className={`ia-msg__action${copied ? ' is-done' : ''}`} onClick={copy}>
-            {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
-            {copied ? t.ia.copied : t.ia.copy}
-          </button>
-        )}
-        {tools.length > 0 && (
-          <button type="button" className={`ia-msg__action${stepsOpen ? ' is-open' : ''}`} aria-expanded={stepsOpen} onClick={() => setStepsOpen((v) => !v)}>
-            {t.ia.howCalc}
-          </button>
-        )}
-      </div>
-      {stepsOpen && <StepList tools={tools} />}
+      <AnswerFoot message={message} />
     </article>
   );
-}
-
-/** As consultas como etapas: girando a que está em andamento, check nas concluídas. */
-function StepList({ tools, live = false }: { tools: IaToolCall[]; live?: boolean }) {
-  const { t } = useI18n();
-  return (
-    <ol className={`ia-steps${live ? ' is-live' : ''}`} aria-label={t.ia.consulted}>
-      {tools.map((c) => {
-        const state = c.ms < 0 ? 'is-running' : c.ok ? 'is-done' : 'is-error';
-        return (
-          <li key={c.id} className={state}>
-            <StepIcon state={state} />
-            <span className="ia-steps__label">{c.label}</span>
-            {c.ms >= 0 && <span className="ia-steps__meta">{duration(c.ms)}</span>}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function StepIcon({ state }: { state: 'is-running' | 'is-done' | 'is-error' }) {
-  if (state === 'is-running') {
-    return (
-      <svg className="ia-steps__icon ia-spin" width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-        <circle cx="12" cy="12" r="9" fill="none" className="ia-spin__track" strokeWidth="2.5" />
-        <path d="M12 3a9 9 0 0 1 9 9" fill="none" className="ia-spin__arc" strokeWidth="2.5" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (state === 'is-error') {
-    return (
-      <svg className="ia-steps__icon is-error" width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-        <circle cx="12" cy="12" r="10" />
-        <path d="M9 9l6 6M15 9l-6 6" fill="none" strokeWidth="2.2" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg className="ia-steps__icon is-done" width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M7.5 12.5l3 3 6-6.5" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="ia-draw" pathLength={1} />
-    </svg>
-  );
-}
-
-const duration = (ms: number) => (ms < 1000 ? `${Math.max(ms, 1)} ms` : `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`);
-
-/**
- * Texto do agente para a tela: parágrafos, listas com "-" e **negrito**.
- * Sem biblioteca de markdown: é tudo o que o prompt de sistema permite.
- */
-export function renderText(text: string): ReactNode {
-  const lines = text.replace(/\r/g, '').split('\n');
-  const out: ReactNode[] = [];
-  let list: ReactNode[] = [];
-  let para: string[] = [];
-  const flushPara = () => {
-    if (para.length) {
-      out.push(<p key={`p${out.length}`}>{inline(para.join(' '))}</p>);
-      para = [];
-    }
-  };
-  const flushList = () => {
-    if (list.length) {
-      out.push(<ul key={`l${out.length}`}>{list}</ul>);
-      list = [];
-    }
-  };
-  for (const raw of lines) {
-    const line = raw.trimEnd();
-    const item = line.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/);
-    if (item) {
-      flushPara();
-      list.push(<li key={`i${list.length}`}>{inline(item[1] as string)}</li>);
-    } else if (line.trim() === '') {
-      flushPara();
-      flushList();
-    } else {
-      flushList();
-      para.push(line.trim());
-    }
-  }
-  flushPara();
-  flushList();
-  return out;
-}
-
-function inline(s: string): ReactNode {
-  const parts = s.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((p, i) => (p.startsWith('**') && p.endsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : <span key={i}>{p}</span>));
 }

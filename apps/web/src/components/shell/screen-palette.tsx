@@ -6,6 +6,7 @@ import { useAuth } from '@/features/auth/use-auth';
 import { useI18n } from '@/i18n/i18n.context';
 import { navGroupsFor, type NavKey } from './nav';
 import { EmptyState } from '@/components/ui/empty-state';
+import { IaOrb } from '@/features/ia/ia-orb';
 
 interface Props {
   onClose: () => void;
@@ -16,6 +17,8 @@ interface Row {
   id: string;
   to: string;
   icon: LucideIcon;
+  /** A marca da ia.Transppass no lugar do ícone (Mesa de análise). */
+  mark?: 'ia';
   /** Chave do contador do menu, quando a tela tem um. */
   countKey?: NavKey;
   label: string;
@@ -77,7 +80,7 @@ export function ScreenPalette({ onClose, counts }: Props) {
       const groupLabel = g.key === 'home' ? t.header.home : t.nav[g.key];
       return g.items
         .flatMap((i) => [i, ...(i.children ?? [])])
-        .map((item) => make(item.key, item.to, item.icon, t.nav[item.key], g.key, groupLabel, item.key));
+        .map((item) => ({ ...make(item.key, item.to, item.icon, t.nav[item.key], g.key, groupLabel, item.key), mark: item.mark }));
     });
     // A conta não é item do menu (mora no rodapé dele), mas é tela e todo perfil tem.
     return [...screens, make('account', '/perfil', UserRound, t.header.profile, 'account', t.nav.account)];
@@ -189,7 +192,7 @@ export function ScreenPalette({ onClose, counts }: Props) {
                     onMouseMove={() => i !== at && setSelected(i)}
                     onClick={() => open(row)}
                   >
-                    <Icon strokeWidth={1.75} aria-hidden />
+                    {row.mark === 'ia' ? <IaOrb size={18} className="screen-palette__mark" /> : <Icon strokeWidth={1.75} aria-hidden />}
                     <span>{row.label}</span>
                     {q && row.groupLabel !== row.label && <small>{row.groupLabel}</small>}
                     {count > 0 && <small>{(count === 1 ? t.nav.pendingOne : t.nav.pendingMany).replace('{n}', String(count))}</small>}

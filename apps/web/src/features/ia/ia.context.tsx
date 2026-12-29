@@ -14,9 +14,10 @@ interface IaContextValue {
   /**
    * Abre o painel numa conversa nova e já envia esta pergunta (o "Perguntar" dos cartões). A origem
    * padrão é 'system' (pergunta montada por botão, fora das últimas perguntas); o painel passa
-   * 'typed' ao repetir uma das últimas perguntas da pessoa.
+   * 'typed' ao repetir uma das últimas perguntas da pessoa. `panel: false` (Mesa de análise) envia
+   * sem abrir o painel: lá a conversa é a própria tela.
    */
-  ask: (question: string, origin?: IaMessageOrigin) => void;
+  ask: (question: string, origin?: IaMessageOrigin, options?: { panel?: boolean }) => void;
   /** Pergunta esperando o painel enviar; o painel limpa depois de enviar. */
   pendingQuestion: string | null;
   pendingOrigin: IaMessageOrigin;
@@ -44,11 +45,11 @@ export function IaProvider({ children }: { children: ReactNode }) {
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [pendingOrigin, setPendingOrigin] = useState<IaMessageOrigin>('system');
   const ask = useCallback(
-    (question: string, origin: IaMessageOrigin = 'system') => {
+    (question: string, origin: IaMessageOrigin = 'system', options: { panel?: boolean } = {}) => {
       setConversationPref(null);
       setPendingOrigin(origin);
       setPendingQuestion(question);
-      setOpenPref(true);
+      if (options.panel !== false) setOpenPref(true);
     },
     [setConversationPref, setOpenPref],
   );
