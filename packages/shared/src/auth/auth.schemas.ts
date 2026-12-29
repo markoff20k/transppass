@@ -147,9 +147,30 @@ export type AccountActivityCategory = (typeof ACCOUNT_ACTIVITY_CATEGORIES)[numbe
 export const accountActivityQuerySchema = z.object({
   category: z.enum(ACCOUNT_ACTIVITY_CATEGORIES).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(60),
+  /** Outra conta: só a conta de auditoria pode pedir (ver canSeeOtherAccounts). */
+  userId: z.string().uuid().optional(),
 });
 
 export type AccountActivityQuery = z.infer<typeof accountActivityQuerySchema>;
+
+/**
+ * A única conta que enxerga as atividades das outras contas em Minha conta.
+ * É pela conta, não pelo perfil: os demais administradores veem só as próprias.
+ */
+export const ACCOUNT_AUDITOR_EMAIL = 'admin@transppass.local';
+
+export function canSeeOtherAccounts(email: string | null | undefined): boolean {
+  return (email ?? '').trim().toLowerCase() === ACCOUNT_AUDITOR_EMAIL;
+}
+
+/** Uma conta na lista de escolha das atividades (inclui as inativas: a trilha delas continua lá). */
+export interface AccountActivityOwner {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+}
 
 /** Um registro da trilha de auditoria visto pela própria pessoa. */
 export interface AccountActivity {

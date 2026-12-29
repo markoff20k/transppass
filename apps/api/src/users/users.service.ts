@@ -1,8 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Prisma, type User } from '@prisma/client';
 import {
+  canSeeOtherAccounts,
   paginate,
+  type AccountActivityOwner,
   type ChangePasswordInput,
   type SetPinInput,
   type CreateUserInput,
@@ -187,8 +189,35 @@ export class UsersService {
     };
   }
 
-  /** A trilha de auditoria vista pela própria pessoa: o que ela fez e o que fizeram na conta dela. */
-  async activity(id: string, query: AccountActivityQuery): Promise<AccountActivity[]> {
+  /** Só a conta de auditoria passa: os demais recebem 403, seja qual for o perfil. */
+  private async assertAuditor(callerId: string): Promise<void> {
+    const caller = await this.prisma.user.findUnique({ where: { id: callerId }, select: { email: true, isActive: true } });
+    if (!caller?.isActive || !canSeeOtherAccounts(caller.email)) {
+      throw new ForbiddenException('Esta conta vê só as próprias atividades');
+    }
+  }
+
+  /** As contas que a conta de auditoria pode escolher nas atividades, por nome; as inativas entram. */
+  async activityOwners(callerId: string): Promise<AccountActivityOwner[]> {
+    await this.assertAuditor(callerId);
+    const users = await this.prisma.user.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, email: true, role: true, isActive: true },
+    });
+    return users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role as AccountActivityOwner['role'], active: u.isActive }));
+  }
+
+  /**
+   * A trilha de auditoria de uma conta: o que a pessoa fez e o que fizeram na conta dela.
+   * Cada um vê a própria; outra conta (query.userId) só a conta de auditoria.
+   */
+  async activity(callerId: string, query: AccountActivityQuery): Promise<AccountActivity[]> {
+    const id = query.userId ?? callerId;
+    if (id !== callerId) {
+      await this.assertAuditor(callerId);
+      const target = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
+      if (!target) throw new NotFoundException('Usuário não encontrado');
+    }
     const rows = await this.prisma.auditLog.findMany({
       where: { OR: [{ actorId: id }, { entity: 'User', entityId: id }] },
       orderBy: { createdAt: 'desc' },

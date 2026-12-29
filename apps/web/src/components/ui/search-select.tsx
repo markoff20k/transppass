@@ -31,6 +31,8 @@ interface Props {
   onCustom?: (text: string) => void;
   /** Linha secundária da opção "Usar …" (ex.: "fora do cadastro"). */
   customHint?: string;
+  /** Sem o X de limpar: para o campo que sempre tem uma opção, ou quando limpar não mudaria nada. */
+  clearable?: boolean;
 }
 
 // Sem acento, minúsculo e sem pontuação ("·", "/", "—"): o texto exibido no campo também acha a opção.
@@ -47,7 +49,7 @@ const display = (o: SearchOption) => `${o.label}${o.hint ? ` · ${o.hint}` : ''}
  * vale enquanto se digita; texto igual ao de uma opção vira a opção, e escolher
  * na lista (clique, ou setas e Enter) troca o texto pela opção.
  */
-export function SearchSelect({ id, options, value, onChange, placeholder = 'Buscar…', disabled, max = 40, emptyText = 'Nada encontrado', className, custom = '', onCustom, customHint }: Props) {
+export function SearchSelect({ id, options, value, onChange, placeholder = 'Buscar…', disabled, max = 40, emptyText = 'Nada encontrado', className, custom = '', onCustom, customHint, clearable = true }: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -189,7 +191,7 @@ export function SearchSelect({ id, options, value, onChange, placeholder = 'Busc
             else if (!open && !free && selected && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.currentTarget.select();
           }}
         />
-        {(selected || (free && custom)) && !disabled && (
+        {clearable && (selected || (free && custom)) && !disabled && (
           <button type="button" className="tp-combo__clear" aria-label="Limpar" onClick={() => { onChange(''); onCustom?.(''); setQuery(''); }}>
             <X size={13} />
           </button>

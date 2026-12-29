@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Activity,
   Bell,
@@ -30,7 +30,9 @@ import {
   setPinSchema,
   updateProfileSchema,
   UserRole,
+  canSeeOtherAccounts,
   type AccountActivity,
+  type AccountActivityOwner,
   type AccountActivityCategory,
   type AccountSummary,
   type PendingKind,
@@ -57,6 +59,8 @@ import { Pager } from '@/components/ui/pager';
 import { usePager } from '@/lib/pager';
 import { useRequired } from '@/lib/required';
 import { SecretInput } from '@/components/ui/secret-input';
+import { QueryError } from '@/components/ui/query-error';
+import { SearchSelect, type SearchOption } from '@/components/ui/search-select';
 
 /**
  * Minha conta — tudo que a própria pessoa administra: perfil e
@@ -98,7 +102,7 @@ export function ProfilePage() {
         </div>
       )}
       <AlertsCard user={user} onSaved={updateUser} />
-      <ActivityCard />
+      <ActivityCard user={user} />
     </>
   );
 }
@@ -707,22 +711,50 @@ const CATEGORY_ICON: Record<AccountActivityCategory, React.ReactNode> = {
   system: <Activity size={15} />,
 };
 
-function ActivityCard() {
+function ActivityCard({ user }: { user: PublicUser }) {
   const { t } = useI18n();
-  const queryClient = useQueryClient();
   const [category, setCategory] = useState<AccountActivityCategory | 'all'>('all');
+  // Só a conta de auditoria escolhe outra conta; o servidor recusa o pedido de qualquer outra.
+  const auditor = canSeeOtherAccounts(user.email);
+  const [ownerId, setOwnerId] = useState(user.id);
+  const other = auditor && ownerId !== user.id;
 
-  const { data, isPending } = useQuery({
-    queryKey: ['me-activity', category],
-    queryFn: () => api.get<AccountActivity[]>(`/users/me/activity${category === 'all' ? '' : `?category=${category}`}`),
-    placeholderData: (prev) => prev,
+  const owners = useQuery({
+    queryKey: ['me-activity-accounts'],
+    queryFn: () => api.get<AccountActivityOwner[]>('/users/me/activity/accounts'),
+    enabled: auditor,
+    staleTime: 60_000,
+  });
+  const ownerOptions: SearchOption[] = (owners.data ?? [])
+    // A própria conta vem primeiro: é para onde se volta.
+    .slice()
+    .sort((a, b) => Number(b.id === user.id) - Number(a.id === user.id))
+    .map((o) => ({
+      id: o.id,
+      label: o.id === user.id ? `${o.name} (${t.profile.activityYou})` : o.name,
+      hint: [USER_ROLE_LABELS[o.role], o.active ? null : t.profile.activityInactive].filter(Boolean).join(' · '),
+      keywords: o.email,
+    }));
+  const ownerName = owners.data?.find((o) => o.id === ownerId)?.name;
+
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ['me-activity', category, ownerId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (category !== 'all') params.set('category', category);
+      if (other) params.set('userId', ownerId);
+      const qs = params.toString();
+      return api.get<AccountActivity[]>(`/users/me/activity${qs ? `?${qs}` : ''}`);
+    },
+    // Trocar a categoria mantém a lista até a nova chegar; trocar a conta não: a lista de uma
+    // pessoa nunca fica na tela sob o nome de outra.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === ownerId ? prev : undefined),
   });
 
   const rows = data ?? [];
   // Como toda lista do sistema: 20 por página, tamanho à escolha no rodapé.
-  const pager = usePager('perfil-atividades', rows.length, category);
+  const pager = usePager('perfil-atividades', rows.length, `${category}|${ownerId}`);
   const groups = groupByDay(pager.slice(rows), t.profile.today, t.profile.yesterday);
-  void queryClient;
 
   return (
     <CollapsibleCard
@@ -730,17 +762,35 @@ function ActivityCard() {
       className="tp-card"
       headClassName="tp-card__head"
       label={t.profile.activityTitle}
-      head={<CardHead title={t.profile.activityTitle} hint={t.profile.activityHint} />}
+      head={<CardHead title={t.profile.activityTitle} hint={other && ownerName ? t.profile.activityHintOther.replace('{name}', ownerName) : t.profile.activityHint} />}
     >
-      <div className="tp-segmented activity__filter" role="radiogroup" aria-label={t.profile.activityTitle}>
-        {(['all', ...ACCOUNT_ACTIVITY_CATEGORIES] as const).map((c) => (
-          <button key={c} type="button" role="radio" aria-checked={category === c} className={`tp-segmented__item${category === c ? ' is-active' : ''}`} onClick={() => setCategory(c)}>
-            {c === 'all' ? t.profile.activityAll : t.profile.categories[c]}
-          </button>
-        ))}
+      <div className="activity__tools">
+        {auditor && (
+          <div className="activity__owner">
+            <label htmlFor="perfil-atividades-conta">{t.profile.activityOwner}</label>
+            <SearchSelect
+              id="perfil-atividades-conta"
+              options={ownerOptions}
+              value={ownerId}
+              onChange={(id) => setOwnerId(id || user.id)}
+              placeholder={t.profile.activityOwnerSearch}
+              emptyText={t.profile.activityOwnerEmpty}
+              clearable={other}
+            />
+          </div>
+        )}
+        <div className="tp-segmented activity__filter" role="radiogroup" aria-label={t.profile.activityTitle}>
+          {(['all', ...ACCOUNT_ACTIVITY_CATEGORIES] as const).map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={category === c} className={`tp-segmented__item${category === c ? ' is-active' : ''}`} onClick={() => setCategory(c)}>
+              {c === 'all' ? t.profile.activityAll : t.profile.categories[c]}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {rows.length === 0 ? (
+      {isError ? (
+        <QueryError onRetry={() => void refetch()} />
+      ) : rows.length === 0 ? (
         isPending ? (
           <p className="tp-muted account__empty">Carregando</p>
         ) : (

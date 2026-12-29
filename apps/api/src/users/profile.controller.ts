@@ -8,6 +8,7 @@ import {
   updatePreferencesSchema,
   updateProfileSchema,
   type AccountActivity,
+  type AccountActivityOwner,
   type AccountActivityQuery,
   type AccountSummary,
   type ChangePasswordInput,
@@ -61,6 +62,13 @@ export class ProfileController {
     return this.users.summary(userId);
   }
 
+  /** As contas que dá para escolher nas atividades: só a conta de auditoria recebe a lista. */
+  @Get('activity/accounts')
+  activityOwners(@CurrentUser('sub') userId: string): Promise<AccountActivityOwner[]> {
+    return this.users.activityOwners(userId);
+  }
+
+  /** As próprias atividades; com userId, as de outra conta (só a conta de auditoria). */
   @Get('activity')
   activity(
     @CurrentUser('sub') userId: string,

@@ -4834,7 +4834,11 @@ a.bus-card:hover { transform: translateY(-1px); }
 .activity__meta { display: grid; justify-items: end; gap: 4px; }
 .activity__time { font-size: var(--tp-text-xs); color: var(--color-text-muted); white-space: nowrap; }
 /* Filtro das atividades: 16 px até a lista, e 16 px entre um dia e o seguinte. */
-.activity__filter { margin-bottom: var(--tp-space-4); }
+.activity__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tp-space-3) var(--tp-space-5); margin-bottom: var(--tp-space-4); }
+/* Escolha da conta (só a conta de auditoria vê): rótulo e campo na mesma linha do filtro. */
+.activity__owner { display: flex; align-items: center; gap: var(--tp-space-3); }
+.activity__owner label { font-size: var(--tp-text-xs); font-weight: var(--tp-weight-semibold); color: var(--color-text-secondary); }
+.activity__owner .tp-combo { width: 380px; }
 .activity__day + .activity__day { margin-top: var(--tp-space-4); }
 /* A categoria da atividade usa o selo neutro sólido do sistema: sem variante suave (13/12/2026). */
 
