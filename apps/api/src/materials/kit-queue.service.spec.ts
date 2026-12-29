@@ -19,7 +19,7 @@ function build(scene: KitScene = {}, base: { rows?: unknown[]; deliveredToday?: 
   return { svc, baseQueue, ...db };
 }
 
-const wait = { reasonCodeId: REASON_ID, expectedAt: new Date('2026-12-29T15:00:00.000Z') };
+const wait = { reasonCodeId: REASON_ID, expectedAt: new Date('2031-12-29T15:00:00.000Z') };
 
 describe('KitQueueService.queue — a fila com pedidos e kits', () => {
   it('traz os pedidos como vieram e o kit da parada próxima como linha, com itens e saldo', async () => {
@@ -273,7 +273,7 @@ describe('KitQueueService.waitForItem — informar prazo de item do kit', () => 
       action: 'kit.waitForPart',
       entity: 'KitSeparation',
       entityId: SEP_ID,
-      after: { materialRequestId: requests[0]!.id, materialId: OIL, quantity: 4, reasonCode: 'COMPRA', expectedAt: '2026-12-29T15:00:00.000Z', scheduledMaintenanceId: STOP_ID },
+      after: { materialRequestId: requests[0]!.id, materialId: OIL, quantity: 4, reasonCode: 'COMPRA', expectedAt: '2031-12-29T15:00:00.000Z', scheduledMaintenanceId: STOP_ID },
     });
     expect(notes[0]).toMatchObject({
       role: 'PCM',
@@ -289,7 +289,7 @@ describe('KitQueueService.waitForItem — informar prazo de item do kit', () => 
     expect(row.items.find((i) => i.materialId === OIL)).toMatchObject({
       covered: false,
       availableQty: 1,
-      waiting: { requestId: requests[0]!.id, reasonDescription: 'Compra em andamento', expectedAt: '2026-12-29T15:00:00.000Z' },
+      waiting: { requestId: requests[0]!.id, reasonDescription: 'Compra em andamento', expectedAt: '2031-12-29T15:00:00.000Z' },
     });
   });
 
