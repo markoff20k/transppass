@@ -397,8 +397,15 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: calc(52px * var(--k, 1));
-  height: calc(52px * var(--k, 1));
+  /* 72 px numa peça de 96: o anel é um gráfico, tem de dar para ler o arco e a meta (pedido do cliente em 29/12/2026). */
+  width: calc(72px * var(--k, 1));
+  height: calc(72px * var(--k, 1));
+}
+/* com o total embaixo ("de 456"), o anel cede e sobe meia linha: anel e total ficam centrados juntos na peça */
+.kc-g:has(> .kc-g__of) {
+  width: calc(64px * var(--k, 1));
+  height: calc(64px * var(--k, 1));
+  translate: 0 calc(-7px * var(--k, 1));
 }
 .kc-g svg {
   position: absolute;
@@ -451,7 +458,7 @@
   align-items: baseline;
   font-family: var(--tp-font-display);
   font-weight: 700;
-  font-size: calc(17px * var(--k, 1));
+  font-size: calc(23px * var(--k, 1));
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -459,13 +466,26 @@
 }
 .kc-g__n[data-len='1'],
 .kc-g__n[data-len='2'] {
-  font-size: calc(20px * var(--k, 1));
+  font-size: calc(27px * var(--k, 1));
 }
 .kc-g__n[data-len='4'] {
-  font-size: calc(14.5px * var(--k, 1));
+  font-size: calc(20px * var(--k, 1));
 }
 .kc-g__n[data-len='5'] {
-  font-size: calc(13.5px * var(--k, 1));
+  font-size: calc(18px * var(--k, 1));
+}
+.kc-g:has(> .kc-g__of) .kc-g__n {
+  font-size: calc(19px * var(--k, 1));
+}
+.kc-g:has(> .kc-g__of) .kc-g__n[data-len='1'],
+.kc-g:has(> .kc-g__of) .kc-g__n[data-len='2'] {
+  font-size: calc(23px * var(--k, 1));
+}
+.kc-g:has(> .kc-g__of) .kc-g__n[data-len='4'] {
+  font-size: calc(16.5px * var(--k, 1));
+}
+.kc-g:has(> .kc-g__of) .kc-g__n[data-len='5'] {
+  font-size: calc(15.5px * var(--k, 1));
 }
 /* percentual: o "%" mora no disco, junto do número (nunca solto ao lado do anel) */
 .kc-g__n small {
@@ -496,25 +516,39 @@
   display: none;
 }
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g {
-  width: calc(60px * var(--k));
-  height: calc(60px * var(--k));
+  width: calc(76px * var(--k));
+  height: calc(76px * var(--k));
 }
 /* o anel fica no centro da peça, alinhado às lentes vizinhas; com o total embaixo, o do destaque cede 4 px */
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) {
-  width: calc(56px * var(--k));
-  height: calc(56px * var(--k));
+  width: calc(64px * var(--k));
+  height: calc(64px * var(--k));
 }
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g__n {
-  font-size: calc(21px * var(--k));
+  font-size: calc(26px * var(--k));
 }
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='1'],
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='2'] {
-  font-size: calc(25px * var(--k));
+  font-size: calc(31px * var(--k));
 }
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='4'] {
-  font-size: calc(18px * var(--k));
+  font-size: calc(22px * var(--k));
 }
 .kc[data-lay='side'] .kc-p[data-lead] .kc-g__n[data-len='5'] {
+  font-size: calc(19px * var(--k));
+}
+/* destaque com o total embaixo: anel de 64 px, número na medida dele */
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) .kc-g__n {
+  font-size: calc(21px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) .kc-g__n[data-len='1'],
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) .kc-g__n[data-len='2'] {
+  font-size: calc(25px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) .kc-g__n[data-len='4'] {
+  font-size: calc(18px * var(--k));
+}
+.kc[data-lay='side'] .kc-p[data-lead] .kc-g:has(> .kc-g__of) .kc-g__n[data-len='5'] {
   font-size: calc(15.5px * var(--k));
 }
 
@@ -908,6 +942,9 @@
 .kc[data-lay='stack'] .kc-g__of {
   display: none;
 }
+.kc[data-lay='stack'] .kc-g {
+  translate: none;
+}
 .kc[data-lay='stack'] .kc-p[data-kind='gauge'][data-fit] .kc-v > .kc-num {
   display: inline-flex;
 }
@@ -996,6 +1033,9 @@
 .kc[data-lay='grid'] .kc-g__n,
 .kc[data-lay='grid'] .kc-g__of {
   display: none;
+}
+.kc[data-lay='grid'] .kc-g {
+  translate: none;
 }
 .kc[data-lay='grid'] .kc-p[data-kind='gauge'][data-fit] .kc-v > .kc-num {
   display: inline-flex;
