@@ -33,6 +33,7 @@ import { IntegrationModule } from './integration/integration.module';
 import { IaModule } from './ia/ia.module';
 import { PendingModule } from './pending/pending.module';
 import { FuelModule } from './fuel/fuel.module';
+import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PasswordChangeGuard } from './auth/guards/password-change.guard';
 import { ApiThrottlerGuard } from './auth/guards/api-throttler.guard';
@@ -94,6 +95,8 @@ import { envSchema } from './config/env.validation';
     // Pendências: o que espera cada time, com prazo e escalonamento (sininho, toast e celular)
     PendingModule,
     FuelModule,
+    // ia.Transppass pelo WhatsApp (Cloud API oficial) — só liga com as variáveis WHATSAPP_*
+    WhatsappModule,
     // Simulador de demonstração — só age com DEMO_SIMULATOR=true
     DemoModule,
   ],

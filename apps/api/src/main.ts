@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import { json } from 'express';
 import { AppModule } from './app.module';
 import { brandMiddleware } from './common/brand';
+import { WHATSAPP_WEBHOOK_PATH, whatsappBodyParser } from './whatsapp/whatsapp-signature';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
@@ -17,6 +18,8 @@ async function bootstrap() {
   app.use('/api/integracao', json({ limit: '25mb' }));
   // Aplicativo de abastecimento: cada registro leva até quatro fotos (até 50 MB no total; o nginx do web usa o mesmo limite).
   app.use('/api/fuel', json({ limit: '50mb' }));
+  // Webhook do WhatsApp: a assinatura da Meta é conferida sobre o corpo cru, guardado só nesta rota.
+  app.use(WHATSAPP_WEBHOOK_PATH, whatsappBodyParser());
   // A foto de perfil viaja como data URL (até ~300 KB); o padrão de 100 KB não cabe.
   app.useBodyParser('json', { limit: '2mb' });
   const config = app.get(ConfigService);

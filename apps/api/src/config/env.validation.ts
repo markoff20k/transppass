@@ -36,6 +36,22 @@ export const envSchema = z.object({
   FUEL_PHOTO_DIR: z.string().optional(),
   /** Bombas de diesel da garagem, separadas por vírgula. */
   FUEL_PUMPS: z.string().default('1,2,3'),
+  /**
+   * ia.Transppass pelo WhatsApp (Cloud API oficial da Meta). O canal só liga com as quatro primeiras;
+   * sem elas fica desligado e o webhook responde 404.
+   */
+  /** Token de acesso do usuário de sistema (permanente). */
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  /** Identificador do número da empresa na Cloud API (não é o telefone). */
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  /** Texto escolhido por nós e repetido no painel da Meta, para o aperto de mão do webhook. */
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  /** Segredo do aplicativo da Meta: assina cada aviso do webhook (X-Hub-Signature-256). */
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  /** Versão da Graph API (ex.: v27.0). Sem ela vale a padrão do código. */
+  WHATSAPP_GRAPH_VERSION: z.string().optional(),
+  /** URL pública do web para o link da Mesa de análise. Sem ela vale APP_URL. */
+  WHATSAPP_WEB_URL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
