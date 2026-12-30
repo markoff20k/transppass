@@ -1,0 +1,6 @@
+/*
+ * Frente "indicadores": telas no celular e no tablet em pé.
+ * Toda regra dentro do corte e com os seletores sob .shell--m (leia LEIA.md).
+ */
+@media screen and (max-width: 1023.98px) {
+}
