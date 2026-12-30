@@ -2342,7 +2342,7 @@ button.yard-tile.is-active, button.yard-tile.is-active:hover { border-color: var
 .garage-tv__title span { color: var(--color-text-muted); }
 .garage-tv__clock { display: grid; justify-items: end; margin-left: auto; }
 .garage-tv__clock strong { font-size: 2.6em; line-height: 1; font-variant-numeric: tabular-nums; }
-.garage-tv__clock span { font-size: 0.86em; color: var(--color-text-muted); }
+.garage-tv__clock span { font-size: 0.86em; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .garage-tv__tools { display: flex; gap: var(--tp-space-2); flex-wrap: wrap; }
 /* Placar: seis números numa linha. */
 .garage-tv__numbers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75em; }
@@ -6091,6 +6091,9 @@ body:has(.vpick__panel.is-floating) .period__backdrop { z-index: calc(var(--tp-z
 .wob__empty { padding: var(--tp-space-4); text-align: center; font-size: var(--tp-text-xs); color: var(--color-text-muted); border: 1px dashed var(--color-border); border-radius: var(--tp-radius-md); }
 .wob-card { display: grid; gap: 6px; padding: var(--tp-space-3); border: var(--tp-border-thin) solid var(--color-card-border); border-radius: var(--tp-radius-lg); background: var(--color-surface); color: var(--color-text); text-decoration: none; box-shadow: var(--shadow-card); transition: transform var(--tp-duration-fast) var(--tp-ease), box-shadow var(--tp-duration-fast), border-color var(--tp-duration-fast); min-width: 0; }
 .wob-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); border-color: var(--color-border-strong); }
+/* O cartão sobe 2 px e sairia de baixo do mouse parado na borda de baixo: perdia o hover, descia, ganhava de novo,
+   e ficava tremendo. A faixa invisível de 2 px abaixo dele mantém o mouse dentro do cartão. */
+.wob-card:hover::after { content: ''; position: absolute; left: 0; right: 0; top: calc(100% + var(--tp-border-thin)); height: 2px; }
 /* Atrasada: o roxo fica no selo e na previsão; o cartão não ganha borda (13/12/2026). */
 /* Cartão do quadro (R16, 24/12/2026): o prefixo do carro é o título, com a OS e o tipo embaixo e o
    desenho do carro pequeno no canto; o selo só aparece quando diz algo além da coluna. */

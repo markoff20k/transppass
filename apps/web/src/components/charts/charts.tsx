@@ -255,7 +255,8 @@ function FloatingTip({
       const c = chart.getBoundingClientRect();
       const w = el.offsetWidth;
       const h = el.offsetHeight;
-      const vw = document.documentElement.clientWidth;
+      // A largura útil é a do corpo: com o vão da barra de rolagem reservado, a do documento inclui o vão.
+      const vw = document.body.clientWidth;
       const vh = document.documentElement.clientHeight;
       const cx = c.left + x;
       const cy = c.top + y;

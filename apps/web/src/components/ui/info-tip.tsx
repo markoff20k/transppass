@@ -80,7 +80,9 @@ export function InfoTip({ label, align = 'center', className, trigger, wide, onO
     const left = rect.width
       ? rect.left - shift
       : align === 'start' ? center - 20 : align === 'end' ? center + 20 - width : center - width / 2;
-    const room = document.documentElement.clientWidth - 8;
+    // Largura do corpo, não do documento: o vão reservado da barra de rolagem entra na largura do
+    // documento quando a página não rola, e o que cai nele é cortado.
+    const room = document.body.clientWidth - 8;
     setShift(left < 8 ? 8 - left : left + width > room ? room - (left + width) : 0);
     // 10 px é a distância do painel até o gatilho (a mesma do CSS). Sem altura medida (fechado), fica embaixo.
     if (rect.height) {

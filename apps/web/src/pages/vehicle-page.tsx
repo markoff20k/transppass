@@ -93,6 +93,9 @@ export function VehiclePage() {
     queryFn: () => api.get<MaintenanceRecordRow[]>(`/vehicles/${id}/records?from=${recRange.from}&to=${recRange.to}`),
     enabled: Boolean(id),
   });
+  // "Carregando" nestes três cartões é a primeira busca do período (isPending). Na busca de fundo
+  // (aviso ao vivo, a cada gravação de qualquer pessoa) o conteúdo fica como está: trocar o vazio pelo
+  // loader e o total por "carregando" fazia a página pular 56 px e voltar.
   const periodRecords = recQ.data ?? [];
   // Km e ocorrências também por período (salvos na conta); o padrão segue os 30 dias dos cartões do topo.
   const [kmPeriod, setKmPeriod] = useUiPref<WidgetPeriod>('carro.km.period', { preset: 'last30' });
@@ -335,12 +338,12 @@ export function VehiclePage() {
               {/* Período e total juntos no canto direito, como nas Fichas e nas Ocorrências. */}
               <div className="tp-filter-tools">
                 <WidgetPeriodPicker value={kmPeriod} onChange={setKmPeriod} />
-                <span className="tp-muted">{kmQ.isFetching ? 'carregando' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
+                <span className="tp-muted">{kmQ.isPending ? 'carregando' : `${formatNumber(kmQ.data?.total ?? 0)} km`}</span>
               </div>
             </>
           }
         >
-          {kmQ.data && kmQ.data.total > 0 ? <KmBars data={kmQ.data.points} bucket={kmQ.data.bucket} /> : !kmQ.isFetching && <EmptyState title="Sem dados para este período" hint="Escolha outro período para ver o km rodado." />}
+          {kmQ.data && kmQ.data.total > 0 ? <KmBars data={kmQ.data.points} bucket={kmQ.data.bucket} /> : !kmQ.isPending && <EmptyState title="Sem dados para este período" hint="Escolha outro período para ver o km rodado." />}
         </CollapsibleCard>
 
         <CollapsibleCard id="carro.manutencao" className="tp-card vpage__maint" label="Manutenção" head={<div><h3>Manutenção</h3><span className="chart__hint">o que vence primeiro neste carro</span></div>}>
@@ -412,12 +415,12 @@ export function VehiclePage() {
                 </h3>
                 <span className="chart__hint">as OS do sistema anterior: o alegado, o constatado e a providência</span>
               </div>
-              <FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isFetching ? 'carregando' : `${periodRecords.length} no período`}</span></FilterTools>
+              <FilterTools filters={recordFilters}><WidgetPeriodPicker value={recPeriod} onChange={setRecPeriod} /><span className="tp-muted">{recQ.isPending ? 'carregando' : `${periodRecords.length} no período`}</span></FilterTools>
             </>
           }
         >
           {/* Período sem ficha: o mesmo vazio do Km por dia e das Ocorrências, sem a tabela vazia. */}
-          {periodRecords.length === 0 ? (recQ.isFetching ? <BrandLoader size={32} label="Carregando as fichas" /> : <EmptyState title="Sem dados para este período" hint="Nenhuma ficha de manutenção do carro no período escolhido." />) : (
+          {periodRecords.length === 0 ? (recQ.isPending ? <BrandLoader size={32} label="Carregando as fichas" /> : <EmptyState title="Sem dados para este período" hint="Nenhuma ficha de manutenção do carro no período escolhido." />) : (
           <div className="tp-table-wrap">
             <table className="tp-table tp-table--compact tp-table--filters">
               <thead><tr><SortTh col="openedAt" sort={recordSort} onSort={toggleRecordSort}>Quando</SortTh><SortTh col="externalOs" sort={recordSort} onSort={toggleRecordSort}>OS</SortTh><SortTh col="kind" sort={recordSort} onSort={toggleRecordSort}>Tipo</SortTh><th>Alegado</th><th>Constatado</th><th>Providência</th><SortTh col="partsCost" sort={recordSort} onSort={toggleRecordSort}>Peças</SortTh><SortTh col="mechanicReg" sort={recordSort} onSort={toggleRecordSort}>Mecânico</SortTh></tr><FilterRow filters={recordFilters} /></thead>
@@ -470,9 +473,9 @@ export function VehiclePage() {
           id="carro.ocorrencias"
           className="tp-card"
           label="Ocorrências"
-          head={<><div><h3>Ocorrências</h3><span className="chart__hint">o que tirou o carro de linha ou foi reportado</span></div><FilterTools filters={eventFilters}><WidgetPeriodPicker value={evPeriod} onChange={setEvPeriod} /><span className="tp-muted">{evQ.isFetching ? 'carregando' : `${periodEvents.length} no período`}</span></FilterTools></>}
+          head={<><div><h3>Ocorrências</h3><span className="chart__hint">o que tirou o carro de linha ou foi reportado</span></div><FilterTools filters={eventFilters}><WidgetPeriodPicker value={evPeriod} onChange={setEvPeriod} /><span className="tp-muted">{evQ.isPending ? 'carregando' : `${periodEvents.length} no período`}</span></FilterTools></>}
         >
-          {periodEvents.length === 0 ? (evQ.isFetching ? <BrandLoader size={32} label="Carregando as ocorrências" /> : <EmptyState title="Sem dados para este período" hint="Nenhuma ocorrência do carro no período escolhido." />) : (
+          {periodEvents.length === 0 ? (evQ.isPending ? <BrandLoader size={32} label="Carregando as ocorrências" /> : <EmptyState title="Sem dados para este período" hint="Nenhuma ocorrência do carro no período escolhido." />) : (
             <div className="tp-table-wrap">
               <table className="tp-table tp-table--compact tp-table--filters">
                 <thead><tr><SortTh col="reportedAt" sort={eventSort} onSort={toggleEventSort}>Quando</SortTh><th>Ocorrência</th><SortTh col="status" sort={eventSort} onSort={toggleEventSort}>Situação</SortTh></tr><FilterRow filters={eventFilters} /></thead>

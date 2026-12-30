@@ -107,6 +107,22 @@
   transition: none;
 }
 
+/*
+ * A página rola na janela, e o vão da barra de rolagem fica sempre reservado. Sem isso a largura
+ * útil mudava 15 px toda vez que a barra aparecia ou sumia, e uma tela com a altura no limite da
+ * janela entrava em laço: a barra aparece, a tela estreita, um bloco que se mede (a fileira de
+ * indicadores) troca de arranjo e fica mais baixo, a barra some, a tela alarga, o bloco volta...
+ * A tela inteira ia e vinha 15 px, umas 20 vezes por segundo. Também para de pular ao abrir janela
+ * ou painel (que travam a rolagem). Só nas telas com o chassi: login e Modo TV ficam como estão.
+ * O vão leva o mesmo degradê do chassi: sem a barra, é a moldura que continua, não uma faixa clara.
+ */
+html:has(.shell) {
+  scrollbar-gutter: stable;
+  background-color: var(--shell-chassis-hi);
+  background-image: var(--shell-chassis);
+  background-attachment: fixed;
+}
+
 /* ---- Sidebar ------------------------------------------------------------ */
 
 /*

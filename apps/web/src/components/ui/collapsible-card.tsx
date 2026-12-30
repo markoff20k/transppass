@@ -75,15 +75,25 @@ export function CollapsibleCard({
     const observer = new ResizeObserver((entries) => {
       const height = entries[0]?.borderBoxSize?.[0]?.blockSize;
       if (height == null) return;
+      // O navegador guarda medidas em passos de 1/64 de pixel físico e corta a margem pedida para
+      // baixo: o cartão raramente chega ao inteiro exato. A conta para quando a altura MEDIDA está a
+      // menos de um passo do inteiro. Comparar a margem pedida com a anterior não serve: a diferença
+      // de um passo entre o pedido e o aplicado fazia a margem alternar entre dois valores a cada
+      // quadro, sem parar (0,906 ↔ 0,922 px), e a tela era refeita a cada quadro.
+      const tol = Math.max(0.02, 1.25 / (64 * (window.devicePixelRatio || 1)));
+      if (Math.abs(height - Math.round(height)) <= tol) {
+        cancelAnimationFrame(frame);
+        return;
+      }
       const natural = height - extra;
-      const rest = Math.ceil(natural - 0.02) - natural;
-      const next = rest > 0.02 ? rest : 0;
-      if (Math.abs(next - extra) < 0.01) return;
+      const rest = Math.ceil(natural - tol) - natural;
+      const next = rest > tol ? rest : 0;
+      if (Math.abs(next - extra) < 0.001) return;
       // Fora da entrega do observador, para a mudança não voltar no mesmo quadro.
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         extra = next;
-        el.style.setProperty('--ccard-round', `${next.toFixed(3)}px`);
+        el.style.setProperty('--ccard-round', `${next.toFixed(4)}px`);
       });
     });
     observer.observe(el);

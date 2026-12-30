@@ -84,7 +84,9 @@ export function IndicatorsReading({ widgets, burndown, onPick }: { widgets: Sect
   const mine = redo.variables?.signature === signature;
   const redone = mine ? redo.data : undefined;
   const r = redone && !query.isPlaceholderData ? (query.data ?? redone) : query.data;
-  const busy = query.isFetching || redo.isPending;
+  // "Lendo" é a primeira leitura, a troca de período/recorte (isPlaceholderData) ou o Refazer. A busca de fundo
+  // (aviso ao vivo, a cada gravação de qualquer pessoa) mantém a leitura à vista, sem piscar o cabeçalho.
+  const busy = (query.isFetching && (!query.data || query.isPlaceholderData)) || redo.isPending;
   const error = (mine ? redo.error : null) ?? (query.isError ? query.error : null);
   const labelOf = (k: IndicatorKind) => t.dash.widgets.kinds[k].label;
 
@@ -210,7 +212,7 @@ export function CardReadingPanel({ label, path, queryKey, body, question, onClos
     mutationFn: (v: { queryKey: readonly unknown[]; body: object }) => api.post<IaWidgetReading>(path, { ...v.body, force: true }),
     onSuccess: (data, v) => queryClient.setQueryData(v.queryKey, data),
   });
-  const busy = query.isFetching || redo.isPending;
+  const busy = (query.isFetching && !query.data) || redo.isPending;
   const r = query.data;
   // Esc fecha o painel, como os outros painéis do cartão (seletor de frota, de período).
   useEffect(() => {
