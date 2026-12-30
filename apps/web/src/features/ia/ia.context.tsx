@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { IaMessageOrigin, IaStatus } from '@app/shared';
 import { api } from '@/lib/api-client';
 import { useUiPref } from '@/features/auth/use-ui-pref';
+import { useMobileShell } from '@/mobile/use-is-mobile';
 
 interface IaContextValue {
   status: IaStatus | null;
@@ -32,8 +33,20 @@ const IaContext = createContext<IaContextValue | null>(null);
  * O status (provedor e modelo) vem da API e muda só com reinício dela.
  */
 export function IaProvider({ children }: { children: ReactNode }) {
-  const [open, setOpenPref] = useUiPref<boolean>('ia.open', false);
-  const [conversationId, setConversationPref] = useUiPref<string | null>('ia.conversation', null);
+  const [openSaved, setOpenSaved] = useUiPref<boolean>('ia.open', false);
+  // No celular e no tablet em pé (até 1023 px) o painel cobre a tela: ele não abre sozinho por ter
+  // ficado aberto no computador, e abrir ou fechar ali não muda o que o computador guarda ('ia.open').
+  // De 1024 px para cima `mobile` é sempre falso e vale só a preferência da conta, como sempre.
+  const mobile = useMobileShell();
+  const [openMobile, setOpenMobile] = useState(false);
+  const open = mobile ? openMobile : openSaved;
+  const setOpenPref = mobile ? setOpenMobile : setOpenSaved;
+  // A conversa aberta também é de cada lado: o celular guarda a dele em 'm.ia.conversation' e não troca
+  // a conversa que o computador tem aberta ('ia.conversation'). O histórico é o mesmo nos dois.
+  const [conversationSaved, setConversationSaved] = useUiPref<string | null>('ia.conversation', null);
+  const [conversationMobile, setConversationMobile] = useUiPref<string | null>('m.ia.conversation', null);
+  const conversationId = mobile ? conversationMobile : conversationSaved;
+  const setConversationPref = mobile ? setConversationMobile : setConversationSaved;
   const status = useQuery({
     queryKey: ['ia', 'status'],
     queryFn: () => api.get<IaStatus>('/ia/status'),

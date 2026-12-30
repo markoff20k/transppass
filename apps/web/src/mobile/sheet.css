@@ -1,0 +1,814 @@
+/*
+ * Folhas de baixo para cima (MobileSheet) e o que vai dentro delas: Menu, Filtrar, Instalar,
+ * Personalizar atalhos. Tudo dentro do corte de 1023 px.
+ */
+@media screen and (max-width: 1023.98px) {
+  /* A folha sobe do pé da área de conteúdo e encosta no rodapé (ou no teclado, quando aberto). */
+  .m-sheet-layer {
+    position: fixed;
+    top: var(--m-top);
+    left: 0;
+    right: 0;
+    bottom: max(var(--m-tabbar-h), var(--m-kb));
+    z-index: var(--m-z-sheet);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  html:has(.shell--m) .m-sheet-layer {
+    border-radius: var(--shell-island-radius) var(--shell-island-radius) 0 0;
+  }
+
+  .m-sheet-layer.is-open {
+    pointer-events: auto;
+  }
+
+  .m-sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--color-overlay-scrim);
+    opacity: 0;
+    transition: opacity var(--m-dur) var(--m-ease);
+  }
+
+  .m-sheet-layer.is-open .m-sheet-scrim {
+    opacity: 1;
+  }
+
+  .m-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    max-width: 560px;
+    max-height: calc(100% - 28px);
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0;
+    box-shadow: 0 -16px 48px rgb(0 0 0 / 0.22);
+    transform: translateY(104%);
+    transition: transform var(--m-dur-slow) var(--m-ease);
+  }
+
+  .m-sheet:focus,
+  .m-sheet:focus-visible {
+    outline: none;
+    box-shadow: 0 -16px 48px rgb(0 0 0 / 0.22);
+    border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0;
+  }
+
+  .m-sheet-layer.is-open .m-sheet {
+    transform: none;
+  }
+
+  .m-sheet__grip {
+    flex: none;
+  }
+
+  .m-sheet__grip.is-drag {
+    touch-action: none;
+  }
+
+  .m-sheet__grab {
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 8px auto 0;
+    border-radius: var(--tp-radius-full);
+    background: var(--color-border-strong);
+  }
+
+  .m-sheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 8px 6px 18px;
+  }
+
+  .m-sheet__title {
+    min-width: 0;
+    margin: 0;
+    font-family: var(--tp-font-display);
+    font-size: 23px;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .m-sheet .m-sheet__x,
+  .m-head .m-alerts__x {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--m-touch);
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+    padding: 0;
+    border: 0;
+    border-radius: var(--tp-radius-md);
+    background: var(--color-surface-hover);
+    color: var(--color-btn-text);
+    cursor: pointer;
+  }
+
+  .m-sheet .m-sheet__x:hover,
+  .m-head .m-alerts__x:hover {
+    background: color-mix(in srgb, var(--color-surface-hover), var(--color-text) 9%);
+  }
+
+  .m-sheet .m-sheet__x:focus-visible,
+  .m-head .m-alerts__x:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: -2px;
+    border-radius: var(--tp-radius-md);
+    box-shadow: none;
+  }
+
+  .m-sheet__top {
+    flex: none;
+    padding: 2px 16px 10px;
+  }
+
+  /* O corpo rola; o fim da lista esmaece em 30 px. */
+  .m-sheet__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 10px calc(30px + var(--m-sheet-safe));
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 30px), transparent);
+    mask-image: linear-gradient(180deg, #000 calc(100% - 30px), transparent);
+  }
+
+  .m-sheet__body::-webkit-scrollbar {
+    display: none;
+  }
+
+  .m-sheet__body:not(:last-child) {
+    padding-bottom: 30px;
+  }
+
+  .m-sheet__foot {
+    flex: none;
+    display: flex;
+    gap: 10px;
+    padding: 10px 16px calc(14px + var(--m-sheet-safe));
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  /* Botões do pé da folha: largos, 48 px. */
+  .m-sheet .m-btn--block {
+    flex: 1 1 0;
+    min-height: 48px;
+    font-size: 15px;
+  }
+
+  .m-sheet .m-btn--side {
+    flex: 0 0 38%;
+  }
+
+  /* ---- Campo de busca ----------------------------------------------------- */
+  .m-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    height: var(--m-touch);
+    padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--tp-radius-md);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+  }
+
+  .m-field > svg {
+    flex: none;
+  }
+
+  .m-field > input:not([type='radio']):not([type='checkbox']) {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: 0;
+    font: inherit;
+    font-size: var(--m-field-font);
+    color: var(--color-text);
+  }
+
+  .m-field > input:not([type='radio']):not([type='checkbox']):focus:not(:disabled) {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .m-field > input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .m-field:focus-within {
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 22%, transparent);
+  }
+
+  /* ---- Folha do Menu ------------------------------------------------------ */
+  .m-menu__title {
+    margin: 0;
+    padding: 14px 8px 4px;
+    font-family: var(--tp-font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1.5;
+    text-transform: none;
+    color: var(--color-text-muted);
+  }
+
+  .m-sheet .m-menu__item {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--tp-radius-md);
+    background: transparent;
+    color: var(--color-text);
+    font-family: var(--tp-font-sans);
+    font-size: 15.5px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: left;
+    text-decoration: none;
+    white-space: normal;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .m-sheet .m-menu__item:hover {
+    background: transparent;
+    color: var(--color-text);
+  }
+
+  .m-sheet .m-menu__item:active {
+    background: var(--color-surface-hover);
+  }
+
+  .m-sheet .m-menu__item:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: -2px;
+    border-radius: var(--tp-radius-md);
+    box-shadow: none;
+  }
+
+  .m-menu__item .m-ico {
+    color: var(--color-text-secondary);
+  }
+
+  .m-menu__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .m-sheet .m-menu__item.is-active,
+  .m-sheet .m-menu__item.is-active:hover {
+    background: var(--color-surface-hover);
+    font-weight: 600;
+  }
+
+  .m-menu__item.is-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 18px;
+    margin-top: -9px;
+    border-radius: var(--tp-radius-full);
+    background: var(--color-brand);
+  }
+
+  .m-menu__item.is-active .m-ico {
+    color: var(--color-text);
+    --m-ico-mass: var(--color-brand);
+    --m-ico-mass-o: 1;
+  }
+
+  /* Subitem (Consumo, embaixo de Indicadores): mantém o recuo e o ícone. */
+  .m-sheet .m-menu__item--child {
+    padding-left: 28px;
+    font-size: 14.5px;
+  }
+
+  .m-menu__count {
+    flex: none;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: var(--tp-radius-sm);
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-menu__item.is-active .m-menu__count {
+    background: transparent;
+  }
+
+  /* Atraso: roxo, com contorno (a cor não é a única pista). */
+  .m-menu__count[data-tone='late'],
+  .m-menu__item.is-active .m-menu__count[data-tone='late'] {
+    background: var(--color-pending-soft);
+    color: var(--color-pending-text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-pending-text) 32%, transparent);
+  }
+
+  .m-menu__sep {
+    margin: 10px 8px 6px;
+    border: 0;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .m-menu__who {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+  }
+
+  .m-menu__who .tp-avatar {
+    --avatar-size: 40px;
+  }
+
+  .m-menu__who .tp-avatar__ini {
+    font-size: 14px;
+  }
+
+  .m-menu__who > div {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    line-height: 1.3;
+  }
+
+  .m-menu__who b {
+    font-size: 15px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .m-menu__who span {
+    font-size: 13px;
+    color: var(--color-text-muted);
+  }
+
+  /* Tema, idioma e Simulação: nome à esquerda, controle à direita. */
+  .m-menu__pref {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-height: 48px;
+    padding: 4px 8px;
+  }
+
+  .m-menu__pref-name {
+    flex: 1 1 120px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 15.5px;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  .m-menu__pref-name .m-ico {
+    color: var(--color-text-secondary);
+  }
+
+  .m-menu__pref-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .m-menu__pref-text b {
+    font-weight: 500;
+  }
+
+  .m-menu__pref-text small {
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.35;
+    color: var(--color-text-muted);
+  }
+
+  .m-menu__pref--sim.is-on .m-menu__pref-name .m-ico {
+    color: var(--color-warning-text);
+  }
+
+  .m-menu__sim-more {
+    flex: 1 0 100%;
+    display: grid;
+    gap: 8px;
+    padding: 0 0 6px 32px;
+  }
+
+  .m-menu__sim-more p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--color-text-muted);
+  }
+
+  .m-menu__sim-more .tp-btn {
+    justify-self: start;
+    white-space: normal;
+    text-align: left;
+    line-height: 1.2;
+  }
+
+  .m-menu__sim-more .m-menu__sim-error {
+    padding: 8px 12px;
+    border-radius: var(--tp-radius-md);
+    background: var(--color-danger-soft);
+    color: var(--color-text);
+  }
+
+  /* Segmentado dentro das folhas: itens com a altura de toque (44 px) num trilho de 52. */
+  .m-sheet .m-seg {
+    flex: none;
+    box-shadow: none;
+  }
+
+  .m-sheet .m-seg .tp-segmented__item {
+    min-height: var(--m-touch);
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .m-sheet .m-switch {
+    flex: none;
+  }
+
+  /* ---- Estado vazio dentro das folhas e das listas ------------------------- */
+  .m-empty {
+    padding: 28px 16px;
+    text-align: center;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+  }
+
+  .m-empty b {
+    display: block;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  /* ---- Caixas de marcar de toque (filtros, atalhos) ------------------------ */
+  .m-checks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .m-sheet .m-check {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--tp-radius-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-family: var(--tp-font-sans);
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .m-sheet .m-check:hover {
+    background: var(--color-surface);
+  }
+
+  .m-check > i {
+    flex: none;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1.5px solid var(--color-border-strong);
+    border-radius: 5px;
+    background: var(--color-surface);
+    color: transparent;
+  }
+
+  .m-check > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .m-check .m-ico {
+    color: var(--color-text-secondary);
+  }
+
+  .m-sheet .m-check[aria-pressed='true'] {
+    border-color: var(--color-text);
+    box-shadow: inset 0 0 0 1px var(--color-text);
+  }
+
+  .m-check[aria-pressed='true'] > i {
+    border-color: var(--color-text);
+    background: var(--color-text);
+    color: var(--color-surface);
+  }
+
+  .m-sheet .m-check:focus-visible {
+    outline: none;
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 22%, transparent);
+  }
+
+  /* ---- Folha Filtrar ------------------------------------------------------ */
+  .m-filter .m-sheet__body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .m-filter__count {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: var(--color-text-muted);
+  }
+
+  .m-filter__count b {
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-filter__group {
+    display: grid;
+    gap: 8px;
+    padding: 10px 0 6px;
+  }
+
+  .m-filter__group > h3,
+  .m-filter__group > label {
+    margin: 0;
+    font-family: var(--tp-font-sans);
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--color-text);
+  }
+
+  .m-filter__group > small {
+    font-size: 12.5px;
+    color: var(--color-text-muted);
+  }
+
+  .m-filter__dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .m-filter__dates label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--color-text-muted);
+  }
+
+  /* ---- Folha Instalar ----------------------------------------------------- */
+  .m-install .m-sheet__body,
+  .m-picks .m-sheet__body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .m-install__lead,
+  .m-install__note,
+  .m-picks__help,
+  .m-picks__full {
+    margin: 0 0 12px;
+    font-size: 14.5px;
+    line-height: 1.45;
+    color: var(--color-text-secondary);
+  }
+
+  .m-install__note,
+  .m-picks__full {
+    margin: 12px 0 0;
+    font-size: 13px;
+    color: var(--color-text-muted);
+  }
+
+  .m-picks__full {
+    margin: 0 0 12px;
+  }
+
+  /* Nome de tela com ícone não cabe em meia largura no celular: uma coluna. */
+  .m-picks .m-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .m-picks__help b {
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .m-install__steps {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .m-install__steps li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) 24px;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-card-border);
+    border-radius: var(--tp-radius-md);
+    background: var(--color-surface);
+  }
+
+  .m-install__n {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--tp-radius-md);
+    background: var(--tp-graphite-800);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-install__text {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--color-text);
+  }
+
+  .m-install__ic {
+    display: grid;
+    place-items: center;
+    color: var(--color-text-secondary);
+  }
+}
+
+/* Tablet (600 px ou mais): a folha do Menu em duas colunas. */
+@media screen and (min-width: 600px) and (max-width: 1023.98px) {
+  .m-menu .m-sheet__body {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .m-menu__list {
+    columns: 2;
+    column-gap: 16px;
+  }
+
+  .m-menu__group {
+    break-inside: avoid;
+  }
+
+  .m-menu__group--home,
+  .m-menu__group--picked {
+    column-span: all;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+
+  .m-menu__group--picked > .m-menu__title {
+    grid-column: 1 / -1;
+  }
+
+  .m-menu__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+
+  .m-menu__prefs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    align-items: start;
+  }
+
+  .m-menu__pref--sim {
+    grid-column: 1 / -1;
+  }
+
+  .m-checks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .m-picks .m-checks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Celular deitado (até 480 px de altura): a folha usa a altura toda, do topo da tela ao rodapé, e
+   rola inteira: título e busca sobem junto com a lista, e o pé fica preso, mais baixo. */
+@media screen and (max-width: 1023.98px) and (max-height: 480px) {
+  .m-sheet-layer,
+  html:has(.shell--m) .m-sheet-layer {
+    top: 0;
+    border-radius: 0;
+  }
+
+  .m-sheet,
+  .m-sheet:focus,
+  .m-sheet:focus-visible {
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 0;
+    scrollbar-width: none;
+  }
+
+  .m-sheet::-webkit-scrollbar {
+    display: none;
+  }
+
+  .m-sheet__head {
+    padding-top: calc(2px + var(--m-safe-top));
+  }
+
+  .m-sheet__body,
+  .m-sheet__body:not(:last-child) {
+    flex: none;
+    overflow: visible;
+    padding-bottom: 12px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .m-sheet__body:last-child {
+    padding-bottom: calc(16px + var(--m-sheet-safe));
+  }
+
+  .m-sheet__foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: 6px 16px calc(6px + var(--m-sheet-safe));
+    background: var(--color-surface);
+  }
+
+  .m-sheet .m-btn--block {
+    min-height: var(--m-touch);
+  }
+}
+
+@media screen and (max-width: 1023.98px) and (prefers-reduced-motion: reduce) {
+  .m-sheet,
+  .m-sheet-scrim {
+    transition: none;
+  }
+}

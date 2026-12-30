@@ -1,0 +1,14 @@
+/*
+ * Celular e tablet em pé (janela até 1023 px).
+ *
+ * Regra de isolamento: TODA regra dos arquivos abaixo fica dentro de
+ * `@media screen and (max-width: 1023.98px)`. De 1024 px para cima (computador, tablet deitado, TV)
+ * e na impressão (o papel é mais estreito que o corte) nenhuma delas vale, e nada do sistema muda. Nenhuma regra de styles.css nem do design-kit foi alterada.
+ * Tokens novos levam o prefixo --m-. Leia apps/web/src/mobile/LEIA.md antes de mexer.
+ */
+@import './tokens.css';
+@import './base.css';
+@import './shell.css';
+@import './sheet.css';
+@import './list.css';
+@import './telas.css';

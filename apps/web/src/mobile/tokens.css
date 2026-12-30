@@ -1,0 +1,70 @@
+/* Medidas do casco mobile. Só existem com a janela até 1023 px. */
+@media screen and (max-width: 1023.98px) {
+  :root {
+    /* Área segura do aparelho (entalhe, barra de gestos). Na base nunca menos de 6 px. */
+    --m-safe-top: env(safe-area-inset-top, 0px);
+    --m-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --m-safe-left: env(safe-area-inset-left, 0px);
+    --m-safe-right: env(safe-area-inset-right, 0px);
+    --m-sab: max(var(--m-safe-bottom), 6px);
+
+    /* Alvo de toque mínimo e fonte de campo (16 px: o iPhone não amplia a tela ao focar). */
+    --m-touch: 44px;
+    --m-field-font: 16px;
+
+    /* Cabeçalho compacto: uma linha de 52 px mais a área segura de cima. */
+    --m-header-row: 52px;
+    --m-header-h: calc(var(--m-header-row) + var(--m-safe-top));
+    /* Rodapé: 68 px no celular (64 no tablet em pé) mais a área segura de baixo. */
+    --m-bar-row: 68px;
+    --m-bar-h: calc(var(--m-bar-row) + var(--m-sab));
+    /* Quanto o botão do Dashboard sobe acima da barra, e o respiro do conteúdo acima dela. */
+    --m-bar-lift: 18px;
+    --m-bar-clear: 64px;
+
+    /* O que o casco ocupa na tela agora. Sem casco (login, TV, ficha de impressão), zero. */
+    --m-top: 0px;
+    --m-tabbar-h: 0px;
+    /* Pé das folhas: sem rodapé por baixo, respeita a área segura. */
+    --m-sheet-safe: var(--m-safe-bottom);
+    /* Altura coberta pelo teclado do aparelho (escrita pelo casco, em px). */
+    --m-kb: 0px;
+
+    /* Camadas: o rodapé fica acima dos menus suspensos das telas e abaixo de painéis e diálogos (500). */
+    --m-z-fade: 108;
+    --m-z-sheet: 109;
+    --m-z-bar: 110;
+    --m-z-panel: 120;
+
+    --m-ease: var(--tp-ease);
+    --m-dur-fast: var(--tp-duration-fast);
+    --m-dur: var(--tp-duration-normal);
+    --m-dur-slow: var(--tp-duration-slow);
+  }
+
+  /* Com o casco mobile na tela: o cabeçalho passa a ter 52 px, o painel do conteúdo vai de borda a
+     borda e os controles do cabeçalho da página ganham a altura de toque. */
+  html:has(.shell--m) {
+    --m-top: var(--m-header-h);
+    --shell-header-h: var(--m-header-h);
+    --shell-gap: 0px;
+    --shell-subheader-control-h: var(--m-touch);
+  }
+
+  html:has(.m-tabbar) {
+    --m-tabbar-h: var(--m-bar-h);
+    --m-sheet-safe: 0px;
+  }
+
+  /* Teclado aberto: o rodapé sai e o conteúdo usa a tela toda. */
+  html:has(.m-tabbar.is-hidden) {
+    --m-tabbar-h: 0px;
+    --m-sheet-safe: 0px;
+  }
+}
+
+@media screen and (min-width: 768px) and (max-width: 1023.98px) {
+  :root {
+    --m-bar-row: 64px;
+  }
+}

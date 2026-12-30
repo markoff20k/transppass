@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, CheckCheck, Settings2 } from 'lucide-react';
+import { Bell, BellOff, CheckCheck, Settings2, X } from 'lucide-react';
 import { pendingKindLabel, USER_ROLE_LABELS, type NotificationInbox, type NotificationItem, type PendingInbox, type PendingItem, type UserRole } from '@app/shared';
 import { useAuth } from '@/features/auth/use-auth';
 import { useUiState } from '@/features/auth/use-ui-pref';
@@ -12,6 +12,8 @@ import { useI18n } from '@/i18n/i18n.context';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { waitLabel, useNow } from './alert-time';
 import { withCarPrefix } from './car-text';
+import { useMobileShell } from '@/mobile/use-is-mobile';
+import { useSheetOpen } from '@/mobile/sheet-store';
 
 type Tab = 'waiting' | 'news';
 
@@ -59,6 +61,10 @@ export function AlertsCenter() {
   const [team, setTeam] = useUiState<string>('alerts.team', '');
   const ref = useRef<HTMLDivElement>(null);
   const now = useNow(30_000);
+  // No casco mobile (até 1023 px) a central abre em tela cheia, ganha o botão de fechar e conta como
+  // folha aberta: o botão do Dashboard baixa para dentro do rodapé. No computador é sempre falso.
+  const mobile = useMobileShell();
+  useSheetOpen(mobile && open, () => setOpen(false));
 
   const waiting = useQuery({
     queryKey: ['pendencias'],
@@ -185,6 +191,11 @@ export function AlertsCenter() {
                 {tr.header.alertsNews} · {unread}
               </button>
             </div>
+            {mobile && (
+              <button type="button" className="m-alerts__x" onClick={() => setOpen(false)} aria-label={tr.mobile.closeAlerts}>
+                <X size={20} aria-hidden />
+              </button>
+            )}
           </div>
 
           {tab === 'waiting' ? (

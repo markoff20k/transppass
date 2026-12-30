@@ -1,0 +1,455 @@
+/*
+ * Base de toque e de formulário do celular e do tablet em pé (janela até 1023 px).
+ *
+ *  - Alvo de toque: 44 px no mínimo (botão, botão pequeno, campo, filtro, paginação, segmentado,
+ *    fechar de painel, recolher de cartão, item de lista). O "i" de dica e a chave liga/desliga
+ *    mantêm o desenho e ganham área de toque de 44 px em volta.
+ *  - Campo com fonte de 16 px: o iPhone não amplia a tela ao focar.
+ *  - Painel (Drawer) em tela cheia no celular e em folha no tablet; diálogo (Modal) em folha;
+ *    o pé dos dois respeita a área segura do aparelho.
+ *  - Formulário em uma coluna no celular; duas no tablet.
+ *
+ * As telas ainda não adaptadas ficam maiores ao toque com esta base; o arranjo de cada uma é da
+ * frente da tela. Nada aqui vale de 1024 px para cima.
+ */
+@media screen and (max-width: 1023.98px) {
+  /* ---- Botões ------------------------------------------------------------- */
+  :where(html:not(:has(.shell:not(.shell--m)))) .tp-btn,
+  :where(html:not(:has(.shell:not(.shell--m)))) .tp-btn.tp-btn--sm {
+    min-height: var(--m-touch);
+  }
+
+  /* Controles no cabeçalho dos cartões: a mesma altura de toque (no computador são 32 px). */
+  html:where(:not(:has(.shell:not(.shell--m)))) :is(.ccard__head, .tp-card__head) :is(.wperiod__trigger, .tp-btn--sm, .export-btns button) {
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) :is(.ccard__head, .tp-card__head) .export-btns button {
+    min-width: var(--m-touch);
+  }
+
+  /* Recolher o cartão: o desenho segue com 32 px, a área de toque tem 44 (a borda transparente
+     entra no botão e fica fora do fundo). */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-btn.ccard__toggle,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ccard__toggle,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ind-ia__toggle,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ind-ia__redo {
+    box-sizing: border-box;
+    width: var(--m-touch);
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+    padding: 0;
+    border: 6px solid transparent;
+    border-radius: 14px;
+    background-clip: padding-box;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .ccard__toggle {
+    top: -6px;
+    right: -6px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .ind-ia__toggle,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ind-ia__redo {
+    margin: -6px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .ccard__toggle:focus-visible,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ind-ia__toggle:focus-visible,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ind-ia__redo:focus-visible {
+    border-color: transparent;
+    box-shadow: none;
+    outline: 2px solid var(--color-brand);
+    outline-offset: -6px;
+  }
+
+  /* ---- Campos ------------------------------------------------------------- */
+  /* O !important vale para a fonte: qualquer campo com menos de 16 px faz o iPhone ampliar a tela. */
+  :where(html:not(:has(.shell:not(.shell--m)))) input:not([type='radio']):not([type='checkbox']):not([type='range']):not([type='file']):not([type='color']),
+  :where(html:not(:has(.shell:not(.shell--m)))) select,
+  :where(html:not(:has(.shell:not(.shell--m)))) textarea {
+    min-height: var(--m-touch);
+    font-size: var(--m-field-font) !important;
+  }
+
+  :where(html:not(:has(.shell:not(.shell--m)))) select.tp-select,
+  :where(html:not(:has(.shell:not(.shell--m)))) input.tp-input:where([type='date']) {
+    height: var(--m-touch);
+  }
+
+  /* O olho do campo de senha e os atalhos de "Falta preencher". */
+  html:where(:not(:has(.shell:not(.shell--m)))) .secret-input__eye {
+    right: 0;
+    width: var(--m-touch);
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+  }
+
+  /* O olho da senha do login: o desenho segue com 36 px; a área de toque tem 44. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .login__eye::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+
+  /* "Esqueci minha senha": o texto fica onde está; a área de toque cresce 12 px para cima e para baixo. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .login__forgot {
+    position: relative;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .login__forgot::after {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
+  }
+
+  /* Atalho em linha: o texto não muda de lugar; a área de toque cresce para cima e para baixo
+     (44 px de altura; a largura é a da palavra, para não abrir buraco na frase). */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-missing button.tp-missing__link {
+    margin-inline: -4px;
+    padding: 14px 4px;
+  }
+
+  /* O !important vence a altura escrita no próprio elemento por algumas telas (style="min-height: 32px"). */
+  :where(html:not(:has(.shell:not(.shell--m)))) .tp-check,
+  :where(html:not(:has(.shell:not(.shell--m)))) .tp-check.tp-check--inline {
+    min-height: var(--m-touch) !important;
+  }
+
+  /* ---- Controles que têm regra própria mais forte que a da base ------------- */
+  /* Gerar link de redefinição, zerar PIN, copiar (formulário de usuário). */
+  html:where(:not(:has(.shell:not(.shell--m)))) .reset-link .tp-btn.tp-btn--sm {
+    min-height: var(--m-touch);
+  }
+
+  /* Fechar do aviso (toast): o desenho segue com 28 px; a área de toque tem 44. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-toast__close {
+    position: relative;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-toast__close::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
+  /* Painel da ia.Transppass: ferramentas do topo e as últimas perguntas. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .ia-panel__tool {
+    width: var(--m-touch);
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .ia-recent__row,
+  html:where(:not(:has(.shell:not(.shell--m)))) .ia-start:has(.ia-recent) .ia-recent__row {
+    min-height: var(--m-touch);
+  }
+
+  /* Seletor de período: meses, trimestres, setas do ano e o fechar. O ícone do fechar tinha largura
+     zero (a regra global de botão espreme o desenho): aqui ele volta a aparecer. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .period__cell {
+    height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .period__year .period__step {
+    width: var(--m-touch);
+    height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .period__year-label {
+    min-height: var(--m-touch);
+  }
+
+  /* Dashboard: período e "Escolher indicadores" no cabeçalho da seção (no computador são 32 px). */
+  html:where(:not(:has(.shell:not(.shell--m)))) .dash-section__tools .wperiod__trigger,
+  html:where(:not(:has(.shell:not(.shell--m)))) .dash-section__tools .dash-widgets__add {
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .period__close {
+    width: var(--m-touch);
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+    padding: 0;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .period__close svg {
+    flex: none;
+    width: 16px;
+    min-width: 16px;
+    height: 16px;
+  }
+
+  /* Filtros por coluna das tabelas. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-table__filters input.tp-input,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-table__filters select.tp-select {
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+    padding: 0 10px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-table__filters select.tp-select {
+    min-width: 112px;
+    padding-right: 26px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-table__filters input.tp-input {
+    min-width: 96px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-table__dates input.tp-input {
+    width: 150px;
+  }
+
+  /* ---- Paginação ---------------------------------------------------------- */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-pager {
+    row-gap: 8px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-pager__btn {
+    width: var(--m-touch);
+    height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-pager__size .tp-select {
+    height: var(--m-touch);
+    min-width: 76px;
+    padding-left: 12px;
+  }
+
+  /* ---- Segmentado --------------------------------------------------------- */
+  /* Só a altura muda: a largura e a letra de cada segmentado são da tela dele. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-segmented .tp-segmented__item {
+    min-height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .subheader__actions .tp-segmented,
+  html:where(:not(:has(.shell:not(.shell--m)))) :is(.ccard__head, .tp-card__head) .tp-segmented {
+    height: auto;
+  }
+
+  /* ---- Dica "i" e chave liga/desliga: o desenho não muda, a área de toque cresce -------- */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-tip__trigger:not(.tp-tip__trigger--text)::after {
+    width: var(--m-touch);
+    height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-tip__trigger--text {
+    min-height: var(--m-touch);
+  }
+
+  :where(html:not(:has(.shell:not(.shell--m)))) .tp-switch::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 48px;
+    height: var(--m-touch);
+    translate: -50% -50%;
+  }
+
+  /* ---- Itens de lista (menus suspensos, opções) --------------------------- */
+  :where(html:not(:has(.shell:not(.shell--m)))) .menu__item,
+  :where(html:not(:has(.shell:not(.shell--m)))) .menu__link,
+  :where(html:not(:has(.shell:not(.shell--m)))) [role='option'],
+  :where(html:not(:has(.shell:not(.shell--m)))) [role='menuitem'] {
+    min-height: var(--m-touch);
+  }
+
+  :where(html:not(:has(.shell:not(.shell--m)))) .menu__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* ---- Painel (Drawer) ---------------------------------------------------- */
+  @keyframes m-rise {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer__tools {
+    margin: -8px -10px 0 0;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer__close,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__close {
+    width: var(--m-touch);
+    height: var(--m-touch);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__close {
+    margin: -8px -10px 0 0;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer__layout {
+    display: none;
+  }
+
+  /* O pé respeita a área segura; os botões ganham altura. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer__foot,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer--center .tp-drawer__foot {
+    padding-bottom: calc(var(--tp-space-3) + var(--m-safe-bottom));
+    flex-wrap: wrap;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__foot {
+    padding-bottom: calc(var(--tp-space-4) + var(--m-safe-bottom));
+    flex-wrap: wrap;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer__foot .tp-btn,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__foot .tp-btn {
+    min-height: 48px;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer__body,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__body {
+    overscroll-behavior: contain;
+  }
+
+  /* ---- Diálogo (Modal): folha de baixo para cima -------------------------- */
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal-layer {
+    place-items: end center;
+    padding: calc(24px + var(--m-safe-top)) 0 0;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal-layer > .tp-modal {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 24px - var(--m-safe-top));
+    border-bottom: 0;
+    border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0;
+    animation: m-rise var(--tp-duration-slow) var(--tp-ease);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal:focus-visible {
+    border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0;
+  }
+}
+
+/* Celular (até 767 px): painel em tela cheia, diálogo de borda a borda, formulário em uma coluna. */
+@media screen and (max-width: 767.98px) {
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--wide,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--center,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--center.tp-drawer--wide {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    box-sizing: border-box;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    animation: m-rise var(--tp-duration-slow) var(--tp-ease);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer .tp-drawer__head,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer--center .tp-drawer__head {
+    padding: calc(var(--tp-space-4) + var(--m-safe-top)) var(--tp-space-4) var(--tp-space-3);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer .tp-drawer__body,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer--center .tp-drawer__body {
+    padding: var(--tp-space-4);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer .tp-drawer__foot,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer--center .tp-drawer__foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    padding-left: var(--tp-space-4);
+    padding-right: var(--tp-space-4);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal-layer > .tp-modal {
+    width: 100%;
+    max-width: none !important;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__head {
+    padding: var(--tp-space-4) var(--tp-space-4) var(--tp-space-3);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__body {
+    padding: var(--tp-space-4);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal__foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    padding-left: var(--tp-space-4);
+    padding-right: var(--tp-space-4);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-grid-2,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Tablet em pé (768 a 1023 px): o painel vira folha larga, de baixo para cima; o formulário segue em duas colunas. */
+@media screen and (min-width: 768px) and (max-width: 1023.98px) {
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--wide,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--center,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--center.tp-drawer--wide {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    box-sizing: border-box;
+    width: min(100%, 920px) !important;
+    max-width: none !important;
+    margin: 0 auto;
+    max-height: calc(100dvh - 24px - var(--m-safe-top));
+    border: var(--tp-border-thin) solid var(--color-card-border);
+    border-bottom: 0;
+    border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0;
+    overflow: hidden;
+    animation: m-rise var(--tp-duration-slow) var(--tp-ease);
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer--center:focus-visible {
+    border-radius: var(--tp-radius-xl) var(--tp-radius-xl) 0 0;
+  }
+
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal-layer > .tp-modal {
+    width: min(100%, 920px);
+  }
+}
+
+/* Dashboard › Fluxo da garagem: até 640 px o cabeçalho do cartão não reserva mais os 44 px do botão de
+   recolher na linha das ferramentas, e a margem negativa que compensava essa reserva empurrava a
+   linha para fora da tela (a página rolava de lado). */
+@media screen and (max-width: 640px) {
+  html:where(:not(:has(.shell:not(.shell--m)))) .ccard__head > .fx-tools {
+    margin-right: 0;
+  }
+
+  /* Cabeçalho de cartão com o título solto (sem o bloco de título e legenda): o título ocupa a
+     primeira linha com a folga do botão de recolher, e as ações descem para a linha de baixo, como
+     já acontece nos demais cartões. */
+  html:where(:not(:has(.shell:not(.shell--m)))) .ccard__head > h3 {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    padding-right: 44px;
+  }
+}
+
+@media screen and (max-width: 1023.98px) and (prefers-reduced-motion: reduce) {
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-drawer.tp-drawer--center,
+  html:where(:not(:has(.shell:not(.shell--m)))) .tp-modal-layer > .tp-modal {
+    animation: none;
+  }
+}

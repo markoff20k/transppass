@@ -23,6 +23,8 @@ import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import '@fontsource-variable/doto/full.css';
 import './styles.css';
+// Celular e tablet em pé: todas as regras ficam dentro de @media screen and (max-width: 1023.98px).
+import './mobile/index.css';
 import { I18nProvider } from '@/i18n/i18n-provider';
 
 /**

@@ -1,0 +1,830 @@
+/*
+ * Casco mobile: cabeçalho compacto, painel do conteúdo de borda a borda e rodapé de atalhos com
+ * entalhe (referência aprovada em 30/12/2026). Tudo dentro do corte de 1023 px.
+ */
+@media screen and (max-width: 1023.98px) {
+  /* ---- Ícones Duotom ------------------------------------------------------ */
+  .m-ico {
+    display: block;
+    flex: none;
+    overflow: visible;
+    fill: none;
+  }
+
+  .m-ico__line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .m-ico__mass {
+    stroke: none;
+    fill: var(--m-ico-mass, currentColor);
+    fill-opacity: var(--m-ico-mass-o, 0.26);
+  }
+
+  .m-ico-orb {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--m-orb, 26px);
+    height: var(--m-orb, 26px);
+    line-height: 0;
+  }
+
+  .m-ico-orb .ia-orb svg {
+    filter: drop-shadow(0 1.5px 3px rgb(var(--tp-brand-rgb) / 0.18));
+  }
+
+  /* ---- Cabeçalho ---------------------------------------------------------- */
+  .shell--m > .header.m-head {
+    height: var(--m-header-h);
+    gap: 10px;
+    padding: var(--m-safe-top) 8px 0 16px;
+    color: #fff;
+  }
+
+  .m-head__brand {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--m-touch);
+    height: var(--m-touch);
+    margin: 0 -12.5px;
+    border-radius: var(--tp-radius-md);
+    color: #fff;
+    text-decoration: none;
+  }
+
+  .m-head__brand svg {
+    display: block;
+    width: 19px;
+    height: auto;
+  }
+
+  :root[data-brand='csc'] .m-head__brand svg {
+    width: 24px;
+  }
+
+  .m-head__title {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-family: var(--tp-font-display);
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
+    color: #fff;
+    overflow-wrap: anywhere;
+  }
+
+  /* Título comprido (uma OS com o carro): corpo menor, em até duas linhas, sem corte. */
+  .m-head__title.is-long {
+    font-size: 17px;
+    line-height: 1.12;
+  }
+
+  .m-head__spacer {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .m-head__btn {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--m-touch);
+    height: var(--m-touch);
+    padding: 0;
+    border: 0;
+    border-radius: var(--tp-radius-md);
+    background: transparent;
+    color: var(--tp-graphite-200);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .m-head__btn:active {
+    background: rgb(255 255 255 / 0.08);
+  }
+
+  .m-head__back {
+    margin: 0 -6px 0 -10px;
+  }
+
+  .m-head__back svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .m-head__profile .tp-avatar {
+    --avatar-size: 34px;
+  }
+
+  .m-head :is(a, button):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: -2px;
+    border-radius: var(--tp-radius-md);
+    box-shadow: none;
+  }
+
+  /* "Sobre esta tela": o (i) ao lado do título, com o desenho de sempre e a área de toque de 44 px. */
+  .m-head__about {
+    flex: none;
+    margin-left: -2px;
+  }
+
+  .m-head__about .tp-tip__trigger {
+    border-color: rgb(255 255 255 / 0.38);
+    background: transparent;
+    color: var(--tp-graphite-200);
+  }
+
+  .m-head__about .tp-tip__panel {
+    color: var(--color-text);
+    font-family: var(--tp-font-sans);
+    font-size: var(--tp-text-sm);
+    font-weight: var(--tp-weight-normal);
+    letter-spacing: 0;
+    text-align: left;
+    white-space: normal;
+    max-width: calc(100vw - 16px);
+  }
+
+  /* Simulação ligada: o mesmo âmbar do botão do cabeçalho do computador, só o sinal. */
+  .m-head__sim {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid color-mix(in srgb, var(--tp-amber-500) 40%, transparent);
+    border-radius: var(--tp-radius-sm);
+    background: color-mix(in srgb, var(--tp-amber-500) 16%, transparent);
+    color: var(--tp-amber-300);
+  }
+
+  .m-head__sim svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Sininho: alvo de 44 px, contador no canto de cima à direita do desenho. */
+  .m-head .alerts-anchor {
+    flex: none;
+    position: static;
+  }
+
+  .m-head .header__btn.alerts__trigger {
+    width: var(--m-touch);
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+    min-width: var(--m-touch);
+    padding: 0;
+    color: var(--tp-graphite-200);
+  }
+
+  .m-head .header__btn.alerts__trigger:hover,
+  .m-head .header__btn.alerts__trigger[aria-expanded='true'] {
+    background: rgb(255 255 255 / 0.08);
+    color: #fff;
+  }
+
+  .m-head .header__btn.alerts__trigger svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .m-head .alerts__count {
+    top: 5px;
+    left: 23px;
+    right: auto;
+    min-width: 18px;
+    height: 17px;
+    font-size: 11px;
+    line-height: 17px;
+  }
+
+  /* ---- Central de avisos em tela cheia ------------------------------------ */
+  .m-head .menu.alerts {
+    position: fixed;
+    top: var(--m-header-h);
+    left: 0;
+    right: 0;
+    bottom: max(var(--m-tabbar-h), var(--m-kb));
+    width: auto;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: var(--shell-island-radius) var(--shell-island-radius) 0 0;
+    box-shadow: none;
+    background: var(--color-surface);
+    color: var(--color-text);
+    overscroll-behavior: contain;
+    z-index: var(--m-z-sheet);
+  }
+
+  .m-head .alerts__head {
+    grid-template-columns: minmax(0, 1fr) var(--m-touch);
+    gap: 10px 8px;
+    padding: 10px 8px 10px 16px;
+  }
+
+  .m-head .alerts__title {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    font-family: var(--tp-font-display);
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: 1.2;
+    text-transform: none;
+    color: var(--color-text);
+  }
+
+  .m-head .m-alerts__x {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .m-head .alerts__head .alerts__tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+    max-width: none;
+    margin-right: 8px;
+  }
+
+  .m-head .alerts__summary {
+    flex-wrap: wrap;
+    padding: 12px 16px 0;
+  }
+
+  .m-head .alerts__summary select.tp-select.alerts__team {
+    flex: 1 1 200px;
+    max-width: none;
+    height: var(--m-touch);
+    min-height: var(--m-touch);
+  }
+
+  .m-head .alerts__tools {
+    padding: 10px 16px 0;
+  }
+
+  .m-head .alerts__foot .menu__link {
+    min-height: var(--m-touch);
+  }
+
+  .m-head .alerts__foot {
+    margin-top: auto;
+    padding-bottom: var(--m-sheet-safe);
+  }
+
+  .m-head .alerts__row {
+    min-height: 48px;
+  }
+
+  /* ---- Conteúdo ----------------------------------------------------------- */
+  /* Uma coluna só: o menu lateral não existe no casco mobile (vale também entre 1023 e 1024 px,
+     largura que aparece com a tela ampliada, onde a regra de gaveta do design-kit ainda não entrou). */
+  .shell.shell--m {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: var(--m-safe-left);
+    padding-right: var(--m-safe-right);
+  }
+
+  .shell--m > .header,
+  .shell--m > .content {
+    grid-column: 1;
+  }
+
+  .shell--m > .content {
+    margin: 0;
+    border-radius: var(--shell-island-radius) var(--shell-island-radius) 0 0;
+  }
+
+  /* A moldura de baixo do computador dá lugar ao rodapé. */
+  .shell--m > .content::after {
+    display: none;
+  }
+
+  /* O conteúdo reserva o rodapé e mais um respiro: nada fica sob a barra nem sob o botão elevado. */
+  .shell--m .content__body {
+    padding-bottom: calc(var(--m-tabbar-h) + var(--m-bar-clear));
+  }
+
+  /* As últimas linhas esmaecem antes de chegar à barra. */
+  .shell--m:not(.shell--mesa)::after {
+    content: '';
+    position: fixed;
+    /* Só sobre o conteúdo: com o celular deitado, as faixas da área segura ficam de fora. */
+    left: var(--m-safe-left);
+    right: var(--m-safe-right);
+    bottom: var(--m-tabbar-h);
+    height: 56px;
+    background: linear-gradient(180deg, transparent 0, var(--color-bg) 30px, var(--color-bg) 100%);
+    pointer-events: none;
+    z-index: var(--m-z-fade);
+  }
+
+  /* Sem o esmaecido: teclado aberto, central de avisos aberta, ou a tela tem a própria barra de ação acima do rodapé. */
+  html:has(.m-tabbar.is-hidden) .shell--m::after,
+  html:has(.m-head .menu.alerts) .shell--m::after,
+  html:has(.m-actbar) .shell--m::after {
+    display: none;
+  }
+
+  /* Cabeçalho da página: o título já está no cabeçalho do casco. Sobram as ações da tela, que rolam
+     junto com o conteúdo (nada fixo ocupando a tela). O <h1> continua lá para o leitor de tela. */
+  .shell--m .subheader,
+  .shell--m .subheader.is-stuck {
+    position: static;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: auto;
+    min-height: 0;
+    padding: 12px var(--shell-gutter) 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .shell--m .subheader__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* O (i) "Sobre esta tela" está ao lado do título, no cabeçalho do casco. */
+  .shell--m .subheader__about {
+    display: none;
+  }
+
+  .shell--m .subheader:not(:has(.subheader__actions)) {
+    padding: 0;
+  }
+
+  .shell--m .subheader__actions {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .shell--m .subheader__actions > .tp-btn {
+    font-size: var(--tp-text-base);
+    padding-inline: var(--tp-space-4);
+  }
+
+  /* Tela de detalhe: a seta de voltar está no cabeçalho do casco; o botão "voltar" da própria tela
+     (o de seta para a esquerda, nas ações da página) não aparece duas vezes. */
+  .shell--m:has(.m-head--back) .subheader__actions a.tp-btn:has(> svg.lucide-arrow-left) {
+    display: none;
+  }
+
+  /* Mesa de análise: a tela ocupa o que sobra entre o cabeçalho e o rodapé. */
+  .shell--m.shell--mesa > .content {
+    height: calc(100dvh - var(--m-header-h) - var(--m-tabbar-h));
+  }
+
+  .shell--m.shell--mesa .content__body {
+    padding-bottom: calc(var(--m-bar-lift) + 8px);
+  }
+
+  /* Barra de ação da tela (Nova OS, enviar): as telas usam .m-actbar para prender o botão acima do rodapé. */
+  .m-actbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--m-tabbar-h);
+    z-index: var(--m-z-fade);
+    display: flex;
+    gap: 10px;
+    padding: 10px max(16px, var(--m-safe-right)) calc(26px + var(--m-sheet-safe)) max(16px, var(--m-safe-left));
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-card-border);
+    box-shadow: 0 -8px 20px -14px rgb(16 24 40 / 0.25);
+  }
+
+  .m-actbar > .tp-btn {
+    flex: 1;
+    min-height: 48px;
+    font-size: 15px;
+  }
+
+  /* Tela com barra de ação: o conteúdo reserva também a altura dela. */
+  html:has(.m-actbar) .shell--m .content__body {
+    padding-bottom: calc(var(--m-tabbar-h) + 48px + 36px + 24px);
+  }
+
+  html:has(.m-actbar) .m-tabbar {
+    background: var(--color-surface);
+  }
+
+  /* ---- Painel da ia.Transppass e avisos ----------------------------------- */
+  /* O painel abre em tela cheia, por cima do rodapé; a caixa de pergunta respeita a área segura. */
+  .shell--m .ia-panel {
+    top: var(--m-header-h);
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    border-left: 0;
+    padding-bottom: var(--m-safe-bottom);
+    z-index: var(--m-z-panel);
+  }
+
+  .shell--m .ia-scrim {
+    z-index: var(--m-z-panel);
+  }
+
+  /* Os avisos (toasts) de baixo ficam acima do rodapé, e do botão elevado. */
+  html:has(.m-tabbar:not(.is-hidden)) .tp-toaster:not(.tp-toaster--top-right):not(.tp-toaster--top-left) {
+    bottom: calc(var(--m-tabbar-h) + var(--m-bar-lift) + 10px);
+  }
+
+  /* ---- Rodapé de atalhos -------------------------------------------------- */
+  .m-tabbar {
+    --m-tab-center: 78px;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--m-z-bar);
+    box-sizing: border-box;
+    height: var(--m-bar-h);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--m-tab-center) minmax(0, 1fr) minmax(0, 1fr);
+    padding: 0 var(--m-safe-right) var(--m-sab) var(--m-safe-left);
+    /* O entalhe deixa ver o fundo da tela. */
+    background: var(--color-bg);
+    color: var(--tp-graphite-300);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    transition: transform var(--m-dur) var(--m-ease), visibility 0s linear 0s;
+  }
+
+  .m-tabbar.is-docked {
+    background: var(--color-surface);
+  }
+
+  /* Teclado do aparelho aberto: o rodapé desce para fora da tela. */
+  .m-tabbar.is-hidden {
+    transform: translateY(calc(100% + var(--m-bar-lift) + 8px));
+    visibility: hidden;
+    transition: transform var(--m-dur) var(--m-ease), visibility 0s linear var(--m-dur);
+  }
+
+  .m-tabbar__shape {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    overflow: visible;
+    filter: drop-shadow(0 -6px 14px rgb(16 24 40 / 0.18));
+    pointer-events: none;
+  }
+
+  .m-tabbar__edge {
+    fill: none;
+    stroke: var(--shell-line-strong);
+    stroke-width: 1;
+    transition: opacity var(--m-dur) var(--m-ease);
+  }
+
+  .m-tabbar__edge--flat {
+    opacity: 0;
+  }
+
+  .m-tabbar__fill {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    transform: scaleY(0);
+    transition: transform var(--m-dur) var(--m-ease);
+  }
+
+  .m-tabbar.is-docked .m-tabbar__fill {
+    transform: scaleY(1);
+  }
+
+  .m-tabbar.is-docked .m-tabbar__edge--flat {
+    opacity: 1;
+  }
+
+  .m-tabbar.is-docked .m-tabbar__edge--notch {
+    opacity: 0;
+  }
+
+  /* Item: ocupa a altura toda da barra (nunca menos de 48 px). */
+  .m-tabbar .m-tab {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 3px;
+    min-width: 0;
+    min-height: 48px;
+    height: var(--m-bar-row);
+    margin: 0;
+    padding: 8px 2px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font-family: var(--tp-font-display);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 13px;
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    white-space: normal;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color var(--m-dur-fast) var(--m-ease);
+  }
+
+  .m-tabbar .m-tab:hover,
+  .m-tabbar .m-tab:active {
+    background: transparent;
+    color: inherit;
+  }
+
+  .m-tabbar .m-tab:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: -2px;
+    border-radius: var(--tp-radius-md);
+    box-shadow: none;
+  }
+
+  .m-tab__ic {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 30px;
+    border-radius: var(--tp-radius-md);
+    transition: background var(--m-dur-fast) var(--m-ease);
+  }
+
+  .m-tab__lb {
+    display: block;
+    min-height: 26px;
+    max-width: 100%;
+    text-align: center;
+  }
+
+  /* Contador de pendências: no canto de cima à direita do item, fora do desenho. */
+  .m-tab__n {
+    position: absolute;
+    top: 6px;
+    right: calc(50% - 35px);
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    min-width: 19px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: var(--tp-radius-sm);
+    background: var(--tp-graphite-200);
+    color: var(--tp-graphite-950);
+    font-family: var(--tp-font-sans);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px var(--shell-chassis-pop);
+  }
+
+  .m-tab__n[data-tone='late'] {
+    background: var(--tp-violet-400);
+  }
+
+  /* Ativo: barra na cor da marca, placa atrás do ícone, rótulo branco em negrito, massa na cor da marca. */
+  .m-tabbar .m-tab.is-active,
+  .m-tabbar .m-tab.is-active:hover {
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .m-tab.is-active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 26px;
+    height: 3px;
+    margin-left: -13px;
+    border-radius: 0 0 3px 3px;
+    background: var(--color-brand);
+  }
+
+  .m-tab.is-active .m-tab__ic {
+    background: rgb(255 255 255 / 0.1);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+
+  .m-tab.is-active .m-ico {
+    --m-ico-mass: var(--color-brand);
+    --m-ico-mass-o: 1;
+  }
+
+  .m-tab:not(.m-tab--home):active .m-tab__ic {
+    background: rgb(255 255 255 / 0.14);
+  }
+
+  /* Dashboard: botão maior, elevado acima da barra. Claro em relevo; na cor da marca quando é a tela ativa. */
+  .m-tabbar .m-tab--home {
+    padding-top: 0;
+  }
+
+  .m-tab--home.is-active::before {
+    display: none;
+  }
+
+  .m-tab__plate {
+    position: absolute;
+    top: calc(-1 * var(--m-bar-lift));
+    left: 50%;
+    box-sizing: border-box;
+    width: 58px;
+    height: 58px;
+    margin-left: -29px;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    justify-items: center;
+    gap: 2px;
+    padding-top: 3px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #ffffff, #e9ebe9);
+    color: var(--tp-graphite-900);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(16 24 40 / 0.1),
+      0 2px 4px rgb(16 24 40 / 0.14),
+      0 12px 22px -8px rgb(16 24 40 / 0.45);
+    transition:
+      top var(--m-dur) var(--m-ease),
+      width var(--m-dur) var(--m-ease),
+      height var(--m-dur) var(--m-ease),
+      margin-left var(--m-dur) var(--m-ease),
+      border-radius var(--m-dur) var(--m-ease),
+      box-shadow var(--m-dur) var(--m-ease),
+      background var(--m-dur) var(--m-ease),
+      transform var(--m-dur-fast) var(--m-ease);
+  }
+
+  .m-tab__plate .m-ico {
+    --m-ico-mass: currentColor;
+    --m-ico-mass-o: 0.2;
+    transition: width var(--m-dur) var(--m-ease), height var(--m-dur) var(--m-ease);
+  }
+
+  .m-tab__plate u {
+    display: block;
+    width: 16px;
+    height: 3px;
+    border-radius: var(--tp-radius-full);
+    background: transparent;
+    text-decoration: none;
+    transition: height var(--m-dur) var(--m-ease);
+  }
+
+  .m-tab--home:active .m-tab__plate {
+    transform: scale(0.96);
+  }
+
+  .m-tab--home.is-active .m-tab__plate {
+    background: linear-gradient(180deg, var(--tp-orange-400), var(--tp-orange-500));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      inset 0 0 0 1px rgb(255 255 255 / 0.12),
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 12px 24px -8px rgb(var(--tp-brand-rgb) / 0.7);
+  }
+
+  .m-tab--home.is-active .m-tab__plate .m-ico {
+    --m-ico-mass: #fff;
+    --m-ico-mass-o: 0.6;
+  }
+
+  .m-tab--home.is-active .m-tab__plate u {
+    background: var(--tp-graphite-900);
+  }
+
+  /* O rótulo "Dashboard" fica na linha da segunda linha dos outros rótulos: no celular, 54 px
+     (8 de respiro, 30 do ícone, 3 de vão e 13 da primeira linha); no tablet, de uma linha só, 52. */
+  .m-tab--home .m-tab__lb {
+    min-height: 13px;
+    margin-top: 54px;
+  }
+
+  /* Folha aberta: o botão baixa para dentro da barra e o entalhe fecha. */
+  .m-tabbar.is-docked .m-tab__plate {
+    top: 6px;
+    width: 46px;
+    height: 40px;
+    margin-left: -23px;
+    padding-top: 0;
+    gap: 0;
+    border-radius: 12px;
+  }
+
+  .m-tabbar.is-docked .m-tab--home:not(.is-active) .m-tab__plate {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 1px 2px rgb(0 0 0 / 0.45),
+      0 6px 12px -6px rgb(0 0 0 / 0.6);
+  }
+
+  .m-tabbar.is-docked .m-tab__plate .m-ico {
+    width: 28px;
+    height: 28px;
+  }
+
+  .m-tabbar.is-docked .m-tab__plate u {
+    height: 0;
+  }
+}
+
+/* Tablet em pé (768 a 1023 px): o mesmo rodapé, com rótulos em uma linha e os cinco itens num
+   grupo central de largura limitada (574 px). */
+@media screen and (min-width: 768px) and (max-width: 1023.98px) {
+  .m-tabbar {
+    grid-template-columns: minmax(0, 1fr) 124px 124px var(--m-tab-center) 124px 124px minmax(0, 1fr);
+  }
+
+  .m-tabbar > a.m-tab:first-of-type {
+    grid-column: 2;
+  }
+
+  .m-tab__lb {
+    min-height: 13px;
+  }
+
+  .m-tab__br {
+    display: none;
+  }
+
+  .m-tab--home .m-tab__lb {
+    margin-top: 52px;
+  }
+}
+
+/* Seletor de período e de frota dos cartões: de 761 a 1023 px ele flutua na tela (até 760 px já é
+   folha por cima de tudo). Fica acima do rodapé, para nenhum campo nem o Aplicar ficarem cobertos,
+   e nunca mais alto que a tela. */
+@media screen and (min-width: 761px) and (max-width: 1023.98px) {
+  .wperiod__pop {
+    z-index: calc(var(--m-z-bar) + 1);
+  }
+
+  .wperiod__pop .period__panel,
+  .wperiod__pop .wfleet__panel {
+    max-height: calc(100dvh - 32px);
+  }
+
+  /* Intervalo livre: com os campos na fonte de 16 px, as duas datas e o Aplicar não cabem numa
+     linha; o Aplicar desce (o mesmo arranjo que a folha já usa até 760 px). */
+  .period__custom {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .period__custom .tp-btn {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+/* Movimento reduzido: troca seca. */
+@media screen and (max-width: 1023.98px) and (prefers-reduced-motion: reduce) {
+  .m-tabbar,
+  .m-tabbar.is-hidden,
+  .m-tabbar__edge,
+  .m-tabbar__fill,
+  .m-tab__plate,
+  .m-tab__plate .m-ico,
+  .m-tab__plate u,
+  .m-tabbar .m-tab,
+  .m-tab__ic {
+    transition: none;
+  }
+}

@@ -1,0 +1,115 @@
+/*
+ * Telas ainda não adaptadas ao celular: só o que impedia a página de rolar de lado ou deixava um
+ * controle debaixo de outro. O arranjo de cada tela continua sendo da frente dela; quando a frente
+ * adaptar a tela, a regra daqui sai. Tudo dentro do corte de 1023 px e só com o casco mobile na tela.
+ */
+@media screen and (max-width: 1023.98px) {
+  /* Dashboard › Indicadores: os botões do cabeçalho da seção quebram a linha em vez de passar da tela. */
+  .shell--m .dash-section--indicators .dash-section__tools {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    min-width: 0;
+  }
+
+  /* Minha conta › Atividade: o campo "de quem" cabe na tela e o seletor de área quebra a linha. */
+  .shell--m .activity__owner {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .shell--m .activity__owner .tp-combo {
+    flex: 1 1 200px;
+    width: auto;
+    min-width: 0;
+  }
+
+  .shell--m .activity__filter,
+  .shell--m .wo-toolbar > .tp-segmented {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  /* Indicadores › leitura: uma coluna quando a tela é mais estreita que a coluna de 360 px. */
+  .shell--m .reading__list {
+    grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  }
+
+  /* Cadastros › Planos: a tabela rola dentro do cartão, não a página. */
+  .shell--m .plan-list__wrap {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+}
+
+/* Celular (até 767 px). */
+@media screen and (max-width: 767.98px) {
+  /* Preventiva: o burndown e as paradas, que no computador ficam lado a lado, vão um embaixo do outro. */
+  .shell--m .pv-l2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Cabeçalho dos dois cartões: o período e "Ver todas" descem para a linha de baixo. */
+  .shell--m .pv-l2 .ccard__head,
+  .shell--m .pvs-tools {
+    flex-wrap: wrap;
+  }
+
+  .shell--m .pvs > .ccard__head > div:first-of-type {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    padding-right: 44px;
+  }
+
+  /* Paradas programadas: o botão do próximo passo vai para a linha de baixo, na largura do cartão. */
+  .shell--m .pva-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+    padding-block: 10px;
+  }
+
+  .shell--m .pva-row > .tp-btn {
+    grid-column: 1 / -1;
+  }
+
+  .shell--m .pva-week {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  /* Dashboard › Fluxo da garagem: o título e o selo "Ao vivo" quebram a linha antes do botão de recolher. */
+  .shell--m .gfx-card > .ccard__head.gfx-head h3 {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-right: 44px;
+    white-space: normal;
+  }
+
+  /* Ordem de serviço: o cabeçalho dos cartões (Serviços desta OS) deixa o título na primeira linha,
+     com a folga do botão de recolher, e a ação (Adicionar serviço) desce para a linha de baixo. */
+  .shell--m .wo-head.ccard__head {
+    flex-wrap: wrap;
+  }
+
+  .shell--m .wo-head.ccard__head > div:first-of-type {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    padding-right: 44px;
+  }
+}
+
+/* Entre 1023 e 1024 px (largura que só existe com a tela ampliada): o casco mobile vale, mas as
+   regras antigas de "até 1023 px" não. As do casco estão em shell.css; estas são as do Dashboard. */
+@media screen and (min-width: 1023.01px) and (max-width: 1023.98px) {
+  .shell--m .dash-kpis__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shell--m .dash-row--fleet,
+  .shell--m .dash-row--charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

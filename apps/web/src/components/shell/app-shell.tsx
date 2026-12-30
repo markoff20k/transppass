@@ -20,6 +20,8 @@ import { useUiState } from '@/features/auth/use-ui-pref';
 import { useAlertToasts } from '@/features/alerts/use-alert-toasts';
 import { InfoTip } from '@/components/ui/info-tip';
 import { useI18n } from '@/i18n/i18n.context';
+import { useMobileShell } from '@/mobile/use-is-mobile';
+import { MobileChrome, MobileHeader } from '@/mobile/mobile-shell';
 
 /** Menu recolhido: salvo na conta (preferences.ui), com a mesma chave de antes. */
 const COLLAPSE_KEY = 'tp.sidebar.collapsed';
@@ -96,6 +98,9 @@ function ShellInner() {
   const [drawer, setDrawer] = useState(false);
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < DRAWER_BREAKPOINT);
   const [spec, setSpecState] = useState<PageHeaderSpec | null>(null);
+  // Casco do celular e do tablet em pé (até 1023 px): rodapé de atalhos no lugar do menu lateral.
+  // De 1024 px para cima é sempre falso, e nada abaixo muda. O abastecedor não tem menu no navegador.
+  const mobile = useMobileShell();
 
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${DRAWER_BREAKPOINT - 1}px)`);
@@ -204,23 +209,27 @@ function ShellInner() {
   const onMesa = location.pathname === MESA_PATH;
   if (ia.open && !onMesa) classes.push('shell--ia');
   if (onMesa) classes.push('shell--mesa');
+  if (mobile) classes.push('shell--m');
+  const late = { workOrders: (openWorkOrders.data?.overdue ?? 0) > 0 };
 
   return (
     <PageHeaderContext.Provider value={headerCtx}>
       <div className={classes.join(' ')}>
-        <Sidebar
-          collapsed={collapsed}
-          onNavigate={() => setDrawer(false)}
-          drawer={isNarrow}
-          onClose={() => setDrawer(false)}
-          onSearch={() => setPalette(true)}
-          searchHint={SEARCH_HINT}
-          counts={counts}
-          late={{ workOrders: (openWorkOrders.data?.overdue ?? 0) > 0 }}
-        />
+        {mobile ? null : (
+          <Sidebar
+            collapsed={collapsed}
+            onNavigate={() => setDrawer(false)}
+            drawer={isNarrow}
+            onClose={() => setDrawer(false)}
+            onSearch={() => setPalette(true)}
+            searchHint={SEARCH_HINT}
+            counts={counts}
+            late={late}
+          />
+        )}
         <div className="shell__scrim" onClick={() => setDrawer(false)} aria-hidden />
 
-        <Header onOpenDrawer={() => setDrawer(true)} collapsed={collapsed} onToggleCollapse={toggleCollapse} collapseHint={COLLAPSE_HINT} />
+        {mobile ? <MobileHeader /> : <Header onOpenDrawer={() => setDrawer(true)} collapsed={collapsed} onToggleCollapse={toggleCollapse} collapseHint={COLLAPSE_HINT} />}
 
         <div className="content">
           <FetchBar />
@@ -248,8 +257,10 @@ function ShellInner() {
             {me?.role === 'ABASTECEDOR' && location.pathname !== '/perfil' ? <Navigate to="/perfil" replace /> : <Outlet />}
           </main>
         </div>
+        {/* Rodapé do casco mobile: depois do conteúdo, para o foco seguir cabeçalho, conteúdo, rodapé. */}
+        {mobile && <MobileChrome counts={counts} late={late} />}
         <IaPanel />
-        {!onMesa && <IaEdgeTab />}
+        {!onMesa && !mobile && <IaEdgeTab />}
         <Toaster />
         {palette && <ScreenPalette onClose={() => setPalette(false)} counts={counts} />}
       </div>

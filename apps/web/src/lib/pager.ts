@@ -31,7 +31,9 @@ export interface PagerModel extends PagerState {
 
 /** Página e tamanho da página; `resetKey` muda quando os filtros mudam e volta à página 1. */
 export function usePagerState(key: string, resetKey = ''): PagerState {
-  const [saved, setSaved] = useUiPref<number>(`pageSize.${key}`, DEFAULT_PAGE_SIZE);
+  // Chave do celular (mobileKey, prefixo "m."): o prefixo continua na frente, "m.pageSize.<tabela>".
+  const prefKey = key.startsWith('m.') ? `m.pageSize.${key.slice(2)}` : `pageSize.${key}`;
+  const [saved, setSaved] = useUiPref<number>(prefKey, DEFAULT_PAGE_SIZE);
   const pageSize = (PAGE_SIZES as readonly number[]).includes(saved) ? saved : DEFAULT_PAGE_SIZE;
   const [page, setPage] = useState(1);
 

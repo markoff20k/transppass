@@ -35,6 +35,9 @@ import { Kpi, KpiRow } from '@/components/ui/kpi-console';
 import { ExportButtons } from '@/components/ui/export-buttons';
 import { describeFilters, type ReportSpec } from '@/lib/report/report';
 import { SecretInput } from '@/components/ui/secret-input';
+import { useMobileShell } from '@/mobile/use-is-mobile';
+import { mobileKey } from '@/mobile/use-mobile-ui-state';
+import { UsersMobileList } from '@/mobile/telas/users-mobile-list';
 
 type UserSort = 'name' | 'email' | 'registration' | 'role' | 'state' | 'createdAt';
 
@@ -57,7 +60,11 @@ export function UsersPage() {
   const queryClient = useQueryClient();
   const { user: me } = useAuth();
   const [mode, setMode] = useState<Mode>({ kind: 'closed' });
-  const [showInactive, setShowInactive] = useUiState<boolean>('cad-usuarios.showInactive', false);
+  // Até 1023 px a tabela vira lista de cartões (apps/web/src/mobile); de 1024 px para cima nada muda.
+  // O que a pessoa arruma no celular (filtros, desativadas, tamanho da página) fica em chave própria,
+  // com o prefixo "m.": no computador as chaves são as de sempre.
+  const isMobile = useMobileShell();
+  const [showInactive, setShowInactive] = useUiState<boolean>(mobileKey(isMobile, 'cad-usuarios.showInactive'), false);
 
   usePageHeader({
     eyebrow: 'Cadastros',
@@ -95,7 +102,7 @@ export function UsersPage() {
     { createdAt: 'desc' },
   );
   // Filtros por coluna, salvos na conta: os números do topo contam todas as contas, a tabela só o que passa.
-  const filters = useTableFilters('usuarios', rows, [
+  const filters = useTableFilters(mobileKey(isMobile, 'usuarios'), rows, [
     // O e-mail fica embaixo do nome, na mesma coluna: a busca dela vale para os dois.
     { key: 'name', kind: 'text', label: 'nome ou e-mail', get: (u) => `${u.name} ${u.email}`, placeholder: 'Nome ou e-mail' },
     { key: 'registration', kind: 'text', label: 'matrícula', get: (u) => u.registration, placeholder: 'Matrícula' },
@@ -125,7 +132,7 @@ export function UsersPage() {
     state: stateOf,
     createdAt: (u) => u.createdAt,
   });
-  const pager = usePager('usuarios', filters.rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
+  const pager = usePager(mobileKey(isMobile, 'usuarios'), filters.rows.length, `${filters.resetKey}|${showInactive}|${sort.key}:${sort.dir}`);
   // O relatório leva a tabela inteira como está na tela: filtros e ordem, sem cortar pela página.
   const report = (): ReportSpec => ({
     section: 'Cadastros',
@@ -201,14 +208,19 @@ export function UsersPage() {
             <div style={{ flex: '1 1 240px' }}>
               <h3>Contas</h3>
               <span className="chart__hint">
-                clique na linha para editar nome, matrícula, perfil ou gerar link de nova senha
+                {isMobile
+                  ? 'toque na conta para editar nome, matrícula, perfil ou gerar link de nova senha'
+                  : 'clique na linha para editar nome, matrícula, perfil ou gerar link de nova senha'}
               </span>
             </div>
-            <span style={{ display: 'inline-flex', justifyContent: 'flex-end', minWidth: 288 }}>
-              <FilterTools filters={filters}>
-                {data ? `${rows.length.toLocaleString('pt-BR')} ${rows.length === 1 ? 'conta' : 'contas'}` : null}
-              </FilterTools>
-            </span>
+            {/* No celular a contagem e o Filtrar ficam logo acima da lista (UsersMobileList). */}
+            {isMobile ? null : (
+              <span style={{ display: 'inline-flex', justifyContent: 'flex-end', minWidth: 288 }}>
+                <FilterTools filters={filters}>
+                  {data ? `${rows.length.toLocaleString('pt-BR')} ${rows.length === 1 ? 'conta' : 'contas'}` : null}
+                </FilterTools>
+              </span>
+            )}
             <label className="tp-check tp-check--inline" style={{ minHeight: 32 }}>
               <input
                 type="checkbox"
@@ -234,6 +246,16 @@ export function UsersPage() {
                 <Plus size={14} aria-hidden /> Novo usuário
               </button>
             }
+          />
+        ) : isMobile ? (
+          <UsersMobileList
+            rows={pager.slice(sorted)}
+            filters={filters}
+            pager={pager}
+            stateOf={stateOf}
+            stateTone={STATE_TONE}
+            passwordHint={PASSWORD_HINT}
+            onEdit={(u) => setMode({ kind: 'edit', user: u })}
           />
         ) : (
           <div className="tp-table-wrap">

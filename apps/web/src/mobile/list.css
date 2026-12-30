@@ -1,0 +1,254 @@
+/*
+ * Tabela que virou lista de cartões (MobileList, MobileCard) e a barra de ferramentas da lista
+ * (Filtrar). Tudo dentro do corte de 1023 px.
+ */
+@media screen and (max-width: 1023.98px) {
+  .m-screen-list {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .m-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .m-toolbar__count {
+    font-size: 13px;
+    color: var(--color-text-muted);
+  }
+
+  .m-toolbar__count b {
+    color: var(--color-text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Botão Filtrar com o contador de filtros ligados. */
+  .tp-btn.m-filter-btn {
+    gap: 8px;
+    min-height: var(--m-touch);
+    padding-inline: 14px;
+    font-size: 15px;
+  }
+
+  .m-filter-btn__n {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: var(--tp-radius-sm);
+    background: var(--tp-graphite-800);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .m-card {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--color-card-border);
+    border-radius: var(--tp-radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .m-card.is-muted {
+    opacity: 0.7;
+  }
+
+  /* Título e selo na primeira linha; a linha de apoio (e-mail, modelo) vem embaixo, na largura inteira. */
+  .m-card__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 3px 12px;
+  }
+
+  .m-card__id {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    /* Título de uma linha fica no meio da altura do selo. */
+    align-self: center;
+  }
+
+  /* Sem selo, o título ocupa a linha toda. */
+  .m-card__id:only-child,
+  .m-card__id:has(+ .m-card__sub:last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .m-card__lead {
+    font-family: var(--tp-font-display);
+    font-size: 21px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-card .m-card__title {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--color-text);
+    font-family: var(--tp-font-sans);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* O toque vale no cartão inteiro: o título é o botão, e a área dele cobre o cartão. */
+  .m-card .m-card__hit {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .m-card .m-card__hit:hover {
+    background: none;
+  }
+
+  .m-card__hit::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--tp-radius-lg);
+  }
+
+  .m-card .m-card__hit:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  .m-card__hit:focus-visible::after {
+    box-shadow: 0 0 0 2px var(--color-brand);
+  }
+
+  .m-card.is-clickable:active {
+    background: var(--color-surface-hover);
+  }
+
+  /* A quebra acontece nos pontos naturais do texto (o MobileCard marca o e-mail depois de @ e de ponto);
+     só uma palavra maior que a linha inteira é partida. */
+  .m-card__sub {
+    grid-column: 1 / -1;
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--color-text-muted);
+    overflow-wrap: break-word;
+  }
+
+  .m-card__badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .m-card__flag {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .m-card__next {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-subtle);
+    font-size: 13.5px;
+    line-height: 1.35;
+    color: var(--color-text-secondary);
+  }
+
+  .m-card__next svg {
+    margin-top: 1px;
+    color: var(--color-text-muted);
+  }
+
+  .m-card__meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .m-card__meta > div {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .m-card__meta dt {
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+  }
+
+  .m-card__meta dd {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .m-card__meta dd.is-late {
+    color: var(--color-pending-text);
+    font-weight: 600;
+  }
+
+  /* Botões da linha: acima da área de toque do cartão. */
+  .m-card__actions {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .m-card__actions > .tp-btn {
+    flex: 1 1 auto;
+    min-height: var(--m-touch);
+  }
+}
+
+/* Tablet em pé: a lista em duas colunas. */
+@media screen and (min-width: 768px) and (max-width: 1023.98px) {
+  .m-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
